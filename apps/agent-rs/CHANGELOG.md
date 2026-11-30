@@ -1,5 +1,11 @@
 # @fleetfrog/agent-rs
 
+## 0.11.4
+
+### Patch Changes
+
+- Build with pnpm 12.24.0 and refresh runtime dependencies and build tooling. ([#48](https://github.com/jameswyse/fleetfrog/pull/48))
+
 ## 0.11.3
 
 ### Patch Changes
