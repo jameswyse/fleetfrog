@@ -131,10 +131,7 @@ export class DashboardSessions extends Context.Service<
         end: Effect.fn("DashboardSessions.end")((sessionHash) =>
           sql`delete from dashboard_sessions where token_hash = ${sessionHash}`.pipe(
             Effect.orDie,
-            Effect.andThen(
-              // oxlint-disable-next-line wyse/no-timing-unsafe-comparison -- matches stored session hashes to close sockets, not to authenticate a request
-              close((connection) => connection.sessionHash === sessionHash),
-            ),
+            Effect.andThen(close((connection) => connection.sessionHash === sessionHash)),
           ),
         ),
         endForUser: Effect.fn("DashboardSessions.endForUser")((userId, options) =>
@@ -146,9 +143,7 @@ export class DashboardSessions extends Context.Service<
             Effect.andThen(
               close(
                 (connection) =>
-                  connection.userId === userId &&
-                  // oxlint-disable-next-line wyse/no-timing-unsafe-comparison -- matches stored session hashes to close sockets, not to authenticate a request
-                  connection.sessionHash !== options?.except,
+                  connection.userId === userId && connection.sessionHash !== options?.except,
               ),
             ),
           ),
@@ -160,10 +155,7 @@ export class DashboardSessions extends Context.Service<
         endOthers: Effect.fn("DashboardSessions.endOthers")((sessionHash) =>
           sql`delete from dashboard_sessions where token_hash != ${sessionHash}`.pipe(
             Effect.orDie,
-            Effect.andThen(
-              // oxlint-disable-next-line wyse/no-timing-unsafe-comparison -- matches stored session hashes to close sockets, not to authenticate a request
-              close((connection) => connection.sessionHash !== sessionHash),
-            ),
+            Effect.andThen(close((connection) => connection.sessionHash !== sessionHash)),
           ),
         ),
         connect: Effect.fn("DashboardSessions.connect")(function* (viewer, socket) {
