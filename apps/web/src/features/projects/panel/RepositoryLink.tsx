@@ -1,4 +1,4 @@
-import { gitHost, HostIcon } from "@/ui/HostIcon.tsx";
+import { gitHost, HostIcon } from "#/ui/HostIcon.tsx";
 
 import type { RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
 

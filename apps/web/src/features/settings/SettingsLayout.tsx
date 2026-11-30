@@ -12,16 +12,16 @@ import {
   UsersIcon,
 } from "lucide-react";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { plural } from "@/ui/plural.ts";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { plural } from "#/ui/plural.ts";
 import {
   SidebarLayout,
   sidebarLinkClass,
   sidebarSubmenuClass,
   sidebarSubmenuItemClass,
-} from "@/ui/SidebarLayout.tsx";
-import { T3CodeLogo } from "@/ui/T3CodeLogo.tsx";
+} from "#/ui/SidebarLayout.tsx";
+import { T3CodeLogo } from "#/ui/T3CodeLogo.tsx";
 import { agentBehindHub, agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { outdatedT3Code } from "@fleetfrog/protocol/domain/t3CodeUpdate";

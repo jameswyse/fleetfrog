@@ -1,6 +1,6 @@
 import { TriangleAlertIcon } from "lucide-react";
 
-import { useMayRun } from "@/rpc/session.ts";
+import { useMayRun } from "#/rpc/session.ts";
 
 import { machineBlocker } from "./actionAvailability.ts";
 

@@ -2,12 +2,12 @@ import { useId, useRef, useState } from "react";
 
 import { useSearch } from "@tanstack/react-router";
 
-import { signIn, signInWithTailscale, useSession } from "@/rpc/session.ts";
-import { Button } from "@/ui/Button.tsx";
-import { formText } from "@/ui/formText.ts";
-import { FrogMark } from "@/ui/Logo.tsx";
-import { Spinner } from "@/ui/Spinner.tsx";
-import { TailscaleMark } from "@/ui/TailscaleMark.tsx";
+import { signIn, signInWithTailscale, useSession } from "#/rpc/session.ts";
+import { Button } from "#/ui/Button.tsx";
+import { formText } from "#/ui/formText.ts";
+import { FrogMark } from "#/ui/Logo.tsx";
+import { Spinner } from "#/ui/Spinner.tsx";
+import { TailscaleMark } from "#/ui/TailscaleMark.tsx";
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
 
 import { ProviderButtonContent, providerButtonClass } from "./ProviderButton.tsx";

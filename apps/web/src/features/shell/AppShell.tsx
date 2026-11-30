@@ -2,10 +2,10 @@ import { useEffect } from "react";
 
 import { Link, Outlet, useRouter } from "@tanstack/react-router";
 
-import { knownFleet, useHub, useRuns } from "@/rpc/hubConnection.ts";
-import { isSignedOut, useRole, useSession } from "@/rpc/session.ts";
-import { Logo } from "@/ui/Logo.tsx";
-import { Spinner } from "@/ui/Spinner.tsx";
+import { knownFleet, useHub, useRuns } from "#/rpc/hubConnection.ts";
+import { isSignedOut, useRole, useSession } from "#/rpc/session.ts";
+import { Logo } from "#/ui/Logo.tsx";
+import { Spinner } from "#/ui/Spinner.tsx";
 import { agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { outdatedT3Code } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 

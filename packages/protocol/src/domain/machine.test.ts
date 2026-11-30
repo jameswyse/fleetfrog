@@ -1,10 +1,10 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { SystemUsage } from "./machine.ts";
 
 describe("SystemUsage", () => {
-  it("reads disk usage reported before agents measured purgeable space", () => {
+  test("reads disk usage reported before agents measured purgeable space", () => {
     const usage = Schema.decodeSync(Schema.toCodecJson(SystemUsage))({
       disk: { totalBytes: 1000, freeBytes: 400 },
       memoryUsedBytes: null,
@@ -12,6 +12,6 @@ describe("SystemUsage", () => {
       sampledAt: "2026-10-10T00:00:00.000Z",
     });
 
-    expect(usage.disk).toStrictEqual({ totalBytes: 1000, freeBytes: 400, purgeableBytes: 0 });
+    assert.deepEqual(usage.disk, { totalBytes: 1000, freeBytes: 400, purgeableBytes: 0 });
   });
 });

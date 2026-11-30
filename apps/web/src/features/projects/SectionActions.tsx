@@ -10,10 +10,10 @@ import {
   Trash2Icon,
 } from "lucide-react";
 
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
-import { plural } from "@/ui/plural.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
+import { plural } from "#/ui/plural.ts";
 import { maximumGroupNameLength } from "@fleetfrog/protocol/domain/activity";
 import { cloneSource } from "@fleetfrog/protocol/domain/cloneDestination";
 

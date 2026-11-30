@@ -1,4 +1,4 @@
-import { plural } from "@/ui/plural.ts";
+import { plural } from "#/ui/plural.ts";
 import { schemaDrift } from "@fleetfrog/protocol/domain/t3Code";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";

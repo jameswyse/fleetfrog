@@ -2,10 +2,10 @@ import { useId, useRef, useState } from "react";
 
 import { BotIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, PinIcon } from "lucide-react";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { gitHost, HostIcon } from "@/ui/HostIcon.tsx";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { ProjectIcon } from "@/ui/ProjectIcon.tsx";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { gitHost, HostIcon } from "#/ui/HostIcon.tsx";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { RunActivity } from "../actions/RunActivity.tsx";

@@ -1,19 +1,21 @@
-import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { checkPassword, hashPassword } from "./passwords.ts";
 
-// oxlint-disable-next-line wyse/no-test-timeout-overrides -- Each hash costs scrypt's full work, and CI runs every package's tests at once, so five can outlast Vitest's default limit.
-it.effect(
+test(
   "accepts only the password that was hashed",
-  () =>
+  { timeout: 30_000 },
+  testEffect(() =>
     Effect.gen(function* () {
       const hash = yield* hashPassword("correct horse");
 
-      expect(hash).not.toContain("correct horse");
-      expect(yield* checkPassword({ password: "correct horse", hash })).toBe(true);
-      expect(yield* checkPassword({ password: "correct hors", hash })).toBe(false);
-      expect(yield* checkPassword({ password: "correct horse", hash: null })).toBe(false);
+      assert.notContains(hash, "correct horse");
+      assert.equal(yield* checkPassword({ password: "correct horse", hash }), true);
+      assert.equal(yield* checkPassword({ password: "correct hors", hash }), false);
+      assert.equal(yield* checkPassword({ password: "correct horse", hash: null }), false);
     }),
-  30_000,
+  ),
 );

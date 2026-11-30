@@ -1,5 +1,5 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { canUpdateAgent, compareVersions } from "./agentUpdate.ts";
 import { Connection } from "./fleet.ts";
@@ -7,11 +7,11 @@ import { Connection } from "./fleet.ts";
 import type { AgentCapabilities } from "./action.ts";
 
 describe("compareVersions", () => {
-  it("orders versions by each number rather than as text", () => {
-    expect(compareVersions("0.1.10", "0.2.0")).toBeLessThan(0);
-    expect(compareVersions("0.10.0", "0.9.9")).toBeGreaterThan(0);
-    expect(compareVersions("1.0.0", "0.99.99")).toBeGreaterThan(0);
-    expect(compareVersions("0.1.0", "0.1.0")).toBe(0);
+  test("orders versions by each number rather than as text", () => {
+    assert.lessThan(compareVersions("0.1.10", "0.2.0"), 0);
+    assert.greaterThan(compareVersions("0.10.0", "0.9.9"), 0);
+    assert.greaterThan(compareVersions("1.0.0", "0.99.99"), 0);
+    assert.equal(compareVersions("0.1.0", "0.1.0"), 0);
   });
 });
 
@@ -34,10 +34,10 @@ describe("canUpdateAgent", () => {
     update: null,
   });
 
-  it("needs an older agent that can update itself and whose owner allows it", () => {
-    expect(canUpdateAgent(machine({}), "0.2.0")).toBe(true);
-    expect(canUpdateAgent(machine({}), "0.1.0")).toBe(false);
-    expect(canUpdateAgent(machine({ allowedTiers: ["git"] }), "0.2.0")).toBe(false);
-    expect(canUpdateAgent(machine({ updatesItself: false }), "0.2.0")).toBe(false);
+  test("needs an older agent that can update itself and whose owner allows it", () => {
+    assert.equal(canUpdateAgent(machine({}), "0.2.0"), true);
+    assert.equal(canUpdateAgent(machine({}), "0.1.0"), false);
+    assert.equal(canUpdateAgent(machine({ allowedTiers: ["git"] }), "0.2.0"), false);
+    assert.equal(canUpdateAgent(machine({ updatesItself: false }), "0.2.0"), false);
   });
 });

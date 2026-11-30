@@ -7,14 +7,14 @@ import {
   FolderSearchIcon,
 } from "lucide-react";
 
-import { knownFleet, requestHub } from "@/rpc/hubConnection.ts";
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
+import { knownFleet, requestHub } from "#/rpc/hubConnection.ts";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
 
 import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.tsx";
 import { useStartBatch } from "../actions/useStartBatch.ts";
 
-import type { HubState } from "@/rpc/hubConnection.ts";
+import type { HubState } from "#/rpc/hubConnection.ts";
 
 export function FleetActions({ hub }: { readonly hub: HubState }) {
   const fetching = useStartBatch();

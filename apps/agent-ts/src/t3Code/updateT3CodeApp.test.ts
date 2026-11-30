@@ -1,5 +1,7 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Predicate } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { fakeT3CodeApp, installFakeT3CodeCli } from "../testing/fakeT3CodeApp.ts";
 import { temporaryDirectory } from "../testing/temporaryDirectory.ts";
@@ -56,51 +58,62 @@ const tags = (received: ReadonlyArray<unknown>) =>
   received.flatMap((message) => (Predicate.hasProperty(message, "tag") ? [message.tag] : []));
 
 describe("updateT3CodeApp", () => {
-  it.live("fails when T3 Code's server closes the connection before the commit is sent", () =>
-    Effect.gen(function* () {
-      const test = yield* setUp({
-        onPrepare: (socket) => {
-          for (const message of offered) {
-            socket.send(message);
-          }
+  test(
+    "fails when T3 Code's server closes the connection before the commit is sent",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUp({
+          onPrepare: (socket) => {
+            for (const message of offered) {
+              socket.send(message);
+            }
 
-          socket.close();
-        },
-      });
+            socket.close();
+          },
+        });
 
-      const error = yield* test.update(Effect.sleep(Duration.millis(300))).pipe(Effect.flip);
+        const error = yield* testCase.update(Effect.sleep(Duration.millis(300))).pipe(Effect.flip);
 
-      expect(error.message).toBe(
-        "T3 Code's server closed the connection before the update was ready.",
-      );
-      expect(tags(test.received)).toStrictEqual(["server.updateServerWithProgress"]);
-      expect(test.revocations()).toHaveLength(1);
-    }),
+        assert.equal(
+          error.message,
+          "T3 Code's server closed the connection before the update was ready.",
+        );
+        assert.deepEqual(tags(testCase.received), ["server.updateServerWithProgress"]);
+        assert.equal(testCase.revocations().length, 1);
+      }),
+    ),
   );
 
-  it.live("stops waiting for a WebSocket handshake that never finishes", () =>
-    Effect.gen(function* () {
-      const test = yield* setUp({ stallHandshake: true });
-      const error = yield* test.update().pipe(Effect.flip);
+  test(
+    "stops waiting for a WebSocket handshake that never finishes",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUp({ stallHandshake: true });
+        const error = yield* testCase.update().pipe(Effect.flip);
 
-      expect(error.message).toBe(
-        "Couldn't connect to T3 Code's server: it didn't answer within 30 seconds.",
-      );
-      expect(test.revocations()).toHaveLength(1);
-    }),
+        assert.equal(
+          error.message,
+          "Couldn't connect to T3 Code's server: it didn't answer within 30 seconds.",
+        );
+        assert.equal(testCase.revocations().length, 1);
+      }),
+    ),
   );
 
-  it.live("revokes its session when it's interrupted while T3 Code prepares the update", () =>
-    Effect.gen(function* () {
-      const test = yield* setUp({});
-      const running = yield* Effect.forkChild(test.update());
+  test(
+    "revokes its session when it's interrupted while T3 Code prepares the update",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUp({});
+        const running = yield* Effect.forkChild(testCase.update());
 
-      yield* Effect.sleep(Duration.millis(50)).pipe(
-        Effect.repeat({ until: () => tags(test.received).length > 0 }),
-      );
-      yield* Fiber.interrupt(running);
+        yield* Effect.sleep(Duration.millis(50)).pipe(
+          Effect.repeat({ until: () => tags(testCase.received).length > 0 }),
+        );
+        yield* Fiber.interrupt(running);
 
-      expect(test.revocations()).toHaveLength(1);
-    }),
+        assert.equal(testCase.revocations().length, 1);
+      }),
+    ),
   );
 });

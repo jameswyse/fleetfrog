@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { formatDuration } from "./formatDuration.ts";
 
@@ -8,12 +8,13 @@ const unit = (name: string, value: number) =>
   );
 
 describe("formatDuration", () => {
-  it("shows the largest unit and the next one down, leaving out an empty remainder", () => {
-    expect(formatDuration(400)).toBe(`<${unit("second", 1)}`);
-    expect(formatDuration(59_000)).toBe(unit("second", 59));
-    expect(formatDuration(252_000)).toBe(`${unit("minute", 4)} ${unit("second", 12)}`);
-    expect(formatDuration(3_600_000)).toBe(unit("hour", 1));
-    expect(formatDuration((86_400 + 3 * 3600 + 59) * 1000)).toBe(
+  test("shows the largest unit and the next one down, leaving out an empty remainder", () => {
+    assert.equal(formatDuration(400), `<${unit("second", 1)}`);
+    assert.equal(formatDuration(59_000), unit("second", 59));
+    assert.equal(formatDuration(252_000), `${unit("minute", 4)} ${unit("second", 12)}`);
+    assert.equal(formatDuration(3_600_000), unit("hour", 1));
+    assert.equal(
+      formatDuration((86_400 + 3 * 3600 + 59) * 1000),
       `${unit("day", 1)} ${unit("hour", 3)}`,
     );
   });

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
-import { OidcSettings } from "@/features/settings/access/OidcSettings.tsx";
+import { OidcSettings } from "#/features/settings/access/OidcSettings.tsx";
 
 const OidcSearch = Schema.Struct({
   enable: Schema.optionalKey(Schema.Boolean),

@@ -1,6 +1,8 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../../auth/authSettingsStore.ts";
 import { UserStore } from "../../auth/userStore.ts";
@@ -45,21 +47,24 @@ const Migrated = UserStore.layer.pipe(
 );
 
 describe("0013_tailscale_sign_in", () => {
-  it.effect("keeps sign-in as it was, with Tailscale off and users not linked to it", () =>
-    Effect.gen(function* () {
-      const auth = yield* AuthSettingsStore;
-      const users = yield* UserStore;
+  test(
+    "keeps sign-in as it was, with Tailscale off and users not linked to it",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const auth = yield* AuthSettingsStore;
+        const users = yield* UserStore;
 
-      expect(yield* SubscriptionRef.get(auth.settings)).toStrictEqual({
-        passwords: true,
-        provider: false,
-        tailscale: false,
-        gravatar: true,
-        oidc: null,
-      });
-      expect(yield* SubscriptionRef.get(users.records)).toMatchObject([
-        { email: "ada@example.com", role: "admin", tailscaleLogin: null },
-      ]);
-    }).pipe(Effect.provide(Migrated)),
+        assert.deepEqual(yield* SubscriptionRef.get(auth.settings), {
+          passwords: true,
+          provider: false,
+          tailscale: false,
+          gravatar: true,
+          oidc: null,
+        });
+        assert.match(yield* SubscriptionRef.get(users.records), [
+          { email: "ada@example.com", role: "admin", tailscaleLogin: null },
+        ]);
+      }).pipe(Effect.provide(Migrated)),
+    ),
   );
 });

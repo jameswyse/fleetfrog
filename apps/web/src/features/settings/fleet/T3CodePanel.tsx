@@ -1,4 +1,4 @@
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
 import { ReadingSummary, SchemaText } from "../integrations/T3CodeFacts.tsx";
 import { SideDetail, SidePanel } from "../SettingsSection.tsx";

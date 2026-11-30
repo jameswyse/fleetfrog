@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -83,27 +83,26 @@ describe("T3 Code lookups", () => {
     thread("Elsewhere", "/Users/dev/Projects/site", "Working"),
   ]);
 
-  it("finds threads part-way through a turn in the given folders, waiting ones first", () => {
-    expect(busyThreads(machine, [shop, fix]).map(({ title }) => title)).toStrictEqual([
-      "Needs approval",
-      "Refactor",
-    ]);
+  test("finds threads part-way through a turn in the given folders, waiting ones first", () => {
+    assert.deepEqual(
+      busyThreads(machine, [shop, fix]).map(({ title }) => title),
+      ["Needs approval", "Refactor"],
+    );
   });
 
-  it("lists a folder's threads that aren't archived", () => {
-    expect(threadsAt(machine, shop).map(({ title }) => title)).toStrictEqual([
-      "Refactor",
-      "Needs approval",
-      "Done",
-    ]);
+  test("lists a folder's threads that aren't archived", () => {
+    assert.deepEqual(
+      threadsAt(machine, shop).map(({ title }) => title),
+      ["Refactor", "Needs approval", "Done"],
+    );
   });
 
-  it("finds the thread a worktree was made for, even once it's archived", () => {
-    expect(worktreeThread(machine, fix)?.title).toBe("Fix bug");
-    expect(worktreeThread(machine, shop)).toBeUndefined();
+  test("finds the thread a worktree was made for, even once it's archived", () => {
+    assert.equal(worktreeThread(machine, fix)?.title, "Fix bug");
+    assert.equal(worktreeThread(machine, shop), undefined);
   });
 
-  it("finds nothing while the integration is off", () => {
-    expect(busyThreads({ ...machine, t3Code: null }, [shop])).toStrictEqual([]);
+  test("finds nothing while the integration is off", () => {
+    assert.deepEqual(busyThreads({ ...machine, t3Code: null }, [shop]), []);
   });
 });

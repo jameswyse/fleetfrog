@@ -1,8 +1,9 @@
-import { expect, it } from "@effect/vitest";
 import { Effect, Layer, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
 
 import { defaultIntegrationSettings } from "@fleetfrog/protocol/domain/t3Code";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineStore } from "../../machines/machineStore.ts";
 import { IntegrationsStore } from "../../settings/integrationsStore.ts";
@@ -40,19 +41,23 @@ const MigratedDatabase = upgradedTestDatabase(
   }),
 );
 
-it.effect("keeps machines and settings readable, with nothing read from T3 Code yet", () =>
-  Effect.gen(function* () {
-    const machines = yield* (yield* MachineStore).all;
-    const integrations = yield* SubscriptionRef.get((yield* IntegrationsStore).settings);
+test(
+  "keeps machines and settings readable, with nothing read from T3 Code yet",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* (yield* MachineStore).all;
+      const integrations = yield* SubscriptionRef.get((yield* IntegrationsStore).settings);
 
-    expect(machines.map(({ info, t3Code }) => [info.hostname, t3Code])).toStrictEqual([
-      ["studio", null],
-    ]);
-    expect(integrations).toStrictEqual(defaultIntegrationSettings);
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(MachineStore.layer, IntegrationsStore.layer).pipe(
-        Layer.provide(MigratedDatabase),
+      assert.deepEqual(
+        machines.map(({ info, t3Code }) => [info.hostname, t3Code]),
+        [["studio", null]],
+      );
+      assert.deepEqual(integrations, defaultIntegrationSettings);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(MachineStore.layer, IntegrationsStore.layer).pipe(
+          Layer.provide(MigratedDatabase),
+        ),
       ),
     ),
   ),

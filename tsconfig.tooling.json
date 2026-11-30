@@ -5,9 +5,6 @@
     "types": ["node"]
   },
   "include": [
-    "apps/*/vitest.config.ts",
-    "packages/*/vitest.config.ts",
-    "tools/vitest/**/*.ts",
     "tools/e2e/**/*.ts",
     "tools/demo/**/*.ts",
     "tests/e2e/**/*.ts",

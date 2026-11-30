@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { plural } from "@/ui/plural.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { plural } from "#/ui/plural.ts";
 
 import { ChangesChoice } from "../actions/ChangesChoice.tsx";
 import { StashPopInstructions } from "../actions/StashPopInstructions.tsx";

@@ -3,10 +3,10 @@ import { useActionState, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { DateTime } from "effect";
 
-import { knownFleet, requestHub, useHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { RelativeTime, useNow } from "@/ui/RelativeTime.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, requestHub, useHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { RelativeTime, useNow } from "#/ui/RelativeTime.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 

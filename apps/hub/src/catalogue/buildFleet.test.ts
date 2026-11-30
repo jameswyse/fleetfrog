@@ -1,5 +1,5 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -62,7 +62,7 @@ function checkout(path: string, identity: RepositoryIdentity) {
 }
 
 describe("buildFleet", () => {
-  it("groups checkouts of the same remote across machines and paths into one repository", () => {
+  test("groups checkouts of the same remote across machines and paths into one repository", () => {
     const shop: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/shop" };
 
     const fleet = buildFleet({
@@ -98,19 +98,19 @@ describe("buildFleet", () => {
       integrations: defaultIntegrationSettings,
     });
 
-    expect(fleet.repositories).toHaveLength(1);
-    expect(fleet.repositories[0]?.name).toBe("shop");
-    expect(fleet.repositories[0]?.checkouts.map(({ machineId }) => machineId)).toStrictEqual([
-      laptop,
-      desktop,
-    ]);
-    expect(fleet.machines.map(({ connection }) => connection._tag)).toStrictEqual([
-      "Online",
-      "Offline",
-    ]);
+    assert.equal(fleet.repositories.length, 1);
+    assert.equal(fleet.repositories[0]?.name, "shop");
+    assert.deepEqual(
+      fleet.repositories[0]?.checkouts.map(({ machineId }) => machineId),
+      [laptop, desktop],
+    );
+    assert.deepEqual(
+      fleet.machines.map(({ connection }) => connection._tag),
+      ["Online", "Offline"],
+    );
   });
 
-  it("pairs each configured discovery folder with what the agent last found there", () => {
+  test("pairs each configured discovery folder with what the agent last found there", () => {
     const fleet = buildFleet({
       machines: [machine(laptop, "laptop")],
       checkouts: [],
@@ -124,13 +124,13 @@ describe("buildFleet", () => {
       integrations: defaultIntegrationSettings,
     });
 
-    expect(fleet.machines[0]?.discoveryRoots).toStrictEqual([
+    assert.deepEqual(fleet.machines[0]?.discoveryRoots, [
       { path: "~/Projects", status: "Folder" },
       { path: "~/Code", status: null },
     ]);
   });
 
-  it("names local-only repositories after their most common directory and sorts by name", () => {
+  test("names local-only repositories after their most common directory and sorts by name", () => {
     const notes: RepositoryIdentity = { _tag: "RootCommit", sha: "abc123" };
     const api: RepositoryIdentity = { _tag: "Remote", host: "gitlab.com", path: "group/sub/API" };
 
@@ -152,10 +152,13 @@ describe("buildFleet", () => {
       integrations: defaultIntegrationSettings,
     });
 
-    expect(fleet.repositories.map(({ name }) => name)).toStrictEqual(["API", "notes"]);
+    assert.deepEqual(
+      fleet.repositories.map(({ name }) => name),
+      ["API", "notes"],
+    );
   });
 
-  it("labels a repository with its owner only when another shares its name", () => {
+  test("labels a repository with its owner only when another shares its name", () => {
     const remote = (host: string, path: string) =>
       ({
         _tag: "Remote",
@@ -197,13 +200,16 @@ describe("buildFleet", () => {
       integrations: defaultIntegrationSettings,
     });
 
-    expect(fleet.repositories.map(({ name, label }) => [name, label])).toStrictEqual([
-      ["dhf", "acme/web/dhf"],
-      ["DHF", "airteamaus/DHF"],
-      ["dhf", "dhf (abc1234)"],
-      ["dhf", "jameswyse/dhf"],
-      ["shop", "shop"],
-    ]);
+    assert.deepEqual(
+      fleet.repositories.map(({ name, label }) => [name, label]),
+      [
+        ["dhf", "acme/web/dhf"],
+        ["DHF", "airteamaus/DHF"],
+        ["dhf", "dhf (abc1234)"],
+        ["dhf", "jameswyse/dhf"],
+        ["shop", "shop"],
+      ],
+    );
   });
 
   describe("with T3 Code", () => {
@@ -283,32 +289,47 @@ describe("buildFleet", () => {
         integrations,
       });
 
-    it("names each repository after its most recently changed project, keeping names apart", () => {
+    test("names each repository after its most recently changed project, keeping names apart", () => {
       const fleet = build(defaultIntegrationSettings);
 
-      expect(fleet.repositories.map(({ label, icon }) => [label, icon])).toStrictEqual([
-        ["blog", null],
-        ["Blog (site)", null],
-        ["Storefront", { _tag: "Lucide", name: "store", color: "amber" }],
-      ]);
+      assert.deepEqual(
+        fleet.repositories.map(({ label, icon }) => [label, icon]),
+        [
+          ["blog", null],
+          ["Blog (site)", null],
+          ["Storefront", { _tag: "Lucide", name: "store", color: "amber" }],
+        ],
+      );
     });
 
-    it("leaves names, icons and machines' readings alone while it's off", () => {
+    test("leaves names, icons and machines' readings alone while it's off", () => {
       const fleet = build({
         t3Code: { enabled: false, projectAppearance: true, discoverProjects: true },
       });
 
-      expect(fleet.repositories.map(({ label }) => label)).toStrictEqual(["blog", "shop", "site"]);
-      expect(fleet.machines.map(({ t3Code }) => t3Code)).toStrictEqual([null, null]);
+      assert.deepEqual(
+        fleet.repositories.map(({ label }) => label),
+        ["blog", "shop", "site"],
+      );
+      assert.deepEqual(
+        fleet.machines.map(({ t3Code }) => t3Code),
+        [null, null],
+      );
     });
 
-    it("keeps repository names while project names and icons are turned off", () => {
+    test("keeps repository names while project names and icons are turned off", () => {
       const fleet = build({
         t3Code: { enabled: true, projectAppearance: false, discoverProjects: true },
       });
 
-      expect(fleet.repositories.map(({ label }) => label)).toStrictEqual(["blog", "shop", "site"]);
-      expect(fleet.machines.every(({ t3Code }) => t3Code !== null)).toBe(true);
+      assert.deepEqual(
+        fleet.repositories.map(({ label }) => label),
+        ["blog", "shop", "site"],
+      );
+      assert.equal(
+        fleet.machines.every(({ t3Code }) => t3Code !== null),
+        true,
+      );
     });
   });
 });

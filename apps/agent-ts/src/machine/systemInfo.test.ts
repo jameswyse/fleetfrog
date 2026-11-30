@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, test } from "ubqtest";
 
 import {
   kindFromAppleName,
@@ -12,79 +12,85 @@ import {
 } from "./systemInfo.ts";
 
 describe("system info parsing", () => {
-  it("reads the distribution's pretty name, quoted or not", () => {
-    expect(parseOsRelease('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 26.04 LTS"\nID=ubuntu\n')).toBe(
+  test("reads the distribution's pretty name, quoted or not", () => {
+    assert.equal(
+      parseOsRelease('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 26.04 LTS"\nID=ubuntu\n'),
       "Ubuntu 26.04 LTS",
     );
-    expect(parseOsRelease("PRETTY_NAME=Arch Linux\n")).toBe("Arch Linux");
-    expect(parseOsRelease("NAME=Alpine\n")).toBeNull();
+    assert.equal(parseOsRelease("PRETTY_NAME=Arch Linux\n"), "Arch Linux");
+    assert.equal(parseOsRelease("NAME=Alpine\n"), null);
   });
 
-  it("reads Git's version number, including platform suffixes", () => {
-    expect(parseGitVersion("git version 2.53.0\n")).toBe("2.53.0");
-    expect(parseGitVersion("git version 2.50.1 (Apple Git-155)\n")).toBe("2.50.1");
-    expect(parseGitVersion("command not found")).toBeNull();
+  test("reads Git's version number, including platform suffixes", () => {
+    assert.equal(parseGitVersion("git version 2.53.0\n"), "2.53.0");
+    assert.equal(parseGitVersion("git version 2.50.1 (Apple Git-155)\n"), "2.50.1");
+    assert.equal(parseGitVersion("command not found"), null);
   });
 
-  it("splits the Mac's model name from its detail, as About This Mac shows them", () => {
-    expect(
+  test("splits the Mac's model name from its detail, as About This Mac shows them", () => {
+    assert.deepEqual(
       parseProductName('  | |   "product-name" = <"MacBook Pro (13-inch, M1, 2020)">\n'),
-    ).toStrictEqual({ name: "MacBook Pro", detail: "13-inch, M1, 2020" });
-    expect(parseProductName('"product-name" = <"Mac mini (2024)">')).toStrictEqual({
+      { name: "MacBook Pro", detail: "13-inch, M1, 2020" },
+    );
+    assert.deepEqual(parseProductName('"product-name" = <"Mac mini (2024)">'), {
       name: "Mac mini",
       detail: "2024",
     });
-    expect(parseProductName('"product-name" = <"Virtual Mac">')).toStrictEqual({
+    assert.deepEqual(parseProductName('"product-name" = <"Virtual Mac">'), {
       name: "Virtual Mac",
       detail: null,
     });
-    expect(parseProductName("")).toBeNull();
+    assert.equal(parseProductName(""), null);
   });
 
-  it("reads a Mac's kind from its marketing name or model identifier", () => {
-    expect(kindFromAppleName("Mac mini")).toBe("mac-mini");
-    expect(kindFromAppleName("Macmini8,1")).toBe("mac-mini");
-    expect(kindFromAppleName("Mac Studio")).toBe("mac-studio");
-    expect(kindFromAppleName("MacBook Pro")).toBe("laptop");
-    expect(kindFromAppleName("iMac")).toBe("desktop");
-    expect(kindFromAppleName("Virtual Mac")).toBeNull();
+  test("reads a Mac's kind from its marketing name or model identifier", () => {
+    assert.equal(kindFromAppleName("Mac mini"), "mac-mini");
+    assert.equal(kindFromAppleName("Macmini8,1"), "mac-mini");
+    assert.equal(kindFromAppleName("Mac Studio"), "mac-studio");
+    assert.equal(kindFromAppleName("MacBook Pro"), "laptop");
+    assert.equal(kindFromAppleName("iMac"), "desktop");
+    assert.equal(kindFromAppleName("Virtual Mac"), null);
   });
 
-  it("reads a Linux machine's kind from its firmware, with any virtual machine as a cloud VM", () => {
+  test("reads a Linux machine's kind from its firmware, with any virtual machine as a cloud VM", () => {
     const firmware = { chassisType: null, vendor: null, product: null };
 
-    expect(
+    assert.equal(
       kindFromFirmware({
         ...firmware,
         vendor: "QEMU",
         product: "Standard PC (i440FX + PIIX, 1996)",
       }),
-    ).toBe("cloud");
-    expect(
+      "cloud",
+    );
+    assert.equal(
       kindFromFirmware({
         ...firmware,
         vendor: "Microsoft Corporation",
         product: "Virtual Machine",
       }),
-    ).toBe("cloud");
-    expect(
+      "cloud",
+    );
+    assert.equal(
       kindFromFirmware({ chassisType: "9", vendor: "Microsoft Corporation", product: "Surface" }),
-    ).toBe("laptop");
-    expect(kindFromFirmware({ ...firmware, chassisType: "23", vendor: "Dell Inc." })).toBe(
+      "laptop",
+    );
+    assert.equal(
+      kindFromFirmware({ ...firmware, chassisType: "23", vendor: "Dell Inc." }),
       "server",
     );
-    expect(kindFromFirmware({ ...firmware, product: "MacBookAir10,1" })).toBe("laptop");
-    expect(kindFromFirmware({ ...firmware, chassisType: "12" })).toBeNull();
+    assert.equal(kindFromFirmware({ ...firmware, product: "MacBookAir10,1" }), "laptop");
+    assert.equal(kindFromFirmware({ ...firmware, chassisType: "12" }), null);
   });
 
-  it("names the hypervisor, or none on a physical machine", () => {
-    expect(parseHypervisor("kvm\n")).toBe("KVM");
-    expect(parseHypervisor("microsoft\n")).toBe("Hyper-V");
-    expect(parseHypervisor("acrn\n")).toBe("acrn");
-    expect(parseHypervisor("none\n")).toBeNull();
+  test("names the hypervisor, or none on a physical machine", () => {
+    assert.equal(parseHypervisor("kvm\n"), "KVM");
+    assert.equal(parseHypervisor("microsoft\n"), "Hyper-V");
+    assert.equal(parseHypervisor("acrn\n"), "acrn");
+    assert.equal(parseHypervisor("none\n"), null);
   });
 
-  it("counts app, wired and compressed memory from vm_stat, leaving out caches", () => {
+  test("counts app, wired and compressed memory from vm_stat, leaving out caches", () => {
     const output = [
       "Mach Virtual Memory Statistics: (page size of 16384 bytes)",
       "Pages free:                                     7022.",
@@ -98,13 +104,13 @@ describe("system info parsing", () => {
       "Pages occupied by compressor:                  93297.",
     ].join("\n");
 
-    expect(parseVmStat(output)).toBe(631_388 * 16_384);
-    expect(parseVmStat("Pages free: 12.")).toBeNull();
+    assert.equal(parseVmStat(output), 631_388 * 16_384);
+    assert.equal(parseVmStat("Pages free: 12."), null);
   });
 
-  it("reads the capacity macOS frees for important use", () => {
-    expect(parseImportantCapacity("48079333913\n")).toBe(48_079_333_913);
-    expect(parseImportantCapacity("\n")).toBeNull();
-    expect(parseImportantCapacity("undefined\n")).toBeNull();
+  test("reads the capacity macOS frees for important use", () => {
+    assert.equal(parseImportantCapacity("48079333913\n"), 48_079_333_913);
+    assert.equal(parseImportantCapacity("\n"), null);
+    assert.equal(parseImportantCapacity("undefined\n"), null);
   });
 });

@@ -3,9 +3,11 @@ import { createServer, request } from "node:http";
 import path from "node:path";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
-import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, FileSystem, Layer, Option, PlatformError } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
   clientAddress,
@@ -55,32 +57,35 @@ const socketPathInTempFolder = Effect.gen(function* () {
 });
 
 describe("the dashboard socket", () => {
-  it.effect("trusts Serve's headers only on connections through the socket", () =>
-    Effect.gen(function* () {
-      const socketPath = yield* socketPathInTempFolder;
-      const server = createServer();
+  test(
+    "trusts Serve's headers only on connections through the socket",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const socketPath = yield* socketPathInTempFolder;
+        const server = createServer();
 
-      const context = yield* Layer.build(
-        Layer.effectDiscard(listenOnServeSocket(server, socketPath)).pipe(
-          Layer.provideMerge(HttpRouter.serve(probe)),
-          Layer.provideMerge(NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" })),
-        ),
-      );
+        const context = yield* Layer.build(
+          Layer.effectDiscard(listenOnServeSocket(server, socketPath)).pipe(
+            Layer.provideMerge(HttpRouter.serve(probe)),
+            Layer.provideMerge(NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" })),
+          ),
+        );
 
-      const { address } = Context.get(context, HttpServer.HttpServer);
-      const port = address._tag === "UnixPathAddress" ? 0 : address.port;
+        const { address } = Context.get(context, HttpServer.HttpServer);
+        const port = address._tag === "UnixPathAddress" ? 0 : address.port;
 
-      expect(yield* get({ port })).toStrictEqual({
-        identity: null,
-        host: `localhost:${port}`,
-        address: "127.0.0.1",
-      });
-      expect(yield* get({ socketPath })).toStrictEqual({
-        identity: { login: "ada@example.com", name: "Ada" },
-        host: "fleetfrog.tail1234.ts.net",
-        address: "100.64.0.7",
-      });
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+        assert.deepEqual(yield* get({ port }), {
+          identity: null,
+          host: `localhost:${port}`,
+          address: "127.0.0.1",
+        });
+        assert.deepEqual(yield* get({ socketPath }), {
+          identity: { login: "ada@example.com", name: "Ada" },
+          host: "fleetfrog.tail1234.ts.net",
+          address: "100.64.0.7",
+        });
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    ),
   );
 });
 
@@ -115,50 +120,57 @@ const refusingRemoval = Layer.effect(FileSystem.FileSystem)(
 ).pipe(Layer.provide(NodeFileSystem.layer));
 
 describe("a socket left by an earlier run", () => {
-  it.effect("is replaced", () =>
-    Effect.gen(function* () {
-      const socketPath = yield* staleSocket;
-      const server = createServer();
+  test(
+    "is replaced",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const socketPath = yield* staleSocket;
+        const server = createServer();
 
-      yield* Layer.build(
-        Layer.effectDiscard(listenOnServeSocket(server, socketPath)).pipe(
-          Layer.provideMerge(HttpRouter.serve(probe)),
-          Layer.provideMerge(NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" })),
-        ),
-      );
+        yield* Layer.build(
+          Layer.effectDiscard(listenOnServeSocket(server, socketPath)).pipe(
+            Layer.provideMerge(HttpRouter.serve(probe)),
+            Layer.provideMerge(NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" })),
+          ),
+        );
 
-      expect(yield* get({ socketPath })).toMatchObject({ host: "fleetfrog.tail1234.ts.net" });
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+        assert.match(yield* get({ socketPath }), { host: "fleetfrog.tail1234.ts.net" });
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    ),
   );
 
-  it.effect("fails startup naming the socket when it can't be removed", () =>
-    Effect.gen(function* () {
-      const socketPath = yield* staleSocket;
+  test(
+    "fails startup naming the socket when it can't be removed",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const socketPath = yield* staleSocket;
 
-      const error = yield* listenOnServeSocket(createServer(), socketPath).pipe(
-        Effect.provide(refusingRemoval),
-        Effect.flip,
-      );
+        const error = yield* listenOnServeSocket(createServer(), socketPath).pipe(
+          Effect.provide(refusingRemoval),
+          Effect.flip,
+        );
 
-      expect(error).toMatchObject({
-        _tag: "ServeSocketError",
-        path: socketPath,
-        cause: { reason: { _tag: "PermissionDenied", method: "remove" } },
-      });
-    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+        assert.match(error, {
+          _tag: "ServeSocketError",
+          path: socketPath,
+          cause: { reason: { _tag: "PermissionDenied", method: "remove" } },
+        });
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    ),
   );
 });
 
 describe("decodeHeaderWords", () => {
-  it("leaves plain values as they are", () => {
-    expect(decodeHeaderWords("Ada Lovelace")).toBe("Ada Lovelace");
+  test("leaves plain values as they are", () => {
+    assert.equal(decodeHeaderWords("Ada Lovelace"), "Ada Lovelace");
   });
 
-  it("decodes the words Tailscale uses for names outside ASCII", () => {
-    expect(decodeHeaderWords("=?utf-8?q?Zo=C3=AB_M=C3=BCller?=")).toBe("Zoë Müller");
-    expect(decodeHeaderWords("=?utf-8?q?Zo=C3=AB?= =?utf-8?q?_M=C3=BCller=5F?=")).toBe(
+  test("decodes the words Tailscale uses for names outside ASCII", () => {
+    assert.equal(decodeHeaderWords("=?utf-8?q?Zo=C3=AB_M=C3=BCller?="), "Zoë Müller");
+    assert.equal(
+      decodeHeaderWords("=?utf-8?q?Zo=C3=AB?= =?utf-8?q?_M=C3=BCller=5F?="),
       "Zoë Müller_",
     );
-    expect(decodeHeaderWords("=?utf-8?q?Zo=C3=AB?= Smith")).toBe("Zoë Smith");
+    assert.equal(decodeHeaderWords("=?utf-8?q?Zo=C3=AB?= Smith"), "Zoë Smith");
   });
 });

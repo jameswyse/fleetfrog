@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 
-import { formText } from "@/ui/formText.ts";
+import { formText } from "#/ui/formText.ts";
 import { Email, minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
 
 export const decodeEmail = Schema.decodeUnknownOption(Email);

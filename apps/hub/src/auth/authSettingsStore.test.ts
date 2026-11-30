@@ -1,5 +1,7 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Context, Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -51,71 +53,80 @@ const turnOffUnlessLast = (method: keyof SignInSwitches) =>
   );
 
 describe("AuthSettingsStore", () => {
-  it.effect("applies changes queued behind another write to the settings that write left", () =>
-    Effect.gen(function* () {
-      const auth = yield* AuthSettingsStore;
+  test(
+    "applies changes queued behind another write to the settings that write left",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const auth = yield* AuthSettingsStore;
 
-      yield* auth.update((current) => ({ ...current, gravatar: true, passwords: false }));
+        yield* auth.update((current) => ({ ...current, gravatar: true, passwords: false }));
 
-      yield* whileAnotherWriteHoldsTheSettings(
-        Effect.all(
-          [
-            auth.update((current) => ({ ...current, gravatar: false })),
-            auth.update((current) => ({ ...current, passwords: true })),
-          ],
-          { concurrency: "unbounded" },
-        ),
-      );
+        yield* whileAnotherWriteHoldsTheSettings(
+          Effect.all(
+            [
+              auth.update((current) => ({ ...current, gravatar: false })),
+              auth.update((current) => ({ ...current, passwords: true })),
+            ],
+            { concurrency: "unbounded" },
+          ),
+        );
 
-      expect(yield* reloaded).toMatchObject({ gravatar: false, passwords: true });
-    }).pipe(Effect.scoped, Effect.provide(TestStore)),
+        assert.match(yield* reloaded, { gravatar: false, passwords: true });
+      }).pipe(Effect.scoped, Effect.provide(TestStore)),
+    ),
   );
 
-  it.effect("checks each queued change against the settings the previous change left", () =>
-    Effect.gen(function* () {
-      const auth = yield* AuthSettingsStore;
+  test(
+    "checks each queued change against the settings the previous change left",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const auth = yield* AuthSettingsStore;
 
-      yield* auth.update((current) => ({
-        ...current,
-        passwords: true,
-        provider: true,
-        tailscale: false,
-      }));
+        yield* auth.update((current) => ({
+          ...current,
+          passwords: true,
+          provider: true,
+          tailscale: false,
+        }));
 
-      const applied = yield* whileAnotherWriteHoldsTheSettings(
-        Effect.all([turnOffUnlessLast("passwords"), turnOffUnlessLast("provider")], {
-          concurrency: "unbounded",
-        }),
-      );
+        const applied = yield* whileAnotherWriteHoldsTheSettings(
+          Effect.all([turnOffUnlessLast("passwords"), turnOffUnlessLast("provider")], {
+            concurrency: "unbounded",
+          }),
+        );
 
-      const { passwords, provider } = yield* reloaded;
+        const { passwords, provider } = yield* reloaded;
 
-      expect(applied.filter(Boolean)).toHaveLength(1);
-      expect([passwords, provider].filter(Boolean)).toHaveLength(1);
-    }).pipe(Effect.scoped, Effect.provide(TestStore)),
+        assert.equal(applied.filter(Boolean).length, 1);
+        assert.equal([passwords, provider].filter(Boolean).length, 1);
+      }).pipe(Effect.scoped, Effect.provide(TestStore)),
+    ),
   );
 
-  it.effect("leaves the settings untouched when a change returns them unchanged", () =>
-    Effect.gen(function* () {
-      const auth = yield* AuthSettingsStore;
+  test(
+    "leaves the settings untouched when a change returns them unchanged",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const auth = yield* AuthSettingsStore;
 
-      yield* auth.update((current) => ({ ...current, gravatar: true }));
+        yield* auth.update((current) => ({ ...current, gravatar: true }));
 
-      const subscribed = yield* Deferred.make<void>();
+        const subscribed = yield* Deferred.make<void>();
 
-      const published = yield* SubscriptionRef.changes(auth.settings).pipe(
-        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
-        Stream.map(({ gravatar }) => gravatar),
-        Stream.take(2),
-        Stream.runCollect,
-        Effect.forkScoped,
-      );
+        const published = yield* SubscriptionRef.changes(auth.settings).pipe(
+          Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+          Stream.map(({ gravatar }) => gravatar),
+          Stream.take(2),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
 
-      yield* Deferred.await(subscribed);
-      yield* auth.modify((current) => [undefined, current]);
-      yield* auth.update((current) => ({ ...current, gravatar: false }));
+        yield* Deferred.await(subscribed);
+        yield* auth.modify((current) => [undefined, current]);
+        yield* auth.update((current) => ({ ...current, gravatar: false }));
 
-      expect(yield* Fiber.join(published)).toStrictEqual([true, false]);
-    }).pipe(Effect.scoped, Effect.provide(TestStore)),
+        assert.deepEqual(yield* Fiber.join(published), [true, false]);
+      }).pipe(Effect.scoped, Effect.provide(TestStore)),
+    ),
   );
 });

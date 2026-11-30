@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -79,7 +79,7 @@ function fleetOf(machines: ReadonlyArray<Machine>) {
 }
 
 describe("t3CodeIssues", () => {
-  it("flags unreadable databases and schemas either side of the supported one", () => {
+  test("flags unreadable databases and schemas either side of the supported one", () => {
     const fleet = fleetOf([
       machine("aaaaaaaa-0000-4000-8000-000000000000", read(supportedT3CodeSchema.migration)),
       machine("bbbbbbbb-0000-4000-8000-000000000000", read(supportedT3CodeSchema.migration + 1)),
@@ -94,20 +94,21 @@ describe("t3CodeIssues", () => {
       machine("99999999-0000-4000-8000-000000000000", read(supportedT3CodeSchema.migration, 2)),
     ]);
 
-    expect(
+    assert.deepEqual(
       t3CodeIssues(fleet).map((issue) => [
         issue.machines.map((each) => each.info.hostname),
         issue._tag === "Drift" ? issue.direction : issue._tag,
       ]),
-    ).toStrictEqual([
-      [["bbbb"], "Newer"],
-      [["cccc"], "Older"],
-      [["dddd"], "Unreadable"],
-      [["9999"], "UnreadRecords"],
-    ]);
+      [
+        [["bbbb"], "Newer"],
+        [["cccc"], "Older"],
+        [["dddd"], "Unreadable"],
+        [["9999"], "UnreadRecords"],
+      ],
+    );
   });
 
-  it("reports machines on the same schema once", () => {
+  test("reports machines on the same schema once", () => {
     const fleet = fleetOf([
       machine("aaaaaaaa-0000-4000-8000-000000000000", read(supportedT3CodeSchema.migration + 1)),
       machine("bbbbbbbb-0000-4000-8000-000000000000", read(supportedT3CodeSchema.migration + 1)),
@@ -116,16 +117,16 @@ describe("t3CodeIssues", () => {
 
     const issues = t3CodeIssues(fleet);
 
-    expect(issues.map((issue) => issue.machines.map((each) => each.info.hostname))).toStrictEqual([
-      ["aaaa", "bbbb"],
-      ["cccc"],
-    ]);
-    expect(issues.map(describeIssue)[0]).toContain("T3 Code on aaaa and bbbb ");
+    assert.deepEqual(
+      issues.map((issue) => issue.machines.map((each) => each.info.hostname)),
+      [["aaaa", "bbbb"], ["cccc"]],
+    );
+    assert.contains(issues.map(describeIssue)[0], "T3 Code on aaaa and bbbb ");
   });
 });
 
 describe("t3CodeNeedsAttention", () => {
-  it("ignores schema drift but not records it couldn't read", () => {
+  test("ignores schema drift but not records it couldn't read", () => {
     const drifted = machine(
       "aaaaaaaa-0000-4000-8000-000000000000",
       read(supportedT3CodeSchema.migration + 1),
@@ -136,7 +137,7 @@ describe("t3CodeNeedsAttention", () => {
       read(supportedT3CodeSchema.migration, 1),
     );
 
-    expect(t3CodeNeedsAttention(fleetOf([drifted]))).toBe(false);
-    expect(t3CodeNeedsAttention(fleetOf([drifted, unread]))).toBe(true);
+    assert.equal(t3CodeNeedsAttention(fleetOf([drifted])), false);
+    assert.equal(t3CodeNeedsAttention(fleetOf([drifted, unread])), true);
   });
 });

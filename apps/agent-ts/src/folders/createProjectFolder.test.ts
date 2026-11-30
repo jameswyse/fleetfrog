@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { temporaryDirectory } from "../testing/temporaryDirectory.ts";
 import { createProjectFolder } from "./createProjectFolder.ts";
@@ -33,70 +35,85 @@ const setUp = (options: {
   });
 
 describe("createProjectFolder", () => {
-  it.effect("creates a missing project folder with its parents, and records it", () =>
-    Effect.gen(function* () {
-      const { home, audit, create } = yield* setUp({ roots: ["~/Other Projects/client"] });
+  test(
+    "creates a missing project folder with its parents, and records it",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { home, audit, create } = yield* setUp({ roots: ["~/Other Projects/client"] });
 
-      expect(yield* create("~/Other Projects/client")).toStrictEqual({ _tag: "Created" });
-      expect(statSync(path.join(home, "Other Projects", "client")).isDirectory()).toBe(true);
-      expect(audit).toStrictEqual([
-        { event: "FolderCreated", path: path.join(home, "Other Projects", "client") },
-      ]);
-    }),
+        assert.deepEqual(yield* create("~/Other Projects/client"), { _tag: "Created" });
+        assert.equal(statSync(path.join(home, "Other Projects", "client")).isDirectory(), true);
+        assert.deepEqual(audit, [
+          { event: "FolderCreated", path: path.join(home, "Other Projects", "client") },
+        ]);
+      }),
+    ),
   );
 
-  it.effect("leaves a folder that is already there alone", () =>
-    Effect.gen(function* () {
-      const { home, audit, create } = yield* setUp({ roots: ["~/Code"] });
+  test(
+    "leaves a folder that is already there alone",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { home, audit, create } = yield* setUp({ roots: ["~/Code"] });
 
-      mkdirSync(path.join(home, "Code"));
+        mkdirSync(path.join(home, "Code"));
 
-      expect(yield* create("~/Code")).toStrictEqual({ _tag: "AlreadyThere" });
-      expect(audit).toStrictEqual([]);
-    }),
+        assert.deepEqual(yield* create("~/Code"), { _tag: "AlreadyThere" });
+        assert.deepEqual(audit, []);
+      }),
+    ),
   );
 
-  it.effect("creates nothing that isn't a project folder, is hidden or is refused", () =>
-    Effect.gen(function* () {
-      const configured = yield* setUp({ roots: ["~/Code", "~/.config/autostart"] });
+  test(
+    "creates nothing that isn't a project folder, is hidden or is refused",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const configured = yield* setUp({ roots: ["~/Code", "~/.config/autostart"] });
 
-      expect((yield* configured.create("~/Elsewhere"))._tag).toBe("Failed");
-      expect((yield* configured.create("~/.config/autostart"))._tag).toBe("Failed");
-      expect(existsSync(path.join(configured.home, "Elsewhere"))).toBe(false);
-      expect(existsSync(path.join(configured.home, ".config"))).toBe(false);
+        assert.equal((yield* configured.create("~/Elsewhere"))._tag, "Failed");
+        assert.equal((yield* configured.create("~/.config/autostart"))._tag, "Failed");
+        assert.equal(existsSync(path.join(configured.home, "Elsewhere")), false);
+        assert.equal(existsSync(path.join(configured.home, ".config")), false);
 
-      const denied = yield* setUp({ roots: ["~/Code"], policy: { allowedTiers: [] } });
+        const denied = yield* setUp({ roots: ["~/Code"], policy: { allowedTiers: [] } });
 
-      expect((yield* denied.create("~/Code"))._tag).toBe("Failed");
-      expect(existsSync(path.join(denied.home, "Code"))).toBe(false);
-    }),
+        assert.equal((yield* denied.create("~/Code"))._tag, "Failed");
+        assert.equal(existsSync(path.join(denied.home, "Code")), false);
+      }),
+    ),
   );
 
-  it.effect("says so when a file is in the folder's place", () =>
-    Effect.gen(function* () {
-      const { home, create } = yield* setUp({ roots: ["~/Code"] });
+  test(
+    "says so when a file is in the folder's place",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { home, create } = yield* setUp({ roots: ["~/Code"] });
 
-      writeFileSync(path.join(home, "Code"), "not a folder");
+        writeFileSync(path.join(home, "Code"), "not a folder");
 
-      expect(yield* create("~/Code")).toMatchObject({ _tag: "Failed" });
-    }),
+        assert.match(yield* create("~/Code"), { _tag: "Failed" });
+      }),
+    ),
   );
 
-  it.effect("creates the Archive folder only when cleanup actions are allowed", () =>
-    Effect.gen(function* () {
-      const allowed = yield* setUp({
-        roots: ["~/Projects"],
-        archiveFolder: "~/Projects/Archive",
-        policy: { allowedTiers: ["git", "cleanup"] },
-      });
+  test(
+    "creates the Archive folder only when cleanup actions are allowed",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const allowed = yield* setUp({
+          roots: ["~/Projects"],
+          archiveFolder: "~/Projects/Archive",
+          policy: { allowedTiers: ["git", "cleanup"] },
+        });
 
-      expect(yield* allowed.create("~/Projects/Archive")).toMatchObject({ _tag: "Created" });
-      expect(statSync(path.join(allowed.home, "Projects", "Archive")).isDirectory()).toBe(true);
+        assert.match(yield* allowed.create("~/Projects/Archive"), { _tag: "Created" });
+        assert.equal(statSync(path.join(allowed.home, "Projects", "Archive")).isDirectory(), true);
 
-      const denied = yield* setUp({ roots: ["~/Projects"], archiveFolder: "~/Projects/Archive" });
+        const denied = yield* setUp({ roots: ["~/Projects"], archiveFolder: "~/Projects/Archive" });
 
-      expect(yield* denied.create("~/Projects/Archive")).toMatchObject({ _tag: "Failed" });
-      expect(existsSync(path.join(denied.home, "Projects", "Archive"))).toBe(false);
-    }),
+        assert.match(yield* denied.create("~/Projects/Archive"), { _tag: "Failed" });
+        assert.equal(existsSync(path.join(denied.home, "Projects", "Archive")), false);
+      }),
+    ),
   );
 });

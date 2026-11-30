@@ -1,8 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { Schema } from "effect";
 
-import { LoginPage } from "@/features/account/LoginPage.tsx";
-import { isSignedOut, settledSession } from "@/rpc/session.ts";
+import { LoginPage } from "#/features/account/LoginPage.tsx";
+import { isSignedOut, settledSession } from "#/rpc/session.ts";
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
 
 const LoginSearch = Schema.Struct({

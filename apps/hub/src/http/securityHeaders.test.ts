@@ -1,8 +1,10 @@
 import { createServer } from "node:http";
 
-import { describe, expect, it } from "@effect/vitest";
-import { ByteSize, Context, Effect, Layer, Option } from "effect";
+import { ByteSize, Context, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { assert, describe, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { bodyLimit } from "./bodyLimit.ts";
 import { nodeServer } from "./nodeServer.ts";
@@ -37,7 +39,13 @@ const routes = Layer.mergeAll(
 const served = Effect.gen(function* () {
   const context = yield* Layer.build(
     HttpRouter.serve(routes, { disableLogger: true }).pipe(
-      Layer.provideMerge(nodeServer(createServer(), { port: 0, maximumMessageBytes: 1024 })),
+      Layer.provideMerge(
+        nodeServer(createServer(), {
+          port: 0,
+          shutdownGrace: Duration.zero,
+          maximumMessageBytes: 1024,
+        }),
+      ),
     ),
   );
 
@@ -47,61 +55,70 @@ const served = Effect.gen(function* () {
 });
 
 describe("securityHeaders", () => {
-  it.live("keeps the dashboard to its own origin and out of frames", () =>
-    Effect.gen(function* () {
-      const origin = yield* served;
-      const response = yield* Effect.promise(() => fetch(`${origin}/page`));
-      const policy = response.headers.get("content-security-policy") ?? "";
+  test(
+    "keeps the dashboard to its own origin and out of frames",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const origin = yield* served;
+        const response = yield* Effect.promise(() => fetch(`${origin}/page`));
+        const policy = response.headers.get("content-security-policy") ?? "";
 
-      expect(policy).toContain("default-src 'self'");
-      expect(policy).toContain(`script-src 'self' ${scriptHash}`);
-      expect(policy).toContain(`connect-src 'self' ws://${new URL(origin).host} wss://`);
-      expect(policy).toContain("frame-ancestors 'none'");
-      expect(response.headers.get("x-frame-options")).toBe("DENY");
-      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    }).pipe(Effect.scoped),
+        assert.contains(policy, "default-src 'self'");
+        assert.contains(policy, `script-src 'self' ${scriptHash}`);
+        assert.contains(policy, `connect-src 'self' ws://${new URL(origin).host} wss://`);
+        assert.contains(policy, "frame-ancestors 'none'");
+        assert.equal(response.headers.get("x-frame-options"), "DENY");
+        assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+        assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+      }).pipe(Effect.scoped),
+    ),
   );
 
-  it.live("leaves a response's own policy alone", () =>
-    Effect.gen(function* () {
-      const origin = yield* served;
-      const response = yield* Effect.promise(() => fetch(`${origin}/picture`));
+  test(
+    "leaves a response's own policy alone",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const origin = yield* served;
+        const response = yield* Effect.promise(() => fetch(`${origin}/picture`));
 
-      expect(response.headers.get("content-security-policy")).toBe("sandbox");
-      expect(response.headers.get("x-frame-options")).toBe("DENY");
-    }).pipe(Effect.scoped),
+        assert.equal(response.headers.get("content-security-policy"), "sandbox");
+        assert.equal(response.headers.get("x-frame-options"), "DENY");
+      }).pipe(Effect.scoped),
+    ),
   );
 });
 
 describe("bodyLimit", () => {
-  it.live("reads a body within the limit and cuts off one past it", () =>
-    Effect.gen(function* () {
-      const origin = yield* served;
+  test(
+    "reads a body within the limit and cuts off one past it",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const origin = yield* served;
 
-      const post = (body: string) =>
-        Effect.tryPromise(() => fetch(`${origin}/echo`, { method: "POST", body }));
+        const post = (body: string) =>
+          Effect.tryPromise(() => fetch(`${origin}/echo`, { method: "POST", body }));
 
-      const small = yield* post("x".repeat(16));
+        const small = yield* post("x".repeat(16));
 
-      const refused = yield* post("x".repeat(17)).pipe(
-        Effect.map((response) => response.status === 413),
-        Effect.orElseSucceed(() => true),
-      );
+        const refused = yield* post("x".repeat(17)).pipe(
+          Effect.map((response) => response.status === 413),
+          Effect.orElseSucceed(() => true),
+        );
 
-      expect(yield* Effect.promise(() => small.text())).toBe("x".repeat(16));
-      expect(refused).toBe(true);
-    }).pipe(Effect.scoped),
+        assert.equal(yield* Effect.promise(() => small.text()), "x".repeat(16));
+        assert.equal(refused, true);
+      }).pipe(Effect.scoped),
+    ),
   );
 });
 
 describe("inlineScriptHashes", () => {
-  it("hashes each inline script and skips ones loaded from a file", () => {
+  test("hashes each inline script and skips ones loaded from a file", () => {
     const html = `<script></script><script type="module" src="/a.js"></script><script>
   x()
 </script>`;
 
-    expect(inlineScriptHashes(html)).toStrictEqual([
+    assert.deepEqual(inlineScriptHashes(html), [
       scriptHash,
       "'sha256-U+xbgVKp3q7OBI9O/odm2n7BIVYA/A2BRaUzCPzBKmY='",
     ]);

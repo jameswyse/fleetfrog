@@ -2,8 +2,8 @@ import { useState } from "react";
 
 import { Schema } from "effect";
 
-import { knownFleet, requestHub, useHub } from "@/rpc/hubConnection.ts";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, requestHub, useHub } from "#/rpc/hubConnection.ts";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
 import { SettingsRow, SettingsSection } from "../SettingsSection.tsx";

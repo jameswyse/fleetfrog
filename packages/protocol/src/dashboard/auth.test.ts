@@ -1,13 +1,13 @@
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { localPath } from "./auth.ts";
 
 describe("localPath", () => {
-  it("keeps a path on this site", () => {
-    expect(localPath("/settings/users?tab=1#top")).toBe("/settings/users?tab=1#top");
+  test("keeps a path on this site", () => {
+    assert.equal(localPath("/settings/users?tab=1#top"), "/settings/users?tab=1#top");
   });
 
-  it.each([
+  for (const redirect of [
     "//evil.example",
     "/\\evil.example",
     "/\t/evil.example",
@@ -17,12 +17,14 @@ describe("localPath", () => {
     "/%2e%2e//evil.example",
     "https://evil.example/",
     "javascript:alert(1)",
-  ])("sends %j home instead of off-site", (redirect) => {
-    expect(localPath(redirect)).toBe("/");
-  });
+  ]) {
+    test(`sends ${JSON.stringify(redirect)} home instead of off-site`, () => {
+      assert.equal(localPath(redirect), "/");
+    });
+  }
 
-  it("sends a missing redirect home", () => {
-    expect(localPath(undefined)).toBe("/");
-    expect(localPath(null)).toBe("/");
+  test("sends a missing redirect home", () => {
+    assert.equal(localPath(undefined), "/");
+    assert.equal(localPath(null), "/");
   });
 });

@@ -2,7 +2,7 @@ import { useId } from "react";
 
 import { Link } from "@tanstack/react-router";
 
-import { useRole } from "@/rpc/session.ts";
+import { useRole } from "#/rpc/session.ts";
 
 import { selectionKey } from "../ProjectGrid.tsx";
 import { CellPanel } from "./CellPanel.tsx";

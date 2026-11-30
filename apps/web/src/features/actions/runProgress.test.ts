@@ -1,26 +1,27 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { progressFraction } from "./runProgress.ts";
 
 describe("progressFraction", () => {
-  it("places each phase in its share of the bar", () => {
-    expect(
+  test("places each phase in its share of the bar", () => {
+    assert.close(
       progressFraction("Receiving objects:  87% (11694/13441), 44.39 MiB | 21.74 MiB/s"),
-    ).toBeCloseTo(0.696);
-    expect(progressFraction("Resolving deltas:  40% (400/1000)")).toBeCloseTo(0.86);
-    expect(progressFraction("Updating files: 100% (2210/2210), done.")).toBeCloseTo(1);
+      0.696,
+    );
+    assert.close(progressFraction("Resolving deltas:  40% (400/1000)"), 0.86);
+    assert.close(progressFraction("Updating files: 100% (2210/2210), done."), 1);
   });
 
-  it("only moves forward from one phase to the next", () => {
+  test("only moves forward from one phase to the next", () => {
     const received = progressFraction("Receiving objects: 100% (13441/13441), done.");
     const resolving = progressFraction("Resolving deltas:   0% (0/9000)");
 
-    expect(resolving).toBeGreaterThanOrEqual(received ?? 1);
+    assert.greaterThanOrEqual(resolving, received ?? 1);
   });
 
-  it("has no fraction before Git reports a phase it can measure", () => {
-    expect(progressFraction(null)).toBeNull();
-    expect(progressFraction("remote: Counting objects:  45% (500/1100)")).toBeNull();
-    expect(progressFraction("Cloning into 'fleetfrog'...")).toBeNull();
+  test("has no fraction before Git reports a phase it can measure", () => {
+    assert.equal(progressFraction(null), null);
+    assert.equal(progressFraction("remote: Counting objects:  45% (500/1100)"), null);
+    assert.equal(progressFraction("Cloning into 'fleetfrog'..."), null);
   });
 });

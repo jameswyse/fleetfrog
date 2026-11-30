@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -91,16 +91,17 @@ function removal(worktree: FinishedWorktree) {
 }
 
 describe("cleanUpCheck", () => {
-  it("removes a clean worktree still on its finished branch", () => {
-    expect(
+  test("removes a clean worktree still on its finished branch", () => {
+    assert.deepEqual(
       cleanUpCheck({ worktree: header, inspection: ready({}), busy: false, finished: true }),
-    ).toStrictEqual({
-      _tag: "Removable",
-      inspection: clean,
-    });
+      {
+        _tag: "Removable",
+        inspection: clean,
+      },
+    );
   });
 
-  it("keeps a worktree that moved to another branch, gained changes, is locked or lost its disk", () => {
+  test("keeps a worktree that moved to another branch, gained changes, is locked or lost its disk", () => {
     const kept = [
       { branch: "feat/other" },
       { branch: null },
@@ -117,35 +118,35 @@ describe("cleanUpCheck", () => {
         })._tag,
     );
 
-    expect(kept).toStrictEqual(["Kept", "Kept", "Kept", "Kept", "Kept"]);
+    assert.deepEqual(kept, ["Kept", "Kept", "Kept", "Kept", "Kept"]);
   });
 
-  it("keeps a worktree that T3 Code started working in or that stopped being finished after the dialog opened", () => {
+  test("keeps a worktree that T3 Code started working in or that stopped being finished after the dialog opened", () => {
     const kept = [
       { busy: true, finished: true },
       { busy: false, finished: false },
     ].map((state) => cleanUpCheck({ worktree: header, inspection: ready({}), ...state })._tag);
 
-    expect(kept).toStrictEqual(["Kept", "Kept"]);
+    assert.deepEqual(kept, ["Kept", "Kept"]);
   });
 });
 
 describe("cleanUpLosses", () => {
-  it("names the ignored files and caches the folder takes with it", () => {
+  test("names the ignored files and caches the folder takes with it", () => {
     const losses = cleanUpLosses({
       ...clean,
       ignored: { items: [{ path: "config/.env", sizeBytes: 10 }], total: 1 },
       caches: [{ path: "web/node_modules", sizeBytes: 10 }],
     });
 
-    expect(losses).toContain(".env");
-    expect(losses).toContain("node_modules");
-    expect(losses).not.toContain("config/");
+    assert.contains(losses, ".env");
+    assert.contains(losses, "node_modules");
+    assert.notContains(losses, "config/");
   });
 });
 
 describe("branchDeletionRuns", () => {
-  it("deletes the branches of removed worktrees once per clone and once per branch", () => {
+  test("deletes the branches of removed worktrees once per clone and once per branch", () => {
     const removed = removedWorktrees({
       worktrees: [header, search, { ...header, path: "/Users/dev/wt/header-2" }],
       runs: [
@@ -157,7 +158,7 @@ describe("branchDeletionRuns", () => {
       ],
     });
 
-    expect(branchDeletionRuns({ machineId: studio, removed })).toStrictEqual([
+    assert.deepEqual(branchDeletionRuns({ machineId: studio, removed }), [
       {
         machineId: studio,
         request: {
@@ -169,25 +170,26 @@ describe("branchDeletionRuns", () => {
     ]);
   });
 
-  it("has nothing to delete when no worktree was removed", () => {
-    expect(branchDeletionRuns({ machineId: studio, removed: [] })).toBeNull();
+  test("has nothing to delete when no worktree was removed", () => {
+    assert.equal(branchDeletionRuns({ machineId: studio, removed: [] }), null);
   });
 });
 
 describe("deletedBranchCount", () => {
-  it("adds up the branches each successful run deleted", () => {
+  test("adds up the branches each successful run deleted", () => {
     const request = {
       _tag: "DeleteBranches",
       path: main,
       branches: [{ name: "fix/header", sha: "f1" }],
     } as const;
 
-    expect(
+    assert.equal(
       deletedBranchCount([
         finished(request, { _tag: "BranchesDeleted", branches: 2 }),
         finished(request, { _tag: "BranchesDeleted", branches: 1 }),
         { request, state: { _tag: "Queued" } },
       ]),
-    ).toBe(3);
+      3,
+    );
   });
 });

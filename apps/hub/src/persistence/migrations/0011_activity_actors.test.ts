@@ -1,8 +1,9 @@
-import { expect, it } from "@effect/vitest";
 import { Effect, Layer, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
 
 import { defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../../activity/activityStore.ts";
 import { AuthSettingsStore } from "../../auth/authSettingsStore.ts";
@@ -51,9 +52,9 @@ const TestStores = Layer.mergeAll(ActivityStore.layer, AuthSettingsStore.layer).
   Layer.provide(testHubConfig()),
 );
 
-it.effect(
+test(
   "reads history and settings from before sign-in, with sign-in off and no one recorded",
-  () =>
+  testEffect(() =>
     Effect.gen(function* () {
       const activity = yield* ActivityStore;
       const auth = yield* AuthSettingsStore;
@@ -63,14 +64,16 @@ it.effect(
         limit: 10,
       });
 
-      expect(
+      assert.deepEqual(
         page.entries.map((entry) =>
           entry._tag === "Batch" ? ["Batch", entry.batch.requestedBy] : ["Event", entry.by],
         ),
-      ).toStrictEqual([
-        ["Event", null],
-        ["Batch", null],
-      ]);
-      expect(yield* SubscriptionRef.get(auth.settings)).toStrictEqual(defaultAuthSettings);
+        [
+          ["Event", null],
+          ["Batch", null],
+        ],
+      );
+      assert.deepEqual(yield* SubscriptionRef.get(auth.settings), defaultAuthSettings);
     }).pipe(Effect.provide(TestStores)),
+  ),
 );

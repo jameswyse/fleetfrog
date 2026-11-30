@@ -1,6 +1,6 @@
 import { useState, useTransition } from "react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
+import { requestHub } from "#/rpc/hubConnection.ts";
 
 import type { BatchId, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 

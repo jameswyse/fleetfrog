@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 
 import { TriangleAlertIcon } from "lucide-react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { formatBytes } from "@/ui/formatBytes.ts";
-import { plural } from "@/ui/plural.ts";
-import { Spinner } from "@/ui/Spinner.tsx";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { formatBytes } from "#/ui/formatBytes.ts";
+import { plural } from "#/ui/plural.ts";
+import { Spinner } from "#/ui/Spinner.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { ChangesChoice } from "../actions/ChangesChoice.tsx";

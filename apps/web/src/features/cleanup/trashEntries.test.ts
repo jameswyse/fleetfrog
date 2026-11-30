@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -116,10 +116,13 @@ const fleet: Fleet = {
 };
 
 describe("trashEntries", () => {
-  it("lists deleted branches and dropped stashes, most recently deleted first", () => {
-    expect(trashEntries(fleet).map(({ target }) => target)).toStrictEqual([
-      { _tag: "Stash", path: "/Users/dev/Projects/shop", ref: "refs/fleetfrog/stashes/2/0" },
-      { _tag: "Branch", path: "/Users/dev/Projects/shop", ref: "refs/fleetfrog/deleted/1/old" },
-    ]);
+  test("lists deleted branches and dropped stashes, most recently deleted first", () => {
+    assert.deepEqual(
+      trashEntries(fleet).map(({ target }) => target),
+      [
+        { _tag: "Stash", path: "/Users/dev/Projects/shop", ref: "refs/fleetfrog/stashes/2/0" },
+        { _tag: "Branch", path: "/Users/dev/Projects/shop", ref: "refs/fleetfrog/deleted/1/old" },
+      ],
+    );
   });
 });

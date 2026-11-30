@@ -1,5 +1,5 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import {
   checkCloneDestination,
@@ -87,7 +87,7 @@ function repositoryAt(...checkouts: ReadonlyArray<Checkout>) {
 }
 
 describe("suggestCloneDestination", () => {
-  it("mirrors another machine's path relative to home when a discovery folder holds it", () => {
+  test("mirrors another machine's path relative to home when a discovery folder holds it", () => {
     const suggestion = suggestCloneDestination({
       repository: repositoryAt(checkout("/Users/james/Projects/shop")),
       target: laptop,
@@ -95,11 +95,11 @@ describe("suggestCloneDestination", () => {
       occupied: new Set(),
     });
 
-    expect(suggestion?.destination).toBe("~/Projects/shop");
-    expect(suggestion?.root.path).toBe("~/Projects");
+    assert.equal(suggestion?.destination, "~/Projects/shop");
+    assert.equal(suggestion?.root.path, "~/Projects");
   });
 
-  it("falls back to the default folder when the mirrored path is outside every folder", () => {
+  test("falls back to the default folder when the mirrored path is outside every folder", () => {
     const suggestion = suggestCloneDestination({
       repository: repositoryAt(checkout("/Users/james/work/shop")),
       target: laptop,
@@ -107,10 +107,10 @@ describe("suggestCloneDestination", () => {
       occupied: new Set(),
     });
 
-    expect(suggestion?.destination).toBe("~/Code/shop");
+    assert.equal(suggestion?.destination, "~/Code/shop");
   });
 
-  it("falls back to the default folder when something already occupies the mirrored path", () => {
+  test("falls back to the default folder when something already occupies the mirrored path", () => {
     const suggestion = suggestCloneDestination({
       repository: repositoryAt(checkout("/Users/james/Projects/shop")),
       target: laptop,
@@ -118,10 +118,10 @@ describe("suggestCloneDestination", () => {
       occupied: new Set(["/home/james/Projects/shop"]),
     });
 
-    expect(suggestion?.destination).toBe("~/Code/shop");
+    assert.equal(suggestion?.destination, "~/Code/shop");
   });
 
-  it("ignores linked worktrees, which are not where the repository lives", () => {
+  test("ignores linked worktrees, which are not where the repository lives", () => {
     const suggestion = suggestCloneDestination({
       repository: repositoryAt(
         checkout("/Users/james/Projects/shop-feature", {
@@ -134,18 +134,19 @@ describe("suggestCloneDestination", () => {
       occupied: new Set(),
     });
 
-    expect(suggestion?.destination).toBe("~/Code/shop");
+    assert.equal(suggestion?.destination, "~/Code/shop");
   });
 
-  it("has no suggestion for a machine without discovery folders", () => {
-    expect(
+  test("has no suggestion for a machine without discovery folders", () => {
+    assert.equal(
       suggestCloneDestination({
         repository: repositoryAt(checkout("/Users/james/Projects/shop")),
         target: { ...laptop, discoveryRoots: [] },
         machines: [studio, laptop],
         occupied: new Set(),
       }),
-    ).toBeNull();
+      null,
+    );
   });
 });
 
@@ -158,51 +159,52 @@ describe("checkCloneDestination", () => {
       archive: "~/Code/Archive",
     })._tag;
 
-  it("accepts paths strictly inside a discovery folder", () => {
-    expect(
+  test("accepts paths strictly inside a discovery folder", () => {
+    assert.deepEqual(
       checkCloneDestination({
         archive: null,
         destination: "~/Code/shop/",
         home: "/home/james",
         roots: ["~/Code"],
       }),
-    ).toStrictEqual({ _tag: "Valid", path: "/home/james/Code/shop", root: "~/Code" });
-    expect(check("/srv/git/shop")).toBe("Valid");
+      { _tag: "Valid", path: "/home/james/Code/shop", root: "~/Code" },
+    );
+    assert.equal(check("/srv/git/shop"), "Valid");
   });
 
-  it("rejects the folder itself, paths outside it and paths that only share a prefix", () => {
-    expect(check("~/Code")).toBe("OutsideRoots");
-    expect(check("~/Codes/shop")).toBe("OutsideRoots");
-    expect(check("/tmp/shop")).toBe("OutsideRoots");
+  test("rejects the folder itself, paths outside it and paths that only share a prefix", () => {
+    assert.equal(check("~/Code"), "OutsideRoots");
+    assert.equal(check("~/Codes/shop"), "OutsideRoots");
+    assert.equal(check("/tmp/shop"), "OutsideRoots");
   });
 
-  it("rejects hidden, relative and dot segments anywhere in the path", () => {
-    expect(check("~/Code/.config/autostart")).toBe("Hidden");
-    expect(check("~/Code/../.ssh/shop")).toBe("Hidden");
-    expect(check("~/Code//shop")).toBe("Hidden");
-    expect(check("Code/shop")).toBe("NotAbsolute");
+  test("rejects hidden, relative and dot segments anywhere in the path", () => {
+    assert.equal(check("~/Code/.config/autostart"), "Hidden");
+    assert.equal(check("~/Code/../.ssh/shop"), "Hidden");
+    assert.equal(check("~/Code//shop"), "Hidden");
+    assert.equal(check("Code/shop"), "NotAbsolute");
   });
 
-  it("rejects the Archive folder inside a discovery folder", () => {
-    expect(check("~/Code/Archive/shop")).toBe("InArchive");
-    expect(check("~/Code/Archived/shop")).toBe("Valid");
+  test("rejects the Archive folder inside a discovery folder", () => {
+    assert.equal(check("~/Code/Archive/shop"), "InArchive");
+    assert.equal(check("~/Code/Archived/shop"), "Valid");
   });
 });
 
 describe("checkFolderPath", () => {
-  it("expands a project folder against home, spaces and all, and refuses hidden ones", () => {
-    expect(checkFolderPath({ path: " ~/Other Projects/ ", home: "/Users/sam" })).toStrictEqual({
+  test("expands a project folder against home, spaces and all, and refuses hidden ones", () => {
+    assert.deepEqual(checkFolderPath({ path: " ~/Other Projects/ ", home: "/Users/sam" }), {
       _tag: "Valid",
       path: "/Users/sam/Other Projects",
     });
-    expect(checkFolderPath({ path: "~/.local/code", home: "/Users/sam" })._tag).toBe("Hidden");
+    assert.equal(checkFolderPath({ path: "~/.local/code", home: "/Users/sam" })._tag, "Hidden");
   });
 });
 
 describe("isWithin", () => {
-  it("covers the folder and everything below it, but not a sibling sharing its prefix", () => {
-    expect(isWithin("/Users/sam/Code", "/Users/sam/Code/")).toBe(true);
-    expect(isWithin("/Users/sam/Code/acme/shop", "/Users/sam/Code")).toBe(true);
-    expect(isWithin("/Users/sam/CodeArchive/shop", "/Users/sam/Code")).toBe(false);
+  test("covers the folder and everything below it, but not a sibling sharing its prefix", () => {
+    assert.equal(isWithin("/Users/sam/Code", "/Users/sam/Code/"), true);
+    assert.equal(isWithin("/Users/sam/Code/acme/shop", "/Users/sam/Code"), true);
+    assert.equal(isWithin("/Users/sam/CodeArchive/shop", "/Users/sam/Code"), false);
   });
 });

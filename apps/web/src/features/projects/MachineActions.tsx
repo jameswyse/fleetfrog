@@ -8,9 +8,9 @@ import {
   SettingsIcon,
 } from "lucide-react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { useRole } from "@/rpc/session.ts";
-import { Menu, MenuIcon, MenuItem, menuItemClass } from "@/ui/Menu.tsx";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { useRole } from "#/rpc/session.ts";
+import { Menu, MenuIcon, MenuItem, menuItemClass } from "#/ui/Menu.tsx";
 
 import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.tsx";

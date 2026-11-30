@@ -1,8 +1,9 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { AgentNotUpdatable } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -57,76 +58,88 @@ const connectStudio = Effect.fnUntraced(function* (options: {
 });
 
 describe("AgentUpdates", () => {
-  it.effect("sends the hub's version once and fails an agent that returns on its old one", () =>
-    Effect.gen(function* () {
-      const updates = yield* AgentUpdates;
-      const commands = yield* connectStudio({ agentVersion: "0.0.1", updatesItself: true });
+  test(
+    "sends the hub's version once and fails an agent that returns on its old one",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
+        const commands = yield* connectStudio({ agentVersion: "0.0.1", updatesItself: true });
 
-      yield* updates.start(studio);
+        yield* updates.start(studio);
 
-      const second = yield* Effect.flip(updates.start(studio));
-      const sent = yield* commands.pipe(Stream.take(2), Stream.runCollect);
+        const second = yield* Effect.flip(updates.start(studio));
+        const sent = yield* commands.pipe(Stream.take(2), Stream.runCollect);
 
-      expect(sent.map((command) => command._tag)).toStrictEqual(["Configure", "Update"]);
-      expect(sent[1]).toMatchObject({ version: updates.targetVersion });
-      expect(second).toStrictEqual(new AgentNotUpdatable({ machineId: studio }));
-      expect((yield* SubscriptionRef.get(updates.updates)).get(studio)?._tag).toBe("Updating");
+        assert.deepEqual(
+          sent.map((command) => command._tag),
+          ["Configure", "Update"],
+        );
+        assert.match(sent[1], { version: updates.targetVersion });
+        assert.deepEqual(second, new AgentNotUpdatable({ machineId: studio }));
+        assert.equal((yield* SubscriptionRef.get(updates.updates)).get(studio)?._tag, "Updating");
 
-      yield* updates.connected({ machineId: studio, agentVersion: "0.0.1" });
+        yield* updates.connected({ machineId: studio, agentVersion: "0.0.1" });
 
-      expect((yield* SubscriptionRef.get(updates.updates)).get(studio)).toStrictEqual({
-        _tag: "Failed",
-        version: updates.targetVersion,
-        message: "The agent reconnected on 0.0.1 before the update finished.",
-      });
+        assert.deepEqual((yield* SubscriptionRef.get(updates.updates)).get(studio), {
+          _tag: "Failed",
+          version: updates.targetVersion,
+          message: "The agent reconnected on 0.0.1 before the update finished.",
+        });
 
-      yield* updates.connected({ machineId: studio, agentVersion: updates.targetVersion });
+        yield* updates.connected({ machineId: studio, agentVersion: updates.targetVersion });
 
-      expect((yield* SubscriptionRef.get(updates.updates)).has(studio)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+        assert.equal((yield* SubscriptionRef.get(updates.updates)).has(studio), false);
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
   );
 
-  it.effect("publishes only the transitions that change an update", () =>
-    Effect.gen(function* () {
-      const updates = yield* AgentUpdates;
+  test(
+    "publishes only the transitions that change an update",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
 
-      yield* connectStudio({ agentVersion: "0.0.1", updatesItself: true }).pipe(Effect.asVoid);
+        yield* connectStudio({ agentVersion: "0.0.1", updatesItself: true }).pipe(Effect.asVoid);
 
-      const subscribed = yield* Deferred.make<void>();
+        const subscribed = yield* Deferred.make<void>();
 
-      const published = yield* SubscriptionRef.changes(updates.updates).pipe(
-        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
-        Stream.map((current) => current.get(studio)?._tag ?? "None"),
-        Stream.take(4),
-        Stream.runCollect,
-        Effect.forkScoped,
-      );
+        const published = yield* SubscriptionRef.changes(updates.updates).pipe(
+          Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+          Stream.map((current) => current.get(studio)?._tag ?? "None"),
+          Stream.take(4),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
 
-      yield* Deferred.await(subscribed);
-      yield* updates.start(studio);
-      yield* Effect.flip(updates.start(studio));
-      yield* updates.connected({ machineId: studio, agentVersion: "0.0.1" });
-      yield* updates.fail({
-        machineId: studio,
-        version: updates.targetVersion,
-        message: "The agent reconnected on 0.0.1 before the update finished.",
-      });
-      yield* updates.connected({ machineId: studio, agentVersion: updates.targetVersion });
+        yield* Deferred.await(subscribed);
+        yield* updates.start(studio);
+        yield* Effect.flip(updates.start(studio));
+        yield* updates.connected({ machineId: studio, agentVersion: "0.0.1" });
+        yield* updates.fail({
+          machineId: studio,
+          version: updates.targetVersion,
+          message: "The agent reconnected on 0.0.1 before the update finished.",
+        });
+        yield* updates.connected({ machineId: studio, agentVersion: updates.targetVersion });
 
-      expect(yield* Fiber.join(published)).toStrictEqual(["None", "Updating", "Failed", "None"]);
-    }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+        assert.deepEqual(yield* Fiber.join(published), ["None", "Updating", "Failed", "None"]);
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
   );
 
-  it.effect("refuses an agent built from source", () =>
-    Effect.gen(function* () {
-      const updates = yield* AgentUpdates;
+  test(
+    "refuses an agent built from source",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
 
-      yield* connectStudio({ agentVersion: "0.0.1", updatesItself: false }).pipe(Effect.asVoid);
+        yield* connectStudio({ agentVersion: "0.0.1", updatesItself: false }).pipe(Effect.asVoid);
 
-      const refused = yield* Effect.flip(updates.start(studio));
+        const refused = yield* Effect.flip(updates.start(studio));
 
-      expect(refused).toStrictEqual(new AgentNotUpdatable({ machineId: studio }));
-      expect((yield* SubscriptionRef.get(updates.updates)).size).toBe(0);
-    }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+        assert.deepEqual(refused, new AgentNotUpdatable({ machineId: studio }));
+        assert.equal((yield* SubscriptionRef.get(updates.updates)).size, 0);
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
   );
 });

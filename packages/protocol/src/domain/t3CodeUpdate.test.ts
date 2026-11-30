@@ -1,5 +1,5 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { Connection } from "./fleet.ts";
 import { supportedT3CodeSchema } from "./t3Code.ts";
@@ -83,114 +83,129 @@ function machine(
 }
 
 describe("isNewerT3Code", () => {
-  it("orders nightly builds by date and build number rather than as text", () => {
-    expect(isNewerT3Code("0.0.46-nightly.20261012.3021", "0.0.46-nightly.20261011.2980")).toBe(
+  test("orders nightly builds by date and build number rather than as text", () => {
+    assert.equal(
+      isNewerT3Code("0.0.46-nightly.20261012.3021", "0.0.46-nightly.20261011.2980"),
       true,
     );
-    expect(isNewerT3Code("0.0.46-nightly.20261012.10000", "0.0.46-nightly.20261012.999")).toBe(
+    assert.equal(
+      isNewerT3Code("0.0.46-nightly.20261012.10000", "0.0.46-nightly.20261012.999"),
       true,
     );
-    expect(isNewerT3Code("0.0.46-nightly.20261011.2980", "0.0.46-nightly.20261012.3021")).toBe(
+    assert.equal(
+      isNewerT3Code("0.0.46-nightly.20261011.2980", "0.0.46-nightly.20261012.3021"),
       false,
     );
-    expect(isNewerT3Code("0.0.46-nightly.20261012.3021", "0.0.46-nightly.20261012.3021")).toBe(
+    assert.equal(
+      isNewerT3Code("0.0.46-nightly.20261012.3021", "0.0.46-nightly.20261012.3021"),
       false,
     );
   });
 
-  it("ranks a release above its prereleases and compares the version numbers first", () => {
-    expect(isNewerT3Code("0.0.46", "0.0.46-nightly.20261012.3021")).toBe(true);
-    expect(isNewerT3Code("0.0.46-nightly.20261001.2500", "0.0.45")).toBe(true);
-    expect(isNewerT3Code("0.0.45", "0.0.46-nightly.20261001.2500")).toBe(false);
-    expect(isNewerT3Code("0.10.0", "0.9.9")).toBe(true);
+  test("ranks a release above its prereleases and compares the version numbers first", () => {
+    assert.equal(isNewerT3Code("0.0.46", "0.0.46-nightly.20261012.3021"), true);
+    assert.equal(isNewerT3Code("0.0.46-nightly.20261001.2500", "0.0.45"), true);
+    assert.equal(isNewerT3Code("0.0.45", "0.0.46-nightly.20261001.2500"), false);
+    assert.equal(isNewerT3Code("0.10.0", "0.9.9"), true);
   });
 
-  it("never offers a version it can't read", () => {
-    expect(isNewerT3Code("latest", "0.0.45")).toBe(false);
-    expect(isNewerT3Code("0.0.46", "unknown")).toBe(false);
+  test("never offers a version it can't read", () => {
+    assert.equal(isNewerT3Code("latest", "0.0.45"), false);
+    assert.equal(isNewerT3Code("0.0.46", "unknown"), false);
   });
 });
 
 describe("t3CodeChannel", () => {
-  it("follows the release train named in the version", () => {
-    expect(t3CodeChannel("0.0.46-nightly.20261012.3021")).toBe("nightly");
-    expect(t3CodeChannel("0.0.46-preview.20261012.4")).toBe("preview");
-    expect(t3CodeChannel("0.0.45")).toBe("stable");
+  test("follows the release train named in the version", () => {
+    assert.equal(t3CodeChannel("0.0.46-nightly.20261012.3021"), "nightly");
+    assert.equal(t3CodeChannel("0.0.46-preview.20261012.4"), "preview");
+    assert.equal(t3CodeChannel("0.0.45"), "stable");
   });
 });
 
 describe("availableT3CodeVersion", () => {
-  it("offers the newest release on the channel the machine runs", () => {
-    expect(
+  test("offers the newest release on the channel the machine runs", () => {
+    assert.equal(
       availableT3CodeVersion(status({ version: "0.0.46-nightly.20261007.2787" }), releases),
-    ).toBe("0.0.46-nightly.20261012.3021");
-    expect(availableT3CodeVersion(status({ version: "0.0.44" }), releases)).toBe("0.0.45");
+      "0.0.46-nightly.20261012.3021",
+    );
+    assert.equal(availableT3CodeVersion(status({ version: "0.0.44" }), releases), "0.0.45");
   });
 
-  it("offers nothing when the machine is current or the version or channel is unknown", () => {
-    expect(
+  test("offers nothing when the machine is current or the version or channel is unknown", () => {
+    assert.equal(
       availableT3CodeVersion(status({ version: "0.0.46-nightly.20261012.3021" }), releases),
-    ).toBeNull();
-    expect(availableT3CodeVersion(status({ version: null }), releases)).toBeNull();
-    expect(
+      null,
+    );
+    assert.equal(availableT3CodeVersion(status({ version: null }), releases), null);
+    assert.equal(
       availableT3CodeVersion(status({ version: "0.0.46-preview.20261001.1" }), releases),
-    ).toBeNull();
-    expect(availableT3CodeVersion(null, releases)).toBeNull();
+      null,
+    );
+    assert.equal(availableT3CodeVersion(null, releases), null);
   });
 });
 
 describe("canUpdateT3Code", () => {
   const outdated = { version: "0.0.46-nightly.20261007.2787" };
 
-  it("needs an outdated T3 Code on an online agent that can update it and allows it", () => {
-    expect(canUpdateT3Code(machine(status(outdated)), releases)).toBe(true);
-    expect(
+  test("needs an outdated T3 Code on an online agent that can update it and allows it", () => {
+    assert.equal(canUpdateT3Code(machine(status(outdated)), releases), true);
+    assert.equal(
       canUpdateT3Code(machine(status({ version: "0.0.46-nightly.20261012.3021" })), releases),
-    ).toBe(false);
-    expect(canUpdateT3Code(machine(status({ ...outdated, serviceManaged: false })), releases)).toBe(
+      false,
+    );
+    assert.equal(
+      canUpdateT3Code(machine(status({ ...outdated, serviceManaged: false })), releases),
       true,
     );
-    expect(
+    assert.equal(
       canUpdateT3Code(
         machine(status({ ...outdated, serviceManaged: false }), {
           capabilities: { updatesT3CodeApp: false },
         }),
         releases,
       ),
-    ).toBe(false);
-    expect(
+      false,
+    );
+    assert.equal(
       canUpdateT3Code(
         machine(status(outdated), { capabilities: { allowedTiers: ["git"] } }),
         releases,
       ),
-    ).toBe(false);
-    expect(
+      false,
+    );
+    assert.equal(
       canUpdateT3Code(
         machine(status(outdated), { capabilities: { updatesT3Code: false } }),
         releases,
       ),
-    ).toBe(false);
+      false,
+    );
   });
 
-  it("waits while T3 Code is updating or running a thread", () => {
-    expect(
+  test("waits while T3 Code is updating or running a thread", () => {
+    assert.equal(
       canUpdateT3Code(
         machine(status(outdated), {
           t3CodeUpdate: { _tag: "Updating", version: "0.0.46-nightly.20261012.3021", since },
         }),
         releases,
       ),
-    ).toBe(false);
-    expect(
+      false,
+    );
+    assert.equal(
       canUpdateT3Code(machine(status({ ...outdated, threads: ["Idle", "Working"] })), releases),
-    ).toBe(false);
-    expect(
+      false,
+    );
+    assert.equal(
       canUpdateT3Code(machine(status({ ...outdated, threads: ["Idle", "Waiting"] })), releases),
-    ).toBe(true);
+      true,
+    );
   });
 
-  it("refuses when it can't read T3 Code's threads", () => {
-    expect(
+  test("refuses when it can't read T3 Code's threads", () => {
+    assert.equal(
       canUpdateT3Code(
         machine({
           ...status(outdated),
@@ -198,11 +213,12 @@ describe("canUpdateT3Code", () => {
         }),
         releases,
       ),
-    ).toBe(false);
+      false,
+    );
 
     const read = status(outdated);
 
-    expect(
+    assert.equal(
       canUpdateT3Code(
         machine({
           ...read,
@@ -210,6 +226,7 @@ describe("canUpdateT3Code", () => {
         }),
         releases,
       ),
-    ).toBe(false);
+      false,
+    );
   });
 });

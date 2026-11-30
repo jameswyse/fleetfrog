@@ -1,14 +1,14 @@
-import { expect, it } from "@effect/vitest";
 import { Context } from "effect";
+import { assert, test } from "ubqtest";
 
 import { Access, DashboardRpcs } from "./rpcs.ts";
 
-it("opens only the agreed RPCs to users, leaving every other one to admins", () => {
+test("opens only the agreed RPCs to users, leaving every other one to admins", () => {
   const forUsers = [...DashboardRpcs.requests.values()]
     .flatMap((rpc) => (Context.get(rpc.annotations, Access) === "user" ? [rpc._tag] : []))
     .toSorted();
 
-  expect(forUsers).toStrictEqual([
+  assert.deepEqual(forUsers, [
     "Cancel",
     "ChangePassword",
     "Refresh",

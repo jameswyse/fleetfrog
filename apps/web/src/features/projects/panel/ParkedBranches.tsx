@@ -2,8 +2,8 @@ import { useState } from "react";
 
 import { GitBranchIcon, Trash2Icon } from "lucide-react";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { useMayRun } from "@/rpc/session.ts";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { useMayRun } from "#/rpc/session.ts";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { BranchState } from "../../branches/BranchState.tsx";

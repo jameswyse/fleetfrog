@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { Switch } from "@/ui/Switch.tsx";
+import { Switch } from "#/ui/Switch.tsx";
 
 import { SettingsRow, SettingsSection } from "../settings/SettingsSection.tsx";
 import { SaveStatus, useAutoSave } from "../settings/useAutoSave.tsx";

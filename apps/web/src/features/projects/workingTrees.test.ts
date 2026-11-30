@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -157,7 +157,7 @@ const mergedFix = {
 };
 
 describe("outlineCell", () => {
-  it("nests each clone's worktrees under it and parks only branches no working tree has checked out", () => {
+  test("nests each clone's worktrees under it and parks only branches no working tree has checked out", () => {
     const outline = outlineCell({
       machine: machineWith(),
       ignoredBranches: [],
@@ -176,43 +176,45 @@ describe("outlineCell", () => {
       ],
     });
 
-    expect(
+    assert.deepEqual(
       outline.map((clone) => ({
         path: clone.path,
         main: clone.main?.path,
         linked: new Set(clone.linked.map(({ path, presence }) => `${path} ${presence}`)),
         parked: new Set(clone.parked.map(({ name }) => name)),
       })),
-    ).toStrictEqual([
-      {
-        path: main,
-        main,
-        linked: new Set(["/Users/dev/wt/header Present", "/Users/dev/wt/gone Missing"]),
-        parked: new Set(["spike/cache"]),
-      },
-      {
-        path: "/Users/dev/Other/shop",
-        main: "/Users/dev/Other/shop",
-        linked: new Set(),
-        parked: new Set(["fix/header", "feat/search", "spike/cache"]),
-      },
-    ]);
+      [
+        {
+          path: main,
+          main,
+          linked: new Set(["/Users/dev/wt/header Present", "/Users/dev/wt/gone Missing"]),
+          parked: new Set(["spike/cache"]),
+        },
+        {
+          path: "/Users/dev/Other/shop",
+          main: "/Users/dev/Other/shop",
+          linked: new Set<string>(),
+          parked: new Set(["fix/header", "feat/search", "spike/cache"]),
+        },
+      ],
+    );
   });
 
-  it("outlines a clone whose main checkout FleetFrog doesn't list from its linked worktrees", () => {
+  test("outlines a clone whose main checkout FleetFrog doesn't list from its linked worktrees", () => {
     const [clone] = outlineCell({
       machine: machineWith(),
       ignoredBranches: [],
       entries: [entry("/Users/dev/wt/header", { branch: "fix/header", main })],
     });
 
-    expect(clone?.main).toBeNull();
-    expect(new Set(clone?.parked.map(({ name }) => name))).toStrictEqual(
+    assert.equal(clone?.main, null);
+    assert.deepEqual(
+      new Set(clone?.parked.map(({ name }) => name)),
       new Set(["main", "feat/search", "spike/cache"]),
     );
   });
 
-  it("finishes a clean worktree once its pull request merged at the branch's tip", () => {
+  test("finishes a clean worktree once its pull request merged at the branch's tip", () => {
     const [clone] = outlineCell({
       machine: machineWith(),
       ignoredBranches: [],
@@ -227,10 +229,10 @@ describe("outlineCell", () => {
       ],
     });
 
-    expect(clone?.linked[0]?.lifecycle).toStrictEqual({ _tag: "Finished", pullRequest: 41 });
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "Finished", pullRequest: 41 });
   });
 
-  it("finishes a clean worktree merged into the default branch once its remote branch is gone", () => {
+  test("finishes a clean worktree merged into the default branch once its remote branch is gone", () => {
     const [clone] = outlineCell({
       machine: machineWith(),
       ignoredBranches: [],
@@ -247,10 +249,10 @@ describe("outlineCell", () => {
       ],
     });
 
-    expect(clone?.linked[0]?.lifecycle).toStrictEqual({ _tag: "Finished", pullRequest: null });
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "Finished", pullRequest: null });
   });
 
-  it("only suspects a worktree is finished when its remote branch is gone without a matching merge", () => {
+  test("only suspects a worktree is finished when its remote branch is gone without a matching merge", () => {
     const [clone] = outlineCell({
       machine: machineWith(),
       ignoredBranches: [],
@@ -265,10 +267,10 @@ describe("outlineCell", () => {
       ],
     });
 
-    expect(clone?.linked[0]?.lifecycle).toStrictEqual({ _tag: "RemoteGone" });
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "RemoteGone" });
   });
 
-  it("keeps a merged worktree active while it has changes or T3 Code is working in it", () => {
+  test("keeps a merged worktree active while it has changes or T3 Code is working in it", () => {
     const finishedButDirty = entry("/Users/dev/wt/header", {
       branch: "fix/header",
       main,
@@ -301,13 +303,13 @@ describe("outlineCell", () => {
       entries: [entry(main, { branch: "main" }), finishedButDirty, finishedButBusy],
     });
 
-    expect(clone?.linked.map(({ lifecycle }) => lifecycle._tag)).toStrictEqual([
-      "Active",
-      "Active",
-    ]);
+    assert.deepEqual(
+      clone?.linked.map(({ lifecycle }) => lifecycle._tag),
+      ["Active", "Active"],
+    );
   });
 
-  it("never finishes a worktree on a branch the cleanup settings ignore", () => {
+  test("never finishes a worktree on a branch the cleanup settings ignore", () => {
     const [clone] = outlineCell({
       machine: machineWith(),
       ignoredBranches: ["fix/header"],
@@ -322,6 +324,6 @@ describe("outlineCell", () => {
       ],
     });
 
-    expect(clone?.linked[0]?.lifecycle).toStrictEqual({ _tag: "Active" });
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "Active" });
   });
 });

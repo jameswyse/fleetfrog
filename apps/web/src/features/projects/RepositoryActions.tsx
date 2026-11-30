@@ -10,7 +10,7 @@ import {
   PinOffIcon,
 } from "lucide-react";
 
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
 
 import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.ts";
 import { CloneDialog } from "../actions/CloneDialog.tsx";

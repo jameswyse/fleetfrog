@@ -3,11 +3,11 @@ import { useState, useTransition } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArchiveIcon, EllipsisIcon, Trash2Icon, Undo2Icon } from "lucide-react";
 
-import { requestHub, useRuns } from "@/rpc/hubConnection.ts";
-import { useMayRun } from "@/rpc/session.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
-import { useNow } from "@/ui/RelativeTime.tsx";
+import { requestHub, useRuns } from "#/rpc/hubConnection.ts";
+import { useMayRun } from "#/rpc/session.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
+import { useNow } from "#/ui/RelativeTime.tsx";
 
 import {
   discardSkipReason,

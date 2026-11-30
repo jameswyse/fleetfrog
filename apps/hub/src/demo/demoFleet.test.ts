@@ -1,9 +1,10 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { assert, describe, test } from "ubqtest";
 
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
@@ -90,75 +91,87 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
 });
 
 describe("DemoFleet", () => {
-  it.effect("reports every demo machine and its projects through the agent protocol", () =>
-    Effect.gen(function* () {
-      const fleet = yield* fleetWhere(fullyReported);
+  test(
+    "reports every demo machine and its projects through the agent protocol",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fleet = yield* fleetWhere(fullyReported);
 
-      expect(fleet.machines.map(machineLabel)).toStrictEqual(
-        demoMachines.map((machine) => machine.prettyName ?? machine.hostname),
-      );
-      expect(fleet.repositories.some(({ icon }) => icon === null)).toBe(true);
-      expect(fleet.archive.length).toBeGreaterThan(0);
+        assert.deepEqual(
+          fleet.machines.map(machineLabel),
+          demoMachines.map((machine) => machine.prettyName ?? machine.hostname),
+        );
+        assert.equal(
+          fleet.repositories.some(({ icon }) => icon === null),
+          true,
+        );
+        assert.greaterThan(fleet.archive.length, 0);
 
-      const images = fleet.repositories.flatMap(({ icon }) =>
-        icon?._tag === "Image" ? [icon.id] : [],
-      );
+        const images = fleet.repositories.flatMap(({ icon }) =>
+          icon?._tag === "Image" ? [icon.id] : [],
+        );
 
-      expect(images.length).toBeGreaterThan(0);
+        assert.greaterThan(images.length, 0);
 
-      const stored = yield* ProjectIconStore.use((store) =>
-        Effect.forEach(images, store.find).pipe(
-          Effect.filterOrFail((found) => found.every(Option.isSome)),
-          Effect.retry(Schedule.spaced("20 millis")),
-          Effect.timeout("5 seconds"),
-        ),
-      );
+        const stored = yield* ProjectIconStore.use((store) =>
+          Effect.forEach(images, store.find).pipe(
+            Effect.filterOrFail((found) => found.every(Option.isSome)),
+            Effect.retry(Schedule.spaced("20 millis")),
+            Effect.timeout("5 seconds"),
+          ),
+        );
 
-      expect(stored).toHaveLength(images.length);
-    }).pipe(passingTime, Effect.provide(DemoHub)),
+        assert.equal(stored.length, images.length);
+      }).pipe(passingTime, Effect.provide(DemoHub)),
+    ),
   );
 
-  it.effect("fast-forwards a checkout that is behind and refuses one with changes", () =>
-    Effect.gen(function* () {
-      const fleet = yield* fleetWhere(fullyReported);
+  test(
+    "fast-forwards a checkout that is behind and refuses one with changes",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fleet = yield* fleetWhere(fullyReported);
 
-      const behind = find(fleet, (entry) => {
-        const state = upstreamOf(entry);
+        const behind = find(fleet, (entry) => {
+          const state = upstreamOf(entry);
 
-        return (
-          state !== null &&
-          state.changed === 0 &&
-          (state.upstream?.behind ?? 0) > 0 &&
-          (state.upstream?.ahead ?? 0) === 0
-        );
-      });
+          return (
+            state !== null &&
+            state.changed === 0 &&
+            (state.upstream?.behind ?? 0) > 0 &&
+            (state.upstream?.ahead ?? 0) === 0
+          );
+        });
 
-      const commits = upstreamOf(behind)?.upstream?.behind;
+        const commits = upstreamOf(behind)?.upstream?.behind;
 
-      expect(yield* pull(behind)).toMatchObject({
-        outcome: { _tag: "Succeeded", result: { _tag: "FastForwarded", commits } },
-      });
+        assert(commits !== undefined);
 
-      const after = yield* fleetWhere((next) => {
-        const entry = current(next, behind);
+        assert.match(yield* pull(behind), {
+          outcome: { _tag: "Succeeded", result: { _tag: "FastForwarded", commits } },
+        });
 
-        return entry !== undefined && upstreamOf(entry)?.upstream?.behind === 0;
-      });
+        const after = yield* fleetWhere((next) => {
+          const entry = current(next, behind);
 
-      expect(current(after, behind)).toBeDefined();
+          return entry !== undefined && upstreamOf(entry)?.upstream?.behind === 0;
+        });
 
-      const changed = find(after, (entry) => {
-        const state = upstreamOf(entry);
+        assert(current(after, behind) !== undefined);
 
-        return state !== null && state.operation === null && state.changed > 0;
-      });
+        const changed = find(after, (entry) => {
+          const state = upstreamOf(entry);
 
-      expect(yield* pull(changed)).toMatchObject({
-        outcome: {
-          _tag: "Skipped",
-          reason: { _tag: "UncommittedChanges", files: upstreamOf(changed)?.changed },
-        },
-      });
-    }).pipe(passingTime, Effect.provide(DemoHub)),
+          return state !== null && state.operation === null && state.changed > 0;
+        });
+
+        const files = upstreamOf(changed)?.changed;
+
+        assert(files !== undefined);
+        assert.match(yield* pull(changed), {
+          outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
+        });
+      }).pipe(passingTime, Effect.provide(DemoHub)),
+    ),
   );
 });

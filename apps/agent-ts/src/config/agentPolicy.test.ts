@@ -1,33 +1,34 @@
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { decidePolicy } from "./agentPolicy.ts";
 
 describe("decidePolicy", () => {
-  it("keeps denials from files written before the denied list", () => {
-    expect(decidePolicy({ allowedTiers: ["git"] })).toStrictEqual({
+  test("keeps denials from files written before the denied list", () => {
+    assert.deepEqual(decidePolicy({ allowedTiers: ["git"] }), {
       policy: { allowedTiers: ["git", "update", "t3code"] },
       defaulted: ["update", "t3code"],
       incomplete: true,
     });
   });
 
-  it("follows a complete file", () => {
-    expect(
+  test("follows a complete file", () => {
+    assert.deepEqual(
       decidePolicy({ allowedTiers: ["git"], deniedTiers: ["cleanup", "update", "t3code"] }),
-    ).toStrictEqual({
-      policy: { allowedTiers: ["git"] },
-      defaulted: [],
-      incomplete: false,
-    });
+      {
+        policy: { allowedTiers: ["git"] },
+        defaulted: [],
+        incomplete: false,
+      },
+    );
   });
 
-  it("gives undecided tiers their defaults", () => {
-    expect(decidePolicy({ allowedTiers: [], deniedTiers: ["git"] })).toStrictEqual({
+  test("gives undecided tiers their defaults", () => {
+    assert.deepEqual(decidePolicy({ allowedTiers: [], deniedTiers: ["git"] }), {
       policy: { allowedTiers: ["cleanup", "update", "t3code"] },
       defaulted: ["cleanup", "update", "t3code"],
       incomplete: true,
     });
-    expect(decidePolicy(null).policy.allowedTiers).toStrictEqual([
+    assert.deepEqual(decidePolicy(null).policy.allowedTiers, [
       "git",
       "cleanup",
       "update",
@@ -35,10 +36,8 @@ describe("decidePolicy", () => {
     ]);
   });
 
-  it("allows T3 Code updates on a machine whose policy predates them", () => {
-    expect(
-      decidePolicy({ allowedTiers: ["git"], deniedTiers: ["cleanup", "update"] }),
-    ).toStrictEqual({
+  test("allows T3 Code updates on a machine whose policy predates them", () => {
+    assert.deepEqual(decidePolicy({ allowedTiers: ["git"], deniedTiers: ["cleanup", "update"] }), {
       policy: { allowedTiers: ["git", "t3code"] },
       defaulted: ["t3code"],
       incomplete: true,

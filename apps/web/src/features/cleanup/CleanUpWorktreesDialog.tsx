@@ -3,13 +3,13 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { BotIcon } from "lucide-react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { useHubStream } from "@/rpc/useHubStream.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { folderName } from "@/ui/folderName.ts";
-import { plural } from "@/ui/plural.ts";
-import { Spinner } from "@/ui/Spinner.tsx";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { useHubStream } from "#/rpc/useHubStream.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { folderName } from "#/ui/folderName.ts";
+import { plural } from "#/ui/plural.ts";
+import { Spinner } from "#/ui/Spinner.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { useStartBatch } from "../actions/useStartBatch.ts";

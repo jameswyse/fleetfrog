@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 
 export type SaveState =
   | { readonly _tag: "Idle" }

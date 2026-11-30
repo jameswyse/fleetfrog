@@ -7,7 +7,6 @@ const config = createLintConfig({
   root: import.meta.dirname,
   react: ["apps/web/src/**/*.{ts,tsx}", "apps/site/src/**/*.ts"],
   node: ["apps/agent-ts/**/*.ts", "apps/hub/**/*.ts", "packages/**/*.ts"],
-  vitest: true,
   tests: ["**/*.e2e.ts"],
   effect: true,
   env: ["apps/agent-ts/src/config/environment.ts", "tools/e2e/**", "tools/demo/**"],

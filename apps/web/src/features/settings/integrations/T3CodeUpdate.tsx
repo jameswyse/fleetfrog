@@ -2,9 +2,9 @@ import { useState, useTransition } from "react";
 
 import { ArrowUpRightIcon } from "lucide-react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { plural } from "@/ui/plural.ts";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { plural } from "#/ui/plural.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import {
   agentUpdatesT3Code,

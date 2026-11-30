@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { switchBlocker } from "./switchEligibility.ts";
 
@@ -32,21 +32,22 @@ function status(options: {
 }
 
 describe("switchBlocker", () => {
-  it("allows a switch with changes to stash or from a detached HEAD", () => {
-    expect(switchBlocker(status({}), "feature")).toBeNull();
-    expect(switchBlocker(status({ changed: 2 }), "feature")).toBeNull();
-    expect(switchBlocker(status({ head: { _tag: "Detached" } }), "main")).toBeNull();
+  test("allows a switch with changes to stash or from a detached HEAD", () => {
+    assert.equal(switchBlocker(status({}), "feature"), null);
+    assert.equal(switchBlocker(status({ changed: 2 }), "feature"), null);
+    assert.equal(switchBlocker(status({ head: { _tag: "Detached" } }), "main"), null);
   });
 
-  it("stops a switch the developer has to sort out first", () => {
-    expect(switchBlocker(status({}), "main")?._tag).toBe("AlreadyOnBranch");
-    expect(switchBlocker({ ...status({}), operation: "rebase" }, "feature")?._tag).toBe(
+  test("stops a switch the developer has to sort out first", () => {
+    assert.equal(switchBlocker(status({}), "main")?._tag, "AlreadyOnBranch");
+    assert.equal(
+      switchBlocker({ ...status({}), operation: "rebase" }, "feature")?._tag,
       "OperationInProgress",
     );
   });
 
-  it("rules out a missing branch only when every branch was listed", () => {
-    expect(switchBlocker(status({}), "gone")?._tag).toBe("NoSuchBranch");
-    expect(switchBlocker(status({ branchTotal: 500 }), "unlisted")).toBeNull();
+  test("rules out a missing branch only when every branch was listed", () => {
+    assert.equal(switchBlocker(status({}), "gone")?._tag, "NoSuchBranch");
+    assert.equal(switchBlocker(status({ branchTotal: 500 }), "unlisted"), null);
   });
 });

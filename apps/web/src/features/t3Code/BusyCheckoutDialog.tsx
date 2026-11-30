@@ -1,5 +1,5 @@
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
 
 import { BusyThreadsNotice } from "./T3CodeNotices.tsx";
 

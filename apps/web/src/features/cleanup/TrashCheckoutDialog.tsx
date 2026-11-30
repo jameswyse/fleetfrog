@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 
 import { CircleCheckIcon, TriangleAlertIcon } from "lucide-react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { formatBytes } from "@/ui/formatBytes.ts";
-import { plural } from "@/ui/plural.ts";
-import { Spinner } from "@/ui/Spinner.tsx";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { formatBytes } from "#/ui/formatBytes.ts";
+import { plural } from "#/ui/plural.ts";
+import { Spinner } from "#/ui/Spinner.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { nothingUnique } from "@fleetfrog/protocol/domain/trash";
 
@@ -16,7 +16,7 @@ import { useStartBatch } from "../actions/useStartBatch.ts";
 import { busyThreads, cloneFolders, projectsAt } from "../t3Code/t3CodeLookup.ts";
 import { BusyThreadsNotice, ProjectFolderNotice } from "../t3Code/T3CodeNotices.tsx";
 
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { Inspection, InspectionResult } from "@fleetfrog/protocol/domain/trash";

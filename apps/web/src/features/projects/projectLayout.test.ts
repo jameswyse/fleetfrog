@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultProjectLayout, ProjectGroupId } from "@fleetfrog/protocol/domain/projectLayout";
@@ -119,16 +119,16 @@ function titles(arrangement: ReturnType<typeof arrange>) {
 }
 
 describe("arrangeProjects", () => {
-  it("lists every repository without headings when nothing is pinned or grouped", () => {
+  test("lists every repository without headings when nothing is pinned or grouped", () => {
     const arrangement = arrange({});
 
-    expect(arrangement.headed).toBe(false);
-    expect(titles(arrangement)).toStrictEqual([
+    assert.equal(arrangement.headed, false);
+    assert.deepEqual(titles(arrangement), [
       ["Other repositories", ["api", "blog", "scratch", "shop"]],
     ]);
   });
 
-  it("puts pinned repositories first and shows each repository in only one section", () => {
+  test("puts pinned repositories first and shows each repository in only one section", () => {
     const arrangement = arrange({
       pinned: [shop.key],
       groups: [
@@ -137,8 +137,8 @@ describe("arrangeProjects", () => {
       ],
     });
 
-    expect(arrangement.headed).toBe(true);
-    expect(titles(arrangement)).toStrictEqual([
+    assert.equal(arrangement.headed, true);
+    assert.deepEqual(titles(arrangement), [
       ["Pinned", ["shop"]],
       ["Work", ["api"]],
       ["Tools", ["blog"]],
@@ -146,49 +146,49 @@ describe("arrangeProjects", () => {
     ]);
   });
 
-  it("groups the rest by owner, with repositories that have no remote last", () => {
-    expect(titles(arrange({ groupByOwner: true }))).toStrictEqual([
+  test("groups the rest by owner, with repositories that have no remote last", () => {
+    assert.deepEqual(titles(arrange({ groupByOwner: true })), [
       ["acme", ["api", "shop"]],
       ["me", ["blog"]],
       ["No remote", ["scratch"]],
     ]);
   });
 
-  it("keeps an empty group visible until a search or filter hides it", () => {
+  test("keeps an empty group visible until a search or filter hides it", () => {
     const empty = { groups: [{ id: work, name: "Work", repositories: [] }] };
 
-    expect(titles(arrange(empty))[0]).toStrictEqual(["Work", []]);
-    expect(titles(arrange(empty, { filtering: true }))).toStrictEqual([
+    assert.deepEqual(titles(arrange(empty))[0], ["Work", []]);
+    assert.deepEqual(titles(arrange(empty, { filtering: true })), [
       ["Ungrouped", ["api", "blog", "scratch", "shop"]],
     ]);
   });
 
-  it("keeps the only section open once nothing is pinned or grouped", () => {
+  test("keeps the only section open once nothing is pinned or grouped", () => {
     const arrangement = arrange({ collapsed: ["rest"] });
 
-    expect(arrangement.headed).toBe(false);
-    expect(visibleRows(arrangement)).toHaveLength(everything.length);
+    assert.equal(arrangement.headed, false);
+    assert.equal(visibleRows(arrangement).length, everything.length);
   });
 
-  it("opens collapsed sections while searching so every match shows", () => {
+  test("opens collapsed sections while searching so every match shows", () => {
     const layout = {
       groups: [{ id: work, name: "Work", repositories: [shop.key] }],
       collapsed: [`group:${work}`],
     };
 
-    expect(visibleRows(arrange(layout)).map(({ label }) => label)).toStrictEqual([
-      "api",
-      "blog",
-      "scratch",
-    ]);
-    expect(visibleRows(arrange(layout, { query: "sh" })).map(({ label }) => label)).toStrictEqual([
-      "shop",
-    ]);
+    assert.deepEqual(
+      visibleRows(arrange(layout)).map(({ label }) => label),
+      ["api", "blog", "scratch"],
+    );
+    assert.deepEqual(
+      visibleRows(arrange(layout, { query: "sh" })).map(({ label }) => label),
+      ["shop"],
+    );
   });
 });
 
 describe("sortRepositories", () => {
-  it("puts the newest commit on any branch first", () => {
+  test("puts the newest commit on any branch first", () => {
     const old = repository("old", { committedAt: "2026-01-01T00:00:00Z" });
 
     const branchMoved = repository("branch-moved", {
@@ -216,12 +216,13 @@ describe("sortRepositories", () => {
 
     const recent = repository("recent", { committedAt: "2026-02-01T00:00:00Z" });
 
-    expect(
+    assert.deepEqual(
       sortRepositories([old, recent, branchMoved], "updated").map(({ label }) => label),
-    ).toStrictEqual(["branch-moved", "recent", "old"]);
+      ["branch-moved", "recent", "old"],
+    );
   });
 
-  it("puts problems, then changes, then out-of-sync repositories before clean ones", () => {
+  test("puts problems, then changes, then out-of-sync repositories before clean ones", () => {
     const clean = repository("clean");
     const changed = repository("changed", { git: { changed: { items: [], total: 2 } } });
 
@@ -245,9 +246,10 @@ describe("sortRepositories", () => {
       },
     });
 
-    expect(
+    assert.deepEqual(
       sortRepositories([clean, behind, changed, gone], "attention").map(({ label }) => label),
-    ).toStrictEqual(["gone", "changed", "behind", "clean"]);
+      ["gone", "changed", "behind", "clean"],
+    );
   });
 });
 
@@ -278,62 +280,64 @@ describe("dropRepository", () => {
     return found;
   };
 
-  it("pins, moves into a group, or returns a repository to its own section", () => {
-    expect(dropRepository(layout, api, target(layout, "pinned"))?.pinned).toStrictEqual([
+  test("pins, moves into a group, or returns a repository to its own section", () => {
+    assert.deepEqual(dropRepository(layout, api, target(layout, "pinned"))?.pinned, [
       shop.key,
       api.key,
     ]);
 
     const moved = dropRepository(layout, api, target(layout, `group:${work}`));
 
-    expect(moved?.groups[0]?.repositories).toStrictEqual([shop.key, api.key]);
+    assert.deepEqual(moved?.groups[0]?.repositories, [shop.key, api.key]);
 
     const returned = dropRepository(layout, shop, target(layout, "rest"));
 
-    expect(returned?.pinned).toStrictEqual([]);
-    expect(returned?.groups[0]?.repositories).toStrictEqual([]);
+    assert.deepEqual(returned?.pinned, []);
+    assert.deepEqual(returned?.groups[0]?.repositories, []);
   });
 
-  it("ignores a drop on the section the repository is already in", () => {
-    expect(dropRepository(layout, shop, target(layout, "pinned"))).toBeNull();
-    expect(dropRepository(layout, api, target(layout, "rest"))).toBeNull();
+  test("ignores a drop on the section the repository is already in", () => {
+    assert.equal(dropRepository(layout, shop, target(layout, "pinned")), null);
+    assert.equal(dropRepository(layout, api, target(layout, "rest")), null);
   });
 
-  it("only returns a repository to its own owner's section", () => {
+  test("only returns a repository to its own owner's section", () => {
     const byOwner = { ...defaultProjectLayout, groupByOwner: true, pinned: [api.key] };
 
-    expect(dropRepository(byOwner, api, target(byOwner, "owner:github.com/me"))).toBeNull();
-    expect(
+    assert.equal(dropRepository(byOwner, api, target(byOwner, "owner:github.com/me")), null);
+    assert.deepEqual(
       dropRepository(byOwner, api, target(byOwner, "owner:github.com/acme"))?.pinned,
-    ).toStrictEqual([]);
+      [],
+    );
   });
 
-  it("leaves the repository where it was if the group was deleted before the drop saved", () => {
+  test("leaves the repository where it was if the group was deleted before the drop saved", () => {
     const workSection = target(layout, `group:${work}`);
 
-    expect(dropRepository(deleteGroup(layout, work), shop, workSection)).toBeNull();
+    assert.equal(dropRepository(deleteGroup(layout, work), shop, workSection), null);
   });
 
-  it("shows an empty Pinned section and the repository's own section while it is dragged", () => {
+  test("shows an empty Pinned section and the repository's own section while it is dragged", () => {
     const grouped: ProjectLayout = {
       ...defaultProjectLayout,
       groups: [{ id: work, name: "Work", repositories: everything.map(({ key }) => key) }],
     };
 
-    expect(sectionsOf(grouped).map(({ id }) => id)).toStrictEqual([`group:${work}`]);
-    expect(sectionsOf(grouped, api).map(({ id }) => id)).toStrictEqual([
-      "pinned",
-      `group:${work}`,
-      "rest",
-    ]);
+    assert.deepEqual(
+      sectionsOf(grouped).map(({ id }) => id),
+      [`group:${work}`],
+    );
+    assert.deepEqual(
+      sectionsOf(grouped, api).map(({ id }) => id),
+      ["pinned", `group:${work}`, "rest"],
+    );
 
     const byOwner = { ...grouped, groupByOwner: true };
 
-    expect(sectionsOf(byOwner, blog).map(({ id }) => id)).toStrictEqual([
-      "pinned",
-      `group:${work}`,
-      "owner:github.com/me",
-    ]);
+    assert.deepEqual(
+      sectionsOf(byOwner, blog).map(({ id }) => id),
+      ["pinned", `group:${work}`, "owner:github.com/me"],
+    );
   });
 });
 
@@ -343,15 +347,18 @@ describe("layout changes", () => {
     { id: tools, name: "Tools", repositories: [] },
   ];
 
-  it("places a group beside another the same way however often it is applied", () => {
+  test("places a group beside another the same way however often it is applied", () => {
     const layout = { ...defaultProjectLayout, groups };
     const once = placeGroup(layout, work, { side: "After", targetId: tools });
 
-    expect(once.groups.map(({ name }) => name)).toStrictEqual(["Tools", "Work"]);
-    expect(placeGroup(once, work, { side: "After", targetId: tools })).toStrictEqual(once);
+    assert.deepEqual(
+      once.groups.map(({ name }) => name),
+      ["Tools", "Work"],
+    );
+    assert.deepEqual(placeGroup(once, work, { side: "After", targetId: tools }), once);
   });
 
-  it("applies a group edit as additions and removals over changes made elsewhere", () => {
+  test("applies a group edit as additions and removals over changes made elsewhere", () => {
     const layout = {
       ...defaultProjectLayout,
       groups: [{ id: work, name: "Work", repositories: [shop.key, api.key] }],
@@ -365,20 +372,21 @@ describe("layout changes", () => {
       removed: [],
     });
 
-    expect(edited.groups).toStrictEqual([
+    assert.deepEqual(edited.groups, [
       { id: work, name: "Day job", repositories: [shop.key, api.key, blog.key] },
     ]);
   });
 
-  it("ignores a move into a group that no longer exists", () => {
+  test("ignores a move into a group that no longer exists", () => {
     const layout = { ...defaultProjectLayout, groups };
 
-    expect(
+    assert.deepEqual(
       moveToGroup(
         moveToGroup(layout, shop.key, work),
         shop.key,
         ProjectGroupId.make("9c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10"),
       ),
-    ).toStrictEqual(moveToGroup(layout, shop.key, work));
+      moveToGroup(layout, shop.key, work),
+    );
   });
 });

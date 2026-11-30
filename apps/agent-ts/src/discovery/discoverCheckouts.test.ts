@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { inheritedEnvironment } from "../config/environment.ts";
 import { temporaryDirectory } from "../testing/temporaryDirectory.ts";
@@ -35,9 +37,9 @@ function createRepository(directory: string) {
 }
 
 describe("discoverCheckouts", () => {
-  it.effect(
+  test(
     "finds repositories under the roots and their worktrees elsewhere, skipping hidden and dependency folders",
-    () =>
+    testEffect(() =>
       Effect.gen(function* () {
         const home = yield* temporaryDirectory("fleetfrog-discovery-");
         const projects = path.join(home, "Projects");
@@ -61,15 +63,17 @@ describe("discoverCheckouts", () => {
           projectFolders: [],
         });
 
-        expect(found.map(({ path: checkoutPath }) => checkoutPath).toSorted()).toStrictEqual(
+        assert.deepEqual(
+          found.map(({ path: checkoutPath }) => checkoutPath).toSorted(),
           [shop, outsideWorktree].toSorted(),
         );
       }),
+    ),
   );
 
-  it.effect(
+  test(
     "reports checkouts in an Archive folder inside a root as archived, not as projects",
-    () =>
+    testEffect(() =>
       Effect.gen(function* () {
         const home = yield* temporaryDirectory("fleetfrog-discovery-");
         const projects = path.join(home, "Projects");
@@ -85,14 +89,11 @@ describe("discoverCheckouts", () => {
           projectFolders: [],
         });
 
-        expect(
+        assert.deepEqual(
           new Map(found.map(({ path: checkoutPath, placement }) => [checkoutPath, placement._tag])),
-        ).toStrictEqual(
-          new Map([
-            [archived, "Archive"],
-            [shop, "Projects"],
-          ]),
+          new Map([[archived, "Archive"] as const, [shop, "Projects"] as const]),
         );
       }),
+    ),
   );
 });

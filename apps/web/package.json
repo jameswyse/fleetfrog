@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "imports": {
+    "#/*": "./src/*"
+  },
   "scripts": {
     "build": "vite build",
     "dev": "vite",
@@ -12,8 +15,7 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "preview": "vite preview",
-    "test:unit": "vitest run --passWithNoTests",
-    "test:unit:changed": "vitest run --changed HEAD --bail=1 --passWithNoTests",
+    "test:unit": "ubq",
     "typecheck": "tsc --noEmit",
     "typegen": "tsr generate"
   },
@@ -37,7 +39,7 @@
     "babel-plugin-react-compiler": "1.0.0",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
-    "vite": "catalog:",
-    "vitest": "catalog:"
+    "ubqtest": "catalog:",
+    "vite": "catalog:"
   }
 }

@@ -3,12 +3,12 @@ import { useState } from "react";
 import { Schema } from "effect";
 import { InfoIcon, TriangleAlertIcon } from "lucide-react";
 
-import { knownFleet, requestHub, useHub } from "@/rpc/hubConnection.ts";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { ProjectIcon } from "@/ui/ProjectIcon.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
-import { Switch } from "@/ui/Switch.tsx";
+import { knownFleet, requestHub, useHub } from "#/rpc/hubConnection.ts";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
+import { Switch } from "#/ui/Switch.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import {
   supportedT3CodeSchema,

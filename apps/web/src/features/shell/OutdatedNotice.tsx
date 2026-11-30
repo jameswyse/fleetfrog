@@ -1,5 +1,5 @@
-import { useDashboardOutdated } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
+import { useDashboardOutdated } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
 
 export function OutdatedNotice() {
   const outdated = useDashboardOutdated();

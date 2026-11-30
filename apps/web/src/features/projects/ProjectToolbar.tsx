@@ -7,7 +7,7 @@ import { repositoryMatches } from "./checkoutSummary.ts";
 import { FleetActions } from "./FleetActions.tsx";
 import { ViewControls } from "./ViewControls.tsx";
 
-import type { HubState } from "@/rpc/hubConnection.ts";
+import type { HubState } from "#/rpc/hubConnection.ts";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { RepositoryFilter } from "./checkoutSummary.ts";

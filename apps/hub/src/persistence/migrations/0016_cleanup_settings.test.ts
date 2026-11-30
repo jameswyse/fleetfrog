@@ -1,8 +1,9 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, describe, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { CleanupStore } from "../../settings/cleanupStore.ts";
 import { PollingStore } from "../../settings/pollingStore.ts";
@@ -29,37 +30,43 @@ const migratedDatabase = upgradedTestDatabase(
 const Stores = Layer.merge(CleanupStore.layer, PollingStore.layer);
 
 describe("0016_cleanup_settings", () => {
-  it.effect("reads the default ignored branches from a database saved before the change", () =>
-    Effect.gen(function* () {
-      const cleanup = yield* CleanupStore;
-      const stored = yield* PollingStore;
-
-      expect(yield* SubscriptionRef.get(cleanup.settings)).toStrictEqual(defaultCleanupSettings);
-      expect(yield* SubscriptionRef.get(stored.settings)).toStrictEqual(polling);
-    }).pipe(Effect.provide(Stores.pipe(Layer.provideMerge(migratedDatabase)))),
-  );
-
-  it.effect("keeps an edited list and the polling settings when the hub restarts", () =>
-    Effect.gen(function* () {
-      const edited = { ignoredBranches: ["main", "release"] };
-
-      yield* Effect.gen(function* () {
-        const cleanup = yield* CleanupStore;
-
-        yield* cleanup.update(edited);
-      }).pipe(Effect.provide(CleanupStore.layer, { local: true }));
-
-      const reloaded = yield* Effect.gen(function* () {
+  test(
+    "reads the default ignored branches from a database saved before the change",
+    testEffect(() =>
+      Effect.gen(function* () {
         const cleanup = yield* CleanupStore;
         const stored = yield* PollingStore;
 
-        return {
-          cleanup: yield* SubscriptionRef.get(cleanup.settings),
-          polling: yield* SubscriptionRef.get(stored.settings),
-        };
-      }).pipe(Effect.provide(Stores, { local: true }));
+        assert.deepEqual(yield* SubscriptionRef.get(cleanup.settings), defaultCleanupSettings);
+        assert.deepEqual(yield* SubscriptionRef.get(stored.settings), polling);
+      }).pipe(Effect.provide(Stores.pipe(Layer.provideMerge(migratedDatabase)))),
+    ),
+  );
 
-      expect(reloaded).toStrictEqual({ cleanup: edited, polling });
-    }).pipe(Effect.provide(migratedDatabase)),
+  test(
+    "keeps an edited list and the polling settings when the hub restarts",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const edited = { ignoredBranches: ["main", "release"] };
+
+        yield* Effect.gen(function* () {
+          const cleanup = yield* CleanupStore;
+
+          yield* cleanup.update(edited);
+        }).pipe(Effect.provide(CleanupStore.layer, { local: true }));
+
+        const reloaded = yield* Effect.gen(function* () {
+          const cleanup = yield* CleanupStore;
+          const stored = yield* PollingStore;
+
+          return {
+            cleanup: yield* SubscriptionRef.get(cleanup.settings),
+            polling: yield* SubscriptionRef.get(stored.settings),
+          };
+        }).pipe(Effect.provide(Stores, { local: true }));
+
+        assert.deepEqual(reloaded, { cleanup: edited, polling });
+      }).pipe(Effect.provide(migratedDatabase)),
+    ),
   );
 });

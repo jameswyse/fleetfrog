@@ -2,9 +2,9 @@ import { useState } from "react";
 
 import { ArrowLeftRightIcon, GitBranchIcon, GitForkIcon } from "lucide-react";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { folderName } from "@/ui/folderName.ts";
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { folderName } from "#/ui/folderName.ts";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
 
 import { hiddenTrashReason, switchSkipReason } from "../actions/actionAvailability.ts";
 import { activeRunFor } from "../actions/runLookup.ts";

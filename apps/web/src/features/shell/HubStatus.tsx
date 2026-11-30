@@ -1,10 +1,10 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { useHub } from "@/rpc/hubConnection.ts";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { useHub } from "#/rpc/hubConnection.ts";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
-import type { FleetSnapshot } from "@/rpc/hubConnection.ts";
+import type { FleetSnapshot } from "#/rpc/hubConnection.ts";
 
 const announceAfterMilliseconds = 5000;
 const announceForMilliseconds = 6000;
