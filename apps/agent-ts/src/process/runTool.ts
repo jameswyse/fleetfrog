@@ -272,7 +272,9 @@ export function runProgram(options: {
       );
 
     const stopping = yield* Effect.gen(function* () {
-      yield* Effect.sleep(options.timeout);
+      yield* Effect.sleep(options.timeout).pipe(
+        Effect.raceFirst(Effect.ignore(Deferred.await(exited))),
+      );
 
       const terminated = yield* Effect.sync(() => {
         deadline.passed =
