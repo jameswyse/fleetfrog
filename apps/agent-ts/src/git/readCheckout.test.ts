@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { inheritedEnvironment } from "../config/environment.ts";
 import { temporaryDirectory } from "../testing/temporaryDirectory.ts";
@@ -60,102 +62,123 @@ function createFixture(root: string) {
 }
 
 describe("reading a checkout", () => {
-  it.effect("reports branch tracking, changes, renames, untracked files and stashes", () =>
-    Effect.gen(function* () {
-      const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
-      const location = Option.getOrThrow(yield* locateCheckout(fixture.clone));
-      const status = yield* readGitStatus(location);
+  test(
+    "reports branch tracking, changes, renames, untracked files and stashes",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
+        const location = Option.getOrThrow(yield* locateCheckout(fixture.clone));
+        const status = yield* readGitStatus(location);
 
-      expect(location.identity).toStrictEqual({ _tag: "RootCommit", sha: fixture.rootCommit });
-      expect(location.worktree).toStrictEqual({ _tag: "Main" });
-      expect(location.directoryName).toBe("clone");
-      expect(status.head).toStrictEqual({
-        _tag: "Branch",
-        name: "main",
-        upstream: { name: "origin/main", ahead: 1, behind: 1, gone: false },
-      });
-      expect(status.lastCommit?.subject).toBe("Local work");
-      expect(status.changed.items).toStrictEqual([
-        { path: "readme.md", originalPath: null, staged: ".", unstaged: "M" },
-        { path: "renamed.md", originalPath: "local.md", staged: "R", unstaged: "." },
-      ]);
-      expect(status.untracked).toStrictEqual({ items: ["notes with spaces.txt"], total: 1 });
-      expect(status.stashes).toStrictEqual({
-        items: [
-          {
-            index: 0,
-            message: "On main: parked idea",
-            sha: git(fixture.clone, "rev-parse", "stash@{0}").trim(),
-          },
-        ],
-        total: 1,
-      });
-      expect(status.branches.items.map(({ name }) => name)).toStrictEqual(["feature", "main"]);
-      expect(status.lastFetchedAt).not.toBeNull();
-    }),
+        assert.deepEqual(location.identity, { _tag: "RootCommit", sha: fixture.rootCommit });
+        assert.deepEqual(location.worktree, { _tag: "Main" });
+        assert.equal(location.directoryName, "clone");
+        assert.deepEqual(status.head, {
+          _tag: "Branch",
+          name: "main",
+          upstream: { name: "origin/main", ahead: 1, behind: 1, gone: false },
+        });
+        assert.equal(status.lastCommit?.subject, "Local work");
+        assert.deepEqual(status.changed.items, [
+          { path: "readme.md", originalPath: null, staged: ".", unstaged: "M" },
+          { path: "renamed.md", originalPath: "local.md", staged: "R", unstaged: "." },
+        ]);
+        assert.deepEqual(status.untracked, { items: ["notes with spaces.txt"], total: 1 });
+        assert.deepEqual(status.stashes, {
+          items: [
+            {
+              index: 0,
+              message: "On main: parked idea",
+              sha: git(fixture.clone, "rev-parse", "stash@{0}").trim(),
+            },
+          ],
+          total: 1,
+        });
+        assert.deepEqual(
+          status.branches.items.map(({ name }) => name),
+          ["feature", "main"],
+        );
+        assert.notEqual(status.lastFetchedAt, null);
+      }),
+    ),
   );
 
-  it.effect("tells merged, pushed and local-only branches apart", () =>
-    Effect.gen(function* () {
-      const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
+  test(
+    "tells merged, pushed and local-only branches apart",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
 
-      git(fixture.clone, "branch", "old", "origin/main~1");
+        git(fixture.clone, "branch", "old", "origin/main~1");
 
-      const location = Option.getOrThrow(yield* locateCheckout(fixture.clone));
-      const status = yield* readGitStatus(location);
-      const tips = new Map(status.branches.items.map(({ name, tip }) => [name, tip]));
+        const location = Option.getOrThrow(yield* locateCheckout(fixture.clone));
+        const status = yield* readGitStatus(location);
+        const tips = new Map(status.branches.items.map(({ name, tip }) => [name, tip]));
 
-      expect(status.defaultBranch).toBe("main");
-      expect(tips.get("old")).toMatchObject({ merged: true, pushed: true, localCommits: 0 });
-      expect(tips.get("main")).toMatchObject({
-        subject: "Local work",
-        merged: false,
-        pushed: false,
-        localCommits: 1,
-      });
-    }),
+        assert.equal(status.defaultBranch, "main");
+        assert.match(tips.get("old"), { merged: true, pushed: true, localCommits: 0 });
+        assert.match(tips.get("main"), {
+          subject: "Local work",
+          merged: false,
+          pushed: false,
+          localCommits: 1,
+        });
+      }),
+    ),
   );
 
-  it.effect("identifies a linked worktree with its main checkout", () =>
-    Effect.gen(function* () {
-      const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
-      const location = Option.getOrThrow(yield* locateCheckout(path.join(fixture.root, "feature")));
+  test(
+    "identifies a linked worktree with its main checkout",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
 
-      expect(location.worktree).toStrictEqual({ _tag: "Linked", mainPath: fixture.clone });
-      expect(location.directoryName).toBe("clone");
-      expect(location.identity).toStrictEqual({ _tag: "RootCommit", sha: fixture.rootCommit });
-    }),
+        const location = Option.getOrThrow(
+          yield* locateCheckout(path.join(fixture.root, "feature")),
+        );
+
+        assert.deepEqual(location.worktree, { _tag: "Linked", mainPath: fixture.clone });
+        assert.equal(location.directoryName, "clone");
+        assert.deepEqual(location.identity, { _tag: "RootCommit", sha: fixture.rootCommit });
+      }),
+    ),
   );
 
-  it.effect("gives an unborn orphan worktree the identity of its main checkout", () =>
-    Effect.gen(function* () {
-      const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
-      const orphan = path.join(fixture.root, "orphan");
+  test(
+    "gives an unborn orphan worktree the identity of its main checkout",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
+        const orphan = path.join(fixture.root, "orphan");
 
-      git(fixture.clone, "worktree", "add", "-q", "--orphan", "-b", "scratch", orphan);
+        git(fixture.clone, "worktree", "add", "-q", "--orphan", "-b", "scratch", orphan);
 
-      const location = Option.getOrThrow(yield* locateCheckout(orphan));
-      const status = yield* readGitStatus(location);
+        const location = Option.getOrThrow(yield* locateCheckout(orphan));
+        const status = yield* readGitStatus(location);
 
-      expect(location.identity).toStrictEqual({ _tag: "RootCommit", sha: fixture.rootCommit });
-      expect(status.head).toStrictEqual({ _tag: "Unborn", name: "scratch" });
-      expect(status.lastFetchedAt).not.toBeNull();
-    }),
+        assert.deepEqual(location.identity, { _tag: "RootCommit", sha: fixture.rootCommit });
+        assert.deepEqual(status.head, { _tag: "Unborn", name: "scratch" });
+        assert.notEqual(status.lastFetchedAt, null);
+      }),
+    ),
   );
 
-  it.effect("uses a normalised origin URL when the remote is hosted", () =>
-    Effect.gen(function* () {
-      const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
+  test(
+    "uses a normalised origin URL when the remote is hosted",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fixture = createFixture(yield* temporaryDirectory("fleetfrog-agent-"));
 
-      git(fixture.clone, "remote", "set-url", "origin", "git@github.com:Acme/Shop.git");
+        git(fixture.clone, "remote", "set-url", "origin", "git@github.com:Acme/Shop.git");
 
-      const location = Option.getOrThrow(yield* locateCheckout(fixture.clone));
+        const location = Option.getOrThrow(yield* locateCheckout(fixture.clone));
 
-      expect(location.identity).toStrictEqual({
-        _tag: "Remote",
-        host: "github.com",
-        path: "acme/shop",
-      });
-    }),
+        assert.deepEqual(location.identity, {
+          _tag: "Remote",
+          host: "github.com",
+          path: "acme/shop",
+        });
+      }),
+    ),
   );
 });

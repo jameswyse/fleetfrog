@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { ProjectIconStore } from "./projectIconStore.ts";
@@ -29,42 +30,49 @@ const pairStudio = SqlClient.SqlClient.use(
     })}`,
 );
 
-it.effect("serves only icons whose bytes match their hash and whose type is an image", () =>
-  Effect.gen(function* () {
-    const store = yield* ProjectIconStore;
+test(
+  "serves only icons whose bytes match their hash and whose type is an image",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ProjectIconStore;
 
-    yield* pairStudio;
-    yield* store.replace({
-      machineId: studio,
-      icons: [
-        { id: svgId, mediaType: "image/svg+xml", base64: svg.toString("base64") },
-        { id: other, mediaType: "image/svg+xml", base64: svg.toString("base64") },
-        { id: pageId, mediaType: "text/html", base64: page.toString("base64") },
-      ],
-    });
+      yield* pairStudio;
+      yield* store.replace({
+        machineId: studio,
+        icons: [
+          { id: svgId, mediaType: "image/svg+xml", base64: svg.toString("base64") },
+          { id: other, mediaType: "image/svg+xml", base64: svg.toString("base64") },
+          { id: pageId, mediaType: "text/html", base64: page.toString("base64") },
+        ],
+      });
 
-    const found = yield* store.find(svgId);
+      const found = yield* store.find(svgId);
 
-    expect(
-      Option.map(found, ({ mediaType, data }) => [mediaType, Buffer.from(data).toString()]),
-    ).toStrictEqual(Option.some(["image/svg+xml", "<svg/>"]));
-    expect(Option.isNone(yield* store.find(other))).toBe(true);
-    expect(Option.isNone(yield* store.find(pageId))).toBe(true);
-  }).pipe(Effect.provide(TestStore)),
+      assert.deepEqual(
+        Option.map(found, ({ mediaType, data }) => [mediaType, Buffer.from(data).toString()]),
+        Option.some(["image/svg+xml", "<svg/>"]),
+      );
+      assert.equal(Option.isNone(yield* store.find(other)), true);
+      assert.equal(Option.isNone(yield* store.find(pageId)), true);
+    }).pipe(Effect.provide(TestStore)),
+  ),
 );
 
-it.effect("stops serving a removed machine's icons", () =>
-  Effect.gen(function* () {
-    const store = yield* ProjectIconStore;
-    const sql = yield* SqlClient.SqlClient;
+test(
+  "stops serving a removed machine's icons",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ProjectIconStore;
+      const sql = yield* SqlClient.SqlClient;
 
-    yield* pairStudio;
-    yield* store.replace({
-      machineId: studio,
-      icons: [{ id: svgId, mediaType: "image/svg+xml", base64: svg.toString("base64") }],
-    });
-    yield* sql`delete from machines where id = ${studio}`;
+      yield* pairStudio;
+      yield* store.replace({
+        machineId: studio,
+        icons: [{ id: svgId, mediaType: "image/svg+xml", base64: svg.toString("base64") }],
+      });
+      yield* sql`delete from machines where id = ${studio}`;
 
-    expect(Option.isNone(yield* store.find(svgId))).toBe(true);
-  }).pipe(Effect.provide(TestStore)),
+      assert.equal(Option.isNone(yield* store.find(svgId)), true);
+    }).pipe(Effect.provide(TestStore)),
+  ),
 );

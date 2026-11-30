@@ -1,6 +1,9 @@
-import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../../activity/activityStore.ts";
 import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
@@ -32,24 +35,28 @@ const MigratedDatabase = upgradedTestDatabase(
 
 const TestStore = ActivityStore.layer.pipe(Layer.provide(MigratedDatabase));
 
-it.effect("gives each machine paired at the time its own hub-wide Archive folder change", () =>
-  Effect.gen(function* () {
-    const store = yield* ActivityStore;
+test(
+  "gives each machine paired at the time its own hub-wide Archive folder change",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ActivityStore;
 
-    const page = yield* store.activity({
-      filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
-      limit: 10,
-    });
+      const page = yield* store.activity({
+        filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
+        limit: 10,
+      });
 
-    expect(
-      page.entries.map((entry) => (entry._tag === "Event" ? entry.event : entry)),
-    ).toStrictEqual([
-      {
-        _tag: "ArchiveFolderChanged",
-        machineId: "aaaaaaaa-0000-4000-8000-000000000000",
-        machineName: "Studio",
-        folder: "~/Projects/Archive",
-      },
-    ]);
-  }).pipe(Effect.provide(TestStore)),
+      assert.deepEqual(
+        page.entries.map((entry) => (entry._tag === "Event" ? entry.event : entry)),
+        [
+          {
+            _tag: "ArchiveFolderChanged",
+            machineId: MachineId.make("aaaaaaaa-0000-4000-8000-000000000000"),
+            machineName: "Studio",
+            folder: "~/Projects/Archive",
+          },
+        ],
+      );
+    }).pipe(Effect.provide(TestStore)),
+  ),
 );

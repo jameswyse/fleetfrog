@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -97,33 +97,37 @@ describe("tidyCandidates", () => {
 
   const standings = new Map(candidates.map(({ name, standing }) => [name, standing._tag]));
 
-  it("keeps the current and other worktrees' branches, saying what to do first", () => {
-    expect(new Set(standings.keys())).toStrictEqual(
+  test("keeps the current and other worktrees' branches, saying what to do first", () => {
+    assert.deepEqual(
+      new Set(standings.keys()),
       new Set(["main", "done", "squashed", "squashed-then-changed", "pushed", "local"]),
     );
-    expect(kept.map(({ name }) => name)).toStrictEqual(["current", "elsewhere"]);
-    expect(kept[1]?.reason).toContain("/home/dev/Projects/shop-elsewhere");
+    assert.deepEqual(
+      kept.map(({ name }) => name),
+      ["current", "elsewhere"],
+    );
+    assert.contains(kept[1]?.reason, "/home/dev/Projects/shop-elsewhere");
   });
 
-  it("offers the default branch without choosing it to start with", () => {
+  test("offers the default branch without choosing it to start with", () => {
     const main = candidates.find(({ name }) => name === "main");
 
-    expect(main?.isDefault).toBe(true);
-    expect(main !== undefined && isPreselected(main)).toBe(false);
-    expect(candidates.filter(isPreselected).map(({ name }) => name)).toStrictEqual([
-      "done",
-      "squashed",
-    ]);
+    assert.equal(main?.isDefault, true);
+    assert.equal(main !== undefined && isPreselected(main), false);
+    assert.deepEqual(
+      candidates.filter(isPreselected).map(({ name }) => name),
+      ["done", "squashed"],
+    );
   });
 
-  it("counts a merged pull request only when it was merged at the branch's tip", () => {
-    expect(standings.get("done")).toBe("Merged");
-    expect(standings.get("squashed")).toBe("MergedPullRequest");
-    expect(standings.get("squashed-then-changed")).toBe("Pushed");
-    expect(standings.get("local")).toBe("LocalOnly");
+  test("counts a merged pull request only when it was merged at the branch's tip", () => {
+    assert.equal(standings.get("done"), "Merged");
+    assert.equal(standings.get("squashed"), "MergedPullRequest");
+    assert.equal(standings.get("squashed-then-changed"), "Pushed");
+    assert.equal(standings.get("local"), "LocalOnly");
   });
 
-  it("leaves out ignored branches, even ones it would otherwise keep", () => {
+  test("leaves out ignored branches, even ones it would otherwise keep", () => {
     const tidying = tidyCandidates({
       checkout,
       git,
@@ -131,14 +135,20 @@ describe("tidyCandidates", () => {
       ignoredBranches: ["main", "current", "release"],
     });
 
-    expect(tidying.candidates.map(({ name }) => name)).not.toContain("main");
-    expect(tidying.kept.map(({ name }) => name)).toStrictEqual(["elsewhere"]);
-    expect(tidying.ignored).toStrictEqual(["main", "current"]);
+    assert.notContains(
+      tidying.candidates.map(({ name }) => name),
+      "main",
+    );
+    assert.deepEqual(
+      tidying.kept.map(({ name }) => name),
+      ["elsewhere"],
+    );
+    assert.deepEqual(tidying.ignored, ["main", "current"]);
   });
 });
 
 describe("branchesInOtherWorktrees", () => {
-  it("includes branches of worktrees the main checkout lists, even ones whose links broke", () => {
+  test("includes branches of worktrees the main checkout lists, even ones whose links broke", () => {
     const machineId = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
     const main: Checkout = {
@@ -177,11 +187,13 @@ describe("branchesInOtherWorktrees", () => {
       ],
     };
 
-    expect(
+    assert.deepEqual(
       new Set(branchesInOtherWorktrees({ repository, machineId, checkout: main }).keys()),
-    ).toStrictEqual(new Set(["fix", "feature"]));
-    expect(
+      new Set(["fix", "feature"]),
+    );
+    assert.deepEqual(
       new Set(branchesInOtherWorktrees({ repository, machineId, checkout: linked }).keys()),
-    ).toStrictEqual(new Set(["current", "fix"]));
+      new Set(["current", "fix"]),
+    );
   });
 });

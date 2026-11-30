@@ -12,8 +12,7 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "start": "node dist/main.mjs",
-    "test:unit": "vitest run",
-    "test:unit:changed": "vitest run --changed HEAD --bail=1 --passWithNoTests",
+    "test:unit": "ubq",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -23,11 +22,11 @@
     "openid-client": "catalog:"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:",
     "@fleetfrog/protocol": "workspace:*",
+    "@fleetfrog/testing": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "ubqtest": "catalog:"
   }
 }

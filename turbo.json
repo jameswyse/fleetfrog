@@ -56,22 +56,15 @@
       "outputLogs": "errors-only"
     },
     "test:unit": {
-      "dependsOn": ["^transit"],
-      "env": ["FLEETFROG_HUMAN_OUTPUT"],
+      "dependsOn": ["^transit", "typegen"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/tools/vitest/**",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json"
       ],
       "outputLogs": "new-only",
       "outputs": [],
-      "passThroughEnv": ["CI", "GITHUB_ACTIONS"]
-    },
-    "test:unit:changed": {
-      "cache": false,
-      "outputLogs": "new-only",
-      "passThroughEnv": ["CI", "FLEETFROG_HUMAN_OUTPUT", "GITHUB_ACTIONS"]
+      "passThroughEnv": ["CI", "GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "GITHUB_WORKSPACE"]
     },
     "typecheck": {
       "dependsOn": ["^transit", "typegen"],
@@ -140,8 +133,6 @@
     },
     "//#typecheck:tooling": {
       "inputs": [
-        "$TURBO_ROOT$/apps/*/vitest.config.ts",
-        "$TURBO_ROOT$/packages/*/vitest.config.ts",
         "$TURBO_ROOT$/tools/**",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json",

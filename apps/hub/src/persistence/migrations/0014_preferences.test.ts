@@ -1,8 +1,9 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, describe, test } from "ubqtest";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
 import { TestDatabase } from "../testDatabase.ts";
@@ -42,38 +43,44 @@ const Migrated = PreferencesStore.layer.pipe(
 const Fresh = PreferencesStore.layer.pipe(Layer.provide(TestDatabase));
 
 describe("0014_preferences", () => {
-  it.effect("gives existing users and the open dashboard the defaults, then keeps each apart", () =>
-    Effect.gen(function* () {
-      const preferences = yield* PreferencesStore;
-      const defaults = { colorScheme: "system", blurPersonal: false };
+  test(
+    "gives existing users and the open dashboard the defaults, then keeps each apart",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const preferences = yield* PreferencesStore;
+        const defaults = { colorScheme: "system" as const, blurPersonal: false };
 
-      expect(yield* preferences.get(ada)).toStrictEqual(defaults);
-      expect(yield* preferences.get(null)).toStrictEqual(defaults);
+        assert.deepEqual(yield* preferences.get(ada), defaults);
+        assert.deepEqual(yield* preferences.get(null), defaults);
 
-      yield* preferences.set(ada, { colorScheme: "dark", blurPersonal: true });
-      yield* preferences.set(null, { colorScheme: "light", blurPersonal: false });
+        yield* preferences.set(ada, { colorScheme: "dark", blurPersonal: true });
+        yield* preferences.set(null, { colorScheme: "light", blurPersonal: false });
 
-      expect(yield* preferences.get(ada)).toStrictEqual({
-        colorScheme: "dark",
-        blurPersonal: true,
-      });
-      expect(yield* preferences.get(null)).toStrictEqual({
-        colorScheme: "light",
-        blurPersonal: false,
-      });
-    }).pipe(Effect.provide(Migrated)),
+        assert.deepEqual(yield* preferences.get(ada), {
+          colorScheme: "dark",
+          blurPersonal: true,
+        });
+        assert.deepEqual(yield* preferences.get(null), {
+          colorScheme: "light",
+          blurPersonal: false,
+        });
+      }).pipe(Effect.provide(Migrated)),
+    ),
   );
 
-  it.effect("saves the open dashboard's preferences on a hub that hasn't saved settings", () =>
-    Effect.gen(function* () {
-      const preferences = yield* PreferencesStore;
+  test(
+    "saves the open dashboard's preferences on a hub that hasn't saved settings",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const preferences = yield* PreferencesStore;
 
-      yield* preferences.set(null, { colorScheme: "dark", blurPersonal: true });
+        yield* preferences.set(null, { colorScheme: "dark", blurPersonal: true });
 
-      expect(yield* preferences.get(null)).toStrictEqual({
-        colorScheme: "dark",
-        blurPersonal: true,
-      });
-    }).pipe(Effect.provide(Fresh)),
+        assert.deepEqual(yield* preferences.get(null), {
+          colorScheme: "dark",
+          blurPersonal: true,
+        });
+      }).pipe(Effect.provide(Fresh)),
+    ),
   );
 });

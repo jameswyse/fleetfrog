@@ -1,9 +1,11 @@
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
 
-import { expect, it } from "@effect/vitest";
 import { Clock, Context, Duration, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { assert, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { nodeServer } from "./nodeServer.ts";
 
@@ -51,36 +53,39 @@ function silentClient(port: number) {
   });
 }
 
-it.live("stops promptly with WebSockets open, closing them cleanly", () =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+test(
+  "stops promptly with WebSockets open, closing them cleanly",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.fork(yield* Scope.Scope);
 
-    const context = yield* Layer.buildWithScope(
-      HttpRouter.serve(socketRoute).pipe(
-        Layer.provideMerge(
-          nodeServer(createServer(), {
-            port: 0,
-            shutdownGrace: Duration.millis(200),
-            maximumMessageBytes: 1024,
-          }),
+      const context = yield* Layer.buildWithScope(
+        HttpRouter.serve(socketRoute).pipe(
+          Layer.provideMerge(
+            nodeServer(createServer(), {
+              port: 0,
+              shutdownGrace: Duration.millis(200),
+              maximumMessageBytes: 1024,
+            }),
+          ),
         ),
-      ),
-      scope,
-    );
+        scope,
+      );
 
-    const { address } = Context.get(context, HttpServer.HttpServer);
-    const port = address._tag === "UnixPathAddress" ? 0 : address.port;
-    const closed = yield* browser(`ws://localhost:${port}/socket`);
+      const { address } = Context.get(context, HttpServer.HttpServer);
+      const port = address._tag === "UnixPathAddress" ? 0 : address.port;
+      const closed = yield* browser(`ws://localhost:${port}/socket`);
 
-    yield* silentClient(port);
+      yield* silentClient(port);
 
-    const start = yield* Clock.currentTimeMillis;
+      const start = yield* Clock.currentTimeMillis;
 
-    yield* Scope.close(scope, Exit.void);
+      yield* Scope.close(scope, Exit.void);
 
-    expect((yield* Clock.currentTimeMillis) - start).toBeLessThan(2000);
-    expect(yield* closed).not.toBe(1006);
-  }),
+      assert.lessThan((yield* Clock.currentTimeMillis) - start, 2000);
+      assert.notEqual(yield* closed, 1006);
+    }),
+  ),
 );
 
 const uploadRoute = HttpRouter.add("POST", "/upload", Effect.succeed(HttpServerResponse.empty()));
@@ -116,37 +121,40 @@ const unfinishedUpload = Effect.fnUntraced(function* (port: number) {
   return Effect.promise(() => upload.closed);
 });
 
-it.live("cuts off a connection still sending a request once the grace period ends", () =>
-  Effect.gen(function* () {
-    const scope = yield* Scope.fork(yield* Scope.Scope);
+test(
+  "cuts off a connection still sending a request once the grace period ends",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const scope = yield* Scope.fork(yield* Scope.Scope);
 
-    const context = yield* Layer.buildWithScope(
-      HttpRouter.serve(uploadRoute).pipe(
-        Layer.provideMerge(
-          nodeServer(createServer(), {
-            port: 0,
-            shutdownGrace: Duration.millis(200),
-            maximumMessageBytes: 1024,
-          }),
+      const context = yield* Layer.buildWithScope(
+        HttpRouter.serve(uploadRoute).pipe(
+          Layer.provideMerge(
+            nodeServer(createServer(), {
+              port: 0,
+              shutdownGrace: Duration.millis(200),
+              maximumMessageBytes: 1024,
+            }),
+          ),
         ),
-      ),
-      scope,
-    );
+        scope,
+      );
 
-    const { address } = Context.get(context, HttpServer.HttpServer);
-    const port = address._tag === "UnixPathAddress" ? 0 : address.port;
-    const closed = yield* unfinishedUpload(port);
+      const { address } = Context.get(context, HttpServer.HttpServer);
+      const port = address._tag === "UnixPathAddress" ? 0 : address.port;
+      const closed = yield* unfinishedUpload(port);
 
-    const [elapsed, closing] = yield* Effect.gen(function* () {
-      const closingScope = yield* Effect.forkDetach(Scope.close(scope, Exit.void));
+      const [elapsed, closing] = yield* Effect.gen(function* () {
+        const closingScope = yield* Effect.forkDetach(Scope.close(scope, Exit.void));
 
-      yield* closed.pipe(Effect.timeout(Duration.seconds(2)));
+        yield* closed.pipe(Effect.timeout(Duration.seconds(2)));
 
-      return closingScope;
-    }).pipe(Effect.timed);
+        return closingScope;
+      }).pipe(Effect.timed);
 
-    expect(Duration.toMillis(elapsed)).toBeGreaterThanOrEqual(150);
+      assert.greaterThanOrEqual(Duration.toMillis(elapsed), 150);
 
-    yield* Fiber.join(closing);
-  }),
+      yield* Fiber.join(closing);
+    }),
+  ),
 );

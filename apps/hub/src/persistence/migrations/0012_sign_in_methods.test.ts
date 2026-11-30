@@ -1,6 +1,8 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../../auth/authSettingsStore.ts";
 import { testHubConfig } from "../../testHubConfig.ts";
@@ -48,17 +50,20 @@ const switchesByMode = [
 
 describe("0012_sign_in_methods", () => {
   for (const [mode, methods] of switchesByMode) {
-    it.effect(`turns the ${mode} mode into its own switches, keeping the rest`, () =>
-      Effect.gen(function* () {
-        const auth = yield* AuthSettingsStore;
+    test(
+      `turns the ${mode} mode into its own switches, keeping the rest`,
+      testEffect(() =>
+        Effect.gen(function* () {
+          const auth = yield* AuthSettingsStore;
 
-        expect(yield* SubscriptionRef.get(auth.settings)).toStrictEqual({
-          ...methods,
-          tailscale: false,
-          gravatar: false,
-          oidc,
-        });
-      }).pipe(Effect.provide(storedAs(mode))),
+          assert.deepEqual(yield* SubscriptionRef.get(auth.settings), {
+            ...methods,
+            tailscale: false,
+            gravatar: false,
+            oidc,
+          });
+        }).pipe(Effect.provide(storedAs(mode))),
+      ),
     );
   }
 });

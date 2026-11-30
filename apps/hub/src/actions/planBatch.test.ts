@@ -1,5 +1,5 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Effect } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -8,6 +8,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { defaultIntegrationSettings } from "@fleetfrog/protocol/domain/t3Code";
 import { unknownT3CodeReleases } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { planBatch } from "./planBatch.ts";
 
@@ -15,6 +16,8 @@ import type { ActionOutcome, AgentCapabilities } from "@fleetfrog/protocol/domai
 import type { TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { BatchPlan } from "./planBatch.ts";
 
 const now = DateTime.makeUnsafe("2026-09-26T00:00:00Z");
 
@@ -150,340 +153,389 @@ function outcomeName(outcome: ActionOutcome | null) {
 }
 
 describe("planBatch", () => {
-  it.effect("fetches each clone once, from its main worktree", () =>
-    Effect.gen(function* () {
-      const plan = yield* planBatch({ _tag: "Fetch", scope: { _tag: "All" } }, onEveryMachine);
-
-      expect(
-        plan.runs.map(({ machine: target, request, outcome }) => ({
-          machine: target.id,
-          request,
-          outcome: outcomeName(outcome),
-        })),
-      ).toStrictEqual([
-        {
-          machine: online.id,
-          request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
-          outcome: null,
-        },
-        {
-          machine: online.id,
-          request: { _tag: "Fetch", path: "/home/dev/scratch/shop" },
-          outcome: null,
-        },
-        {
-          machine: offline.id,
-          request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
-          outcome: "MachineOffline",
-        },
-        {
-          machine: outdated.id,
-          request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
-          outcome: "AgentOutdated",
-        },
-        {
-          machine: locked.id,
-          request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
-          outcome: "NotAllowed",
-        },
-      ]);
-    }),
-  );
-
-  it.effect("pulls every worktree separately, since each has its own branch", () =>
-    Effect.gen(function* () {
-      const plan = yield* planBatch(
-        { _tag: "Pull", scope: { _tag: "Machine", machineId: online.id } },
-        onEveryMachine,
-      );
-
-      expect(plan.runs.map(({ path }) => path)).toStrictEqual([
-        "/home/dev/Projects/shop-feature",
-        "/home/dev/Projects/shop",
-        "/home/dev/scratch/shop",
-      ]);
-      expect(plan.scope).toStrictEqual({ _tag: "Machine", machineName: "aaaa" });
-    }),
-  );
-
-  it.effect("clones from the most common origin into each chosen destination", () =>
-    Effect.gen(function* () {
-      const plan = yield* planBatch(
-        {
-          _tag: "Clone",
-          repositoryKey: shopKey,
-          targets: [{ machineId: offline.id, destination: "~/Code/shop" }],
-        },
-        fleetWith([
-          {
-            machineId: online.id,
-            checkout: checkout("/a", { originUrl: "https://github.com/acme/shop.git" }),
-          },
-          {
-            machineId: online.id,
-            checkout: checkout("/b", { originUrl: "git@github.com:acme/shop.git" }),
-          },
-          {
-            machineId: locked.id,
-            checkout: checkout("/c", { originUrl: "git@github.com:acme/shop.git" }),
-          },
-        ]),
-      );
-
-      expect(plan.runs.map(({ path, request }) => ({ path, request }))).toStrictEqual([
-        {
-          path: "/home/dev/Code/shop",
-          request: {
-            _tag: "Clone",
-            url: "git@github.com:acme/shop.git",
-            destination: "~/Code/shop",
-          },
-        },
-      ]);
-    }),
-  );
-
-  it.effect("acts on a group's repositories and names the group", () =>
-    Effect.gen(function* () {
-      const docsKey = RepositoryKey.make("remote:github.com/acme/docs");
-
-      const shopFleet = fleetWith([
-        { machineId: online.id, checkout: checkout("/home/dev/Projects/shop") },
-      ]);
-
-      const fleet: Fleet = {
-        ...shopFleet,
-        repositories: [
-          ...shopFleet.repositories,
-          {
-            key: docsKey,
-            identity: { _tag: "Remote", host: "github.com", path: "acme/docs" },
-            name: "docs",
-            label: "docs",
-            icon: null,
-            checkouts: [
-              {
-                machineId: online.id,
-                checkout: {
-                  ...checkout("/home/dev/Projects/docs"),
-                  identity: { _tag: "Remote", host: "github.com", path: "acme/docs" },
-                  originUrl: "git@github.com:acme/docs.git",
-                },
-              },
-            ],
-          },
-        ],
-      };
-
-      const pull = yield* planBatch(
-        {
-          _tag: "Pull",
-          scope: {
-            _tag: "Repositories",
-            groupName: "Work",
-            repositoryKeys: [docsKey, RepositoryKey.make("remote:github.com/acme/gone")],
-          },
-        },
-        fleet,
-      );
-
-      expect(pull.runs.map(({ path }) => path)).toStrictEqual(["/home/dev/Projects/docs"]);
-      expect(pull.scope).toStrictEqual({ _tag: "Group", groupName: "Work", repositories: 1 });
-
-      const clone = yield* planBatch(
-        {
-          _tag: "CloneRepositories",
-          groupName: "Work",
-          clones: [
-            { repositoryKey: shopKey, machineId: offline.id, destination: "~/Projects/shop" },
-            { repositoryKey: docsKey, machineId: offline.id, destination: "~/Projects/docs" },
-          ],
-        },
-        fleet,
-      );
-
-      expect(clone.kind).toBe("Clone");
-      expect(clone.scope).toStrictEqual({ _tag: "Group", groupName: "Work", repositories: 2 });
-      expect(clone.runs.map(({ path, request }) => ({ path, request }))).toStrictEqual([
-        {
-          path: "/home/dev/Projects/shop",
-          request: {
-            _tag: "Clone",
-            url: "git@github.com:acme/shop.git",
-            destination: "~/Projects/shop",
-          },
-        },
-        {
-          path: "/home/dev/Projects/docs",
-          request: {
-            _tag: "Clone",
-            url: "git@github.com:acme/docs.git",
-            destination: "~/Projects/docs",
-          },
-        },
-      ]);
-    }),
-  );
-
-  it.effect("refuses what it can't plan", () =>
-    Effect.gen(function* () {
-      const noOrigin = fleetWith([
-        { machineId: online.id, checkout: checkout("/a", { originUrl: null }) },
-      ]);
-
-      const failure = (fleet: Fleet, request: Parameters<typeof planBatch>[0]) =>
-        planBatch(request, fleet).pipe(
-          Effect.flip,
-          Effect.map(({ _tag }) => _tag),
+  test(
+    "fetches each clone once, from its main worktree",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const plan: BatchPlan = yield* planBatch(
+          { _tag: "Fetch", scope: { _tag: "All" } },
+          onEveryMachine,
         );
 
-      expect(
-        yield* failure(noOrigin, {
-          _tag: "Clone",
-          repositoryKey: shopKey,
-          targets: [{ machineId: offline.id, destination: "~/Code/shop" }],
-        }),
-      ).toBe("NoCloneSource");
-      expect(
-        yield* failure(noOrigin, {
-          _tag: "Pull",
-          scope: { _tag: "Checkout", machineId: online.id, path: "/gone" },
-        }),
-      ).toBe("NothingToRun");
-      expect(
-        yield* failure(noOrigin, {
-          _tag: "Fetch",
-          scope: {
-            _tag: "Repository",
-            repositoryKey: RepositoryKey.make("remote:github.com/acme/other"),
-          },
-        }),
-      ).toBe("RepositoryNotFound");
-    }),
+        assert.deepEqual(
+          plan.runs.map(({ machine: target, request, outcome }) => ({
+            machine: target.id,
+            request,
+            outcome: outcomeName(outcome),
+          })),
+          [
+            {
+              machine: online.id,
+              request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
+              outcome: null,
+            },
+            {
+              machine: online.id,
+              request: { _tag: "Fetch", path: "/home/dev/scratch/shop" },
+              outcome: null,
+            },
+            {
+              machine: offline.id,
+              request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
+              outcome: "MachineOffline",
+            },
+            {
+              machine: outdated.id,
+              request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
+              outcome: "AgentOutdated",
+            },
+            {
+              machine: locked.id,
+              request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
+              outcome: "NotAllowed",
+            },
+          ],
+        );
+      }),
+    ),
   );
 
-  it.effect("needs the cleanup tier for a switch that discards changes", () =>
-    Effect.gen(function* () {
-      const switcher = machine("eeeeeeee-0000-4000-8000-000000000000", {
-        capabilities: { ...everything, actions: ["Switch", "Discard"] },
-      });
+  test(
+    "pulls every worktree separately, since each has its own branch",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const plan = yield* planBatch(
+          { _tag: "Pull", scope: { _tag: "Machine", machineId: online.id } },
+          onEveryMachine,
+        );
 
-      const fleet: Fleet = {
-        ...fleetWith([{ machineId: switcher.id, checkout: checkout("/home/dev/Projects/shop") }]),
-        machines: [switcher],
-      };
+        assert.deepEqual(
+          plan.runs.map(({ path }) => path),
+          ["/home/dev/Projects/shop-feature", "/home/dev/Projects/shop", "/home/dev/scratch/shop"],
+        );
+        assert.deepEqual(plan.scope, { _tag: "Machine", machineName: "aaaa" });
+      }),
+    ),
+  );
 
-      const outcomeOf = (discardChanges: boolean) =>
-        planBatch(
+  test(
+    "clones from the most common origin into each chosen destination",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const plan = yield* planBatch(
           {
-            _tag: "Targeted",
-            runs: [
-              {
-                machineId: switcher.id,
-                request: {
-                  _tag: "Switch",
-                  path: "/home/dev/Projects/shop",
-                  branch: "main",
-                  stashChanges: true,
-                  discardChanges,
-                },
+            _tag: "Clone",
+            repositoryKey: shopKey,
+            targets: [{ machineId: offline.id, destination: "~/Code/shop" }],
+          },
+          fleetWith([
+            {
+              machineId: online.id,
+              checkout: checkout("/a", { originUrl: "https://github.com/acme/shop.git" }),
+            },
+            {
+              machineId: online.id,
+              checkout: checkout("/b", { originUrl: "git@github.com:acme/shop.git" }),
+            },
+            {
+              machineId: locked.id,
+              checkout: checkout("/c", { originUrl: "git@github.com:acme/shop.git" }),
+            },
+          ]),
+        );
+
+        assert.deepEqual(
+          plan.runs.map(({ path, request }) => ({ path, request })),
+          [
+            {
+              path: "/home/dev/Code/shop",
+              request: {
+                _tag: "Clone",
+                url: "git@github.com:acme/shop.git",
+                destination: "~/Code/shop",
               },
+            },
+          ],
+        );
+      }),
+    ),
+  );
+
+  test(
+    "acts on a group's repositories and names the group",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const docsKey = RepositoryKey.make("remote:github.com/acme/docs");
+
+        const shopFleet = fleetWith([
+          { machineId: online.id, checkout: checkout("/home/dev/Projects/shop") },
+        ]);
+
+        const fleet: Fleet = {
+          ...shopFleet,
+          repositories: [
+            ...shopFleet.repositories,
+            {
+              key: docsKey,
+              identity: { _tag: "Remote", host: "github.com", path: "acme/docs" },
+              name: "docs",
+              label: "docs",
+              icon: null,
+              checkouts: [
+                {
+                  machineId: online.id,
+                  checkout: {
+                    ...checkout("/home/dev/Projects/docs"),
+                    identity: { _tag: "Remote", host: "github.com", path: "acme/docs" },
+                    originUrl: "git@github.com:acme/docs.git",
+                  },
+                },
+              ],
+            },
+          ],
+        };
+
+        const pull = yield* planBatch(
+          {
+            _tag: "Pull",
+            scope: {
+              _tag: "Repositories",
+              groupName: "Work",
+              repositoryKeys: [docsKey, RepositoryKey.make("remote:github.com/acme/gone")],
+            },
+          },
+          fleet,
+        );
+
+        assert.deepEqual(
+          pull.runs.map(({ path }) => path),
+          ["/home/dev/Projects/docs"],
+        );
+        assert.deepEqual(pull.scope, { _tag: "Group", groupName: "Work", repositories: 1 });
+
+        const clone = yield* planBatch(
+          {
+            _tag: "CloneRepositories",
+            groupName: "Work",
+            clones: [
+              { repositoryKey: shopKey, machineId: offline.id, destination: "~/Projects/shop" },
+              { repositoryKey: docsKey, machineId: offline.id, destination: "~/Projects/docs" },
             ],
           },
           fleet,
-        ).pipe(Effect.map(({ runs }) => runs.map(({ outcome }) => outcomeName(outcome))));
-
-      expect(yield* outcomeOf(false)).toStrictEqual([null]);
-      expect(yield* outcomeOf(true)).toStrictEqual(["NotAllowed"]);
-    }),
-  );
-
-  it.effect("acts on archived checkouts only for actions that may reach them", () =>
-    Effect.gen(function* () {
-      const archivedShop = {
-        ...checkout("/home/dev/Archive/shop"),
-        placement: { _tag: "Archive" as const, originalPath: null, archivedAt: null },
-      };
-
-      const fleet: Fleet = {
-        ...fleetWith([{ machineId: online.id, checkout: checkout("/home/dev/Projects/shop") }]),
-        archive: [
-          {
-            key: shopKey,
-            identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
-            name: "shop",
-            label: "shop",
-            icon: null,
-            checkouts: [{ machineId: online.id, checkout: archivedShop }],
-          },
-        ],
-      };
-
-      const plan = (request: TargetedRun["request"]) =>
-        planBatch({ _tag: "Targeted", runs: [{ machineId: online.id, request }] }, fleet).pipe(
-          Effect.map(({ runs }) => runs.map(({ path }) => path)),
-          Effect.catchTag("NothingToRun", () => Effect.succeed("nothing to run")),
         );
 
-      expect(yield* plan({ _tag: "Unarchive", path: "/home/dev/Archive/shop" })).toStrictEqual([
-        "/home/dev/Archive/shop",
-      ]);
-      expect(yield* plan({ _tag: "Unarchive", path: "/home/dev/Projects/shop" })).toBe(
-        "nothing to run",
-      );
-      expect(yield* plan({ _tag: "Stash", path: "/home/dev/Archive/shop" })).toBe("nothing to run");
-      expect(
-        yield* plan({
-          _tag: "RemoveWorktree",
-          path: "/home/dev/Archive/shop",
-          worktree: "/w",
-          fingerprint: "f",
-          discardChanges: false,
-        }),
-      ).toStrictEqual(["/home/dev/Archive/shop"]);
-    }),
+        assert.equal(clone.kind, "Clone");
+        assert.deepEqual(clone.scope, { _tag: "Group", groupName: "Work", repositories: 2 });
+        assert.deepEqual(
+          clone.runs.map(({ path, request }) => ({ path, request })),
+          [
+            {
+              path: "/home/dev/Projects/shop",
+              request: {
+                _tag: "Clone",
+                url: "git@github.com:acme/shop.git",
+                destination: "~/Projects/shop",
+              },
+            },
+            {
+              path: "/home/dev/Projects/docs",
+              request: {
+                _tag: "Clone",
+                url: "git@github.com:acme/docs.git",
+                destination: "~/Projects/docs",
+              },
+            },
+          ],
+        );
+      }),
+    ),
   );
 
-  it.effect("empties what's still in the trash when some of it has already gone", () =>
-    Effect.gen(function* () {
-      const kept = TrashId.make("11111111-1111-4111-8111-111111111111");
-      const gone = TrashId.make("22222222-2222-4222-8222-222222222222");
+  test(
+    "refuses what it can't plan",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const noOrigin = fleetWith([
+          { machineId: online.id, checkout: checkout("/a", { originUrl: null }) },
+        ]);
 
-      const withTrash: Machine = {
-        ...online,
-        trash: [
-          {
-            id: kept,
-            originalPath: "/home/dev/Projects/old",
-            identity: { _tag: "RootCommit", sha: "abc" },
-            directoryName: "old",
-            branch: "main",
-            lastCommit: null,
-            trashedAt: now,
-            sizeBytes: 0,
-            worktrees: [],
-          },
-        ],
-      };
+        const failure = (fleet: Fleet, request: Parameters<typeof planBatch>[0]) =>
+          planBatch(request, fleet).pipe(
+            Effect.flip,
+            Effect.map(({ _tag }) => _tag),
+          );
 
-      const fleet: Fleet = { ...fleetWith([]), machines: [withTrash] };
+        assert.equal(
+          yield* failure(noOrigin, {
+            _tag: "Clone",
+            repositoryKey: shopKey,
+            targets: [{ machineId: offline.id, destination: "~/Code/shop" }],
+          }),
+          "NoCloneSource",
+        );
+        assert.equal(
+          yield* failure(noOrigin, {
+            _tag: "Pull",
+            scope: { _tag: "Checkout", machineId: online.id, path: "/gone" },
+          }),
+          "NothingToRun",
+        );
+        assert.equal(
+          yield* failure(noOrigin, {
+            _tag: "Fetch",
+            scope: {
+              _tag: "Repository",
+              repositoryKey: RepositoryKey.make("remote:github.com/acme/other"),
+            },
+          }),
+          "RepositoryNotFound",
+        );
+      }),
+    ),
+  );
 
-      const purge = (id: TrashId) => ({
-        machineId: online.id,
-        request: { _tag: "Purge" as const, target: { _tag: "Checkout" as const, id } },
-      });
+  test(
+    "needs the cleanup tier for a switch that discards changes",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const switcher = machine("eeeeeeee-0000-4000-8000-000000000000", {
+          capabilities: { ...everything, actions: ["Switch", "Discard"] },
+        });
 
-      const plan = yield* planBatch({ _tag: "Targeted", runs: [purge(gone), purge(kept)] }, fleet);
+        const fleet: Fleet = {
+          ...fleetWith([{ machineId: switcher.id, checkout: checkout("/home/dev/Projects/shop") }]),
+          machines: [switcher],
+        };
 
-      expect(plan.runs.map(({ path, repository }) => [path, repository.label])).toStrictEqual([
-        ["/home/dev/Projects/old", "old"],
-      ]);
-      expect(
-        yield* planBatch({ _tag: "Targeted", runs: [purge(gone)] }, fleet).pipe(
-          Effect.flip,
-          Effect.map(({ _tag }) => _tag),
-        ),
-      ).toBe("NothingToRun");
-    }),
+        const outcomeOf = (discardChanges: boolean) =>
+          planBatch(
+            {
+              _tag: "Targeted",
+              runs: [
+                {
+                  machineId: switcher.id,
+                  request: {
+                    _tag: "Switch",
+                    path: "/home/dev/Projects/shop",
+                    branch: "main",
+                    stashChanges: true,
+                    discardChanges,
+                  },
+                },
+              ],
+            },
+            fleet,
+          ).pipe(Effect.map(({ runs }) => runs.map(({ outcome }) => outcomeName(outcome))));
+
+        assert.deepEqual(yield* outcomeOf(false), [null]);
+        assert.deepEqual(yield* outcomeOf(true), ["NotAllowed"]);
+      }),
+    ),
+  );
+
+  test(
+    "acts on archived checkouts only for actions that may reach them",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const archivedShop = {
+          ...checkout("/home/dev/Archive/shop"),
+          placement: { _tag: "Archive" as const, originalPath: null, archivedAt: null },
+        };
+
+        const fleet: Fleet = {
+          ...fleetWith([{ machineId: online.id, checkout: checkout("/home/dev/Projects/shop") }]),
+          archive: [
+            {
+              key: shopKey,
+              identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
+              name: "shop",
+              label: "shop",
+              icon: null,
+              checkouts: [{ machineId: online.id, checkout: archivedShop }],
+            },
+          ],
+        };
+
+        const plan = (request: TargetedRun["request"]) =>
+          planBatch({ _tag: "Targeted", runs: [{ machineId: online.id, request }] }, fleet).pipe(
+            Effect.map(({ runs }) => runs.map(({ path }) => path)),
+            Effect.catchTag("NothingToRun", () => Effect.succeed("nothing to run")),
+          );
+
+        assert.deepEqual(yield* plan({ _tag: "Unarchive", path: "/home/dev/Archive/shop" }), [
+          "/home/dev/Archive/shop",
+        ]);
+        assert.equal(
+          yield* plan({ _tag: "Unarchive", path: "/home/dev/Projects/shop" }),
+          "nothing to run",
+        );
+        assert.equal(
+          yield* plan({ _tag: "Stash", path: "/home/dev/Archive/shop" }),
+          "nothing to run",
+        );
+        assert.deepEqual(
+          yield* plan({
+            _tag: "RemoveWorktree",
+            path: "/home/dev/Archive/shop",
+            worktree: "/w",
+            fingerprint: "f",
+            discardChanges: false,
+          }),
+          ["/home/dev/Archive/shop"],
+        );
+      }),
+    ),
+  );
+
+  test(
+    "empties what's still in the trash when some of it has already gone",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const kept = TrashId.make("11111111-1111-4111-8111-111111111111");
+        const gone = TrashId.make("22222222-2222-4222-8222-222222222222");
+
+        const withTrash: Machine = {
+          ...online,
+          trash: [
+            {
+              id: kept,
+              originalPath: "/home/dev/Projects/old",
+              identity: { _tag: "RootCommit", sha: "abc" },
+              directoryName: "old",
+              branch: "main",
+              lastCommit: null,
+              trashedAt: now,
+              sizeBytes: 0,
+              worktrees: [],
+            },
+          ],
+        };
+
+        const fleet: Fleet = { ...fleetWith([]), machines: [withTrash] };
+
+        const purge = (id: TrashId) => ({
+          machineId: online.id,
+          request: { _tag: "Purge" as const, target: { _tag: "Checkout" as const, id } },
+        });
+
+        const plan = yield* planBatch(
+          { _tag: "Targeted", runs: [purge(gone), purge(kept)] },
+          fleet,
+        );
+
+        assert.deepEqual(
+          plan.runs.map(({ path, repository }) => [path, repository.label]),
+          [["/home/dev/Projects/old", "old"]],
+        );
+        assert.equal(
+          yield* planBatch({ _tag: "Targeted", runs: [purge(gone)] }, fleet).pipe(
+            Effect.flip,
+            Effect.map(({ _tag }) => _tag),
+          ),
+          "NothingToRun",
+        );
+      }),
+    ),
   );
 });

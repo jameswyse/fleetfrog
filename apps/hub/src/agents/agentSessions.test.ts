@@ -1,7 +1,8 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Deferred, Effect, Exit, Fiber, Scope, Stream, SubscriptionRef } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -50,66 +51,75 @@ const onlineSession = AgentSessions.use(({ online }) =>
 );
 
 describe("AgentSessions", () => {
-  it.effect("configures a connected agent again only when its configuration changes", () =>
-    Effect.gen(function* () {
-      const machines = yield* MachineStore;
-      const sessions = yield* AgentSessions;
-      const commands = yield* connectStudio;
+  test(
+    "configures a connected agent again only when its configuration changes",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const machines = yield* MachineStore;
+        const sessions = yield* AgentSessions;
+        const commands = yield* connectStudio;
 
-      yield* sessions.reconfigure(studio);
-      yield* sessions.reconfigure(studio);
-      yield* machines.setDiscoveryRoots({ machineId: studio, roots: ["~/Projects"] });
-      yield* sessions.reconfigure(studio);
-      yield* sessions.disconnect(studio);
+        yield* sessions.reconfigure(studio);
+        yield* sessions.reconfigure(studio);
+        yield* machines.setDiscoveryRoots({ machineId: studio, roots: ["~/Projects"] });
+        yield* sessions.reconfigure(studio);
+        yield* sessions.disconnect(studio);
 
-      const sent = yield* Stream.runCollect(commands);
+        const sent = yield* Stream.runCollect(commands);
 
-      expect(
-        sent.map((command) => (command._tag === "Configure" ? command.discoveryRoots : command)),
-      ).toStrictEqual([[], ["~/Projects"]]);
-    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+        assert.deepEqual(
+          sent.map((command) => (command._tag === "Configure" ? command.discoveryRoots : command)),
+          [[], ["~/Projects"]],
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
   );
 
-  it.effect("replaces a connection without showing the agent offline in between", () =>
-    Effect.gen(function* () {
-      const sessions = yield* AgentSessions;
-      const firstScope = yield* Scope.fork(yield* Scope.Scope);
-      const subscribed = yield* Deferred.make<void>();
+  test(
+    "replaces a connection without showing the agent offline in between",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const sessions = yield* AgentSessions;
+        const firstScope = yield* Scope.fork(yield* Scope.Scope);
+        const subscribed = yield* Deferred.make<void>();
 
-      const shown = yield* SubscriptionRef.changes(sessions.online).pipe(
-        Stream.tap(() => Deferred.succeed(subscribed, undefined)),
-        Stream.map((agents) => agents.get(studio)?.sessionId ?? "offline"),
-        Stream.take(3),
-        Stream.runCollect,
-        Effect.forkScoped,
-      );
+        const shown = yield* SubscriptionRef.changes(sessions.online).pipe(
+          Stream.tap(() => Deferred.succeed(subscribed, undefined)),
+          Stream.map((agents) => agents.get(studio)?.sessionId ?? "offline"),
+          Stream.take(3),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
 
-      yield* Deferred.await(subscribed);
-      yield* pairStudio;
+        yield* Deferred.await(subscribed);
+        yield* pairStudio;
 
-      const first = yield* connectPairedStudio.pipe(Scope.provide(firstScope));
-      const original = yield* onlineSession;
-      const second = yield* connectPairedStudio;
-      const replacement = yield* onlineSession;
+        const first = yield* connectPairedStudio.pipe(Scope.provide(firstScope));
+        const original = yield* onlineSession;
+        const second = yield* connectPairedStudio;
+        const replacement = yield* onlineSession;
 
-      expect(yield* Fiber.join(shown)).toStrictEqual(["offline", original, replacement]);
-      expect(replacement).not.toBe(original);
+        assert(original !== undefined && replacement !== undefined);
+        assert.deepEqual(yield* Fiber.join(shown), ["offline", original, replacement]);
+        assert.notEqual(replacement, original);
 
-      expect((yield* Stream.runCollect(first)).map(({ _tag }) => _tag)).toStrictEqual([
-        "Configure",
-      ]);
+        assert.deepEqual(
+          (yield* Stream.runCollect(first)).map(({ _tag }) => _tag),
+          ["Configure"],
+        );
 
-      yield* Scope.close(firstScope, Exit.void);
+        yield* Scope.close(firstScope, Exit.void);
 
-      expect(yield* onlineSession).toBe(replacement);
+        assert.equal(yield* onlineSession, replacement);
 
-      yield* sessions.refresh([studio]);
-      yield* sessions.disconnect(studio);
+        yield* sessions.refresh([studio]);
+        yield* sessions.disconnect(studio);
 
-      expect((yield* Stream.runCollect(second)).map(({ _tag }) => _tag)).toStrictEqual([
-        "Configure",
-        "Refresh",
-      ]);
-    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+        assert.deepEqual(
+          (yield* Stream.runCollect(second)).map(({ _tag }) => _tag),
+          ["Configure", "Refresh"],
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
   );
 });

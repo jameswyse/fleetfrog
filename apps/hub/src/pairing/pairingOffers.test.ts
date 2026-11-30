@@ -1,8 +1,9 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Duration, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
+import { assert, describe, test } from "ubqtest";
 
 import { pairingCodeLifetimeMinutes } from "@fleetfrog/protocol/pairing/pairingString";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testHubConfig } from "../testHubConfig.ts";
 import { AgentCertificate } from "./agentCertificate.ts";
@@ -18,32 +19,44 @@ const TestOffers = PairingOffers.layer.pipe(
 );
 
 describe("PairingOffers", () => {
-  it.effect("accepts a code once", () =>
-    Effect.gen(function* () {
-      const offers = yield* PairingOffers;
-      const { code, certificateFingerprint } = yield* offers.create;
+  test(
+    "accepts a code once",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const offers = yield* PairingOffers;
+        const { code, certificateFingerprint } = yield* offers.create;
 
-      expect(certificateFingerprint).toBe("AB:CD");
-      yield* offers.redeem(code);
-      expect((yield* offers.redeem(code).pipe(Effect.flip))._tag).toBe("InvalidPairingCode");
-    }).pipe(Effect.provide(TestOffers)),
+        assert.equal(certificateFingerprint, "AB:CD");
+        yield* offers.redeem(code);
+        assert.equal((yield* offers.redeem(code).pipe(Effect.flip))._tag, "InvalidPairingCode");
+      }).pipe(Effect.provide(TestOffers)),
+    ),
   );
 
-  it.effect("rejects a code after it expires", () =>
-    Effect.gen(function* () {
-      const offers = yield* PairingOffers;
-      const { code } = yield* offers.create;
+  test(
+    "rejects a code after it expires",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const offers = yield* PairingOffers;
+        const { code } = yield* offers.create;
 
-      yield* TestClock.adjust(Duration.minutes(pairingCodeLifetimeMinutes + 1));
-      expect((yield* offers.redeem(code).pipe(Effect.flip))._tag).toBe("InvalidPairingCode");
-    }).pipe(Effect.provide(TestOffers)),
+        yield* TestClock.adjust(Duration.minutes(pairingCodeLifetimeMinutes + 1));
+        assert.equal((yield* offers.redeem(code).pipe(Effect.flip))._tag, "InvalidPairingCode");
+      }).pipe(Effect.provide(TestOffers)),
+    ),
   );
 
-  it.effect("rejects codes it never issued", () =>
-    Effect.gen(function* () {
-      const offers = yield* PairingOffers;
+  test(
+    "rejects codes it never issued",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const offers = yield* PairingOffers;
 
-      expect((yield* offers.redeem("guessed").pipe(Effect.flip))._tag).toBe("InvalidPairingCode");
-    }).pipe(Effect.provide(TestOffers)),
+        assert.equal(
+          (yield* offers.redeem("guessed").pipe(Effect.flip))._tag,
+          "InvalidPairingCode",
+        );
+      }).pipe(Effect.provide(TestOffers)),
+    ),
   );
 });

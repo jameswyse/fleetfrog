@@ -1,0 +1,26 @@
+{
+  "name": "@fleetfrog/testing",
+  "version": "0.11.3",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./effectTest": "./src/effectTest.ts"
+  },
+  "scripts": {
+    "format": "oxfmt .",
+    "format:check": "oxfmt --list-different .",
+    "lint": "oxlint .",
+    "lint:fix": "oxlint --fix .",
+    "test:unit": "ubq",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "ubqtest": "catalog:"
+  }
+}

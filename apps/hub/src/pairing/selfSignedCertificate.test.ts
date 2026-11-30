@@ -1,11 +1,11 @@
 import { createPrivateKey, X509Certificate } from "node:crypto";
 
-import { describe, expect, it } from "@effect/vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { createSelfSignedCertificate } from "./selfSignedCertificate.ts";
 
 describe("createSelfSignedCertificate", () => {
-  it("produces a certificate Node parses, that verifies with its own key and matches the private key", () => {
+  test("produces a certificate Node parses, that verifies with its own key and matches the private key", () => {
     const { certificatePem, privateKeyPem } = createSelfSignedCertificate({
       commonName: "FleetFrog hub",
       notBefore: new Date("2026-01-01T00:00:00Z"),
@@ -14,9 +14,9 @@ describe("createSelfSignedCertificate", () => {
 
     const certificate = new X509Certificate(certificatePem);
 
-    expect(certificate.subject).toBe("CN=FleetFrog hub");
-    expect(certificate.validToDate.toISOString()).toBe("2060-01-01T00:00:00.000Z");
-    expect(certificate.verify(certificate.publicKey)).toBe(true);
-    expect(certificate.checkPrivateKey(createPrivateKey(privateKeyPem))).toBe(true);
+    assert.equal(certificate.subject, "CN=FleetFrog hub");
+    assert.equal(certificate.validToDate.toISOString(), "2060-01-01T00:00:00.000Z");
+    assert.equal(certificate.verify(certificate.publicKey), true);
+    assert.equal(certificate.checkPrivateKey(createPrivateKey(privateKeyPem)), true);
   });
 });

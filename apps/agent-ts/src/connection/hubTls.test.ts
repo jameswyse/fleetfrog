@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { connect, createServer } from "node:tls";
 
-import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { temporaryDirectory } from "../testing/temporaryDirectory.ts";
 import { fetchPinnedCertificate, pinnedTlsOptions } from "./hubTls.ts";
@@ -88,31 +90,37 @@ function handshake(options: { readonly port: number; readonly pinned: string }) 
 }
 
 describe("hub certificate pinning", () => {
-  it.effect("accepts the pinned certificate and rejects any other before sending data", () =>
-    Effect.gen(function* () {
-      const { hub, impostor } = yield* certificates;
-      const port = yield* hubServer(hub);
+  test(
+    "accepts the pinned certificate and rejects any other before sending data",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { hub, impostor } = yield* certificates;
+        const port = yield* hubServer(hub);
 
-      expect(yield* handshake({ port, pinned: hub.certificatePem })).toBe("accepted");
-      expect(yield* handshake({ port, pinned: impostor.certificatePem })).toBe("rejected");
-    }),
+        assert.equal(yield* handshake({ port, pinned: hub.certificatePem }), "accepted");
+        assert.equal(yield* handshake({ port, pinned: impostor.certificatePem }), "rejected");
+      }),
+    ),
   );
 
-  it.effect("fetches the hub certificate only when it matches the pairing fingerprint", () =>
-    Effect.gen(function* () {
-      const { hub, impostor } = yield* certificates;
-      const port = yield* hubServer(hub);
-      const url = new URL(`wss://127.0.0.1:${port}`);
-      const fingerprint = new X509Certificate(hub.certificatePem).fingerprint256;
-      const pinned = yield* fetchPinnedCertificate({ url, fingerprint });
+  test(
+    "fetches the hub certificate only when it matches the pairing fingerprint",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { hub, impostor } = yield* certificates;
+        const port = yield* hubServer(hub);
+        const url = new URL(`wss://127.0.0.1:${port}`);
+        const fingerprint = new X509Certificate(hub.certificatePem).fingerprint256;
+        const pinned = yield* fetchPinnedCertificate({ url, fingerprint });
 
-      const mismatch = yield* fetchPinnedCertificate({
-        url,
-        fingerprint: new X509Certificate(impostor.certificatePem).fingerprint256,
-      }).pipe(Effect.flip);
+        const mismatch = yield* fetchPinnedCertificate({
+          url,
+          fingerprint: new X509Certificate(impostor.certificatePem).fingerprint256,
+        }).pipe(Effect.flip);
 
-      expect(new X509Certificate(pinned).fingerprint256).toBe(fingerprint);
-      expect(mismatch._tag).toBe("CertificateMismatch");
-    }),
+        assert.equal(new X509Certificate(pinned).fingerprint256, fingerprint);
+        assert.equal(mismatch._tag, "CertificateMismatch");
+      }),
+    ),
   );
 });

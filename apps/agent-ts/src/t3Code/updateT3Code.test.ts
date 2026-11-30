@@ -1,8 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Predicate } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
   fakeT3CodeApp,
@@ -107,142 +109,164 @@ const setUp = (options: { readonly loadPolicy?: Effect.Effect<AgentPolicy, Confi
   });
 
 const failedWith = (message: string) => [
-  { version: "0.0.47", outcome: { _tag: "Failed", message } },
+  { version: "0.0.47", outcome: { _tag: "Failed", message } satisfies T3CodeUpdateOutcome },
 ];
 
 describe("makeT3CodeUpdater", () => {
-  it.effect("refuses when the machine's owner hasn't allowed T3 Code updates", () =>
-    Effect.gen(function* () {
-      const { userdata, reports, audit, rescans, update } = yield* setUp({
-        loadPolicy: Effect.succeed({ allowedTiers: ["git"] }),
-      });
+  test(
+    "refuses when the machine's owner hasn't allowed T3 Code updates",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { userdata, reports, audit, rescans, update } = yield* setUp({
+          loadPolicy: Effect.succeed({ allowedTiers: ["git"] }),
+        });
 
-      yield* runningT3CodeServer(userdata, true);
-      yield* update("0.0.47");
+        yield* runningT3CodeServer(userdata, true);
+        yield* update("0.0.47");
 
-      expect(reports).toStrictEqual(
-        failedWith(
-          "This machine's owner hasn't allowed T3 Code updates from the hub. Run fleetfrog allow t3code on it.",
-        ),
-      );
-      expect(audit).toStrictEqual([]);
-      expect(rescans()).toBe(0);
-    }),
+        assert.deepEqual(
+          reports,
+          failedWith(
+            "This machine's owner hasn't allowed T3 Code updates from the hub. Run fleetfrog allow t3code on it.",
+          ),
+        );
+        assert.deepEqual(audit, []);
+        assert.equal(rescans(), 0);
+      }),
+    ),
   );
 
-  it.effect("refuses when T3 Code's server isn't running", () =>
-    Effect.gen(function* () {
-      const { reports, update } = yield* setUp({});
+  test(
+    "refuses when T3 Code's server isn't running",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { reports, update } = yield* setUp({});
 
-      yield* update("0.0.47");
+        yield* update("0.0.47");
 
-      expect(reports).toStrictEqual(failedWith("T3 Code's server isn't running."));
-    }),
+        assert.deepEqual(reports, failedWith("T3 Code's server isn't running."));
+      }),
+    ),
   );
 
-  it.effect("refuses when it can't read all of T3 Code's database", () =>
-    Effect.gen(function* () {
-      const missing = yield* setUp({});
+  test(
+    "refuses when it can't read all of T3 Code's database",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const missing = yield* setUp({});
 
-      yield* runningT3CodeServer(missing.userdata, true);
-      yield* missing.update("0.0.47");
+        yield* runningT3CodeServer(missing.userdata, true);
+        yield* missing.update("0.0.47");
 
-      const unreadable = yield* setUp({});
+        const unreadable = yield* setUp({});
 
-      yield* runningT3CodeServer(unreadable.userdata, true);
-      writeFileSync(unreadable.database, "not a database");
-      yield* unreadable.update("0.0.47");
+        yield* runningT3CodeServer(unreadable.userdata, true);
+        writeFileSync(unreadable.database, "not a database");
+        yield* unreadable.update("0.0.47");
 
-      const partial = yield* setUp({});
+        const partial = yield* setUp({});
 
-      yield* runningT3CodeServer(partial.userdata, true);
-      createDatabase(partial.database, 0);
+        yield* runningT3CodeServer(partial.userdata, true);
+        createDatabase(partial.database, 0);
 
-      const database = openFixtureDatabase(partial.database);
+        const database = openFixtureDatabase(partial.database);
 
-      database.exec(`
+        database.exec(`
         insert into projection_threads values ('garbled', 'project', 'Garbled', null, null, null,
           'not a date', 0, 0);
         insert into projection_thread_sessions values ('garbled', 'running', null);
       `);
-      database.close();
-      yield* partial.update("0.0.47");
+        database.close();
+        yield* partial.update("0.0.47");
 
-      const refusal = failedWith(
-        "FleetFrog can't read all of T3 Code's database here, so it can't tell whether a thread is running. Update T3 Code on the machine itself.",
-      );
+        const refusal = failedWith(
+          "FleetFrog can't read all of T3 Code's database here, so it can't tell whether a thread is running. Update T3 Code on the machine itself.",
+        );
 
-      expect([...missing.reports, ...unreadable.reports, ...partial.reports]).toStrictEqual([
-        ...refusal,
-        ...refusal,
-        ...refusal,
-      ]);
-    }),
+        assert.deepEqual(
+          [...missing.reports, ...unreadable.reports, ...partial.reports],
+          [...refusal, ...refusal, ...refusal],
+        );
+      }),
+    ),
   );
 
-  it.effect("waits for T3 Code's working threads to finish", () =>
-    Effect.gen(function* () {
-      const one = yield* setUp({});
+  test(
+    "waits for T3 Code's working threads to finish",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const one = yield* setUp({});
 
-      yield* runningT3CodeServer(one.userdata, true);
-      createDatabase(one.database, 1);
-      yield* one.update("0.0.47");
+        yield* runningT3CodeServer(one.userdata, true);
+        createDatabase(one.database, 1);
+        yield* one.update("0.0.47");
 
-      const two = yield* setUp({});
+        const two = yield* setUp({});
 
-      yield* runningT3CodeServer(two.userdata, true);
-      createDatabase(two.database, 2);
-      yield* two.update("0.0.47");
+        yield* runningT3CodeServer(two.userdata, true);
+        createDatabase(two.database, 2);
+        yield* two.update("0.0.47");
 
-      expect([...one.reports, ...two.reports]).toStrictEqual([
-        ...failedWith("T3 Code is running 1 thread. Try again when it finishes."),
-        ...failedWith("T3 Code is running 2 threads. Try again when they finish."),
-      ]);
-    }),
+        assert.deepEqual(
+          [...one.reports, ...two.reports],
+          [
+            ...failedWith("T3 Code is running 1 thread. Try again when it finishes."),
+            ...failedWith("T3 Code is running 2 threads. Try again when they finish."),
+          ],
+        );
+      }),
+    ),
   );
 
-  it.effect("reports a failed updater with the end of its output", () =>
-    Effect.gen(function* () {
-      const { userdata, database, reports, audit, rescans, update } = yield* setUp({});
+  test(
+    "reports a failed updater with the end of its output",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { userdata, database, reports, audit, rescans, update } = yield* setUp({});
 
-      yield* runningT3CodeServer(userdata, true);
-      createDatabase(database, 0);
-      yield* update("0.0.47");
+        yield* runningT3CodeServer(userdata, true);
+        createDatabase(database, 0);
+        yield* update("0.0.47");
 
-      const [report] = reports;
+        const [report] = reports;
 
-      expect(report?.outcome._tag === "Failed" ? report.outcome.message : null).toMatch(
-        /^T3 Code's updater exited with code 1\.\n\S/,
-      );
-      expect(audit).toStrictEqual([]);
-      expect(rescans()).toBe(0);
-    }),
+        assert.match(
+          report?.outcome._tag === "Failed" ? report.outcome.message : null,
+          /^T3 Code's updater exited with code 1\.\n\S/,
+        );
+        assert.deepEqual(audit, []);
+        assert.equal(rescans(), 0);
+      }),
+    ),
   );
 
-  it.effect("runs one T3 Code update at a time across sessions", () =>
-    Effect.gen(function* () {
-      const policyRequested = yield* Deferred.make<void>();
-      const policy = yield* Deferred.make<AgentPolicy>();
+  test(
+    "runs one T3 Code update at a time across sessions",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const policyRequested = yield* Deferred.make<void>();
+        const policy = yield* Deferred.make<AgentPolicy>();
 
-      const { session } = yield* setUp({
-        loadPolicy: Deferred.succeed(policyRequested, undefined).pipe(
-          Effect.andThen(Deferred.await(policy)),
-        ),
-      });
+        const { session } = yield* setUp({
+          loadPolicy: Deferred.succeed(policyRequested, undefined).pipe(
+            Effect.andThen(Deferred.await(policy)),
+          ),
+        });
 
-      const ended = session();
-      const next = session();
-      const first = yield* Effect.forkChild(ended.update("0.0.47"));
+        const ended = session();
+        const next = session();
+        const first = yield* Effect.forkChild(ended.update("0.0.47"));
 
-      yield* Deferred.await(policyRequested);
-      ended.close();
-      yield* next.update("0.0.47");
-      yield* Deferred.succeed(policy, { allowedTiers: [] });
-      yield* Fiber.join(first);
+        yield* Deferred.await(policyRequested);
+        ended.close();
+        yield* next.update("0.0.47");
+        yield* Deferred.succeed(policy, { allowedTiers: [] });
+        yield* Fiber.join(first);
 
-      expect(next.reports).toStrictEqual(failedWith("T3 Code is already updating."));
-      expect(ended.reports).toStrictEqual([]);
-    }),
+        assert.deepEqual(next.reports, failedWith("T3 Code is already updating."));
+        assert.deepEqual(ended.reports, []);
+      }),
+    ),
   );
 });
 
@@ -271,20 +295,20 @@ const setUpApp = (options: {
   readonly onCommit?: (socket: FakeAppSocket) => void;
 }) =>
   Effect.gen(function* () {
-    const test = yield* setUp({});
-    const calls = installFakeT3CodeCli(test.home);
+    const testCase = yield* setUp({});
+    const calls = installFakeT3CodeCli(testCase.home);
 
-    createDatabase(test.database, 0);
+    createDatabase(testCase.database, 0);
 
     const app = yield* fakeT3CodeApp({
       descriptor: options.descriptor,
-      onPrepare: (socket) => options.onPrepare(socket, test.database),
+      onPrepare: (socket) => options.onPrepare(socket, testCase.database),
       onCommit: options.onCommit,
     });
 
-    yield* runningT3CodeServer(test.userdata, false, { port: app.port });
+    yield* runningT3CodeServer(testCase.userdata, false, { port: app.port });
 
-    return { ...test, calls, received: app.received };
+    return { ...testCase, calls, received: app.received };
   });
 
 const requests = (received: ReadonlyArray<unknown>) =>
@@ -296,159 +320,182 @@ const revocations = (calls: () => ReadonlyArray<string>, home: string) =>
     .map((call) => call.replace(home, "<home>"));
 
 describe("makeT3CodeUpdater for T3 Code's desktop app", () => {
-  it.live("prepares the update, installs it and waits for the app to relaunch", () =>
-    Effect.gen(function* () {
-      const relaunched = yield* startT3CodeProcess("0.0.47");
+  test(
+    "prepares the update, installs it and waits for the app to relaunch",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const relaunched = yield* startT3CodeProcess("0.0.47");
 
-      const test = yield* setUpApp({
-        onPrepare: (socket) => {
-          socket.send({ _tag: "Ping" });
-          socket.send(progress("downloading"));
-          socket.send([progress("installing"), complete("0.0.47"), prepared]);
-        },
-        onCommit: (socket) => {
-          socket.close();
-          setTimeout(() => {
-            writeT3CodeRuntime(path.dirname(test.database), { pid: relaunched });
-          }, 200);
-        },
-      });
+        const testCase = yield* setUpApp({
+          onPrepare: (socket) => {
+            socket.send({ _tag: "Ping" });
+            socket.send(progress("downloading"));
+            socket.send([progress("installing"), complete("0.0.47"), prepared]);
+          },
+          onCommit: (socket) => {
+            socket.close();
+            setTimeout(() => {
+              writeT3CodeRuntime(path.dirname(testCase.database), { pid: relaunched });
+            }, 200);
+          },
+        });
 
-      yield* test.update("0.0.50");
+        yield* testCase.update("0.0.50");
 
-      expect(test.reports).toStrictEqual([{ version: "0.0.47", outcome: { _tag: "Updated" } }]);
-      expect(test.rescans()).toBe(1);
-      expect(test.audit).toStrictEqual([
-        { event: "T3CodeUpdated", previousVersion: "0.0.46", version: "0.0.47" },
-      ]);
-      expect(test.received).toStrictEqual([
-        {
-          _tag: "Request",
-          id: "1",
-          tag: "server.updateServerWithProgress",
-          payload: { targetVersion: "0.0.50" },
-          headers: [],
-        },
-        { _tag: "Pong" },
-        { _tag: "Ack", requestId: "1" },
-        { _tag: "Ack", requestId: "1" },
-        { _tag: "Ack", requestId: "1" },
-        {
-          _tag: "Request",
-          id: "2",
-          tag: "server.commitDesktopUpdate",
-          payload: { requestId: "prepared-1" },
-          headers: [],
-        },
-      ]);
-      expect(test.calls()[0]).toBe(
-        `auth session issue --base-dir ${test.home} --scope environment:maintain --scope orchestration:read --ttl 30m --label FleetFrog --json`,
-      );
-      expect(revocations(test.calls, test.home)).toStrictEqual([
-        "auth session revoke session-1 --base-dir <home>",
-      ]);
-    }),
+        assert.deepEqual(testCase.reports, [{ version: "0.0.47", outcome: { _tag: "Updated" } }]);
+        assert.equal(testCase.rescans(), 1);
+        assert.deepEqual(testCase.audit, [
+          { event: "T3CodeUpdated", previousVersion: "0.0.46", version: "0.0.47" },
+        ]);
+        assert.deepEqual(testCase.received, [
+          {
+            _tag: "Request",
+            id: "1",
+            tag: "server.updateServerWithProgress",
+            payload: { targetVersion: "0.0.50" },
+            headers: [],
+          },
+          { _tag: "Pong" },
+          { _tag: "Ack", requestId: "1" },
+          { _tag: "Ack", requestId: "1" },
+          { _tag: "Ack", requestId: "1" },
+          {
+            _tag: "Request",
+            id: "2",
+            tag: "server.commitDesktopUpdate",
+            payload: { requestId: "prepared-1" },
+            headers: [],
+          },
+        ]);
+        assert.equal(
+          testCase.calls()[0],
+          `auth session issue --base-dir ${testCase.home} --scope environment:maintain --scope orchestration:read --ttl 30m --label FleetFrog --json`,
+        );
+        assert.deepEqual(revocations(testCase.calls, testCase.home), [
+          "auth session revoke session-1 --base-dir <home>",
+        ]);
+      }),
+    ),
   );
 
-  it.live("reports the reason T3 Code's app gives for not updating", () =>
-    Effect.gen(function* () {
-      const test = yield* setUpApp({
-        onPrepare: (socket) =>
-          socket.send({
-            _tag: "Exit",
-            requestId: "1",
-            exit: {
-              _tag: "Failure",
-              cause: [
-                {
-                  _tag: "Fail",
-                  error: {
-                    _tag: "ServerSelfUpdateError",
-                    reason: "T3 Code is already up to date.",
+  test(
+    "reports the reason T3 Code's app gives for not updating",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUpApp({
+          onPrepare: (socket) =>
+            socket.send({
+              _tag: "Exit",
+              requestId: "1",
+              exit: {
+                _tag: "Failure",
+                cause: [
+                  {
+                    _tag: "Fail",
+                    error: {
+                      _tag: "ServerSelfUpdateError",
+                      reason: "T3 Code is already up to date.",
+                    },
                   },
-                },
-              ],
-            },
-          }),
-      });
+                ],
+              },
+            }),
+        });
 
-      yield* test.update("0.0.47");
+        yield* testCase.update("0.0.47");
 
-      expect(test.reports).toStrictEqual(failedWith("T3 Code is already up to date."));
-      expect(requests(test.received)).toStrictEqual(["server.updateServerWithProgress"]);
-      expect(revocations(test.calls, test.home)).toHaveLength(1);
-    }),
+        assert.deepEqual(testCase.reports, failedWith("T3 Code is already up to date."));
+        assert.deepEqual(requests(testCase.received), ["server.updateServerWithProgress"]);
+        assert.equal(revocations(testCase.calls, testCase.home).length, 1);
+      }),
+    ),
   );
 
-  it.live("doesn't install a version that isn't newer than the running one", () =>
-    Effect.gen(function* () {
-      const test = yield* setUpApp({
-        descriptor: { ...supportedDescriptor, serverVersion: "0.0.47" },
-        onPrepare: (socket) => socket.send([complete("0.0.47"), prepared]),
-      });
+  test(
+    "doesn't install a version that isn't newer than the running one",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUpApp({
+          descriptor: { ...supportedDescriptor, serverVersion: "0.0.47" },
+          onPrepare: (socket) => socket.send([complete("0.0.47"), prepared]),
+        });
 
-      yield* test.update("0.0.47");
+        yield* testCase.update("0.0.47");
 
-      expect(test.reports).toStrictEqual(
-        failedWith("T3 Code's app offered 0.0.47, which isn't newer than 0.0.47."),
-      );
-      expect(requests(test.received)).toStrictEqual(["server.updateServerWithProgress"]);
-      expect(revocations(test.calls, test.home)).toHaveLength(1);
-    }),
+        assert.deepEqual(
+          testCase.reports,
+          failedWith("T3 Code's app offered 0.0.47, which isn't newer than 0.0.47."),
+        );
+        assert.deepEqual(requests(testCase.received), ["server.updateServerWithProgress"]);
+        assert.equal(revocations(testCase.calls, testCase.home).length, 1);
+      }),
+    ),
   );
 
-  it.live("doesn't install the update when a thread starts working while it downloads", () =>
-    Effect.gen(function* () {
-      const test = yield* setUpApp({
-        onPrepare: (socket, database) => {
-          addWorkingThread(database, "started");
-          socket.send([complete("0.0.47"), prepared]);
-        },
-      });
+  test(
+    "doesn't install the update when a thread starts working while it downloads",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUpApp({
+          onPrepare: (socket, database) => {
+            addWorkingThread(database, "started");
+            socket.send([complete("0.0.47"), prepared]);
+          },
+        });
 
-      yield* test.update("0.0.47");
+        yield* testCase.update("0.0.47");
 
-      expect(test.reports).toStrictEqual(
-        failedWith("T3 Code is running 1 thread. Try again when it finishes."),
-      );
-      expect(requests(test.received)).toStrictEqual(["server.updateServerWithProgress"]);
-      expect(revocations(test.calls, test.home)).toHaveLength(1);
-    }),
+        assert.deepEqual(
+          testCase.reports,
+          failedWith("T3 Code is running 1 thread. Try again when it finishes."),
+        );
+        assert.deepEqual(requests(testCase.received), ["server.updateServerWithProgress"]);
+        assert.equal(revocations(testCase.calls, testCase.home).length, 1);
+      }),
+    ),
   );
 
-  it.live("refuses a version of T3 Code's app it doesn't support", () =>
-    Effect.gen(function* () {
-      const test = yield* setUpApp({
-        descriptor: {
-          ...supportedDescriptor,
-          capabilities: { ...supportedDescriptor.capabilities, serverSelfUpdate: "boot-service" },
-        },
-        onPrepare: () => {},
-      });
+  test(
+    "refuses a version of T3 Code's app it doesn't support",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUpApp({
+          descriptor: {
+            ...supportedDescriptor,
+            capabilities: { ...supportedDescriptor.capabilities, serverSelfUpdate: "boot-service" },
+          },
+          onPrepare: () => {},
+        });
 
-      yield* test.update("0.0.47");
+        yield* testCase.update("0.0.47");
 
-      expect(test.reports).toStrictEqual(
-        failedWith("FleetFrog doesn't support updating this version of T3 Code's desktop app."),
-      );
-      expect(test.received).toStrictEqual([]);
-      expect(revocations(test.calls, test.home)).toHaveLength(1);
-    }),
+        assert.deepEqual(
+          testCase.reports,
+          failedWith("FleetFrog doesn't support updating this version of T3 Code's desktop app."),
+        );
+        assert.deepEqual(testCase.received, []);
+        assert.equal(revocations(testCase.calls, testCase.home).length, 1);
+      }),
+    ),
   );
 
-  it.live("needs the desktop app's command-line tool", () =>
-    Effect.gen(function* () {
-      const test = yield* setUp({});
+  test(
+    "needs the desktop app's command-line tool",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const testCase = yield* setUp({});
 
-      createDatabase(test.database, 0);
-      yield* runningT3CodeServer(test.userdata, false, { port: 1 });
-      yield* test.update("0.0.47");
+        createDatabase(testCase.database, 0);
+        yield* runningT3CodeServer(testCase.userdata, false, { port: 1 });
+        yield* testCase.update("0.0.47");
 
-      expect(test.reports).toStrictEqual(
-        failedWith(
-          `Couldn't find T3 Code's command-line tool at ${path.join(test.home, "bin", "t3")}.`,
-        ),
-      );
-    }),
+        assert.deepEqual(
+          testCase.reports,
+          failedWith(
+            `Couldn't find T3 Code's command-line tool at ${path.join(testCase.home, "bin", "t3")}.`,
+          ),
+        );
+      }),
+    ),
   );
 });

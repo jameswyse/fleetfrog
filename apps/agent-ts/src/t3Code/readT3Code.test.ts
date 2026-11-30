@@ -1,9 +1,11 @@
 import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
+import { assert, describe, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openFixtureDatabase } from "../testing/fixtureDatabase.ts";
 import { temporaryDirectory } from "../testing/temporaryDirectory.ts";
@@ -81,8 +83,8 @@ const now = Date.parse("2026-09-27T00:00:00.000Z");
 const svgHash = "d4dc56669143034f31aa309635d4113d9ad76a02b1739da22c965ed2049be9e6";
 
 describe("defaultMonogram", () => {
-  it("matches the monograms T3 Code draws for projects without icons", () => {
-    expect(["Agent Skills", "jameswyse", "web3 app", "!!!"].map(defaultMonogram)).toStrictEqual([
+  test("matches the monograms T3 Code draws for projects without icons", () => {
+    assert.deepEqual(["Agent Skills", "jameswyse", "web3 app", "!!!"].map(defaultMonogram), [
       { _tag: "Monogram", text: "AS", color: "lime" },
       { _tag: "Monogram", text: "JE", color: "gray" },
       { _tag: "Monogram", text: "W3", color: "orange" },
@@ -92,20 +94,22 @@ describe("defaultMonogram", () => {
 });
 
 describe("readT3Code", () => {
-  it.effect("reads projects with their icons and threads with what their agents are doing", () =>
-    Effect.gen(function* () {
-      const home = yield* temporaryDirectory("fleetfrog-t3code-");
-      const shop = path.join(home, "shop");
-      const site = path.join(home, "site");
-      const worktree = path.join(home, "worktrees", "shop-fix");
-      const database = createDatabase(path.join(home, "state.sqlite"));
+  test(
+    "reads projects with their icons and threads with what their agents are doing",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const home = yield* temporaryDirectory("fleetfrog-t3code-");
+        const shop = path.join(home, "shop");
+        const site = path.join(home, "site");
+        const worktree = path.join(home, "worktrees", "shop-fix");
+        const database = createDatabase(path.join(home, "state.sqlite"));
 
-      yield* TestClock.setTime(now);
-      mkdirSync(path.join(site, "public"), { recursive: true });
-      mkdirSync(shop);
-      mkdirSync(worktree, { recursive: true });
-      writeFileSync(path.join(site, "public", "favicon.svg"), "<svg/>");
-      database.exec(`
+        yield* TestClock.setTime(now);
+        mkdirSync(path.join(site, "public"), { recursive: true });
+        mkdirSync(shop);
+        mkdirSync(worktree, { recursive: true });
+        writeFileSync(path.join(site, "public", "favicon.svg"), "<svg/>");
+        database.exec(`
         insert into projection_projects values
           ('p1', 'Shop', '${shop}', '{"kind":"lucide","name":"sparkles","color":"amber"}', null, 1, '2026-09-26T01:00:00.000Z', null),
           ('p2', 'Site', '${site}', null, null, 0, '2026-09-26T02:00:00.000Z', null),
@@ -122,80 +126,85 @@ describe("readT3Code", () => {
           ('t1', 'running', 'turn-1'),
           ('t3', 'stopped', null);
       `);
-      database.close();
+        database.close();
 
-      const { status, icons } = yield* readIn(home);
+        const { status, icons } = yield* readIn(home);
 
-      expect(status.reading._tag).toBe("Read");
+        assert.equal(status.reading._tag, "Read");
 
-      if (status.reading._tag !== "Read") {
-        return;
-      }
+        if (status.reading._tag !== "Read") {
+          return;
+        }
 
-      expect(status.reading.schema).toStrictEqual({
-        migration: 54,
-        name: "ProjectionThreadsAutoSettleDisabledAt",
-      });
-      expect(
-        status.reading.projects.map(({ title, path: folder, icon, autoPull }) => ({
-          title,
-          folder,
-          icon,
-          autoPull,
-        })),
-      ).toStrictEqual([
-        {
-          title: "Shop",
-          folder: shop,
-          icon: { _tag: "Lucide", name: "sparkles", color: "amber" },
-          autoPull: true,
-        },
-        { title: "Site", folder: site, icon: { _tag: "Image", id: svgHash }, autoPull: false },
-        {
-          title: "Agent Skills",
-          folder: path.join(home, "skills"),
-          icon: { _tag: "Monogram", text: "AS", color: "lime" },
-          autoPull: false,
-        },
-      ]);
-      expect(icons).toStrictEqual([
-        {
-          id: svgHash,
-          mediaType: "image/svg+xml",
-          base64: Buffer.from("<svg/>").toString("base64"),
-        },
-      ]);
-      expect(
-        status.reading.threads.map(({ title, path: folder, worktree: own, state }) => ({
-          title,
-          folder,
-          own,
-          state,
-        })),
-      ).toStrictEqual([
-        { title: "Ask first", folder: shop, own: false, state: "Waiting" },
-        { title: "Fix checkout", folder: worktree, own: true, state: "Working" },
-        { title: "Done", folder: site, own: false, state: "Idle" },
-      ]);
-      expect(status.reading.threadCount).toBe(4);
-      expect(status.reading.unreadRecords).toBe(0);
-    }),
+        assert.deepEqual(status.reading.schema, {
+          migration: 54,
+          name: "ProjectionThreadsAutoSettleDisabledAt",
+        });
+        assert.deepEqual(
+          status.reading.projects.map(({ title, path: folder, icon, autoPull }) => ({
+            title,
+            folder,
+            icon,
+            autoPull,
+          })),
+          [
+            {
+              title: "Shop",
+              folder: shop,
+              icon: { _tag: "Lucide", name: "sparkles", color: "amber" },
+              autoPull: true,
+            },
+            { title: "Site", folder: site, icon: { _tag: "Image", id: svgHash }, autoPull: false },
+            {
+              title: "Agent Skills",
+              folder: path.join(home, "skills"),
+              icon: { _tag: "Monogram", text: "AS", color: "lime" },
+              autoPull: false,
+            },
+          ],
+        );
+        assert.deepEqual(icons, [
+          {
+            id: svgHash,
+            mediaType: "image/svg+xml",
+            base64: Buffer.from("<svg/>").toString("base64"),
+          },
+        ]);
+        assert.deepEqual(
+          status.reading.threads.map(({ title, path: folder, worktree: own, state }) => ({
+            title,
+            folder,
+            own,
+            state,
+          })),
+          [
+            { title: "Ask first", folder: shop, own: false, state: "Waiting" },
+            { title: "Fix checkout", folder: worktree, own: true, state: "Working" },
+            { title: "Done", folder: site, own: false, state: "Idle" },
+          ],
+        );
+        assert.equal(status.reading.threadCount, 4);
+        assert.equal(status.reading.unreadRecords, 0);
+      }),
+    ),
   );
 
-  it.effect("reads threads from the database T3 Code moved them to at migration 55", () =>
-    Effect.gen(function* () {
-      const home = yield* temporaryDirectory("fleetfrog-t3code-");
-      const shop = path.join(home, "shop");
-      const worktree = path.join(home, "worktrees", "shop-fix");
-      const database = createV2Database(path.join(home, "statev2.sqlite"));
+  test(
+    "reads threads from the database T3 Code moved them to at migration 55",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const home = yield* temporaryDirectory("fleetfrog-t3code-");
+        const shop = path.join(home, "shop");
+        const worktree = path.join(home, "worktrees", "shop-fix");
+        const database = createV2Database(path.join(home, "statev2.sqlite"));
 
-      const payload = (worktreePath: string | null, relationshipToParent: string | null = null) =>
-        JSON.stringify({ worktreePath, lineage: { relationshipToParent } });
+        const payload = (worktreePath: string | null, relationshipToParent: string | null = null) =>
+          JSON.stringify({ worktreePath, lineage: { relationshipToParent } });
 
-      yield* TestClock.setTime(now);
-      mkdirSync(worktree, { recursive: true });
-      mkdirSync(shop);
-      database.exec(`
+        yield* TestClock.setTime(now);
+        mkdirSync(worktree, { recursive: true });
+        mkdirSync(shop);
+        database.exec(`
         insert into projection_projects values
           ('p1', 'Shop', '${shop}', null, null, 0, '2026-09-26T01:00:00.000Z', null);
         insert into orchestration_v2_projection_threads values
@@ -222,115 +231,130 @@ describe("readT3Code", () => {
           ('q8', 't8', 'user_input', 'pending'),
           ('q9', 't9', 'user_input', 'pending');
       `);
-      database.close();
+        database.close();
 
-      const { status } = yield* readIn(home, "statev2.sqlite");
+        const { status } = yield* readIn(home, "statev2.sqlite");
 
-      expect(status.reading._tag).toBe("Read");
+        assert.equal(status.reading._tag, "Read");
 
-      if (status.reading._tag !== "Read") {
-        return;
-      }
+        if (status.reading._tag !== "Read") {
+          return;
+        }
 
-      expect(status.reading.schema).toStrictEqual({
-        migration: 56,
-        name: "RemoveRedundantProjectionIndexes",
-      });
-      expect(
-        status.reading.threads.map(({ title, path: folder, worktree: own, state }) => ({
-          title,
-          folder,
-          own,
-          state,
-        })),
-      ).toStrictEqual([
-        { title: "Ask first", folder: shop, own: false, state: "Waiting" },
-        { title: "Fix checkout", folder: worktree, own: true, state: "Working" },
-        { title: "Signed out", folder: shop, own: false, state: "Idle" },
-        { title: "Wrapping up", folder: shop, own: false, state: "Working" },
-        { title: "Finished subagent", folder: shop, own: false, state: "Idle" },
-        { title: "Asking subagent", folder: shop, own: false, state: "Waiting" },
-      ]);
-      expect(status.reading.threadCount).toBe(6);
-      expect(status.reading.unreadRecords).toBe(1);
-    }),
-  );
-
-  it.effect("names what's missing from a schema it can't read, with the schema's version", () =>
-    Effect.gen(function* () {
-      const home = yield* temporaryDirectory("fleetfrog-t3code-");
-
-      createDatabase(path.join(home, "state.sqlite"), {
-        withoutColumn: "worktree_path text",
-      }).close();
-
-      const { status } = yield* readIn(home);
-
-      expect(status.reading._tag).toBe("Unreadable");
-
-      if (status.reading._tag === "Unreadable") {
-        expect(status.reading.message).toContain("projection_threads.worktree_path");
-        expect(status.reading.schema).toStrictEqual({
-          migration: 54,
-          name: "ProjectionThreadsAutoSettleDisabledAt",
+        assert.deepEqual(status.reading.schema, {
+          migration: 56,
+          name: "RemoveRedundantProjectionIndexes",
         });
-      }
-    }),
+        assert.deepEqual(
+          status.reading.threads.map(({ title, path: folder, worktree: own, state }) => ({
+            title,
+            folder,
+            own,
+            state,
+          })),
+          [
+            { title: "Ask first", folder: shop, own: false, state: "Waiting" },
+            { title: "Fix checkout", folder: worktree, own: true, state: "Working" },
+            { title: "Signed out", folder: shop, own: false, state: "Idle" },
+            { title: "Wrapping up", folder: shop, own: false, state: "Working" },
+            { title: "Finished subagent", folder: shop, own: false, state: "Idle" },
+            { title: "Asking subagent", folder: shop, own: false, state: "Waiting" },
+          ],
+        );
+        assert.equal(status.reading.threadCount, 6);
+        assert.equal(status.reading.unreadRecords, 1);
+      }),
+    ),
   );
 
-  it.effect("won't follow a favicon linked to a file outside the project's folder", () =>
-    Effect.gen(function* () {
-      const home = yield* temporaryDirectory("fleetfrog-t3code-");
-      const site = path.join(home, "site");
-      const secret = path.join(home, "id_ed25519.svg");
-      const database = createDatabase(path.join(home, "state.sqlite"));
+  test(
+    "names what's missing from a schema it can't read, with the schema's version",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const home = yield* temporaryDirectory("fleetfrog-t3code-");
 
-      mkdirSync(site);
-      writeFileSync(secret, "PRIVATE KEY");
-      symlinkSync(secret, path.join(site, "favicon.svg"));
-      database.exec(`
+        createDatabase(path.join(home, "state.sqlite"), {
+          withoutColumn: "worktree_path text",
+        }).close();
+
+        const { status } = yield* readIn(home);
+
+        assert.equal(status.reading._tag, "Unreadable");
+
+        if (status.reading._tag === "Unreadable") {
+          assert.contains(status.reading.message, "projection_threads.worktree_path");
+          assert.deepEqual(status.reading.schema, {
+            migration: 54,
+            name: "ProjectionThreadsAutoSettleDisabledAt",
+          });
+        }
+      }),
+    ),
+  );
+
+  test(
+    "won't follow a favicon linked to a file outside the project's folder",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const home = yield* temporaryDirectory("fleetfrog-t3code-");
+        const site = path.join(home, "site");
+        const secret = path.join(home, "id_ed25519.svg");
+        const database = createDatabase(path.join(home, "state.sqlite"));
+
+        mkdirSync(site);
+        writeFileSync(secret, "PRIVATE KEY");
+        symlinkSync(secret, path.join(site, "favicon.svg"));
+        database.exec(`
         insert into projection_projects values
           ('p1', 'Site', '${site}', null, null, 0, '2026-09-26T01:00:00.000Z', null);
       `);
-      database.close();
+        database.close();
 
-      const { status, icons } = yield* readIn(home);
+        const { status, icons } = yield* readIn(home);
 
-      expect(icons).toStrictEqual([]);
-      const icon = status.reading._tag === "Read" ? status.reading.projects[0]?.icon : undefined;
+        assert.deepEqual(icons, []);
+        const icon = status.reading._tag === "Read" ? status.reading.projects[0]?.icon : undefined;
 
-      expect(icon?._tag === "Monogram" && icon.text).toBe("SE");
-    }),
+        assert.equal(icon?._tag === "Monogram" && icon.text, "SE");
+      }),
+    ),
   );
 
-  it.effect("counts records stored in a form it can't read, and reads the rest", () =>
-    Effect.gen(function* () {
-      const home = yield* temporaryDirectory("fleetfrog-t3code-");
-      const database = createDatabase(path.join(home, "state.sqlite"));
+  test(
+    "counts records stored in a form it can't read, and reads the rest",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const home = yield* temporaryDirectory("fleetfrog-t3code-");
+        const database = createDatabase(path.join(home, "state.sqlite"));
 
-      database.exec(`
+        database.exec(`
         insert into projection_projects values
           ('p1', 'Shop', '${home}', '{"kind":"lucide","name":"store","color":"ultraviolet"}', null, 0, '2026-09-26T01:00:00.000Z', null),
           ('p2', 'Broken', '${home}', null, null, 0, 'not a date', null);
       `);
-      database.close();
+        database.close();
 
-      const { status } = yield* readIn(home);
+        const { status } = yield* readIn(home);
 
-      expect(
-        status.reading._tag === "Read" && status.reading.projects.map(({ title }) => title),
-      ).toStrictEqual(["Shop"]);
-      expect(status.reading._tag === "Read" && status.reading.unreadRecords).toBe(2);
-    }),
+        assert.deepEqual(
+          status.reading._tag === "Read" && status.reading.projects.map(({ title }) => title),
+          ["Shop"],
+        );
+        assert.equal(status.reading._tag === "Read" && status.reading.unreadRecords, 2);
+      }),
+    ),
   );
 
-  it.effect("finds nothing, and creates nothing, where T3 Code isn't installed", () =>
-    Effect.gen(function* () {
-      const home = yield* temporaryDirectory("fleetfrog-t3code-");
-      const { status } = yield* readIn(home);
+  test(
+    "finds nothing, and creates nothing, where T3 Code isn't installed",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const home = yield* temporaryDirectory("fleetfrog-t3code-");
+        const { status } = yield* readIn(home);
 
-      expect(status.reading).toStrictEqual({ _tag: "NotFound" });
-      expect(readdirSync(home)).toStrictEqual([]);
-    }),
+        assert.deepEqual(status.reading, { _tag: "NotFound" });
+        assert.deepEqual(readdirSync(home), []);
+      }),
+    ),
   );
 });

@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -65,7 +65,7 @@ function entry(
 }
 
 describe("summariseCell", () => {
-  it("speaks for the main clone and counts changes in every worktree, but stashes once per clone", () => {
+  test("speaks for the main clone and counts changes in every worktree, but stashes once per clone", () => {
     const stashes = { items: [{ index: 0, message: "WIP", sha: null }], total: 1 };
 
     const cell = summariseCell([
@@ -89,7 +89,7 @@ describe("summariseCell", () => {
       }),
     ]);
 
-    expect(cell).toMatchObject({
+    assert.match(cell, {
       branch: "main",
       offDefault: false,
       changes: 3,
@@ -101,14 +101,14 @@ describe("summariseCell", () => {
       clones: 1,
       problem: null,
     });
-    expect(cell?.primary.checkout.path).toBe("/p/shop");
-    expect(cell?.entries.map(({ checkout }) => checkout.path)).toStrictEqual([
-      "/p/shop",
-      "/p/shop-icons",
-    ]);
+    assert.equal(cell?.primary.checkout.path, "/p/shop");
+    assert.deepEqual(
+      cell?.entries.map(({ checkout }) => checkout.path),
+      ["/p/shop", "/p/shop-icons"],
+    );
   });
 
-  it("flags a problem in any worktree and a primary branch other than the default", () => {
+  test("flags a problem in any worktree and a primary branch other than the default", () => {
     const cell = summariseCell([
       entry("/p/shop", { branch: "feature" }),
       entry("/p/shop-fix", {
@@ -124,10 +124,10 @@ describe("summariseCell", () => {
       }),
     ]);
 
-    expect(cell).toMatchObject({ branch: "feature", offDefault: true, problem: "UpstreamGone" });
+    assert.match(cell, { branch: "feature", offDefault: true, problem: "UpstreamGone" });
   });
 
-  it("doesn't flag a deleted upstream once the branch's pull request merged", () => {
+  test("doesn't flag a deleted upstream once the branch's pull request merged", () => {
     const upstream = { name: "origin/fix", ahead: 0, behind: 0, gone: true };
 
     const cell = summariseCell([
@@ -145,10 +145,10 @@ describe("summariseCell", () => {
       }),
     ]);
 
-    expect(cell?.problem).toBeNull();
+    assert.equal(cell?.problem, null);
   });
 
-  it("has no cell without checkouts", () => {
-    expect(summariseCell([])).toBeNull();
+  test("has no cell without checkouts", () => {
+    assert.equal(summariseCell([]), null);
   });
 });

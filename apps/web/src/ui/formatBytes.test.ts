@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { formatBytes } from "./formatBytes.ts";
 
@@ -6,14 +6,14 @@ const local = (value: number) =>
   new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
 
 describe("formatBytes", () => {
-  it("uses decimal units with a decimal place only for small values", () => {
-    expect(formatBytes(850)).toBe("850 bytes");
-    expect(formatBytes(4_200_000)).toBe(`${local(4.2)} MB`);
-    expect(formatBytes(312_000_000)).toBe("312 MB");
+  test("uses decimal units with a decimal place only for small values", () => {
+    assert.equal(formatBytes(850), "850 bytes");
+    assert.equal(formatBytes(4_200_000), `${local(4.2)} MB`);
+    assert.equal(formatBytes(312_000_000), "312 MB");
   });
 
-  it("moves to the next unit when rounding would reach a thousand", () => {
-    expect(formatBytes(999_600)).toBe("1 MB");
-    expect(formatBytes(999_400)).toBe("999 KB");
+  test("moves to the next unit when rounding would reach a thousand", () => {
+    assert.equal(formatBytes(999_600), "1 MB");
+    assert.equal(formatBytes(999_400), "999 KB");
   });
 });

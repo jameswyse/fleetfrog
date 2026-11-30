@@ -1,10 +1,11 @@
-import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { assert, describe, test } from "ubqtest";
 
 import { defaultProjectLayout, ProjectGroupId } from "@fleetfrog/protocol/domain/projectLayout";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UserId } from "@fleetfrog/protocol/domain/user";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
 import { ProjectLayoutStore } from "../../settings/projectLayoutStore.ts";
@@ -68,41 +69,47 @@ const Migrated = Stores.pipe(
 const Fresh = Stores.pipe(Layer.provide(TestDatabase));
 
 describe("0015_project_layouts", () => {
-  it.effect("moves a layout saved with the preferences into its own column", () =>
-    Effect.gen(function* () {
-      const layouts = yield* ProjectLayoutStore;
-      const preferences = yield* PreferencesStore;
-      const sql = yield* SqlClient.SqlClient;
+  test(
+    "moves a layout saved with the preferences into its own column",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const layouts = yield* ProjectLayoutStore;
+        const preferences = yield* PreferencesStore;
+        const sql = yield* SqlClient.SqlClient;
 
-      expect(yield* layouts.get(ada)).toStrictEqual({ layout: adaLayout, revision: 0 });
-      expect(yield* layouts.get(grace)).toStrictEqual({
-        layout: defaultProjectLayout,
-        revision: 0,
-      });
-      expect(yield* preferences.get(ada)).toStrictEqual({
-        colorScheme: "dark",
-        blurPersonal: true,
-      });
+        assert.deepEqual(yield* layouts.get(ada), { layout: adaLayout, revision: 0 });
+        assert.deepEqual(yield* layouts.get(grace), {
+          layout: defaultProjectLayout,
+          revision: 0,
+        });
+        assert.deepEqual(yield* preferences.get(ada), {
+          colorScheme: "dark",
+          blurPersonal: true,
+        });
 
-      const [row] = yield* sql<{
-        readonly preferences: string;
-      }>`select preferences_json as preferences from users where id = ${ada}`;
+        const [row] = yield* sql<{
+          readonly preferences: string;
+        }>`select preferences_json as preferences from users where id = ${ada}`;
 
-      expect(row?.preferences).not.toContain("projects");
-    }).pipe(Effect.provide(Migrated)),
+        assert.notContains(row?.preferences, "projects");
+      }).pipe(Effect.provide(Migrated)),
+    ),
   );
 
-  it.effect("refuses a save based on an older revision and returns the current layout", () =>
-    Effect.gen(function* () {
-      const layouts = yield* ProjectLayoutStore;
-      const pinned = { ...defaultProjectLayout, pinned: [shop] };
+  test(
+    "refuses a save based on an older revision and returns the current layout",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const layouts = yield* ProjectLayoutStore;
+        const pinned = { ...defaultProjectLayout, pinned: [shop] };
 
-      expect(yield* layouts.save(null, pinned, 0)).toBe(1);
+        assert.equal(yield* layouts.save(null, pinned, 0), 1);
 
-      const conflict = yield* layouts.save(null, defaultProjectLayout, 0).pipe(Effect.flip);
+        const conflict = yield* layouts.save(null, defaultProjectLayout, 0).pipe(Effect.flip);
 
-      expect(conflict.current).toStrictEqual({ layout: pinned, revision: 1 });
-      expect(yield* layouts.get(null)).toStrictEqual({ layout: pinned, revision: 1 });
-    }).pipe(Effect.provide(Fresh)),
+        assert.deepEqual(conflict.current, { layout: pinned, revision: 1 });
+        assert.deepEqual(yield* layouts.get(null), { layout: pinned, revision: 1 });
+      }).pipe(Effect.provide(Fresh)),
+    ),
   );
 });

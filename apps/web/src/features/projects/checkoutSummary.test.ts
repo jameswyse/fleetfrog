@@ -1,5 +1,5 @@
 import { DateTime } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -62,7 +62,7 @@ function repository(name: string, checkouts: ReadonlyArray<Checkout>) {
 }
 
 describe("summariseCheckout", () => {
-  it("treats a checkout whose GitHub default branch moved past its last fetch as out of sync", () => {
+  test("treats a checkout whose GitHub default branch moved past its last fetch as out of sync", () => {
     const summary = summariseCheckout(
       checkout(
         {},
@@ -77,7 +77,7 @@ describe("summariseCheckout", () => {
       ),
     );
 
-    expect(summary).toMatchObject({
+    assert.match(summary, {
       _tag: "Read",
       remoteMoved: true,
       outOfSync: true,
@@ -85,7 +85,7 @@ describe("summariseCheckout", () => {
     });
   });
 
-  it("stops counting a deleted upstream as out of sync once the branch's pull request merged", () => {
+  test("stops counting a deleted upstream as out of sync once the branch's pull request merged", () => {
     const github = {
       defaultBranch: "main",
       remoteSha: "a",
@@ -112,15 +112,15 @@ describe("summariseCheckout", () => {
         ),
       );
 
-    expect(onFix("f1e2")).toMatchObject({ upstream: "gone", merged: true, outOfSync: false });
-    expect(onFix("a-later-commit")).toMatchObject({
+    assert.match(onFix("f1e2"), { upstream: "gone", merged: true, outOfSync: false });
+    assert.match(onFix("a-later-commit"), {
       upstream: "gone",
       merged: false,
       outOfSync: true,
     });
   });
 
-  it("counts stashes as changes and flags unmerged files as conflicts", () => {
+  test("counts stashes as changes and flags unmerged files as conflicts", () => {
     const summary = summariseCheckout(
       checkout({
         changed: {
@@ -131,7 +131,7 @@ describe("summariseCheckout", () => {
       }),
     );
 
-    expect(summary).toMatchObject({ conflicts: true, hasChanges: true, outOfSync: false });
+    assert.match(summary, { conflicts: true, hasChanges: true, outOfSync: false });
   });
 });
 
@@ -152,30 +152,31 @@ describe("repositoryMatches", () => {
     { ...checkout({}), status: { _tag: "Failed", message: "fatal: not a git repository" } },
   ]);
 
-  it("matches names case-insensitively", () => {
-    expect(repositoryMatches({ repository: clean, filter: "all", query: "SHO" })).toBe(true);
-    expect(repositoryMatches({ repository: clean, filter: "all", query: "api" })).toBe(false);
+  test("matches names case-insensitively", () => {
+    assert.equal(repositoryMatches({ repository: clean, filter: "all", query: "SHO" }), true);
+    assert.equal(repositoryMatches({ repository: clean, filter: "all", query: "api" }), false);
   });
 
-  it("matches a repository shown under T3 Code's name by its own name too", () => {
+  test("matches a repository shown under T3 Code's name by its own name too", () => {
     const renamed = { ...clean, label: "Storefront" };
 
-    expect(repositoryMatches({ repository: renamed, filter: "all", query: "store" })).toBe(true);
-    expect(repositoryMatches({ repository: renamed, filter: "all", query: "shop" })).toBe(true);
+    assert.equal(repositoryMatches({ repository: renamed, filter: "all", query: "store" }), true);
+    assert.equal(repositoryMatches({ repository: renamed, filter: "all", query: "shop" }), true);
   });
 
-  it("shows only repositories with a checkout that is out of sync", () => {
-    expect(repositoryMatches({ repository: clean, filter: "out-of-sync", query: "" })).toBe(false);
-    expect(repositoryMatches({ repository: behind, filter: "out-of-sync", query: "" })).toBe(true);
+  test("shows only repositories with a checkout that is out of sync", () => {
+    assert.equal(repositoryMatches({ repository: clean, filter: "out-of-sync", query: "" }), false);
+    assert.equal(repositoryMatches({ repository: behind, filter: "out-of-sync", query: "" }), true);
   });
 
-  it("does not count commits to pull as changes", () => {
-    expect(repositoryMatches({ repository: behind, filter: "changes", query: "" })).toBe(false);
+  test("does not count commits to pull as changes", () => {
+    assert.equal(repositoryMatches({ repository: behind, filter: "changes", query: "" }), false);
   });
 
-  it("keeps unreadable checkouts in every filter", () => {
-    expect(repositoryMatches({ repository: unreadable, filter: "changes", query: "" })).toBe(true);
-    expect(repositoryMatches({ repository: unreadable, filter: "out-of-sync", query: "" })).toBe(
+  test("keeps unreadable checkouts in every filter", () => {
+    assert.equal(repositoryMatches({ repository: unreadable, filter: "changes", query: "" }), true);
+    assert.equal(
+      repositoryMatches({ repository: unreadable, filter: "out-of-sync", query: "" }),
       true,
     );
   });

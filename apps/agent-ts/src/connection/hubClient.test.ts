@@ -1,9 +1,10 @@
 import { createServer } from "node:net";
 
-import { describe, it } from "@effect/vitest";
-import { Deferred, Effect } from "effect";
+import { Deferred, Duration, Effect, Option } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { makeHubClient } from "./hubClient.ts";
 
@@ -41,21 +42,29 @@ const silentServer = (accepted: Deferred.Deferred<void>, closed: Deferred.Deferr
   );
 
 describe("hub client", () => {
-  it.live("closes a connection that is still opening without an unhandled error", () =>
-    Effect.gen(function* () {
-      const accepted = yield* Deferred.make<void>();
-      const closed = yield* Deferred.make<void>();
-      const port = yield* silentServer(accepted, closed);
+  test(
+    "closes a connection that is still opening without an unhandled error",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const accepted = yield* Deferred.make<void>();
+        const closed = yield* Deferred.make<void>();
+        const port = yield* silentServer(accepted, closed);
 
-      yield* Effect.scoped(
-        makeHubClient({
-          agentUrl: `ws://127.0.0.1:${port}`,
-          machineId: MachineId.make("00000000-0000-4000-8000-000000000001"),
-          token: "test-token",
-          certificatePem: null,
-        }).pipe(Effect.andThen(Deferred.await(accepted))),
-      );
-      yield* Deferred.await(closed);
-    }),
+        yield* Effect.scoped(
+          makeHubClient({
+            agentUrl: `ws://127.0.0.1:${port}`,
+            machineId: MachineId.make("00000000-0000-4000-8000-000000000001"),
+            token: "test-token",
+            certificatePem: null,
+          }).pipe(Effect.andThen(Deferred.await(accepted))),
+        );
+
+        const serverSawClose = yield* Deferred.await(closed).pipe(
+          Effect.timeoutOption(Duration.seconds(2)),
+        );
+
+        assert(Option.isSome(serverSawClose));
+      }),
+    ),
   );
 });

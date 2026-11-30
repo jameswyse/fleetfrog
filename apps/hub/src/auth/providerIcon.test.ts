@@ -1,7 +1,9 @@
 import { createServer } from "node:http";
 
-import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Layer, Option, Predicate, SubscriptionRef } from "effect";
+import { assert, test } from "ubqtest";
+
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { fetchProviderIcon, iconType, ProviderIconStore } from "./providerIcon.ts";
@@ -36,36 +38,44 @@ const site = (pages: Record<string, { type: string; body: string | Uint8Array }>
     ({ close }) => Effect.sync(close),
   );
 
-it.effect("takes the icon a provider's page links to, preferring the home-screen one", () =>
-  Effect.gen(function* () {
-    const { url } = yield* site({
-      "/": {
-        type: "text/html",
-        body: `<html><head>
+test(
+  "takes the icon a provider's page links to, preferring the home-screen one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { url } = yield* site({
+        "/": {
+          type: "text/html",
+          body: `<html><head>
           <link rel="shortcut icon" href="/favicon.ico">
           <link href='/static/touch.png' rel="apple-touch-icon">
         </head></html>`,
-      },
-      "/static/touch.png": { type: "image/png", body: png },
-      "/favicon.ico": { type: "image/x-icon", body: ico },
-    });
+        },
+        "/static/touch.png": { type: "image/png", body: png },
+        "/favicon.ico": { type: "image/x-icon", body: ico },
+      });
 
-    expect(yield* fetchProviderIcon(`${url}/application/o/fleetfrog/`)).toStrictEqual(
-      Option.some({ data: png, mediaType: "image/png" }),
-    );
-  }).pipe(Effect.scoped),
+      assert.deepEqual(
+        yield* fetchProviderIcon(`${url}/application/o/fleetfrog/`),
+        Option.some({ data: png, mediaType: "image/png" }),
+      );
+    }).pipe(Effect.scoped),
+  ),
 );
 
-it.effect("falls back to /favicon.ico, and finds nothing on a site without icons", () =>
-  Effect.gen(function* () {
-    const withFavicon = yield* site({ "/favicon.ico": { type: "image/x-icon", body: ico } });
-    const bare = yield* site({ "/": { type: "text/html", body: "<html></html>" } });
+test(
+  "falls back to /favicon.ico, and finds nothing on a site without icons",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const withFavicon = yield* site({ "/favicon.ico": { type: "image/x-icon", body: ico } });
+      const bare = yield* site({ "/": { type: "text/html", body: "<html></html>" } });
 
-    expect(yield* fetchProviderIcon(withFavicon.url)).toStrictEqual(
-      Option.some({ data: ico, mediaType: "image/x-icon" }),
-    );
-    expect(yield* fetchProviderIcon(bare.url)).toStrictEqual(Option.none());
-  }).pipe(Effect.scoped),
+      assert.deepEqual(
+        yield* fetchProviderIcon(withFavicon.url),
+        Option.some({ data: ico, mediaType: "image/x-icon" }),
+      );
+      assert.deepEqual(yield* fetchProviderIcon(bare.url), Option.none());
+    }).pipe(Effect.scoped),
+  ),
 );
 
 const stalledSite = Effect.acquireRelease(
@@ -103,22 +113,30 @@ const stalledSite = Effect.acquireRelease(
   ({ close }) => Effect.sync(close),
 );
 
-it.live("abandons a download when the request is cancelled", () =>
-  Effect.gen(function* () {
-    const provider = yield* stalledSite;
-    const discovery = yield* Effect.forkChild(fetchProviderIcon(provider.url));
+test(
+  "abandons a download when the request is cancelled",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const provider = yield* stalledSite;
+      const discovery = yield* Effect.forkChild(fetchProviderIcon(provider.url));
 
-    yield* Effect.promise(() => provider.requested);
-    yield* Fiber.interrupt(discovery);
-    yield* Effect.promise(() => provider.abandoned).pipe(Effect.timeout(Duration.seconds(2)));
-  }).pipe(Effect.scoped),
+      yield* Effect.promise(() => provider.requested);
+      yield* Fiber.interrupt(discovery);
+
+      const abandoned = yield* Effect.promise(() => provider.abandoned).pipe(
+        Effect.timeoutOption(Duration.seconds(2)),
+      );
+
+      assert(Option.isSome(abandoned));
+    }).pipe(Effect.scoped),
+  ),
 );
 
-it("reads the image type from its bytes and refuses anything else", () => {
-  expect(iconType(png)).toBe("image/png");
-  expect(iconType(new TextEncoder().encode(' <?xml version="1.0"?><svg/>'))).toBe("image/svg+xml");
-  expect(iconType(new TextEncoder().encode("<html><script>alert(1)</script>"))).toBeNull();
-  expect(iconType(new Uint8Array(300 * 1024).fill(0x89))).toBeNull();
+test("reads the image type from its bytes and refuses anything else", () => {
+  assert.equal(iconType(png), "image/png");
+  assert.equal(iconType(new TextEncoder().encode(' <?xml version="1.0"?><svg/>')), "image/svg+xml");
+  assert.equal(iconType(new TextEncoder().encode("<html><script>alert(1)</script>")), null);
+  assert.equal(iconType(new Uint8Array(300 * 1024).fill(0x89)), null);
 });
 
 const storedIcon = (source: ProviderIconSource, byte: number) => ({
@@ -131,51 +149,58 @@ const uploadedIcon = (byte: number) => storedIcon("uploaded", byte);
 
 const TestIconStore = ProviderIconStore.layer.pipe(Layer.provide(TestDatabase));
 
-it.effect("replaces and clears the stored icon", () =>
-  Effect.gen(function* () {
-    const icons = yield* ProviderIconStore;
+test(
+  "replaces and clears the stored icon",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const icons = yield* ProviderIconStore;
 
-    yield* icons.replace(uploadedIcon(1));
-    yield* icons.replace(uploadedIcon(2));
+      yield* icons.replace(uploadedIcon(1));
+      yield* icons.replace(uploadedIcon(2));
 
-    const replacedId = (yield* SubscriptionRef.get(icons.current))?.id ?? "";
+      const replacedId = (yield* SubscriptionRef.get(icons.current))?.id ?? "";
 
-    expect(Option.getOrUndefined(yield* icons.find(replacedId))?.data).toStrictEqual(
-      Uint8Array.of(2),
-    );
+      assert.deepEqual(
+        Option.getOrUndefined(yield* icons.find(replacedId))?.data,
+        Uint8Array.of(2),
+      );
 
-    yield* icons.replace(null);
+      yield* icons.replace(null);
 
-    expect(yield* SubscriptionRef.get(icons.current)).toBeNull();
-    expect(Option.isNone(yield* icons.find(replacedId))).toBe(true);
-  }).pipe(Effect.provide(TestIconStore)),
+      assert.equal(yield* SubscriptionRef.get(icons.current), null);
+      assert.equal(Option.isNone(yield* icons.find(replacedId)), true);
+    }).pipe(Effect.provide(TestIconStore)),
+  ),
 );
 
-it.effect("replaces the icon only while it is still the one the caller expected", () =>
-  Effect.gen(function* () {
-    const icons = yield* ProviderIconStore;
+test(
+  "replaces the icon only while it is still the one the caller expected",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const icons = yield* ProviderIconStore;
 
-    const storedBytes = (id: string) =>
-      icons
-        .find(id)
-        .pipe(Effect.map(Option.match({ onNone: () => null, onSome: ({ data }) => data })));
+      const storedBytes = (id: string) =>
+        icons
+          .find(id)
+          .pipe(Effect.map(Option.match({ onNone: () => null, onSome: ({ data }) => data })));
 
-    const beforeUpload = yield* SubscriptionRef.get(icons.current);
+      const beforeUpload = yield* SubscriptionRef.get(icons.current);
 
-    yield* icons.replace(uploadedIcon(1));
+      yield* icons.replace(uploadedIcon(1));
 
-    const uploaded = yield* SubscriptionRef.get(icons.current);
+      const uploaded = yield* SubscriptionRef.get(icons.current);
 
-    yield* icons.replaceIfCurrent(beforeUpload, storedIcon("provider", 2));
+      yield* icons.replaceIfCurrent(beforeUpload, storedIcon("provider", 2));
 
-    expect(yield* SubscriptionRef.get(icons.current)).toStrictEqual(uploaded);
-    expect(yield* storedBytes(uploaded?.id ?? "")).toStrictEqual(Uint8Array.of(1));
+      assert.deepEqual(yield* SubscriptionRef.get(icons.current), uploaded);
+      assert.deepEqual(yield* storedBytes(uploaded?.id ?? ""), Uint8Array.of(1));
 
-    yield* icons.replaceIfCurrent(uploaded, storedIcon("provider", 3));
+      yield* icons.replaceIfCurrent(uploaded, storedIcon("provider", 3));
 
-    const replaced = yield* SubscriptionRef.get(icons.current);
+      const replaced = yield* SubscriptionRef.get(icons.current);
 
-    expect(replaced?.source).toBe("provider");
-    expect(yield* storedBytes(replaced?.id ?? "")).toStrictEqual(Uint8Array.of(3));
-  }).pipe(Effect.provide(TestIconStore)),
+      assert.equal(replaced?.source, "provider");
+      assert.deepEqual(yield* storedBytes(replaced?.id ?? ""), Uint8Array.of(3));
+    }).pipe(Effect.provide(TestIconStore)),
+  ),
 );

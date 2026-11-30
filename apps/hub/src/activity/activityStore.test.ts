@@ -1,11 +1,12 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime, Effect, Layer } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UserId } from "@fleetfrog/protocol/domain/user";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { ActivityStore } from "./activityStore.ts";
@@ -70,160 +71,189 @@ const recordBatch = (
   });
 
 describe("ActivityStore", () => {
-  it.effect("settles a batch only once its last run finishes", () =>
-    Effect.gen(function* () {
-      const store = yield* ActivityStore;
+  test(
+    "settles a batch only once its last run finishes",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const store = yield* ActivityStore;
 
-      const offline = newRun({
-        machineId: laptop,
-        path: "/a",
-        outcome: { _tag: "MachineOffline" },
-      });
-
-      const sent = newRun({ machineId: studio, path: "/b" });
-      const { batchId } = yield* recordBatch(0, [offline, sent]);
-      const run = { runId: sent.id, machineId: studio };
-
-      expect((yield* store.activeBatches).map(({ id: active }) => active)).toStrictEqual([batchId]);
-
-      yield* store.markStarted({ ...run, at: at(1) });
-      yield* store.markProgress({ ...run, line: "Receiving objects: 43%" });
-
-      expect((yield* store.activeRuns)[0]?.state).toMatchObject({
-        _tag: "Running",
-        progress: "Receiving objects: 43%",
-      });
-
-      yield* store.markFinished({ ...run, outcome: fetched, output: ["done"], at: at(2) });
-
-      expect(yield* store.activeBatches).toStrictEqual([]);
-      expect((yield* store.batch(batchId)).batch).toMatchObject({
-        finishedAt: at(2),
-        counts: { MachineOffline: 1, Succeeded: 1, Queued: 0, Running: 0 },
-      });
-    }).pipe(Effect.provide(TestStore)),
-  );
-
-  it.effect("ignores a report from a machine that isn't running the run", () =>
-    Effect.gen(function* () {
-      const store = yield* ActivityStore;
-      const sent = newRun({ machineId: studio, path: "/b" });
-
-      yield* recordBatch(0, [sent]);
-
-      expect(
-        yield* store.markFinished({
-          runId: sent.id,
+        const offline = newRun({
           machineId: laptop,
-          outcome: fetched,
+          path: "/a",
+          outcome: { _tag: "MachineOffline" },
+        });
+
+        const sent = newRun({ machineId: studio, path: "/b" });
+        const { batchId } = yield* recordBatch(0, [offline, sent]);
+        const run = { runId: sent.id, machineId: studio };
+
+        assert.deepEqual(
+          (yield* store.activeBatches).map(({ id: active }) => active),
+          [batchId],
+        );
+
+        yield* store.markStarted({ ...run, at: at(1) });
+        yield* store.markProgress({ ...run, line: "Receiving objects: 43%" });
+
+        assert.match((yield* store.activeRuns)[0]?.state, {
+          _tag: "Running",
+          progress: "Receiving objects: 43%",
+        });
+
+        yield* store.markFinished({ ...run, outcome: fetched, output: ["done"], at: at(2) });
+
+        assert.deepEqual(yield* store.activeBatches, []);
+        assert.match((yield* store.batch(batchId)).batch, {
+          finishedAt: at(2),
+          counts: { MachineOffline: 1, Succeeded: 1, Queued: 0, Running: 0 },
+        });
+      }).pipe(Effect.provide(TestStore)),
+    ),
+  );
+
+  test(
+    "ignores a report from a machine that isn't running the run",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const store = yield* ActivityStore;
+        const sent = newRun({ machineId: studio, path: "/b" });
+
+        yield* recordBatch(0, [sent]);
+
+        assert.equal(
+          yield* store.markFinished({
+            runId: sent.id,
+            machineId: laptop,
+            outcome: fetched,
+            output: [],
+            at: at(1),
+          }),
+          false,
+        );
+        assert.deepEqual(
+          (yield* store.activeRuns).map(({ id: active }) => active),
+          [sent.id],
+        );
+      }).pipe(Effect.provide(TestStore)),
+    ),
+  );
+
+  test(
+    "keeps each checkout's newest result, ignoring offline machines",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const store = yield* ActivityStore;
+        const older = newRun({ machineId: studio, path: "/shop", outcome: fetched });
+        const newer = newRun({ machineId: studio, path: "/shop" });
+
+        yield* recordBatch(0, [older]);
+        yield* recordBatch(5, [newer]);
+        yield* store.markFinished({
+          runId: newer.id,
+          machineId: studio,
+          outcome: { _tag: "Failed", message: "no network" },
           output: [],
-          at: at(1),
-        }),
-      ).toBe(false);
-      expect((yield* store.activeRuns).map(({ id: active }) => active)).toStrictEqual([sent.id]);
-    }).pipe(Effect.provide(TestStore)),
+          at: at(6),
+        });
+        yield* recordBatch(9, [
+          newRun({ machineId: studio, path: "/shop", outcome: { _tag: "MachineOffline" } }),
+        ]);
+
+        assert.deepEqual(
+          (yield* store.latestRuns).map(({ id: latest }) => latest),
+          [newer.id],
+        );
+      }).pipe(Effect.provide(TestStore)),
+    ),
   );
 
-  it.effect("keeps each checkout's newest result, ignoring offline machines", () =>
-    Effect.gen(function* () {
-      const store = yield* ActivityStore;
-      const older = newRun({ machineId: studio, path: "/shop", outcome: fetched });
-      const newer = newRun({ machineId: studio, path: "/shop" });
+  test(
+    "pages history newest first and filters it by machine and outcome",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const store = yield* ActivityStore;
+        const denied: ActionOutcome = { _tag: "Failed", message: "denied" };
 
-      yield* recordBatch(0, [older]);
-      yield* recordBatch(5, [newer]);
-      yield* store.markFinished({
-        runId: newer.id,
-        machineId: studio,
-        outcome: { _tag: "Failed", message: "no network" },
-        output: [],
-        at: at(6),
-      });
-      yield* recordBatch(9, [
-        newRun({ machineId: studio, path: "/shop", outcome: { _tag: "MachineOffline" } }),
-      ]);
+        const first = yield* recordBatch(1, [
+          newRun({ machineId: studio, path: "/a", outcome: fetched }),
+        ]);
 
-      expect((yield* store.latestRuns).map(({ id: latest }) => latest)).toStrictEqual([newer.id]);
-    }).pipe(Effect.provide(TestStore)),
+        const second = yield* recordBatch(2, [
+          newRun({ machineId: studio, path: "/a", outcome: denied }),
+        ]);
+
+        const third = yield* recordBatch(3, [
+          newRun({ machineId: laptop, path: "/a", outcome: fetched }),
+        ]);
+
+        const fourth = yield* recordBatch(4, [
+          newRun({ machineId: studio, path: "/a", outcome: fetched }),
+          newRun({ machineId: laptop, path: "/a", outcome: denied }),
+        ]);
+
+        const all = { machineIds: [], repositoryKeys: [], outcomes: [] };
+
+        const batchIds = (page: ActivityPage) =>
+          page.entries.map((entry) => (entry._tag === "Batch" ? entry.batch.id : null));
+
+        const matching = (filter: Partial<ActivityFilter>) =>
+          store.activity({ filter: { ...all, ...filter }, limit: 10 }).pipe(Effect.map(batchIds));
+
+        const page = yield* store.activity({ filter: all, limit: 2 });
+
+        assert.deepEqual(batchIds(page), [fourth.batchId, third.batchId]);
+        assert.equal(page.hasMore, true);
+        assert.deepEqual(page.entries[0]?._tag === "Batch" && page.entries[0].batch.machineNames, [
+          "Laptop",
+          "Studio",
+        ]);
+        assert.deepEqual(yield* matching({ outcomes: ["Failed"] }), [
+          fourth.batchId,
+          second.batchId,
+        ]);
+        assert.deepEqual(yield* matching({ outcomes: ["Failed", "Succeeded"] }), [
+          fourth.batchId,
+          third.batchId,
+          second.batchId,
+          first.batchId,
+        ]);
+        assert.deepEqual(yield* matching({ machineIds: [laptop] }), [
+          fourth.batchId,
+          third.batchId,
+        ]);
+        assert.deepEqual(yield* matching({ machineIds: [studio], outcomes: ["Failed"] }), [
+          second.batchId,
+        ]);
+      }).pipe(Effect.provide(TestStore)),
+    ),
   );
 
-  it.effect("pages history newest first and filters it by machine and outcome", () =>
-    Effect.gen(function* () {
-      const store = yield* ActivityStore;
-      const denied: ActionOutcome = { _tag: "Failed", message: "denied" };
+  test(
+    "records who started each batch and made each change",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const store = yield* ActivityStore;
+        const ada = { userId: UserId.make("cccccccc-0000-4000-8000-000000000000"), name: "Ada" };
 
-      const first = yield* recordBatch(1, [
-        newRun({ machineId: studio, path: "/a", outcome: fetched }),
-      ]);
+        yield* recordBatch(1, [newRun({ machineId: studio, path: "/a" })], ada);
+        yield* store.recordEvent({ _tag: "PollingChanged", polling: defaultPollingSettings }, ada);
+        yield* store.recordEvent(
+          { _tag: "MachineRenamed", machineId: studio, from: "a", to: "b" },
+          null,
+        );
 
-      const second = yield* recordBatch(2, [
-        newRun({ machineId: studio, path: "/a", outcome: denied }),
-      ]);
+        const page = yield* store.activity({
+          filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
+          limit: 10,
+        });
 
-      const third = yield* recordBatch(3, [
-        newRun({ machineId: laptop, path: "/a", outcome: fetched }),
-      ]);
-
-      const fourth = yield* recordBatch(4, [
-        newRun({ machineId: studio, path: "/a", outcome: fetched }),
-        newRun({ machineId: laptop, path: "/a", outcome: denied }),
-      ]);
-
-      const all = { machineIds: [], repositoryKeys: [], outcomes: [] };
-
-      const batchIds = (page: ActivityPage) =>
-        page.entries.map((entry) => (entry._tag === "Batch" ? entry.batch.id : null));
-
-      const matching = (filter: Partial<ActivityFilter>) =>
-        store.activity({ filter: { ...all, ...filter }, limit: 10 }).pipe(Effect.map(batchIds));
-
-      const page = yield* store.activity({ filter: all, limit: 2 });
-
-      expect(batchIds(page)).toStrictEqual([fourth.batchId, third.batchId]);
-      expect(page.hasMore).toBe(true);
-      expect(page.entries[0]?._tag === "Batch" && page.entries[0].batch.machineNames).toStrictEqual(
-        ["Laptop", "Studio"],
-      );
-      expect(yield* matching({ outcomes: ["Failed"] })).toStrictEqual([
-        fourth.batchId,
-        second.batchId,
-      ]);
-      expect(yield* matching({ outcomes: ["Failed", "Succeeded"] })).toStrictEqual([
-        fourth.batchId,
-        third.batchId,
-        second.batchId,
-        first.batchId,
-      ]);
-      expect(yield* matching({ machineIds: [laptop] })).toStrictEqual([
-        fourth.batchId,
-        third.batchId,
-      ]);
-      expect(yield* matching({ machineIds: [studio], outcomes: ["Failed"] })).toStrictEqual([
-        second.batchId,
-      ]);
-    }).pipe(Effect.provide(TestStore)),
-  );
-
-  it.effect("records who started each batch and made each change", () =>
-    Effect.gen(function* () {
-      const store = yield* ActivityStore;
-      const ada = { userId: UserId.make("cccccccc-0000-4000-8000-000000000000"), name: "Ada" };
-
-      yield* recordBatch(1, [newRun({ machineId: studio, path: "/a" })], ada);
-      yield* store.recordEvent({ _tag: "PollingChanged", polling: defaultPollingSettings }, ada);
-      yield* store.recordEvent(
-        { _tag: "MachineRenamed", machineId: studio, from: "a", to: "b" },
-        null,
-      );
-
-      const page = yield* store.activity({
-        filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
-        limit: 10,
-      });
-
-      expect(
-        page.entries.map((entry) => (entry._tag === "Batch" ? entry.batch.requestedBy : entry.by)),
-      ).toStrictEqual([ada, null, ada]);
-    }).pipe(Effect.provide(TestStore)),
+        assert.deepEqual(
+          page.entries.map((entry) =>
+            entry._tag === "Batch" ? entry.batch.requestedBy : entry.by,
+          ),
+          [ada, null, ada],
+        );
+      }).pipe(Effect.provide(TestStore)),
+    ),
   );
 });

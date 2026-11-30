@@ -1,5 +1,5 @@
-import { describe, expect, it } from "@effect/vitest";
 import { DateTime } from "effect";
+import { assert, describe, test } from "ubqtest";
 
 import { demoMachines, demoRepositories } from "./demoFleetData.ts";
 import { buildWorld, renderCheckouts } from "./demoWorld.ts";
@@ -33,7 +33,7 @@ function checkoutAt({
 }
 
 describe("renderCheckouts", () => {
-  it("lists linked worktrees only from their main checkout, as the agents do", () => {
+  test("lists linked worktrees only from their main checkout, as the agents do", () => {
     const world = buildWorld({ machines: demoMachines, repositories: demoRepositories, now });
 
     const linked = world.machines.flatMap((machine) => {
@@ -46,11 +46,11 @@ describe("renderCheckouts", () => {
       );
     });
 
-    expect(linked.length).toBeGreaterThan(0);
+    assert.greaterThan(linked.length, 0);
 
     for (const { checkout, main } of linked) {
-      expect(listedWorktrees(checkout)).toStrictEqual([]);
-      expect(listedWorktrees(main)).toContain(checkout.path);
+      assert.deepEqual(listedWorktrees(checkout), []);
+      assert.contains(listedWorktrees(main), checkout.path);
     }
   });
 });
