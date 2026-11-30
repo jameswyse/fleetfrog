@@ -3,16 +3,16 @@ import { useState } from "react";
 import { Link, useSearch } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 
-import { signInFailureMessage } from "@/features/account/signInFailures.ts";
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { changeMethods, useSession } from "@/rpc/session.ts";
-import { useHubStream } from "@/rpc/useHubStream.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { formText } from "@/ui/formText.ts";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
-import { Switch } from "@/ui/Switch.tsx";
-import { TextField } from "@/ui/TextField.tsx";
+import { signInFailureMessage } from "#/features/account/signInFailures.ts";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { changeMethods, useSession } from "#/rpc/session.ts";
+import { useHubStream } from "#/rpc/useHubStream.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { formText } from "#/ui/formText.ts";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
+import { Switch } from "#/ui/Switch.tsx";
+import { TextField } from "#/ui/TextField.tsx";
 import { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
 import { isSignInOn, minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
 

@@ -2,12 +2,12 @@ import { useState } from "react";
 
 import { FolderIcon, XIcon } from "lucide-react";
 
-import { Button } from "@/ui/Button.tsx";
-import { Chip } from "@/ui/Chip.tsx";
-import { plural } from "@/ui/plural.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Chip } from "#/ui/Chip.tsx";
+import { plural } from "#/ui/plural.ts";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 import type { DiscoveryRoot, FolderOutcome, FolderStatus } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 

@@ -1,4 +1,4 @@
-import { plural } from "@/ui/plural.ts";
+import { plural } from "#/ui/plural.ts";
 
 import type { SystemInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 

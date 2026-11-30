@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import { useMayRun } from "@/rpc/session.ts";
-import { folderName } from "@/ui/folderName.ts";
+import { useMayRun } from "#/rpc/session.ts";
+import { folderName } from "#/ui/folderName.ts";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { CleanUpWorktreesDialog } from "../../cleanup/CleanUpWorktreesDialog.tsx";

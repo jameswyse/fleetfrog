@@ -10,10 +10,10 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 
-import { useRole } from "@/rpc/session.ts";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { plural } from "@/ui/plural.ts";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { useRole } from "#/rpc/session.ts";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { busyThreads } from "../../t3Code/t3CodeLookup.ts";

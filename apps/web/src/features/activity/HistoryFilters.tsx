@@ -2,8 +2,8 @@ import { useState } from "react";
 
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { outcomeKinds, outcomeLabels } from "../actions/actionCopy.ts";

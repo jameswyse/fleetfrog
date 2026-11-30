@@ -1,4 +1,4 @@
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 import type { InspectionResult, WorktreeInspection } from "@fleetfrog/protocol/domain/trash";
 
 export type WorktreeInspectionState =

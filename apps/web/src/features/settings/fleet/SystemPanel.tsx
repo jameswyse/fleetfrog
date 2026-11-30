@@ -1,7 +1,7 @@
 import { DateTime } from "effect";
 
-import { formatDuration } from "@/ui/formatDuration.ts";
-import { RelativeTime, useNow } from "@/ui/RelativeTime.tsx";
+import { formatDuration } from "#/ui/formatDuration.ts";
+import { RelativeTime, useNow } from "#/ui/RelativeTime.tsx";
 
 import { SideDetail, SidePanel } from "../SettingsSection.tsx";
 import {

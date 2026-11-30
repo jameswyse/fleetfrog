@@ -1,5 +1,5 @@
-import { formatBytes } from "@/ui/formatBytes.ts";
-import { plural } from "@/ui/plural.ts";
+import { formatBytes } from "#/ui/formatBytes.ts";
+import { plural } from "#/ui/plural.ts";
 import {
   ActionOutcome,
   ActionResult,

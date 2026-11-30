@@ -1,7 +1,7 @@
 import { useTransition } from "react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
 
 import type { CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 

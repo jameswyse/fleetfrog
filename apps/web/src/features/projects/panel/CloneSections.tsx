@@ -3,9 +3,9 @@ import { useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { CircleDashedIcon, FolderDownIcon, TriangleAlertIcon } from "lucide-react";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { useRole } from "@/rpc/session.ts";
-import { Button } from "@/ui/Button.tsx";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { useRole } from "#/rpc/session.ts";
+import { Button } from "#/ui/Button.tsx";
 import { cloneSource, suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 

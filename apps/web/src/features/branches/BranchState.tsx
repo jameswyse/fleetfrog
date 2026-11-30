@@ -1,5 +1,5 @@
-import { Chip } from "@/ui/Chip.tsx";
-import { plural } from "@/ui/plural.ts";
+import { Chip } from "#/ui/Chip.tsx";
+import { plural } from "#/ui/plural.ts";
 
 import { Glyph } from "../projects/CellContent.tsx";
 import { branchStanding } from "./branchTidying.ts";

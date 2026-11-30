@@ -2,8 +2,8 @@ import { useId, useState } from "react";
 
 import { ArrowDownUpIcon, ChevronDownIcon, FolderPlusIcon, LayersIcon } from "lucide-react";
 
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
-import { Switch } from "@/ui/Switch.tsx";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
+import { Switch } from "#/ui/Switch.tsx";
 
 import { GroupDialog } from "./GroupDialog.tsx";
 import { changeProjectLayout, useProjectLayout } from "./projectLayoutStore.ts";

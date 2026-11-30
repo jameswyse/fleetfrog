@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { useRole } from "@/rpc/session.ts";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { useRole } from "#/rpc/session.ts";
 
 import { repositoryMatches } from "./checkoutSummary.ts";
 import { projectPanelId, ProjectPanel } from "./panel/ProjectPanel.tsx";

@@ -1,5 +1,5 @@
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { Spinner } from "@/ui/Spinner.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { Spinner } from "#/ui/Spinner.tsx";
 
 import { describeActiveRun, describeOutcome } from "./actionCopy.ts";
 

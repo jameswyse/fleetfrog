@@ -1,7 +1,7 @@
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 
-import { MachineKindIcon, machineKindLabels } from "@/ui/MachineKindIcon.tsx";
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
+import { MachineKindIcon, machineKindLabels } from "#/ui/MachineKindIcon.tsx";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
 import { machineKind } from "@fleetfrog/protocol/domain/fleet";
 import { MachineKind } from "@fleetfrog/protocol/domain/machine";
 

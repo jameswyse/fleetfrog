@@ -1,5 +1,5 @@
-import { folderName } from "@/ui/folderName.ts";
-import { plural } from "@/ui/plural.ts";
+import { folderName } from "#/ui/folderName.ts";
+import { plural } from "#/ui/plural.ts";
 
 import type { ActionRun, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";

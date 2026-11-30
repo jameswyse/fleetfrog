@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Schema } from "effect";
 
-import { ProjectsPage } from "@/features/projects/ProjectsPage.tsx";
+import { ProjectsPage } from "#/features/projects/ProjectsPage.tsx";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 

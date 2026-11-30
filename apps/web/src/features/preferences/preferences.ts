@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { onSessionChange } from "@/rpc/session.ts";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { onSessionChange } from "#/rpc/session.ts";
 
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const colorSchemeKey = "fleetfrog.colorScheme";

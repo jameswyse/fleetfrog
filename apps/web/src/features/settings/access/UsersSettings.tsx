@@ -2,15 +2,15 @@ import { useState } from "react";
 
 import { KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
-import { useSession } from "@/rpc/session.ts";
-import { useHubStream } from "@/rpc/useHubStream.ts";
-import { Avatar } from "@/ui/Avatar.tsx";
-import { Button } from "@/ui/Button.tsx";
-import { Chip } from "@/ui/Chip.tsx";
-import { Menu, MenuItem } from "@/ui/Menu.tsx";
-import { plural } from "@/ui/plural.ts";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { useSession } from "#/rpc/session.ts";
+import { useHubStream } from "#/rpc/useHubStream.ts";
+import { Avatar } from "#/ui/Avatar.tsx";
+import { Button } from "#/ui/Button.tsx";
+import { Chip } from "#/ui/Chip.tsx";
+import { Menu, MenuItem } from "#/ui/Menu.tsx";
+import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 
 import { SettingsSection } from "../SettingsSection.tsx";
 import {

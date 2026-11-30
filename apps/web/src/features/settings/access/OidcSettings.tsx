@@ -3,13 +3,13 @@ import { useRef, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { changeMethods } from "@/rpc/session.ts";
-import { useHubStream } from "@/rpc/useHubStream.ts";
-import { Button } from "@/ui/Button.tsx";
-import { formText } from "@/ui/formText.ts";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
-import { TextField } from "@/ui/TextField.tsx";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { changeMethods } from "#/rpc/session.ts";
+import { useHubStream } from "#/rpc/useHubStream.ts";
+import { Button } from "#/ui/Button.tsx";
+import { formText } from "#/ui/formText.ts";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
+import { TextField } from "#/ui/TextField.tsx";
 import { isSignInOn, OidcInput } from "@fleetfrog/protocol/domain/user";
 
 import { ProviderButtonContent, providerButtonClass } from "../../account/ProviderButton.tsx";

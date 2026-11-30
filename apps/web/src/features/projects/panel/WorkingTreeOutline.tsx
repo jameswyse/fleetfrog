@@ -8,11 +8,11 @@ import {
   GitForkIcon,
 } from "lucide-react";
 
-import { useMayRun } from "@/rpc/session.ts";
-import { Chip } from "@/ui/Chip.tsx";
-import { folderName } from "@/ui/folderName.ts";
-import { plural } from "@/ui/plural.ts";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { useMayRun } from "#/rpc/session.ts";
+import { Chip } from "#/ui/Chip.tsx";
+import { folderName } from "#/ui/folderName.ts";
+import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { SyncGlyphs } from "../../branches/BranchState.tsx";

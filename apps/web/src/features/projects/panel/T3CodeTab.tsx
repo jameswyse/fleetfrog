@@ -7,9 +7,9 @@ import {
   MessageCircleQuestionIcon,
 } from "lucide-react";
 
-import { folderName } from "@/ui/folderName.ts";
-import { ProjectIcon } from "@/ui/ProjectIcon.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { folderName } from "#/ui/folderName.ts";
+import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
 import { byUrgency, projectsAt, threadsAt } from "../../t3Code/t3CodeLookup.ts";
 import { threadStateWords } from "../../t3Code/T3CodeNotices.tsx";

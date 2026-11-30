@@ -1,4 +1,4 @@
-import { Spinner } from "@/ui/Spinner.tsx";
+import { Spinner } from "#/ui/Spinner.tsx";
 
 import { describeActiveRunBriefly } from "./actionCopy.ts";
 import { progressFraction } from "./runProgress.ts";

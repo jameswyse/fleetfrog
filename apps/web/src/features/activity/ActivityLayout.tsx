@@ -1,9 +1,9 @@
 import { Link, Outlet, useMatch, useNavigate, useSearch } from "@tanstack/react-router";
 import { CirclePlayIcon, HistoryIcon } from "lucide-react";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { SidebarLayout, sidebarLinkClass } from "@/ui/SidebarLayout.tsx";
-import { Spinner } from "@/ui/Spinner.tsx";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { SidebarLayout, sidebarLinkClass } from "#/ui/SidebarLayout.tsx";
+import { Spinner } from "#/ui/Spinner.tsx";
 
 import { BatchDetailPanel } from "./BatchDetailPanel.tsx";
 import { HistoryFilters } from "./HistoryFilters.tsx";

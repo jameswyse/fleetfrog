@@ -1,10 +1,10 @@
 import { useState } from "react";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { useMayRun } from "@/rpc/session.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { plural } from "@/ui/plural.ts";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { useMayRun } from "#/rpc/session.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { plural } from "#/ui/plural.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";

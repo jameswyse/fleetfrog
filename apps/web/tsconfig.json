@@ -4,9 +4,6 @@
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
     "lib": ["DOM", "DOM.Iterable", "ES2024"],
-    "paths": {
-      "@/*": ["./src/*"]
-    },
     "target": "ES2024",
     "types": ["vite/client"]
   },

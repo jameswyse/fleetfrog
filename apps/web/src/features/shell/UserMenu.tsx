@@ -9,10 +9,10 @@ import {
   UserRoundIcon,
 } from "lucide-react";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { signOut, useSession } from "@/rpc/session.ts";
-import { Avatar } from "@/ui/Avatar.tsx";
-import { MenuIcon, MenuItem, menuItemClass, Menu } from "@/ui/Menu.tsx";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { signOut, useSession } from "#/rpc/session.ts";
+import { Avatar } from "#/ui/Avatar.tsx";
+import { MenuIcon, MenuItem, menuItemClass, Menu } from "#/ui/Menu.tsx";
 
 import { changePreferences } from "../preferences/preferences.ts";
 import { ThemePicker } from "../preferences/ThemePicker.tsx";

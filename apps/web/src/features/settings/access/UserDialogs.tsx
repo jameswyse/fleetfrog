@@ -3,11 +3,11 @@ import { useState } from "react";
 import { Option, Schema } from "effect";
 import { ChevronDownIcon } from "lucide-react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { formText } from "@/ui/formText.ts";
-import { TextField } from "@/ui/TextField.tsx";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { formText } from "#/ui/formText.ts";
+import { TextField } from "#/ui/TextField.tsx";
 import { minimumPasswordLength, Role } from "@fleetfrog/protocol/domain/user";
 
 import { checkFields, decodeEmail, messageFor } from "./userForm.ts";

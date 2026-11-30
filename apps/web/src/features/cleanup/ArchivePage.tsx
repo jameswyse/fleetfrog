@@ -3,13 +3,13 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArchiveIcon } from "lucide-react";
 
-import { knownFleet, useHub, useRuns } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { plural } from "@/ui/plural.ts";
-import { ProjectIcon } from "@/ui/ProjectIcon.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, useHub, useRuns } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { plural } from "#/ui/plural.ts";
+import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";

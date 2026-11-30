@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from "react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { replaceUser, useSession } from "@/rpc/session.ts";
-import { Avatar } from "@/ui/Avatar.tsx";
-import { Button } from "@/ui/Button.tsx";
-import { formText } from "@/ui/formText.ts";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { replaceUser, useSession } from "#/rpc/session.ts";
+import { Avatar } from "#/ui/Avatar.tsx";
+import { Button } from "#/ui/Button.tsx";
+import { formText } from "#/ui/formText.ts";
 import { minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
 
 import { PreferenceSettings } from "../preferences/PreferenceSettings.tsx";

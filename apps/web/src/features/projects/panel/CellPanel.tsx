@@ -1,9 +1,9 @@
 import { useId } from "react";
 
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { ProjectIcon } from "@/ui/ProjectIcon.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { TabList, TabPanel } from "@/ui/Tabs.tsx";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { TabList, TabPanel } from "#/ui/Tabs.tsx";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -19,7 +19,7 @@ import { RepositoryLink } from "./RepositoryLink.tsx";
 import { T3CodeTab } from "./T3CodeTab.tsx";
 import { WorkingTreesTab } from "./WorkingTreesTab.tsx";
 
-import type { Tab } from "@/ui/Tabs.tsx";
+import type { Tab } from "#/ui/Tabs.tsx";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { ProjectSelection, SelectionHistory } from "../ProjectGrid.tsx";

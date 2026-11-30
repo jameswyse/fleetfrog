@@ -1,7 +1,7 @@
 import { BotIcon, GitPullRequestIcon, TriangleAlertIcon } from "lucide-react";
 
-import { PathText } from "@/ui/PathText.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { PathText } from "#/ui/PathText.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
 import { busyThreads } from "../../t3Code/t3CodeLookup.ts";
 import { busyThreadsSentence } from "../../t3Code/T3CodeNotices.tsx";

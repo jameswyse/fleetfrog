@@ -1,8 +1,8 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { AgentUpdateChip, UpdateAllAgents } from "./AgentUpdate.tsx";

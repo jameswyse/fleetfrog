@@ -1,8 +1,8 @@
-import { Chip } from "@/ui/Chip.tsx";
+import { Chip } from "#/ui/Chip.tsx";
 
 import { countParts } from "../actions/actionCopy.ts";
 
-import type { ChipTone } from "@/ui/Chip.tsx";
+import type { ChipTone } from "#/ui/Chip.tsx";
 import type { RunCounts, RunStatus } from "@fleetfrog/protocol/domain/activity";
 
 const statusTones = {

@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
-import { T3CodeLogo } from "@/ui/T3CodeLogo.tsx";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
+import { T3CodeLogo } from "#/ui/T3CodeLogo.tsx";
 
 import { SettingsRow, SettingsSection } from "../SettingsSection.tsx";
 import { t3CodeNeedsAttention } from "./t3CodeHealth.ts";

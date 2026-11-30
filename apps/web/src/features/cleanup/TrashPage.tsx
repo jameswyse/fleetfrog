@@ -2,14 +2,14 @@ import { useState } from "react";
 
 import { ArchiveIcon, FolderGit2Icon, GitBranchIcon } from "lucide-react";
 
-import { knownFleet, useHub, useRuns } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { formatBytes } from "@/ui/formatBytes.ts";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { plural } from "@/ui/plural.ts";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, useHub, useRuns } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { formatBytes } from "#/ui/formatBytes.ts";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";

@@ -1,9 +1,9 @@
 import { useState } from "react";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
+import { requestHub } from "#/rpc/hubConnection.ts";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 import type { FolderOutcome, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 type Creation =

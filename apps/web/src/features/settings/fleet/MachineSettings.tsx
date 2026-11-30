@@ -3,12 +3,12 @@ import { useActionState, useState, useTransition } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowUpRightIcon } from "lucide-react";
 
-import { knownFleet, requestHub, useHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { plural } from "@/ui/plural.ts";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, requestHub, useHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { T3CodeUpdateRow } from "../integrations/T3CodeUpdate.tsx";

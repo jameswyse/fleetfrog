@@ -1,4 +1,4 @@
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { Tier } from "@fleetfrog/protocol/domain/action";
 import { agentOutdated } from "@fleetfrog/protocol/domain/actionAvailability";
 

@@ -1,6 +1,6 @@
-import { useHubStream } from "@/rpc/useHubStream.ts";
-import { Dialog } from "@/ui/Dialog.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { useHubStream } from "#/rpc/useHubStream.ts";
+import { Dialog } from "#/ui/Dialog.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
 import { describeBatch, describeCounts } from "../actions/actionCopy.ts";
 import { RunStateText } from "../actions/RunStateText.tsx";

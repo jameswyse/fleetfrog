@@ -1,9 +1,9 @@
 import { CloudOffIcon, GitMergeIcon, TriangleAlertIcon } from "lucide-react";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { folderName } from "@/ui/folderName.ts";
-import { plural } from "@/ui/plural.ts";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { folderName } from "#/ui/folderName.ts";
+import { plural } from "#/ui/plural.ts";
 
 import { pullSkipReason } from "../../actions/actionAvailability.ts";
 import { activeRunFor } from "../../actions/runLookup.ts";

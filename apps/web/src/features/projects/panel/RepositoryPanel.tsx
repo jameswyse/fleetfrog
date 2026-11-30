@@ -1,10 +1,10 @@
 import { GitPullRequestIcon, MonitorIcon } from "lucide-react";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { GitHubIcon } from "@/ui/HostIcon.tsx";
-import { MachineKindIcon } from "@/ui/MachineKindIcon.tsx";
-import { ProjectIcon } from "@/ui/ProjectIcon.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { GitHubIcon } from "#/ui/HostIcon.tsx";
+import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
+import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { RunActivity } from "../../actions/RunActivity.tsx";

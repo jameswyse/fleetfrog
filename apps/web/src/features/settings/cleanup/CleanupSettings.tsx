@@ -2,14 +2,14 @@ import { useRef, useState } from "react";
 
 import { XIcon } from "lucide-react";
 
-import { knownFleet, requestHub, useHub } from "@/rpc/hubConnection.ts";
-import { Button } from "@/ui/Button.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, requestHub, useHub } from "#/rpc/hubConnection.ts";
+import { Button } from "#/ui/Button.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 
 import { SettingsRow, SettingsSection } from "../SettingsSection.tsx";
 import { SaveStatus, useAutoSave } from "../useAutoSave.tsx";
 
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 
 const whitespace = /\s/;
 

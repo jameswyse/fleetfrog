@@ -1,5 +1,5 @@
-import { PathText } from "@/ui/PathText.tsx";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
+import { PathText } from "#/ui/PathText.tsx";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { workingTreesOf } from "../workingTrees.ts";

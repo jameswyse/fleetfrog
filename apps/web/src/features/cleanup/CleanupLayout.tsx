@@ -1,8 +1,8 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import { ArchiveIcon, Trash2Icon } from "lucide-react";
 
-import { knownFleet, useHub } from "@/rpc/hubConnection.ts";
-import { SidebarLayout, sidebarLinkClass } from "@/ui/SidebarLayout.tsx";
+import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { SidebarLayout, sidebarLinkClass } from "#/ui/SidebarLayout.tsx";
 
 import { trashEntries } from "./trashEntries.ts";
 

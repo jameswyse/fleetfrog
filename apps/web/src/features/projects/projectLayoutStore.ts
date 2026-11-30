@@ -2,11 +2,11 @@ import { useSyncExternalStore } from "react";
 
 import { Effect, Schema } from "effect";
 
-import { requestHub } from "@/rpc/hubConnection.ts";
-import { onSessionChange } from "@/rpc/session.ts";
+import { requestHub } from "#/rpc/hubConnection.ts";
+import { onSessionChange } from "#/rpc/session.ts";
 import { SavedProjectLayout, unsavedProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
 
-import type { HubResult } from "@/rpc/hubConnection.ts";
+import type { HubResult } from "#/rpc/hubConnection.ts";
 import type { ProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
 
 type LayoutChange = (layout: ProjectLayout) => ProjectLayout;

@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 
-import { useRuns } from "@/rpc/hubConnection.ts";
-import { RelativeTime } from "@/ui/RelativeTime.tsx";
-import { SidebarPage } from "@/ui/SidebarLayout.tsx";
-import { Spinner } from "@/ui/Spinner.tsx";
+import { useRuns } from "#/rpc/hubConnection.ts";
+import { RelativeTime } from "#/ui/RelativeTime.tsx";
+import { SidebarPage } from "#/ui/SidebarLayout.tsx";
+import { Spinner } from "#/ui/Spinner.tsx";
 
 import { describeActiveRun, describeBatch } from "../actions/actionCopy.ts";
 import { CancelButton } from "./CancelButton.tsx";
