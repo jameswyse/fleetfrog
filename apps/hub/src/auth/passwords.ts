@@ -1,23 +1,30 @@
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 
-const cost = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
+interface ScryptCost {
+  readonly N: number;
+  readonly r: number;
+  readonly p: number;
+}
+
+export const PasswordCost = Context.Reference<ScryptCost>("fleetfrog/PasswordCost", {
+  defaultValue: () => ({ N: 2 ** 15, r: 8, p: 3 }),
+});
+
+const maxmem = 64 * 1024 * 1024;
 const keyLength = 32;
 
-function derive(
-  password: string,
-  salt: Buffer,
-  { N, r, p }: { readonly N: number; readonly r: number; readonly p: number },
-) {
+function derive(password: string, salt: Buffer, { N, r, p }: ScryptCost) {
   return Effect.callback<Buffer>((resume) => {
-    scrypt(password, salt, keyLength, { N, r, p, maxmem: cost.maxmem }, (error, key) =>
+    scrypt(password, salt, keyLength, { N, r, p, maxmem }, (error, key) =>
       resume(error === null ? Effect.succeed(key) : Effect.die(error)),
     );
   });
 }
 
 export const hashPassword = Effect.fnUntraced(function* (password: string) {
+  const cost = yield* PasswordCost;
   const salt = randomBytes(16);
   const key = yield* derive(password, salt, cost);
 
@@ -28,15 +35,17 @@ export const hashPassword = Effect.fnUntraced(function* (password: string) {
 
 const Stored = /^scrypt\$(\d+)\$(\d+)\$(\d+)\$([A-Za-z0-9+/=]+)\$([A-Za-z0-9+/=]+)$/;
 
-let placeholderHash: string | null = null;
-
 export const checkPassword = Effect.fnUntraced(function* (check: {
   readonly password: string;
   readonly hash: string | null;
 }) {
-  placeholderHash ??= yield* hashPassword("placeholder");
+  if (check.hash === null) {
+    yield* derive(check.password, randomBytes(16), yield* PasswordCost);
 
-  const match = Stored.exec(check.hash ?? placeholderHash);
+    return false;
+  }
+
+  const match = Stored.exec(check.hash);
 
   if (match === null) {
     return false;
@@ -51,7 +60,5 @@ export const checkPassword = Effect.fnUntraced(function* (check: {
     p: Number(p),
   });
 
-  return (
-    check.hash !== null && actual.length === expected.length && timingSafeEqual(actual, expected)
-  );
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 });

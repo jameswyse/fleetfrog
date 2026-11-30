@@ -41,12 +41,20 @@ describe("runProgram", () => {
     "stops a program that runs past its timeout",
     liveEffect(() =>
       Effect.gen(function* () {
-        const marker = path.join(yield* temporaryDirectory("fleetfrog-program-"), "finished");
-        const result = yield* touchLater(marker, Duration.millis(100));
+        const directory = yield* temporaryDirectory("fleetfrog-program-");
+        const marker = path.join(directory, "finished");
+        const pidFile = path.join(directory, "group");
 
-        yield* Effect.sleep(Duration.millis(1500));
+        const result = yield* runProgram({
+          executable: "/bin/sh",
+          args: ["-c", `echo $$ > "$1"; sleep 1; touch "$0"`, marker, pidFile],
+          timeout: Duration.millis(300),
+        });
+
+        const group = Number(readFileSync(pidFile, "utf8"));
 
         assert.equal(result._tag, "TimedOut");
+        assert.throws(() => process.kill(-group, 0), { code: "ESRCH" });
         assert.equal(existsSync(marker), false);
       }),
     ),

@@ -14,8 +14,6 @@ Describe each change people will notice in a changeset, naming the packages it c
 pnpm changeset --patch @fleetfrog/web -m 'Centre rows in the Projects grid.'
 ```
 
-Don't start a line of a summary with `pr:`, `pull:`, `pull request:`, `commit:`, `author:` or `user:`, in any case. The changelog generator reads the word after it as the change's pull request, commit or author and removes both from the entry. A wrong value links the entry to the wrong place, drops its link or stops the version step.
-
 Choose `minor` for a change that breaks something, such as a protocol change that needs the hub updated before the agents or a change to how the hub or agent stores data. Choose `patch` for everything else. Changesets raises every package to the highest bump among the pending changesets.
 
 ## Releasing a version
