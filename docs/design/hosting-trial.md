@@ -40,6 +40,14 @@ Two sessions switched projects in opposite directions. The stopped backup held 1
 
 A second manager restored the backup and applied the receipts. It kept 10,000 sessions and 269,961 events. The remaining moved session kept its new project, original source and tool links. Moving it home twice counted it once. The dashboard, CLI and MCP agreed on the project and model counts. The retained machine reconnected, the removed machine stayed blocked and old dashboard sessions and client grants no longer worked. Both imports and history access for new clients stayed off.
 
+## Restoring Codex and Claude Code together
+
+On 21/12/2026 a private Linux installation upgraded from `b8d4d795` to the tree published at `5f3aeed9`. The upgrade kept an active Codex approval and its ID. It used the repository key from the last inventory because earlier approvals recorded only the folder. In a separate test an agent using version 2 of the upload protocol imported Codex history. The hub refused its request to preview a Claude Code source. Repeating the upload with the new agent kept the original 80 input and 40 output tokens.
+
+The paired agent imported two Claude Code sessions with the same native IDs as two existing Codex sessions. The four recordings had different FleetFrog IDs. Moving one Claude Code session changed its project totals and left its Codex counterpart alone. A stopped backup held 10,003 sessions, 270,012 events and three deletion markers. After the backup, the owner deleted the Codex recording from one pair and the Claude Code recording from the other.
+
+A second manager restored the backup and applied all five receipts before reopening access. It retained 10,001 sessions and 269,973 events. The surviving Claude Code session kept its project assignment, usage and tool links. The dashboard, CLI and MCP could read it after the owner signed in and granted the new client access to history. The hub refused the old dashboard session, client grant and import approval. Approving the source again and repeating the import left both deletions and the totals intact.
+
 ## Import while editing Orchard
 
 Preview found two eligible sessions totalling about 18 MB. It recognised an archived duplicate and held a path alias for review. No events had arrived at the hub yet.
