@@ -46,6 +46,8 @@ test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) 
     git(path.join(fixtures.archive, "agent-archive-project"), "branch", "--show-current"),
   ).toBe("main");
   await agent.act("Unarchive agent-archive-project so it returns to its original project folder.");
+  await app.open("/cleanup/archive");
+  await expect(screen.getByText(/Checkouts in each machine's Archive folder/)).toBeVisible();
   await expect(entry).toBeHidden();
   await expect.poll(() => existsSync(fixtures.agentArchive)).toBe(true);
   expect(git(fixtures.agentArchive, "branch", "--show-current")).toBe("main");
