@@ -10,6 +10,7 @@
     "demo": "node tools/demo/serve.ts",
     "dev": "FLEETFROG_HUMAN_OUTPUT=1 node scripts/turbo.mjs run dev --ui=stream",
     "dev:demo": "FLEETFROG_DEMO=1 node tools/e2e/withPostgres.ts pnpm dev",
+    "dev:traces": "node tools/demo/traceViewer.ts",
     "fix": "node scripts/turbo.mjs run lint:fix '//#lint:fix:root'",
     "format": "node scripts/turbo.mjs run format '//#format:root'",
     "format:check": "node scripts/turbo.mjs run format:check '//#format:check:root'",

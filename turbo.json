@@ -59,6 +59,7 @@
     "test:unit": {
       "dependsOn": ["^transit", "typegen"],
       "inputs": [
+        "$TURBO_ROOT$/tools/e2e/localDocker.ts",
         "$TURBO_ROOT$/tools/e2e/postgres.ts",
         "$TURBO_ROOT$/tools/e2e/withPostgres.ts",
         "$TURBO_DEFAULT$",

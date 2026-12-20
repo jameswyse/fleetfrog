@@ -1,26 +1,10 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
+import { localDockerArgs } from "./localDocker.ts";
+
 export function startPostgres() {
-  const [context, host] = execFileSync(
-    "docker",
-    ["context", "inspect", "--format", "{{.Name}} {{.Endpoints.docker.Host}}"],
-    {
-      encoding: "utf8",
-    },
-  )
-    .trim()
-    .split(" ");
-
-  if (
-    !context ||
-    !host ||
-    !/^(unix:|npipe:|tcp:\/\/(localhost|127\.0\.0\.1|\[::1\]):[0-9]+$)/.test(host)
-  ) {
-    throw new Error("Choose a local Docker context to run FleetFrog tests or demos.");
-  }
-
-  const docker = context === "default" ? ["--host", host] : ["--context", context];
+  const docker = localDockerArgs();
   const password = randomBytes(32).toString("hex");
 
   const id = "fleetfrog-test-" + randomBytes(16).toString("hex");

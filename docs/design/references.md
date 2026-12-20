@@ -4,6 +4,22 @@ Start with the version in [FleetFrog's catalogue](../../pnpm-workspace.yaml) and
 
 FleetFrog pins `effect`, `@effect/platform-node` and `@effect/sql-pg` at 4.2.1. [Effect 4.2](https://effect.website/blog/releases/effect/42) introduced `effect/ui` and `effect/ui/html`. Alchemy and `@alchemy.run/domain` at 2.0.0-beta.88 declare `effect ~4.2.0`. Recheck those peer ranges before changing the minor version.
 
+## Start the local trace viewer
+
+Use a trusted local Docker context with [Docker Engine 28 or later](https://docs.docker.com/engine/network/port-publishing/). Earlier versions can expose a loopback port to other machines on the same network. The viewer has no sign-in. Use synthetic data on a private development host.
+
+In a separate terminal at the repository root, run the following command and leave it running.
+
+```sh
+pnpm dev:traces
+```
+
+Docker starts [Jaeger](https://www.jaegertracing.io/docs/2.23/getting-started/) with an in-memory store. It publishes the viewer on `127.0.0.1:16686` and the OTLP/HTTP receiver on `127.0.0.1:14318`. Wait for Jaeger to print `Everything is ready` in this terminal before enabling export. If Docker reports a port conflict, leave export off until you can start the viewer on both ports. Press Ctrl+C to stop the viewer and discard its data.
+
+Start the hub with `FLEETFROG_TRACE_PORT=14318` and run one of the examples below. After the first batch arrives, open `http://127.0.0.1:16686` on the same machine. Under **Service**, select **fleetfrog-hub**. Choose a **Span Name** and select **Find Traces**. Open a result to see its timeline. If the service list is empty, give the hub a few seconds to send its first batch, then reload.
+
+The viewer runs separately from the Alchemy Domain trial. Keep `ALCHEMY_TELEMETRY_DISABLED=1` for Alchemy commands. The viewer [disables its own tracing](https://www.jaegertracing.io/docs/2.23/operations/monitoring/) so searches show only the services that sent it spans.
+
 ## Trace a machine rename
 
 Run the [hub tracing tests](../../apps/hub/src/hubTracing.test.ts) without a collector.
@@ -14,17 +30,21 @@ pnpm --filter @fleetfrog/hub test:unit src/hubTracing.test.ts
 
 The tests use the dashboard RPC handlers and a temporary PostgreSQL schema. A temporary HTTP server on loopback captures the OTLP request body. A missing machine should produce a failed lookup and a typed `MachineNotFound` reply. After the machine joins, the same call should save its new name.
 
-To inspect live spans, start a trusted local OTLP/HTTP JSON receiver on port 4318 and run the demo from the repository root.
+To inspect live spans, [start the viewer](#start-the-local-trace-viewer) and run the demo from the repository root.
 
 ```sh
-FLEETFROG_TRACE_PORT=4318 pnpm dev:demo
+FLEETFROG_TRACE_PORT=14318 pnpm dev:demo
 ```
 
-Open Settings, select a machine under Fleet, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record. The hub bypasses environment proxies and sends batches directly to `http://127.0.0.1:4318/v1/traces`. Stop the receiver and rename the machine again. The dashboard should still show the new name. The exporter gives each attempt two seconds to finish, including the response body. After three failed retries it drops queued spans and pauses for a minute. Restart the hub without `FLEETFROG_TRACE_PORT` to turn export off. OpenTelemetry environment variables alone cannot enable it.
+Open the dashboard URL printed by Vite. The other Vite URL serves the website. Open **Settings**, select a machine under **Fleet**, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record.
+
+Jaeger can mark a rename or project edit **Incomplete** when the caller passes a parent ID but only the hub exports spans. Check the hub operation and its children in the timeline.
+
+The hub bypasses environment proxies and sends batches directly to `http://127.0.0.1:14318/v1/traces`. Stop the receiver and rename the machine again. The dashboard should still show the new name. The exporter gives each attempt two seconds to finish, including the response body. After three failed retries it drops queued spans and pauses for a minute. Restart the hub without `FLEETFROG_TRACE_PORT` to turn export off. OpenTelemetry environment variables alone cannot enable it.
 
 ## Trace a history import
 
-In the [signed-in trial](projects-prototype.md), set `FLEETFROG_TRACE_PORT` to the port of the local receiver before starting the hub. Run the [synthetic preview and import](codex-history.md#preview-and-import-on-the-paired-machine). Filter by `HistorySource` under `fleetfrog-hub` and group by trace ID.
+Follow the [signed-in trial](projects-prototype.md) with the local viewer enabled. Keep the paired agent running and the reader grant active. [Approve a folder](codex-history.md#approve-a-folder), then [preview and import the Codex example](codex-history.md#preview-and-import-on-the-paired-machine). Under `fleetfrog-hub`, search for `HistoryBatch` to find the first upload. Search for `HistorySource` to include previews and replays.
 
 The Rust agent generates a new trace ID for each command. The hub keeps that ID and shows each request at the top of the trace. The agent sends no spans. Older agents omit trace context, so the hub groups their requests by WebSocket connection. A gap between source checks can include reading files, waiting for confirmation and checking the preview again.
 
@@ -41,7 +61,9 @@ The hub groups source management, malformed input and requests refused before de
 
 `.Interrupted` means the operation ended through interruption alone. If rollback also fails, the trace shows an error. A disconnected request may already have committed. Use the normal resume check to find out.
 
-Stop the receiver and repeat the import. Check that the same sessions and usage remain visible. Export is optional and retries can deliver the same span more than once. Count each span ID once per trace. The hub never uses these IDs for access or to decide what to import.
+Stop the viewer and leave the hub and agent running. [Import the Claude Code example](codex-history.md#import-a-claude-code-session-from-the-same-checkout) and search for its tool result. With just the two examples, check for 105 input and 47 output tokens. Repeat the import and check that the totals stay the same.
+
+Export is optional and retries can deliver the same span more than once. Count each span ID once per trace. The hub never uses these IDs for access or to decide what to import.
 
 ## Add a hub operation
 

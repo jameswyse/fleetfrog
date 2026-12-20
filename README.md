@@ -219,6 +219,8 @@ Choose project folders under the machine's settings. The `dev` instance has sepa
 
 To work on the dashboard without pairing machines, run `pnpm dev:demo` instead of `pnpm dev`. It starts the hub in demo mode, with the same simulated machines as [Try the demo](#try-the-demo). `pnpm demo` serves the built dashboard with a demo hub on its own port.
 
+To inspect a machine rename, project edit or history import, [start the local trace viewer](docs/design/references.md#start-the-local-trace-viewer) with `pnpm dev:traces`. Trace export is off until you set `FLEETFROG_TRACE_PORT` on the hub.
+
 Ctrl+C stops each foreground process. After changing the Rust agent, rebuild it and run it again.
 
 `pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how the Projects page looks, run it yourself. It builds the dashboard, starts a demo hub and captures the page in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts).
