@@ -16,9 +16,9 @@ import { UserStore } from "../auth/userStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
-import { HubServices } from "../hubServices.ts";
+import { StoredServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
-import { Database } from "../persistence/database.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
 import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { ProjectRoutes } from "./routes.ts";
@@ -26,6 +26,8 @@ import { ProjectRoutes } from "./routes.ts";
 export const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const dataDirectory = yield* fs.makeTempDirectoryScoped();
+  const database = Layer.succeedContext(yield* Layer.build(TestDatabase));
+
   yield* AuthSettingsStore.use((auth) =>
     auth.update((settings) => ({ ...settings, passwords: true })),
   ).pipe(
@@ -38,8 +40,8 @@ export const installation = Effect.gen(function* () {
     ),
     Effect.provide(
       Layer.merge(AuthSettingsStore.layer, IntegrationsStore.layer).pipe(
-        Layer.provide(Database),
-        Layer.provide(testHubConfig({ dataDirectory })),
+        Layer.provide(database),
+        Layer.provide(testHubConfig()),
       ),
     ),
   );
@@ -47,7 +49,8 @@ export const installation = Effect.gen(function* () {
   const context = yield* Layer.build(
     HttpRouter.serve(Layer.merge(ProjectRoutes, AuthRoutes), { disableLogger: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(HubServices),
+      Layer.provideMerge(StoredServices),
+      Layer.provide(database),
       Layer.provide(testHubConfig({ dataDirectory, projects: "memory" })),
     ),
   );
@@ -97,7 +100,7 @@ export const installation = Effect.gen(function* () {
 
   return {
     url,
-    dataDirectory,
+    database,
     grant,
     post,
     signIn,

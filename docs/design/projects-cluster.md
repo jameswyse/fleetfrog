@@ -1,5 +1,7 @@
 # Test Projects recovery on one runner
 
+The current hub needs Postgres for sign-in. To repeat the SQLite drill, check out commit af27f14.
+
 Use this drill to check that a project, its command receipt and a grant revocation survive a runner crash and a restore. It creates a synthetic owner and project on two disposable Docker daemons. It publishes no ports and stops both daemons on exit. For an installation with real data, follow the [storage runbook](../hosting.md) and keep restored data offline for access review.
 
 ## Run the drill

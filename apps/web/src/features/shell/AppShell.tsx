@@ -69,7 +69,9 @@ export function AppShell() {
   const [accountChanged, setAccountChanged] = useState(false);
 
   useEffect(() => {
-    if (owner === null || sessionChannel === null) {
+    const channel = sessionChannel();
+
+    if (owner === null || channel === undefined) {
       return undefined;
     }
 
@@ -79,9 +81,9 @@ export function AppShell() {
       }
     };
 
-    sessionChannel.addEventListener("message", noticeAccountChange);
+    channel.addEventListener("message", noticeAccountChange);
 
-    return () => sessionChannel?.removeEventListener("message", noticeAccountChange);
+    return () => channel.removeEventListener("message", noticeAccountChange);
   }, [owner]);
 
   const links =

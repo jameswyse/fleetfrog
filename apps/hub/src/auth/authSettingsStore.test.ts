@@ -130,3 +130,16 @@ describe("AuthSettingsStore", () => {
     ),
   );
 });
+
+test(
+  "checks sign-in methods again after a change through a separate store",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const auth = yield* AuthSettingsStore;
+      yield* AuthSettingsStore.use((store) =>
+        store.update((current) => ({ ...current, passwords: true })),
+      ).pipe(Effect.provide(AuthSettingsStore.layer, { local: true }));
+      assert.equal((yield* auth.methods).passwords, true);
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);

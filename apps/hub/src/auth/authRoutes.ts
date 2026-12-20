@@ -24,8 +24,6 @@ import { checkPassword, hashPassword } from "./passwords.ts";
 import { ProviderIconStore } from "./providerIcon.ts";
 import { UserStore } from "./userStore.ts";
 
-import type { Cause } from "effect";
-
 import type { SignInMethods } from "@fleetfrog/protocol/dashboard/auth";
 import type { AuthSettings, SignInSwitches, UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -48,36 +46,6 @@ function cookieOptions(request: HttpServerRequest.HttpServerRequest) {
 
 const forbidden = HttpServerResponse.text("Forbidden.", { status: 403 });
 
-type SignInRefusal =
-  | { readonly kind: "forbidden" }
-  | { readonly kind: "refused"; readonly reason: string };
-
-const notAuthorised: SignInRefusal = { kind: "forbidden" };
-
-const enableSignInMethod = Effect.fnUntraced(function* (
-  method: keyof SignInSwitches,
-  refusal: (latest: AuthSettings) => SignInRefusal | null,
-) {
-  const auth = yield* AuthSettingsStore;
-  const sessions = yield* DashboardSessions;
-
-  return yield* auth
-    .modify((latest) => {
-      const refused = refusal(latest);
-
-      const outcome: SignInRefusal | { readonly kind: "enabled"; readonly wasOn: boolean } =
-        refused ?? { kind: "enabled", wasOn: isSignInOn(latest) };
-
-      return [outcome, refused === null ? { ...latest, [method]: true } : latest];
-    })
-    .pipe(
-      Effect.tap((outcome) =>
-        outcome.kind === "enabled" && !outcome.wasOn ? sessions.endAll : Effect.void,
-      ),
-      Effect.uninterruptible,
-    );
-});
-
 const decodeEmail = Schema.decodeUnknownOption(Email);
 
 const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
@@ -86,7 +54,7 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   const projectLayouts = yield* ProjectLayoutStore;
   const users = yield* UserStore;
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const { oidc } = yield* SubscriptionRef.get(auth.settings);
+  const { oidc } = yield* auth.current;
   const icon = yield* ProviderIconStore.use((icons) => SubscriptionRef.get(icons.current));
   const { passwords, provider, tailscale } = yield* auth.methods;
 
@@ -118,10 +86,14 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   });
 });
 
-const signIn = Effect.fnUntraced(function* (userId: UserId) {
-  const sessions = yield* DashboardSessions;
+const signedInResponse = Effect.fnUntraced(function* ({
+  userId,
+  token,
+}: {
+  readonly userId: UserId;
+  readonly token: string;
+}) {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const token = yield* sessions.start(userId);
   const response = yield* sessionJson(yield* describeSession(userId));
 
   return yield* HttpServerResponse.setCookie(response, sessionCookie, token, {
@@ -200,9 +172,26 @@ const login = HttpRouter.add(
       return yield* failureJson(LoginFailure.cases.InvalidCredentials.make({}), { status: 401 });
     }
 
+    const sessions = yield* DashboardSessions;
+    const verified = user.value;
+
+    const token = yield* auth.modifyEffect((latest) =>
+      Effect.gen(function* () {
+        if (!latest.passwords || !(yield* users.passwordIsCurrent(verified))) {
+          return [null, latest] as const;
+        }
+
+        return [yield* sessions.start(verified.id), latest] as const;
+      }),
+    );
+
+    if (token === null) {
+      return yield* failureJson(LoginFailure.cases.InvalidCredentials.make({}), { status: 401 });
+    }
+
     yield* throttle.succeeded(attempt);
 
-    return yield* signIn(user.value.id);
+    return yield* signedInResponse({ userId: verified.id, token });
   }).pipe(Effect.orDie),
 );
 
@@ -284,13 +273,32 @@ const tailscaleSignIn = HttpRouter.add(
       return forbidden;
     }
 
-    if (!(yield* AuthSettingsStore.use((auth) => auth.methods)).tailscale) {
-      return refuse("Tailscale sign-in is off.");
-    }
+    const auth = yield* AuthSettingsStore;
+    const sessions = yield* DashboardSessions;
 
-    const account = yield* tailnetAccount({ admin: false });
+    const result = yield* auth
+      .modifyEffect((latest) =>
+        Effect.gen(function* () {
+          if (auth.overridden || !latest.tailscale) {
+            return yield* Effect.fail("Tailscale sign-in is off.");
+          }
 
-    return Result.isFailure(account) ? refuse(account.failure) : yield* signIn(account.success.id);
+          const account = yield* tailnetAccount({ admin: false });
+
+          if (Result.isFailure(account)) {
+            return yield* Effect.fail(account.failure);
+          }
+
+          const userId = account.success.user.id;
+
+          return [{ userId, token: yield* sessions.start(userId) }, latest] as const;
+        }),
+      )
+      .pipe(Effect.result);
+
+    return Result.isFailure(result)
+      ? refuse(result.failure)
+      : yield* signedInResponse(result.success);
   }).pipe(Effect.orDie),
 );
 
@@ -372,40 +380,78 @@ const changeMethods = HttpRouter.add(
 
     const change = body.value;
     const signedIn = viewer.value._tag === "SignedIn" ? viewer.value : null;
-    const stillAuthorised = (latest: AuthSettings) => signedIn !== null || !isSignInOn(latest);
 
-    const refusalUnlessAuthorised = (latest: AuthSettings) =>
-      stillAuthorised(latest) ? null : notAuthorised;
+    const stillAuthorised = sessions.viewer(request.headers).pipe(
+      Effect.map(
+        (current) => current._tag === viewer.value._tag && viewerRole(current) === "admin",
+      ),
+      Effect.catchTag("NotSignedIn", () => Effect.succeed(false)),
+    );
 
-    const respondToRefusal = (refused: SignInRefusal) =>
-      refused.kind === "forbidden" ? forbidden : refuse(refused.reason);
-
-    const self = signedIn === null ? null : yield* users.find(signedIn.userId).pipe(Effect.orDie);
     const current = describeSession(signedIn?.userId ?? null).pipe(Effect.flatMap(sessionJson));
+
+    const turnOn = Effect.fnUntraced(function* <R>(
+      method: keyof SignInSwitches,
+      prepare: (latest: AuthSettings) => Effect.Effect<UserId | null, string, R>,
+    ) {
+      const enabled = yield* auth
+        .modifyEffect((latest) =>
+          Effect.gen(function* () {
+            if (!(yield* stillAuthorised)) {
+              return yield* Effect.fail(forbidden);
+            }
+
+            const userId = yield* prepare(latest).pipe(Effect.mapError(refuse));
+
+            if (!isSignInOn(latest)) {
+              yield* sessions.endAll;
+            }
+
+            const started =
+              userId === null ? null : { userId, token: yield* sessions.start(userId) };
+
+            return [started, { ...latest, [method]: true }] as const;
+          }),
+        )
+        .pipe(Effect.result);
+
+      if (Result.isFailure(enabled)) {
+        return enabled.failure;
+      }
+
+      return enabled.success === null ? yield* current : yield* signedInResponse(enabled.success);
+    });
 
     const turnOff = (method: keyof SignInSwitches) =>
       Effect.gen(function* () {
-        if (signedIn === null || self === null) {
+        if (signedIn === null) {
           return refuse(noOtherWayIn);
         }
 
-        const lockout = yield* auth
-          .modify((latest) => {
+        const lockout = yield* auth.modifyEffect((latest) =>
+          Effect.gen(function* () {
+            if (!(yield* stillAuthorised)) {
+              return [forbidden, latest] as const;
+            }
+
+            const self = yield* users.find(signedIn.userId).pipe(Effect.orDie);
+
             const reason = lockoutReason(latest, self, method, {
               tailscaleAvailable: config.dashboardSocket !== null,
             });
 
-            return reason === null ? [null, { ...latest, [method]: false }] : [reason, latest];
-          })
-          .pipe(
-            Effect.tap((reason) =>
-              reason === null ? sessions.endOthers(signedIn.sessionHash) : Effect.void,
-            ),
-            Effect.uninterruptible,
-          );
+            if (reason !== null) {
+              return [refuse(reason), latest] as const;
+            }
+
+            yield* sessions.endOthers(signedIn.sessionHash);
+
+            return [null, { ...latest, [method]: false }] as const;
+          }),
+        );
 
         if (lockout !== null) {
-          return refuse(lockout);
+          return lockout;
         }
 
         return yield* current;
@@ -417,16 +463,20 @@ const changeMethods = HttpRouter.add(
           return refuse("This hub stores private projects. Keep sign-in on.");
         }
 
-        const turnedOff = yield* auth
-          .modify((latest) =>
-            stillAuthorised(latest)
-              ? [true, { ...latest, passwords: false, provider: false, tailscale: false }]
-              : [false, latest],
-          )
-          .pipe(
-            Effect.tap((done) => (done ? sessions.endAll : Effect.void)),
-            Effect.uninterruptible,
-          );
+        const turnedOff = yield* auth.modifyEffect((latest) =>
+          Effect.gen(function* () {
+            if (!(yield* stillAuthorised)) {
+              return [false, latest] as const;
+            }
+
+            yield* sessions.endAll;
+
+            return [
+              true,
+              { ...latest, passwords: false, provider: false, tailscale: false },
+            ] as const;
+          }),
+        );
 
         if (!turnedOff) {
           return forbidden;
@@ -442,62 +492,60 @@ const changeMethods = HttpRouter.add(
       case "EnablePasswords": {
         const passwordHash = yield* hashPassword(change.password);
 
-        if (!stillAuthorised(yield* SubscriptionRef.get(auth.settings))) {
-          return forbidden;
-        }
+        return yield* turnOn("passwords", (latest) =>
+          Effect.gen(function* () {
+            const existing = yield* users.findByEmail(change.email);
 
-        const existing = yield* users.findByEmail(change.email);
+            if (Option.isNone(existing)) {
+              const user = yield* users
+                .create({
+                  email: change.email,
+                  displayName: change.displayName,
+                  role: "admin",
+                  passwordHash,
+                })
+                .pipe(Effect.orDie);
 
-        const userId = Option.isSome(existing)
-          ? existing.value.id
-          : (yield* users.create({
-              email: change.email,
-              displayName: change.displayName,
-              role: "admin",
-              passwordHash,
-            })).id;
+              return isSignInOn(latest) ? null : user.id;
+            }
 
-        if (Option.isSome(existing)) {
-          yield* users.update({
-            userId,
-            email: change.email,
-            displayName: change.displayName,
-            role: "admin",
-          });
-          yield* users.setPasswordHash({ userId, passwordHash });
-        }
+            const userId = existing.value.id;
+            yield* users
+              .update({
+                userId,
+                email: change.email,
+                displayName: change.displayName,
+                role: "admin",
+              })
+              .pipe(Effect.orDie);
+            yield* users.setPasswordHash({ userId, passwordHash }).pipe(Effect.orDie);
 
-        const enabled = yield* enableSignInMethod("passwords", refusalUnlessAuthorised);
+            if (signedIn !== null) {
+              yield* sessions.endForUser(userId, { except: signedIn.sessionHash });
 
-        if (enabled.kind !== "enabled") {
-          return respondToRefusal(enabled);
-        }
+              return null;
+            }
 
-        return enabled.wasOn ? yield* current : yield* signIn(userId);
+            return userId;
+          }),
+        );
       }
 
       case "DisablePasswords":
         return yield* turnOff("passwords");
 
       case "EnableProvider": {
-        const enabled = yield* enableSignInMethod("provider", (latest) => {
-          if (!stillAuthorised(latest)) {
-            return notAuthorised;
-          }
-
+        return yield* turnOn("provider", (latest) => {
           if (latest.oidc === null) {
-            return { kind: "refused", reason: "Set up OpenID Connect first." };
+            return Effect.fail("Set up OpenID Connect first.");
           }
 
           return isSignInOn(latest)
-            ? null
-            : {
-                kind: "refused",
-                reason: `With sign-in off, turn it on by signing in through ${latest.oidc.providerName}.`,
-              };
+            ? Effect.succeed(null)
+            : Effect.fail(
+                `With sign-in off, turn it on by signing in through ${latest.oidc.providerName}.`,
+              );
         });
-
-        return enabled.kind === "enabled" ? yield* current : respondToRefusal(enabled);
       }
 
       case "DisableProvider":
@@ -510,21 +558,23 @@ const changeMethods = HttpRouter.add(
           );
         }
 
-        if (!stillAuthorised(yield* SubscriptionRef.get(auth.settings))) {
-          return forbidden;
-        }
+        return yield* turnOn("tailscale", (latest) =>
+          Effect.gen(function* () {
+            const account = yield* tailnetAccount({ admin: true });
 
-        const account = yield* tailnetAccount({ admin: true });
+            if (Result.isFailure(account)) {
+              return yield* Effect.fail(account.failure);
+            }
 
-        if (Result.isFailure(account)) {
-          return refuse(account.failure);
-        }
+            const { user, roleChanged } = account.success;
 
-        const enabled = yield* enableSignInMethod("tailscale", refusalUnlessAuthorised);
+            if (roleChanged && isSignInOn(latest)) {
+              yield* sessions.endForUser(user.id);
+            }
 
-        return enabled.kind === "enabled"
-          ? yield* signIn(account.success.id)
-          : respondToRefusal(enabled);
+            return user.id;
+          }),
+        );
       }
 
       case "DisableTailscale":
@@ -552,8 +602,8 @@ function failed({ intent, kind, detail }: Pick<OidcFailure, "intent" | "kind" | 
   );
 }
 
-function logSignInFailure(cause: Cause.Cause<unknown>) {
-  return Effect.logError("Sign-in through the provider failed", cause);
+function logSignInFailure() {
+  return Effect.logError("Sign-in through the provider failed.");
 }
 
 const toProvider = Effect.fnUntraced(function* (request: {
@@ -626,8 +676,6 @@ const oidcCallback = HttpRouter.add(
   "/auth/oidc/callback",
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const auth = yield* AuthSettingsStore;
-    const sessions = yield* DashboardSessions;
     const provider = yield* OidcSignIn;
     const state = new URL(request.url, "http://hub").searchParams.get("state");
 
@@ -645,23 +693,7 @@ const oidcCallback = HttpRouter.add(
       return yield* failed(finished.failure);
     }
 
-    const { user, roleChanged, intent, redirect } = finished.success;
-
-    if (intent === "Activate") {
-      if (auth.overridden) {
-        return yield* failed({
-          intent,
-          kind: "SignInOff",
-          detail: "FLEETFROG_AUTH_MODE on the hub keeps sign-in off.",
-        });
-      }
-
-      yield* enableSignInMethod("provider", () => null);
-    } else if (roleChanged) {
-      yield* sessions.endForUser(user.id);
-    }
-
-    const token = yield* sessions.start(user.id);
+    const { token, redirect } = finished.success;
 
     const response = yield* HttpServerResponse.setCookie(
       HttpServerResponse.redirect(redirect),

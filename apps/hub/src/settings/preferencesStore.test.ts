@@ -5,16 +5,14 @@ import { assert, describe, test } from "ubqtest";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { TestDatabase } from "../testDatabase.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { PreferencesStore } from "./preferencesStore.ts";
 
 const ada = UserId.make("0b8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10");
 
-const Migrated = PreferencesStore.layer.pipe(
+const WithUser = PreferencesStore.layer.pipe(
   Layer.provide(
-    upgradedTestDatabase(
-      "0014",
+    Layer.effectDiscard(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
@@ -36,13 +34,13 @@ const Migrated = PreferencesStore.layer.pipe(
           created_at: "2026-09-01T00:00:00.000Z",
         })}`;
       }),
-    ),
+    ).pipe(Layer.provideMerge(TestDatabase)),
   ),
 );
 
 const Fresh = PreferencesStore.layer.pipe(Layer.provide(TestDatabase));
 
-describe("0014_preferences", () => {
+describe("preferencesStore", () => {
   test(
     "gives existing users and the open dashboard the defaults, then keeps each apart",
     testEffect(() =>
@@ -64,7 +62,7 @@ describe("0014_preferences", () => {
           colorScheme: "light",
           blurPersonal: false,
         });
-      }).pipe(Effect.provide(Migrated)),
+      }).pipe(Effect.provide(WithUser)),
     ),
   );
 
