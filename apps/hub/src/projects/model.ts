@@ -7,6 +7,7 @@ import { Project, ProjectCommand, SavedLink } from "@fleetfrog/protocol/projects
 export const SavedProject = Schema.Struct({
   ...Project.fields,
   links: Schema.Array(SavedLink),
+  awaitingFirstPath: Schema.optionalKey(Schema.Literal(true)),
   retired: Schema.Array(SavedLink.fields.linkId),
 });
 export type SavedProject = typeof SavedProject.Type;
@@ -22,6 +23,14 @@ export class EditProject extends Domain.Command("EditProject", {
   rejects: [EditConflict],
 }) {}
 
+export function pathLinkId(edit: ProjectCommand) {
+  return edit._tag === "Link" ||
+    ((edit._tag === "AddReference" || edit._tag === "EditReference") &&
+      edit.target._tag === "Folder")
+    ? edit.linkId
+    : undefined;
+}
+
 function decide(current: SavedProject | null, { owner, edit }: EditProject) {
   const version = (current?.revision ?? 0) + 1;
   const save = (project: SavedProject) => [new ProjectChanged({ owner, project })];
@@ -31,6 +40,7 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
       ? save({
           name: edit.name,
           projectId: edit.projectId,
+          awaitingFirstPath: true,
           links: [],
           references: [],
           retired: [],
@@ -43,7 +53,10 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
     return new EditConflict();
   }
 
-  const next = { ...current, revision: version };
+  const next = {
+    ...(pathLinkId(edit) ? Struct.omit(current, ["awaitingFirstPath"]) : current),
+    revision: version,
+  };
 
   if (edit._tag === "Rename") {
     return current.revision === edit.revision

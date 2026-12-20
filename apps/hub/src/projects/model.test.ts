@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as InMemory from "@alchemy.run/domain/InMemory";
 import { RunWait } from "@alchemy.run/domain/Platform";
 import { probe, Story } from "@alchemy.run/domain/Story";
-import { Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -68,7 +68,7 @@ test(
         ProjectRecord.ref(`${owner}:${projectId}`),
         new ProjectChanged({
           owner,
-          project: { ...project, name: "Orchard", revision: 1, links: [] },
+          project: { ...project, name: "Orchard", revision: 1, links: [], awaitingFirstPath: true },
         }),
         new ProjectChanged({ owner, project: { ...project, name: "Orchard", revision: 2 } }),
         new ProjectChanged({ owner, project }),
@@ -190,6 +190,77 @@ test(
     }).pipe(
       Effect.provide(
         domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(InMemory.InMemory)),
+      ),
+    ),
+  ),
+);
+
+test(
+  "removing the last repository or replacing a folder keeps earlier receipts available without the view",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
+      const store = yield* ProjectStore;
+      yield* store.execute(owner, create);
+      const linked = yield* store.execute(owner, backend);
+      const duplicate = { ...backend, commandId: randomUUID(), linkId: randomUUID() };
+      const unchanged = yield* store.execute(owner, duplicate);
+      yield* store.execute(owner, {
+        _tag: "Unlink",
+        projectId,
+        commandId: randomUUID(),
+        linkId: backend.linkId,
+        revision: linked.revision,
+      });
+
+      const folder = {
+        _tag: "AddReference",
+        projectId: randomUUID(),
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        label: "API",
+        purpose: "Development",
+        target: { _tag: "Folder", machineId: randomUUID(), path: "/orchard/api" },
+      } as const;
+
+      yield* store.execute(owner, {
+        ...create,
+        projectId: folder.projectId,
+        commandId: randomUUID(),
+      });
+      const added = yield* store.execute(owner, folder);
+
+      const change = {
+        ...folder,
+        _tag: "EditReference",
+        revision: added.revision,
+        commandId: randomUUID(),
+        label: "Backend",
+      } as const;
+
+      const edited = yield* store.execute(owner, change);
+      yield* store.execute(owner, {
+        ...change,
+        commandId: randomUUID(),
+        revision: edited.revision,
+        target: { _tag: "JiraBoard", site: "orchard.example.test", boardId: "11" },
+      });
+
+      const offline = yield* Layer.build(Layer.fresh(domainStore)).pipe(
+        Effect.provideService(OwnerProjects, { ...view, get: () => Effect.die("offline") }),
+      );
+
+      const retry = Context.get(offline, ProjectStore);
+      assert.deepEqual(yield* retry.execute(owner, duplicate), unchanged);
+      assert.deepEqual(yield* retry.execute(owner, folder), { ...added, status: "CatchingUp" });
+      assert.deepEqual(yield* retry.execute(owner, change), { ...edited, status: "CatchingUp" });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        domainStore.pipe(
+          Layer.provideMerge(Projects.layer(Handlers)),
+          Layer.provide(InMemory.InMemory),
+        ),
       ),
     ),
   ),

@@ -10,6 +10,7 @@ import {
   OwnerProjects,
   ProjectRecord,
   Projects,
+  pathLinkId,
   projectKey,
 } from "./model.ts";
 
@@ -80,11 +81,9 @@ export const domainStore = Layer.effect(ProjectStore)(
       execute: Effect.fn("Projects.commit")(function* (owner, edit) {
         const { projectId, commandId } = edit;
 
-        if (
-          edit._tag === "Link" ||
-          ((edit._tag === "AddReference" || edit._tag === "EditReference") &&
-            edit.target._tag === "Folder")
-        ) {
+        const pathId = pathLinkId(edit);
+
+        if (pathId) {
           const current = yield* records.get(projectKey(owner, projectId));
 
           if (!current) {
@@ -92,9 +91,10 @@ export const domainStore = Layer.effect(ProjectStore)(
           }
 
           if (
-            current.links.length === 0 &&
-            !current.references.some(({ target }) => target._tag === "Folder") &&
-            !current.retired.includes(edit.linkId) &&
+            current.awaitingFirstPath &&
+            (edit._tag === "EditReference" ||
+              !current.references.some(({ linkId }) => linkId === pathId)) &&
+            !current.retired.includes(pathId) &&
             !(yield* list(owner)).some((item) => item.projectId === projectId)
           ) {
             return yield* unavailable;
