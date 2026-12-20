@@ -14,6 +14,7 @@ import {
   referencePatterns,
 } from "@fleetfrog/protocol/projects";
 
+import { History } from "../history/History.ts";
 import { projectName, visibleSpaces } from "./projectLabels.ts";
 import { Draft, Kind, draft, kinds, saveReference } from "./referenceDraft.ts";
 
@@ -33,6 +34,8 @@ const Edit = UiSchema.TaggedEnum({
 
 const Model = Schema.Struct({
   projectId: Schema.NullOr(Schema.String),
+  screen: Schema.Literals(["Projects", "History", "Returning"]),
+  visit: Schema.Int,
   name: Schema.String,
   key: Schema.String,
   purpose: Schema.String,
@@ -49,6 +52,8 @@ const Message = UiSchema.TaggedEnum({
   Received: {},
   ToggledRefresh: {},
   Selected: { projectId: Schema.String },
+  OpenedHistory: {},
+  ClosedHistory: {},
   Named: { name: Schema.String },
   Picked: { key: Schema.String },
   Described: { purpose: Schema.String },
@@ -64,7 +69,7 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 
 class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
-  args: { owner: Schema.String, slower: Schema.Boolean },
+  args: { owner: Schema.String, slower: Schema.Boolean, visit: Schema.Int },
   success: Schema.NullOr(ProjectSnapshot),
   error: ProjectError,
   idleTimeToLive: 0,
@@ -103,6 +108,8 @@ const initial: Model = {
   ...emptyLink,
   draft: null,
   projectId: null,
+  screen: "Projects",
+  visit: 0,
   slower: false,
   name: "",
   edit: Edit.Idle(),
@@ -132,6 +139,7 @@ const editorHeading = Html.ref("Edit reference", "h4");
 const contextHeading = Html.ref("Project references", "h3");
 const focusContext = HtmlCommand.focus(contextHeading, () => Component.noop);
 const heading = Html.ref("Projects", "h1");
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 const projectHeading = Html.ref("Selected project", "h2");
 const repository = Html.ref("Repository", "select");
 const focusRepository = HtmlCommand.focus(repository, () => Component.noop);
@@ -554,16 +562,26 @@ function projectDetails(
   return h.section.class("space-y-4").children(
     h.div.class("space-y-4 rounded-xl border border-line bg-surface p-5").children(
       h.div.class("flex flex-wrap items-start justify-between gap-3").children(
-        h.div
-          .class("min-w-0")
-          .children(
+        h.div.class("min-w-0").children(
+          h.div.class("flex flex-wrap items-center gap-x-2").children(
             h.h2
               .class("text-base font-semibold scroll-mt-48")
               .attr("tabindex", "-1")
               .ref(projectHeading)
               .children(project.name),
-            h.p.class("mt-1 font-mono text-xs text-ink-muted").children(project.projectId),
+            h.button
+              .class(action)
+              .disabled(locked(model))
+              .on("click", Message.OpenedHistory())
+              .children(
+                "Browse sessions",
+                h.span
+                  .class("sr-only")
+                  .children(` for ${projectName(snapshot, project.projectId)}`),
+              ),
           ),
+          h.p.class("mt-1 font-mono text-xs text-ink-muted").children(project.projectId),
+        ),
         snapshot.projects.length > 1 &&
           h.select
             .class("min-h-9 max-w-full rounded-md border border-ink-muted bg-surface px-2")
@@ -603,7 +621,7 @@ function view(
   return h.div.class("text-sm wrap-anywhere").children(
     h.div.class("flex min-h-14 items-center border-b border-line px-4 py-2 sm:px-8").children(
       h.h1
-        .class("text-base font-semibold")
+        .class("scroll-mt-56 text-base font-semibold lg:scroll-mt-20")
         .attr("tabindex", "-1")
         .ref(heading)
         .children("Projects"),
@@ -702,22 +720,30 @@ export const Projects = Html.component({
     projects: {
       query: LiveProjects,
       args: ({ model, props }) =>
-        model.edit._tag === "Denied"
+        model.screen === "History" || model.edit._tag === "Denied"
           ? undefined
-          : { owner: props.owner, slower: model.slower && model.edit._tag !== "Waiting" },
+          : {
+              owner: props.owner,
+              visit: model.visit,
+              slower: model.slower && model.edit._tag !== "Waiting",
+            },
       onChange: () => Message.Received(),
     },
   },
 })
   .make({
-    init: ($) => $.set(initial).run(HtmlCommand.focus(heading, () => Component.noop)),
+    init: ($) => $.set(initial).run(focusHeading),
     update: {
       ToggledRefresh: ($) => $.evolve({ slower: !$.model.slower }),
+      OpenedHistory: ($) => $.evolve({ screen: "History" }),
+      ClosedHistory: ($) =>
+        $.evolve({ screen: "Returning", visit: $.model.visit + 1 }).run(focusHeading),
       Received: ($) => {
         const snapshot = snapshotOf($.queries.projects);
         const { projectId, edit } = $.model;
 
         return $.evolve({
+          screen: "Projects",
           projectId: projectId ?? snapshot?.projects[0]?.projectId ?? null,
           edit: edit._tag === "Waiting" ? saved(snapshot, edit.receipt) : edit,
         });
@@ -802,6 +828,33 @@ export const Projects = Html.component({
         }
       },
     },
-    view: (h, model) => view(h, model, h.queries.projects),
+    view: (h, model) => {
+      if (model.screen === "Returning") {
+        return view(h, model, AsyncResult.initial(true));
+      }
+
+      if (model.screen !== "History" || model.projectId === null) {
+        return view(h, model, h.queries.projects);
+      }
+
+      const back = h.button
+        .class(action)
+        .on("click", Message.ClosedHistory())
+        .children("Back to project");
+
+      return History(h, {
+        props: { owner: h.props.owner, fromProject: model.projectId },
+        slots: { back },
+        fallback: () =>
+          h.div
+            .class("space-y-2 p-5")
+            .children(
+              h.p
+                .attr("role", "alert")
+                .children("Couldn't open history. Return to the project and try again."),
+              back,
+            ),
+      });
+    },
   })
   .pipe(Component.provide(LiveProjects.layer));

@@ -86,6 +86,8 @@ MCP returns up to 20 events with up to 8,192 Unicode code points per event body.
 
 ## Check the dashboard
 
+In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be selected in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
+
 In History, open Sources and access to review the approval. You can also approve repository copies here. Match the machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Grant history access only to clients that should read all your projects' conversations and usage.
 
 Under Tokens by project, choose Browse sessions for Orchard. This opens the list and leaves your search text and project selection alone. Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.

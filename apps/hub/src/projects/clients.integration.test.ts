@@ -1,16 +1,27 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
-import { Context, Effect, Layer, Schema, Struct } from "effect";
-import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Context, Effect, Layer, Redacted, Schema, Struct, Tracer } from "effect";
+import {
+  HttpClient,
+  HttpRouter,
+  HttpServer,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
-import { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
+import { ProjectCommand, ProjectReceipt, projectClient } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { connect, installation, installationWithMachine } from "./installation.testSupport.ts";
 
+import type { Headers } from "effect/http";
+
 const serve = Effect.fnUntraced(function* (
-  respond: (body: ProjectCommand | null) => HttpServerResponse.HttpServerResponse,
+  respond: (
+    body: ProjectCommand | null,
+    headers: Headers.Headers,
+  ) => HttpServerResponse.HttpServerResponse,
 ) {
   const token = crypto.randomUUID();
 
@@ -28,7 +39,7 @@ const serve = Effect.fnUntraced(function* (
         Effect.orDie,
       );
 
-      return respond(body);
+      return respond(body, request.headers);
     }),
   );
 
@@ -45,6 +56,36 @@ const serve = Effect.fnUntraced(function* (
     FLEETFROG_PROJECTS_TOKEN: token,
   };
 });
+
+test(
+  "the project client sends trace headers only when tracing and propagation are enabled",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const received: string[][] = [];
+
+      const env = yield* serve((_, headers) => {
+        received.push(
+          Object.keys(headers)
+            .filter((key) => key === "traceparent" || key === "b3")
+            .toSorted(),
+        );
+
+        return HttpServerResponse.jsonUnsafe({ projects: [], machines: [], repositories: [] });
+      });
+
+      const { read } = projectClient({
+        url: env.FLEETFROG_HUB_URL,
+        token: Redacted.make(env.FLEETFROG_PROJECTS_TOKEN),
+      });
+
+      yield* read.pipe(Effect.withTracerEnabled(false));
+      yield* read.pipe(Effect.provideService(Tracer.DisablePropagation, true));
+      yield* read.pipe(Effect.provideService(HttpClient.TracerPropagationEnabled, false));
+      yield* read;
+      assert.deepEqual(received, [[], [], [], ["b3", "traceparent"]]);
+    }),
+  ),
+);
 
 test(
   "the CLI retries a lost create receipt with the original project and command IDs",

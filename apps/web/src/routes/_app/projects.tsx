@@ -13,7 +13,11 @@ function mountProjects(owner: string | null, container: HTMLDivElement | null) {
     return undefined;
   }
 
-  const app = BrowserHost.mount(Projects, { owner }, container).pipe(Layer.launch, Effect.runFork);
+  const app = BrowserHost.mount(Projects, { owner }, container).pipe(
+    Layer.launch,
+    Effect.withTracerEnabled(false),
+    Effect.runFork,
+  );
 
   return () => {
     Effect.runFork(Fiber.interrupt(app));

@@ -1,28 +1,72 @@
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Effect } from "effect";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { ProjectError } from "@fleetfrog/protocol/projects";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { History } from "./History.ts";
 import { focusHeading, focusPart } from "./state.ts";
 
 const project = "f036d74d-b741-4c46-a7ea-cf941322049a";
 const draftProject = "55d465aa-9bad-4101-9980-137910dc4934";
+
+const projects = {
+  projects: [
+    { projectId: project, name: "Orchard", revision: 1, links: [], references: [] },
+    { projectId: draftProject, name: "Lantern", revision: 1, links: [], references: [] },
+  ],
+  machines: [],
+  repositories: [],
+};
+
 const field = HtmlLocator.role("textbox", { name: /exact text/i });
+
+test(
+  "History opens on its own with no project selected even before the hub is reachable",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(History, { owner: "tester" });
+      const picker = play.root.get(HtmlLocator.role("combobox"));
+      assert.equal(HtmlLocator.value(picker), "");
+      yield* play.expect(HtmlLocator.role("button", { name: "Back to project" })).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("heading", { name: "Codex history" })).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test("a project opens its session list and starts the next search in the same project", () => {
+  const scene = HtmlScene.start(History, { owner: "tester", fromProject: project })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("usage", [])
+    .loaded("results", { sessions: [], before: null })
+    .resolve(focusHeading, { found: true });
+
+  const picker = HtmlLocator.role("combobox");
+
+  const projectInResults = Locator.and(
+    Locator.text("Orchard"),
+    Locator.not(HtmlLocator.role("option")),
+  );
+
+  assert(scene.query(HtmlLocator.role("heading", { name: /Sessions/ })));
+  assert(scene.query(projectInResults));
+  assert.equal(HtmlLocator.value(scene.get(picker)), project);
+  scene
+    .type(field, "pump schedule")
+    .click(HtmlLocator.role("button", { name: "Search" }))
+    .loaded("results", { hits: [], before: null });
+  assert(scene.query(Locator.and(projectInResults, Locator.text("pump schedule"))));
+});
 
 function browseFromUsage() {
   const scene = HtmlScene.start(History, { owner: "tester" });
 
   return scene
-    .loaded("projects", {
-      projects: [
-        { projectId: project, name: "Orchard", revision: 1, links: [], references: [] },
-        { projectId: draftProject, name: "Lantern", revision: 1, links: [], references: [] },
-      ],
-      machines: [],
-      repositories: [],
-    })
+    .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("usage", [
       {
@@ -77,6 +121,51 @@ test("losing access while browsing removes the prompt preview and the search for
   assert.equal(scene.query(field), undefined);
   assert(scene.query(HtmlLocator.role("alert")));
 });
+
+test(
+  "retrying a refused session returns to the original project list and clears private input",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const back = HtmlLocator.role("button", { name: "Back to project" });
+      const picker = HtmlLocator.role("combobox");
+
+      const scene = yield* HtmlScene.make(
+        History,
+        { owner: "tester", fromProject: project },
+        {
+          slots: (h) => ({ back: h.button("Back to project") }),
+        },
+      );
+
+      scene
+        .resolve(focusHeading, { found: true })
+        .loaded("projects", projects)
+        .loaded("deletions", 0)
+        .loaded("usage", [])
+        .loaded("results", { sessions: [session], before: null });
+      assert(scene.query(back));
+      scene.type(field, "Unfinished question").click(row).resolve(focusHeading, { found: true });
+      assert.equal(scene.query(back), undefined);
+      scene
+        .loadFailed("timeline", new ProjectError({ reason: "Denied" }))
+        .resolve(focusHeading, { found: true });
+      assert.equal(scene.query(field), undefined);
+      assert(scene.query(back));
+      scene
+        .click("Retry")
+        .resolve(focusHeading, { found: true })
+        .loaded("projects", projects)
+        .loaded("deletions", 1)
+        .loaded("usage", []);
+      assert.equal(HtmlLocator.value(scene.get(picker)), project);
+      assert.equal(HtmlLocator.value(scene.get(field)), "");
+      assert.equal(scene.query(row), undefined);
+      scene.loaded("results", { sessions: [], before: null });
+      assert(scene.query(HtmlLocator.role("heading", { name: /Sessions/ })));
+      assert(scene.query(back));
+    }),
+  ),
+);
 
 function openLongSession() {
   const scene = browseFromUsage().loaded("results", {

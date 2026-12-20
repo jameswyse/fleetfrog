@@ -29,6 +29,7 @@
   "devDependencies": {
     "@babel/core": "8.1.4",
     "@fleetfrog/protocol": "workspace:*",
+    "@fleetfrog/testing": "workspace:*",
     "@rolldown/plugin-babel": "0.3.2",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/router-cli": "1.168.1",

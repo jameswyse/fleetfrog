@@ -1,5 +1,5 @@
-import { Effect, Option, Redacted, Schedule, Schema, Stream } from "effect";
-import { HttpTraceContext } from "effect/http";
+import { Effect, Option, Redacted, References, Schedule, Schema, Stream, Tracer } from "effect";
+import { HttpClient, HttpTraceContext } from "effect/http";
 
 import {
   Grants,
@@ -150,7 +150,12 @@ export function projectClient(
     body: ProjectCommand | HistoryRead | ManageHistory | { list: true } | null,
     route = "projects",
   ) {
-    const span = yield* Effect.option(Effect.currentSpan);
+    const span =
+      (yield* References.TracerEnabled) &&
+      !(yield* Tracer.DisablePropagation) &&
+      (yield* HttpClient.TracerPropagationEnabled)
+        ? yield* Effect.option(Effect.currentSpan)
+        : Option.none();
 
     const { status, json } = yield* Effect.tryPromise({
       try: async (signal) => {

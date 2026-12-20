@@ -27,8 +27,14 @@ import {
 
 import type { ProjectError } from "@fleetfrog/protocol/projects";
 
-function denied(model: Model): Model {
-  return { ...initial, revision: model.revision + 1, error: "Denied" };
+function startingModel(project: string | undefined): Model {
+  return project
+    ? { ...initial, project, search: { text: initial.text, project, cursors: [] } }
+    : initial;
+}
+
+function denied(model: Model, project: string | undefined): Model {
+  return { ...startingModel(project), revision: model.revision + 1, error: "Denied" };
 }
 
 function checkAccess(result: AsyncResult.AsyncResult<unknown, ProjectError>) {
@@ -47,7 +53,8 @@ function value<A>(query: AsyncResult.AsyncResult<A, ProjectError>) {
 
 export const History = Html.component({
   name: "History",
-  props: Schema.Struct({ owner: Schema.String }),
+  props: Schema.Struct({ owner: Schema.String, fromProject: Schema.optionalKey(Schema.String) }),
+  slots: ["back"],
   model: Model,
   message: Message,
   restore: false,
@@ -114,9 +121,9 @@ export const History = Html.component({
   },
 })
   .make({
-    init: ($) => $.set(initial).run(focusHeading),
+    init: ($) => $.set(startingModel($.props.fromProject)).run(focusHeading),
     update: {
-      Denied: ($) => $.set(denied($.model)).run(focusHeading),
+      Denied: ($) => $.set(denied($.model, $.props.fromProject)).run(focusHeading),
       Counted: ($, { purges }) => {
         const { model } = $;
 
@@ -213,7 +220,7 @@ export const History = Html.component({
         const { change, revision } = $.model;
 
         if (reason === "Denied") {
-          return $.set(denied($.model)).run(focusHeading);
+          return $.set(denied($.model, $.props.fromProject)).run(focusHeading);
         }
 
         if (!change) {
@@ -375,19 +382,21 @@ export const History = Html.component({
               .children(
                 request ? "Codex session" : manage ? "Sources and access" : "Codex history",
               ),
-            !blocked &&
-              !change &&
+            !change &&
               h.div.class("flex flex-wrap gap-1").children(
-                request
-                  ? h.button
-                      .class(action)
-                      .on("click", Message.Returned())
-                      .children(browsing ? "Back to sessions" : "Back to matches")
-                  : h.button
-                      .class(action)
-                      .on("click", Message.Manage())
-                      .children(manage ? "Back to history" : "Sources and access"),
-                h.button.class(action).on("click", Message.Refresh()).children("Refresh"),
+                h.props.fromProject && !manage && !request && h.slots.back,
+                !blocked &&
+                  (request
+                    ? h.button
+                        .class(action)
+                        .on("click", Message.Returned())
+                        .children(browsing ? "Back to sessions" : "Back to matches")
+                    : h.button
+                        .class(action)
+                        .on("click", Message.Manage())
+                        .children(manage ? "Back to history" : "Sources and access")),
+                !blocked &&
+                  h.button.class(action).on("click", Message.Refresh()).children("Refresh"),
               ),
           ),
         h.div.class("mx-auto max-w-5xl space-y-4 px-4 py-5 sm:px-8").children(
