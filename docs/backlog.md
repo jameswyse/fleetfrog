@@ -5,7 +5,7 @@ Ideas for after phase 2. They're captured, not planned: an entry doesn't mean it
 ## Repositories and discovery
 
 - **Correcting repository matches.** Merge or split repositories when matching by normalised remote or root commit gets it wrong.
-- **Projects.** Group related repositories into a project, once, on the hub.
+- **Projects.** Group repositories, folders and external resources into a project on the hub. The [product vision](design/vision.md) links to the drafts for project organisation and searchable history.
 - **Shared layouts.** Define predictable relative paths such as `~/Projects/shop/api`, which machines should have each repository and which checkout is primary. Extra clones and tool-managed worktrees are tracked where they are. Phase 2's clone destination rule is a first step.
 - **Filesystem watchers.** React to changes instead of polling, if polling proves too slow.
 - **Cloning new projects.** Clone a repository that no machine has yet from GitHub, onto every machine.
