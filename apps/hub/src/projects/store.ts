@@ -23,6 +23,7 @@ export class ProjectStore extends Context.Service<
   ProjectStore,
   {
     readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
+    readonly exists: (owner: UserId, projectId: string) => Effect.Effect<boolean, ProjectError>;
     readonly forHistory: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
     readonly execute: (
       owner: UserId,
@@ -55,6 +56,13 @@ export const domainStore = Layer.effect(ProjectStore)(
 
     return ProjectStore.of({
       list,
+      exists: Effect.fn("Projects.exists")(
+        function* (owner, projectId) {
+          return (yield* records.get(projectKey(owner, projectId))) !== null;
+        },
+        Effect.timeout("5 seconds"),
+        Effect.mapError(() => unavailable),
+      ),
       forHistory: Effect.fn("Projects.forHistory")(
         function* (owner) {
           const projects = yield* list(owner);

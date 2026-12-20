@@ -4,7 +4,7 @@ import { Cause, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
-import { ManageHistory } from "@fleetfrog/protocol/dashboard/history";
+import { HistoryChange, ManageHistory } from "@fleetfrog/protocol/dashboard/history";
 import { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, ProjectError } from "@fleetfrog/protocol/projects";
@@ -36,9 +36,13 @@ const invalid = new ProjectError({ reason: "Invalid" });
 
 const signedIn = Effect.fn("Projects.session")(function* (
   request: HttpServerRequest.HttpServerRequest,
+  intent?: "write",
 ) {
   const sessions = yield* DashboardSessions;
-  const viewer = yield* sessions.viewer(request.headers).pipe(Effect.mapError(() => denied));
+
+  const viewer = yield* sessions
+    .viewer(request.headers, intent)
+    .pipe(Effect.mapError(() => denied));
 
   const expected = request.headers["x-fleetfrog-owner"];
 
@@ -126,7 +130,7 @@ const grants = post(
     return yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          const owner = yield* signedIn(request);
+          const owner = yield* signedIn(request, "list" in change ? undefined : "write");
 
           if ("list" in change) {
             return yield* sql`select id,access,history_read as "historyRead" from project_grants where owner=${owner}`.pipe(
@@ -174,31 +178,42 @@ const history = post(
 
       const sql = yield* SqlClient.SqlClient;
 
-      const approval =
-        input._tag === "Approve"
+      const prepared =
+        input._tag === "Approve" || input._tag === "Move"
           ? yield* Effect.gen(function* () {
               const owner = yield* signedIn(request);
-              const saved = yield* ProjectStore.use((store) => store.forHistory(owner));
+              const store = yield* ProjectStore;
 
-              return {
-                owner,
-                projects: snapshot(saved, yield* FleetFeed.use((feed) => feed.current)),
-              };
+              if (input._tag === "Move") {
+                if (!(yield* store.exists(owner, input.project))) {
+                  return yield* denied;
+                }
+
+                return { owner, operation: manageHistory(owner, input) };
+              }
+
+              const saved = yield* store.forHistory(owner);
+              const projects = snapshot(saved, yield* FleetFeed.use((feed) => feed.current));
+
+              return { owner, operation: approveSource(owner, input, projects) };
             })
           : null;
 
       return yield* sql
         .withTransaction(
           Effect.gen(function* () {
-            const { owner } = yield* authorize(request, "history");
+            const owner = Schema.is(HistoryChange)(input)
+              ? yield* signedIn(request, "write")
+              : (yield* authorize(request, "history")).owner;
+
             yield* checkHistoryAccess();
 
-            if (input._tag === "Approve") {
-              if (approval?.owner !== owner) {
+            if (input._tag === "Approve" || input._tag === "Move") {
+              if (prepared?.owner !== owner) {
                 return yield* denied;
               }
 
-              return yield* approveSource(owner, input, approval.projects);
+              return yield* prepared.operation;
             }
 
             if (Schema.is(HistoryRead)(input)) {

@@ -5,7 +5,7 @@ import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 import {
   Grants,
   HistorySources,
-  ManageHistory,
+  HistoryChange,
   PurgeReceipt,
 } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -31,14 +31,6 @@ const Request = Schema.Union([
 ]);
 export type Request = typeof Request.Type;
 
-const Change = Schema.Union([
-  ManageHistory.cases.Approve,
-  ManageHistory.cases.Stop,
-  ManageHistory.cases.Permit,
-  ManageHistory.cases.Purge,
-]);
-export type Change = typeof Change.Type;
-
 const Receipts = Schema.Array(PurgeReceipt);
 
 const Search = Schema.Struct({
@@ -56,7 +48,7 @@ export const Model = Schema.Struct({
   returnTo: Schema.NullOr(ToolOrigin),
   focus: Schema.NullOr(Schema.Union([Schema.Literal("part"), Count])),
   manage: Schema.Boolean,
-  change: Schema.NullOr(Schema.Redacted(Change)),
+  change: Schema.NullOr(Schema.Redacted(HistoryChange)),
   saving: Schema.Boolean,
   error: Schema.NullOr(ProjectError.fields.reason),
   saved: Schema.String,
@@ -101,7 +93,7 @@ export const Message = UiSchema.TaggedEnum({
   PartRequested: { request: Request },
   TimelineLoaded: {},
   Returned: {},
-  Proposed: { change: Schema.Redacted(Change) },
+  Proposed: { change: Schema.Redacted(HistoryChange) },
   Cancelled: {},
   Confirmed: {},
   Saved: {},
@@ -187,7 +179,7 @@ export class Timeline extends Query.Service<Timeline>()("History/session", {
 
 export const save = Command.make(
   "History/save",
-  { args: { owner: Schema.String, change: Schema.Redacted(Change) } },
+  { args: { owner: Schema.String, change: Schema.Redacted(HistoryChange) } },
   ({ owner, change }) =>
     projectClient({ owner })
       .changeHistory(Redacted.value(change))

@@ -35,7 +35,10 @@ interface Connection {
 export class DashboardSessions extends Context.Service<
   DashboardSessions,
   {
-    readonly viewer: (headers: Headers.Headers) => Effect.Effect<Viewer, NotSignedIn>;
+    readonly viewer: (
+      headers: Headers.Headers,
+      intent?: "write",
+    ) => Effect.Effect<Viewer, NotSignedIn>;
     readonly start: (userId: UserId) => Effect.Effect<string>;
     readonly extend: (sessionHash: string) => Effect.Effect<void>;
     readonly end: (sessionHash: string) => Effect.Effect<void>;
@@ -76,7 +79,7 @@ export class DashboardSessions extends Context.Service<
       );
 
       return {
-        viewer: Effect.fn("DashboardSessions.viewer")(function* (headers) {
+        viewer: Effect.fn("DashboardSessions.viewer")(function* (headers, intent) {
           if (!isSignInOn(yield* auth.methods)) {
             return { _tag: "Anyone" } as const;
           }
@@ -95,8 +98,9 @@ export class DashboardSessions extends Context.Service<
 
           const [session] = yield* sql`
               select user_id, role, expires_at
-              from dashboard_sessions join users on users.id = dashboard_sessions.user_id
+              from users join dashboard_sessions on users.id = dashboard_sessions.user_id
               where token_hash = ${sessionHash}
+              ${intent === "write" ? sql`for key share of users, dashboard_sessions` : sql``}
             `.pipe(Effect.flatMap(decodeRows), Effect.orDie);
 
           if (session === undefined || (yield* DateTime.isPast(session.expires_at))) {

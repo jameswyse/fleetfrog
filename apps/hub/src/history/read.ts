@@ -95,9 +95,9 @@ const listSessions = Effect.fnUntraced(function* (
   const rows = yield* sql`with headers as (
       select s.owner,s.session,s.project,s.source,s.machine,s.events,s.events<s.target as incomplete,
         e.body,e.details::json->>'at' as recorded
-      from history_sessions s left join history_events e
+      from retained_history_sessions s left join history_events e
         on e.owner=s.owner and e.session=s.session and e.ordinal=0
-      where s.owner=${owner} and not s.purged ${project}
+      where s.owner=${owner} ${project}
     ), dated as (
       select *,case when recorded ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
         and pg_input_is_valid(recorded,'timestamptz')
@@ -147,16 +147,18 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
       yield* sql`select e.id::text,s.project,e.session,e.ordinal,e.kind,strpos(e.body,${needle})-1 as "offset",
      substring(e.body from greatest(1,strpos(e.body,${needle})-80) for length(${needle}::text)+160) as snippet,
      s.events<s.target as incomplete
-     from history_events e join history_sessions s using(owner,session)
-     where e.owner=${owner} and not s.purged ${project} ${before} and e.body like ${literal}
+     from history_events e join retained_history_sessions s using(owner,session)
+     where e.owner=${owner} ${project} ${before} and e.body like ${literal}
      order by e.id desc limit 51`.pipe(Effect.flatMap(decodeHits));
 
     return { hits: hits.slice(0, 50), before: hits.length > 50 ? hits[49]?.id : null };
   }
 
-  const [session] = yield* sql`select project,source,machine,events,events<target as incomplete
-   from history_sessions where owner=${owner} and session=${input.session}
-   and not purged for share`.pipe(Effect.flatMap(decodeSessions));
+  const [session] =
+    yield* sql`select project,import_project as "importProject",source,machine,events,events<target as incomplete
+   from retained_history_sessions where owner=${owner} and session=${input.session} for share`.pipe(
+      Effect.flatMap(decodeSessions),
+    );
 
   if (!session) {
     return null;

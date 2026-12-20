@@ -9,13 +9,13 @@ import { Message, readReceipts } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Grants, HistorySources } from "@fleetfrog/protocol/dashboard/history";
+import type { Grants, HistoryChange, HistorySources } from "@fleetfrog/protocol/dashboard/history";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import type { Change, Model } from "./state.ts";
+import type { Model } from "./state.ts";
 
 type H = Html.H<Message>;
-const propose = (change: Change) => Message.Proposed({ change: Redacted.make(change) });
+const propose = (change: HistoryChange) => Message.Proposed({ change: Redacted.make(change) });
 type Sources = typeof HistorySources.Type;
 
 function checkouts(data: ProjectSnapshot | null) {
@@ -186,7 +186,7 @@ export function clientAccess(h: H, grants: typeof Grants.Type) {
     h.p
       .class("mt-1 text-ink-muted")
       .children(
-        "History access lets a Projects client search and read conversations, tool results and usage across all your projects. Clients can't manage sources or delete sessions.",
+        "History access lets a Projects client search and read conversations, tool results and usage across all your projects. Clients can't manage sources, move sessions or delete them.",
       ),
     grants.length === 0
       ? h.p
@@ -223,15 +223,22 @@ export function clientAccess(h: H, grants: typeof Grants.Type) {
 
 export function confirmation(
   h: H,
-  change: Change,
+  change: HistoryChange,
   data: ProjectSnapshot | null,
   sources: Sources,
   model: Model,
+  importProject: string | undefined,
 ) {
   const source = change._tag === "Stop" ? sources.find((s) => s.id === change.source) : null;
 
   function describe(): [string, string, string] {
     switch (change._tag) {
+      case "Move":
+        return [
+          "Move session",
+          change.session,
+          `This session's token counts and later events move with it. If this source is active, new sessions still go to ${importProject ? projectName(data, importProject) : "the project you approved"}. Other sessions and access stay the same.`,
+        ];
       case "Purge":
         return [
           "Delete session",
@@ -271,6 +278,13 @@ export function confirmation(
 
   return h.section.class(panel + " max-w-2xl space-y-4").children(
     h.h2.class("text-base font-semibold").children(label, "?"),
+    change._tag === "Move" &&
+      h.div
+        .class("space-y-1")
+        .children(
+          h.p.children("From ", h.strong.children(projectName(data, change.from))),
+          h.p.children("To ", h.strong.children(projectName(data, change.project))),
+        ),
     h.code.class("block text-xs").children(detail),
     h.p.children(warning),
     model.error &&

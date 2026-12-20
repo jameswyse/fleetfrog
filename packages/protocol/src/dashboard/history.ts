@@ -6,11 +6,19 @@ import { UserId } from "../domain/user.ts";
 
 const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 
-export const ManageHistory = Schema.TaggedUnion({
+const changes = {
   Approve: { project: id, machine: MachineId, folder: Schema.NonEmptyString },
   Stop: { source: SourceId },
   Permit: { grant: id, read: Schema.Boolean },
+  Move: { session: SessionId, from: id, project: id },
   Purge: { session: SessionId },
+};
+
+export const HistoryChange = Schema.TaggedUnion(changes);
+export type HistoryChange = typeof HistoryChange.Type;
+
+export const ManageHistory = Schema.TaggedUnion({
+  ...changes,
   Sources: {},
   Receipts: {},
   PurgeCount: {},
@@ -31,6 +39,7 @@ export const Grants = Schema.Array(
   Schema.Struct({ id, access: Schema.Literals(["read", "edit"]), historyRead: Schema.Boolean }),
 );
 
+export const MoveReceipt = Schema.Struct({ session: SessionId, project: id });
 export const PurgeReceipt = Schema.Struct({ owner: UserId, session: SessionId });
 export const SourceReceipt = Schema.Struct({ source: SourceId });
 export const PermitReceipt = Schema.Struct({ grant: id, read: Schema.Boolean });

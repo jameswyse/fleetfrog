@@ -1,4 +1,4 @@
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Redacted } from "effect";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -14,8 +14,10 @@ import {
   Deletions,
   focusHeading,
   focusPart,
+  Message,
   Projects,
   Results,
+  save,
   Sources,
   Timeline,
   Usage,
@@ -379,6 +381,140 @@ test("a recording without a unique tool match leaves the text readable and offer
   assert(scene.query(Locator.text("Older recording")));
   assert(scene.query(Locator.text("Part one")));
   assert(scene.query(Locator.text("Orphaned result")));
+});
+
+const moveTarget = HtmlLocator.role("button", { name: /Move to Lantern/, hidden: true });
+const commitMove = HtmlLocator.role("button", { name: "Move session" });
+const originalTitle = HtmlLocator.role("heading", { name: /Orchard/ });
+
+const movable = {
+  session: { ...session, importProject: project, events: 0, incomplete: true },
+  events: [],
+  from: null,
+  reported: false,
+  usage: { input: 0, output: 0, cached: 0, reasoning: 0, unresolved: 0 },
+};
+
+function chooseDestination() {
+  const scene = openLongSession().loaded("timeline", movable);
+  scene.click(moveTarget).resolve(focusHeading, { found: true });
+
+  return scene;
+}
+
+test("moving a session requires an updated hub and a different project", () => {
+  const scene = openLongSession();
+  assert.equal(scene.query(moveTarget), undefined);
+  scene
+    .loaded("projects", { ...projects, projects: projects.projects.slice(0, 1) })
+    .loaded("timeline", movable);
+  assert.equal(scene.query(Locator.text("Move session")), undefined);
+  scene.loadFailed("projects", new ProjectError({ reason: "Unavailable" }));
+  assert.equal(scene.query(moveTarget), undefined);
+  assert(scene.query(HtmlLocator.role("button", { name: "Back to sessions" })));
+});
+
+test("a move names both projects and waits for the recording before showing the new assignment", () => {
+  const scene = chooseDestination();
+  assert(scene.query(Locator.text("From Orchard")));
+  assert(scene.query(Locator.text("To Lantern")));
+  assert(scene.query(Locator.text(session.session)));
+
+  const change = Redacted.make({
+    _tag: "Move",
+    session: session.session,
+    from: project,
+    project: draftProject,
+  } as const);
+
+  scene
+    .click(commitMove)
+    .resolve(save.make({ owner: "tester", change }), Message.Saved())
+    .resolve(focusHeading, { found: true });
+  assert.equal(scene.query(originalTitle), undefined);
+  scene
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("timeline", { ...movable, session: { ...movable.session, project: draftProject } });
+  assert(scene.query(HtmlLocator.role("heading", { name: /Lantern/ })));
+  assert(scene.query(Locator.text("Originally imported into Orchard")));
+  assert(scene.query(HtmlLocator.role("button", { name: /Move to Orchard/, hidden: true })));
+  scene.click("Back to sessions").resolve(focusHeading, { found: true });
+  assert.equal(HtmlLocator.value(scene.get(field)), "pump schedule");
+  assert.equal(HtmlLocator.value(scene.get(HtmlLocator.role("combobox"))), draftProject);
+  assert.equal(scene.query(row), undefined);
+});
+
+test("a second move identifies the original project for new sessions", () => {
+  const original = {
+    projectId: "36e1b9b3-0b69-40bb-8496-a66051429b41",
+    name: "Glasshouse",
+    revision: 1,
+    links: [],
+    references: [],
+  };
+
+  const scene = openLongSession()
+    .loaded("projects", { ...projects, projects: [...projects.projects, original] })
+    .loaded("timeline", {
+      ...movable,
+      session: { ...movable.session, importProject: original.projectId },
+    })
+    .click(moveTarget)
+    .resolve(focusHeading, { found: true });
+
+  assert(scene.query(commitMove));
+  assert(scene.query(Locator.text("Orchard")));
+  assert(scene.query(Locator.text("Lantern")));
+  assert(scene.query(Locator.text("Glasshouse")));
+});
+
+for (const reason of ["Conflict", "Unavailable"] as const) {
+  test(`a move with a ${reason} reply reloads the session before another move`, () => {
+    const scene = chooseDestination();
+    scene
+      .click(commitMove)
+      .resolve(save, Message.Failed({ reason }))
+      .resolve(focusHeading, { found: true });
+    assert.equal(scene.query(commitMove), undefined);
+    assert.equal(scene.query(originalTitle), undefined);
+    scene.loaded("projects", projects).loaded("deletions", 0).loaded("timeline", movable);
+    assert(scene.query(originalTitle));
+    assert(scene.query(moveTarget));
+    const outcome = reason === "Conflict" ? "changed elsewhere" : "didn't confirm";
+    assert(scene.query(Locator.and(HtmlLocator.role("status"), Locator.text(outcome))));
+    scene
+      .click(moveTarget)
+      .resolve(focusHeading, { found: true })
+      .click(commitMove)
+      .resolve(save, Message.Saved())
+      .resolve(focusHeading, { found: true });
+    assert.equal(scene.query(commitMove), undefined);
+  });
+}
+
+test("an unconfirmed permission change reloads the client list without offering a blind retry", () => {
+  const permission = HtmlLocator.role("button", { name: "Allow history access" });
+  const grant = { id: draftProject, access: "edit", historyRead: false } as const;
+
+  const scene = browseFromUsage()
+    .loaded("results", { sessions: [], before: null })
+    .click(HtmlLocator.role("button", { name: "Sources and access" }))
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("sources", [])
+    .loaded("grants", [grant])
+    .click(permission)
+    .resolve(focusHeading, { found: true })
+    .click(permission)
+    .resolve(save, Message.Failed({ reason: "Unavailable" }))
+    .resolve(focusHeading, { found: true });
+
+  assert.equal(scene.query(permission), undefined);
+  assert.equal(scene.query(HtmlLocator.role("button", { name: "Retry" })), undefined);
+  scene.loaded("grants", [{ ...grant, historyRead: true }]);
+  assert(scene.query(HtmlLocator.role("button", { name: "Remove history access" })));
 });
 
 test("going back hides old previews until the hub confirms which sessions remain", () => {

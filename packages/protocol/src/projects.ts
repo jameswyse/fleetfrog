@@ -4,6 +4,7 @@ import { HttpClient, HttpTraceContext } from "effect/http";
 import {
   Grants,
   HistorySources,
+  MoveReceipt,
   PermitReceipt,
   PurgeReceipt,
   SourceReceipt,
@@ -12,7 +13,7 @@ import { isWithin } from "./domain/cloneDestination.ts";
 import { Count } from "./domain/count.ts";
 import { ProjectUsage, SearchResults, SessionList, SessionPage } from "./domain/history.ts";
 
-import type { ManageHistory } from "./dashboard/history.ts";
+import type { HistoryChange, ManageHistory } from "./dashboard/history.ts";
 import type { HistoryRead } from "./domain/history.ts";
 
 const Id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
@@ -238,15 +239,15 @@ export function projectClient(
     purgeCount: request(Count, { _tag: "PurgeCount" }, "history"),
     historySources: request(HistorySources, { _tag: "Sources" }, "history"),
     grants: request(Grants, { list: true }, "projects/grants"),
-    changeHistory: Effect.fnUntraced(function* (
-      change: Exclude<ManageHistory, { _tag: "Sources" | "Receipts" | "PurgeCount" }>,
-    ) {
+    changeHistory: Effect.fnUntraced(function* (change: HistoryChange) {
       switch (change._tag) {
         case "Approve":
         case "Stop":
           return yield* request(SourceReceipt, change, "history");
         case "Permit":
           return yield* request(PermitReceipt, change, "history");
+        case "Move":
+          return yield* request(MoveReceipt, change, "history");
         case "Purge":
           return yield* request(PurgeReceipt, change, "history");
 

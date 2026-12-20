@@ -120,6 +120,21 @@ export const manageHistory = Effect.fnUntraced(function* (
       return { source: input.source };
     }
 
+    case "Move": {
+      const { session, from, project } = input;
+
+      const [moved] =
+        yield* sql`update history_sessions set assigned_project=nullif(${project},project)
+        where owner=${owner} and session=${session} and not purged
+        and coalesce(assigned_project,project) in (${from},${project}) returning session`;
+
+      if (!moved) {
+        return yield* new ProjectError({ reason: "Conflict" });
+      }
+
+      return { session, project };
+    }
+
     case "Purge": {
       yield* sql`select purge_codex_session(${owner},${input.session})`;
 

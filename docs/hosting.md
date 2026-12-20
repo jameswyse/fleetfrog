@@ -158,7 +158,7 @@ Use this procedure only for a single-host v1 backup made with migration 0002 and
    ```
 
 2. Run `pnpm exec bash tools/hosting/host.sh start` privately. Confirm that no ports are published. Take a stopped backup with that checkout in a new directory.
-3. [Upgrade within v1](#upgrade-within-v1) on this isolated copy. The new hub applies migrations 0003 and 0004. No sources are approved. Keep clients disconnected. Take another stopped backup in a separate directory using the new checkout.
+3. [Upgrade within v1](#upgrade-within-v1) on this isolated copy. The new hub applies migrations 0003 to 0005. No sources are approved. Keep clients disconnected. Take another stopped backup in a separate directory using the new checkout.
 4. On the second manager, [restore the upgraded backup](#restore-offline-and-review-access) with the new checkout. Use all purge receipts since the **original** snapshot, including sessions imported and deleted after it. Review the results before allowing access.
 
 If the matching installer or the records are missing, leave the copy offline.

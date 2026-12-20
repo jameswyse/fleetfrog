@@ -144,7 +144,7 @@ export const SessionList = Schema.Struct({
 });
 
 export const SessionPage = Schema.Struct({
-  session: Session,
+  session: Schema.Struct({ ...Session.fields, importProject: Schema.optionalKey(projectId) }),
   reported: Schema.Boolean,
   events: Schema.Array(
     Schema.Struct({

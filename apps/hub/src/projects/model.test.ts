@@ -162,6 +162,8 @@ test(
 
       assert.equal(first.status, "CatchingUp");
       assert.equal((yield* Effect.flip(store.forHistory(owner))).reason, "Unavailable");
+      assert(yield* store.exists(owner, projectId));
+      assert.equal(yield* store.exists(UserId.make(randomUUID()), projectId), false);
       yield* platform.control.drain;
       assert.deepEqual(yield* store.execute(owner, backend), { ...first, status: "Saved" });
       assert.equal((yield* store.forHistory(owner))[0]?.links[0]?.key, backend.key);

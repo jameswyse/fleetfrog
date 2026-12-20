@@ -114,7 +114,7 @@ export const HistoryView = Html.component({
       query: Timeline,
       dropPrevious: true,
       args: (ctx) =>
-        ctx.model.request && !ctx.model.change
+        ctx.model.request && (!ctx.model.change || Redacted.value(ctx.model.change)._tag === "Move")
           ? {
               owner: ctx.props.owner,
               revision: ctx.model.revision,
@@ -228,6 +228,7 @@ export const HistoryView = Html.component({
         request: null,
         returnTo: null,
         focus: null,
+        saved: "",
         submission: $.model.submission + 1,
       }).run(focusHeading),
     Proposed: ($, { change }) => $.evolve({ change, error: null, saved: "" }).run(focusHeading),
@@ -256,7 +257,21 @@ export const HistoryView = Html.component({
         return $.model;
       }
 
-      if (reason === "Unavailable" && Redacted.value(change)._tag === "Permit") {
+      const operation = Redacted.value(change)._tag;
+
+      if (operation === "Move") {
+        return $.evolve({
+          saving: false,
+          change: null,
+          saved:
+            reason === "Conflict"
+              ? "The session changed elsewhere. Check its current project before moving it again."
+              : "The hub didn't confirm the move. Check the session's current project before trying again.",
+          revision: revision + 1,
+        }).run(focusHeading);
+      }
+
+      if (reason === "Unavailable" && operation === "Permit") {
         return $.evolve({
           saving: false,
           change: null,
@@ -281,6 +296,7 @@ export const HistoryView = Html.component({
         Approve: "Source approved. Preview the import on the paired machine.",
         Stop: "Imports stopped.",
         Permit: "History access updated.",
+        Move: "Session moved with its token counts.",
         Purge: "Session deleted.",
       }[operation];
 
@@ -348,7 +364,14 @@ export const HistoryView = Html.component({
       }
 
       if (change) {
-        return confirmation(h, Redacted.value(change), data, list ?? [], model);
+        return confirmation(
+          h,
+          Redacted.value(change),
+          data,
+          list ?? [],
+          model,
+          events?.session.importProject,
+        );
       }
 
       if (manage) {

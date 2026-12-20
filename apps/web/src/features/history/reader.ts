@@ -537,6 +537,48 @@ function bodyPages(
     );
 }
 
+function sessionProjects(
+  h: H,
+  data: ProjectSnapshot | null,
+  id: Request["session"],
+  { project, importProject }: (typeof SessionPage.Type)["session"],
+) {
+  if (!importProject) {
+    return null;
+  }
+
+  const others = data?.projects.filter((p) => p.projectId !== project) ?? [];
+
+  const propose = (destination: string) =>
+    Message.Proposed({
+      change: Redacted.make({ _tag: "Move", session: id, from: project, project: destination }),
+    });
+
+  return [
+    project !== importProject &&
+      h.p
+        .class("text-ink-muted")
+        .children(`Originally imported into ${projectName(data, importProject)}`),
+    others.length > 0 &&
+      h.details.children(
+        h.summary
+          .class("cursor-pointer py-2 font-medium text-accent-text")
+          .children("Move session"),
+        h.p.class("text-ink-muted").children("Choose a project to review the move."),
+        h.ul.class("mt-2").children(
+          others.map(({ projectId }) =>
+            h.li.key(projectId).children(
+              h.button
+                .class(action + " max-w-full py-2 text-start")
+                .on("click", propose(projectId))
+                .children(`Move to ${projectName(data, projectId)}`),
+            ),
+          ),
+        ),
+      ),
+  ];
+}
+
 export function timeline(
   h: H,
   data: ProjectSnapshot | null,
@@ -568,6 +610,7 @@ export function timeline(
       ),
       h.p.class("font-mono text-xs text-ink-muted").children(request.session),
       h.p.class("text-ink-muted").children(`Imported from ${importedFrom(data, session.machine)}`),
+      sessionProjects(h, data, request.session, session),
       h.h3.class("font-medium").children("Session tokens"),
       tokens(h, page.reported ? usage : null),
       session.incomplete &&

@@ -19,6 +19,10 @@ Use a signed-in FleetFrog account for history. Keep sign-in enabled once the ins
 
 Check the owner and client grant on the hub before returning search hits, snippets, usage, exports or evaluation examples. Keep private data out of the shared fleet feed. Moving a session must never silently expand who can read it. A hub operator with access to the underlying database or its backups can still read the stored content.
 
+[Migration 0005](../../apps/hub/src/persistence/migrations/0005_session_projects.ts) keeps the project approved for import on the session and records a separate assignment when the [owner moves it](codex-history.md#correct-a-sessions-project). The recording machine can resume uploads against its original approval. Lists, search, the session reader and token totals use the current project. Moving back clears the assignment. A purge clears both project IDs.
+
+The hub checks the destination against the owner's projects and applies the move only if the current project still matches the one the owner saw. A repeat request for the current destination succeeds. A different assignment returns a conflict. The check compares project IDs, so it cannot tell whether another tab moved the session away and back.
+
 ## From a file to a searchable session
 
 1. The machine checks its local collection policy, matches working folders to projects and produces the preview. It holds ambiguous matches locally. Enabling future collection and importing older sessions are separate decisions.

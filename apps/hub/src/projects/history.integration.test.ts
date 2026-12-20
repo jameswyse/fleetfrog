@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
-import { Deferred, Effect, Schema } from "effect";
+import { Deferred, Effect, Fiber, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -210,6 +210,248 @@ test(
 
       assert.match((yield* reader.client.read).projects, [{ projectId: project }]);
     }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "moving a partial session changes its project without redirecting the original source",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, owner, post, key, position, reader, editor, project, create } =
+        yield* setup;
+
+      const destination = randomUUID();
+      yield* create(destination, editor.client, "remote:example.test/lighting");
+      const { session, source } = key;
+      const result = line({ ...common, kind: "result", call: "one", body: "Pump ready" });
+      const batch = { ...key, target: 4 };
+
+      const first = yield* history.append(machineId, {
+        ...batch,
+        position,
+        pieces: [header, usage, call, result.slice(0, 12)],
+      });
+
+      assert(first._tag === "Position");
+
+      const { client } = reader;
+      const countsBefore = yield* client.historyUsage();
+      assert.match(countsBefore, [{ project, sessions: 1, ...counts, incomplete: 1 }]);
+
+      const move = { _tag: "Move", session, from: project, project: destination };
+      const response = yield* post(path, owner, move);
+      assert.equal(response.status, 200);
+      assert.deepEqual(yield* Effect.promise(() => response.json()), {
+        session,
+        project: destination,
+      });
+      assert.equal((yield* post(path, owner, move)).status, 200);
+      assert.deepEqual(yield* client.historyUsage({ project }), []);
+      assert.deepEqual(
+        yield* client.historyUsage({ project: destination }),
+        countsBefore.map((row) => ({ ...row, project: destination })),
+      );
+
+      assert.deepEqual(yield* history.position(machineId, key), first);
+      const rest = { ...batch, position: first.position, pieces: [result.slice(12)] };
+      const completed = yield* history.append(machineId, rest);
+      assert.equal(completed._tag, "Position");
+      assert.deepEqual(yield* history.append(machineId, rest), completed);
+
+      const page = yield* client.readSession({ session });
+      assert.match(page.session, {
+        project: destination,
+        importProject: project,
+        source,
+        machine: machineId,
+        incomplete: false,
+      });
+      assert.equal(page.events[2]?.counterpart, 3);
+      assert.equal(page.events[3]?.counterpart, 2);
+      assert.deepEqual((yield* client.listSessions({ project })).sessions, []);
+      assert.match((yield* client.listSessions({ project: destination })).sessions, [
+        { session, project: destination, folder, source },
+      ]);
+      const query = { text: "Pump ready" };
+      assert.deepEqual((yield* client.searchHistory({ ...query, project })).hits, []);
+      assert.match((yield* client.searchHistory({ ...query, project: destination })).hits, [
+        { session, project: destination, ordinal: 3 },
+      ]);
+      assert.match(yield* client.historyUsage(), [
+        { project: destination, sessions: 1, ...counts, incomplete: 0 },
+      ]);
+
+      const back = { ...move, from: destination, project };
+      assert.equal((yield* post(path, owner, back)).status, 200);
+      assert.match(yield* client.historyUsage(), [{ project, sessions: 1, ...counts }]);
+      assert.match((yield* client.readSession({ session })).session, {
+        project,
+        importProject: project,
+      });
+    }),
+  ),
+);
+
+test(
+  "only the owner can move a session to one of their projects and stale changes cannot overwrite it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        history,
+        machineId,
+        owner,
+        reader,
+        editor,
+        key,
+        position,
+        post,
+        signIn,
+        grant,
+        create,
+        project,
+        database,
+      } = yield* setup;
+
+      const { session } = key;
+      const first = randomUUID();
+      const second = randomUUID();
+      const outside = randomUUID();
+      const other = yield* signIn("other");
+      const stranger = yield* grant(other, "edit");
+      yield* create(first, editor.client, "remote:example.test/first");
+      yield* create(second, editor.client, "remote:example.test/second");
+      yield* create(outside, stranger.client);
+
+      const stored = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 2,
+        pieces: [header, usage],
+      });
+
+      assert.equal(stored._tag, "Position");
+      const move = { _tag: "Move", session, from: project, project: first } as const;
+      assert.equal((yield* Effect.flip(reader.client.changeHistory(move))).reason, "Denied");
+      const permitEditClient = { _tag: "Permit", grant: editor.id, read: true };
+      assert.equal((yield* post(path, owner, permitEditClient)).status, 200);
+      assert.match((yield* editor.client.readSession({ session })).session, { project });
+      assert.equal((yield* Effect.flip(editor.client.changeHistory(move))).reason, "Denied");
+      assert.equal((yield* post(path, owner, { ...move, project: outside })).status, 403);
+      assert.equal((yield* post(path, other, { ...move, project: outside })).status, 409);
+
+      const [one, two] = yield* Effect.all(
+        [post(path, owner, move), post(path, owner, { ...move, project: second })],
+        { concurrency: 2 },
+      );
+
+      assert.deepEqual(
+        [one.status, two.status].toSorted((a, b) => a - b),
+        [200, 409],
+      );
+      const current = one.status === 200 ? first : second;
+      assert.match((yield* reader.client.readSession({ session })).session, { project: current });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const [, late] = yield* overlapWrites(
+          sql`select purge_codex_session(owner,session) from history_sessions where session=${session}`,
+          post(path, owner, { ...move, from: current, project }),
+        );
+
+        assert.equal(late.status, 409);
+      }).pipe(Effect.provide(database));
+      assert.deepEqual(yield* reader.client.historyUsage(), []);
+      assert.equal((yield* history.position(machineId, key))._tag, "Held");
+    }),
+  ),
+);
+
+const readyToMove = Effect.gen(function* () {
+  const {
+    history,
+    machineId,
+    key,
+    position,
+    owner,
+    reader,
+    post,
+    project,
+    create,
+    database,
+    editor,
+  } = yield* setup;
+
+  const destination = randomUUID();
+  yield* create(destination, editor.client, "remote:example.test/destination");
+  const { session } = key;
+  yield* history.append(machineId, { ...key, position, target: 1, pieces: [header] });
+  const move = { _tag: "Move", session, from: project, project: destination } as const;
+
+  return { owner, post, reader, move, database };
+});
+
+test(
+  "a dashboard session being revoked cannot move a recording",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, post, reader, move, database } = yield* readyToMove;
+      const { session, from: project } = move;
+
+      const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(sql`delete from dashboard_sessions`, post(path, owner, move)),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply.status, 403);
+      assert.match((yield* reader.client.readSession({ session })).session, { project });
+    }),
+  ),
+);
+
+test(
+  "signing out waits for a move that is already waiting for the recording",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, post, reader, move, database } = yield* readyToMove;
+      const { session, project: destination } = move;
+
+      const startLogout = yield* Deferred.make<void>();
+
+      const logout = yield* Deferred.await(startLogout).pipe(
+        Effect.andThen(post("/auth/logout", owner, {})),
+        Effect.forkScoped,
+      );
+
+      const [, moved] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`select 1 from history_sessions where session=${session} for update`,
+          post(path, owner, move),
+          Effect.gen(function* () {
+            yield* Deferred.succeed(startLogout, undefined);
+
+            const waiting = yield* Effect.race(
+              Fiber.await(logout).pipe(Effect.as(false)),
+              sql`select 1 from pg_locks move join pg_locks logout
+                on move.pid = any(pg_blocking_pids(logout.pid))
+                where not move.granted and not logout.granted
+                  and pg_backend_pid() = any(pg_blocking_pids(move.pid))`.pipe(
+                Effect.repeat({ until: (locks) => locks.length > 0 }),
+                Effect.as(true),
+              ),
+            );
+
+            assert(waiting);
+          }),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(moved.status, 200);
+      assert.equal((yield* Fiber.join(logout)).status, 204);
+      assert.equal((yield* post(path, owner, move)).status, 403);
+      assert.match((yield* reader.client.readSession({ session })).session, {
+        project: destination,
+      });
+    }).pipe(Effect.scoped),
   ),
 );
 

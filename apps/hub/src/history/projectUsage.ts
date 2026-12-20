@@ -87,8 +87,8 @@ export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectI
   yield* sql`with sessions as (
     select owner,project,session,events,events<target as incomplete,
       case when usage_summary->>'version'=${usageVersion} then usage_summary end as summary
-    from history_sessions
-    where owner=${owner} and not purged ${projectId ? sql`and project=${projectId}` : sql``}
+    from retained_history_sessions
+    where owner=${owner} ${projectId ? sql`and project=${projectId}` : sql``}
   )
   select project,session,events,incomplete,summary,null as observations,null as part
     from sessions where summary is not null

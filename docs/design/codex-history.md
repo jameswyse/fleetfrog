@@ -100,6 +100,16 @@ Go back to the matches and clear the search. Check Tokens by project. The exampl
 
 Expand Tokens by model under Orchard. The `example` model should have 80 input and 40 output tokens. Check the same row in `projects[].byModel` from `history-usage` in the CLI and MCP. These rows divide the project total. If the records cannot identify the model, look for Model unknown on the dashboard or `null` in the `model` field. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
 
+## Correct a session's project
+
+Create a second project called Lantern. It doesn't need a linked checkout. Open the example session in Orchard and expand Move session. Choose Move to Lantern, check the project names and IDs, then confirm. The machine can be offline.
+
+Choose Back to sessions or Back to matches. The session should disappear from the Orchard results. Check that Lantern now has the 80 input and 40 output tokens. Search Lantern for `Result_50%/end.ts` and open the same result. The session should still show Orchard as its original project.
+
+Run `projects history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.importProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
+
+Move the session back to Orchard. If another tab moved it or the connection dropped, check the current project before trying again. If the source is active, the agent can finish an interrupted import. Later events in this session follow the move. New sessions from that source still go to Orchard. Moving a session leaves stopped imports off.
+
 ## Stop access or erase a session
 
 Stop imports while keeping the history, then remove history access from the reader.

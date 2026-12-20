@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 
 import { DateTime, Effect, Layer, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { traceReceiver } from "../dashboard/traceReceiver.testSupport.ts";
+import { overlapWrites } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { installation, installationWithMachine } from "./installation.testSupport.ts";
 
@@ -55,6 +57,25 @@ test(
 
       assert.match(yield* Effect.promise(() => response.json()), { _tag: "SignedIn" });
       assert.deepEqual(response.headers.getSetCookie(), []);
+    }),
+  ),
+);
+
+test(
+  "a dashboard session being revoked cannot issue a new client grant",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { post, signIn, database } = yield* installation;
+      const cookie = yield* signIn("owner");
+
+      const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`delete from dashboard_sessions`,
+          post("/rpc/projects/grants", cookie, { access: "edit" }),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply.status, 403);
     }),
   ),
 );
