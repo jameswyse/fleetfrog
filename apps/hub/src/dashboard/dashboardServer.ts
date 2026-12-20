@@ -114,6 +114,9 @@ export const DashboardServer = Layer.unwrap(
       rpc,
       projectIcons,
       AuthRoutes,
+      config.projects === null
+        ? Layer.empty
+        : (yield* Effect.promise(() => import("../projects/routes.ts"))).ProjectRoutes,
       securityHeaders({ scriptHashes }),
       bodyLimit(maximumBodyBytes),
     );

@@ -9,7 +9,7 @@ const config = createLintConfig({
   node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],
   effect: true,
-  env: ["tools/e2e/**", "tools/demo/**"],
+  env: ["apps/web/src/features/privateProjects/projectOwner.ts", "tools/e2e/**", "tools/demo/**"],
   boundaries: [
     {
       files: ["packages/protocol/src/**"],
@@ -49,6 +49,10 @@ const config = createLintConfig({
   ],
   ignorePatterns: ["apps/web/src/routeTree.gen.ts"],
   overrides: [
+    {
+      files: ["apps/hub/src/projects/runner.ts", "apps/hub/src/projects/alchemy.run.ts"],
+      rules: { "import/no-default-export": "off" },
+    },
     {
       files: ["apps/web/src/routes/**/*.tsx"],
       rules: {

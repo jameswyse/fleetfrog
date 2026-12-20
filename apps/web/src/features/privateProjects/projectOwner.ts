@@ -1,0 +1,20 @@
+import type { SessionState } from "#/rpc/session.ts";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+export function projectOwner(current: SessionState) {
+  return import.meta.env.VITE_FLEETFROG_PROJECTS === "1" &&
+    current._tag === "Known" &&
+    current.session._tag === "SignedIn"
+    ? current.session.user.id
+    : null;
+}
+
+export const sessionChannel =
+  import.meta.env.VITE_FLEETFROG_PROJECTS === "1" && "BroadcastChannel" in window
+    ? new BroadcastChannel("fleetfrog.session")
+    : null;
+
+export function announceSession(owner: UserId | null) {
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel only reaches this origin and takes no target origin.
+  sessionChannel?.postMessage(owner);
+}
