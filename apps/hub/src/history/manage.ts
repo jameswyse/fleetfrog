@@ -64,7 +64,7 @@ export function sourceFolders(
 
         if (item.projectId === project) {
           linked ||= other === folder;
-        } else if (!folder.startsWith(other + "/")) {
+        } else {
           conflicts.add(other);
         }
       }
@@ -74,8 +74,7 @@ export function sourceFolders(
       if (
         target._tag === "Folder" &&
         target.machineId === machine &&
-        (item.projectId !== project || target.path !== folder) &&
-        !folder.startsWith(target.path + "/")
+        (item.projectId !== project || target.path !== folder)
       ) {
         conflicts.add(target.path);
       }
@@ -97,11 +96,11 @@ export const approveSource = Effect.fnUntraced(function* (
     return yield* denied;
   }
 
-  const nested = [...conflicts].filter((other) => other.startsWith(folder + "/")).toSorted();
+  const exclusions = [...conflicts].toSorted();
   const sql = yield* SqlClient.SqlClient;
 
   const [saved] = yield* sql`insert into history_sources(id,owner,machine,project,folder,conflicts)
-    values(${randomUUID()},${owner},${machine},${project},${folder},array(select jsonb_array_elements_text(${JSON.stringify(nested)}::jsonb)))
+    values(${randomUUID()},${owner},${machine},${project},${folder},array(select jsonb_array_elements_text(${JSON.stringify(exclusions)}::jsonb)))
     on conflict(owner,machine,project,folder) where active
     do update set conflicts=excluded.conflicts where history_sources.conflicts=excluded.conflicts
     returning id as source`.pipe(

@@ -143,6 +143,7 @@ export class ProjectRecord extends Domain.Aggregate("Project", {
 }) {}
 
 export class OwnerProjects extends Domain.View("OwnerProjects", {
+  version: 1,
   from: [ProjectRecord],
   key: UserId,
   keyOf: { ProjectChanged: ({ event }) => event.owner },

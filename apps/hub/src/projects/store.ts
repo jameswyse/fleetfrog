@@ -1,5 +1,5 @@
 import { InMemory } from "@alchemy.run/domain/InMemory";
-import { Cause, Context, Effect, Layer, Option } from "effect";
+import { Cause, Context, Effect, Layer, Option, Schedule } from "effect";
 
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
@@ -38,52 +38,66 @@ export const domainStore = Layer.effect(ProjectStore)(
     const records = yield* ProjectRecord;
     const view = yield* OwnerProjects;
 
-    const list = Effect.fn("Projects.list")(function* (owner: UserId) {
-      const projects = yield* view.get(owner).pipe(Effect.mapError(() => unavailable));
+    const list = Effect.fn("Projects.list")(
+      function* (owner: UserId) {
+        const { complete } = yield* view.history;
+        const projects = yield* view.get(owner).pipe(Effect.mapError(() => unavailable));
 
-      return Option.getOrElse(projects, () => []);
-    });
+        if (!complete) {
+          return yield* unavailable;
+        }
+
+        return Option.getOrElse(projects, () => []);
+      },
+      Effect.retry({ schedule: Schedule.exponential("25 millis"), times: 6 }),
+    );
 
     return ProjectStore.of({
       list,
-      forHistory: Effect.fn("Projects.forHistory")(function* (owner) {
-        if (!(yield* view.history).complete) {
-          return yield* unavailable;
-        }
+      forHistory: Effect.fn("Projects.forHistory")(
+        function* (owner) {
+          const projects = yield* list(owner);
 
-        const projects = yield* list(owner);
+          if (projects.length === 0) {
+            return yield* unavailable;
+          }
 
-        if (projects.length === 0) {
-          return yield* unavailable;
-        }
+          yield* Effect.forEach(
+            projects,
+            Effect.fnUntraced(function* ({ projectId, revision }) {
+              const current = yield* records.get(projectKey(owner, projectId));
 
-        yield* Effect.forEach(
-          projects,
-          Effect.fnUntraced(function* ({ projectId, revision }) {
-            const current = yield* records.get(projectKey(owner, projectId));
+              return yield* current?.revision === revision ? Effect.void : Effect.fail(unavailable);
+            }),
+            { concurrency: 4, discard: true },
+          );
 
-            return yield* current?.revision === revision ? Effect.void : Effect.fail(unavailable);
-          }),
-          { concurrency: 4, discard: true },
-        );
-
-        return projects;
-      }),
+          return projects;
+        },
+        Effect.timeout("5 seconds"),
+        Effect.mapError(() => unavailable),
+      ),
       execute: Effect.fn("Projects.commit")(function* (owner, edit) {
         const { projectId, commandId } = edit;
 
         if (
           edit._tag === "Link" ||
-          edit._tag === "Correct" ||
-          edit._tag === "AddReference" ||
-          edit._tag === "EditReference"
+          ((edit._tag === "AddReference" || edit._tag === "EditReference") &&
+            edit.target._tag === "Folder")
         ) {
-          const visible = (yield* list(owner)).some((project) => project.projectId === projectId);
+          const current = yield* records.get(projectKey(owner, projectId));
 
-          if (!visible) {
-            const project = yield* records.get(projectKey(owner, projectId));
+          if (!current) {
+            return yield* conflict;
+          }
 
-            return yield* project === null ? conflict : unavailable;
+          if (
+            current.links.length === 0 &&
+            !current.references.some(({ target }) => target._tag === "Folder") &&
+            !current.retired.includes(edit.linkId) &&
+            !(yield* list(owner)).some((item) => item.projectId === projectId)
+          ) {
+            return yield* unavailable;
           }
         }
 

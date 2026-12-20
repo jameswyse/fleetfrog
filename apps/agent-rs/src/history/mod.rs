@@ -64,10 +64,17 @@ pub async fn run(
         .await
         .map_err(|_| "Cannot preview history. Check the local Codex files.")??;
         if let Some(preview) = approved {
-            if read_source().await? != target {
-                return Err("The source changed. Run the import again to review the new preview.");
-            }
-            upload::run(&client, source, preview).await?;
+            let current = read_source().await?;
+            let confirmed = tokio::task::spawn_blocking(move || {
+                if current != target {
+                    return None;
+                }
+                preview.recheck(&current)
+            })
+            .await
+            .map_err(|_| UNAVAILABLE)?
+            .ok_or("The source changed. Run the import again to review the new preview.")?;
+            upload::run(&client, source, confirmed).await?;
         }
         Ok(())
     }

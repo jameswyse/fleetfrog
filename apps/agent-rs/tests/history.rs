@@ -1,8 +1,19 @@
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::{fs, io::Write, os::fd::FromRawFd, process::Stdio, time::Duration};
-use tokio::{io::AsyncWriteExt, net::TcpListener, process::Command, time::timeout};
-use tokio_tungstenite::{accept_async, tungstenite::Message};
+use std::{
+    fs,
+    io::Write,
+    os::{fd::FromRawFd, unix::fs::symlink},
+    process::Stdio,
+    time::Duration,
+};
+use tokio::{
+    io::AsyncWriteExt,
+    net::{TcpListener, TcpStream},
+    process::Command,
+    time::timeout,
+};
+use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
 
 fn terminal() -> (fs::File, fs::File) {
     let (mut master, mut slave) = (-1, -1);
@@ -22,8 +33,34 @@ fn terminal() -> (fs::File, fs::File) {
     }
 }
 
+async fn reply(
+    ws: &mut WebSocketStream<TcpStream>,
+    tag: &str,
+    value: Value,
+    before_reply: impl FnOnce(),
+) -> Value {
+    let msg = ws.next().await.unwrap().unwrap();
+    let request: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
+    assert_eq!(request["tag"], tag);
+    before_reply();
+    let response =
+        json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success","value":value}});
+    ws.send(Message::text(response.to_string())).await.unwrap();
+    request["payload"].clone()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Preview,
+    Redirect,
+    NewExclusion,
+    Stable,
+    ChangedDirectory,
+}
+
 #[tokio::test]
-async fn preview_redirected_input_and_changed_exclusions_never_upload_history() {
+async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
+    use Case::*;
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
     let home = std::env::temp_dir().join(format!(
@@ -32,10 +69,18 @@ async fn preview_redirected_input_and_changed_exclusions_never_upload_history() 
         addr.port()
     ));
     fs::create_dir(&home).unwrap();
+    let folder = home.join("orchard");
+    let api = folder.join("api");
+    let excluded = folder.join("design");
+    let alias = home.join("alias");
+    fs::create_dir_all(folder.join("backend")).unwrap();
+    fs::create_dir(&excluded).unwrap();
+    symlink(folder.join("backend"), &api).unwrap();
+    symlink(folder.join("backend"), &alias).unwrap();
     fs::create_dir(home.join("sessions")).unwrap();
     fs::write(
         home.join("sessions/session.jsonl"),
-        include_bytes!("fixtures/codex.jsonl"),
+        include_str!("fixtures/codex.jsonl").replace("/orchard/api", api.to_str().unwrap()),
     )
     .unwrap();
     let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -45,7 +90,9 @@ async fn preview_redirected_input_and_changed_exclusions_never_upload_history() 
             .to_string(),
     )
     .unwrap();
-    for (operation, confirmed) in [("preview", false), ("import", false), ("import", true)] {
+    for case in [Preview, Redirect, NewExclusion, Stable, ChangedDirectory] {
+        let operation = if case == Preview { "preview" } else { "import" };
+        let confirmed = !matches!(case, Preview | Redirect);
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_fleetfrog"));
         let mut input = confirmed.then(terminal);
         if let Some((_, slave)) = &input {
@@ -79,21 +126,32 @@ async fn preview_redirected_input_and_changed_exclusions_never_upload_history() 
         let hub = async {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = accept_async(socket).await.unwrap();
+            let mut conflicts = vec![home.join("unrelated"), excluded.clone()];
             for round in 0..=usize::from(confirmed) {
-                let conflicts = if round == 0 {
-                    vec!["/unrelated"]
-                } else {
-                    vec!["/unrelated", "/orchard/api"]
-                };
-                let msg = ws.next().await.unwrap().unwrap();
-                let request: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
-                assert_eq!(request["tag"], "HistorySource");
-                assert_eq!(request["payload"], json!({"source":id}));
-                let value = json!({"account":"test","owner":"one","project":"fruit","folder":"/orchard","conflicts":conflicts});
-                let reply = json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success","value":value}});
-                ws.send(Message::text(reply.to_string())).await.unwrap();
+                if round == 1 && case == NewExclusion {
+                    conflicts.push(alias.clone());
+                }
+                let value = json!({"account":"test","owner":"one","project":"fruit","folder":folder,"conflicts":conflicts});
+                let request = reply(&mut ws, "HistorySource", value, || {
+                    if round == 1 && case == ChangedDirectory {
+                        let next = home.join("next");
+                        symlink(&excluded, &next).unwrap();
+                        fs::rename(next, &api).unwrap();
+                    }
+                })
+                .await;
+                assert_eq!(request, json!({"source":id}));
             }
-            assert!(ws.next().await.unwrap().unwrap().is_close());
+            if case == Stable {
+                let position = json!({"_tag":"Position","position":{"pieces":0,"chain":""}});
+                let key = reply(&mut ws, "HistoryPosition", position, || {}).await;
+                assert_eq!(key, json!({"version":2,"source":id,"session":id}));
+                let batch = reply(&mut ws, "HistoryBatch", json!({"_tag":"Held"}), || {}).await;
+                assert_eq!(batch["version"], 2);
+                assert_eq!(batch["source"], id);
+                assert_eq!(batch["session"], id);
+            }
+            assert!(ws.next().await.unwrap().unwrap().is_close(), "{case:?}");
         };
         let (_, result) = timeout(Duration::from_secs(8), async {
             tokio::join!(hub, child.wait_with_output())
@@ -103,9 +161,12 @@ async fn preview_redirected_input_and_changed_exclusions_never_upload_history() 
         let result = result.unwrap();
         assert_eq!(
             result.status.success(),
-            operation == "preview",
+            matches!(case, Preview | Stable),
             "{result:?}"
         );
+        if case == Stable {
+            continue;
+        }
         if confirmed {
             assert!(
                 String::from_utf8_lossy(&result.stderr).contains("source changed"),

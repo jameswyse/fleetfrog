@@ -621,27 +621,48 @@ test(
       yield* post(path, owner, { _tag: "Stop", source: key.source });
       const fresh = yield* post(path, owner, approve);
       assert.equal(fresh.status, 200);
-      const input = yield* Effect.promise(() => fresh.json());
+
+      const input = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
+        yield* Effect.promise(() => fresh.json()),
+      );
+
       const approved = yield* history.source(machineId, input);
       assert(approved && "conflicts" in approved);
       assert.deepEqual(approved.conflicts, [nested]);
-      const alias = "/design-alias";
-      yield* editor.client.execute({
+      const alias = "/private-path";
+      const aliasId = randomUUID();
+
+      const linked = yield* editor.client.execute({
         ...add,
         commandId: randomUUID(),
-        linkId: randomUUID(),
+        linkId: aliasId,
         target: { ...add.target, path: alias },
       });
+
       const changed = yield* history.source(machineId, input);
       assert(changed && "conflicts" in changed);
       assert.deepEqual(changed.conflicts, [alias, nested]);
+      yield* post(path, owner, { _tag: "Stop", source: input.source });
+      const reapproved = yield* post(path, owner, approve);
+      const active = yield* Effect.promise(() => reapproved.json());
+      yield* editor.client.execute({
+        _tag: "RemoveReference",
+        projectId,
+        commandId: randomUUID(),
+        linkId: aliasId,
+        revision: linked.revision,
+      });
+      const retained = yield* history.source(machineId, active);
+      assert(retained && "conflicts" in retained);
+      assert.deepEqual(retained.conflicts, [alias, nested]);
+      assert.equal((yield* post(path, owner, approve)).status, 409);
       yield* editor.client.execute({
         ...add,
         commandId: randomUUID(),
         linkId: randomUUID(),
         target: { ...add.target, path: folder },
       });
-      assert.equal(yield* history.source(machineId, input), null);
+      assert.equal(yield* history.source(machineId, active), null);
       assert.equal((yield* post(path, owner, approve)).status, 403);
     }),
   ),
