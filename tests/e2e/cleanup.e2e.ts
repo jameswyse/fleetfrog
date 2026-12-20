@@ -95,10 +95,10 @@ test("[deterministic] discard changes moves them to the trash and restores them 
   expect(readFileSync(path.join(fixtures.discard, "ignored.txt"), "utf8")).toBe(
     "Ignored content to keep\n",
   );
-  expect(git(fixtures.discard, "stash", "list")).toBe("");
   await app.open("/cleanup/trash");
   const entry = screen.getByRole("listitem").filter({ hasText: "Stash in discard-project" });
   await expect(entry).toBeVisible();
+  expect(git(fixtures.discard, "stash", "list")).toBe("");
   await entry.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(entry).toBeHidden();
   expect(git(fixtures.discard, "show", "stash@{0}:README.md")).toBe("Tracked changes to discard");
