@@ -84,21 +84,25 @@ jq -n --arg session "$session" '{_tag:"Purge",$session}' | history_request
 
 ## Restore a backup without reopening deleted sessions
 
-Keep the restored installation offline. Connect `psql` to the disposable restored database as the hub role. Check the host and database before running any script. Quarantine clears dashboard sessions and client grants, stops sources and blocks history access.
+For the single-host installation, follow [Restore offline and review access](../hosting.md#restore-offline-and-review-access). The installer runs both SQL scripts and checks that only Postgres is running.
+
+For a standalone database trial, stop the hub and runner. Connect `psql` to the disposable restored database as the hub role. Check the host and database before running any script. Quarantine clears dashboard sessions and client grants, stops sources and blocks history access.
 
 ```sh
 psql -X -f apps/hub/sql/quarantine.sql
 ```
 
-Compare the listed users and machines with a trusted record newer than the backup. Reconcile removed machines and accounts before reopening access. Deleting a user also deletes their imported history. Record account removals outside the backup and apply them to the restore before reconciling sessions.
+Compare the listed users and machines with a trusted record newer than the backup. Reconcile removed accounts before reopening access. Deleting a user also deletes their imported history. Record account removals outside the backup and apply them to the restore before reconciling sessions.
+
+List the pairings to retain in `$trial/retained.json` as a JSON array of distinct lowercase machine UUIDs from this snapshot. The script deletes every other pairing. Use `[]` only if no machine should reconnect.
 
 Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Exclude a missing owner only after confirming the account was created after the snapshot or its removal has already been applied. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
 
-If the backup predates history, apply migration 0003 offline and run quarantine again. Keep the installation isolated if the trusted record is missing or incomplete.
+Use a database with migration 0003 applied. For an older single-host backup, [upgrade an isolated recovery copy](../hosting.md#recover-a-projects-backup-from-before-history). Keep the installation isolated if the trusted record is missing or incomplete.
 
-```sh
-purges="$(jq -ce 'if type == "array" then . else error("Expected purge receipts") end' "$trial/purges.json")" &&
-  psql -X -v purged_sessions="$purges" -f apps/hub/sql/reconcile-history.sql
+```bash
+set -eo pipefail
+pnpm exec bash tools/hosting/reconcile.sh "$trial/retained.json" "$trial/purges.json" | psql -X
 ```
 
-The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before allowing clients back in. If the records disagree, keep the hub offline and rerun quarantine. Once all checks pass, start the hub and issue fresh grants and source approvals.
+Pairing removals and purges commit together. The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before allowing clients back in. If the records disagree, keep the hub offline and start again from the backup. Once all checks pass, start the applications and issue fresh grants and source approvals.

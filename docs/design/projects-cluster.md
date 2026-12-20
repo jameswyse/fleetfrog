@@ -1,53 +1,36 @@
-# Test Projects recovery on one runner
+# Test Projects and agent recovery
 
-This stack can't run the current hub, which now stores its data in Postgres instead of SQLite. To repeat the 20/12/2026 test, check out commit a93dbbe. The v1 hosting work replaces this stack.
+Run this drill on a disposable Linux machine with Docker 29, Buildx, Bash, GNU coreutils, OpenSSL, Rust and the repository's pnpm. It needs permission to run privileged Docker containers. It starts three single-node Swarms inside network-disabled containers, never on the outer daemon. It uses synthetic data and stops the daemons on exit.
 
-Use the [Alchemy stack](../../apps/hub/src/projects/alchemy.run.ts) and [recovery script](../../tools/projects-cluster/recovery.sh) with synthetic data only. The stack runs one FleetFrog hub, one Effect Cluster runner and Postgres 17 on a private Docker overlay. It publishes no ports. The [existing Compose installation](../../compose.yaml) runs a single hub.
+For a real installation, follow the [single-host runbook](../hosting.md). Keep real sign-in files, pairings and history out of the drill.
 
-## Prepare two disposable Swarm managers
+## Run from the checkout root
 
-Use two empty, single-node Linux Docker Swarms. Each needs its own daemon, storage and private management connection. Initialise Swarm only inside disposable machines. The script checks the node count, existing services and volumes. It records the manager ID to prevent stopping the wrong stack.
-
-Run these commands from the repository root with Bash, pnpm, Docker, `cmp` and GNU `sha256sum`. Set `SOURCE` and `TARGET` to the two private Docker endpoints, such as Unix sockets. Unset `DOCKER_CONTEXT` so it cannot override the selected endpoint. Use a private directory outside Git. Use the recovery script for every deploy. Alchemy 2.0.0-beta.88 can include the database URL and gateway token in a service creation error. The script disables CLI telemetry before invoking Alchemy, discards console output and directs the project log to `/dev/null`. Treat Alchemy state, global logs and the test client as secrets.
+Use the default local Docker daemon. Keep the work directory outside Git and private. It holds the test credentials, both agent pairings and the backup. Discard it after the test.
 
 ```sh
-set -euo pipefail
+set -eu
 umask 077
-export ALCHEMY_TELEMETRY_DISABLED=1
-unset DOCKER_CONTEXT
+export ALCHEMY_TELEMETRY_DISABLED=1 FLEETFROG_INSTANCE=dev
+unset DOCKER_HOST DOCKER_CONTEXT
 work=$(mktemp -d)
-export DOCKER_HOST="${SOURCE:?Select the source daemon}"
-export ALCHEMY_DIR="$work/source"
-export BACKUP="$work/backup"
 pnpm install --frozen-lockfile
-pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 -t fleetfrog-hub:projects .
-pnpm exec docker save fleetfrog-hub:projects | DOCKER_HOST="${TARGET:?Select the recovery daemon}" pnpm exec docker load
-pnpm exec bash tools/projects-cluster/recovery.sh install
+pnpm --filter @fleetfrog/agent-rs build
+pnpm exec docker pull postgres:17
+pnpm exec docker pull node:26.13.1-trixie-slim
+pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
+  --output "type=docker,dest=$work/hub.tar" -t fleetfrog-hub:v1 .
+pnpm exec bash tools/projects-cluster/recovery.sh "$work/drill" "$work/hub.tar"
 ```
 
-The first deploy starts the hub with Projects off. The [probe](../../tools/projects-cluster/probe.mjs) enables password sign-in through `/auth/methods` inside the container. The second deploy selects `FLEETFROG_PROJECTS=cluster`. The probe signs in, creates Orchard with a client grant and revokes the grant. Expect revision 1 and a refusal for both a read and a retry with the revoked grant. The owner's retry uses the original project and command IDs.
+## Check the result
 
-Repeat `install` with the same manager and state directory to verify the existing deployment. This preserves keys and data and does not apply code changes. If initial setup failed, start again on a fresh disposable manager.
+The [drill](../../tools/projects-cluster/recovery.sh) calls the same installer as the operator. It checks that a missing image and a short password leave setup ready for a retry. It sets up one owner, creates Orchard through an edit grant and revokes that grant. Repeating setup must keep the same service IDs, TLS certificate and gateway token. The runner must refuse to start without its gateway token.
 
-## Restart and recover
+The [Projects probe](../../tools/projects-cluster/probe.mjs) compares the project with the checksum taken immediately after creation. After repeated setup, a Docker manager restart, forced runner replacement, an image upgrade and restore, the owner's original command must return its revision 1 receipt. A revoked client must receive HTTP 403 for both a read and a retry. The upgrade changes the hub image label to exercise image replacement with the same application version.
 
-```sh
-pnpm exec bash tools/projects-cluster/recovery.sh restart
-pnpm exec bash tools/projects-cluster/recovery.sh verify
-pnpm exec bash tools/projects-cluster/recovery.sh backup
-export DOCKER_HOST="$TARGET"
-export ALCHEMY_DIR="$work/recovered"
-pnpm exec bash tools/projects-cluster/recovery.sh restore
-```
+The [machine probe](../../tools/projects-cluster/machines.mjs) pairs two Rust agents using disposable homes and the dev instance. The drill inserts two synthetic sessions in Postgres. After the backup, the source revokes a second grant, purges one of the sessions and a third ID absent from the snapshot, then removes one machine. The restore moves the images from Docker's classic store to containerd with both machines still in the snapshot.
 
-The restart kills the runner. Swarm replaces it and the new task must acquire the shards. If a read times out during recovery, repeat `verify`. Check that all three services have one running replica with `pnpm exec docker service ls`. A running task alone does not prove that a project can be read.
+Starting before review, approving an unknown machine and supplying missing or malformed records must all fail. Both pairings must survive these failed attempts and history must stay blocked. The valid purge file includes enough padding to exceed the Linux limit for a single command argument. Approval must record both purges. A signed-in search must find only the retained session.
 
-Stop all client writes first. Backup records a checksum of the test project, then stops the hub and runner, leaving the source offline. Keep the whole backup together. The hub volume contains SQLite, grants and the agent TLS key. Postgres contains project decisions, receipts and views. Alchemy state holds the service configuration and credentials. The test client file lets the probe retry the same command after recovery. Keep the synthetic owner's password file separately for a fresh sign-in after recovery. Leave diagnostic logs out of the backup.
-
-Restore checks the files against one checksum list, recreates the volumes and Postgres first, restores the hub files and database, then deploys the whole stack and compares the restored name, revision and links with the source checksum before repeating the access checks. Machine observations can change on reconnection and do not enter that checksum. Discard both disposable machines and the private test directory after verification.
-
-## Check the limits of the result
-
-On 20/12/2026 the test ran on two isolated Docker daemons on the same host. A separate browser and Rust agent check used loopback tunnels to the hub's dashboard and TLS agent ports. After restore, the agent reconnected without pairing and reported the same three copies across two links. The revoked client still received HTTP 403. In a separate run, a synthetic machine paired and authenticated before removal. After runner replacement and again after restore, its token returned `Unauthorised` and its ID returned `MachineNotFound`. The scripted check covers project recovery and grant revocation. Both machine checks ran separately.
-
-One sample after a write showed 130 MiB for the hub, 86 MiB for the runner and 68 MiB for Postgres in `docker stats --no-stream`. Repeat with the same workload before comparing installations. This experiment does not establish failover between runners, a full host reboot, a release upgrade or cloud operation.
+After review, look for the message confirming that the retained agent reconnected and the removed agent, old session and revoked grants were refused. A private restart must remove a port left published on the stopped service. The drill then publishes the dashboard inside the private manager and checks the certificate on the agent listener. No ports reach the outer host. A separate restore proves that an explicit `[]` removes every pairing.

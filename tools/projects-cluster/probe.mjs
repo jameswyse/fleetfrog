@@ -18,18 +18,10 @@ async function post(path, body, headers = {}, status = 200) {
 const phase = process.argv[1];
 const email = "orchard@example.com";
 
-if (phase === "setup") {
+if (phase === "owner") {
   const password = randomUUID();
 
-  const response = await post("/auth/methods", {
-    _tag: "EnablePasswords",
-    email,
-    password,
-    displayName: "Orchard owner",
-  });
-
-  assert.equal((await response.json())._tag, "SignedIn");
-  process.stdout.write(password);
+  process.stdout.write(JSON.stringify({ email, password, displayName: "Orchard owner" }));
 } else {
   const input = readFileSync(0, "utf8");
   const grants = "/rpc/projects/grants";
@@ -57,8 +49,35 @@ if (phase === "setup") {
     return createHash("sha256").update(JSON.stringify(project)).digest("hex");
   }
 
+  async function searchRecovery(cookie, project) {
+    const query = { _tag: "Search", text: "Orchard recovery", project };
+    const { hits } = await (await post("/rpc/history", query, { cookie })).json();
+
+    return hits;
+  }
+
+  function sessionText(name) {
+    const { machineId } = JSON.parse(readFileSync("/tmp/" + name + "/agent.json", "utf8"));
+
+    return "Orchard recovery " + machineId;
+  }
+
   if (phase === "write") {
-    const login = await post("/auth/login", { email, password: input });
+    const { password } = JSON.parse(input);
+
+    const login = await post(
+      "/auth/login",
+      { email, password },
+      {
+        origin: "https://127.0.0.1:7420",
+        "x-forwarded-proto": "https",
+      },
+    );
+
+    assert(
+      login.headers.getSetCookie()[0].split(/;\s*/).includes("Secure"),
+      "Expected a secure session cookie",
+    );
     const cookie = login.headers.getSetCookie()[0].split(";")[0];
     const grant = await (await post(grants, { access: "edit" }, { cookie })).json();
 
@@ -81,7 +100,43 @@ if (phase === "setup") {
       "Initial project did not match",
     );
     await post(grants, { revoke: grant.id }, { cookie });
-    process.stdout.write(JSON.stringify({ cookie, token: grant.token, command }));
+    const later = await (await post(grants, { access: "edit" }, { cookie })).json();
+    await post(projects, null, { authorization: "Bearer " + later.token });
+    process.stdout.write(JSON.stringify({ cookie, token: grant.token, command, later, password }));
+  } else if (phase === "revoke") {
+    const { cookie, later, command } = JSON.parse(input);
+    await post(grants, { revoke: later.id }, { cookie });
+    await post(projects, null, { authorization: "Bearer " + later.token }, 403);
+    const hits = await searchRecovery(cookie, command.projectId);
+    assert.equal(hits.length, 2);
+    const removed = hits.find((hit) => hit.snippet === sessionText("removed"));
+    assert(removed);
+    const receipts = [];
+
+    for (const session of [removed.session, randomUUID()]) {
+      const receipt = await (
+        await post("/rpc/history", { _tag: "Purge", session }, { cookie })
+      ).json();
+
+      assert.equal(receipt.session, session);
+      receipts.push(receipt);
+    }
+
+    process.stdout.write(JSON.stringify(receipts));
+  } else if (phase === "recover") {
+    const client = JSON.parse(input);
+    await post(projects, null, { cookie: client.cookie }, 403);
+    const rolledBack = { authorization: "Bearer " + client.later.token };
+    await post(projects, null, rolledBack, 403);
+    await post(projects, client.command, rolledBack, 403);
+    const login = await post("/auth/login", { email, password: client.password });
+    const cookie = login.headers.getSetCookie()[0].split(";")[0];
+    const hits = await searchRecovery(cookie, client.command.projectId);
+    assert.deepEqual(
+      hits.map((hit) => hit.snippet),
+      [sessionText("retained")],
+    );
+    process.stdout.write(JSON.stringify({ ...client, cookie }));
   } else if (phase === "checkpoint") {
     const { cookie, command } = JSON.parse(input);
     process.stdout.write(digest(await readProject(cookie, command.projectId)));
