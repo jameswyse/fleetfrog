@@ -1,6 +1,6 @@
 # Searching a synthetic history import
 
-On 20/12/2026, SQLite imported the most events per second. PostgreSQL with a trigram index found literal error messages that word-based phrase search missed. It also kept a second connection responsive during a million-event import. This supports trying one Postgres database for the hub, history and Cluster.
+On 20/12/2026, SQLite imported the most events per second. PostgreSQL with a trigram index found literal error messages that word-based phrase search missed. It also kept a second connection responsive during a million-event import. A [follow-up on Postgres 17](#postgres-17-with-the-runner-active) measured signed-in searches with the hub and Cluster runner sharing a database.
 
 ## The workload
 
@@ -55,7 +55,7 @@ Postgres missed `retry deadline` after 350 repetitions of `retry`, and `cli star
 
 Checking the original text found both phrases. In a separate warm run across one owner's projects, a rare literal took 84.82 ms at p95 with a substring scan. An extra [trigram index](https://www.postgresql.org/docs/17/pgtrgm.html) took 56 MiB and reduced that to 2.27 ms with a substring pattern. A common literal was already fast with a scan at 0.27 ms. These measurements used the smaller Postgres dataset after deleting one session. The extra index was built afterwards, so the import figures exclude its write cost.
 
-An additional fixture contained 80,000 distinct hexadecimal strings and a path ending in `Result_50%/end.ts`. The 2,640,022-byte result exceeded the limit for a single search vector. The trigram-backed table accepted the text. Literal matching found that path, both repetitive examples and a phrase spanning the 32 KiB offset. A separate check confirmed that [escaping pattern characters](https://www.postgresql.org/docs/17/functions-matching.html) distinguished a literal underscore and percent sign from wildcards. This tested complete text in a single row. Reassembly from agent messages remains untested.
+An additional fixture contained 80,000 distinct hexadecimal strings and a path ending in `Result_50%/end.ts`. The 2,640,022-byte result exceeded the limit for a single search vector. The trigram-backed table accepted the text. Literal matching found that path, both repetitive examples and a phrase spanning the 32 KiB offset. A separate check confirmed that [escaping pattern characters](https://www.postgresql.org/docs/17/functions-matching.html) distinguished a literal underscore and percent sign from wildcards. This test used complete text in a single row. A [separate run](#a-large-session-through-the-rust-agent) exercised reassembly from Rust uploads.
 
 ## Integrity and recovery
 
@@ -63,6 +63,30 @@ An additional fixture contained 80,000 distinct hexadecimal strings and a path e
 - A revoked source could not retry. With two live Postgres transactions, an upload waiting on a revocation saw the denial after commit. In the opposite order, revocation waited for the upload to finish, then denied the retry.
 - Deleting one session and attempting to import it again left 199,900 events and 49,975 requests. Its search hit stayed gone. Another owner could still find the corresponding phrase.
 - After revoking a second source, a logical dump of each small Postgres trial with a stored vector or trigrams restored into a fresh database on the same server. An ordered export of the retained events had the same SHA-256 digest. Search results, grants, source positions, deletion markers and usage totals also matched. The trigram restore required the extension in the new database.
-- Two test roles could read their own tables. The runner role could create a table in its own schema and could not read history. The hub role could not read the runner's table. The actual Cluster migrations still need a run with these privileges.
+- Two test roles could read their own tables. The runner role could create a table in its own schema and could not read history. The hub role could not read the runner's table. The [hosting trial](hosting-trial.md) checked the roles after Cluster created its tables.
 
 This trial assumed stable session, event and request identities. It did not resolve rewritten records, cumulative usage, partial files or overlap between providers. A database restore on the same machine covers only part of the [v1 recovery test](v1.md#local-and-cloud-hosting).
+
+## Postgres 17 with the runner active
+
+On 20/12/2026, a private Linux Swarm ran the v1 hub and a separate Cluster runner against Postgres 17.12 with Node 26.13.1. The hub used the history tables and trigram index from migration 0003. The same hub and runner served each complete run.
+
+The driver used ten project IDs for each of four synthetic owners. Each session added a header and 25 turns. Each turn had four searchable messages and a separate usage event. The driver wrote one session per transaction through the Effect SQL client. It checked the active source and retried every twentieth session. The rates include data generation, those retries and signed-in HTTP searches during import. They exclude Rust parsing and transport.
+
+| Sessions | Messages per second | Session write p95 | Search during import p95 | Rare search after p95 | Common search after p95 | Event storage |
+| -------: | ------------------: | ----------------: | -----------------------: | --------------------: | ----------------------: | ------------: |
+|    2,000 |               3,966 |          49.72 ms |                 24.53 ms |              17.26 ms |                44.56 ms |       264 MiB |
+|    2,000 |               4,113 |          47.12 ms |                 23.93 ms |              19.28 ms |                37.43 ms |       264 MiB |
+|   10,000 |               4,081 |          45.84 ms |                 28.03 ms |              28.20 ms |                33.41 ms |     1,295 MiB |
+
+Each interleaved query looked for a recent result with a literal underscore and percent sign. After updating database statistics, the driver discarded ten warm-up requests and measured 100 per phrase. A rare search had to return exactly the right session, ordinal and snippet. For `checksum mismatch`, the hub had to return the latest 50 results in order and a cursor for the next page. Each run checked that another owner's session was absent from search, verified the token counts for one session and tried to reimport it after deletion. The session stayed deleted.
+
+The largest run stored 1,000,000 messages, 250,000 usage events and 10,000 headers in 245.04 seconds. Event storage includes the indexes on `history_events`. It excludes the other tables and backups. While this ran, 2,452 indexed lookups against 10,000 synthetic identifiers took 2.37 ms at p95 and at most 30.59 ms. The 82 requests for the owner's project list took 26.64 ms at p95 and at most 40.69 ms.
+
+The earlier trials timed direct database searches on different hardware and returned fewer rows. These figures include the hub's permission checks and HTTP response. They cannot establish the cost of changing Postgres versions.
+
+## A large session through the Rust agent
+
+A separate Linux run used the v1 Rust importer, Postgres 17 and the in-process Projects service. The larger of two eligible synthetic files was 67,105,186 bytes. Preview identified an archived duplicate and held a path alias for review. One upload was interrupted and the next lost a reply. The retry completed, and a further replay sent only 1,120 bytes including connection setup. Each session still counted 80 input and 40 output tokens.
+
+Two concurrent readers fetched every page of the larger session. The digest of the ordered events and usage matched the first complete read in both cases. Both finished in 3,440 ms. The hub's peak resident memory up to that point was 881,092 KiB, about 860 MiB. This is the peak for the process, including import and earlier reads. The trial did not establish a safe limit on concurrent readers.
