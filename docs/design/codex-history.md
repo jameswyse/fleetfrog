@@ -96,6 +96,8 @@ Search for `Result_50%/end.ts` with Orchard selected. Search matches the exact c
 
 Go back to the matches and clear the search. Check Tokens by project. The example contributes 80 input tokens, of which 20 were cached. Of the 40 output tokens, 10 were for reasoning. Filtering the results leaves those totals unchanged. A project can have reliable input and output totals while some sessions omit cached or reasoning counts. FleetFrog shows each known subtotal and how many sessions lack that breakdown. Incomplete imports and unresolved observations can leave the counts short.
 
+Expand Tokens by model under Orchard. The `example` model should have 80 input and 40 output tokens. Check the same row in `projects[].byModel` from `history-usage` in the CLI and MCP. These rows divide the project total. If the records cannot identify the model, look for Model unknown on the dashboard or `null` in the `model` field. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
+
 ## Stop access or erase a session
 
 Stop imports while keeping the history, then remove history access from the reader.

@@ -1,15 +1,18 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Order, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { Count } from "@fleetfrog/protocol/domain/count";
 import { ProjectUsage, SessionId, SessionPage, Usage } from "@fleetfrog/protocol/domain/history";
 
 import { reconcileUsage, usageVersion } from "./events.ts";
 
+import type { ModelUsage } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const Summary = Schema.Struct({
   reported: SessionPage.fields.reported,
   usage: SessionPage.fields.usage,
+  byModel: Schema.Array(Schema.Struct({ model: Usage.fields.model, input: Count, output: Count })),
 });
 
 const decodeRows = Schema.decodeUnknownEffect(
@@ -61,9 +64,24 @@ function addKnown(left: number | null, right: number | null) {
   return Number.isSafeInteger(sum) ? sum : null;
 }
 
+function compareModels(left: ModelUsage, right: ModelUsage) {
+  if (left.model === null || right.model === null) {
+    return Number(left.model === null) - Number(right.model === null);
+  }
+
+  return Order.String(left.model, right.model);
+}
+
 export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectId?: string) {
   const sql = yield* SqlClient.SqlClient;
-  const projects = new Map<string, ProjectUsage>();
+
+  const projects = new Map<
+    string,
+    Omit<ProjectUsage, "byModel"> & {
+      byModel: Map<ModelUsage["model"], ModelUsage>;
+    }
+  >();
+
   const updates: PendingSummary[] = [];
 
   yield* sql`with sessions as (
@@ -107,7 +125,17 @@ export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectI
           cached: 0,
           reasoning: 0,
           unresolved: 0,
+          byModel: new Map<ModelUsage["model"], ModelUsage>(),
         };
+
+        for (const { model, input, output } of counts.byModel) {
+          const previous = prior.byModel.get(model) ?? { input: 0, output: 0 };
+          prior.byModel.set(model, {
+            model,
+            input: addKnown(previous.input, input),
+            output: addKnown(previous.output, output),
+          });
+        }
 
         projects.set(project, {
           project,
@@ -121,6 +149,7 @@ export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectI
           cached: addKnown(prior.cached, usage.cached),
           reasoning: addKnown(prior.reasoning, usage.reasoning),
           unresolved: prior.unresolved + usage.unresolved,
+          byModel: prior.byModel,
         });
       }),
     ),
@@ -132,6 +161,7 @@ export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectI
 
   const totals = Array.from(projects.values(), (row) => ({
     ...row,
+    byModel: [...row.byModel.values()].toSorted(compareModels),
     input: row.unknown === row.sessions ? null : row.input,
     output: row.unknown === row.sessions ? null : row.output,
     cached: row.unknownCached === row.sessions ? null : row.cached,

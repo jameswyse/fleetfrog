@@ -62,6 +62,56 @@ test("a project opens its session list and starts the next search in the same pr
   assert(scene.query(Locator.and(projectInResults, Locator.text("pump schedule"))));
 });
 
+test("model rows separate unattributed tokens from a named model and keep zero distinct from unknown", () => {
+  const totals = {
+    project,
+    sessions: 2,
+    unknown: 0,
+    incomplete: 0,
+    unresolved: 0,
+    unknownCached: 0,
+    unknownReasoning: 0,
+    input: null,
+    output: 3,
+    cached: 0,
+    reasoning: 0,
+  };
+
+  const scene = HtmlScene.start(History, { owner: "tester" })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("usage", [totals])
+    .resolve(focusHeading, { found: true });
+
+  const table = HtmlLocator.role("table", { name: /Tokens by model.*Orchard/, hidden: true });
+  assert.equal(scene.query(table), undefined);
+  scene.loaded("usage", [
+    {
+      ...totals,
+      byModel: [
+        { model: "unknown", input: null, output: 0 },
+        { model: null, input: 40, output: 3 },
+      ],
+    },
+  ]);
+
+  assert(scene.query(table));
+
+  const row = (name: RegExp) =>
+    Locator.inside(table, HtmlLocator.role("row", { name, hidden: true }));
+
+  assert(scene.query(row(/^unknown\s*Unknown\s*0$/)));
+  assert(scene.query(row(/^Model unknown\s*40\s*3$/)));
+
+  scene.loaded("usage", [{ ...totals, byModel: [{ model: "swift", input: null, output: 3 }] }]);
+  assert(scene.query(row(/^swift\s*Unknown\s*3$/)));
+  assert.equal(scene.query(Locator.text("Model unknown")), undefined);
+
+  scene.loaded("usage", [{ ...totals, input: 0, output: 0, byModel: [] }]);
+  assert.equal(scene.query(table), undefined);
+  assert.equal(scene.query(Locator.text("Model unknown")), undefined);
+});
+
 function browseFromUsage() {
   const scene = HtmlScene.start(History, { owner: "tester" });
 

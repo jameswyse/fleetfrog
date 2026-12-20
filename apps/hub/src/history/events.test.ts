@@ -22,6 +22,224 @@ const observation: Usage = {
   total: first,
 };
 
+test("only a response that explains the increase earns a model's tokens", () => {
+  const a = { ...observation, model: "swift" };
+  const b = { ...observation, model: "heron", last: second, total };
+  const repeated = { ...a, model: "heron", turn: "other" };
+
+  const result = reconcileUsage([a, repeated, b, b]);
+
+  assert.deepEqual(result.usage, { ...total, unresolved: 0 });
+  assert.equal(result.byModel.length, 2);
+  assert.deepEqual(
+    result.byModel.find((row) => row.model === "swift"),
+    {
+      model: "swift",
+      input: 40,
+      output: 20,
+    },
+  );
+  assert.deepEqual(
+    result.byModel.find((row) => row.model === "heron"),
+    {
+      model: "heron",
+      input: 12,
+      output: 3,
+    },
+  );
+});
+
+test("a first request ID does not reassign earlier anonymous usage", () => {
+  const a = { ...observation, model: "swift" };
+  const identified = { ...a, model: "heron", request: "charge", last: second, total };
+  const later = { ...identified, model: "other", total: null };
+
+  const initial = reconcileUsage([a, identified]);
+
+  assert.equal(initial.byModel.length, 2);
+  assert.deepEqual(
+    initial.byModel.find((row) => row.model === "heron"),
+    {
+      model: "heron",
+      input: 12,
+      output: 3,
+    },
+  );
+  const result = reconcileUsage([a, identified, later]);
+
+  assert.deepEqual(result.usage, { ...total, unresolved: 0 });
+  assert.deepEqual(result.byModel, [
+    { model: "swift", input: 40, output: 20 },
+    { model: null, input: 12, output: 3 },
+  ]);
+});
+
+test("a cumulative jump, a disputed request and missing evidence stay unattributed", () => {
+  const last = { ...observation, model: "swift", last: second, total };
+  const direct = { ...last, request: "bill", total: null };
+  const conflict = { ...direct, last: first };
+  const pending = { ...direct, request: "later" };
+
+  for (const observations of [
+    [last],
+    [{ ...last, last: null }],
+    [observation, { ...last, total: { ...total, cached: 12 } }],
+    [observation, pending, last],
+    [direct, conflict, { ...observation, total }],
+  ]) {
+    assert.deepEqual(reconcileUsage(observations).byModel, [
+      { model: null, input: 52, output: 23 },
+    ]);
+  }
+});
+
+test("unattributed tokens can belong entirely to input or output", () => {
+  for (const counts of [
+    { input: 4, output: 0 },
+    { input: 0, output: 3 },
+  ]) {
+    const result = reconcileUsage([
+      { ...observation, last: null, total: { ...counts, cached: 0, reasoning: 0 } },
+    ]);
+
+    assert.deepEqual(result.byModel, [{ model: null, ...counts }]);
+  }
+});
+
+test("conflicting request evidence invalidates a model even without a new charge", () => {
+  const initial = { ...observation, request: "one", model: "swift" };
+  const differentModel = { ...initial, last: null, model: "heron" };
+  const differentCharge = { ...initial, last: second, total: { ...second, input: 1 } };
+  const repeated = { ...initial, last: null };
+
+  for (const other of [differentModel, differentCharge]) {
+    for (const records of [
+      [initial, other],
+      [other, initial],
+    ]) {
+      assert.deepEqual(reconcileUsage(records).byModel, [{ model: null, input: 40, output: 20 }]);
+    }
+  }
+
+  assert.deepEqual(reconcileUsage([initial, repeated]).byModel, [
+    { model: "swift", input: 40, output: 20 },
+  ]);
+});
+
+test("an unresolved anonymous charge can overlap the next counter increase", () => {
+  const unknown = { ...observation, model: "swift", total: null };
+  const possibleRepeat = { ...observation, model: "heron" };
+  const later = { ...observation, model: "heron", last: second, total };
+  const direct = { ...possibleRepeat, request: "one", total: null };
+  const empty = { ...unknown, last: { input: 0, output: 0, cached: 0, reasoning: 0 } };
+
+  assert.deepEqual(reconcileUsage([empty, possibleRepeat]).byModel, [
+    { model: "heron", input: 40, output: 20 },
+  ]);
+
+  for (const next of [possibleRepeat, direct]) {
+    const result = reconcileUsage([unknown, next, later]);
+
+    assert.deepEqual(result.usage, { ...total, unresolved: 1 });
+    assert.deepEqual(result.byModel, [
+      { model: "heron", input: 12, output: 3 },
+      { model: null, input: 40, output: 20 },
+    ]);
+  }
+});
+
+test("a possible replay cannot contradict an earlier model's cache breakdown", () => {
+  const cached = { input: 10, output: 10, cached: 10, reasoning: 0 };
+  const partial = { input: 20, output: 20, cached: null, reasoning: 0 };
+  const charge = { ...second, cached: 10 };
+  const start = { ...observation, last: null, total: cached };
+  const earlier = { ...observation, model: "heron", last: cached, total: partial };
+
+  const next = {
+    ...observation,
+    model: "robin",
+    last: charge,
+    total: { input: 32, output: 23, cached: 20, reasoning: 1 },
+  };
+
+  for (const pending of [
+    { ...next, total: null },
+    { ...next, last: null, total: partial, request: "one" },
+  ]) {
+    const result = reconcileUsage([start, earlier, pending, { ...next, request: pending.request }]);
+    assert.deepEqual(result.byModel, [
+      { model: "heron", input: 10, output: 10 },
+      { model: null, input: 22, output: 13 },
+    ]);
+  }
+});
+
+test("a later cache or reasoning count can dispute models after a partial total", () => {
+  for (const field of ["cached", "reasoning"] as const) {
+    const counts = (n: number, part: number | null) => ({
+      input: n,
+      output: n,
+      cached: 0,
+      reasoning: 0,
+      [field]: part,
+    });
+
+    const start = { ...observation, model: "swift", last: counts(10, 10), total: counts(10, 10) };
+    const middle = { ...start, total: counts(20, null) };
+    const end = { ...start, last: counts(10, 0), total: counts(30, 10) };
+    const result = reconcileUsage([start, middle, end]);
+
+    assert.deepEqual(result.usage, { ...end.total, unresolved: 0 });
+    assert.deepEqual(result.byModel, [
+      { model: "swift", input: 10, output: 10 },
+      { model: null, input: 20, output: 20 },
+    ]);
+    assert.deepEqual(reconcileUsage([start, middle, { ...end, total: counts(30, 20) }]).byModel, [
+      { model: "swift", input: 30, output: 30 },
+    ]);
+  }
+});
+
+test("a request first seen with only a counter cannot claim a later increase", () => {
+  const base = { input: 28, output: 17, cached: 10, reasoning: 4 };
+  const known = { ...observation, model: "swift", last: base, total: base };
+  const partial = { ...observation, model: "heron", request: "one", last: null };
+  const next = { ...partial, total, last: second };
+
+  assert.deepEqual(reconcileUsage([known, partial, next]).byModel, [
+    { model: "swift", input: 28, output: 17 },
+    { model: null, input: 24, output: 6 },
+  ]);
+});
+
+test("unrelated increases do not settle an anonymous charge", () => {
+  const pending = { ...observation, model: "swift", total: null };
+  const other = { ...observation, model: "heron", request: "other", last: second };
+  const repeat = { ...observation, model: "kestrel", total };
+
+  for (const counter of [null, second]) {
+    const result = reconcileUsage([pending, { ...other, total: counter }, repeat]);
+    assert.deepEqual(result.usage, { ...total, unresolved: 1 });
+    assert.deepEqual(result.byModel, [
+      { model: "heron", input: 12, output: 3 },
+      { model: null, input: 40, output: 20 },
+    ]);
+  }
+});
+
+test("named requests merge by model and a retry cannot create another charge", () => {
+  const a = { ...observation, model: "swift", request: "one", total: null };
+  const b = { ...a, request: "two", last: second };
+  const result = reconcileUsage([a, b, b, { ...b, total }]);
+  assert.deepEqual(result.byModel, [{ model: "swift", input: 52, output: 23 }]);
+  assert.deepEqual(reconcileUsage([{ ...a, request: null }]).byModel, []);
+  assert.deepEqual(
+    reconcileUsage([{ ...a, last: { input: 0, output: 0, cached: null, reasoning: null } }])
+      .byModel,
+    [],
+  );
+});
+
 test("a repeated counter and its last charge describe one response", () => {
   const usage = usageTotals([observation, observation, { ...observation, last: second, total }]);
   assert.deepEqual(usage, { ...total, unresolved: 0 });

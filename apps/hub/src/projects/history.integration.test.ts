@@ -80,7 +80,15 @@ const call = line({
 
 const correction = line({ ...common, kind: "assistant", body: "Corrected to revision two." });
 const counts = { input: 40, cached: 12, output: 20, reasoning: 4 };
-const usage = line({ ...common, kind: "usage", last: counts, total: counts, request: null });
+
+const usage = line({
+  ...common,
+  kind: "usage",
+  model: "swift",
+  last: counts,
+  total: counts,
+  request: null,
+});
 
 test(
   "a running MCP client can follow a project into history only while the owner permits it",
@@ -152,7 +160,13 @@ test(
           { ordinal: 3 },
         ],
       });
-      const expected = { projects: [{ project, sessions: 1, ...counts }] };
+
+      const expected = {
+        projects: [
+          { project, sessions: 1, ...counts, byModel: [{ model: "swift", input: 40, output: 20 }] },
+        ],
+      };
+
       assert.match((yield* totals).structuredContent, expected);
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -961,6 +975,7 @@ test(
         last: counts,
         total: counts,
         request: "first",
+        model: "swift",
       });
 
       const second = line({
@@ -969,6 +984,7 @@ test(
         last: { input: 12, output: 3, cached: 0, reasoning: 1 },
         total: null,
         request: "second",
+        model: "heron",
       });
 
       const total = { input: 52, output: 23, cached: 12, reasoning: 5 };
@@ -993,7 +1009,9 @@ test(
         ),
       ).pipe(Effect.provide(database));
 
-      assert.match(busy, [{ ...counts, incomplete: 1 }]);
+      assert.match(busy, [
+        { ...counts, incomplete: 1, byModel: [{ model: "swift", input: 40, output: 20 }] },
+      ]);
       assert.match(yield* totals, [{ ...counts, incomplete: 1 }]);
 
       const next = yield* history.append(machineId, {
@@ -1016,7 +1034,19 @@ test(
       assert.match(during, [{ ...counts, incomplete: 1 }]);
       assert.match(yield* totals, [{ ...total, incomplete: 0, unresolved: 0 }]);
       assert.equal((yield* history.append(machineId, last))._tag, "Position");
-      assert.match(yield* totals, [{ ...total, incomplete: 0, unresolved: 0 }]);
+      const replay = yield* totals;
+      assert.match(replay, [{ ...total, incomplete: 0, unresolved: 0 }]);
+      const byModel = replay[0]?.byModel;
+      assert(byModel);
+      assert.equal(byModel.length, 2);
+      assert.match(
+        byModel.find((row) => row.model === "swift"),
+        { input: 40, output: 20 },
+      );
+      assert.match(
+        byModel.find((row) => row.model === "heron"),
+        { input: 12, output: 3 },
+      );
     }),
   ),
 );
@@ -1079,6 +1109,7 @@ test(
           unknownCached: 1,
           unknownReasoning: 1,
           unresolved: 1,
+          byModel: [{ model: "swift", input: 40, output: 20 }],
         },
       ];
 
@@ -1099,6 +1130,7 @@ test(
           unknown: 1,
           unknownCached: 1,
           unknownReasoning: 1,
+          byModel: [],
           input: null,
           cached: null,
           output: null,
@@ -1115,13 +1147,21 @@ test(
     Effect.gen(function* () {
       const { history, machineId, reader, key, position } = yield* setup;
 
-      for (const total of [
-        { ...counts, reasoning: null },
-        { ...counts, cached: null },
-        { ...counts, cached: 0, reasoning: null },
-      ]) {
-        const observation = line({ ...common, kind: "usage", last: null, total, request: null });
-        const session = SessionId.make(randomUUID());
+      for (const [id, model, total] of [
+        [1, "swift", { ...counts, reasoning: null }],
+        [2, null, { ...counts, cached: null }],
+        [3, "heron", { ...counts, cached: 0, reasoning: null }],
+      ] as const) {
+        const observation = line({
+          ...common,
+          kind: "usage",
+          model,
+          last: model ? total : null,
+          total,
+          request: null,
+        });
+
+        const session = SessionId.make(`00000000-0000-4000-8000-00000000000${id}`);
         const batch = { ...key, session, position, target: 2, pieces: [header, observation] };
         assert.equal((yield* history.append(machineId, batch))._tag, "Position");
       }
@@ -1136,6 +1176,11 @@ test(
           unknown: 0,
           unknownCached: 1,
           unknownReasoning: 2,
+          byModel: [
+            { model: "heron", input: 40, output: 20 },
+            { model: "swift", input: 40, output: 20 },
+            { model: null, input: 40, output: 20 },
+          ],
         },
       ]);
     }),
@@ -1162,7 +1207,15 @@ test(
       } = yield* setup;
 
       const high = { ...counts, input: Number.MAX_SAFE_INTEGER, cached: Number.MAX_SAFE_INTEGER };
-      const large = line({ ...common, kind: "usage", last: null, total: high, request: null });
+
+      const large = line({
+        ...common,
+        kind: "usage",
+        model: "swift",
+        last: high,
+        total: high,
+        request: null,
+      });
 
       for (const observation of [large, large, usage]) {
         const session = SessionId.make(randomUUID());
@@ -1201,19 +1254,32 @@ test(
 
       const filtered = yield* post(path, owner, { _tag: "Usage", project: second });
       assert.equal(filtered.status, 200);
-      assert.match(yield* Effect.promise(() => filtered.json()), [
-        { project: second, sessions: 1, ...counts },
-      ]);
+
+      const expected = {
+        project: second,
+        sessions: 1,
+        ...counts,
+        byModel: [{ model: "swift", input: 40, output: 20 }],
+      };
+
+      assert.match(yield* Effect.promise(() => filtered.json()), [expected]);
 
       const summary = yield* reader.client.historyUsage();
       assert.equal(summary.length, 2);
       assert.match(
         summary.find((row) => row.project === project),
-        { sessions: 3, input: null, cached: null, output: 60, reasoning: 12 },
+        {
+          sessions: 3,
+          input: null,
+          cached: null,
+          output: 60,
+          reasoning: 12,
+          byModel: [{ model: "swift", input: null, output: 60 }],
+        },
       );
       assert.match(
         summary.find((row) => row.project === second),
-        { sessions: 1, ...counts },
+        expected,
       );
     }),
   ),

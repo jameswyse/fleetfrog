@@ -106,7 +106,7 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
     return null;
   }
 
-  const usage = yield* sql`select details from history_events where owner=${owner}
+  const observations = yield* sql`select details from history_events where owner=${owner}
    and session=${input.session} and kind='usage' order by ordinal`.pipe(
     Effect.flatMap(decodeUsage),
   );
@@ -133,11 +133,13 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
   ).pipe(Effect.flatMap(decodePage));
 
   const next = from + events.length;
+  const { reported, usage } = reconcileUsage(observations.map((row) => row.details));
 
   return {
     session,
     events,
-    ...reconcileUsage(usage.map((row) => row.details)),
+    reported,
+    usage,
     from: next < session.events ? next : null,
   };
 });

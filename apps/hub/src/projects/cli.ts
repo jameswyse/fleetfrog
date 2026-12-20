@@ -286,7 +286,7 @@ export const operations = [
   operation(
     "history-usage",
     "query",
-    "Show known token totals by project. Supply a project ID to narrow the results. Missing or unresolved usage can leave totals incomplete. Input includes cached tokens. Output includes reasoning tokens.",
+    "Show known token totals by project. Supply a project ID to narrow the results. The byModel rows split input and output by recorded model. A null model means the response could not be attributed. Missing or unresolved usage can leave totals incomplete. Input includes cached tokens. Output includes reasoning tokens.",
     Schema.Struct(Struct.omit(HistoryRead.cases.Usage.fields, ["_tag"])),
     (client, args) =>
       client.historyUsage(args).pipe(

@@ -153,10 +153,18 @@ export const SessionPage = Schema.Struct({
   from: Schema.NullOr(ordinal),
 });
 
+const tokenTotals = { input: Schema.NullOr(Count), output: Schema.NullOr(Count) };
+
+export const ModelUsage = Schema.Struct({
+  model: Usage.fields.model,
+  ...tokenTotals,
+});
+export type ModelUsage = typeof ModelUsage.Type;
+
 export const ProjectUsage = Schema.Struct({
   ...SessionPage.fields.usage.fields,
-  input: Schema.NullOr(Count),
-  output: Schema.NullOr(Count),
+  ...tokenTotals,
+  byModel: Schema.optionalKey(Schema.Array(ModelUsage)),
   project: projectId,
   sessions: Count,
   unknown: Count,

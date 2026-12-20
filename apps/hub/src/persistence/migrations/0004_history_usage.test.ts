@@ -49,6 +49,7 @@ test(
           output: 20,
           cached: 10,
           reasoning: 3,
+          byModel: [{ model: null, input: 40, output: 20 }],
         },
       ];
 
@@ -63,11 +64,18 @@ test(
           assert.deepEqual(yield* reads, before);
         }),
       );
-      yield* sql`update history_sessions set usage_summary='{"version":0}'`;
+      yield* sql`update history_sessions
+        set usage_summary=(usage_summary - 'byModel') || '{"version":"1"}'::jsonb`;
       assert.match(yield* totals, expected);
       const saved = yield* sql`select usage_summary from history_sessions where session=${session}`;
       assert.match(saved, [
-        { usage_summary: { reported: true, usage: { input: 40, output: 20 } } },
+        {
+          usage_summary: {
+            reported: true,
+            usage: { input: 40, output: 20 },
+            byModel: [{ model: null, input: 40, output: 20 }],
+          },
+        },
       ]);
       yield* sql`select purge_codex_session(${owner},${session})`;
       assert.match(yield* totals, [{ project, sessions: 1, input: null, incomplete: 1 }]);
