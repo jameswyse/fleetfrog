@@ -9,6 +9,7 @@ import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { redactStorageErrors } from "../persistence/rpcErrors.ts";
 import { issueAgentToken } from "./agentTokens.ts";
 import { PairingOffers } from "./pairingOffers.ts";
 
@@ -48,7 +49,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
           );
 
           return { machineId, token };
-        }),
+        }).pipe(redactStorageErrors),
     };
   }),
 );

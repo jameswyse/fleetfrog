@@ -5,7 +5,7 @@ import { Cookies, Headers } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { NotSignedIn } from "@fleetfrog/protocol/dashboard/rpcs";
-import { isSignInOn, UserId } from "@fleetfrog/protocol/domain/user";
+import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { UserStore } from "./userStore.ts";
@@ -20,7 +20,9 @@ function hashSessionToken(token: string) {
 }
 
 const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ user_id: UserId, expires_at: Schema.DateTimeUtcFromString })),
+  Schema.Array(
+    Schema.Struct({ user_id: UserId, role: Role, expires_at: Schema.DateTimeUtcFromString }),
+  ),
 );
 
 interface Connection {
@@ -91,18 +93,21 @@ export class DashboardSessions extends Context.Service<
           const sessionHash = hashSessionToken(token.value);
 
           const [session] = yield* sql`
-              select user_id, expires_at from dashboard_sessions where token_hash = ${sessionHash}
+              select user_id, role, expires_at
+              from dashboard_sessions join users on users.id = dashboard_sessions.user_id
+              where token_hash = ${sessionHash}
             `.pipe(Effect.flatMap(decodeRows), Effect.orDie);
 
           if (session === undefined || (yield* DateTime.isPast(session.expires_at))) {
             return yield* new NotSignedIn();
           }
 
-          const user = yield* users
-            .find(session.user_id)
-            .pipe(Effect.catchTag("UserNotFound", () => Effect.fail(new NotSignedIn())));
-
-          return { _tag: "SignedIn", userId: user.id, role: user.role, sessionHash } as const;
+          return {
+            _tag: "SignedIn",
+            userId: session.user_id,
+            role: session.role,
+            sessionHash,
+          } as const;
         }),
         start: Effect.fn("DashboardSessions.start")(function* (userId) {
           const token = randomBytes(32).toString("base64url");
@@ -141,21 +146,25 @@ export class DashboardSessions extends Context.Service<
           `.pipe(
             Effect.orDie,
             Effect.andThen(
-              close(
-                (connection) =>
-                  connection.userId === userId && connection.sessionHash !== options?.except,
+              sql.afterCommit(
+                close(
+                  (connection) =>
+                    connection.userId === userId && connection.sessionHash !== options?.except,
+                ),
               ),
             ),
           ),
         ),
         endAll: sql`delete from dashboard_sessions`.pipe(
           Effect.orDie,
-          Effect.andThen(close(() => true)),
+          Effect.andThen(sql.afterCommit(close(() => true))),
         ),
         endOthers: Effect.fn("DashboardSessions.endOthers")((sessionHash) =>
           sql`delete from dashboard_sessions where token_hash != ${sessionHash}`.pipe(
             Effect.orDie,
-            Effect.andThen(close((connection) => connection.sessionHash !== sessionHash)),
+            Effect.andThen(
+              sql.afterCommit(close((connection) => connection.sessionHash !== sessionHash)),
+            ),
           ),
         ),
         connect: Effect.fn("DashboardSessions.connect")(function* (viewer, socket) {

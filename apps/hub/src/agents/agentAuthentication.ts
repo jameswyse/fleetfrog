@@ -5,6 +5,7 @@ import { AgentAuthentication, CurrentMachine, Unauthorised } from "@fleetfrog/pr
 
 import { MachineStore } from "../machines/machineStore.ts";
 import { hashAgentToken } from "../pairing/agentTokens.ts";
+import { redactStorageErrors } from "../persistence/rpcErrors.ts";
 
 const bearerPrefix = "Bearer ";
 
@@ -30,6 +31,6 @@ export const AgentAuthenticationLive = Layer.effect(AgentAuthentication)(
         }
 
         return yield* Effect.provideService(effect, CurrentMachine, { id: machineId.value });
-      });
+      }).pipe(redactStorageErrors);
   }),
 );

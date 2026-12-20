@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { TestDatabase } from "../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { ProjectIconStore } from "./projectIconStore.ts";
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
@@ -73,6 +73,34 @@ test(
       yield* sql`delete from machines where id = ${studio}`;
 
       assert.equal(Option.isNone(yield* store.find(svgId)), true);
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "serves only the later icon report when replacements overlap",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ProjectIconStore;
+      yield* pairStudio;
+      yield* overlapWrites(
+        store.replace({
+          machineId: studio,
+          icons: [{ id: svgId, mediaType: "image/svg+xml", base64: svg.toString("base64") }],
+        }),
+        store.replace({
+          machineId: studio,
+          icons: [
+            {
+              id: other,
+              mediaType: "image/svg+xml",
+              base64: Buffer.from("<svg>other</svg>").toString("base64"),
+            },
+          ],
+        }),
+      );
+      assert(Option.isNone(yield* store.find(svgId)));
+      assert(Option.isSome(yield* store.find(other)));
     }).pipe(Effect.provide(TestStore)),
   ),
 );

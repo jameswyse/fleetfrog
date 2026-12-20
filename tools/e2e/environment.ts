@@ -12,6 +12,7 @@ import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { encodePairingString } from "../../packages/protocol/src/pairing/pairingString.ts";
 import { withDashboard } from "./dashboard.ts";
 import { startGitRemote } from "./gitRemote.ts";
+import { startPostgres } from "./postgres.ts";
 import { createRepositories, fixturePaths, initialRepositoryCount } from "./repositories.ts";
 
 import type { ChildProcess } from "node:child_process";
@@ -100,7 +101,8 @@ export async function startEnvironment(signal: AbortSignal) {
   }
 
   Object.assign(environment, {
-    FLEETFROG_INSTANCE: "e2e",
+    FLEETFROG_INSTANCE: "dev",
+    HOME: directory,
     FLEETFROG_CONFIG_DIR: path.join(directory, "agent-config"),
     FLEETFROG_DATA_DIR: path.join(directory, "hub-data"),
     FLEETFROG_HOST: "127.0.0.1",
@@ -144,6 +146,7 @@ export async function startEnvironment(signal: AbortSignal) {
 
   let closing: Promise<void> | undefined;
   let gitRemote: Awaited<ReturnType<typeof startGitRemote>> | undefined;
+  let database: ReturnType<typeof startPostgres> | undefined;
 
   const close = () => {
     closing ??= (async () => {
@@ -151,6 +154,7 @@ export async function startEnvironment(signal: AbortSignal) {
         await stop(child);
       }
 
+      database?.close();
       await gitRemote?.close();
     })();
 
@@ -161,7 +165,13 @@ export async function startEnvironment(signal: AbortSignal) {
     createRepositories(directory);
     gitRemote = await startGitRemote(directory);
     environment.GIT_SSL_CAINFO = gitRemote.certificate;
-    const hub = start("hub", process.execPath, ["apps/hub/src/main.ts"]);
+    database = startPostgres();
+
+    const hub = start("hub", process.execPath, ["apps/hub/src/main.ts"], {
+      ...environment,
+      FLEETFROG_DATABASE_URL: database.url,
+    });
+
     const deadline = Date.now() + 30_000;
 
     let ready = false;

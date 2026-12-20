@@ -6,18 +6,18 @@
   "type": "module",
   "scripts": {
     "build": "tsdown",
-    "dev": "FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=../../data node --watch src/main.ts",
+    "dev": "FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=${FLEETFROG_DATA_DIR:-../../data/v1} node --watch src/main.ts",
     "format": "oxfmt .",
     "format:check": "oxfmt --list-different .",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "start": "node dist/main.mjs",
-    "test:unit": "ubq",
+    "test:unit": "node ../../tools/e2e/withPostgres.ts ubq",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/sql-pg": "catalog:",
     "effect": "catalog:",
     "openid-client": "catalog:"
   },

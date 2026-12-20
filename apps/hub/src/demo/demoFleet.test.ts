@@ -1,10 +1,9 @@
 import { Effect, Layer, Option, Schedule, Stream } from "effect";
-import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { testEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
@@ -25,9 +24,6 @@ const fleetWhere = (ready: (fleet: Fleet) => boolean) =>
   FleetFeed.use(({ watch }) =>
     watch.pipe(Stream.filter(ready), Stream.runHead, Effect.map(Option.getOrThrow)),
   ).pipe(Effect.timeout("10 seconds"));
-
-const passingTime = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.raceFirst(effect, TestClock.adjust("50 millis").pipe(Effect.forever));
 
 const fullyReported = (fleet: Fleet) =>
   fleet.machines.length === demoMachines.length &&
@@ -93,7 +89,7 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
 describe("DemoFleet", () => {
   test(
     "reports every demo machine and its projects through the agent protocol",
-    testEffect(() =>
+    liveEffect(() =>
       Effect.gen(function* () {
         const fleet = yield* fleetWhere(fullyReported);
 
@@ -122,13 +118,13 @@ describe("DemoFleet", () => {
         );
 
         assert.equal(stored.length, images.length);
-      }).pipe(passingTime, Effect.provide(DemoHub)),
+      }).pipe(Effect.provide(DemoHub)),
     ),
   );
 
   test(
     "fast-forwards a checkout that is behind and refuses one with changes",
-    testEffect(() =>
+    liveEffect(() =>
       Effect.gen(function* () {
         const fleet = yield* fleetWhere(fullyReported);
 
@@ -171,7 +167,7 @@ describe("DemoFleet", () => {
         assert.match(yield* pull(changed), {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
         });
-      }).pipe(passingTime, Effect.provide(DemoHub)),
+      }).pipe(Effect.provide(DemoHub)),
     ),
   );
 });

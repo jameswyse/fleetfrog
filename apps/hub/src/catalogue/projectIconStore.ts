@@ -52,6 +52,7 @@ export class ProjectIconStore extends Context.Service<
       return {
         replace: Effect.fn("ProjectIconStore.replace")(
           function* ({ machineId, icons }) {
+            yield* sql`select id from machines where id = ${machineId} for no key update`;
             yield* sql`delete from project_icons where machine_id = ${machineId}`;
 
             for (const icon of icons) {
@@ -77,7 +78,7 @@ export class ProjectIconStore extends Context.Service<
         find: Effect.fn("ProjectIconStore.find")(
           (id) =>
             sql`select media_type, data from project_icons
-              where id = ${id} and machine_id in (select id from machines) limit 1`.pipe(
+              where id = ${id} limit 1`.pipe(
               Effect.flatMap(decodeRows),
               Effect.map(([row]) =>
                 Option.map(Option.fromNullishOr(row), ({ media_type, data }) => ({
