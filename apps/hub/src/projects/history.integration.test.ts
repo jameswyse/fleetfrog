@@ -780,6 +780,160 @@ test(
 );
 
 test(
+  "Executor Activity references stay with the result across session windows",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position } = yield* setup;
+      const first = "call_0123456789abcd";
+      const second = "call_efghjkmnpqrstv";
+      const other = "call_0123456789wxyz";
+      const failure = { name: "pond.level", outcome: "failure", reference: first };
+
+      const result = JSON.stringify({
+        execution: {
+          ok: true,
+          value: { reference: other, text: "x".repeat(8200) },
+          toolCalls: [
+            { ...failure, outcome: "success", reference: other },
+            failure,
+            { ...failure, reference: "call_0123456789abci" },
+            { ...failure, outcome: "interrupted", reference: second },
+            failure,
+          ],
+        },
+        status: "completed",
+        unavailableApps: [],
+      });
+
+      const body = "Wall time: 0.0044 seconds\nOutput:\n" + result + "\n[omitted]\n[omitted]";
+      const output = line({ ...common, kind: "result", call: "pond", body });
+
+      const pieces = [
+        header,
+        line({ ...common, kind: "call", call: "pond", name: "pond", body: "level" }),
+        output.slice(0, 4000),
+        output.slice(4000, 8000),
+        output.slice(8000),
+      ];
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        pieces,
+        target: pieces.length,
+      });
+
+      assert.equal(saved._tag, "Position");
+
+      const read = { session: key.session };
+      const page = yield* reader.client.readSession(read);
+      assert.match(page.events[2], {
+        counterpart: 1,
+        executorCalls: [first, second],
+        event: { body },
+      });
+      const start = yield* reader.client.readSession({ ...read, window: "latest" });
+      assert.match(start.events[2], {
+        executorCalls: [first, second],
+        event: { body: body.slice(0, 8192) },
+      });
+      assert.notContains(JSON.stringify(start), "x".repeat(8192));
+      const hit = (yield* reader.client.searchHistory({ text: second })).hits[0];
+      assert(hit && hit.offset > 8192);
+
+      const tail = yield* reader.client.readSession({
+        ...read,
+        from: hit.ordinal,
+        window: { ordinal: hit.ordinal, offset: hit.offset },
+      });
+
+      assert.match(tail.events, [
+        { counterpart: 1, executorCalls: [first, second], event: { body: body.slice(hit.offset) } },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "only completed Executor results identify calls, even when the request is missing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position } = yield* setup;
+      const reference = "call_0123456789abcd";
+
+      const execution = {
+        ok: false,
+        error: {
+          kind: "ToolFailure",
+          message: "Level unavailable",
+          callLog: { reference, note: "Check Activity" },
+          response: { reference: "a".repeat(32) },
+        },
+        toolCalls: [],
+      };
+
+      const complete = { status: "completed", execution, unavailableApps: [] };
+      const text = JSON.stringify(complete);
+
+      const output = (body: string) =>
+        line({ ...common, kind: "result", call: randomUUID(), body });
+
+      const pieces = [
+        header,
+        output(text),
+        line({ ...common, kind: "assistant", body: text }),
+        output(JSON.stringify({ ...complete, status: "approval-required" })),
+        output(text + "\n" + text),
+        output(text.slice(0, -1)),
+        output("Exit code: 0\nWall time: 0.1000 seconds\nOutput:\n" + text),
+        output(text + "\n[redacted]"),
+        output(
+          JSON.stringify({
+            ...complete,
+            execution: { ...execution, error: { callLog: execution.error.callLog } },
+          }),
+        ),
+        output(
+          JSON.stringify({
+            ...complete,
+            execution: { ...execution, error: { ...execution.error, callLog: { reference } } },
+          }),
+        ),
+        output(
+          JSON.stringify({
+            ...complete,
+            execution: {
+              ok: true,
+              toolCalls: [{ name: "pond.level", outcome: "failure", reference }],
+            },
+          }),
+        ),
+        output("[redacted]"),
+        output(
+          JSON.stringify({ ...complete, execution: { ok: true, value: complete, toolCalls: [] } }),
+        ),
+      ];
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        pieces,
+        target: pieces.length,
+      });
+
+      assert.equal(saved._tag, "Position");
+
+      const page = yield* reader.client.readSession({ session: key.session, window: "latest" });
+      assert.match(page.events[1], { counterpart: "missing", executorCalls: [reference] });
+      assert.deepEqual(
+        page.events.filter((entry) => "executorCalls" in entry).map((entry) => entry.ordinal),
+        [1],
+      );
+    }),
+  ),
+);
+
+test(
   "a session pairs parallel calls across pages until the log repeats a call ID",
   liveEffect(() =>
     Effect.gen(function* () {

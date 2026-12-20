@@ -474,6 +474,51 @@ function toolLink(
     );
 }
 
+function executorReferences(
+  h: H,
+  { executorCalls, ordinal }: (typeof SessionPage.Type.events)[number],
+) {
+  if (!executorCalls) {
+    return null;
+  }
+
+  const event = number.format(ordinal + 1);
+
+  const references = executorCalls.map((id, index) =>
+    h.label
+      .key(id)
+      .class("inline-block min-w-0 max-w-full")
+      .children(
+        h.span
+          .class("sr-only")
+          .children(`Executor call reference ${number.format(index + 1)} for event ${event}`),
+        h.input
+          .attrs({ type: "text", readonly: "", dir: "ltr", spellcheck: "false", translate: "no" })
+          .class(
+            "min-h-9 max-w-full rounded-md border border-ink-muted bg-fill px-2 font-mono text-base sm:text-sm",
+          )
+          .value(id),
+      ),
+  );
+
+  if (references.length === 1) {
+    return h.p
+      .class("flex flex-wrap items-center gap-2")
+      .children("Search Executor Activity for", references[0]);
+  }
+
+  return h.details.children(
+    h.summary
+      .class("cursor-pointer py-2 font-medium text-accent-text")
+      .children(
+        `Executor call references · ${number.format(references.length)}`,
+        h.span.class("sr-only").children(` for event ${event}`),
+      ),
+    h.p.children("Paste a reference into Executor Activity."),
+    h.div.class("mt-2 flex flex-wrap gap-2").children(references),
+  );
+}
+
 function eventBody(h: H, event: Event, text: string) {
   if ("body" in event) {
     return h.div.children(
@@ -715,6 +760,7 @@ export function timeline(
                 (request.window.ordinal === ordinal && request.window.offset > 0)) &&
               bodyPages(h, request, ordinal, length),
             toolLink(h, request, entry),
+            executorReferences(h, entry),
             eventBody(h, event, text),
           );
       }),

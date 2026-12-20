@@ -4,7 +4,12 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { NativeSessionId, SessionId, SourceId } from "@fleetfrog/protocol/domain/history";
+import {
+  ExecutorCallId,
+  NativeSessionId,
+  SessionId,
+  SourceId,
+} from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -275,6 +280,9 @@ test(
       const second = { ...common, call: "two" };
       const usage = { input: 12, output: 5, cached: 10, reasoning: 3, unresolved: 0 };
       const recording = { ...session, events: 5 };
+      const reference = ExecutorCallId.make("call_0123456789abcd");
+      const interrupted = ExecutorCallId.make("call_efghjkmnpqrstv");
+      const failed = ExecutorCallId.make("call_0123456789wxyz");
 
       const events = (body: string) =>
         [
@@ -289,8 +297,19 @@ test(
             event: { ...second, kind: "call", name: "find", body: "parts" },
             counterpart: 4,
           },
-          { ordinal: 3, event: { ...first, kind: "result", body }, length: 12000, counterpart: 1 },
-          { ordinal: 4, event: { ...second, kind: "result", body: "Found" }, counterpart: 2 },
+          {
+            ordinal: 3,
+            event: { ...first, kind: "result", body },
+            length: 12000,
+            counterpart: 1,
+            executorCalls: [reference],
+          },
+          {
+            ordinal: 4,
+            event: { ...second, kind: "result", body: "Found" },
+            counterpart: 2,
+            executorCalls: [interrupted, failed],
+          },
         ] as const;
 
       const firstCall = yield* Deferred.make<void>();
@@ -349,6 +368,24 @@ test(
       yield* play.expect(HtmlLocator.role("heading", { name: /^5 .*Tool result/ })).toBeFocused();
       assert(play.root.query(previous));
       assert(play.root.query(Locator.text("Pump running")));
+      const single = HtmlLocator.role("textbox", { name: /Executor call reference.*event 4/ });
+      yield* play.focus(single);
+      assert.equal(HtmlLocator.value(play.root.get(single)), reference);
+      const disclosure = Locator.text("Executor call references · 2 for event 5");
+      yield* play.focus(disclosure);
+      yield* play.expect(disclosure).toBeFocused();
+      assert.equal(
+        HtmlLocator.value(
+          play.root.get(HtmlLocator.label("Executor call reference 1 for event 5")),
+        ),
+        interrupted,
+      );
+      assert.equal(
+        HtmlLocator.value(
+          play.root.get(HtmlLocator.label("Executor call reference 2 for event 5")),
+        ),
+        failed,
+      );
       assert(play.root.query(HtmlLocator.role("heading", { name: "Events 1 to 5 of 5" })));
       yield* play.expect(HtmlLocator.role("button", { name: "Next part" })).toBeAbsent();
       assert(play.root.query(HtmlLocator.role("button", { name: "Back to sessions" })));

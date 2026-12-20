@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -11,6 +11,7 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 
 import { reconcileUsage } from "./events.ts";
+import { executorCalls, maxExecutorResultBytes } from "./executorCalls.ts";
 import { projectUsage } from "./projectUsage.ts";
 
 import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -19,7 +20,15 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
 const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
 const decodeSessions = Schema.decodeUnknownEffect(Schema.Array(SessionPage.fields.session));
-const decodePage = Schema.decodeUnknownEffect(SessionPage.fields.events);
+
+const decodePage = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      ...SessionPage.fields.events.value.fields,
+      resultBody: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
 
 const decodeUsage = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Usage) })),
@@ -175,12 +184,14 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
 
   const window = input.window === "latest" ? { ordinal: from, offset: 0 } : input.window;
 
-  const events = yield* (
+  const rows = yield* (
     window
       ? sql`select ordinal,coalesce(length(body),0) as length,details::jsonb ||
         case when body is null then '{}'::jsonb else jsonb_build_object('body',
           substring(body from case when ordinal=${window.ordinal}
-            then ${window.offset + 1}::integer else 1 end for ${windowSize}::integer)) end as event
+            then ${window.offset + 1}::integer else 1 end for ${windowSize}::integer)) end as event,
+        case when kind='result' and octet_length(body)<=${maxExecutorResultBytes}
+          and strpos(body,'"call_')>0 then body end as "resultBody"
         from history_events where owner=${owner} and session=${input.session}
         and ordinal>=${from} order by ordinal limit ${eventsPerWindow}`
       : sql`select ordinal, details::jsonb ||
@@ -190,6 +201,16 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
    and ordinal>=${from} order by ordinal limit 50) page
    where preceding_bytes<4194304 order by ordinal`
   ).pipe(Effect.flatMap(decodePage));
+
+  const events = rows.map(({ resultBody, ...entry }) => {
+    if (entry.event.kind !== "result" || resultBody === null) {
+      return entry;
+    }
+
+    const calls = executorCalls(resultBody ?? entry.event.body);
+
+    return Array.isArrayNonEmpty(calls) ? { ...entry, executorCalls: calls } : entry;
+  });
 
   const next = from + events.length;
   const { reported, usage } = reconcileUsage(observations.map((row) => row.details));

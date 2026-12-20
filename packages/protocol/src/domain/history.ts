@@ -155,6 +155,10 @@ export const SessionList = Schema.Struct({
   before: Schema.NullOr(sessionCursor),
 });
 
+export const ExecutorCallId = Schema.String.check(
+  Schema.isPattern(/^call_[0-9a-hjkmnp-tv-z]{14}$/u),
+).pipe(Schema.brand("ExecutorCallId"));
+
 export const SessionPage = Schema.Struct({
   session: Schema.Struct({
     ...Session.fields,
@@ -167,6 +171,7 @@ export const SessionPage = Schema.Struct({
       ordinal: Count,
       event: Event,
       length: Schema.optionalKey(Count),
+      executorCalls: Schema.optionalKey(Schema.NonEmptyArray(ExecutorCallId)),
       counterpart: Schema.optionalKey(
         Schema.Union([ordinal, Schema.Literals(["missing", "ambiguous"])]),
       ),

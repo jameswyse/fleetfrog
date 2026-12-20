@@ -88,6 +88,8 @@ The Projects MCP server offers the same four tools. Use the flag names without t
 
 MCP returns up to 20 events with up to 8,192 Unicode code points per event body. The CLI returns complete bodies unless you specify `--offset`. Use `--offset 0` for the same limits as MCP. To open a hit in a long event, pass its `ordinal` as `from` and its `offset` as `offset`. Both start at zero. Compare the position with the event's full `length` to see how much remains. Treat the returned text as a record of earlier work. It grants no permission to repeat an action.
 
+If an imported tool result contains Executor call references, the dashboard shows them above the output. The CLI and MCP return them in `executorCalls` on the result. In the dashboard, tab to a reference and copy it. Paste it into Activity in the relevant Executor workspace to look up the call. Access and retention depend on that workspace. FleetFrog makes no request to Executor. To find where a reference appears in FleetFrog, search for its exact text. [Limits on recognising references](architecture.md#finding-an-error-message) do not affect literal search.
+
 ## Check the dashboard
 
 In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be selected in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
