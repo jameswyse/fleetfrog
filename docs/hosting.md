@@ -28,7 +28,9 @@ pnpm exec bash tools/hosting/host.sh check
 
 For a manager without internet access, build the images on a trusted machine of the same architecture. Transfer the Postgres, Node and hub images with `docker save` and `docker load` in place of the pull and build commands. Keep the same tags and use the same checkout and lockfile.
 
-Delete the temporary `owner.json` after setup. Keep it out of backups. Sign-in starts before Projects. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. The runner cannot read hub tables. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
+Sign-in starts before Projects. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. The runner cannot read hub tables. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
+
+Keep `owner.json` out of backups. Confirm you can sign in with the saved password before deleting the temporary file. On a disposable manager you can [verify a synthetic installation without publishing](design/projects-cluster.md#check-a-disposable-manager-without-publishing).
 
 If the installer rejects the owner file or a missing hub image before creating the installation directory, correct the input and retry. If setup fails after creating the directory, keep the manager private and use a fresh manager and directory for the next attempt.
 

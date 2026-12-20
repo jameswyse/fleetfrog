@@ -23,6 +23,19 @@ pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECT
 pnpm exec bash tools/projects-cluster/recovery.sh "$work/drill" "$work/hub.tar"
 ```
 
+## Check a disposable manager without publishing
+
+Use this option when you already have a dedicated offline test manager. Keep `DOCKER_HOST` on its Unix socket and use the [single-host runbook](../hosting.md) to install and manage the services. Leave ports closed. Do not run the entire drill or source its script on this manager. It creates separate Swarms.
+
+Use the probes from the checkout matching the installed hub. The [drill](../../tools/projects-cluster/recovery.sh) shows how to pass the files through Docker. Keep all test inputs and results in a private directory outside Git. The client file contains the synthetic password, session and grants. A later operator needs that file and the pairing archive to check the same identities. Keep them separate from the backup and discard them with the test environment.
+
+1. Before installation, generate the synthetic sign-in file with the `owner` phase of the [Projects probe](../../tools/projects-cluster/probe.mjs). Use it for both installation and the `write` phase. Run `write` once inside the hub task. It signs in, creates Orchard, revokes one client and creates another. Save its output to the private client file.
+2. Check the client file contains data. Pass it to `checkpoint` and save the project digest, then run `verify` with the same input. Expect confirmation that the revoked grant cannot read or retry. If either output is empty, stop and check the Docker connection. Keep the sign-in file until you have verified access.
+3. Copy the test Rust agent into the hub task and run the [machine probe](../../tools/projects-cluster/machines.mjs) in `pair` mode with the client file. Save the returned list for the drill that retains one machine. Follow `check_agents` in the drill to confirm both agents report. Save both pairing files before a reboot or upgrade. The task's temporary directory can disappear when it restarts.
+4. Repeat setup. Compare service IDs and the fingerprints of the agent certificate and runner gateway token. Repeat `checkpoint` and `verify` after setup, reboot and upgrade. Compare the digest each time. Restore the test agents' saved configurations into the replacement task before checking reconnection.
+
+For recovery, prepare the retained list from the actual review of machine IDs. The machine probe's output deliberately excludes the second pairing. The drill's `revoke` and `recover` phases on a hub with history expect its two synthetic sessions. For a Projects-only fixture, use the Projects-only probe for those two checks.
+
 ## Check the result
 
 The [drill](../../tools/projects-cluster/recovery.sh) calls the same installer as the operator. It checks that a missing image and a short password leave setup ready for a retry. It sets up one owner, creates Orchard through an edit grant and revokes that grant. Repeating setup must keep the same service IDs, TLS certificate and gateway token. The runner must refuse to start without its gateway token.
