@@ -54,7 +54,7 @@ enum Case {
     Preview,
     Redirect,
     NewExclusion,
-    Stable,
+    Append,
     ChangedDirectory,
 }
 
@@ -78,11 +78,9 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
     symlink(folder.join("backend"), &api).unwrap();
     symlink(folder.join("backend"), &alias).unwrap();
     fs::create_dir(home.join("sessions")).unwrap();
-    fs::write(
-        home.join("sessions/session.jsonl"),
-        include_str!("fixtures/codex.jsonl").replace("/orchard/api", api.to_str().unwrap()),
-    )
-    .unwrap();
+    let session =
+        include_str!("fixtures/codex.jsonl").replace("/orchard/api", api.to_str().unwrap());
+    fs::write(home.join("sessions/session.jsonl"), &session).unwrap();
     let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
     fs::write(
         home.join("agent.json"),
@@ -90,7 +88,7 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
             .to_string(),
     )
     .unwrap();
-    for case in [Preview, Redirect, NewExclusion, Stable, ChangedDirectory] {
+    for case in [Preview, Redirect, NewExclusion, Append, ChangedDirectory] {
         let operation = if case == Preview { "preview" } else { "import" };
         let confirmed = !matches!(case, Preview | Redirect);
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_fleetfrog"));
@@ -133,6 +131,18 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
                 }
                 let value = json!({"account":"test","owner":"one","project":"fruit","folder":folder,"conflicts":conflicts});
                 let request = reply(&mut ws, "HistorySource", value, || {
+                    if round == 1 && case == Append {
+                        let mut file = fs::OpenOptions::new()
+                            .append(true)
+                            .open(home.join("sessions/session.jsonl"))
+                            .unwrap();
+                        writeln!(
+                            file,
+                            "{}",
+                            json!({"type":"turn_context","payload":{"cwd":api}})
+                        )
+                        .unwrap();
+                    }
                     if round == 1 && case == ChangedDirectory {
                         let next = home.join("next");
                         symlink(&excluded, &next).unwrap();
@@ -142,7 +152,7 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
                 .await;
                 assert_eq!(request, json!({"source":id}));
             }
-            if case == Stable {
+            if case == Append {
                 let position = json!({"_tag":"Position","position":{"pieces":0,"chain":""}});
                 let key = reply(&mut ws, "HistoryPosition", position, || {}).await;
                 assert_eq!(key, json!({"version":2,"source":id,"session":id}));
@@ -150,6 +160,11 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
                 assert_eq!(batch["version"], 2);
                 assert_eq!(batch["source"], id);
                 assert_eq!(batch["session"], id);
+                assert_eq!(batch["target"], session.lines().count());
+                assert_eq!(
+                    batch["pieces"].as_array().unwrap().len(),
+                    session.lines().count()
+                );
             }
             assert!(ws.next().await.unwrap().unwrap().is_close(), "{case:?}");
         };
@@ -161,10 +176,10 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
         let result = result.unwrap();
         assert_eq!(
             result.status.success(),
-            matches!(case, Preview | Stable),
+            matches!(case, Preview | Append),
             "{result:?}"
         );
-        if case == Stable {
+        if case == Append {
             continue;
         }
         if confirmed {

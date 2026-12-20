@@ -14,7 +14,6 @@ use crate::protocol::HistorySource;
 
 const MAX_LINE: u64 = 64 * 1024 * 1024;
 
-#[derive(PartialEq, Eq)]
 pub struct Session {
     path: PathBuf,
     pub archived: bool,
@@ -34,7 +33,8 @@ impl Preview {
     pub fn recheck(self, source: &HistorySource) -> Option<Self> {
         for session in self.sessions.values() {
             let (_, result, _) = inspect(session.path.clone(), session.archived, source).ok()?;
-            if !matches!(result, Match::Approved(current) if current == *session) {
+            if !matches!(result, Match::Approved(current) if current.lines.starts_with(&session.lines))
+            {
                 return None;
             }
         }
