@@ -13,7 +13,7 @@ import {
 import { reconcileUsage } from "./events.ts";
 import { projectUsage } from "./projectUsage.ts";
 
-import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
@@ -24,6 +24,62 @@ const decodePage = Schema.decodeUnknownEffect(SessionPage.fields.events);
 const decodeUsage = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Usage) })),
 );
+
+const decodeCalls = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      count: Schema.Int,
+      request: Schema.NullOr(Schema.Int),
+      result: Schema.NullOr(Schema.Int),
+    }),
+  ),
+);
+
+const linkTools = Effect.fnUntraced(function* (
+  owner: UserId,
+  session: typeof SessionId.Type,
+  page: typeof SessionPage.Type.events,
+) {
+  const ids = page.flatMap(({ event }) => ("call" in event ? [event.call] : []));
+
+  if (!ids.length) {
+    return page;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+
+  const pairs = yield* sql`select details::json->>'call' as id, count(*)::int as count,
+    min(ordinal) filter (where kind='call') as request,
+    min(ordinal) filter (where kind='result') as result
+    from history_events where owner=${owner} and session=${session} and kind in ('call','result')
+    and details::json->>'call' in ${sql.in(ids)}
+    group by 1`.pipe(Effect.flatMap(decodeCalls));
+
+  const calls = new Map(pairs.map((pair) => [pair.id, pair]));
+
+  return page.map<(typeof page)[number]>((entry) => {
+    const { event } = entry;
+
+    if (!("call" in event)) {
+      return entry;
+    }
+
+    const pair = calls.get(event.call);
+
+    if (!pair || pair.count === 1) {
+      return { ...entry, counterpart: "missing" };
+    }
+
+    const { request, result } = pair;
+
+    if (pair.count !== 2 || request === null || result === null || request >= result) {
+      return { ...entry, counterpart: "ambiguous" };
+    }
+
+    return { ...entry, counterpart: event.kind === "call" ? result : request };
+  });
+});
 
 const sessionsPerPage = 20;
 
@@ -137,7 +193,7 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
 
   return {
     session,
-    events,
+    events: yield* linkTools(owner, input.session, events),
     reported,
     usage,
     from: next < session.events ? next : null,

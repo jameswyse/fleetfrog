@@ -147,7 +147,14 @@ export const SessionPage = Schema.Struct({
   session: Session,
   reported: Schema.Boolean,
   events: Schema.Array(
-    Schema.Struct({ ordinal: Count, event: Event, length: Schema.optionalKey(Count) }),
+    Schema.Struct({
+      ordinal: Count,
+      event: Event,
+      length: Schema.optionalKey(Count),
+      counterpart: Schema.optionalKey(
+        Schema.Union([ordinal, Schema.Literals(["missing", "ambiguous"])]),
+      ),
+    }),
   ),
   usage: Schema.Struct({ ...Counts.fields, unresolved: Count }),
   from: Schema.NullOr(ordinal),

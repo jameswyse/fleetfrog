@@ -3,7 +3,7 @@ import { DateTime, Option, Redacted } from "effect";
 import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { projectName, visibleSpaces } from "../privateProjects/projectLabels.ts";
-import { Message, part } from "./state.ts";
+import { Message, part, toolHeading } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -257,7 +257,7 @@ function importedFrom(data: ProjectSnapshot | null, machine: string) {
   return label ? `${label} · ${machine}` : machine;
 }
 
-function eventPage(session: Request["session"], from: number) {
+export function eventPage(session: Request["session"], from: number) {
   return { session, from, window: { ordinal: from, offset: 0 } };
 }
 
@@ -422,6 +422,43 @@ const labels = {
   usage: "Token observation",
 };
 
+function toolLink(
+  h: H,
+  request: Extract<Request, { from: number }>,
+  { ordinal, event, counterpart }: (typeof SessionPage.Type.events)[number],
+) {
+  if (counterpart === undefined || !("call" in event)) {
+    return null;
+  }
+
+  if (counterpart === "ambiguous") {
+    return h.p
+      .class("text-ink-muted")
+      .children("The call ID repeats or the result came before the call.");
+  }
+
+  if (counterpart === "missing") {
+    return h.p
+      .class("text-ink-muted")
+      .children(
+        event.kind === "call"
+          ? "No result recorded for this call."
+          : "No call recorded for this result.",
+      );
+  }
+
+  const destination = number.format(counterpart + 1);
+
+  return h.button
+    .class(action)
+    .on("click", Message.Followed({ origin: { request, ordinal }, ordinal: counterpart }))
+    .children(
+      event.kind === "call"
+        ? `View tool result · Event ${destination}`
+        : `View tool call · Event ${destination}`,
+    );
+}
+
 function eventBody(h: H, event: Event, text: string) {
   if ("body" in event) {
     return h.div.children(
@@ -559,15 +596,22 @@ export function timeline(
           ),
       ),
     h.ol.class("space-y-3").children(
-      page.events.map(({ ordinal, event, length }) =>
-        h.li
+      page.events.map((entry) => {
+        const { ordinal, event, length } = entry;
+
+        const heading =
+          "call" in event ? h.h3.ref(toolHeading.at(ordinal)).attr("tabindex", "-1") : h.h3;
+
+        return h.li
           .key(String(ordinal))
           .class(panel + " space-y-2")
           .children(
             h.div
               .class(row)
               .children(
-                h.h3.class("font-semibold").children(`${ordinal + 1} · ${labels[event.kind]}`),
+                heading
+                  .class("scroll-mt-56 scroll-mb-64 font-semibold lg:scroll-mt-20")
+                  .children(`${number.format(ordinal + 1)} · ${labels[event.kind]}`),
                 h.span
                   .class("text-xs text-ink-muted")
                   .children([event.model, event.at].filter(Boolean).join(" · ")),
@@ -576,9 +620,10 @@ export function timeline(
               (length > windowSize ||
                 (request.window.ordinal === ordinal && request.window.offset > 0)) &&
               bodyPages(h, request, ordinal, length),
+            toolLink(h, request, entry),
             eventBody(h, event, text),
-          ),
-      ),
+          );
+      }),
     ),
     page.from !== null &&
       h.div

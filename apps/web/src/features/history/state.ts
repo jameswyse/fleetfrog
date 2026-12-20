@@ -21,9 +21,13 @@ import { ProjectError, ProjectSnapshot, projectClient } from "@fleetfrog/protoco
 
 const Text = Schema.Redacted(Schema.String);
 
+const EventPage = Schema.Struct({ session: SessionId, from: Schema.Int, window: BodyWindow });
+
+const ToolOrigin = Schema.Struct({ request: EventPage, ordinal: Count });
+
 const Request = Schema.Union([
   Schema.Struct({ session: SessionId, window: Schema.Literal("latest") }),
-  Schema.Struct({ session: SessionId, from: Schema.Int, window: BodyWindow }),
+  EventPage,
 ]);
 export type Request = typeof Request.Type;
 
@@ -49,7 +53,8 @@ export const Model = Schema.Struct({
   project: Schema.String,
   search: Schema.NullOr(Search),
   request: Schema.NullOr(Request),
-  focusRange: Schema.Boolean,
+  returnTo: Schema.NullOr(ToolOrigin),
+  focus: Schema.NullOr(Schema.Union([Schema.Literal("part"), Count])),
   manage: Schema.Boolean,
   change: Schema.NullOr(Schema.Redacted(Change)),
   saving: Schema.Boolean,
@@ -66,7 +71,8 @@ export const initial: Model = {
   project: "",
   search: null,
   request: null,
-  focusRange: false,
+  returnTo: null,
+  focus: null,
   manage: false,
   change: null,
   saving: false,
@@ -91,6 +97,7 @@ export const Message = UiSchema.TaggedEnum({
   Older: { before: Schema.String },
   Newer: {},
   Opened: { request: Request },
+  Followed: { origin: ToolOrigin, ordinal: Count },
   PartRequested: { request: Request },
   TimelineLoaded: {},
   Returned: {},
@@ -218,5 +225,10 @@ export const download = Command.make(
 
 export const heading = Html.ref("History", "h1");
 export const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+export const toolHeading = Html.ref("ToolEvent", "h3");
+
+export const focusTool = (ordinal: number) =>
+  HtmlCommand.focus(toolHeading.at(ordinal), () => Component.noop);
+
 export const part = Html.ref("EventPart", "p");
 export const focusPart = HtmlCommand.focus(part, () => Component.noop);

@@ -1,4 +1,5 @@
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
+import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -7,8 +8,18 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { History } from "./History.ts";
-import { focusHeading, focusPart } from "./state.ts";
+import { History, HistoryView } from "./History.ts";
+import {
+  ClientGrants,
+  Deletions,
+  focusHeading,
+  focusPart,
+  Projects,
+  Results,
+  Sources,
+  Timeline,
+  Usage,
+} from "./state.ts";
 
 const project = "f036d74d-b741-4c46-a7ea-cf941322049a";
 const draftProject = "55d465aa-9bad-4101-9980-137910dc4934";
@@ -249,6 +260,125 @@ test("opening a long session from the list starts at the latest events and offer
   assert(scene.query(HtmlLocator.role("button", { name: "Back to sessions" })));
   assert(scene.query(HtmlLocator.role("button", { name: "First events" })));
   assert.equal(scene.query(HtmlLocator.role("button", { name: "Next events" })), undefined);
+});
+
+test(
+  "returning from either tool call focuses its result and keeps the selected text",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const common = { at: null, turn: null, model: null };
+      const first = { ...common, call: "one" };
+      const second = { ...common, call: "two" };
+      const usage = { input: 12, output: 5, cached: 10, reasoning: 3, unresolved: 0 };
+      const recording = { ...session, events: 5 };
+
+      const events = (body: string) =>
+        [
+          { ordinal: 0, event: { ...common, kind: "session", body: "/work/pond" } },
+          {
+            ordinal: 1,
+            event: { ...first, kind: "call", name: "read", body: "files" },
+            counterpart: 3,
+          },
+          {
+            ordinal: 2,
+            event: { ...second, kind: "call", name: "find", body: "parts" },
+            counterpart: 4,
+          },
+          { ordinal: 3, event: { ...first, kind: "result", body }, length: 12000, counterpart: 1 },
+          { ordinal: 4, event: { ...second, kind: "result", body: "Found" }, counterpart: 2 },
+        ] as const;
+
+      const firstCall = yield* Deferred.make<void>();
+
+      const view = HistoryView.pipe(
+        Component.provide([
+          Sources.toLayer(() => Effect.succeed([])),
+          ClientGrants.toLayer(() => Effect.succeed([])),
+          Projects.toLayer(() => Effect.succeed(projects)),
+          Deletions.toLayer(() => Effect.succeed(0)),
+          Usage.toLayer(() => Effect.succeed([])),
+          Results.toLayer(() => Effect.succeed({ sessions: [recording], before: null })),
+          Timeline.toLayer(({ request }) =>
+            Effect.gen(function* () {
+              const { window } = request;
+              const from = "from" in request ? request.from : 0;
+
+              if (from === 1) {
+                yield* Deferred.await(firstCall);
+              }
+
+              const part =
+                window !== "latest" && window.ordinal === 3 && window.offset === 8192
+                  ? "Pump running"
+                  : "Checking pump";
+
+              return {
+                session: recording,
+                reported: true,
+                usage,
+                from: null,
+                events: events(part).slice(from),
+              };
+            }),
+          ),
+        ]),
+      );
+
+      const play = yield* HtmlPlay.make(view, { owner: "tester" });
+      yield* play.click(HtmlLocator.role("button", { name: "Browse sessions" }));
+      yield* play.click(row);
+      yield* play.click("Next part");
+      const previous = HtmlLocator.role("button", { name: "Previous part" });
+      assert(play.root.query(previous));
+      yield* play.click(HtmlLocator.role("button", { name: /View tool call.*2/ }));
+      yield* play.expect(previous).toBeAbsent();
+      yield* Deferred.succeed(firstCall, undefined);
+      yield* play.expect(HtmlLocator.role("heading", { name: /^2 .*Tool call/ })).toBeFocused();
+      yield* play.click(HtmlLocator.role("button", { name: /View tool result.*4/ }));
+      yield* play.expect(HtmlLocator.role("heading", { name: /^4 .*Tool result/ })).toBeFocused();
+      assert(play.root.query(previous));
+
+      yield* play.click(HtmlLocator.role("button", { name: /View tool call.*3/ }));
+      yield* play.expect(HtmlLocator.role("heading", { name: /^3 .*Tool call/ })).toBeFocused();
+      yield* play.click(HtmlLocator.role("button", { name: /View tool result.*5/ }));
+      yield* play.expect(HtmlLocator.role("heading", { name: /^5 .*Tool result/ })).toBeFocused();
+      assert(play.root.query(previous));
+      assert(play.root.query(Locator.text("Pump running")));
+      assert(play.root.query(HtmlLocator.role("heading", { name: "Events 1 to 5 of 5" })));
+      yield* play.expect(HtmlLocator.role("button", { name: "Next part" })).toBeAbsent();
+      assert(play.root.query(HtmlLocator.role("button", { name: "Back to sessions" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test("a recording without a unique tool match leaves the text readable and offers no jump", () => {
+  const result = { kind: "result" as const, at: null, turn: null, model: null };
+
+  const scene = openLongSession().loaded("timeline", {
+    session,
+    from: null,
+    reported: false,
+    usage: { input: 0, output: 0, cached: 0, reasoning: 0, unresolved: 0 },
+    events: [
+      { ordinal: 65, event: { ...result, call: "unknown", body: "Older recording" } },
+      {
+        ordinal: 66,
+        event: { ...result, call: "two", body: "Part one" },
+        counterpart: "ambiguous",
+      },
+      {
+        ordinal: 67,
+        event: { ...result, call: "other", body: "Orphaned result" },
+        counterpart: "missing",
+      },
+    ],
+  });
+
+  assert.equal(scene.query(HtmlLocator.role("button", { name: /View tool/ })), undefined);
+  assert(scene.query(Locator.text("Older recording")));
+  assert(scene.query(Locator.text("Part one")));
+  assert(scene.query(Locator.text("Orphaned result")));
 });
 
 test("going back hides old previews until the hub confirms which sessions remain", () => {

@@ -214,6 +214,98 @@ test(
 );
 
 test(
+  "a session pairs parallel calls across pages until the log repeats a call ID",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position } = yield* setup;
+      const result = (id: string) => line({ ...common, kind: "result", call: id, body: "Failed" });
+      const other = line({ ...common, kind: "call", call: "two", name: "list", body: "src" });
+
+      const copied = yield* history.append(machineId, {
+        ...key,
+        session: randomUUID(),
+        position,
+        target: 3,
+        pieces: [header, call, result("one")],
+      });
+
+      assert.equal(copied._tag, "Position");
+
+      const pieces = [
+        header,
+        call,
+        other,
+        result("two"),
+        ...Array.from({ length: 20 }, () => correction),
+        result("one"),
+      ];
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: pieces.length,
+        pieces,
+      });
+
+      assert(saved._tag === "Position");
+      const read = { session: key.session };
+      const start = { ...read, window: { ordinal: 1, offset: 0 } };
+      const first = yield* reader.client.readSession(start);
+      assert.equal(first.events[0]?.counterpart, undefined);
+      assert.equal(first.events[1]?.counterpart, 24);
+      assert.equal(first.events[2]?.counterpart, 3);
+      assert.equal(first.events[3]?.counterpart, 2);
+
+      const tail = yield* reader.client.readSession({ ...read, from: 24 });
+      assert.match(tail.events, [{ ordinal: 24, counterpart: 1 }]);
+
+      const appended = yield* history.append(machineId, {
+        ...key,
+        position: saved.position,
+        target: 27,
+        pieces: [result("one"), other],
+      });
+
+      assert.equal(appended._tag, "Position");
+      const changed = yield* reader.client.readSession(start);
+      assert.equal(changed.events[1]?.counterpart, "ambiguous");
+      assert.equal(changed.events[3]?.counterpart, "ambiguous");
+    }),
+  ),
+);
+
+test(
+  "a result before its call or with no recorded call has no link",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position } = yield* setup;
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 6,
+        pieces: [
+          header,
+          line({ ...common, kind: "result", call: "zero", body: "Output" }),
+          line({ ...common, kind: "result", call: "one", body: "Failed" }),
+          call,
+          line({ ...common, kind: "result", call: "two", body: "First" }),
+          line({ ...common, kind: "result", call: "two", body: "Second" }),
+        ],
+      });
+
+      assert.equal(saved._tag, "Position");
+      const page = yield* reader.client.readSession({ session: key.session, window: "latest" });
+      assert.equal(page.events[1]?.counterpart, "missing");
+      assert.equal(page.events[2]?.counterpart, "ambiguous");
+      assert.equal(page.events[3]?.counterpart, "ambiguous");
+      assert.equal(page.events[4]?.counterpart, "ambiguous");
+      assert.equal(page.events[5]?.counterpart, "ambiguous");
+    }),
+  ),
+);
+
+test(
   "session previews skip Codex setup while keeping the original text searchable",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -409,7 +501,9 @@ test(
 
       assert(partial._tag === "Position");
       assert.deepEqual((yield* reader.client.searchHistory({ text: "line" })).hits, []);
-      assert.equal((yield* reader.client.readSession(read)).session.incomplete, true);
+      const pending = yield* reader.client.readSession(read);
+      assert.equal(pending.session.incomplete, true);
+      assert.equal(pending.events[1]?.counterpart, "missing");
 
       const finish = {
         ...start,
@@ -436,6 +530,7 @@ test(
       });
 
       assert.match(windowed.events[2], {
+        counterpart: 1,
         length: 48000 + text.length,
         event: { body: " " + text },
       });
@@ -450,6 +545,7 @@ test(
       assert.equal(Array.from(event.body).length, 8192);
       assert.deepEqual((yield* reader.client.searchHistory({ text: "ResultX50" })).hits, []);
       const page = yield* reader.client.readSession(read);
+      assert.equal(page.events[1]?.counterpart, 2);
       assert.match(page.events[1]?.event, { kind: "call", call: "one" });
       assert.match(page.events[2]?.event, {
         kind: "result",

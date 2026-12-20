@@ -47,6 +47,8 @@ Start with literal text, including spaces, paths and punctuation. In the [storag
 
 Transport boundaries must not change search results. Reassemble the approved text for a completed result before indexing it. Test a phrase across two network frames. If storage later splits an event, the index and result viewer must still handle matches across the split. Keep word search as a separate option if the product needs it. A full-text vector for one large tool result can exceed the database limit and abort the import.
 
+To follow a recording from a result to its call, match the exact call ID within the owner's session. Calls can overlap and finish in any order. The hub links a pair only when the recording contains one call and one later result for that ID. A later import can complete a pair or make it ambiguous. The hub checks the whole session for the IDs on each requested page, without fetching other pages of text.
+
 ## Counting and deleting history
 
 Calculate usage centrally. A repeated delivery and a repeated charge are different problems. [Codex can report per-response usage and cumulative counts](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/provider/Drivers/codexUsage.ts#L242-L279). [Claude can repeat usage across content blocks](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/provider/Drivers/claudeUsage.ts#L15-L25). Reconcile within the owner's history using reliable source IDs. Show unresolved overlap separately. Search results must never multiply the usage total.

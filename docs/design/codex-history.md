@@ -76,6 +76,8 @@ session="$(jq -er --arg project "$project" '.hits[] | select(.project==$project)
 projects history-session --session "$session"
 ```
 
+Look for `call_one`. The call at ordinal 3 has `counterpart: 4`. The result at ordinal 4 points back to 3. Pass the number as `--from` in the CLI or `from` in MCP to read the other event, even when it's on a different page. A `missing` value means only one side has arrived. `ambiguous` means the ID repeats or the result came first.
+
 Check the failing call, its output and the correction. Expect 80 input and 40 output tokens. If the search text starts with a hyphen, attach it to the flag with an equals sign, as in `--text=--revision=1`.
 
 For more sessions or hits, repeat the same command with the returned `before` value as `--before`. For more events, use `from` as `--from`. A null value ends the results. Refresh the list after an import finishes because a newly dated session can move to an earlier page.
@@ -92,7 +94,7 @@ In History, open Sources and access to review the approval. You can also approve
 
 Under Tokens by project, choose Browse sessions for Orchard. This opens the list and leaves your search text and project selection alone. Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.
 
-Search for `Result_50%/end.ts` with Orchard selected. Search matches the exact case and punctuation. Open the match and follow the tool call, result and correction. Use the text controls to read more of a long result and the event controls to read other parts of the session.
+Search for `Result_50%/end.ts` with Orchard selected. Search matches the exact case and punctuation. Open the match and choose View tool call at event 5. Check the command at event 4. Choose View tool result to return to the same part of the output and read the correction below it. The dashboard counts events from one. The CLI and MCP count from zero.
 
 Go back to the matches and clear the search. Check Tokens by project. The example contributes 80 input tokens, of which 20 were cached. Of the 40 output tokens, 10 were for reasoning. Filtering the results leaves those totals unchanged. A project can have reliable input and output totals while some sessions omit cached or reasoning counts. FleetFrog shows each known subtotal and how many sessions lack that breakdown. Incomplete imports and unresolved observations can leave the counts short.
 
