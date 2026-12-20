@@ -9,12 +9,18 @@ export function projectOwner(current: SessionState) {
     : null;
 }
 
-export const sessionChannel =
-  import.meta.env.VITE_FLEETFROG_PROJECTS === "1" && "BroadcastChannel" in window
-    ? new BroadcastChannel("fleetfrog.session")
-    : null;
+let openChannel: BroadcastChannel | undefined;
+
+export function sessionChannel() {
+  if (import.meta.env.VITE_FLEETFROG_PROJECTS !== "1" || !("BroadcastChannel" in window)) {
+    return undefined;
+  }
+
+  openChannel ??= new BroadcastChannel("fleetfrog.session");
+
+  return openChannel;
+}
 
 export function announceSession(owner: UserId | null) {
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel only reaches this origin and takes no target origin.
-  sessionChannel?.postMessage(owner);
+  sessionChannel()?.postMessage(owner);
 }

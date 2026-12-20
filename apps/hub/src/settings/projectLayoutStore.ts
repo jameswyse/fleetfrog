@@ -48,28 +48,26 @@ export class ProjectLayoutStore extends Context.Service<
         Effect.orDie,
       );
 
-      const write = (userId: UserId | null, layout: ProjectLayout, revision: number) =>
-        (userId === null
-          ? sql`insert into settings ${sql.insert({
-              id: 1,
-              polling_json: encodePolling(defaultPollingSettings),
-              open_project_layout_json: encodeLayout(layout),
-              open_project_layout_revision: revision,
-            })} on conflict (id) do update set open_project_layout_json = excluded.open_project_layout_json, open_project_layout_revision = excluded.open_project_layout_revision`
-          : sql`update users set project_layout_json = ${encodeLayout(layout)}, project_layout_revision = ${revision} where id = ${userId}`
-        ).pipe(Effect.orDie, Effect.asVoid);
-
       return {
         get,
         save: Effect.fn("ProjectLayoutStore.save")(
           function* (userId, layout, revision) {
-            const current = yield* get(userId);
-
-            if (current.revision !== revision) {
-              return yield* new ProjectLayoutChanged({ current });
+            if (userId === null && revision === 0) {
+              yield* sql`insert into settings (id, polling_json) values (1, ${encodePolling(defaultPollingSettings)})
+                on conflict (id) do nothing`;
             }
 
-            yield* write(userId, layout, revision + 1);
+            const encoded = encodeLayout(layout);
+
+            const updated = yield* userId === null
+              ? sql`update settings set open_project_layout_json = ${encoded}, open_project_layout_revision = open_project_layout_revision + 1
+                    where id = 1 and open_project_layout_revision = ${revision} returning id`
+              : sql`update users set project_layout_json = ${encoded}, project_layout_revision = project_layout_revision + 1
+                    where id = ${userId} and project_layout_revision = ${revision} returning id`;
+
+            if (updated.length === 0) {
+              return yield* new ProjectLayoutChanged({ current: yield* get(userId) });
+            }
 
             return revision + 1;
           },

@@ -1,4 +1,6 @@
 import { DateTime, Deferred, Effect, Exit, Fiber, Scope, Stream, SubscriptionRef } from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -123,3 +125,21 @@ describe("AgentSessions", () => {
     ),
   );
 });
+
+test(
+  "keeps expiring silent agents after a failed last-seen write",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* Effect.asVoid(connectStudio);
+      yield* sql`alter table machines add constraint reject_seen check (last_seen_at is null)`;
+      yield* TestClock.adjust("61 seconds");
+      assert.equal(yield* onlineSession, undefined);
+      yield* sql`alter table machines drop constraint reject_seen`;
+      yield* Effect.asVoid(connectPairedStudio);
+      assert((yield* onlineSession) !== undefined);
+      yield* TestClock.adjust("61 seconds");
+      assert.equal(yield* onlineSession, undefined);
+    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+  ),
+);

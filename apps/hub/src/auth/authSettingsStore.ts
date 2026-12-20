@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 
 import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { AuthSettings, defaultAuthSettings, isSignInOn } from "@fleetfrog/protocol/domain/user";
@@ -21,9 +21,13 @@ export class AuthSettingsStore extends Context.Service<
   AuthSettingsStore,
   {
     readonly settings: SubscriptionRef.SubscriptionRef<AuthSettings>;
+    readonly current: Effect.Effect<AuthSettings>;
     readonly methods: Effect.Effect<SignInSwitches>;
     readonly overridden: boolean;
     readonly requiresSignIn: boolean;
+    readonly modifyEffect: <A, R, E = never>(
+      change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
+    ) => Effect.Effect<A, E, R>;
     readonly modify: <A>(
       change: (current: AuthSettings) => readonly [A, AuthSettings],
     ) => Effect.Effect<A>;
@@ -36,12 +40,13 @@ export class AuthSettingsStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const { authModeOverride, dashboardSocket, projects } = yield* HubConfig;
 
-      const [stored] = yield* sql`select auth_json from settings where id = 1`.pipe(
+      const current = sql`select auth_json from settings where id = 1`.pipe(
         Effect.flatMap(decodeRows),
+        Effect.map(([stored]) => stored?.auth_json ?? defaultAuthSettings),
         Effect.orDie,
       );
 
-      const settings = yield* SubscriptionRef.make(stored?.auth_json ?? defaultAuthSettings);
+      const settings = yield* SubscriptionRef.make(yield* current);
 
       const [installation] = yield* sql`select storage from project_installation`.pipe(
         Effect.flatMap(
@@ -78,18 +83,33 @@ export class AuthSettingsStore extends Context.Service<
           auth_json: encodeAuth(auth),
         })} on conflict (id) do update set auth_json = excluded.auth_json`.pipe(Effect.orDie);
 
-      const modify = <A>(change: (current: AuthSettings) => readonly [A, AuthSettings]) =>
-        SubscriptionRef.modifySomeEffect(settings, (current) => {
-          const [result, next] = change(current);
+      const modifyEffect = <A, R, E>(
+        change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
+      ) =>
+        SubscriptionRef.modifySomeEffect(settings, () =>
+          Effect.gen(function* () {
+            yield* sql`lock table settings, users in share row exclusive mode`;
+            const latest = yield* current;
+            const [result, next] = yield* change(latest);
 
-          return next === current
-            ? Effect.succeed([result, Option.none()] as const)
-            : save(next).pipe(Effect.as([result, Option.some(next)] as const));
-        }).pipe(Effect.uninterruptible, Effect.withSpan("AuthSettingsStore.modify"));
+            if (next === latest) {
+              return [result, Option.none()] as const;
+            }
+
+            yield* save(next);
+
+            return [result, Option.some(next)] as const;
+          }).pipe(sql.withTransaction, Effect.catchIf(SqlError.isSqlError, Effect.die)),
+        ).pipe(Effect.uninterruptible, Effect.withSpan("AuthSettingsStore.modify"));
+
+      const modify = <A>(change: (current: AuthSettings) => readonly [A, AuthSettings]) =>
+        modifyEffect((latest) => Effect.succeed(change(latest)));
 
       return {
+        modifyEffect,
         settings,
-        methods: SubscriptionRef.get(settings).pipe(
+        current,
+        methods: current.pipe(
           Effect.map(({ passwords, provider, tailscale }) =>
             authModeOverride === null
               ? { passwords, provider, tailscale }
@@ -100,7 +120,7 @@ export class AuthSettingsStore extends Context.Service<
         requiresSignIn,
         modify,
         update: Effect.fn("AuthSettingsStore.update")((change) =>
-          modify((current) => [undefined, change(current)]),
+          modify((latest) => [undefined, change(latest)]),
         ),
         watch: SubscriptionRef.changes(settings).pipe(
           Stream.map(({ passwords, provider, tailscale, gravatar, oidc }) => ({

@@ -1,12 +1,14 @@
 # Try the Projects prototype
 
-Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. A fresh hub allows anonymous administration until you enable sign-in. Never point this experiment at an existing data directory.
+Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. A fresh hub allows anonymous administration until you enable sign-in. Never point this experiment at an existing data directory or database.
 
 Give administrator access only to people you trust with every project. An administrator can reset another account's password and sign in as that owner. Changing a password does not revoke client grants. Review the grant list after recovering an account and revoke any access you cannot account for.
 
-Use the [Cluster runbook](projects-cluster.md) for persistence and recovery. The walkthrough below runs the same Alchemy Domain model in memory for interactive checks. Restarting it loses every project. SQLite keeps the users, grants, sessions and machine reports. Once you enable Projects, the hub records the chosen store and refuses open access even if you later unset the feature flag.
+The walkthrough below runs the Alchemy Domain model in memory for interactive checks. An [earlier recovery test](projects-cluster.md) ran the same model with persistent storage on commit a93dbbe, and can't run the current hub. Restarting it loses every project. Postgres keeps the users, grants, sessions and machine reports. Once you enable Projects, the hub records the chosen store and refuses open access even if you later unset the feature flag.
 
 ## Start a private test hub
+
+Create an empty Postgres 17 database and hub role as the [README](../../README.md#develop) describes, and set `FLEETFROG_DATABASE_URL` to its URL. Use a database you can discard.
 
 From the checkout root on Linux with pnpm, Rust, Git, curl and jq installed, run the following in Bash. Use free ports for both listeners.
 
@@ -101,11 +103,11 @@ grant "$(jq -c '{revoke:.id}' "$trial/reader")"
 grant "$(jq -c '{revoke:.id}' "$trial/editor")"
 ```
 
-Stop the agent. Offline copies should keep their timestamps. Change the synthetic backend's origin with `git -C "$trial/machine/Projects/backend" remote set-url origin https://example.test/moved/backend.git` and restart the agent. The old key now has no matches. Use Edit link to select the new key. The link ID and purpose should survive. Stop the processes and discard the disposable environment when finished.
+Stop the agent. Offline copies should keep their timestamps. Change the synthetic backend's origin with `git -C "$trial/machine/Projects/backend" remote set-url origin https://example.test/moved/backend.git` and restart the agent. The old key now has no matches. Use Edit link to select the new key. The link ID and purpose should survive. Stop the processes and discard the disposable environment and its database when finished.
 
 ## Check failures and traces
 
-Run `pnpm --filter @fleetfrog/hub exec ubq src/projects src/dashboard/dashboardTracing.test.ts`. The tests cover the Domain story, concurrent links, a delayed view, command replay, revocation during live reads, owner isolation, malformed requests, offline and changed copies, and the CLI and MCP transports.
+With Docker running, run `pnpm --filter @fleetfrog/hub test:unit src/projects src/dashboard/dashboardTracing.test.ts`. The tests cover the Domain story, concurrent links, a delayed view, command replay, revocation during live reads, owner isolation, malformed requests, offline and changed copies, and the CLI and MCP transports.
 
 Every MCP write needs a fresh lowercase UUID for `commandId`. Creating a project also needs one for `projectId`, and linking a repository needs one for `linkId`. Keep them before sending the request. The CLI generates missing IDs and writes them to standard error before sending a create command. For an operation that must survive a stopped process, supply the IDs yourself and record them privately. Never reuse a command ID with different input.
 

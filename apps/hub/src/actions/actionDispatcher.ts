@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import { Array as Arr, Context, DateTime, Effect, Layer, Stream, SubscriptionRef } from "effect";
+import {
+  Array as Arr,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Queue,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
@@ -11,6 +20,7 @@ import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { watchDatabase } from "../persistence/watchDatabase.ts";
 import { planBatch } from "./planBatch.ts";
 
 import type {
@@ -52,24 +62,28 @@ export class ActionDispatcher extends Context.Service<
 
       const dispatched = new Map<
         RunId,
-        { readonly machineId: MachineId; readonly sessionId: string }
+        { readonly machineId: MachineId; readonly sessionId: string | null }
       >();
 
-      const interrupt = (run: UnfinishedRun) =>
+      const settle = (run: UnfinishedRun, outcome: ActionOutcome) =>
         DateTime.now.pipe(
           Effect.flatMap((at) =>
             store.markFinished({
               ...run,
-              outcome: ActionOutcome.cases.Interrupted.make({}),
+              outcome,
               output: [],
               at,
             }),
           ),
         );
 
-      yield* store
-        .unfinished({ _tag: "All" })
-        .pipe(Effect.flatMap((runs) => Effect.forEach(runs, interrupt, { discard: true })));
+      yield* store.unfinished({ _tag: "All" }).pipe(
+        Effect.flatMap((runs) =>
+          Effect.forEach(runs, (run) => settle(run, ActionOutcome.cases.Interrupted.make({})), {
+            discard: true,
+          }),
+        ),
+      );
 
       const interruptLostRuns = Effect.gen(function* () {
         const online = yield* SubscriptionRef.get(sessions.online);
@@ -82,19 +96,24 @@ export class ActionDispatcher extends Context.Service<
           return;
         }
 
-        for (const [runId] of lost) {
+        for (const [runId, { machineId, sessionId }] of lost) {
+          yield* settle(
+            { runId, machineId },
+            sessionId === null
+              ? ActionOutcome.cases.MachineOffline.make({})
+              : ActionOutcome.cases.Interrupted.make({}),
+          );
           dispatched.delete(runId);
         }
 
-        yield* Effect.forEach(lost, ([runId, { machineId }]) => interrupt({ runId, machineId }), {
-          discard: true,
-        });
         yield* activity.invalidate;
       });
 
+      const dispatchedBatches = yield* Queue.sliding<void>(1);
       yield* SubscriptionRef.changes(sessions.online).pipe(
+        Stream.merge(Stream.fromQueue(dispatchedBatches)),
         Stream.runForEach(() => interruptLostRuns),
-        Effect.forkScoped,
+        watchDatabase,
       );
 
       return {
@@ -132,20 +151,10 @@ export class ActionDispatcher extends Context.Service<
                 HubCommand.cases.RunAction.make({ runId: run.id, request: run.request }),
               );
 
-              if (sessionId === null) {
-                yield* store.markFinished({
-                  runId: run.id,
-                  machineId: run.machine.id,
-                  outcome: ActionOutcome.cases.MachineOffline.make({}),
-                  output: [],
-                  at: yield* DateTime.now,
-                });
-              } else {
-                dispatched.set(run.id, { machineId: run.machine.id, sessionId });
-              }
+              dispatched.set(run.id, { machineId: run.machine.id, sessionId });
             }
 
-            yield* interruptLostRuns;
+            yield* Queue.offer(dispatchedBatches, undefined);
             yield* activity.invalidate;
           });
 

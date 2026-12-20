@@ -9,7 +9,7 @@
     "check": "node scripts/turbo.mjs run format:check lint typecheck '//#format:check:root' '//#lint:root' '//#typecheck:tooling' --continue=always",
     "demo": "node tools/demo/serve.ts",
     "dev": "FLEETFROG_HUMAN_OUTPUT=1 node scripts/turbo.mjs run dev --ui=stream",
-    "dev:demo": "FLEETFROG_DEMO=1 pnpm dev",
+    "dev:demo": "FLEETFROG_DEMO=1 node tools/e2e/withPostgres.ts pnpm dev",
     "fix": "node scripts/turbo.mjs run lint:fix '//#lint:fix:root'",
     "format": "node scripts/turbo.mjs run format '//#format:root'",
     "format:check": "node scripts/turbo.mjs run format:check '//#format:check:root'",

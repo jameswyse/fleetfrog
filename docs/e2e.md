@@ -43,7 +43,7 @@ Recorded agent actions can replay without model calls. Use `--no-cache` for fres
 
 Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings are in `.e2e/cache/`. Both are ignored by Git.
 
-Each run also prints its retained `/tmp/fleetfrog-e2e-*` directory. Inspect the repositories, agent data, hub database, and `hub.log`, `agent.log`, and `second-agent.log` there. Services stop after the run; sandbox files remain.
+Each run also prints its retained `/tmp/fleetfrog-e2e-*` directory. Inspect the repositories, agent data, and `hub.log`, `agent.log`, and `second-agent.log` there. Docker discards the private PostgreSQL 17 database when the run ends. The sandbox files remain.
 
 Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. T3 Code reads a fixture database, and agent self-updates are denied. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 

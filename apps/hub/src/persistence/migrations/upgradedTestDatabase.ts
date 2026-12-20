@@ -1,6 +1,7 @@
-import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-node";
 import { Effect, Layer } from "effect";
+import { Migrator } from "effect/sql";
 
+import { DisposableClient, migrate } from "../database.ts";
 import { migrations } from "./registry.ts";
 
 import type { SqlClient } from "effect/sql";
@@ -15,9 +16,9 @@ export function upgradedTestDatabase<E>(
 
   return Layer.effectDiscard(
     Effect.gen(function* () {
-      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(oldMigrations) });
+      yield* migrate({ loader: Migrator.fromRecord(oldMigrations) });
       yield* seedOldSchema;
-      yield* SqliteMigrator.run({ loader: SqliteMigrator.fromRecord(migrations) });
+      yield* migrate({ loader: Migrator.fromRecord(migrations) });
     }),
-  ).pipe(Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })));
+  ).pipe(Layer.provideMerge(DisposableClient));
 }

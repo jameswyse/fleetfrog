@@ -2,17 +2,17 @@
 
 Start with the version in [FleetFrog's catalogue](../../pnpm-workspace.yaml) and the installed source. The examples below are snapshots for [v1](v1.md), checked on 20/12/2026. Use the example closest to the behaviour you need, then read the test that exercises it.
 
-FleetFrog pins `effect`, `@effect/platform-node` and `@effect/sql-sqlite-node` at 4.2.1. [Effect 4.2](https://effect.website/blog/releases/effect/42) introduced `effect/ui` and `effect/ui/html`. Alchemy and `@alchemy.run/domain` at 2.0.0-beta.88 declare `effect ~4.2.0`. Recheck those peer ranges before changing the minor version.
+FleetFrog pins `effect`, `@effect/platform-node` and `@effect/sql-pg` at 4.2.1. [Effect 4.2](https://effect.website/blog/releases/effect/42) introduced `effect/ui` and `effect/ui/html`. Alchemy and `@alchemy.run/domain` at 2.0.0-beta.88 declare `effect ~4.2.0`. Recheck those peer ranges before changing the minor version.
 
 ## Trace a machine rename
 
 Run the [hub tracing tests](../../apps/hub/src/dashboard/dashboardTracing.test.ts) without a collector.
 
 ```sh
-pnpm --filter @fleetfrog/hub exec ubq src/dashboard/dashboardTracing.test.ts
+pnpm --filter @fleetfrog/hub test:unit src/dashboard/dashboardTracing.test.ts
 ```
 
-The tests use the dashboard RPC handlers and an in-memory SQLite database. A temporary HTTP server on loopback captures the OTLP request body. A missing machine should produce a failed lookup and a typed `MachineNotFound` reply. After the machine joins, the same call should save its new name.
+The tests use the dashboard RPC handlers and a temporary PostgreSQL schema. A temporary HTTP server on loopback captures the OTLP request body. A missing machine should produce a failed lookup and a typed `MachineNotFound` reply. After the machine joins, the same call should save its new name.
 
 To inspect live spans, start a trusted local OTLP/HTTP JSON receiver on port 4318 and run the demo from the repository root.
 
@@ -59,5 +59,5 @@ Name the behaviour the upstream example demonstrates and the part FleetFrog has 
 - **Who makes the decision?** Try the same edit through the dashboard and a permitted agent. Revoke access and retry from the same session. Both clients should get the hub's decision. Check that a denied lookup reveals no private project names.
 - **What can fail?** Follow malformed input from the Schema decoder and an expected rejection from the project decision. Each should reach the caller as a distinct, typed outcome. Keep interruption separate so leaving a page never reports a failed edit.
 - **Who owns the work?** Find the Effect scope that closes each socket, subscription or background task. Change projects during a live read, lose the connection and sign out. Check that the old subscription ends, a late reply cannot replace the new project and reconnecting opens only one live read. Reopen a deep link and complete the task by keyboard.
-- **What survives failure?** Lose a reply after commit. Retry with the same command ID and confirm one change. Try a conflicting edit with a different ID and check the caller can distinguish it from a lost connection. Read an upgraded database through the hub, as in the [migration test](../../apps/hub/src/persistence/migrations/0008_machine_archive_events.test.ts).
+- **What survives failure?** Lose a reply after commit. Retry with the same command ID and confirm one change. Try a conflicting edit with a different ID and check the caller can distinguish it from a lost connection. Seed the previous schema with [upgradedTestDatabase](../../apps/hub/src/persistence/migrations/upgradedTestDatabase.ts) and read the upgraded records through the hub.
 - **What leaves the process?** Follow one operation across the exported spans. Inspect a rejected request and a failed import for private content. Repeat with the exporter unavailable and check the same result reaches the caller.

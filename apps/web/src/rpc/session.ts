@@ -198,9 +198,13 @@ export async function signIn(credentials: {
       return { _tag: "Failure", message: "Enter your email address and password." };
     }
 
-    await refreshSession();
+    if (response.status === 409) {
+      await refreshSession();
 
-    return { _tag: "Failure", message: "Password sign-in is off. Reload the page." };
+      return { _tag: "Failure", message: "Password sign-in is off. Reload the page." };
+    }
+
+    return { _tag: "Failure", message: "The hub didn't sign you in. Try again." };
   } catch {
     return unreachable;
   }

@@ -22,6 +22,7 @@ import {
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { watchDatabase } from "../persistence/watchDatabase.ts";
 import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 
@@ -158,8 +159,10 @@ export class AgentSessions extends Context.Service<
           ),
       );
 
+      const missedChanges = yield* Queue.sliding<void>(1);
       yield* Stream.mergeAll(
         [
+          Stream.fromQueue(missedChanges),
           SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(integrations.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(presence.watchers).pipe(
@@ -173,7 +176,7 @@ export class AgentSessions extends Context.Service<
         Stream.runForEach(() =>
           Effect.forEach([...sessions.keys()], reconfigure, { discard: true }),
         ),
-        Effect.forkScoped,
+        watchDatabase,
       );
 
       const expireSilentAgents = Effect.gen(function* () {
@@ -238,7 +241,8 @@ export class AgentSessions extends Context.Service<
 
           return Stream.fromQueue(session.commands);
         }),
-        reconfigure,
+        reconfigure: (machineId) =>
+          reconfigure(machineId).pipe(Effect.onError(() => Queue.offer(missedChanges, undefined))),
         advertise: Effect.fn("AgentSessions.advertise")(function* ({ machineId, capabilities }) {
           const session = sessions.get(machineId);
 

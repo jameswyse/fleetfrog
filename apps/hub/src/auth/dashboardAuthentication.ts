@@ -8,6 +8,7 @@ import {
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
+import { redactStorageErrors } from "../persistence/rpcErrors.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 
 export const DashboardAuthenticationLive = Layer.effect(DashboardAuthentication)(
@@ -23,6 +24,6 @@ export const DashboardAuthenticationLive = Layer.effect(DashboardAuthentication)
         }
 
         return yield* Effect.provideService(effect, CurrentViewer, viewer);
-      });
+      }).pipe(redactStorageErrors);
   }),
 );
