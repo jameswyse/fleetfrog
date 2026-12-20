@@ -5,6 +5,7 @@ import { Cause, DateTime, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
+import { ManageHistory } from "@fleetfrog/protocol/dashboard/history";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -12,12 +13,7 @@ import { ProjectCommand, ProjectError } from "@fleetfrog/protocol/projects";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import {
-  ManageHistory,
-  approveSource,
-  checkHistoryAccess,
-  manageHistory,
-} from "../history/manage.ts";
+import { approveSource, checkHistoryAccess, manageHistory } from "../history/manage.ts";
 import { readHistory } from "../history/read.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { HubConfig } from "../hubConfig.ts";
@@ -225,11 +221,7 @@ const history = post(
         },
       ).pipe(Effect.mapError(() => invalid));
 
-      if (
-        request.headers.authorization !== undefined &&
-        input._tag !== "Search" &&
-        input._tag !== "Session"
-      ) {
+      if (request.headers.authorization !== undefined && Schema.is(ManageHistory)(input)) {
         return yield* denied;
       }
 
@@ -262,7 +254,7 @@ const history = post(
               return yield* approveSource(owner, input, approval.projects);
             }
 
-            if (input._tag === "Search" || input._tag === "Session") {
+            if (input._tag === "Search" || input._tag === "Session" || input._tag === "Usage") {
               const result = yield* readHistory(owner, input);
 
               if (!result) {

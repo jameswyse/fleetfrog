@@ -1,8 +1,12 @@
 import { assert, test } from "ubqtest";
 
-import { usageTotals } from "./events.ts";
+import { reconcileUsage } from "./events.ts";
 
 import type { Usage } from "@fleetfrog/protocol/domain/history";
+
+function usageTotals(observations: readonly Usage[]) {
+  return reconcileUsage(observations).usage;
+}
 
 const first = { input: 40, output: 20, cached: 10, reasoning: 5 };
 const second = { input: 12, output: 3, cached: 0, reasoning: 1 };

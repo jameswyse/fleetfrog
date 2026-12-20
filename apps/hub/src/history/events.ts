@@ -40,7 +40,8 @@ function minimumAfter(
   };
 }
 
-export function usageTotals(observations: readonly Usage[]) {
+export function reconcileUsage(observations: readonly Usage[]) {
+  let reported = false;
   let minimum = minimumCounts(zero);
   let identified = minimum;
   let totals: Counts = zero;
@@ -106,6 +107,10 @@ export function usageTotals(observations: readonly Usage[]) {
       }
     }
 
+    if (total || (request && last)) {
+      reported = true;
+    }
+
     identified = total && sameTokenCount(sum, total) ? minimum : sum;
 
     if (request && last && !previous) {
@@ -113,5 +118,5 @@ export function usageTotals(observations: readonly Usage[]) {
     }
   }
 
-  return { ...totals, unresolved: unresolved + pending.size };
+  return { reported, usage: { ...totals, unresolved: unresolved + pending.size } };
 }
