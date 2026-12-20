@@ -1,0 +1,31 @@
+# Effect and Alchemy source guide
+
+Start with the version in [FleetFrog's catalogue](../../pnpm-workspace.yaml) and the installed source. The examples below are snapshots for [v1](v1.md), checked on 20/12/2026. Use the example closest to the behaviour you need, then read the test that exercises it.
+
+FleetFrog currently pins Effect 4.1.7. [Effect 4.2](https://effect.website/blog/releases/effect/42) introduced `effect/ui` and `effect/ui/html`. Alchemy and `@alchemy.run/domain` at 2.0.0-beta.88 declare `effect ~4.2.0`. Use 4.2.1 as the starting point for the experiment with matching `@effect/platform-node` and `@effect/sql-sqlite-node` releases. Recheck peer dependencies before upgrading.
+
+## Find an example
+
+Local checkouts live under `~/.cache/fleetfrog/references/<owner>/<repo>`. The links open the same revisions on GitHub. The checkouts are optional and sit outside the workspace. No install or build is needed to read them.
+
+- [Effect-TS/effect](https://github.com/Effect-TS/effect/tree/97bb35b0d030a3423dd7ddb3517adfe7a1e4592b) at `effect@4.2.1`. For a signed-in route see `examples/ui/auth/src/App.ts` and `App.play.test.ts`. For cancellation see `examples/ui/interrupting-commands/src/Uploads.ts` and `Uploads.scene.test.ts`. For live RPC reads compare `packages/effect/src/ui/UiRpc.ts` with `packages/effect/test/ui/UiRpc.test.ts`. For exported failures compare `packages/effect/src/observability/OtlpTracer.ts` with `packages/effect/test/observability/OtlpTracer.test.ts`.
+- [Effect-TS/ui](https://github.com/Effect-TS/ui/tree/9a74c8278e18ceea2ef0aa153d1b78fb69a8694a) at `9a74c827`. Compare `examples/auth/src/App.ts` with the bundled example when translating older examples that import `@effect/ui`. Follow the bundled version for new code.
+- [alchemy-run/alchemy](https://github.com/alchemy-run/alchemy/tree/2de9f7785a9089e270d93730e3172e7e50094e6c) at `v2.0.0-beta.88`. Start in `examples/cluster-domain/packages/domain` with `src/Account/Account.aggregate.ts` and `test/Bank.story.test.ts`. Compare `packages/server/src/BankLive.ts`, `Docker/Bank.ts` and `AWS/Bank.ts` within the example. For client behaviour and trace propagation, pair `packages/domain/src` with `packages/integration-tests/test/Domain` in the repo root. Look for `Cli`, `Ai` for MCP, `EffectUI` and `Telemetry` in both.
+- [joelhooks/rat-stack](https://github.com/joelhooks/rat-stack/tree/8666bd300b324de885c7ad2a8c94c37c761dacf8) at `8666bd30`. Follow `inspectFile` from `packages/core/src/inspect-file.ts` to `apps/cli/src/command.ts`. Read `apps/cli/test/cli.e2e.test.ts` for checks against the built CLI, its generated API and its MCP server.
+- [UsefulSoftwareCo/executor](https://github.com/UsefulSoftwareCo/executor/tree/82cc06225e2a56a38892c08d249442578b7a91c6) at `82cc0622`. Start in `apps/hosted/server`. Compare `src/implementation/mcp-http.ts` with `test/hosted/mcp-round-trip.test.ts`, then see how `apps/hosted/self-host/src/mcp.ts` wires the shared server into a local deployment.
+
+To recreate a missing checkout with a recent Git, use the repository name and full commit from its link. For example, run the following from the directory where you keep references.
+
+```sh
+git clone --depth 1 --revision=97bb35b0d030a3423dd7ddb3517adfe7a1e4592b https://github.com/Effect-TS/effect.git Effect-TS/effect
+```
+
+## Review a FleetFrog change
+
+Name the behaviour the upstream example demonstrates and the part FleetFrog has to prove independently. For example, a Domain story can show that a repeated command leaves one link. Only running against the chosen storage can show that this still holds after a restart.
+
+- **Who makes the decision?** Try the same edit through the dashboard and a permitted agent. Revoke access and retry from the same session. Both clients should get the hub's decision. Check that a denied lookup reveals no private project names.
+- **What can fail?** Follow malformed input from the Schema decoder and an expected rejection from the project decision. Each should reach the caller as a distinct, typed outcome. Keep interruption separate so leaving a page never reports a failed edit.
+- **Who owns the work?** Find the Effect scope that closes each socket, subscription or background task. Change projects during a live read, lose the connection and sign out. Check that the old subscription ends, a late reply cannot replace the new project and reconnecting opens only one live read. Reopen a deep link and complete the task by keyboard.
+- **What survives failure?** Lose a reply after commit. Retry with the same command ID and confirm one change. Try a conflicting edit with a different ID and check the caller can distinguish it from a lost connection. Read an upgraded database through the hub, as in the [migration test](../../apps/hub/src/persistence/migrations/0008_machine_archive_events.test.ts).
+- **What leaves the process?** Follow one operation across the exported spans. Inspect a rejected request and a failed import for private content. Repeat with the exporter unavailable and check the same result reaches the caller.

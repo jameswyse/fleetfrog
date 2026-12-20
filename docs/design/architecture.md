@@ -23,13 +23,13 @@ Check the owner and client grant on the hub before returning search hits, snippe
 
 1. The machine checks its local collection policy, matches working folders to projects and produces the preview. It holds ambiguous matches locally. Enabling future collection and importing older sessions are separate decisions.
 2. The agent reads approved sessions incrementally. It preserves permitted content and source identifiers, strips recognised credentials and omits fields it cannot safely classify. It records gaps without copying the withheld text into diagnostics. Secret detection can miss pasted credentials, so the owner must be able to inspect and purge an import.
-3. Both agent implementations use the same fixtures and send small batches over the existing authenticated connection. Add an operation for history. The existing [reported text type truncates at 4,096 characters](https://github.com/jameswyse/fleetfrog/blob/6c28dfa79118158a75f6cb37d9cbe478d6b988d2/packages/protocol/src/domain/reported.ts#L3-L13). A large tool result needs several parts with a visible completion state.
+3. The Rust agent sends small batches over the existing authenticated connection. Add an operation for history. The existing [reported text type truncates at 4,096 characters](https://github.com/jameswyse/fleetfrog/blob/6c28dfa79118158a75f6cb37d9cbe478d6b988d2/packages/protocol/src/domain/reported.ts#L3-L13). A large tool result needs several parts with a visible completion state.
 4. The hub checks the source grant and commits events, usage, the search index and the last accepted position together. It acknowledges after commit. A retry after a lost acknowledgement has no further effect. Pause collection on revocation and recheck permission when an offline machine reconnects.
 5. The agent catches up from retained files. A file offset helps resume reading. Stable session and record identifiers allow the hub to recognise the same history after a move, compression or copy. Detect rewrites and incomplete final lines. If a source disappears before capture, report the gap where detectable. The hub cannot recover missing content.
 
 ## What to keep
 
-Use the [hub's existing SQLite database](https://github.com/jameswyse/fleetfrog/blob/6c28dfa79118158a75f6cb37d9cbe478d6b988d2/apps/hub/src/persistence/database.ts#L10-L23). Add tables through the existing migration mechanism, leaving existing installations with collection disabled.
+The baseline for the [v1 hosting comparison](v1.md#local-and-cloud-hosting) uses the [hub's existing SQLite database](https://github.com/jameswyse/fleetfrog/blob/6c28dfa79118158a75f6cb37d9cbe478d6b988d2/apps/hub/src/persistence/database.ts#L10-L23) and migrations. The search index below describes that option. Any replacement must preserve the import and deletion guarantees and leave collection disabled on upgrade.
 
 Treat a trace as a view of what happened during a task. A conversation can contain many turns. Each turn can call several models and tools or start a child session. Keep the links the source provides, including request, tool call and trace IDs. Leave missing timings and parent links unknown. A future skill evaluation can take the events up to the failing call as its input and use the later correction to judge the result.
 
@@ -49,7 +49,7 @@ Keep approved history until the owner deletes it. Treat stopping collection and 
 
 ## What to prove before expanding
 
-Use the Rust and TypeScript agents against the same small Codex examples. Include a Claude example before fixing the event format. Test archived and compressed logs, retries, revocation, private search, project reassignment, deletion and restoring a backup. Compare token totals against known examples and use T3 as a cross-check.
+Test the Rust agent and hub together against small Codex examples. Include a Claude example before fixing the event format. Test archived and compressed logs, retries, revocation, private search, project reassignment, deletion and restoring a backup. Compare token totals against known examples and use T3 as a cross-check.
 
 Then measure the size of the database and index, search latency, agent heartbeats and dashboard responsiveness during a representative import. One Mac held about 7.7 GB of candidate files including archives. That is an on-disk measurement before project filtering and deduplication. It does not predict database size.
 

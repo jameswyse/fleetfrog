@@ -20,3 +20,5 @@ This repository uses the Effect TypeScript library, version 4. Its APIs differ f
 Before writing any Effect code, first read `node_modules/effect/AGENTS.md` **completely**, and follow the links in the file when required.
 
 If you need to learn more about particular Effect APIs and concepts that the guide doesn't cover, search through the source code in `node_modules/effect/src` rather than relying on memory.
+
+For v1 work on Effect UI, Alchemy Domain, tracing or the CLI and MCP tools, the [source guide](docs/design/references.md) pairs upstream examples with tests and identifies which versions they use.

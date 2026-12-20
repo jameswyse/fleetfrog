@@ -2,6 +2,8 @@
 
 Ideas for after phase 2. They're captured, not planned: an entry doesn't mean it will be built, or built as described.
 
+The [v1 design](design/v1.md) records the decisions about the agent, hub and dashboard, and what we still need to learn about hosting.
+
 ## Repositories and discovery
 
 - **Correcting repository matches.** Merge or split repositories when matching by normalised remote or root commit gets it wrong.

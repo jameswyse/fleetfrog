@@ -8,6 +8,8 @@ The test is whether you can replace your favourite coding tool tomorrow and pick
 
 Bring your own agent. The dashboard, command line and MCP tools should offer the same operations under the same permissions. The core product should work without a model subscription.
 
+Run the hub on your own network or in a cloud account you control. Moving it should preserve project IDs, pairings, permissions and searchable history. The [v1 design](v1.md) covers hosting and how to diagnose a problem without sharing the contents of a session.
+
 ## Picking up a project
 
 Imagine opening a new agent on a laptop and asking it to continue work on a weather station.
