@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
-import { SessionId } from "../domain/history.ts";
+import { SessionId, SourceId } from "../domain/history.ts";
 import { UserId } from "../domain/user.ts";
 
 const Id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
-export const SourceId = Id.pipe(Schema.brand("HistorySourceId"));
+export { SourceId };
 
 export const HistorySource = Schema.Struct({
   owner: UserId,

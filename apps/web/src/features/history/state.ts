@@ -1,0 +1,216 @@
+import { Effect, Redacted, Schema } from "effect";
+import { Command, Component, Query, UiSchema } from "effect/ui";
+import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
+
+import {
+  Grants,
+  HistorySources,
+  ManageHistory,
+  PurgeReceipt,
+} from "@fleetfrog/protocol/dashboard/history";
+import { Count } from "@fleetfrog/protocol/domain/count";
+import {
+  BodyWindow,
+  ProjectUsage,
+  SearchResults,
+  SessionId,
+  SessionPage,
+} from "@fleetfrog/protocol/domain/history";
+import { ProjectError, ProjectSnapshot, projectClient } from "@fleetfrog/protocol/projects";
+
+const Text = Schema.Redacted(Schema.String);
+const Request = Schema.Struct({ session: SessionId, from: Schema.Int, window: BodyWindow });
+export type Request = typeof Request.Type;
+
+const Change = Schema.Union([
+  ManageHistory.cases.Approve,
+  ManageHistory.cases.Stop,
+  ManageHistory.cases.Permit,
+  ManageHistory.cases.Purge,
+]);
+export type Change = typeof Change.Type;
+
+const Receipts = Schema.Array(PurgeReceipt);
+
+const Search = Schema.Struct({
+  text: Text,
+  project: Schema.String,
+  cursors: Schema.Array(Schema.String),
+});
+export type Search = typeof Search.Type;
+
+export const Model = Schema.Struct({
+  text: Text,
+  project: Schema.String,
+  search: Schema.NullOr(Search),
+  request: Schema.NullOr(Request),
+  focusRange: Schema.Boolean,
+  manage: Schema.Boolean,
+  change: Schema.NullOr(Schema.Redacted(Change)),
+  saving: Schema.Boolean,
+  error: Schema.NullOr(ProjectError.fields.reason),
+  saved: Schema.String,
+  submission: Schema.Int,
+  revision: Schema.Int,
+  purges: Schema.NullOr(Count),
+});
+export type Model = typeof Model.Type;
+
+export const initial: Model = {
+  text: Redacted.make(""),
+  project: "",
+  search: null,
+  request: null,
+  focusRange: false,
+  manage: false,
+  change: null,
+  saving: false,
+  error: null,
+  saved: "",
+  submission: 0,
+  revision: 0,
+  purges: null,
+};
+
+export const Message = UiSchema.TaggedEnum({
+  Reset: {},
+  Denied: {},
+  Counted: { purges: Count },
+  Refresh: {},
+  Manage: {},
+  Typed: { text: Text },
+  Filtered: { project: Schema.String },
+  Searched: {},
+  RetriedMatches: {},
+  Older: { before: Schema.String },
+  Newer: {},
+  Opened: { request: Request },
+  PartRequested: { request: Request },
+  TimelineLoaded: {},
+  Returned: {},
+  Proposed: { change: Schema.Redacted(Change) },
+  Cancelled: {},
+  Confirmed: {},
+  Saved: {},
+  Failed: { reason: ProjectError.fields.reason },
+  RequestedDownload: {},
+  ReceivedReceipts: { receipts: Schema.Redacted(Receipts) },
+  DownloadFailed: {},
+});
+export type Message = typeof Message.Type;
+
+const args = { owner: Schema.String, revision: Schema.Int };
+const options = { staleTime: "Infinity", idleTimeToLive: 0, error: ProjectError } as const;
+export class Sources extends Query.Service<Sources>()("History/sources", {
+  ...options,
+  args,
+  success: HistorySources,
+}) {
+  static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).historySources);
+}
+
+export class Projects extends Query.Service<Projects>()("History/projects", {
+  ...options,
+  args,
+  success: ProjectSnapshot,
+}) {
+  static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).read);
+}
+
+export class Usage extends Query.Service<Usage>()("History/usage", {
+  ...options,
+  args,
+  success: Schema.Array(ProjectUsage),
+}) {
+  static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).historyUsage);
+}
+
+export const refreshUsage = Command.make("History/refreshUsage", { args }, (input) =>
+  Usage.invalidate(input).pipe(Effect.as(Component.noop)),
+);
+
+export class ClientGrants extends Query.Service<ClientGrants>()("History/grants", {
+  ...options,
+  args,
+  success: Grants,
+}) {
+  static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).grants);
+}
+
+export class Deletions extends Query.Service<Deletions>()("History/deletions", {
+  ...options,
+  staleTime: 0,
+  refetchInterval: "5 seconds",
+  args,
+  success: Count,
+}) {
+  static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).purgeCount);
+}
+
+export class Matches extends Query.Service<Matches>()("History/matches", {
+  ...options,
+  args: { ...args, submission: Schema.Int, search: Search },
+  success: SearchResults,
+}) {
+  static readonly layer = this.toLayer(({ owner, search: { text, project, cursors } }) => {
+    const before = cursors.at(-1);
+
+    return projectClient({ owner }).searchHistory({
+      text: Redacted.value(text),
+      ...(project && { project }),
+      ...(before && { before }),
+    });
+  });
+}
+export class Timeline extends Query.Service<Timeline>()("History/session", {
+  ...options,
+  args: { ...args, request: Request },
+  success: SessionPage,
+}) {
+  static readonly layer = this.toLayer(({ owner, request }) =>
+    projectClient({ owner }).readSession(request),
+  );
+}
+
+export const save = Command.make(
+  "History/save",
+  { args: { owner: Schema.String, change: Schema.Redacted(Change) } },
+  ({ owner, change }) =>
+    projectClient({ owner })
+      .changeHistory(Redacted.value(change))
+      .pipe(
+        Effect.match({
+          onSuccess: () => Message.Saved(),
+          onFailure: (error) => Message.Failed({ reason: error.reason }),
+        }),
+      ),
+);
+
+export const readReceipts = Command.make(
+  "History/readReceipts",
+  { args: { owner: Schema.String } },
+  ({ owner }) =>
+    projectClient({ owner }).historyReceipts.pipe(
+      Effect.match({
+        onSuccess: (receipts) => Message.ReceivedReceipts({ receipts: Redacted.make(receipts) }),
+        onFailure: ({ reason }) =>
+          reason === "Denied" ? Message.Denied() : Message.DownloadFailed(),
+      }),
+    ),
+);
+
+export const download = Command.make(
+  "History/download",
+  { args: { receipts: Schema.Redacted(Receipts) } },
+  ({ receipts }) =>
+    HtmlFiles.download(
+      new File([JSON.stringify(Redacted.value(receipts), null, 2)], "purges.json", {
+        type: "application/json",
+      }),
+    ).pipe(Effect.as(Component.noop)),
+);
+
+export const heading = Html.ref("History", "h1");
+export const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+export const part = Html.ref("EventPart", "p");
+export const focusPart = HtmlCommand.focus(part, () => Component.noop);

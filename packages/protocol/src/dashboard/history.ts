@@ -1,0 +1,36 @@
+import { Schema } from "effect";
+
+import { SessionId, SourceId } from "../domain/history.ts";
+import { MachineId } from "../domain/machine.ts";
+import { UserId } from "../domain/user.ts";
+
+const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
+
+export const ManageHistory = Schema.TaggedUnion({
+  Approve: { project: id, machine: MachineId, folder: Schema.NonEmptyString },
+  Stop: { source: SourceId },
+  Permit: { grant: id, read: Schema.Boolean },
+  Purge: { session: SessionId },
+  Sources: {},
+  Receipts: {},
+  PurgeCount: {},
+});
+export type ManageHistory = typeof ManageHistory.Type;
+
+export const HistorySources = Schema.Array(
+  Schema.Struct({
+    id: SourceId,
+    project: id,
+    machine: Schema.NullOr(MachineId),
+    folder: Schema.String,
+    active: Schema.Boolean,
+  }),
+);
+
+export const Grants = Schema.Array(
+  Schema.Struct({ id, access: Schema.Literals(["read", "edit"]), historyRead: Schema.Boolean }),
+);
+
+export const PurgeReceipt = Schema.Struct({ owner: UserId, session: SessionId });
+export const SourceReceipt = Schema.Struct({ source: SourceId });
+export const PermitReceipt = Schema.Struct({ grant: id, read: Schema.Boolean });

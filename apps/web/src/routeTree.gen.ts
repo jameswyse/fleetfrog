@@ -15,6 +15,7 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
 import { Route as AppActivityRouteImport } from './routes/_app/activity'
 import { Route as AppCleanupRouteImport } from './routes/_app/cleanup'
+import { Route as AppHistoryRouteImport } from './routes/_app/history'
 import { Route as AppProjectsRouteImport } from './routes/_app/projects'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppActivityIndexRouteImport } from './routes/_app/activity/index'
@@ -61,6 +62,11 @@ const AppActivityRoute = AppActivityRouteImport.update({
 const AppCleanupRoute = AppCleanupRouteImport.update({
   id: '/cleanup',
   path: '/cleanup',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHistoryRoute = AppHistoryRouteImport.update({
+  id: '/history',
+  path: '/history',
   getParentRoute: () => AppRoute,
 } as any)
 const AppProjectsRoute = AppProjectsRouteImport.update({
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof AppAccountRoute
   '/activity': typeof AppActivityRouteWithChildren
   '/cleanup': typeof AppCleanupRouteWithChildren
+  '/history': typeof AppHistoryRoute
   '/projects': typeof AppProjectsRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/activity/running': typeof AppActivityRunningRoute
@@ -188,6 +195,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/account': typeof AppAccountRoute
+  '/history': typeof AppHistoryRoute
   '/projects': typeof AppProjectsRoute
   '/': typeof AppIndexRoute
   '/activity/running': typeof AppActivityRunningRoute
@@ -214,6 +222,7 @@ export interface FileRoutesById {
   '/_app/account': typeof AppAccountRoute
   '/_app/activity': typeof AppActivityRouteWithChildren
   '/_app/cleanup': typeof AppCleanupRouteWithChildren
+  '/_app/history': typeof AppHistoryRoute
   '/_app/projects': typeof AppProjectsRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/': typeof AppIndexRoute
@@ -242,6 +251,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/activity'
     | '/cleanup'
+    | '/history'
     | '/projects'
     | '/settings'
     | '/activity/running'
@@ -264,6 +274,7 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/account'
+    | '/history'
     | '/projects'
     | '/'
     | '/activity/running'
@@ -289,6 +300,7 @@ export interface FileRouteTypes {
     | '/_app/account'
     | '/_app/activity'
     | '/_app/cleanup'
+    | '/_app/history'
     | '/_app/projects'
     | '/_app/settings'
     | '/_app/'
@@ -357,6 +369,13 @@ declare module '@tanstack/react-router' {
       path: '/cleanup'
       fullPath: '/cleanup'
       preLoaderRoute: typeof AppCleanupRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/history': {
+      id: '/_app/history'
+      path: '/history'
+      fullPath: '/history'
+      preLoaderRoute: typeof AppHistoryRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/projects': {
@@ -554,6 +573,7 @@ interface AppRouteChildren {
   AppAccountRoute: typeof AppAccountRoute
   AppActivityRoute: typeof AppActivityRouteWithChildren
   AppCleanupRoute: typeof AppCleanupRouteWithChildren
+  AppHistoryRoute: typeof AppHistoryRoute
   AppProjectsRoute: typeof AppProjectsRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
@@ -563,6 +583,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAccountRoute: AppAccountRoute,
   AppActivityRoute: AppActivityRouteWithChildren,
   AppCleanupRoute: AppCleanupRouteWithChildren,
+  AppHistoryRoute: AppHistoryRoute,
   AppProjectsRoute: AppProjectsRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppIndexRoute: AppIndexRoute,

@@ -2,6 +2,10 @@ import { Schema } from "effect";
 
 import { Count } from "./count.ts";
 
+export const SourceId = Schema.String.check(Schema.isUUID(), Schema.isLowercased()).pipe(
+  Schema.brand("HistorySourceId"),
+);
+
 export const SessionId = Schema.String.check(Schema.isUUID(), Schema.isLowercased()).pipe(
   Schema.brand("CodexSessionId"),
 );
@@ -64,6 +68,14 @@ const cursor = Schema.String.check(
 
 const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
 
+export const windowSize = 8192;
+export const eventsPerWindow = 20;
+
+export const BodyWindow = Schema.Struct({
+  ordinal,
+  offset: Count.check(Schema.isLessThanOrEqualTo(67108864)),
+});
+
 export const HistoryRead = Schema.TaggedUnion({
   Search: {
     text: Schema.NonEmptyString.check(
@@ -73,7 +85,12 @@ export const HistoryRead = Schema.TaggedUnion({
     project: Schema.optionalKey(projectId),
     before: Schema.optionalKey(cursor),
   },
-  Session: { session: SessionId, from: Schema.optionalKey(ordinal) },
+  Usage: {},
+  Session: {
+    session: SessionId,
+    window: Schema.optionalKey(BodyWindow),
+    from: Schema.optionalKey(ordinal),
+  },
 });
 export type HistoryRead = typeof HistoryRead.Type;
 
@@ -83,6 +100,7 @@ const Hit = Schema.Struct({
   session: SessionId,
   ordinal: Count,
   kind: Schema.String,
+  offset: Count,
   snippet: Schema.String,
   incomplete: Schema.Boolean,
 });
@@ -102,7 +120,23 @@ export const SearchResults = Schema.Struct({
 
 export const SessionPage = Schema.Struct({
   session: Session,
-  events: Schema.Array(Schema.Struct({ ordinal: Count, event: Event })),
+  reported: Schema.Boolean,
+  events: Schema.Array(
+    Schema.Struct({ ordinal: Count, event: Event, length: Schema.optionalKey(Count) }),
+  ),
   usage: Schema.Struct({ ...Counts.fields, unresolved: Count }),
   from: Schema.NullOr(ordinal),
 });
+
+export const ProjectUsage = Schema.Struct({
+  ...SessionPage.fields.usage.fields,
+  input: Schema.NullOr(Count),
+  output: Schema.NullOr(Count),
+  project: projectId,
+  sessions: Count,
+  unknown: Count,
+  unknownCached: Count,
+  unknownReasoning: Count,
+  incomplete: Count,
+});
+export type ProjectUsage = typeof ProjectUsage.Type;

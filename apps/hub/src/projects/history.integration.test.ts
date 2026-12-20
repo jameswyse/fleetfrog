@@ -125,7 +125,7 @@ test(
         const part = yield* history.append(machineId, {
           ...start,
           position: checkpoint,
-          pieces: ["line ".repeat(750), "line ".repeat(750)],
+          pieces: ["🦋line ".repeat(400), "🦋line ".repeat(400)],
         });
 
         assert(part._tag === "Position");
@@ -158,13 +158,34 @@ test(
       assert.equal((yield* Effect.flip(stranger.client.readSession(read))).reason, "Denied");
       const hits = yield* reader.client.searchHistory(search);
       assert.match(hits.hits, [{ ordinal: 2, session: key.session, incomplete: false }]);
+      const offset = hits.hits[0]?.offset;
+      assert.equal(offset, 48000);
+
+      const windowed = yield* reader.client.readSession({
+        ...read,
+        window: { ordinal: 2, offset: 47999 },
+      });
+
+      assert.match(windowed.events[2], {
+        length: 48000 + text.length,
+        event: { body: " " + text },
+      });
+
+      const beginning = yield* reader.client.readSession({
+        ...read,
+        window: { ordinal: 2, offset: 0 },
+      });
+
+      const event = beginning.events[2]?.event;
+      assert(event?.kind === "result");
+      assert.equal(Array.from(event.body).length, 8192);
       assert.deepEqual((yield* reader.client.searchHistory({ text: "ResultX50" })).hits, []);
       const page = yield* reader.client.readSession(read);
       assert.match(page.events[1]?.event, { kind: "call", call: "one" });
       assert.match(page.events[2]?.event, {
         kind: "result",
         call: "one",
-        body: "line ".repeat(15000) + text,
+        body: "🦋line ".repeat(8000) + text,
       });
       assert.match(page.events[3]?.event, {
         kind: "assistant",
@@ -440,15 +461,29 @@ test(
   "a purge receipt for a session absent from the backup blocks its first upload",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, owner, post, key, position } = yield* setup;
+      const { history, machineId, owner, post, key, position, signIn, reader } = yield* setup;
       const purge = { _tag: "Purge", session: key.session };
+      const count = { _tag: "PurgeCount" };
+      const before = yield* post(path, owner, count);
+      assert.equal(before.status, 200);
+      assert.equal(yield* Effect.promise(() => before.json()), 0);
       const first = yield* post(path, owner, purge);
       const retry = yield* post(path, owner, purge);
       assert.equal(first.status, 200);
-      assert.deepEqual(
-        yield* Effect.promise(() => retry.json()),
-        yield* Effect.promise(() => first.json()),
-      );
+      const receipt = yield* Effect.promise(() => first.json());
+      assert.deepEqual(yield* Effect.promise(() => retry.json()), receipt);
+      const recovered = yield* post(path, owner, { _tag: "Receipts" });
+      assert.equal(recovered.status, 200);
+      assert.deepEqual(yield* Effect.promise(() => recovered.json()), [receipt]);
+      assert.equal((yield* Effect.flip(reader.client.historyReceipts)).reason, "Denied");
+      assert.equal((yield* Effect.flip(reader.client.purgeCount)).reason, "Denied");
+      const after = yield* post(path, owner, count);
+      assert.equal(yield* Effect.promise(() => after.json()), 1);
+      const secondOwner = yield* signIn("other");
+      const other = yield* post(path, secondOwner, { _tag: "Receipts" });
+      assert.deepEqual(yield* Effect.promise(() => other.json()), []);
+      const unchanged = yield* post(path, secondOwner, count);
+      assert.equal(yield* Effect.promise(() => unchanged.json()), 0);
 
       const start = { ...key, position, target: 1, pieces: [header] };
       assert.equal((yield* history.append(machineId, start))._tag, "Held");
@@ -566,6 +601,198 @@ test(
         "Position",
       );
       assert.equal((yield* reader.client.readSession(read)).session.incomplete, false);
+    }),
+  ),
+);
+
+test(
+  "project usage counts each session once and distinguishes missing and uncertain observations",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        history,
+        machineId,
+        reader,
+        editor,
+        key,
+        position,
+        project,
+        post,
+        owner,
+        signIn,
+        permit,
+      } = yield* setup;
+
+      const summary = { _tag: "Usage" };
+      const missing = { ...key, session: SessionId.make(randomUUID()) };
+
+      const uncertain = line({
+        ...common,
+        kind: "usage",
+        last: counts,
+        total: null,
+        request: null,
+      });
+
+      for (const [session, pieces] of [
+        [key.session, [header, call, call, usage, usage]],
+        [missing.session, [header, uncertain]],
+      ] as const) {
+        assert.equal(
+          (yield* history.append(machineId, {
+            source: key.source,
+            session,
+            position,
+            pieces,
+            target: 5,
+          }))._tag,
+          "Position",
+        );
+      }
+
+      const response = yield* post(path, owner, summary);
+      assert.equal(response.status, 200);
+
+      const expected = [
+        {
+          project,
+          ...counts,
+          sessions: 2,
+          incomplete: 1,
+          unknown: 1,
+          unknownCached: 1,
+          unknownReasoning: 1,
+          unresolved: 1,
+        },
+      ];
+
+      assert.deepEqual(yield* Effect.promise(() => response.json()), expected);
+      assert.deepEqual(yield* reader.client.historyUsage, expected);
+      assert.equal((yield* Effect.flip(editor.client.historyUsage)).reason, "Denied");
+      const other = yield* signIn("other");
+      const hidden = yield* post(path, other, summary);
+      assert.deepEqual(yield* Effect.promise(() => hidden.json()), []);
+      yield* post(path, owner, { ...permit, read: false });
+      assert.equal((yield* Effect.flip(reader.client.historyUsage)).reason, "Denied");
+      yield* post(path, owner, { _tag: "Purge", session: key.session });
+      const after = yield* post(path, owner, summary);
+      assert.match(yield* Effect.promise(() => after.json()), [
+        {
+          project,
+          sessions: 1,
+          unknown: 1,
+          unknownCached: 1,
+          unknownReasoning: 1,
+          input: null,
+          cached: null,
+          output: null,
+          reasoning: null,
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "project totals keep each known token breakdown when other sessions omit it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position } = yield* setup;
+
+      for (const total of [
+        { ...counts, reasoning: null },
+        { ...counts, cached: null },
+        { ...counts, cached: 0, reasoning: null },
+      ]) {
+        const observation = line({ ...common, kind: "usage", last: null, total, request: null });
+        const session = SessionId.make(randomUUID());
+        const batch = { ...key, session, position, target: 2, pieces: [header, observation] };
+        assert.equal((yield* history.append(machineId, batch))._tag, "Position");
+      }
+
+      assert.match(yield* reader.client.historyUsage, [
+        {
+          sessions: 3,
+          input: 120,
+          output: 60,
+          cached: 12,
+          reasoning: 4,
+          unknown: 0,
+          unknownCached: 1,
+          unknownReasoning: 2,
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "an unrepresentable token sum leaves other metrics and projects readable",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        history,
+        machineId,
+        reader,
+        editor,
+        key,
+        position,
+        project,
+        post,
+        owner,
+        scan,
+        create,
+        approve,
+      } = yield* setup;
+
+      const high = { ...counts, input: Number.MAX_SAFE_INTEGER, cached: Number.MAX_SAFE_INTEGER };
+      const large = line({ ...common, kind: "usage", last: null, total: high, request: null });
+
+      for (const observation of [large, usage]) {
+        const session = SessionId.make(randomUUID());
+        assert.equal(
+          (yield* history.append(machineId, {
+            source: key.source,
+            session,
+            position,
+            target: 2,
+            pieces: [header, observation],
+          }))._tag,
+          "Position",
+        );
+      }
+
+      yield* scan("console");
+      const second = randomUUID();
+      yield* create(second, editor.client, "remote:example.test/console");
+      const response = yield* post(path, owner, { ...approve, project: second });
+      assert.equal(response.status, 200);
+
+      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
+        yield* Effect.promise(() => response.json()),
+      );
+
+      assert.equal(
+        (yield* history.append(machineId, {
+          source,
+          session: key.session,
+          position,
+          target: 2,
+          pieces: [header, usage],
+        }))._tag,
+        "Position",
+      );
+
+      const summary = yield* reader.client.historyUsage;
+      assert.equal(summary.length, 2);
+      assert.match(
+        summary.find((row) => row.project === project),
+        { sessions: 2, input: null, cached: null, output: 40, reasoning: 8 },
+      );
+      assert.match(
+        summary.find((row) => row.project === second),
+        { sessions: 1, ...counts },
+      );
     }),
   ),
 );

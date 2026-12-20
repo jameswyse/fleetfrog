@@ -4,38 +4,18 @@ import path from "node:path";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { SourceId } from "@fleetfrog/protocol/agent/history";
-import { SessionId } from "@fleetfrog/protocol/domain/history";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { HistorySources, PurgeReceipt, SourceReceipt } from "@fleetfrog/protocol/dashboard/history";
+import { Count } from "@fleetfrog/protocol/domain/count";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
+import type { ManageHistory } from "@fleetfrog/protocol/dashboard/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
-
-export const ManageHistory = Schema.TaggedUnion({
-  Approve: { project: id, machine: MachineId, folder: Schema.NonEmptyString },
-  Stop: { source: SourceId },
-  Permit: { grant: id, read: Schema.Boolean },
-  Purge: { session: SessionId },
-  Sources: {},
-});
-export type ManageHistory = typeof ManageHistory.Type;
 const denied = new ProjectError({ reason: "Denied" });
 const unavailable = new ProjectError({ reason: "Unavailable" });
 
-const decodeSources = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      id: SourceId,
-      project: id,
-      machine: Schema.NullOr(MachineId),
-      folder: Schema.String,
-      active: Schema.Boolean,
-    }),
-  ),
-);
+const decodeSources = Schema.decodeUnknownEffect(HistorySources);
 
 export const checkHistoryAccess = Effect.fnUntraced(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -77,7 +57,7 @@ export const approveSource = Effect.fnUntraced(function* (
     on conflict(owner,machine,project,folder) where active
     do update set conflicts=excluded.conflicts where history_sources.conflicts=excluded.conflicts
     returning id as source`.pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ source: SourceId })))),
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(SourceReceipt))),
   );
 
   if (!saved) {
@@ -121,6 +101,18 @@ export const manageHistory = Effect.fnUntraced(function* (
 
       return { owner, session: input.session };
     }
+
+    case "PurgeCount": {
+      const [row] = yield* sql`select count(*)::int as count from history_sessions
+        where owner=${owner} and purged`;
+
+      return yield* Schema.decodeUnknownEffect(Count)(row?.count);
+    }
+
+    case "Receipts":
+      return yield* sql`select owner,session from history_sessions where owner=${owner} and purged order by session`.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(PurgeReceipt))),
+      );
 
     case "Sources":
       return yield* sql`select id,project,machine,folder,active and machine is not null as active from history_sources

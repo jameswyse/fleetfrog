@@ -206,7 +206,7 @@ if (import.meta.main) {
     operation(
       "history-session",
       "Read a Codex session and its usage. Use --from for the next page.",
-      Schema.Struct(Struct.omit(HistoryRead.cases.Session.fields, ["_tag"])),
+      Schema.Struct(Struct.omit(HistoryRead.cases.Session.fields, ["_tag", "window"])),
       (client, args) => client.readSession(args).pipe(readError),
     ),
   ];

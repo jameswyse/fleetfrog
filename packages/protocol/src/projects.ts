@@ -1,8 +1,17 @@
 import { Effect, Option, Redacted, Schedule, Schema, Stream } from "effect";
 import { HttpTraceContext } from "effect/http";
 
-import { SearchResults, SessionPage } from "./domain/history.ts";
+import {
+  Grants,
+  HistorySources,
+  PermitReceipt,
+  PurgeReceipt,
+  SourceReceipt,
+} from "./dashboard/history.ts";
+import { Count } from "./domain/count.ts";
+import { ProjectUsage, SearchResults, SessionPage } from "./domain/history.ts";
 
+import type { ManageHistory } from "./dashboard/history.ts";
 import type { HistoryRead } from "./domain/history.ts";
 
 const Id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
@@ -83,7 +92,7 @@ export function projectClient(
 ) {
   const request = Effect.fn("Projects.request")(function* <A>(
     schema: Schema.Decoder<A>,
-    body: ProjectCommand | HistoryRead | null,
+    body: ProjectCommand | HistoryRead | ManageHistory | { list: true } | null,
     route = "projects",
   ) {
     const span = yield* Effect.option(Effect.currentSpan);
@@ -127,6 +136,30 @@ export function projectClient(
     read,
     watch: (interval: "2 seconds" | "1 minute" = "2 seconds") =>
       Stream.fromEffectSchedule(read, Schedule.spaced(interval)),
+    historyUsage: request(Schema.Array(ProjectUsage), { _tag: "Usage" }, "history"),
+    historyReceipts: request(Schema.Array(PurgeReceipt), { _tag: "Receipts" }, "history"),
+    purgeCount: request(Count, { _tag: "PurgeCount" }, "history"),
+    historySources: request(HistorySources, { _tag: "Sources" }, "history"),
+    grants: request(Grants, { list: true }, "projects/grants"),
+    changeHistory: Effect.fnUntraced(function* (
+      change: Exclude<ManageHistory, { _tag: "Sources" | "Receipts" | "PurgeCount" }>,
+    ) {
+      switch (change._tag) {
+        case "Approve":
+        case "Stop":
+          return yield* request(SourceReceipt, change, "history");
+        case "Permit":
+          return yield* request(PermitReceipt, change, "history");
+        case "Purge":
+          return yield* request(PurgeReceipt, change, "history");
+
+        default: {
+          const _exhaustive: never = change;
+
+          return _exhaustive;
+        }
+      }
+    }),
     searchHistory: (input: Omit<Extract<HistoryRead, { _tag: "Search" }>, "_tag">) =>
       request(SearchResults, { _tag: "Search", ...input }, "history"),
     readSession: (input: Omit<Extract<HistoryRead, { _tag: "Session" }>, "_tag">) =>

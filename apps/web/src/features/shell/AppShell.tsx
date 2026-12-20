@@ -27,6 +27,7 @@ const navigation = [
 
 const inventory = { to: "/", label: "Inventory", adminOnly: false } as const;
 const projects = { to: "/projects", label: "Projects", adminOnly: false } as const;
+const history = { to: "/history", label: "History", adminOnly: false } as const;
 
 function RunningIndicator() {
   const { active } = useRuns();
@@ -89,7 +90,7 @@ export function AppShell() {
   const links =
     owner === null
       ? [{ ...inventory, label: "Projects" }, ...navigation]
-      : [inventory, projects, ...navigation];
+      : [inventory, projects, history, ...navigation];
 
   const role = useRole();
   const router = useRouter();
