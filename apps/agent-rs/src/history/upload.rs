@@ -124,7 +124,7 @@ pub(super) async fn run(
         let Some(resume) = position(
             client,
             "HistoryPosition",
-            json!({"source":source,"session":session}),
+            json!({"version":2,"source":source,"session":session}),
         )
         .await?
         else {
@@ -136,7 +136,7 @@ pub(super) async fn run(
         let read = tokio::task::spawn_blocking(move || batches(file, resume, sender));
         let mut rejected = false;
         while let Some(batch) = receiver.recv().await {
-            let payload = json!({"source":source,"session":session,"target":target,"position":batch.start,"pieces":batch.pieces});
+            let payload = json!({"version":2,"source":source,"session":session,"target":target,"position":batch.start,"pieces":batch.pieces});
             match position(client, "HistoryBatch", payload).await? {
                 Some(end) if end == batch.end => (),
                 Some(_) => return Err(STOPPED),

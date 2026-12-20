@@ -99,6 +99,8 @@ pnpm exec bash tools/hosting/host.sh check
 
 Expect three services at `1/1` with no published ports. Verify the project and agent identity before publishing. If the upgrade fails, keep the manager private, stop the applications and restore the backup elsewhere. Never start older code against a database that may have migrated.
 
+Before importing Codex history, rebuild the [trial agent](#pair-a-trial-agent-alongside-0x) from the same v1 revision as the hub. Keep the same instance and config directory to reuse the pairing. Older trial agents can preview history but the hub rejects their uploads because they skip the final folder check. If the old agent reports "Codex import paused", run the import again with the rebuilt agent. Review the new preview before confirming.
+
 ## Restore offline and review access
 
 Keep the original installation intact and offline. Use a fresh manager on the same architecture, the original commit from `storage/versions` and matching dependencies. Keep that checkout clean through approval and startup. If the original commit predates migration 0003, follow [Recover a Projects backup from before history](#recover-a-projects-backup-from-before-history). Set `TARGET` to the dedicated socket. Use a trusted backup. Checksums detect damage but cannot authenticate the sender.

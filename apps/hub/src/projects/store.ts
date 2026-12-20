@@ -4,7 +4,14 @@ import { Cause, Context, Effect, Layer, Option } from "effect";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
 import { HubConfig } from "../hubConfig.ts";
-import { EditProject, Handlers, OwnerProjects, ProjectRecord, Projects } from "./model.ts";
+import {
+  EditProject,
+  Handlers,
+  OwnerProjects,
+  ProjectRecord,
+  Projects,
+  projectKey,
+} from "./model.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
@@ -15,6 +22,7 @@ export class ProjectStore extends Context.Service<
   ProjectStore,
   {
     readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
+    readonly forHistory: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
     readonly execute: (
       owner: UserId,
       edit: ProjectCommand,
@@ -30,14 +38,54 @@ export const domainStore = Layer.effect(ProjectStore)(
     const records = yield* ProjectRecord;
     const view = yield* OwnerProjects;
 
-    return ProjectStore.of({
-      list: Effect.fn("Projects.list")(function* (owner) {
-        const projects = yield* view.get(owner).pipe(Effect.mapError(() => unavailable));
+    const list = Effect.fn("Projects.list")(function* (owner: UserId) {
+      const projects = yield* view.get(owner).pipe(Effect.mapError(() => unavailable));
 
-        return Option.getOrElse(projects, () => []);
+      return Option.getOrElse(projects, () => []);
+    });
+
+    return ProjectStore.of({
+      list,
+      forHistory: Effect.fn("Projects.forHistory")(function* (owner) {
+        if (!(yield* view.history).complete) {
+          return yield* unavailable;
+        }
+
+        const projects = yield* list(owner);
+
+        if (projects.length === 0) {
+          return yield* unavailable;
+        }
+
+        yield* Effect.forEach(
+          projects,
+          Effect.fnUntraced(function* ({ projectId, revision }) {
+            const current = yield* records.get(projectKey(owner, projectId));
+
+            return yield* current?.revision === revision ? Effect.void : Effect.fail(unavailable);
+          }),
+          { concurrency: 4, discard: true },
+        );
+
+        return projects;
       }),
       execute: Effect.fn("Projects.commit")(function* (owner, edit) {
         const { projectId, commandId } = edit;
+
+        if (
+          edit._tag === "Link" ||
+          edit._tag === "Correct" ||
+          edit._tag === "AddReference" ||
+          edit._tag === "EditReference"
+        ) {
+          const visible = (yield* list(owner)).some((project) => project.projectId === projectId);
+
+          if (!visible) {
+            const project = yield* records.get(projectKey(owner, projectId));
+
+            return yield* project === null ? conflict : unavailable;
+          }
+        }
 
         const receipt = yield* records
           .send(new EditProject({ owner, edit }), { commandId })

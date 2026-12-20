@@ -1,10 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import { Cause, DateTime, Effect, Layer, Schema } from "effect";
+import { Cause, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, ProjectError } from "@fleetfrog/protocol/projects";
@@ -20,12 +19,8 @@ import {
 import { readHistory } from "../history/read.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { ActiveProjects } from "./active.ts";
+import { snapshot } from "./snapshot.ts";
 import { ProjectStore } from "./store.ts";
-
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
-import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
-
-import type { SavedProject } from "./model.ts";
 
 const Access = Schema.Literals(["read", "edit"]);
 
@@ -90,57 +85,6 @@ const authorize = Effect.fn("Projects.authorize")(function* (
 
   return grant;
 });
-
-function snapshot(saved: readonly SavedProject[], fleet: Fleet): ProjectSnapshot {
-  const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
-
-  const checkouts = new Map<string, Fleet["repositories"][number]["checkouts"]>(
-    fleet.repositories.map((repo) => [repo.key, repo.checkouts]),
-  );
-
-  for (const repo of fleet.archive) {
-    checkouts.set(repo.key, [...(checkouts.get(repo.key) ?? []), ...repo.checkouts]);
-  }
-
-  return {
-    machines: fleet.machines.map((machine) => ({
-      machineId: machine.id,
-      label: machineLabel(machine),
-    })),
-    repositories: fleet.repositories.map(({ key, label }) => ({ key, label })),
-    projects: saved.map(({ projectId, name, revision, links, references }) => ({
-      projectId,
-      name,
-      revision,
-      references,
-      links: links.map((link) => ({
-        ...link,
-        copies: (checkouts.get(link.key) ?? []).flatMap(({ machineId, checkout }) => {
-          const machine = machines.get(machineId);
-
-          if (!machine) {
-            return [];
-          }
-
-          const head = checkout.status._tag === "Read" ? checkout.status.git.head : null;
-
-          return [
-            {
-              machineId,
-              machine: machineLabel(machine),
-              path: checkout.path,
-              worktree: checkout.worktree._tag === "Linked" ? checkout.worktree.mainPath : null,
-              branch: head && head._tag !== "Detached" ? head.name : null,
-              archived: checkout.placement._tag === "Archive",
-              online: machine.connection._tag === "Online",
-              observedAt: DateTime.formatIso(checkout.scannedAt),
-            },
-          ];
-        }),
-      })),
-    })),
-  };
-}
 
 function post<A, R>(
   path: `/${string}`,
@@ -242,7 +186,7 @@ const history = post(
         input._tag === "Approve"
           ? yield* Effect.gen(function* () {
               const owner = yield* signedIn(request);
-              const saved = yield* ProjectStore.use((store) => store.list(owner));
+              const saved = yield* ProjectStore.use((store) => store.forHistory(owner));
 
               return {
                 owner,

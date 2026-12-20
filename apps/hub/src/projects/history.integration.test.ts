@@ -56,7 +56,7 @@ const setup = Effect.gen(function* () {
   );
 
   const session = SessionId.make(randomUUID());
-  const key = { source, session };
+  const key = { source, session, version: 2 };
   const position = { pieces: 0, chain: "" };
   const permit = { _tag: "Permit", grant: reader.id, read: true };
   assert.equal((yield* post(path, owner, permit)).status, 200);
@@ -184,6 +184,17 @@ test(
       const { history, machineId, owner, reader, post, key, position, approve, create } =
         yield* setup;
 
+      const legacy = { source: key.source, session: key.session };
+      assert.equal((yield* history.position(machineId, legacy))._tag, "Denied");
+      assert.equal(
+        (yield* history.append(machineId, {
+          ...legacy,
+          position,
+          target: 2,
+          pieces: [header, call],
+        }))._tag,
+        "Denied",
+      );
       const start = { ...key, position, target: 2, pieces: [header, call] };
       assert.equal(
         (yield* history.append(machineId, { ...start, pieces: [header, "invalid\n"] }))._tag,
@@ -206,6 +217,7 @@ test(
       assert.deepEqual((yield* reader.client.searchHistory(search)).hits, []);
       yield* create(randomUUID());
       assert.equal((yield* post(path, owner, approve)).status, 403);
+      assert.equal(yield* history.source(machineId, { source }), null);
     }),
   ),
 );
@@ -320,10 +332,10 @@ test(
           Effect.provide(database),
         );
         assert.deepEqual(yield* history.append(machineId, next), { _tag: "Unavailable" });
-        assert.deepEqual(
-          yield* history.position(machineId, { source: key.source, session: next.session }),
-          { _tag: "Position", position },
-        );
+        assert.deepEqual(yield* history.position(machineId, { ...key, session: next.session }), {
+          _tag: "Position",
+          position,
+        });
         const error = yield* Effect.flip(reader.client.searchHistory({ text }));
         assert.equal(error.reason, "Unavailable");
         assert.notContains(JSON.stringify(error), text);
@@ -613,6 +625,16 @@ test(
       const approved = yield* history.source(machineId, input);
       assert(approved && "conflicts" in approved);
       assert.deepEqual(approved.conflicts, [nested]);
+      const alias = "/design-alias";
+      yield* editor.client.execute({
+        ...add,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { ...add.target, path: alias },
+      });
+      const changed = yield* history.source(machineId, input);
+      assert(changed && "conflicts" in changed);
+      assert.deepEqual(changed.conflicts, [alias, nested]);
       yield* editor.client.execute({
         ...add,
         commandId: randomUUID(),

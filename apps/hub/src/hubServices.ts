@@ -35,7 +35,6 @@ import { T3CodeReleaseFeed } from "./t3Code/t3CodeReleaseFeed.ts";
 import { T3CodeUpdates } from "./t3Code/t3CodeUpdates.ts";
 
 const Stores = Layer.mergeAll(
-  HistoryIngest.layer,
   MachineStore.layer,
   CheckoutStore.layer,
   ActivityStore.layer,
@@ -72,6 +71,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
 );
 
 const Requests = Layer.mergeAll(
+  HistoryIngest.layer,
   ActionDispatcher.layer,
   FolderRequests.layer,
   InspectionRequests.layer,

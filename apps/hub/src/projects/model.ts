@@ -130,12 +130,14 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
   });
 }
 
+export const projectKey = (owner: UserId, projectId: string) => `${owner}:${projectId}`;
+
 export class ProjectRecord extends Domain.Aggregate("Project", {
   id: Schema.String,
   state: Schema.NullOr(SavedProject),
   initial: null,
   commands: [EditProject],
-  keyOf: ({ owner, edit }) => `${owner}:${edit.projectId}`,
+  keyOf: ({ owner, edit }) => projectKey(owner, edit.projectId),
   decide: { EditProject: decide },
   evolve: { ProjectChanged: (_, event) => event.project },
 }) {}

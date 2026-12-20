@@ -44,21 +44,45 @@ export const checkHistoryAccess = Effect.fnUntraced(function* () {
   return yield* enabled ? Effect.void : Effect.fail(denied);
 });
 
-export function folderConflicts(
-  projects: ReadonlyArray<Pick<ProjectSnapshot["projects"][number], "projectId" | "references">>,
+export function sourceFolders(
+  snapshot: ProjectSnapshot,
   machine: MachineId,
   project: string,
   folder: string,
 ) {
-  return projects.flatMap((item) =>
-    item.references.flatMap(({ target }) =>
-      target._tag === "Folder" &&
-      target.machineId === machine &&
-      (item.projectId !== project || target.path !== folder)
-        ? [target.path]
-        : [],
-    ),
-  );
+  const conflicts = new Set<string>();
+  let linked = false;
+
+  for (const item of snapshot.projects) {
+    for (const link of item.links) {
+      for (const copy of link.copies) {
+        if (copy.machineId !== machine) {
+          continue;
+        }
+
+        const other = path.posix.resolve(copy.path);
+
+        if (item.projectId === project) {
+          linked ||= other === folder;
+        } else if (!folder.startsWith(other + "/")) {
+          conflicts.add(other);
+        }
+      }
+    }
+
+    for (const { target } of item.references) {
+      if (
+        target._tag === "Folder" &&
+        target.machineId === machine &&
+        (item.projectId !== project || target.path !== folder) &&
+        !folder.startsWith(target.path + "/")
+      ) {
+        conflicts.add(target.path);
+      }
+    }
+  }
+
+  return { linked, conflicts };
 }
 
 export const approveSource = Effect.fnUntraced(function* (
@@ -67,25 +91,9 @@ export const approveSource = Effect.fnUntraced(function* (
   snapshot: ProjectSnapshot,
 ) {
   const { machine, folder, project } = input;
+  const { linked, conflicts } = sourceFolders(snapshot, machine, project, folder);
 
-  const copies = snapshot.projects.flatMap((p) =>
-    p.links.flatMap((link) =>
-      link.copies
-        .filter((copy) => copy.machineId === machine)
-        .map((copy) => ({ project: p.projectId, path: path.posix.resolve(copy.path) })),
-    ),
-  );
-
-  if (folder === "/" || !copies.some((copy) => copy.project === project && copy.path === folder)) {
-    return yield* denied;
-  }
-
-  const conflicts = new Set([
-    ...copies.filter((copy) => copy.project !== project).map((copy) => copy.path),
-    ...folderConflicts(snapshot.projects, machine, project, folder),
-  ]);
-
-  if (conflicts.has(folder)) {
+  if (folder === "/" || !linked || conflicts.has(folder)) {
     return yield* denied;
   }
 

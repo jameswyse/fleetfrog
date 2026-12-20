@@ -16,7 +16,11 @@ export const HistorySource = Schema.Struct({
 });
 export type HistorySource = typeof HistorySource.Type;
 
-export const HistoryKey = Schema.Struct({ source: SourceId, session: SessionId });
+export const HistoryKey = Schema.Struct({
+  version: Schema.Literal(2),
+  source: SourceId,
+  session: SessionId,
+});
 export type HistoryKey = typeof HistoryKey.Type;
 
 export const HistoryPosition = Schema.Struct({

@@ -14,8 +14,10 @@ import {
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event } from "@fleetfrog/protocol/domain/history";
 
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ActiveProjects } from "../projects/active.ts";
-import { folderConflicts } from "./manage.ts";
+import { snapshot } from "../projects/snapshot.ts";
+import { sourceFolders } from "./manage.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -199,6 +201,7 @@ export class HistoryIngest extends Context.Service<
     HistoryIngest,
     Effect.gen(function* () {
       const store = yield* ActiveProjects;
+      const feed = yield* FleetFeed;
       const sql = yield* SqlClient.SqlClient;
       const permits = yield* Semaphore.make(2);
 
@@ -265,14 +268,14 @@ export class HistoryIngest extends Context.Service<
               return null;
             }
 
-            const folders = folderConflicts(
-              yield* store.list(grant.owner),
+            const { conflicts } = sourceFolders(
+              snapshot(yield* store.forHistory(grant.owner), yield* feed.current),
               machine,
               grant.project,
               grant.folder,
             );
 
-            if (folders.includes(grant.folder)) {
+            if (conflicts.has(grant.folder)) {
               return null;
             }
 
@@ -286,7 +289,7 @@ export class HistoryIngest extends Context.Service<
               conflicts: Array.dedupe([
                 ...grant.conflicts,
                 ...nested.map(({ path }) => path),
-                ...folders.filter((path) => path.startsWith(grant.folder + "/")),
+                ...conflicts,
               ]).toSorted(),
             };
           },

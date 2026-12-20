@@ -152,7 +152,19 @@ test(
       const receipt = yield* store.execute(owner, create);
       assert.equal(receipt.status, "CatchingUp");
       assert.equal(receipt.revision, 1);
+      const pending = yield* Effect.flip(store.execute(owner, backend));
+      assert.equal(pending.reason, "Unavailable");
       yield* platform.control.drain;
+
+      const first = yield* store
+        .execute(owner, backend)
+        .pipe(Effect.provideService(RunWait, () => Effect.die("offline")));
+
+      assert.equal(first.status, "CatchingUp");
+      assert.equal((yield* Effect.flip(store.forHistory(owner))).reason, "Unavailable");
+      yield* platform.control.drain;
+      assert.deepEqual(yield* store.execute(owner, backend), { ...first, status: "Saved" });
+      assert.equal((yield* store.forHistory(owner))[0]?.links[0]?.key, backend.key);
       assert.equal((yield* store.list(owner))[0]?.name, "Orchard");
     }).pipe(
       Effect.provide(

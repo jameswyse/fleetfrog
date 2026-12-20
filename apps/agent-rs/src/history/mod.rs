@@ -49,7 +49,11 @@ pub async fn run(
             )
             .await
             .ok_or(UNAVAILABLE)?;
-            serde_json::from_value::<HistorySource>(reply).map_err(|_| UNAVAILABLE)
+            let source = serde_json::from_value::<HistorySource>(reply).map_err(|_| UNAVAILABLE)?;
+            tokio::task::spawn_blocking(move || resolve_conflicts(source))
+                .await
+                .map_err(|_| UNAVAILABLE)?
+                .map_err(|_| "Cannot check the project folders. Check for broken links and unreadable paths.")
         };
         let target = read_source().await?;
         let url = config.agent_url.clone();
@@ -70,6 +74,24 @@ pub async fn run(
     .await;
     client.close().await;
     result
+}
+
+fn resolve_conflicts(mut source: HistorySource) -> io::Result<HistorySource> {
+    let folder = paths::resolve_existing(&source.folder)?;
+    let mut conflicts = Vec::new();
+    for path in source.conflicts {
+        let resolved = paths::resolve_existing(&path)?;
+        if paths::is_within(&path, &source.folder) {
+            conflicts.push(path);
+        }
+        if paths::is_within(&resolved, &folder) {
+            conflicts.push(resolved);
+        }
+    }
+    conflicts.sort();
+    conflicts.dedup();
+    source.conflicts = conflicts;
+    Ok(source)
 }
 
 fn review(
