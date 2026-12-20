@@ -1,6 +1,3 @@
-//! What deleting a checkout, or removing one of its linked worktrees, would lose. Fingerprints are
-//! computed exactly as the TypeScript agent computes them.
-
 use std::time::Duration;
 
 use crate::actions::detached::count_detached_commits;

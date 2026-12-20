@@ -1,7 +1,3 @@
-//! Installing the agent as a per-user background service: a systemd user unit on Linux and a
-//! launchd agent on macOS. Both use the TypeScript agent's names, so installing either agent
-//! replaces the other's service and reuses its pairing. A named instance gets its own service.
-
 use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;

@@ -6,10 +6,10 @@ const nodeModules = ["node:*", "node:*/**", "@effect/platform-node", "@effect/pl
 const config = createLintConfig({
   root: import.meta.dirname,
   react: ["apps/web/src/**/*.{ts,tsx}", "apps/site/src/**/*.ts"],
-  node: ["apps/agent-ts/**/*.ts", "apps/hub/**/*.ts", "packages/**/*.ts"],
+  node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],
   effect: true,
-  env: ["apps/agent-ts/src/config/environment.ts", "tools/e2e/**", "tools/demo/**"],
+  env: ["tools/e2e/**", "tools/demo/**"],
   boundaries: [
     {
       files: ["packages/protocol/src/**"],
@@ -27,11 +27,6 @@ const config = createLintConfig({
       files: ["apps/web/src/**"],
       deny: ["@fleetfrog/protocol/agent/**", "packages/protocol/src/agent/**"],
       message: "The dashboard talks to the hub through @fleetfrog/protocol/dashboard.",
-    },
-    {
-      files: ["apps/agent-ts/src/**"],
-      deny: ["@fleetfrog/protocol/dashboard/**", "packages/protocol/src/dashboard/**"],
-      message: "The agent talks to the hub through @fleetfrog/protocol/agent.",
     },
     {
       files: ["packages/protocol/src/domain/**"],

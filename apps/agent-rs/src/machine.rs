@@ -1,6 +1,3 @@
-//! What the agent reports about the machine it runs on. Values follow what Node's `os` module
-//! reports for the TypeScript agent, so the dashboard shows the same thing from either.
-
 use crate::discovery::root_path;
 use crate::paths;
 use crate::process::run_tool;

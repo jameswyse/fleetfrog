@@ -1,7 +1,3 @@
-//! The FleetFrog agent as a native binary: reports a development machine's repositories to a
-//! FleetFrog hub and runs the actions its owner allows. It reads and writes the same files as the
-//! TypeScript agent in `apps/agent-ts`, so either can run on a machine.
-
 mod actions;
 mod agent;
 mod audit;
@@ -21,10 +17,14 @@ mod pairing;
 mod paths;
 mod process;
 mod protocol;
+#[cfg(test)]
+mod repository_tests;
 mod scanner;
 mod service;
 mod store;
 mod t3code;
+#[cfg(test)]
+mod test_support;
 mod time;
 mod update;
 
@@ -166,7 +166,7 @@ fn pair(arguments: &[String]) -> ExitCode {
 
 /// Being unpaired or removed are finished states rather than crashes, so `run` stops with a zero
 /// exit code and the installed service does not restart it every few seconds. Stopping by signal
-/// exits with 130 once running actions have finished, as the TypeScript agent does.
+/// exits with 130 once running actions have finished.
 fn run() -> ExitCode {
     let runtime = runtime();
     let stopped = runtime.block_on(async {
@@ -530,130 +530,6 @@ fn update_command(arguments: &[String]) -> ExitCode {
     }
 }
 
-/// Prints what a discovery walk of the roots, and any Archive folder given with `--archive`, finds,
-/// as the hub would receive it. Used to compare this agent's readings with the TypeScript agent's.
-fn scan(arguments: &[String]) -> ExitCode {
-    let (archive, roots) = match arguments {
-        [flag, archive, roots @ ..] if flag == "--archive" => (Some(archive.as_str()), roots),
-        roots => (None, roots),
-    };
-
-    runtime().block_on(async {
-        let locations = discovery::discover_checkouts(roots, archive, &[]).await;
-        let mut checkouts = Vec::new();
-
-        for location in locations {
-            let status = match git::read_git_status(&location).await {
-                Ok(status) => serde_json::to_value(protocol::CheckoutStatus::Read {
-                    git: Box::new(status),
-                }),
-                Err(error) => serde_json::to_value(protocol::CheckoutStatus::Failed {
-                    message: error.message,
-                }),
-            };
-
-            checkouts.push(serde_json::json!({
-                "path": location.path,
-                "identity": location.identity,
-                "originUrl": location.origin_url,
-                "directoryName": location.directory_name,
-                "worktree": location.worktree,
-                "placement": location.placement,
-                "status": status.unwrap_or_default(),
-            }));
-        }
-
-        println!("{}", serde_json::Value::Array(checkouts));
-        ExitCode::SUCCESS
-    })
-}
-
-/// Prints an inspection of the checkout at the first path, or of its linked worktree at the second,
-/// without fetching. Used to compare this agent's fingerprints with the TypeScript agent's.
-fn inspect(arguments: &[String]) -> ExitCode {
-    runtime().block_on(async {
-        let Some(location) =
-            git::locate_checkout(arguments.first().map(String::as_str).unwrap_or("")).await
-        else {
-            println!("null");
-            return ExitCode::SUCCESS;
-        };
-        let result = match arguments.get(1) {
-            None => match inspect::inspect_checkout(
-                &location,
-                inspect::Fetch::NotAllowed,
-                &process::Cancel::new(),
-            )
-            .await
-            {
-                Ok(inspection) => protocol::InspectionResult::Inspected { inspection },
-                Err(error) => protocol::InspectionResult::Failed {
-                    message: error.message,
-                },
-            },
-            Some(worktree) => match inspect::inspect_worktree(
-                &location.path,
-                &location.common_directory,
-                worktree,
-                &process::Cancel::new(),
-            )
-            .await
-            {
-                Ok(Some(inspection)) => {
-                    protocol::InspectionResult::WorktreeInspected { inspection }
-                }
-                _ => protocol::InspectionResult::Failed {
-                    message: "No such worktree".into(),
-                },
-            },
-        };
-
-        println!("{}", serde_json::to_string(&result).unwrap_or_default());
-        ExitCode::SUCCESS
-    })
-}
-
-/// Prints what the agent reads from the T3 Code database at the first path, with project icons.
-/// Used to compare this agent's reading with the TypeScript agent's.
-fn t3code(arguments: &[String]) -> ExitCode {
-    runtime().block_on(async {
-        let database = arguments.first().map(String::as_str).unwrap_or("");
-        let read = t3code::read_t3code(database, true, &mut t3code::Favicons::new()).await;
-
-        println!(
-            "{}",
-            serde_json::json!({ "status": read.status, "icons": read.icons })
-        );
-        ExitCode::SUCCESS
-    })
-}
-
-/// Prints what the agent reads from GitHub, as the user with the first login, about the checkout at
-/// the second path. Used to compare this agent's reading with the TypeScript agent's.
-fn github(arguments: &[String]) -> ExitCode {
-    runtime().block_on(async {
-        let (Some(login), Some(path)) = (arguments.first(), arguments.get(1)) else {
-            return usage_error("Expected a GitHub login and a checkout.");
-        };
-        let state = match git::locate_checkout(path).await {
-            None => None,
-            Some(location) => {
-                let branches = match git::read_git_status(&location).await {
-                    Ok(status) => github::local_branch_names(&status),
-                    Err(_) => Vec::new(),
-                };
-
-                github::GithubReader::new(login.clone())
-                    .read(&location, &branches, std::time::Duration::ZERO)
-                    .await
-            }
-        };
-
-        println!("{}", serde_json::to_string(&state).unwrap_or_default());
-        ExitCode::SUCCESS
-    })
-}
-
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let rest = arguments.get(1..).unwrap_or_default();
@@ -673,10 +549,6 @@ fn main() -> ExitCode {
         Some("allow") => set_tier(rest, true),
         Some("deny") => set_tier(rest, false),
         Some("update") => update_command(rest),
-        Some("__scan") => scan(rest),
-        Some("__inspect") => inspect(rest),
-        Some("__t3code") => t3code(rest),
-        Some("__github") => github(rest),
         Some("-v" | "--version") => {
             println!("{}", machine::AGENT_VERSION);
             ExitCode::SUCCESS

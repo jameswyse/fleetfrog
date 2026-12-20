@@ -1,7 +1,3 @@
-//! Remote URLs: how checkouts on different machines are recognised as one repository, and the
-//! form of a remote that is safe to share and clone from. URLs are parsed with the WHATWG
-//! algorithm, as the TypeScript agent's `URL` does, so both agents agree on every result.
-
 use url::Url;
 
 use crate::protocol::RepositoryIdentity;

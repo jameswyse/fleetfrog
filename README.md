@@ -176,8 +176,6 @@ To build the hub image from a checkout instead of pulling it:
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-[`apps/agent-ts`](apps/agent-ts) holds the original agent in TypeScript, which runs on Node.js and does the same job. It is kept for now, but new machines should use the Rust agent.
-
 ## Develop
 
 Install Git, [pnpm](https://pnpm.io/installation) 12.24.0, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent-rs/rust-toolchain.toml`.

@@ -2,6 +2,8 @@
 //! its projects show as icons, its running server and the coding agents it has checked.
 
 pub mod app_update;
+#[cfg(test)]
+mod database_tests;
 pub mod update;
 
 use std::collections::HashMap;
@@ -162,8 +164,6 @@ struct ThreadRow {
     working: i64,
 }
 
-/// A row's columns as the TypeScript agent's schemas read them: a row with a value of the wrong
-/// type is left out and counted, rather than failing the whole read.
 struct Row(Vec<Value>);
 
 impl Row {
