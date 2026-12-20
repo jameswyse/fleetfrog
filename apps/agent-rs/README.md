@@ -25,6 +25,8 @@ If the machine was already paired, check that the hub, machine ID and allowed ac
 
 Run `apps/agent-rs/dist/fleetfrog service install` to install or replace the service. The Rust agent reuses the existing pairing, policy, audit log, archive records and trash.
 
+Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent-rs/dist/fleetfrog service install` again to restart it.
+
 ## Develop
 
 Add a crate with `pnpm add crate:<name>` in this folder. pnpm writes `Cargo.toml` and `Cargo.lock`, applies the workspace's minimum release age, and links the crates from its store into `.pnpm/`, which `.cargo/config.toml` points Cargo at.
@@ -33,7 +35,7 @@ Run `pnpm test:unit` in this folder to test the agent. The tests create temporar
 
 ## Runtime behaviour
 
-- Release builds can update to the hub's version with `fleetfrog update` or when the hub requests it. Rebuild from source to update a local build.
+- Release builds can update to the hub's version with `fleetfrog update` or when the hub requests it.
 - Git remotes with non-ASCII host names are not recognised, because the URL parser is built without Unicode host support to keep the binary small. Such a checkout falls back to its root commit for its identity and has no clone URL.
 - T3 Code's default monogram colour skips Unicode NFKC normalisation of the project title, which only changes the colour for titles with compatibility characters such as full-width letters.
 - The icons in a `ProjectIcons` report are in project order rather than the order their files were read.
