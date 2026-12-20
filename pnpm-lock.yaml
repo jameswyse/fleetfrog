@@ -184,11 +184,11 @@ settings:
 catalogs:
   default:
     '@effect/platform-node':
-      specifier: 4.1.7
-      version: 4.1.7
+      specifier: 4.2.1
+      version: 4.2.1
     '@effect/sql-sqlite-node':
-      specifier: 4.1.7
-      version: 4.1.7
+      specifier: 4.2.1
+      version: 4.2.1
     '@effect/tsgo':
       specifier: 0.74.1
       version: 0.74.1
@@ -202,8 +202,8 @@ catalogs:
       specifier: 19.3.0
       version: 19.3.0
     effect:
-      specifier: 4.1.7
-      version: 4.1.7
+      specifier: 4.2.1
+      version: 4.2.1
     openid-client:
       specifier: 6.9.1
       version: 6.9.1
@@ -275,7 +275,7 @@ importers:
         version: 0.25.0(@ai-sdk/openai@4.0.125(zod@4.6.7))(ai@7.0.184(zod@4.6.7))
       effect:
         specifier: 'catalog:'
-        version: 4.1.7
+        version: 4.2.1
       husky:
         specifier: 9.1.7
         version: 9.1.7
@@ -310,10 +310,10 @@ importers:
     dependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.4.0)
       effect:
         specifier: 'catalog:'
-        version: 4.1.7
+        version: 4.2.1
     devDependencies:
       '@fleetfrog/protocol':
         specifier: workspace:*
@@ -338,13 +338,13 @@ importers:
     dependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
+        version: 4.2.1(effect@4.2.1)(redis@6.4.0)
       '@effect/sql-sqlite-node':
         specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)
+        version: 4.2.1(effect@4.2.1)
       effect:
         specifier: 'catalog:'
-        version: 4.1.7
+        version: 4.2.1
       openid-client:
         specifier: 'catalog:'
         version: 6.9.1
@@ -400,7 +400,7 @@ importers:
         version: 1.170.46(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       effect:
         specifier: 'catalog:'
-        version: 4.1.7
+        version: 4.2.1
       lucide-react:
         specifier: 1.83.0
         version: 1.83.0(@types/react@19.3.3)(react@19.3.1)
@@ -458,7 +458,7 @@ importers:
     dependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.1.7
+        version: 4.2.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -474,7 +474,7 @@ importers:
     dependencies:
       effect:
         specifier: 'catalog:'
-        version: 4.1.7
+        version: 4.2.1
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -803,23 +803,23 @@ packages:
       e2e:
         optional: true
 
-  '@effect/platform-node-shared@4.1.7':
-    resolution: {integrity: sha512-EDnlB5zL6EW0ahVAeQAUtpuMHc/0yruMLKBsX3nC4Zn3PuG4McWv2A6Rvdk2OUSFM/OFTCclt3sKWNCvk3pEUw==}
+  '@effect/platform-node-shared@4.2.1':
+    resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.1
 
-  '@effect/platform-node@4.1.7':
-    resolution: {integrity: sha512-+hWmfkd5QtfeDKdCnyf+Vs/XK6lnNCfwXWMXWb6YOAyhAQC6qBvHNR5Tx6Lkk8l33eL8xAalHexXF64jL8ABiQ==}
+  '@effect/platform-node@4.2.1':
+    resolution: {integrity: sha512-CnhbuIoM8oxEzgsRznv7cCyaQtN8XBMoDuUtd7z/V759GlJOBZccu6L84Su5LQb+i1ywoZQ+K2laF8ZX9v7rHQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.1
       redis: '>=5.1.0 <7.0.0'
 
-  '@effect/sql-sqlite-node@4.1.7':
-    resolution: {integrity: sha512-xefsa1OXteTe4zJBFt0ze0B0lE7kHq6OYtyqqgACv8CzwEhuGw/0HDLrms3FbEr2ZDJn8t+HGtUQAjO5dvfcpA==}
+  '@effect/sql-sqlite-node@4.2.1':
+    resolution: {integrity: sha512-0GB2+aieNykbrC2IDNURRm1elicgk7TVxXRK0kIB1c50RCrE7XaVUKtzisXFsBt5+GY92gqwx7f32h8eNjb/0Q==}
     peerDependencies:
-      effect: ^4.1.7
+      effect: ^4.2.1
 
   '@effect/tsgo-darwin-arm64@0.74.1':
     resolution: {integrity: sha512-t4+bXeD8Fzesm2achI/SX3N5K3bId6SFXpOc3fxdmXBASLu0pPAuZlOK6hsI3bsUvezrf3UmixU7Q718Tllveg==}
@@ -2747,8 +2747,8 @@ packages:
       ai:
         optional: true
 
-  effect@4.1.7:
-    resolution: {integrity: sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing==}
+  effect@4.2.1:
+    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
 
   electron-to-chromium@1.5.495:
     resolution: {integrity: sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA==}
@@ -4297,28 +4297,28 @@ snapshots:
     optionalDependencies:
       e2e: 0.25.0(@ai-sdk/openai@4.0.125(zod@4.6.7))(ai@7.0.184(zod@4.6.7))
 
-  '@effect/platform-node-shared@4.1.7(effect@4.1.7)':
+  '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.1.7
+      effect: 4.2.1
       ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.1.7(effect@4.1.7)(redis@6.4.0)':
+  '@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.4.0)':
     dependencies:
-      '@effect/platform-node-shared': 4.1.7(effect@4.1.7)
-      effect: 4.1.7
+      '@effect/platform-node-shared': 4.2.1(effect@4.2.1)
+      effect: 4.2.1
       redis: 6.4.0
       undici: 8.14.0
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/sql-sqlite-node@4.1.7(effect@4.1.7)':
+  '@effect/sql-sqlite-node@4.2.1(effect@4.2.1)':
     dependencies:
-      effect: 4.1.7
+      effect: 4.2.1
 
   '@effect/tsgo-darwin-arm64@0.74.1':
     optional: true
@@ -5595,7 +5595,7 @@ snapshots:
       '@ai-sdk/openai': 4.0.125(zod@4.6.7)
       ai: 7.0.184(zod@4.6.7)
 
-  effect@4.1.7: {}
+  effect@4.2.1: {}
 
   electron-to-chromium@1.5.495: {}
 

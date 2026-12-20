@@ -2,7 +2,31 @@
 
 Start with the version in [FleetFrog's catalogue](../../pnpm-workspace.yaml) and the installed source. The examples below are snapshots for [v1](v1.md), checked on 20/12/2026. Use the example closest to the behaviour you need, then read the test that exercises it.
 
-FleetFrog currently pins Effect 4.1.7. [Effect 4.2](https://effect.website/blog/releases/effect/42) introduced `effect/ui` and `effect/ui/html`. Alchemy and `@alchemy.run/domain` at 2.0.0-beta.88 declare `effect ~4.2.0`. Use 4.2.1 as the starting point for the experiment with matching `@effect/platform-node` and `@effect/sql-sqlite-node` releases. Recheck peer dependencies before upgrading.
+FleetFrog pins `effect`, `@effect/platform-node` and `@effect/sql-sqlite-node` at 4.2.1. [Effect 4.2](https://effect.website/blog/releases/effect/42) introduced `effect/ui` and `effect/ui/html`. Alchemy and `@alchemy.run/domain` at 2.0.0-beta.88 declare `effect ~4.2.0`. Recheck those peer ranges before changing the minor version.
+
+## Trace a machine rename
+
+Run the [hub tracing tests](../../apps/hub/src/dashboard/dashboardTracing.test.ts) without a collector.
+
+```sh
+pnpm --filter @fleetfrog/hub exec ubq src/dashboard/dashboardTracing.test.ts
+```
+
+The tests use the dashboard RPC handlers and an in-memory SQLite database. A temporary HTTP server on loopback captures the OTLP request body. A missing machine should produce a failed lookup and a typed `MachineNotFound` reply. After the machine joins, the same call should save its new name.
+
+To inspect live spans, start a trusted local OTLP/HTTP JSON receiver on port 4318 and run the demo from the repository root.
+
+```sh
+FLEETFROG_TRACE_PORT=4318 pnpm dev:demo
+```
+
+Open Settings, select a machine under Fleet, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record. The hub bypasses environment proxies and sends batches directly to `http://127.0.0.1:4318/v1/traces`. Stop the receiver and rename the machine again. The dashboard should still show the new name. The exporter retries in the background and temporarily stops sending after repeated failures. Restart the hub without `FLEETFROG_TRACE_PORT` to turn export off. OpenTelemetry environment variables alone cannot enable it.
+
+## Add a hub operation
+
+- Declare the payload, result and expected errors in the shared RPC group. Let Effect RPC decode the request and propagate trace context. Keep access checks in the hub even when the dashboard hides a control.
+- Compose services in [HubServices](../../apps/hub/src/hubServices.ts). Use `Effect.gen` for the handler and a stable `Effect.fn("Service.operation")` name for each service call worth timing. [MachineStore.find](../../apps/hub/src/machines/machineStore.ts) keeps a missing machine distinct from a database failure. Use the existing RPC span for the handler.
+- [DashboardTracing](../../apps/hub/src/dashboard/dashboardTracing.ts) exports only the rename RPC and selected direct children. Review each new span name before adding it. Keep names independent of input. Export IDs, timing, kind and status code only, alongside fixed service and SDK metadata. Exception messages and stacks can contain input even when attributes are empty. Check the serialised bytes for both success and failure.
 
 ## Find an example
 
