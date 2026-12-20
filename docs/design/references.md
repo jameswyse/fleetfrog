@@ -12,13 +12,21 @@ Local checkouts live under `~/.cache/fleetfrog/references/<owner>/<repo>`. The l
 - [Effect-TS/ui](https://github.com/Effect-TS/ui/tree/9a74c8278e18ceea2ef0aa153d1b78fb69a8694a) at `9a74c827`. Compare `examples/auth/src/App.ts` with the bundled example when translating older examples that import `@effect/ui`. Follow the bundled version for new code.
 - [alchemy-run/alchemy](https://github.com/alchemy-run/alchemy/tree/2de9f7785a9089e270d93730e3172e7e50094e6c) at `v2.0.0-beta.88`. Start in `examples/cluster-domain/packages/domain` with `src/Account/Account.aggregate.ts` and `test/Bank.story.test.ts`. Compare `packages/server/src/BankLive.ts`, `Docker/Bank.ts` and `AWS/Bank.ts` within the example. For client behaviour and trace propagation, pair `packages/domain/src` with `packages/integration-tests/test/Domain` in the repo root. Look for `Cli`, `Ai` for MCP, `EffectUI` and `Telemetry` in both.
 - [joelhooks/rat-stack](https://github.com/joelhooks/rat-stack/tree/8666bd300b324de885c7ad2a8c94c37c761dacf8) at `8666bd30`. Follow `inspectFile` from `packages/core/src/inspect-file.ts` to `apps/cli/src/command.ts`. Read `apps/cli/test/cli.e2e.test.ts` for checks against the built CLI, its generated API and its MCP server.
-- [UsefulSoftwareCo/executor](https://github.com/UsefulSoftwareCo/executor/tree/82cc06225e2a56a38892c08d249442578b7a91c6) at `82cc0622`. Start in `apps/hosted/server`. Compare `src/implementation/mcp-http.ts` with `test/hosted/mcp-round-trip.test.ts`, then see how `apps/hosted/self-host/src/mcp.ts` wires the shared server into a local deployment.
+- [UsefulSoftwareCo/executor](https://github.com/UsefulSoftwareCo/executor/tree/82cc06225e2a56a38892c08d249442578b7a91c6) at `82cc0622`. Start in `apps/hosted/server`. Compare `src/implementation/mcp-http.ts` with `test/hosted/mcp-round-trip.test.ts`. Follow `authenticatedMcp` into both `apps/hosted/self-host/src/mcp.ts` and `apps/hosted/cloud/src/infrastructure/mcp.ts`.
 
 To recreate a missing checkout with a recent Git, use the repository name and full commit from its link. For example, run the following from the directory where you keep references.
 
 ```sh
 git clone --depth 1 --revision=97bb35b0d030a3423dd7ddb3517adfe7a1e4592b https://github.com/Effect-TS/effect.git Effect-TS/effect
 ```
+
+## Check hosting assumptions
+
+In Executor's `apps/hosted/self-host`, start at `Dockerfile`. Follow `executor-host serve` into `native/main.go` for key generation, readiness and the separate telemetry collector. Follow `src/worker.ts` for the embedded PGlite database. The [self-host guide](https://executor.sh/docs/run/self-host/deploy) shows how the same image runs on a private machine or a cloud host.
+
+Compare that with `apps/hosted/cloud/alchemy.run.ts` and `apps/hosted/cloud/src/infrastructure/database.ts`. To see where the two deployments share schema changes, follow `migrateHostedSchemas` and `migrateHostedDatabase` in `apps/hosted/server/src/implementation/migrations.ts`. These examples don't establish whether Alchemy Cluster can use embedded Postgres.
+
+In Alchemy, compare `packages/effect-cluster/src/Docker/SwarmPool.ts` and `Database.ts` with `packages/integration-tests/test/Cluster/Domain.test.ts` and `fixtures/domain/crash.ts` beside it. Check how many runners a recovery test needs. For command retries and immediate reads across clients, see `packages/integration-tests/test/Domain/Ai.test.ts` and [command consistency](https://alchemy.run/domain/command/).
 
 ## Review a FleetFrog change
 
