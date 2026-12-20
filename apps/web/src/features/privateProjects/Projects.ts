@@ -488,6 +488,12 @@ function references(h: Html.H<Message>, model: Model, project: Project, snapshot
         .class("border-t border-line py-3 text-ink-muted")
         .children("Add a working folder, Jira board, Sentry project or AWS account."),
     project.references.map((item) => {
+      const environment = item.environment
+        ? `Environment: ${item.environment}`
+        : "No environment specified";
+
+      const scope = `${item.resource ?? "Whole project"} · ${environment}`;
+
       const target = ReferenceTarget.match(item.target, {
         Folder: ({ machineId, path }) =>
           `${snapshot.machines.find((m) => m.machineId === machineId)?.label ?? "Unavailable"} · ${machineId} · ${path}`,
@@ -506,20 +512,12 @@ function references(h: Html.H<Message>, model: Model, project: Project, snapshot
               h.h4.class("font-medium").children(item.label, " · ", kinds[item.target._tag]),
               h.p.class("font-mono text-[13px]").children(target),
               h.p.children(item.purpose),
-              h.p
-                .class("text-ink-muted")
-                .children(
-                  item.resource ?? "Whole project",
-                  " · ",
-                  item.environment
-                    ? `Environment: ${item.environment}`
-                    : "No environment specified",
-                ),
+              h.p.class("text-ink-muted").children(scope),
             ),
           h.button
             .class(action + " shrink-0")
             .disabled(blocked || model.draft !== null)
-            .attr("aria-label", `Edit reference for ${item.label} · ${target}`)
+            .attr("aria-label", `Edit reference for ${item.label} · ${target} · ${scope}`)
             .on("click", Message.OpenedReference({ value: draft(item) }))
             .children("Edit"),
         );
@@ -648,7 +646,7 @@ function view(
                 "The hub didn't confirm the change. Retry before leaving this page to check whether it was saved.",
               Waiting: () => "Changes saved. Waiting for the project list to catch up…",
               Unchanged: () =>
-                "No changes made. Check the existing project or link before editing.",
+                "No changes made. Check the existing project, repository link or reference before editing.",
               Saved: () => h.p.class("text-clean").children("Changes saved."),
               Conflict: () =>
                 "Check the latest details for changes or a duplicate reference, then try again.",
@@ -745,7 +743,7 @@ export const Projects = Html.component({
       },
       Committed: ($, { receipt, created }) => {
         const result = $.evolve({
-          ...emptyLink,
+          ...($.model.draft === null && emptyLink),
           draft: null,
           name: created ? "" : $.model.name,
           projectId: receipt.projectId,
@@ -765,7 +763,11 @@ export const Projects = Html.component({
           case "Denied":
             return { ...initial, edit: Edit.Denied() };
           case "Conflict":
-            return $.evolve({ ...emptyLink, draft: null, edit: Edit.Conflict() }).run(focusStatus);
+            return $.evolve({
+              ...($.model.draft === null && emptyLink),
+              draft: null,
+              edit: Edit.Conflict(),
+            }).run(focusStatus);
           case "Invalid":
             return $.evolve({ edit: Edit.Invalid() }).run(focusStatus);
 
