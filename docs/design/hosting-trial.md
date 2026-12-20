@@ -12,6 +12,26 @@ Two Rust agents paired with a pinned TLS certificate. An owner created Orchard a
 
 The hub, runner and Postgres 17 ran on an internal overlay with no published ports. The database had `pg_trgm` installed. The runner owned its Cluster tables and could not read history. The hub could not read the runner's tables. A separate runner started without a gateway token named the missing setting and exited with status 2.
 
+## Two operators following the guide
+
+Two fresh agents used the [published offline checks](projects-cluster.md#check-a-disposable-manager-without-publishing) at `0c03368d`, with pinned checkouts, dependencies, images and test binaries already on the machine. The first installed the Projects version, signed in, created Orchard and paired two Rust agents. Setup with empty input retained the project, both pairings, service IDs, certificate and gateway credential. The revoked client received HTTP 403 on read and retry.
+
+After a guest reboot, the second operator checked the saved digest, backed up the original installation, upgraded it and took another stopped backup. The second operator matched both pairings to the trusted inventory before allowing the restored copy to start on a separate manager. A new sign-in worked. Both agents reported with their old IDs. The old session and both old grants were refused. Retrying Orchard's creation returned the original revision 1 receipt. This fixture had no imported sessions. The two recovery points below tested actual history and machine removal.
+
+An earlier attempt exposed a problem with the test VM's socket relay. It could close before a delayed reply, leaving an empty handoff file. The corrected relay returned the full reply after a delay of 3,050 ms. The repeat installation used an empty guest and a guide that checks sign-in before discarding the setup file.
+
+## Upgrading with references and history
+
+A separate Linux trial restored the earlier Orchard backup at `b8d4d795`, checked current deletions and machine removals, then upgraded the private installation using the source tree published at `3eef8f13`. The original project, repository links and command receipt survived. The earlier and current MCP servers both returned the project. With separate history permission, both CLI versions found and read the retained conversation. The old Rust agent reported inventory but paused its import. The matching agent completed the import without counting the session twice.
+
+An owner added a working folder, Jira board, Sentry project and AWS account in [Projects](projects-prototype.md#check-the-project-references). After a keyboard edit to the account's purpose in the dashboard, the next MCP read returned the new purpose, all 12 digits of the account ID and the original region. Linking the same checkout as a working folder in a second project blocked approval. Adding a nested folder after the terminal preview stopped the import at confirmation. Removing the link left the saved exclusion in place until the owner stopped the source and approved it again. This also worked through a folder alias.
+
+The [history dashboard](codex-history.md#check-the-dashboard) showed separate totals for two projects. A search with literal punctuation and Unicode returned 50 matches on the first page and 11 on the second. We added 260,000 synthetic usage observations across 10,000 complete sessions in the second project. One more session was incomplete. The first two requests for project totals took 4,391 ms and 4,039 ms. The counts still matched after replay and deletion. These are individual observations on the test host.
+
+After a deletion committed, the browser lost the reply. Reloading the dashboard recovered all three receipts in `purges.json`. After a restore from a stopped backup on another private manager, all sources were inactive. No dashboard sessions or client grants remained. The operator applied the trusted machine list and the downloaded receipts before restarting the applications. Both project totals, the four references and the original receipt matched. The paired machine reconnected. The restored hub refused the old session and client grant.
+
+A separate upgrade test stopped the earlier runner after a save, with one project update still waiting for delivery. Both projects had registered. Without the upgrade check, all 85 successful reads over 85 seconds omitted the last project, even after the queue emptied. The new installer refused the same upgrade before changing the installed revision, image or backup record. Restarting the original version let the runner deliver the update. After a new stopped backup and a second upgrade attempt, both projects were visible. Repeating the last command returned its original revision.
+
 ## Import while editing Orchard
 
 Preview found two eligible sessions totalling about 18 MB. It recognised an archived duplicate and held a path alias for review. No events had arrived at the hub yet.

@@ -1,10 +1,10 @@
 # Try the Projects prototype
 
-Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. A fresh hub allows anonymous administration until you enable sign-in. Never point this experiment at an existing data directory or database.
+Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. For an offline trial, use a browser profile that blocks requests outside loopback. The Gravatar setting can send a hash of the test user's email address to Gravatar. A fresh hub allows anonymous administration until you enable sign-in. Never point this experiment at an existing data directory or database.
 
 Give administrator access only to people you trust with every project. An administrator can reset another account's password and sign in as that owner. Changing a password does not revoke client grants. Review the grant list after recovering an account and revoke any access you cannot account for.
 
-The walkthrough below runs the Alchemy Domain model in memory for interactive checks. An [earlier recovery test](projects-cluster.md) ran the same model with persistent storage on commit a93dbbe, and can't run the current hub. Restarting it loses every project. Postgres keeps the users, grants, sessions and machine reports. Once you enable Projects, the hub records the chosen store and refuses open access even if you later unset the feature flag.
+This walkthrough runs the Alchemy Domain model in memory. Restarting the hub loses those projects. Postgres keeps the users, grants, dashboard sessions, machine reports and imported history. Finish the [history walkthrough](codex-history.md) before restarting. For persistent projects and a restore into a second installation, use the [Cluster drill](projects-cluster.md). Once you enable Projects, the hub records the chosen store and refuses open access even if you later unset the feature flag.
 
 ## Start a private test hub
 
@@ -14,6 +14,7 @@ From the checkout root on Linux with pnpm, Rust, Git, curl and jq installed, run
 
 ```sh
 umask 077
+export ALCHEMY_TELEMETRY_DISABLED=1 FLEETFROG_INSTANCE=dev
 export trial="$(mktemp -d)"
 echo "$trial"
 export FLEETFROG_HOST=127.0.0.1
@@ -51,7 +52,7 @@ do
 done
 git -C "$trial/machine/Projects/backend" worktree add -b release ../backend-release
 fleetfrog() {
-  env -i PATH="$PATH" HOME="$trial/machine" FLEETFROG_CONFIG_DIR="$trial/config" \
+  env -i PATH="$PATH" HOME="$trial/machine" FLEETFROG_INSTANCE=dev FLEETFROG_CONFIG_DIR="$trial/config" \
     GIT_CONFIG_NOSYSTEM=1 "$PWD/apps/agent-rs/dist/fleetfrog" "$@"
 }
 ```
@@ -62,10 +63,11 @@ In Settings, open Fleet, choose Pair a machine and create a pairing code. Run th
 
 In Projects, enter Orchard and press Enter. Choose backend, enter Membership API as its purpose and select Link repository. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
 
-Use a third Bash shell at the repository root with the same `trial` path. The following commands sign in and create an owner-wide grant. A read grant can list all the owner's projects, inventory keys and labels, and paths of linked copies. An edit grant can also change those projects. Use separate grants for separate clients. Keep cookies and grant files private.
+Use a third Bash shell at the repository root with the same `trial` path. The following commands sign in and create an owner-wide grant. A read grant can see all the owner's projects, references, inventory keys, machine labels and paths of linked copies. History access starts off and needs separate permission. An edit grant can also change those projects. Use separate grants for separate clients. Keep cookies and grant files private.
 
 ```sh
 umask 077
+export ALCHEMY_TELEMETRY_DISABLED=1
 export FLEETFROG_HUB_URL=http://127.0.0.1:17420
 read -r -p 'Owner email: ' email
 read -r -s -p 'Password: ' password
@@ -80,23 +82,54 @@ grant '{"access":"edit"}' > "$trial/editor"
 grant '{"list":true}'
 ```
 
-The list returns grant IDs and permissions. The hub shows each token only when it issues the grant. Use the reader token to start a stdio server from your MCP client. Set the working directory to the checkout root and pass both variables through the environment.
+The list returns grant IDs and permissions. The hub shows each token only when it issues the grant. Use the reader token to start a stdio server from your MCP client. Set the working directory to the checkout root. Pass the hub URL and reader token through the environment and set `ALCHEMY_TELEMETRY_DISABLED=1`.
 
 ```sh
-FLEETFROG_PROJECTS_TOKEN="$(jq -r .token "$trial/reader")" pnpm exec node apps/hub/src/projects/mcp.ts
+FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/reader")" pnpm exec node apps/hub/src/projects/mcp.ts
 ```
 
-Call `list` with `{"name":"Orchard"}`, then `read` with the selected `projectId`. Never pick a project by name alone when multiple IDs match. Check both copies. In another shell with the editor grant and hub URL, add the second repository.
+Call `list` with `{"name":"Orchard"}`, then `read` with the selected `projectId`. Never pick a project by name alone when multiple IDs match. Check both copies. In another shell with the same `trial` path and hub URL, use the editor grant to add the second repository.
 
 ```sh
-export FLEETFROG_PROJECTS_TOKEN="$(jq -r .token "$trial/editor")"
+export ALCHEMY_TELEMETRY_DISABLED=1
+export FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/editor")"
 read -r -p 'Project ID: ' project
 pnpm exec node apps/hub/src/projects/cli.ts link --project-id "$project" \
   --key remote:example.test/orchard/dashboard --purpose Dashboard
 pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
 ```
 
-Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. Choose Refresh every minute to slow the updates while reading. The unrelated repository stays in Inventory. Back in the shell with the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
+Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. Choose Refresh every minute to slow the updates while reading. The unrelated repository stays in Inventory.
+
+### Check the project references
+
+In Projects, add a reference to a working folder on the test machine. Use the label Design notes, an absolute path such as `$trial/machine/Projects/notes` with the value of `trial` filled in, and a purpose such as Read the decision log. This records the path even if the folder doesn't exist. It leaves the files alone. Only a repository copy can be approved for history. If you link a folder inside an approved copy, the importer holds sessions that use it, even within the same project. After removing the folder reference, stop and approve the source again to clear any exclusion saved at approval.
+
+Use the editor grant to record a Jira board. Supply just the lowercase hostname for the site. Use strings for IDs to preserve long project IDs and AWS account numbers that start with zero.
+
+```sh
+pnpm exec node apps/hub/src/projects/cli.ts add-reference --project-id "$project" \
+  --target '{"_tag":"JiraBoard","site":"orchard.example.test","boardId":"70242"}' \
+  --label 'Release board' --resource Backend --environment staging \
+  --purpose 'Triage deployment notes'
+pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project" | jq '.references'
+```
+
+Repeat `add-reference` for Sentry and AWS. Change the target, label and purpose each time. The CLI accepts a JSON string for `--target`. Pass the object itself as `target` to MCP.
+
+| Kind           | Example target                                                                      |
+| -------------- | ----------------------------------------------------------------------------------- |
+| Working folder | `{"_tag":"Folder","machineId":"<machine ID>","path":"/home/demo/Projects/notes"}`   |
+| Sentry project | `{"_tag":"SentryProject","organization":"orchard","projectId":"90123456789012345"}` |
+| AWS account    | `{"_tag":"AwsAccount","accountId":"012345678901","region":"ap-southeast-2"}`        |
+
+Read Orchard again in the original MCP client. Check the label, resource, environment and purpose before choosing a destination. If two references fit, ask the owner which one to use. FleetFrog stores the references without contacting those providers. Keep service credentials out of all fields.
+
+To change or remove a reference, use `edit-reference` or `remove-reference` with `--project-id`, `--link-id` and `--revision`. Use the reference's `revision` from `read`, which can differ from the project revision. Editing replaces the reference. Include any optional fields you want to keep. If another client has edited the reference, read it again and compare the changes before retrying.
+
+### Revoke access
+
+To [try the history dashboard](codex-history.md), keep the reader grant and both linked copies until the end of that walkthrough. When you finish, in the shell that owns the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
 
 ```sh
 grant "$(jq -c '{revoke:.id}' "$trial/reader")"
@@ -109,8 +142,8 @@ Stop the agent. Offline copies should keep their timestamps. Change the syntheti
 
 With Docker running, run `pnpm --filter @fleetfrog/hub test:unit src/projects src/dashboard/dashboardTracing.test.ts`. The tests cover the Domain story, concurrent links, a delayed view, command replay, revocation during live reads, owner isolation, malformed requests, offline and changed copies, and the CLI and MCP transports.
 
-Every MCP write needs a fresh lowercase UUID for `commandId`. Creating a project also needs one for `projectId`, and linking a repository needs one for `linkId`. Keep them before sending the request. The CLI generates missing IDs and writes them to standard error before sending a create command. For an operation that must survive a stopped process, supply the IDs yourself and record them privately. Never reuse a command ID with different input.
+Every MCP write needs a fresh lowercase UUID for `commandId`. Creating a project also needs one for `projectId`, and linking a repository or adding a reference needs one for `linkId`. Keep them before sending the request. The CLI generates missing IDs and writes them to standard error before creating a project or adding a reference. For an operation that must survive a stopped process, supply the IDs yourself and record them privately. Never reuse a command ID with different input.
 
-A Saved receipt means the owner's view reached the committed revision. Unchanged means the operation left existing data alone. CatchingUp includes the committed revision and the dashboard waits for it. An interrupted reply leaves the outcome unknown. Retry in the same mounted route, or repeat the CLI command with its original input and IDs, including `--command-id`, `--project-id` and, for a link, `--link-id`. Reloading the page drops a pending retry. If the owner revoked access before the automatic retry, the client reports Denied and an unknown outcome. Check the original project ID from the signed-in dashboard before repeating the work.
+A Saved receipt means the owner's view reached the committed revision. Unchanged means the operation left existing data alone. CatchingUp includes the committed revision and the dashboard waits for it. An interrupted reply leaves the outcome unknown. Retry in the same mounted route, or repeat the CLI command with its original input and IDs, including `--command-id`, `--project-id` and, for a repository link or reference, `--link-id`. Reloading the page drops a pending retry. If the owner revoked access before the automatic retry, the client reports Denied and an unknown outcome. Check the original project ID from the signed-in dashboard before repeating the work.
 
 The trace test captures actual OTLP JSON on loopback and checks for private input on both accepted and failed requests. To inspect a live operation, start the [local receiver](references.md#trace-a-machine-rename) and set `FLEETFROG_TRACE_PORT=4318` on the signed-in hub before creating Orchard. Look for `Projects.operation`, `Projects.authorize`, `Projects.commit`, `Domain.send Project.EditProject` and `Projects.view` in one trace. The last two spans measure the hub's call and wait. They do not measure database work inside the runner. Export is off by default.

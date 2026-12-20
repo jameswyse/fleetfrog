@@ -39,7 +39,7 @@ The reader now has access to history across this owner's projects. Check `histor
 
 ## Preview and import on the paired machine
 
-Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
+After a hub upgrade, [rebuild the trial agent](../hosting.md#pair-a-trial-agent-alongside-0x) before uploading. Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
 
 ```sh
 test -n "${trial:?Set trial to the private directory}"
@@ -69,6 +69,14 @@ projects history-session --session "$session"
 
 Check the failing call, its output and the correction. Expect 80 input and 40 output tokens. Use the returned `before` value with `--before` for more hits or `from` with `--from` for more events. A null value ends the results.
 
+## Check the dashboard
+
+In History, open Sources and access to review the approval. You can also approve repository copies here. Match the machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Grant history access only to clients that should read all your projects' conversations and usage.
+
+After the import, search for `Result_50%/end.ts` with Orchard selected. Search matches the exact case and punctuation. Open the match and follow the tool call, result and correction. Use the text controls to read more of a long result and the event controls to read other parts of the session.
+
+Go back to the matches and clear the search. Check Tokens by project. The example contributes 80 input tokens, of which 20 were cached. Of the 40 output tokens, 10 were for reasoning. Filtering the results leaves those totals unchanged. A project can have reliable input and output totals while some sessions omit cached or reasoning counts. FleetFrog shows each known subtotal and how many sessions lack that breakdown. Incomplete imports and unresolved observations can leave the counts short.
+
 ## Stop access or erase a session
 
 Stop imports while keeping the history, then remove history access from the reader.
@@ -78,11 +86,13 @@ jq -n --arg source "$source_id" '{_tag:"Stop",$source}' | history_request
 jq '{_tag:"Permit",grant:.id,read:false}' "$trial/reader" | history_request
 ```
 
-To erase the synthetic session permanently, verify its ID first. Purging blocks reimport of that ID across all this owner's sources. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
+To erase the synthetic session, verify its ID first. Choose Delete session in the dashboard or run the command below. Purging blocks reimport of that ID across all this owner's sources. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
 
 ```sh
 jq -n --arg session "$session" '{_tag:"Purge",$session}' | history_request
 ```
+
+After deletion, open Sources and access in History. Download `purges.json` under Deletion receipts. If the connection drops, reload the dashboard first. The file includes all recorded deletions for the signed-in owner. Combine it with any earlier records and the other owners' receipts, keeping just one copy of each owner and session pair. Keep that file up to date outside the backup.
 
 ## Restore a backup without reopening deleted sessions
 
