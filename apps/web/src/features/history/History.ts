@@ -432,7 +432,9 @@ export const HistoryView = Html.component({
             .class("scroll-mt-56 text-base font-semibold lg:scroll-mt-20")
             .ref(heading)
             .attr("tabindex", "-1")
-            .children(request ? "Codex session" : manage ? "Sources and access" : "Codex history"),
+            .children(
+              request ? "Session details" : manage ? "Sources and access" : "Session history",
+            ),
           !change &&
             h.div.class("flex flex-wrap gap-1").children(
               h.props.fromProject && !manage && !request && h.slots.back,

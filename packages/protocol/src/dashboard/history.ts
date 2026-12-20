@@ -1,13 +1,19 @@
 import { Schema } from "effect";
 
-import { SessionId, SourceId } from "../domain/history.ts";
+import { HistoryTool, SessionId, SourceId } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { UserId } from "../domain/user.ts";
 
 const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 
 const changes = {
-  Approve: { project: id, machine: MachineId, folder: Schema.NonEmptyString },
+  Approve: {
+    project: id,
+    machine: MachineId,
+    folder: Schema.NonEmptyString,
+    repository: Schema.NonEmptyString,
+    tool: Schema.optionalKey(HistoryTool),
+  },
   Stop: { source: SourceId },
   Permit: { grant: id, read: Schema.Boolean },
   Move: { session: SessionId, from: id, project: id },
@@ -28,9 +34,11 @@ export type ManageHistory = typeof ManageHistory.Type;
 export const HistorySources = Schema.Array(
   Schema.Struct({
     id: SourceId,
+    tool: HistoryTool,
     project: id,
     machine: Schema.NullOr(MachineId),
     folder: Schema.String,
+    repository: Schema.NullOr(Schema.NonEmptyString),
     active: Schema.Boolean,
   }),
 );

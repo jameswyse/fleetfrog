@@ -22,6 +22,240 @@ const observation: Usage = {
   total: first,
 };
 
+test("Claude can report the final output separately from the input", () => {
+  const start = {
+    ...observation,
+    request: "req_1",
+    model: "swift",
+    last: null,
+    total: null,
+    claude: { message: "msg_1", uncached: 8, cached: 2, cacheWrite: 3, output: 1, reasoning: null },
+  };
+
+  const delta = {
+    ...start,
+    model: null,
+    claude: {
+      message: "msg_1",
+      uncached: null,
+      cached: null,
+      cacheWrite: null,
+      output: 9,
+      reasoning: 4,
+    },
+  };
+
+  for (const reports of [
+    [start, delta],
+    [delta, start, delta],
+  ]) {
+    assert.deepEqual(reconcileUsage(reports), {
+      reported: true,
+      usage: { input: 13, output: 9, cached: 2, reasoning: 4, unresolved: 0 },
+      byModel: [{ model: "swift", input: 13, output: 9 }],
+    });
+  }
+
+  assert.match(reconcileUsage([delta]), { reported: false, usage: { unresolved: 1 } });
+});
+
+test("Claude counts independent blocks once and keeps the largest observed input channels", () => {
+  const block = {
+    ...observation,
+    model: "swift",
+    request: "r:1",
+    claude: { message: "m", uncached: 10, cached: 6, cacheWrite: 2, output: 1, reasoning: null },
+    last: null,
+    total: null,
+  };
+
+  const complete = {
+    ...block,
+    claude: { ...block.claude, uncached: 8, cached: 8, cacheWrite: 4, output: 5, reasoning: 2 },
+  };
+
+  const other = { ...block, request: "1", claude: { ...block.claude, message: "m:r" } };
+
+  for (const observations of [
+    [block, complete, other],
+    [complete, block, other, complete],
+    [block, { ...complete, model: null }, other],
+    [{ ...block, model: null }, complete, other],
+  ]) {
+    assert.deepEqual(reconcileUsage(observations), {
+      reported: true,
+      usage: { input: 40, output: 6, cached: 14, reasoning: null, unresolved: 0 },
+      byModel: [{ model: "swift", input: 40, output: 6 }],
+    });
+  }
+});
+
+const response = {
+  ...observation,
+  request: "req_1",
+  claude: { message: "msg_1", uncached: 28, cached: 10, cacheWrite: 2, output: 20, reasoning: 5 },
+  last: null,
+  total: null,
+};
+
+test("ambiguous Claude identity, impossible counts and conflicting model names cannot add a second charge", () => {
+  const identified = { ...response, model: "swift" };
+
+  const noMessage = { ...response.claude, message: null };
+  const unknown = { ...identified, request: null, claude: noMessage };
+  assert.deepEqual(reconcileUsage([unknown]), {
+    reported: false,
+    usage: { input: 0, output: 0, cached: 0, reasoning: 0, unresolved: 1 },
+    byModel: [],
+  });
+
+  const charges = [
+    { ...identified, request: null },
+    { ...identified, claude: noMessage },
+    { ...identified, request: null },
+    identified,
+    { ...identified, model: "other" },
+    { ...identified, model: null },
+    identified,
+    {
+      ...identified,
+      request: "req_2",
+      claude: { ...response.claude, message: "msg_2", cacheWrite: Number.MAX_SAFE_INTEGER },
+    },
+    { ...identified, claude: { ...response.claude, reasoning: 21 } },
+  ];
+
+  assert.deepEqual(reconcileUsage(charges), {
+    reported: true,
+    usage: { ...first, unresolved: 5 },
+    byModel: [{ model: null, input: 40, output: 20 }],
+  });
+});
+
+test("a Claude repeat whose inputs overflow cannot erase a usable response", () => {
+  const valid = { ...response, model: "swift" };
+
+  const overflow = {
+    ...response,
+    model: "other",
+    claude: { ...response.claude, cacheWrite: Number.MAX_SAFE_INTEGER },
+  };
+
+  for (const reports of [
+    [valid, overflow],
+    [overflow, valid],
+  ]) {
+    assert.deepEqual(reconcileUsage(reports), {
+      reported: true,
+      usage: { ...first, unresolved: 1 },
+      byModel: [{ model: "swift", input: 40, output: 20 }],
+    });
+  }
+});
+
+test("Claude deltas that cannot form one consistent total stay unresolved", () => {
+  const empty = {
+    message: "msg_1",
+    uncached: null,
+    cached: null,
+    cacheWrite: null,
+    output: null,
+    reasoning: null,
+  };
+
+  const start = { ...response, claude: { ...empty, uncached: 8, output: 4 } };
+
+  for (const delta of [
+    { ...empty, reasoning: 5 },
+    { ...empty, cached: Number.MAX_SAFE_INTEGER },
+  ]) {
+    assert.match(reconcileUsage([start, { ...response, claude: delta }]), {
+      reported: false,
+      usage: { unresolved: 2 },
+    });
+  }
+
+  assert.deepEqual(usageTotals([start, { ...response, claude: empty }]), {
+    input: 8,
+    output: 4,
+    cached: null,
+    reasoning: null,
+    unresolved: 1,
+  });
+});
+
+test("an incomplete Claude block cannot hide a usable response or turn missing counters into zero", () => {
+  const partial = {
+    ...response,
+    claude: {
+      message: null,
+      uncached: 13,
+      cacheWrite: 0,
+      output: 2,
+      cached: null,
+      reasoning: null,
+    },
+  };
+
+  const invalid = { ...partial, claude: { ...partial.claude, message: "msg_1", output: null } };
+  assert.deepEqual(usageTotals([partial, invalid, partial]), {
+    input: 13,
+    output: 2,
+    cached: null,
+    reasoning: null,
+    unresolved: 1,
+  });
+});
+
+test("an advisor with a missing request ID still has a separate charge from the main response", () => {
+  const advisor = {
+    ...response,
+    request: null,
+    claude: {
+      message: "msg_1",
+      advisor: 0,
+      uncached: 12,
+      cacheWrite: null,
+      cached: 0,
+      output: 3,
+      reasoning: 1,
+    },
+  };
+
+  assert.deepEqual(usageTotals([response, advisor, advisor]), { ...total, unresolved: 0 });
+});
+
+test("a single Claude report can consist entirely of cache and reasoning tokens", () => {
+  const only = {
+    ...response,
+    claude: { ...response.claude, uncached: 0, cacheWrite: 4, output: 5 },
+  };
+
+  const earlier = { ...only, claude: { ...only.claude, output: 1, reasoning: null } };
+  const expected = { input: 14, cached: 10, output: 5, reasoning: 5, unresolved: 0 };
+  assert.deepEqual(usageTotals([only]), expected);
+  assert.deepEqual(usageTotals([only, earlier]), expected);
+
+  const cached = {
+    ...only,
+    claude: { ...only.claude, cacheWrite: null },
+  };
+
+  assert.deepEqual(usageTotals([cached]), { ...expected, input: 10 });
+  const partial = { ...cached, claude: { ...cached.claude, cached: 3, reasoning: 1 } };
+  assert.deepEqual(usageTotals([cached, partial]), { ...expected, input: 10 });
+});
+
+test("a Claude response with just one stable ID can still be counted", () => {
+  const message = { ...response, request: null };
+  const request = { ...response, claude: { ...response.claude, message: null } };
+
+  for (const event of [message, request]) {
+    assert.deepEqual(usageTotals([event]), { ...first, unresolved: 0 });
+    assert.deepEqual(usageTotals([event, event]), { ...first, unresolved: 0 });
+  }
+});
+
 test("only a response that explains the increase earns a model's tokens", () => {
   const a = { ...observation, model: "swift" };
   const b = { ...observation, model: "heron", last: second, total };

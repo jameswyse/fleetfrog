@@ -32,6 +32,14 @@ After a deletion committed, the browser lost the reply. Reloading the dashboard 
 
 A separate upgrade test stopped the earlier runner after a save, with one project update still waiting for delivery. Both projects had registered. Without the upgrade check, all 85 successful reads over 85 seconds omitted the last project, even after the queue emptied. The new installer refused the same upgrade before changing the installed revision, image or backup record. Restarting the original version let the runner deliver the update. After a new stopped backup and a second upgrade attempt, both projects were visible. Repeating the last command returned its original revision.
 
+## Restoring a moved session
+
+On 21/12/2026 a private Linux trial upgraded the same Orchard backup from `b8d4d795` to the tree published at `636af5a`. It repeated the usage trial with 260,000 observations. The first request took 3,212 ms and the next took 185 ms using saved summaries. After deleting one session the request took 182 ms. These are individual measurements on that host.
+
+Two sessions switched projects in opposite directions. The stopped backup held 10,001 session summaries, 269,988 events and three deletion markers. The owner deleted one of the moved sessions after that backup and saved the four deletion receipts.
+
+A second manager restored the backup and applied the receipts. It kept 10,000 sessions and 269,961 events. The remaining moved session kept its new project, original source and tool links. Moving it home twice counted it once. The dashboard, CLI and MCP agreed on the project and model counts. The retained machine reconnected, the removed machine stayed blocked and old dashboard sessions and client grants no longer worked. Both imports and history access for new clients stayed off.
+
 ## Import while editing Orchard
 
 Preview found two eligible sessions totalling about 18 MB. It recognised an archived duplicate and held a path alias for review. No events had arrived at the hub yet.

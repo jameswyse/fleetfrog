@@ -44,8 +44,8 @@ Commands:
       --insecure          Allow an unencrypted connection to a hub on another machine
       --allow <tier>      Allow a tier of actions from the start, as `fleetfrog allow` does. Repeatable.
   run                     Connect to the hub and report this machine's repositories
-  history preview <id>    Count matching Codex sessions locally for an approved source
-  history import <id>     Preview and confirm a one-off Codex import
+  history preview <id>    Count matching sessions locally for an approved source
+  history import <id>     Preview and confirm a one-off history import
   status                  Show how this agent is paired
   service install         Run the agent in the background whenever you are logged in
   service uninstall       Stop the background agent and remove its service

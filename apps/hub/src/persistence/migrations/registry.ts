@@ -3,6 +3,7 @@ import { projects } from "./0002_projects.ts";
 import { history } from "./0003_history.ts";
 import { historyUsage } from "./0004_history_usage.ts";
 import { sessionProjects } from "./0005_session_projects.ts";
+import { historyTools } from "./0006_history_tools.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -10,4 +11,5 @@ export const migrations = {
   "0003_history": history,
   "0004_history_usage": historyUsage,
   "0005_session_projects": sessionProjects,
+  "0006_history_tools": historyTools,
 };

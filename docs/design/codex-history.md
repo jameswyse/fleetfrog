@@ -1,6 +1,6 @@
-# Import and search synthetic Codex history
+# Import and search synthetic Codex and Claude Code history
 
-Use a fresh v1 test installation with Projects enabled, a paired test machine and a linked checkout. Keep the machine's home, agent config and Codex files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
+Use a fresh v1 test installation with Projects enabled, a paired test machine and a linked checkout. Keep the machine's home, agent config and both sets of session files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
 
 Run these Bash commands from the checkout root. Set `trial` to the absolute path of the private directory, `FLEETFROG_HUB_URL` to the hub origin and `project` to the selected project ID. Keep the cookie file and grant JSON at `$trial/cookies` and `$trial/reader`.
 
@@ -16,26 +16,28 @@ projects() {
 history_request() {
   curl -fsS -b "$trial/cookies" --json @- "$FLEETFROG_HUB_URL/rpc/history"
 }
-projects read --project-id "$project" | jq '.links[].copies[] | {machineId,path}'
+projects read --project-id "$project" | jq '.links[] | .key as $repository | .copies[] | {$repository,machineId,path}'
 ```
 
-Set `machine` and `folder` to the exact machine ID and absolute checkout path from the same copy. Approve only the folder you intend to import. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `Unavailable`. Retry after the edit appears. Keep the links stable during import.
+Set `repository`, `machine` and `folder` to the repository key, machine ID and absolute checkout path from one copy. Check the machine's latest scan before approving it. Sessions match by folder, so they can include work from an earlier repository at that path. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `Unavailable`. Retry after the edit appears. Keep the links stable during import.
 
-Approve one checkout at a time. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
+Approve one tool and checkout at a time. A request without a tool approves Codex. Approving or stopping one tool leaves the other unchanged. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
 
 The paired agent receives possible exclusions from the owner's projects on that machine so it can check where aliases lead. It excludes nested manual folders even within the same project. If it cannot check a path, repair the link or permissions and try again. Removing a reference leaves its saved exclusion in place until you stop the source. After confirmation the agent checks the exclusions and the previewed sessions again. If either changed, run the import again to review the new preview. An upload already underway keeps the exclusions you confirmed.
 
+The hub checks the latest reported repository copies before preview and again before upload. If you unlink the repository or the machine reports a different repository at that path, new imports pause. This applies even when both repositories belong to the same project. A change since the last scan is invisible to the hub. To halt a transfer in progress or retire the approval, use Stop imports before changing the checkout.
+
 The agent checks both recorded paths and where they resolve on disk today. It holds a session locally if a link is broken or the path goes up through a folder that no longer exists. It cannot reconstruct an earlier link target or a checkout the machine never reported.
 
-If the response goes missing, repeat the request to recover the active source ID. Stop the source and approve it again after any link change. A changed set of conflicting paths returns HTTP 409 until you stop the old source.
+If the response goes missing, repeat the request to recover the active source ID. Stop the source and approve it again after any link change. If the scan no longer matches your selection, the hub returns HTTP 403. Check the repository in Projects before trying again. Approving a replacement repository or a changed set of exclusions returns HTTP 409 until you stop the old source.
 
 ```sh
 source_id="$(jq -n --arg project "$project" --arg machine "$machine" --arg folder "$folder" \
-  '{_tag:"Approve",$project,$machine,$folder}' | history_request | jq -er .source)"
+  --arg repository "$repository" '{_tag:"Approve",$project,$machine,$folder,$repository}' | history_request | jq -er .source)"
 jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
 ```
 
-The reader now has access to history across this owner's projects. Check `historyRead` in the [grant list](projects-prototype.md#hand-orchard-to-a-fresh-client) to see which clients can read conversations. Use a separate grant for each client. Other Projects grants keep their existing access.
+The reader now has access to Codex and Claude Code history across this owner's projects, including later imports. Check `historyRead` in the [grant list](projects-prototype.md#hand-orchard-to-a-fresh-client) to see which clients can read conversations. Use a separate grant for each client. Other Projects grants keep their existing access.
 
 ## Preview and import on the paired machine
 
@@ -53,7 +55,7 @@ apps/agent-rs/dist/fleetfrog history preview "$source_id"
 apps/agent-rs/dist/fleetfrog history import "$source_id"
 ```
 
-Check the destination, account, project, folder and exclusions. Expect one active session and one duplicate. The preview sends only the source ID for lookup. Type `import` to upload the matching history once. Filtering can miss secrets. A normal agent run leaves collection off.
+Check the destination, account, tool, project, folder and exclusions. Expect one active session and one duplicate. The preview sends the source ID and the agent's supported history version to the hub. It keeps the local files on the machine. Type `import` to upload the matching history once. Filtering can miss secrets. A normal agent run leaves collection off.
 
 If interrupted, run the import command again. The agent checks the stored prefix before resuming. Keep original files for any sessions held because of conflicting copies, mixed project folders or unreadable data. The agent holds sessions with a source line over 64 MiB. The hub also limits each filtered event to 64 MiB.
 
@@ -90,7 +92,7 @@ MCP returns up to 20 events with up to 8,192 Unicode code points per event body.
 
 In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be selected in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
 
-In History, open Sources and access to review the approval. You can also approve repository copies here. Match the machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Grant history access only to clients that should read all your projects' conversations and usage.
+In History, open Sources and access to review the approval. You can also approve repository copies here. Match the repository key, machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Grant history access only to clients that should read all your projects' conversations and usage.
 
 Under Tokens by project, choose Browse sessions for Orchard. This opens the list and leaves your search text and project selection alone. Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.
 
@@ -110,6 +112,53 @@ Run `projects history-session --session "$session"` again. The `session.project`
 
 Move the session back to Orchard. If another tab moved it or the connection dropped, check the current project before trying again. If the source is active, the agent can finish an interrupted import. Later events in this session follow the move. New sessions from that source still go to Orchard. Moving a session leaves stopped imports off.
 
+## Import a Claude Code session from the same checkout
+
+Back in the owner's shell, check that the installed hub offers Approve Claude Code under Sources and access. Check the history readers before you import. Anyone with history access can read both tools across all your projects. Use the same project, repository, machine and folder as before.
+
+```sh
+claude_source="$(jq -n --arg project "$project" --arg machine "$machine" --arg folder "$folder" \
+  --arg repository "$repository" '{_tag:"Approve",tool:"claude-code",$project,$machine,$folder,$repository}' | history_request | jq -er .source)"
+test -n "$claude_source" && test "$claude_source" != "$source_id"
+```
+
+The two approvals have different source IDs. On the paired machine, set `claude_source` to the new ID. Use the private `trial` and `folder` paths from the Codex preview. The agent reads [Claude Code's local history](https://code.claude.com/docs/en/how-claude-code-works) under `~/.claude/projects` by default. Set `CLAUDE_CONFIG_DIR` first so the preview sees only the synthetic session.
+
+```sh
+test -n "${trial:?Set trial to the private directory}"
+export FLEETFROG_INSTANCE=dev HOME="$trial/machine" FLEETFROG_CONFIG_DIR="$trial/config"
+export CLAUDE_CONFIG_DIR="$trial/claude"
+mkdir -p "$CLAUDE_CONFIG_DIR/projects/orchard"
+fixture=apps/agent-rs/tests/fixtures/claude-code.jsonl
+native="$(jq -ser 'map(select(.type == "user"))[0].sessionId' "$fixture")"
+jq -c --arg folder "$folder" \
+  'walk(if type == "string" and startswith("/orchard/api") then $folder + ltrimstr("/orchard/api") else . end)' \
+  "$fixture" > "$CLAUDE_CONFIG_DIR/projects/orchard/$native.jsonl"
+apps/agent-rs/dist/fleetfrog history preview "$claude_source"
+apps/agent-rs/dist/fleetfrog history import "$claude_source"
+```
+
+Expect one active Claude Code session. Confirm the destination, tool and folder before typing `import`. FleetFrog checks for subagent work when you preview and again when you confirm. It skips those sessions, thinking blocks and attachments. If a session starts a subagent after the final check, the hub keeps the history you confirmed. Later imports skip that session. An image-only tool result keeps its link to the call and shows `[omitted]` in place of the image. It checks the working folders and recognised file paths in tool calls. Commands and results can still mention other folders or contain private data.
+
+In the owner's shell, search for the tool result and open the session.
+
+```sh
+claude_session="$(projects history-search --project "$project" --text 'Mango row 42' |
+  jq -er '.hits[] | select(.tool == "claude-code") | .session')"
+projects history-session --session "$claude_session"
+projects history-usage --project "$project"
+```
+
+Both examples deliberately use the same original session ID. Open the Claude Code result in History. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves, deletions and recovery. Using the original Claude Code ID here would select the Codex session.
+
+The Claude Code session adds 25 input and 7 output tokens. The `swift` model accounts for 22 input and 5 output tokens. The `heron` advisor accounts for the rest. With both examples in Orchard, check for 105 input and 47 output tokens. Repeat the import. The totals should stay the same.
+
+Stop the Claude Code source. In Sources and access, check that Codex still has approval.
+
+```sh
+jq -n --arg source "$claude_source" '{_tag:"Stop",$source}' | history_request
+```
+
 ## Stop access or erase a session
 
 Stop imports while keeping the history, then remove history access from the reader.
@@ -119,7 +168,7 @@ jq -n --arg source "$source_id" '{_tag:"Stop",$source}' | history_request
 jq '{_tag:"Permit",grant:.id,read:false}' "$trial/reader" | history_request
 ```
 
-To erase the synthetic session, verify its ID first. Choose Delete session in the dashboard or run the command below. Purging blocks reimport of that ID across all this owner's sources. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
+To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session in the dashboard or run the command below. Purging blocks reimport of that ID across all this owner's sources. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
 
 ```sh
 jq -n --arg session "$session" '{_tag:"Purge",$session}' | history_request
@@ -141,7 +190,7 @@ Compare the listed users and machines with a trusted record newer than the backu
 
 List the pairings to retain in `$trial/retained.json` as a JSON array of distinct lowercase machine UUIDs from this snapshot. The script deletes every other pairing. Use `[]` only if no machine should reconnect.
 
-Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Exclude a missing owner only after confirming the account was created after the snapshot or its removal has already been applied. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
+Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Keep the FleetFrog session ID from the receipt even when the original tool shows a different ID. Exclude a missing owner only after confirming the account was created after the snapshot or its removal has already been applied. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
 
 Use a database with migration 0003 applied. For an older single-host backup, [upgrade an isolated recovery copy](../hosting.md#recover-a-projects-backup-from-before-history). Keep the installation isolated if the trusted record is missing or incomplete.
 

@@ -1160,9 +1160,19 @@ mod tests {
     }
 }
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum HistoryTool {
+    #[default]
+    Codex,
+    ClaudeCode,
+}
+
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HistorySource {
+    #[serde(default)]
+    pub tool: HistoryTool,
     pub owner: String,
     pub account: String,
     pub project: String,

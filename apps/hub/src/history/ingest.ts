@@ -12,12 +12,12 @@ import {
   SourceId,
 } from "@fleetfrog/protocol/agent/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { Event } from "@fleetfrog/protocol/domain/history";
+import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ActiveProjects } from "../projects/active.ts";
 import { snapshot } from "../projects/snapshot.ts";
-import { sourceFolders } from "./manage.ts";
+import { sourceExclusions } from "./manage.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -32,13 +32,16 @@ const decodeSession = Schema.decodeUnknownEffect(
     Schema.Struct({
       ...HistoryPosition.fields,
       project: Schema.NullOr(Schema.String),
+      claudeSession: Schema.NullOr(NativeSessionId),
       events: Count,
       pending: Count,
     }),
   ),
 );
 
-const decodeSource = Schema.decodeUnknownEffect(Schema.Array(HistorySource));
+const decodeSource = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ...HistorySource.fields, repository: Schema.NonEmptyString })),
+);
 
 const decodeFolders = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ path: Schema.String })),
@@ -50,10 +53,28 @@ const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), {
 
 const maxEventBytes = 64 * 1024 * 1024;
 
+function claudeSessionId(native: typeof NativeSessionId.Type) {
+  const bytes = createHash("sha256")
+    .update("fleetfrog:claude-code:" + native)
+    .digest();
+
+  bytes[6] = (bytes.readUInt8(6) & 0x0f) | 0x80;
+  bytes[8] = (bytes.readUInt8(8) & 0x3f) | 0x80;
+
+  const hex = bytes.toString("hex", 0, 16);
+
+  return SessionId.make(
+    [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join(
+      "-",
+    ),
+  );
+}
+
 const sourceFor = Effect.fnUntraced(function* (machine: MachineId, source: typeof SourceId.Type) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [grant] = yield* sql`select s.owner,u.email as account,s.project,s.folder,s.conflicts
+  const [grant] =
+    yield* sql`select s.owner,u.email as account,s.tool,s.project,s.folder,s.conflicts,s.repository
  from history_sources s join users u on u.id=s.owner join machines m on m.id=s.machine
  cross join history_access a
  where s.id=${source} and s.active and s.machine=${machine} and not a.quarantined
@@ -66,28 +87,33 @@ const receive = Effect.fnUntraced(function* (machine: MachineId, key: HistoryKey
   const sql = yield* SqlClient.SqlClient;
   const source = yield* sourceFor(machine, key.source);
 
-  if (!source) {
+  if (!source || source.tool !== (key.version === 2 ? "codex" : key.tool)) {
     return denied;
   }
 
   const { owner, project } = source;
-  const { session } = key;
+  const claudeSession = source.tool === "claude-code" ? key.session : null;
+
+  const session =
+    claudeSession === null ? SessionId.make(key.session) : claudeSessionId(claudeSession);
 
   if ("pieces" in key) {
-    yield* sql`insert into history_sessions(owner,session,project,source,machine,target)
-     values (${owner},${session},${project},${key.source},${machine},${key.target})
+    yield* sql`insert into history_sessions(owner,session,project,source,machine,target,claude_session)
+     values (${owner},${session},${project},${key.source},${machine},${key.target},${claudeSession})
      on conflict(owner,session) do update set target=excluded.target
-     where history_sessions.project=excluded.project and history_sessions.target<excluded.target`;
+     where history_sessions.project=excluded.project and history_sessions.target<excluded.target
+       and history_sessions.claude_session is not distinct from excluded.claude_session`;
   }
 
-  const [row] = yield* sql`select project,pieces,chain,events,pending from history_sessions
+  const [row] =
+    yield* sql`select project,claude_session as "claudeSession",pieces,chain,events,pending from history_sessions
  where owner=${owner} and session=${session} for update`.pipe(Effect.flatMap(decodeSession));
 
   if (!row) {
     return position(empty);
   }
 
-  if (row.project !== project) {
+  if (row.project !== project || row.claudeSession !== claudeSession) {
     return held;
   }
 
@@ -154,6 +180,14 @@ const receive = Effect.fnUntraced(function* (machine: MachineId, key: HistoryKey
     }
 
     const event = yield* decodeEvent(line).pipe(Effect.mapError(() => held));
+
+    if (
+      event.kind === "usage" &&
+      ((event.claude !== undefined) !== (source.tool === "claude-code") ||
+        (event.claude && (event.total !== null || event.last !== null)))
+    ) {
+      return yield* Effect.fail(held);
+    }
 
     if ((ordinal === 0) !== (event.kind === "session")) {
       return yield* Effect.fail(held);
@@ -256,8 +290,8 @@ export class HistoryIngest extends Context.Service<
               return null;
             }
 
-            const { source } = yield* Schema.decodeUnknownEffect(
-              Schema.Struct({ source: SourceId }),
+            const { source, version } = yield* Schema.decodeUnknownEffect(
+              Schema.Struct({ source: SourceId, version: Schema.optionalKey(Schema.Literal(3)) }),
             )(payload);
 
             const approval = sourceFor(machine, source).pipe(
@@ -266,24 +300,19 @@ export class HistoryIngest extends Context.Service<
 
             const grant = yield* approval;
 
-            if (!grant) {
+            if (!grant || (grant.tool !== "codex" && version !== 3)) {
               return null;
             }
 
             const projects = yield* store.forHistory(grant.owner);
 
-            if (!projects.some((project) => project.projectId === grant.project)) {
-              return null;
-            }
-
-            const { conflicts } = sourceFolders(
+            const conflicts = sourceExclusions(
               snapshot(projects, yield* feed.current),
               machine,
-              grant.project,
-              grant.folder,
+              grant,
             );
 
-            if (conflicts.has(grant.folder)) {
+            if (!conflicts) {
               return null;
             }
 
@@ -299,7 +328,11 @@ export class HistoryIngest extends Context.Service<
             }
 
             return {
-              ...current,
+              owner: current.owner,
+              account: current.account,
+              project: current.project,
+              folder: current.folder,
+              tool: current.tool,
               conflicts: Array.dedupe([
                 ...current.conflicts,
                 ...nested.map(({ path }) => path),

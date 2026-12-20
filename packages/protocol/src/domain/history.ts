@@ -2,13 +2,12 @@ import { Schema } from "effect";
 
 import { Count } from "./count.ts";
 
-export const SourceId = Schema.String.check(Schema.isUUID(), Schema.isLowercased()).pipe(
-  Schema.brand("HistorySourceId"),
-);
+export const HistoryTool = Schema.Literals(["codex", "claude-code"]);
 
-export const SessionId = Schema.String.check(Schema.isUUID(), Schema.isLowercased()).pipe(
-  Schema.brand("CodexSessionId"),
-);
+const uuid = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
+export const SourceId = uuid.pipe(Schema.brand("HistorySourceId"));
+export const SessionId = uuid.pipe(Schema.brand("HistorySessionId"));
+export const NativeSessionId = uuid.pipe(Schema.brand("NativeSessionId"));
 
 const identifier = Schema.NonEmptyString.check(
   Schema.isMaxLength(256),
@@ -35,6 +34,17 @@ export const Usage = Schema.Struct({
   ...common,
   kind: Schema.Literal("usage"),
   request: Schema.NullOr(identifier),
+  claude: Schema.optionalKey(
+    Schema.Struct({
+      message: Schema.NullOr(identifier),
+      uncached: Schema.NullOr(Count),
+      cached: Schema.NullOr(Count),
+      cacheWrite: Schema.NullOr(Count),
+      output: Schema.NullOr(Count),
+      reasoning: Schema.NullOr(Count),
+      advisor: Schema.optionalKey(Count),
+    }),
+  ),
   last: Schema.NullOr(Counts),
   total: Schema.NullOr(Counts),
 });
@@ -59,7 +69,7 @@ export const Event = Schema.Union([
 ]);
 export type Event = typeof Event.Type;
 
-const projectId = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
+const projectId = uuid;
 
 const cursor = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,18}$/),
@@ -108,6 +118,7 @@ export type HistoryRead = typeof HistoryRead.Type;
 
 const Hit = Schema.Struct({
   id: cursor,
+  tool: Schema.optionalKey(HistoryTool),
   project: projectId,
   session: SessionId,
   ordinal: Count,
@@ -118,6 +129,7 @@ const Hit = Schema.Struct({
 });
 
 const Session = Schema.Struct({
+  tool: Schema.optionalKey(HistoryTool),
   project: projectId,
   source: Schema.String,
   machine: Schema.String,
@@ -144,7 +156,11 @@ export const SessionList = Schema.Struct({
 });
 
 export const SessionPage = Schema.Struct({
-  session: Schema.Struct({ ...Session.fields, importProject: Schema.optionalKey(projectId) }),
+  session: Schema.Struct({
+    ...Session.fields,
+    importProject: Schema.optionalKey(projectId),
+    nativeSession: Schema.optionalKey(NativeSessionId),
+  }),
   reported: Schema.Boolean,
   events: Schema.Array(
     Schema.Struct({

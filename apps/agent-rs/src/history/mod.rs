@@ -1,4 +1,6 @@
+mod claude;
 mod codex;
+mod content;
 mod preview;
 mod upload;
 
@@ -6,7 +8,7 @@ use crate::{
     config::{AgentConfig, load_policy},
     hub::rpc::HubClient,
     paths,
-    protocol::HistorySource,
+    protocol::{HistorySource, HistoryTool},
 };
 use preview::{Preview, preview};
 use std::io::{self, IsTerminal, Write};
@@ -37,7 +39,7 @@ pub async fn run(
     operation: Operation,
 ) -> Result<(), &'static str> {
     const UNAVAILABLE: &str =
-        "Cannot read the Codex source. Check the source ID, machine pairing and approval.";
+        "Cannot read the history source. Check the source ID, machine pairing and approval.";
     const CHANGED: &str = "The source changed. Run the import again to review the new preview.";
     load_policy().map_err(|_| "Repair the agent policy before importing history.")?;
     let client = HubClient::connect(config).await.map_err(|_| UNAVAILABLE)?;
@@ -46,7 +48,7 @@ pub async fn run(
             let reply = request(
                 &client,
                 "HistorySource",
-                serde_json::json!({"source":source}),
+                serde_json::json!({"source":source,"version":3}),
             )
             .await
             .ok_or(UNAVAILABLE)?;
@@ -63,7 +65,7 @@ pub async fn run(
             Ok::<_, &'static str>((target, approved))
         })
         .await
-        .map_err(|_| "Cannot preview history. Check the local Codex files.")??;
+        .map_err(|_| "Cannot preview history. Check the local session files.")??;
         if let Some((home, preview)) = approved {
             let current = read_source().await?;
             if current != target {
@@ -108,18 +110,31 @@ fn review(
     target: &HistorySource,
     operation: Operation,
 ) -> Result<Option<(PathBuf, Preview)>, &'static str> {
-    let home = PathBuf::from(
-        paths::env("CODEX_HOME").unwrap_or_else(|| paths::join(&paths::home(), ".codex")),
-    );
+    let (tool, variable, default) = match target.tool {
+        HistoryTool::Codex => ("Codex", "CODEX_HOME", ".codex"),
+        HistoryTool::ClaudeCode => ("Claude Code", "CLAUDE_CONFIG_DIR", ".claude"),
+    };
+    let home = std::env::var_os(variable)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(paths::home()).join(default));
     println!(
-        "Codex history at {home:?}\nHub {:?}\nAccount {:?} ({:?})\nProject {:?}\nFolder {:?}",
+        "{tool} history at {home:?}\nHub {:?}\nAccount {:?} ({:?})\nProject {:?}\nFolder {:?}",
         url, target.account, target.owner, target.project, target.folder
     );
     for folder in &target.conflicts {
         println!("Excluded folder {folder:?}");
     }
+    if target.tool == HistoryTool::ClaudeCode {
+        println!(
+            "Sessions with subagents at the final check stay on this machine. If a subagent starts later, the hub keeps the history you confirmed. Thinking blocks and attachments are omitted."
+        );
+    }
     let preview = preview(&home, target);
     for (name, archived) in [("Active", false), ("Archived", true)] {
+        if archived && target.tool == HistoryTool::ClaudeCode {
+            continue;
+        }
         let matches = preview
             .sessions
             .values()
@@ -140,7 +155,7 @@ fn review(
         return Err("Run the import in a terminal to review and confirm the upload.");
     }
     println!(
-        "Messages and tool output can contain secrets even after filtering. This imports the previewed history once. It leaves future collection off."
+        "Messages and tool output can contain secrets even after filtering. Clients with history access can read these sessions. This imports the previewed history once. Future collection stays off."
     );
     print!("Type import to upload all matches: ");
     let mut answer = String::new();
@@ -163,8 +178,133 @@ mod tests {
 
     const FIXTURE: &str = include_str!("../../tests/fixtures/codex.jsonl");
 
+    const CLAUDE: &str = include_str!("../../tests/fixtures/claude-code.jsonl");
+    const CLAUDE_ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+    #[test]
+    fn a_mixed_claude_transcript_cannot_extend_an_approved_prefix() {
+        let dir = Sandbox::new();
+        for path in ["projects/fruit", "orchard/api", "orchard/shared", "outside"] {
+            fs::create_dir_all(dir.path(path)).unwrap();
+        }
+        symlink("../shared", dir.path("orchard/api/alias")).unwrap();
+        let target = HistorySource {
+            tool: crate::protocol::HistoryTool::ClaudeCode,
+            folder: dir.path("orchard"),
+            conflicts: vec![dir.path("orchard/shared")],
+            ..source()
+        };
+        let file = dir.path(&format!("projects/fruit/{CLAUDE_ID}.jsonl"));
+        let api = dir.path("orchard/api");
+        let original = CLAUDE.replace("/orchard/api", &api);
+        let home = dir.path("");
+        let scan = || preview(Path::new(&home), &target);
+        let call = |name: &str, input: serde_json::Value| {
+            serde_json::json!({
+                "type":"assistant","sessionId":CLAUDE_ID,"cwd":api,
+                "message":{"role":"assistant","content":[{"type":"tool_use","name":name,"input":input,"id":"tool_b"}]}
+            })
+        };
+        let extra = [
+            serde_json::json!({"type":"relocated","relocatedCwd":dir.path("outside")}),
+            serde_json::json!({"type":"system","cwd":"relative"}),
+            serde_json::json!({"type":"system","cwd":dir.path("orchard/shared")}),
+            serde_json::json!({"type":"assistant","cwd":api, "sessionId":"other"}),
+            serde_json::json!({"type":"user","cwd":api,"sessionId":CLAUDE_ID,"isSidechain":true}),
+            serde_json::json!({"type":"system","agentId":"child"}),
+            serde_json::json!({"type":"progress","data":{"type":"agent_progress"}}),
+            serde_json::json!({"type":"user","cwd":api,"sessionId":CLAUDE_ID,"forkedFrom":{"sessionId":"other"}}),
+            call("Bash", serde_json::json!({"workdir":"alias"})),
+            call(
+                "Read",
+                serde_json::json!({"file_path":dir.path("outside/fruit.txt")}),
+            ),
+            call("Edit", serde_json::json!({"file_path":"alias/fruit.txt"})),
+            call("Glob", serde_json::json!({"path":"~/other"})),
+            call("Bash", serde_json::json!({"cwd":"../shared"})),
+            call("Agent", serde_json::json!({})),
+            call("Task", serde_json::json!({})),
+        ];
+        let mut accepted = Vec::new();
+        for row in extra {
+            for newline in ["", "\n"] {
+                fs::write(&file, &original).unwrap();
+                let approval = scan();
+                assert_eq!(approval.sessions.len(), 1);
+                fs::write(&file, format!("{original}{row}{newline}")).unwrap();
+                if scan().held != 1 || approval.recheck(Path::new(&home), &target).is_some() {
+                    accepted.push(row.clone());
+                    break;
+                }
+            }
+        }
+        assert!(accepted.is_empty(), "{accepted:?}");
+    }
+
+    #[test]
+    fn a_claude_session_that_enters_the_folder_is_held_but_unrelated_work_is_skipped() {
+        let dir = Sandbox::new();
+        fs::create_dir_all(dir.path("projects/fruit")).unwrap();
+        let home = dir.path("");
+        let target = HistorySource {
+            tool: crate::protocol::HistoryTool::ClaudeCode,
+            ..source()
+        };
+        let file = dir.path(&format!("projects/fruit/{CLAUDE_ID}.jsonl"));
+        let other = CLAUDE.replace("/orchard/api", "/elsewhere");
+        for (destination, held) in [("/orchard/api", 1), ("/unrelated", 0)] {
+            let moved = serde_json::json!({"type":"relocated","relocatedCwd":destination});
+            fs::write(&file, format!("{other}{moved}\n")).unwrap();
+            let report = preview(Path::new(&home), &target);
+            assert!(report.sessions.is_empty());
+            assert_eq!(report.held, held);
+        }
+        for first in ["system", "user"] {
+            let row = serde_json::json!({"type":first, "cwd":"/elsewhere", "sessionId":CLAUDE_ID});
+            for (body, held) in [(&other[..], 0), (CLAUDE, 1)] {
+                fs::write(&file, format!("{row}\n{body}")).unwrap();
+                let report = preview(Path::new(&home), &target);
+                assert!(report.sessions.is_empty());
+                assert_eq!(report.held, held);
+            }
+        }
+    }
+
+    #[test]
+    fn a_claude_session_with_nested_agent_work_stays_local() {
+        let dir = Sandbox::new();
+        let home = dir.path("");
+        let source = HistorySource {
+            tool: crate::protocol::HistoryTool::ClaudeCode,
+            ..source()
+        };
+        let path = format!("projects/fruit/{CLAUDE_ID}/subagents/workflows/run");
+        fs::create_dir_all(dir.path(&path)).unwrap();
+        fs::write(dir.path(&format!("{path}/{CLAUDE_ID}.jsonl")), CLAUDE).unwrap();
+        let file = dir.path(&format!("projects/fruit/{CLAUDE_ID}.jsonl"));
+        fs::write(&file, CLAUDE).unwrap();
+        let check = || {
+            let report = preview(Path::new(&home), &source);
+            assert!(report.sessions.is_empty());
+            assert_eq!(report.held, 1);
+        };
+        check();
+        fs::create_dir_all(dir.path("projects/moved")).unwrap();
+        fs::rename(file, dir.path(&format!("projects/moved/{CLAUDE_ID}.jsonl"))).unwrap();
+        check();
+
+        let other = HistorySource {
+            folder: dir.path("elsewhere"),
+            ..source
+        };
+        let report = preview(Path::new(&home), &other);
+        assert!(report.sessions.is_empty());
+        assert_eq!(report.held, 0);
+    }
+
     fn source() -> HistorySource {
         HistorySource {
+            tool: crate::protocol::HistoryTool::Codex,
             owner: "owner".into(),
             account: "owner@example.test".into(),
             project: "project".into(),
@@ -249,7 +389,6 @@ mod tests {
         )
         .unwrap();
         let report = preview(Path::new(&dir.path("")), &source());
-        let mut transcript = Transcript::default();
         let mut events = Vec::new();
         report
             .sessions
@@ -257,7 +396,7 @@ mod tests {
             .next()
             .unwrap()
             .read(|row| {
-                events.push(transcript.event(row));
+                events.push(row);
                 Ok(())
             })
             .unwrap();

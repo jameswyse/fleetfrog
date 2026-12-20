@@ -6,8 +6,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
-import { SourceId } from "@fleetfrog/protocol/agent/history";
-import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { HistorySources, SourceReceipt } from "@fleetfrog/protocol/dashboard/history";
+import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -17,6 +17,9 @@ import { connect, installationWithMachine } from "./installation.testSupport.ts"
 
 const path = "/rpc/history";
 const folder = "/private-path/backend";
+const orchard = "remote:example.test/orchard";
+
+const decodeApproval = Schema.decodeUnknownEffect(SourceReceipt);
 
 const setup = Effect.gen(function* () {
   const hub = yield* installationWithMachine;
@@ -30,7 +33,7 @@ const setup = Effect.gen(function* () {
   const create = Effect.fnUntraced(function* (
     projectId: string,
     client: typeof editor.client = editor.client,
-    key: string = "remote:example.test/orchard",
+    key: string = orchard,
   ) {
     yield* client.execute({
       _tag: "Create",
@@ -49,13 +52,11 @@ const setup = Effect.gen(function* () {
   });
 
   yield* create(project);
-  const approve = { _tag: "Approve", project, machine: machineId, folder };
+  const approve = { _tag: "Approve", project, machine: machineId, folder, repository: orchard };
   const response = yield* post(path, owner, approve);
   assert.equal(response.status, 200);
 
-  const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
-    yield* Effect.promise(() => response.json()),
-  );
+  const { source } = yield* decodeApproval(yield* Effect.promise(() => response.json()));
 
   const session = SessionId.make(randomUUID());
   const key = { source, session, version: 2 };
@@ -89,6 +90,329 @@ const usage = line({
   total: counts,
   request: null,
 });
+
+const approveClaude = Effect.fnUntraced(function* (hub: Effect.Success<typeof setup>) {
+  const approval = { ...hub.approve, tool: "claude-code" };
+  const response = yield* hub.post(path, hub.owner, approval);
+  assert.equal(response.status, 200);
+
+  const { source } = yield* decodeApproval(yield* Effect.promise(() => response.json()));
+
+  return { ...hub.key, version: 3, tool: "claude-code", source } as const;
+});
+
+test(
+  "an older dashboard cannot list or stop sources it cannot distinguish",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { source } = yield* approveClaude(hub);
+      const { machineId, owner, history, post } = hub;
+      const lookup = { source, version: 3 };
+      const approval = yield* history.source(machineId, lookup);
+      assert(approval && "owner" in approval);
+      const list = { _tag: "Sources" };
+      assert.equal((yield* post(path, owner, list, approval.owner)).status, 403);
+      assert.equal(
+        (yield* post(path, owner, { _tag: "Stop", source }, approval.owner)).status,
+        403,
+      );
+      assert.equal((yield* post(path, owner, list)).status, 200);
+      assert.deepEqual(yield* history.source(machineId, lookup), approval);
+    }),
+  ),
+);
+
+test(
+  "a different repository reported at the same path cannot reuse a checkout approval",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, scan, key, owner, post, approve } = hub;
+      const { source } = yield* approveClaude(hub);
+      const claude = { source, version: 3 };
+      const codex = { source: key.source };
+      assert.match(yield* history.source(machineId, claude), { folder });
+      assert.match(yield* history.source(machineId, codex), { folder });
+      yield* scan("console");
+      assert.equal(yield* history.source(machineId, claude), null);
+      assert.equal(yield* history.source(machineId, codex), null);
+
+      yield* hub.editor.client.execute({
+        _tag: "Link",
+        projectId: hub.project,
+        key: "remote:example.test/console",
+        purpose: "Dashboard",
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+      });
+      assert.equal(yield* history.source(machineId, claude), null);
+      assert.equal(yield* history.source(machineId, codex), null);
+      assert.equal((yield* post(path, owner, approve)).status, 403);
+      const replacement = { ...approve, repository: "remote:example.test/console" };
+      assert.equal((yield* post(path, owner, replacement)).status, 409);
+      assert.equal((yield* post(path, owner, { _tag: "Stop", ...codex })).status, 200);
+      const next = yield* post(path, owner, replacement);
+      const saved = yield* decodeApproval(yield* Effect.promise(() => next.json()));
+      assert.notEqual(saved.source, key.source);
+      assert.match(yield* history.source(machineId, saved), { folder });
+
+      yield* scan("orchard");
+      assert.equal(yield* history.source(machineId, saved), null);
+      assert.match(yield* history.source(machineId, claude), { folder });
+      assert.equal(yield* history.source(machineId, codex), null);
+    }),
+  ),
+);
+
+test(
+  "a Claude Code approval for the same checkout never authorises a Codex preview or write",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, post, owner, position, approve, project } = hub;
+      const claude = yield* approveClaude(hub);
+      assert.notEqual(claude.source, key.source);
+      assert.equal((yield* approveClaude(hub)).source, claude.source);
+      const listed = yield* post(path, owner, { _tag: "Sources" });
+
+      const sources = yield* Schema.decodeUnknownEffect(HistorySources)(
+        yield* Effect.promise(() => listed.json()),
+      );
+
+      assert.equal(sources.length, 2);
+      assert.match(
+        sources.find((row) => row.id === claude.source),
+        { tool: "claude-code", active: true, repository: orchard },
+      );
+      assert.match(
+        sources.find((row) => row.id === key.source),
+        { tool: "codex", active: true, repository: orchard },
+      );
+      const retry = yield* post(path, owner, approve);
+      assert.deepEqual(yield* Effect.promise(() => retry.json()), { source: key.source });
+      assert.equal((yield* post(path, owner, { ...approve, repository: undefined })).status, 400);
+      assert.equal((yield* post(path, owner, { ...approve, tool: "other" })).status, 400);
+
+      const lookup = { source: claude.source };
+      assert.equal(yield* history.source(machineId, lookup), null);
+      assert.match(yield* history.source(machineId, { ...lookup, version: 3 }), {
+        tool: "claude-code",
+        project,
+        folder,
+      });
+      assert.match(yield* history.source(machineId, { source: key.source }), {
+        tool: "codex",
+        project,
+        folder,
+      });
+
+      for (const wrong of [
+        { ...key, source: claude.source },
+        { ...claude, source: key.source },
+        { ...key, version: 3 },
+        { ...claude, version: 2 },
+        { ...claude, tool: "codex" },
+      ]) {
+        assert.equal((yield* history.position(machineId, wrong))._tag, "Denied");
+        assert.equal(
+          (yield* history.append(machineId, { ...wrong, position, target: 1, pieces: [header] }))
+            ._tag,
+          "Denied",
+        );
+      }
+
+      assert.equal((yield* post(path, owner, { _tag: "Stop", source: claude.source })).status, 200);
+      assert.equal((yield* history.position(machineId, claude))._tag, "Denied");
+      assert.equal((yield* history.position(machineId, key))._tag, "Position");
+    }),
+  ),
+);
+
+test(
+  "two tools can record the same session UUID and purge either recording independently",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, position, key, reader, post, owner, project, database } = hub;
+      const session = SessionId.make("4e193cb5-6dfa-47aa-9b58-12c8ef42903b");
+      const recorded = SessionId.make("50794e31-78df-8967-8f34-014d5bfaab9f");
+      const codex = { ...key, session };
+      const claude = { ...(yield* approveClaude(hub)), session };
+
+      const first = yield* history.append(machineId, {
+        ...codex,
+        position,
+        target: 2,
+        pieces: [header, call],
+      });
+
+      assert.equal(first._tag, "Position");
+      assert.deepEqual(yield* history.position(machineId, claude), { _tag: "Position", position });
+      const batch = { ...claude, position, target: 2, pieces: [header, correction] };
+      const saved = yield* history.append(machineId, batch);
+      assert.equal(saved._tag, "Position");
+      assert.deepEqual(yield* history.append(machineId, batch), saved);
+      assert.deepEqual(yield* history.position(machineId, claude), saved);
+
+      const client = reader.client;
+      const listed = yield* client.listSessions({ project });
+      assert.equal(listed.sessions.length, 2);
+      assert.match(
+        listed.sessions.find((item) => item.session === recorded),
+        { tool: "claude-code" },
+      );
+      assert.match(
+        listed.sessions.find((item) => item.session === session),
+        { tool: "codex" },
+      );
+      assert.match((yield* client.searchHistory({ text: "Corrected" })).hits, [
+        { tool: "claude-code", session: recorded },
+      ]);
+      const read = yield* client.readSession({ session: recorded });
+      assert.match(read.session, {
+        tool: "claude-code",
+        nativeSession: NativeSessionId.make(session),
+        incomplete: false,
+      });
+      const colliding = { ...codex, session: recorded };
+      assert.equal((yield* history.position(machineId, colliding))._tag, "Held");
+      assert.equal(
+        (yield* history.append(machineId, { ...colliding, position, pieces: [header], target: 4 }))
+          ._tag,
+        "Held",
+      );
+      assert.deepEqual(yield* client.readSession({ session: recorded }), read);
+
+      const purge = yield* post(path, owner, { _tag: "Purge", session: recorded });
+      assert.equal(purge.status, 200);
+      assert.match(yield* Effect.promise(() => purge.json()), { session: recorded });
+      assert.equal((yield* history.append(machineId, batch))._tag, "Held");
+      assert.deepEqual((yield* client.searchHistory({ text: "Corrected" })).hits, []);
+      assert.match((yield* client.searchHistory({ text: "--revision=1" })).hits, [
+        { session, tool: "codex" },
+      ]);
+      assert.deepEqual(yield* history.position(machineId, codex), first);
+      const receipts = yield* post(path, owner, { _tag: "Receipts" });
+      assert.match(yield* Effect.promise(() => receipts.json()), [{ session: recorded }]);
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.gen(function* () {
+          yield* sql`select purge_codex_session(owner,session) from history_sessions where purged`;
+          assert.deepEqual(yield* sql`select claude_session from history_sessions where purged`, [
+            { claude_session: null },
+          ]);
+        }),
+      ).pipe(Effect.provide(database));
+    }),
+  ),
+);
+
+test(
+  "a later Claude block completes a response without repeating its tokens or its advisor's",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, position, reader, project, key } = hub;
+      const claude = yield* approveClaude(hub);
+
+      const block = {
+        ...common,
+        kind: "usage",
+        model: "swift",
+        request: "req_1",
+        claude: {
+          message: "msg_1",
+          uncached: 10,
+          cached: 6,
+          cacheWrite: 2,
+          output: 1,
+          reasoning: null,
+        },
+        last: null,
+        total: null,
+      };
+
+      const advisor = line({
+        ...block,
+        model: "heron",
+        claude: {
+          ...block.claude,
+          uncached: 3,
+          cached: 0,
+          cacheWrite: null,
+          output: 2,
+          reasoning: 0,
+          advisor: 0,
+        },
+      });
+
+      const first = { position, target: 3, pieces: [header, line(block), advisor] };
+      const initial = yield* history.append(machineId, { ...claude, ...first });
+      assert(initial._tag === "Position");
+      const totals = reader.client.historyUsage({ project });
+      assert.match(yield* totals, [{ input: 21, output: 3, cached: 6, unresolved: 0 }]);
+
+      const final = line({
+        ...block,
+        model: null,
+        claude: {
+          ...block.claude,
+          uncached: null,
+          cached: 8,
+          cacheWrite: 4,
+          output: 5,
+          reasoning: 2,
+        },
+      });
+
+      const next = { ...claude, position: initial.position, target: 5, pieces: [final, advisor] };
+      const end = yield* history.append(machineId, next);
+      assert(end._tag === "Position");
+      assert.deepEqual(yield* history.append(machineId, next), end);
+
+      const expectedUsage = { input: 25, output: 7, cached: 8, reasoning: 2, unresolved: 0 };
+
+      const expected = [
+        {
+          ...expectedUsage,
+          sessions: 1,
+          byModel: [
+            { model: "heron", input: 3, output: 2 },
+            { model: "swift", input: 22, output: 5 },
+          ],
+        },
+      ];
+
+      assert.match(yield* totals, expected);
+      assert.match(yield* totals, expected);
+      const { sessions } = yield* reader.client.listSessions({ project });
+      const [recording] = sessions;
+      assert(recording);
+      const page = yield* reader.client.readSession({ session: recording.session });
+      assert.deepEqual(page.usage, expectedUsage);
+      assert.match(page.events[1]?.event, { last: block.last, claude: block.claude });
+      assert.equal((yield* history.append(machineId, { ...key, ...first }))._tag, "Held");
+
+      for (const invalid of [
+        usage,
+        line({ ...block, last: counts }),
+        line({ ...block, total: counts }),
+      ]) {
+        assert.equal(
+          (yield* history.append(machineId, {
+            ...claude,
+            position: end.position,
+            target: 6,
+            pieces: [invalid],
+          }))._tag,
+          "Held",
+        );
+      }
+
+      assert.deepEqual(yield* history.position(machineId, claude), end);
+    }),
+  ),
+);
 
 test(
   "a running MCP client can follow a project into history only while the owner permits it",
@@ -837,9 +1161,7 @@ test(
       assert.equal((yield* post(path, owner, { _tag: "Purge", session: key.session })).status, 200);
       const second = yield* post(path, owner, approve);
 
-      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
-        yield* Effect.promise(() => second.json()),
-      );
+      const { source } = yield* decodeApproval(yield* Effect.promise(() => second.json()));
 
       assert.equal((yield* history.append(machineId, { ...start, source }))._tag, "Held");
       assert.deepEqual((yield* reader.client.searchHistory(search)).hits, []);
@@ -1105,7 +1427,14 @@ test(
 
       const project = randomUUID();
       yield* create(project, editor.client, "remote:example.test/admin");
-      const child = yield* post(path, owner, { ...approve, project, folder: nested });
+
+      const child = yield* post(path, owner, {
+        ...approve,
+        project,
+        folder: nested,
+        repository: "remote:example.test/admin",
+      });
+
       assert.equal(child.status, 200);
       const approved = yield* history.source(machineId, yield* Effect.promise(() => child.json()));
       assert(approved && "folder" in approved);
@@ -1164,9 +1493,7 @@ test(
       assert.equal(yield* history.source(machineId, { source: key.source }), null);
       const next = yield* post(path, owner, approve);
 
-      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
-        yield* Effect.promise(() => next.json()),
-      );
+      const { source } = yield* decodeApproval(yield* Effect.promise(() => next.json()));
 
       assert.notEqual(source, key.source);
     }),
@@ -1198,9 +1525,7 @@ test(
       yield* create(project, otherGrant.client);
       const response = yield* post(path, other, { ...approve, project });
 
-      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
-        yield* Effect.promise(() => response.json()),
-      );
+      const { source } = yield* decodeApproval(yield* Effect.promise(() => response.json()));
 
       assert.equal(
         (yield* post(path, other, { _tag: "Permit", grant: otherGrant.id, read: true })).status,
@@ -1572,12 +1897,16 @@ test(
       yield* scan("console");
       const second = randomUUID();
       yield* create(second, editor.client, "remote:example.test/console");
-      const response = yield* post(path, owner, { ...approve, project: second });
+
+      const response = yield* post(path, owner, {
+        ...approve,
+        project: second,
+        repository: "remote:example.test/console",
+      });
+
       assert.equal(response.status, 200);
 
-      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
-        yield* Effect.promise(() => response.json()),
-      );
+      const { source } = yield* decodeApproval(yield* Effect.promise(() => response.json()));
 
       assert.equal(
         (yield* history.append(machineId, {
@@ -1663,9 +1992,7 @@ test(
       const fresh = yield* post(path, owner, approve);
       assert.equal(fresh.status, 200);
 
-      const input = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
-        yield* Effect.promise(() => fresh.json()),
-      );
+      const input = yield* decodeApproval(yield* Effect.promise(() => fresh.json()));
 
       const approved = yield* history.source(machineId, input);
       assert(approved && "conflicts" in approved);

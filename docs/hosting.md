@@ -81,7 +81,7 @@ Stop client writes first. Use the same checkout and lockfile as the installation
 pnpm exec bash tools/hosting/host.sh backup "$PRIVATE/backup"
 ```
 
-Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex history. Older backups can still contain conversations you purge later.
+Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex and Claude Code history. Older backups can still contain conversations you purge later.
 
 Keep a separate trusted record of changes to accounts, access and pairings. Save the owner and session IDs from each [purge receipt](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions) there too. If resuming the source, run `start`, verify it and then `publish`.
 
@@ -101,9 +101,13 @@ If the command reports pending project updates, it stopped before changing the i
 
 Expect three services at `1/1` with no published ports. Verify the project and agent identity before publishing. If the upgrade fails after it starts, keep the manager private, stop the applications and restore the backup elsewhere. Never start older code against a database that may have migrated.
 
+Reload open dashboard tabs after the upgrade. The hub refuses history requests from older dashboards because they show Claude Code sessions as Codex. If you see "The hub refused this request" in an old tab, reload it before checking account permissions.
+
 After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
 
-Before importing Codex history, rebuild the [trial agent](#pair-a-trial-agent-alongside-0x) from the same v1 revision as the hub. Keep the same instance and config directory to reuse the pairing. Older trial agents can preview history but the hub rejects their uploads because they skip the final folder check. If the old agent reports "Codex import paused", run the import again with the rebuilt agent. Review the new preview before confirming.
+Check each existing Codex approval in History under Sources and access. Older hubs recorded the folder without a repository key. The upgrade uses the last scan of that folder on the paired machine and stops approvals it cannot match. If the folder changed hands before the upgrade, the saved repository may differ from the one you approved, even if it is currently unlinked. Stop any incorrect source before linking a repository or importing again. Owner scripts must now [include the repository key](design/codex-history.md#approve-a-folder) when approving a source.
+
+Before importing history, rebuild the [trial agent](#pair-a-trial-agent-alongside-0x) from the same v1 revision as the hub. Keep the same instance and config directory to reuse the pairing. Existing source approvals still cover Codex only. Some older trial agents can preview Codex history but cannot upload because they skip the final folder check. The new hub requires a matching tool for each import. Approve Claude Code separately and check which clients can read all your history before importing. If an old agent reports "Codex import paused", run the import again with the rebuilt agent. Review the new preview before confirming.
 
 ## Restore offline and review access
 
@@ -121,7 +125,7 @@ Only Postgres should be running. Restore clears dashboard sessions and client gr
 Prepare two private files from the trusted records.
 
 - In `$PRIVATE/retained.json`, list only the machines that should reconnect. Use a JSON array of distinct lowercase UUID strings from the snapshot. Approval removes every other pairing from the recovery copy. Use `[]` only when no pairing should survive, including a backup taken before the first pairing.
-- In `$PRIVATE/purges.json`, list all purges since the snapshot, including sessions first imported after it. Use a JSON array of receipts in the form `{"owner":"<user ID>","session":"<session UUID>"}`. An unknown owner stops approval. Exclude that owner's receipts only after confirming the account was created after the snapshot or has already been removed from the recovery copy. Use `[]` only after confirming there are no outstanding purges.
+- In `$PRIVATE/purges.json`, list all purges since the snapshot, including sessions first imported after it. Use a JSON array of receipts in the form `{"owner":"<user ID>","session":"<session UUID>"}`. Use the FleetFrog session ID from each receipt. Substituting a Claude Code ID can erase a different session and leave the intended one readable. An unknown owner stops approval. Exclude that owner's receipts only after confirming the account was created after the snapshot or has already been removed from the recovery copy. Use `[]` only after confirming there are no outstanding purges.
 
 Approve only after completing the review. Both files must be present. The database applies pairing removals and purges in one transaction. If either list fails validation, correct it and repeat the command. Check `$FLEETFROG_STATE/removals` privately against the records before starting the applications. A false `found_in_backup` means the session was absent. Its marker still prevents reimport. If the records disagree, keep the manager offline and restore again on a fresh manager.
 
@@ -158,7 +162,7 @@ Use this procedure only for a single-host v1 backup made with migration 0002 and
    ```
 
 2. Run `pnpm exec bash tools/hosting/host.sh start` privately. Confirm that no ports are published. Take a stopped backup with that checkout in a new directory.
-3. [Upgrade within v1](#upgrade-within-v1) on this isolated copy. The new hub applies migrations 0003 to 0005. No sources are approved. Keep clients disconnected. Take another stopped backup in a separate directory using the new checkout.
+3. [Upgrade within v1](#upgrade-within-v1) on this isolated copy. The new hub applies migrations 0003 to 0006. No sources are approved. Keep clients disconnected. Take another stopped backup in a separate directory using the new checkout.
 4. On the second manager, [restore the upgraded backup](#restore-offline-and-review-access) with the new checkout. Use all purge receipts since the **original** snapshot, including sessions imported and deleted after it. Review the results before allowing access.
 
 If the matching installer or the records are missing, leave the copy offline.

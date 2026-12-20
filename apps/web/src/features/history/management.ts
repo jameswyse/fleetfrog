@@ -1,10 +1,11 @@
 import { Redacted } from "effect";
 
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { linkedFolders } from "@fleetfrog/protocol/projects";
 
 import { projectName, visibleSpaces } from "../privateProjects/projectLabels.ts";
-import { action, panel, primary, row } from "./reader.ts";
+import { action, panel, primary, row, toolName } from "./reader.ts";
 import { Message, readReceipts } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
@@ -21,9 +22,15 @@ type Sources = typeof HistorySources.Type;
 function checkouts(data: ProjectSnapshot | null) {
   return (data?.projects ?? []).flatMap((project) =>
     project.links.flatMap((link) =>
-      link.copies.map((copy) => ({ ...copy, project: project.projectId })),
+      link.copies.map((copy) => ({ ...copy, project: project.projectId, repository: link.key })),
     ),
   );
+}
+
+function checkoutLabel(folder: string, repository: string | null) {
+  return repository
+    ? `${visibleSpaces(repository)} · ${visibleSpaces(folder)}`
+    : visibleSpaces(folder);
 }
 
 export function management(h: H, data: ProjectSnapshot | null, sources: Sources) {
@@ -40,15 +47,23 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
       .class("text-changes")
       .children("Resolve the shared folder in Projects before importing history.");
 
-  function instructions(source: Sources[number], status: string) {
+  function instructions(source: Sources[number], copy: (typeof copies)[number] | undefined) {
     if (!source.active) {
       return h.p.class("text-xs text-ink-muted").children(source.id);
     }
 
-    if (!data?.projects.some((project) => project.projectId === source.project)) {
+    if (!copy) {
       return h.p
         .class("text-ink-muted")
-        .children("Project unavailable. Refresh to check its folders before importing.");
+        .children("Copy unavailable. Check the repository link in Projects, then refresh.");
+    }
+
+    if (copy.repository !== source.repository) {
+      return h.p
+        .class("text-ink-muted")
+        .children(
+          "Imports paused. The last scan found a different repository here. Stop this source to approve the new one.",
+        );
     }
 
     if (shared(source.project, source.machine, source.folder)) {
@@ -58,27 +73,34 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
     return h.div
       .class("space-y-1 rounded-md bg-fill p-3")
       .children(
-        h.p.class("font-medium").children("Approved · ", status),
-        h.p
-          .class("text-ink-muted")
-          .children(
-            "Use a v1 agent built from the same revision as the hub. Keep the account, FLEETFROG_INSTANCE and FLEETFROG_CONFIG_DIR you used to pair this machine. Check the folder and exclusions before typing import.",
-          ),
-        h.code.class("block text-xs").children(`fleetfrog history preview ${source.id}`),
-        h.code.class("block text-xs").children(`fleetfrog history import ${source.id}`),
+        h.p.class("font-medium").children("Approved · ", copy.online ? "Online" : "Offline"),
+        h.code
+          .attr("dir", "ltr")
+          .class("block text-xs")
+          .children(`fleetfrog history preview ${source.id}`),
+        h.code
+          .attr("dir", "ltr")
+          .class("block text-xs")
+          .children(`fleetfrog history import ${source.id}`),
       );
   }
 
-  const available = copies.filter(
-    (copy) =>
-      !sources.some(
-        (source) =>
-          source.active &&
-          source.project === copy.project &&
-          source.machine === copy.machineId &&
-          source.folder === copy.path,
+  const available = copies
+    .map((copy) => ({
+      ...copy,
+      tools: HistoryTool.literals.filter(
+        (tool) =>
+          !sources.some(
+            (source) =>
+              source.active &&
+              source.tool === tool &&
+              source.project === copy.project &&
+              source.machine === copy.machineId &&
+              source.folder === copy.path,
+          ),
       ),
-  );
+    }))
+    .filter((copy) => copy.tools.length > 0);
 
   return h.div.class("space-y-4").children(
     h.section.class(panel).children(
@@ -86,8 +108,14 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
       h.p
         .class("mt-1 text-ink-muted")
         .children(
-          "Approve a repository copy, then preview and confirm the import on that machine. Stop and approve it again after changing project links. Refresh to see changes from other tabs.",
+          "Approve each tool separately. Check the machine's latest scan first. Sessions match by folder and can include work from an earlier repository at the same path. Refresh after changing project links.",
         ),
+      sources.some((source) => source.active) &&
+        h.p
+          .class("mt-2 text-ink-muted")
+          .children(
+            "Use a v1 agent built from the same revision as the hub. On the paired machine, keep the account, FLEETFROG_INSTANCE and FLEETFROG_CONFIG_DIR you used for pairing. Check the tool, folder and exclusions in the preview before typing import.",
+          ),
       sources.length > 0 &&
         h.ul.class("mt-3 divide-y divide-line").children(
           sources.map((source) => {
@@ -97,8 +125,6 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
                 c.path === source.folder &&
                 c.project === source.project,
             );
-
-            const status = copy ? (copy.online ? "Online" : "Offline") : "Copy unavailable";
 
             return h.li
               .key(source.id)
@@ -111,71 +137,104 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
                       h.h3
                         .class("font-semibold")
                         .children(
+                          toolName(source.tool),
+                          " · ",
                           projectName(data, source.project),
                           " · ",
                           copy?.machine ?? source.machine ?? "Removed machine",
                         ),
-                      h.p.class("font-mono text-xs").children(visibleSpaces(source.folder)),
+                      h.p
+                        .attr("dir", "ltr")
+                        .class("font-mono text-xs")
+                        .children(checkoutLabel(source.folder, source.repository)),
                     ),
                   source.active
                     ? h.button
                         .class(action)
                         .on("click", propose({ _tag: "Stop", source: source.id }))
-                        .children("Stop imports")
+                        .children(
+                          `Stop ${toolName(source.tool)} imports`,
+                          h.span
+                            .class("sr-only")
+                            .children(
+                              ` for ${copy?.machine ?? source.machine ?? "removed machine"} · ${visibleSpaces(source.folder)}`,
+                            ),
+                        )
                     : h.span.class("text-ink-muted").children("Stopped"),
                 ),
-                instructions(source, status),
+                instructions(source, copy),
               );
           }),
         ),
       data && h.h3.class("mt-4 font-medium").children("Available copies"),
       data &&
-        (available.length === 0
+        (copies.length === 0
           ? h.p
               .class("mt-2 text-ink-muted")
               .children(
-                "No more copies available. Link a repository in ",
+                "No copies available. Link a repository in ",
                 h.a
                   .class("text-accent-text underline")
                   .attr("href", "/projects")
                   .children("Projects"),
                 " and scan its machine.",
               )
-          : h.ul.class("divide-y divide-line").children(
-              available.map((copy) =>
-                h.li.class(row + " py-3").children(
-                  h.div
-                    .class("min-w-0")
-                    .children(
-                      h.p
-                        .class("font-medium")
-                        .children(
-                          projectName(data, copy.project),
-                          " · ",
-                          copy.machine,
-                          " · ",
-                          copy.online ? "Online" : "Offline",
-                          copy.archived ? " · Archived" : "",
+          : available.length === 0
+            ? h.p
+                .class("mt-2 text-ink-muted")
+                .children(
+                  "Each folder already has a source for both tools. Stop a source to change its approval.",
+                )
+            : h.ul.class("divide-y divide-line").children(
+                available.map((copy) =>
+                  h.li.class(row + " py-3").children(
+                    h.div
+                      .class("min-w-0")
+                      .children(
+                        h.p
+                          .class("font-medium")
+                          .children(
+                            projectName(data, copy.project),
+                            " · ",
+                            copy.machine,
+                            " · ",
+                            copy.online ? "Online" : "Offline",
+                            copy.archived ? " · Archived" : "",
+                          ),
+                        h.p
+                          .attr("dir", "ltr")
+                          .class("font-mono text-xs")
+                          .children(checkoutLabel(copy.path, copy.repository)),
+                      ),
+                    shared(copy.project, copy.machineId, copy.path)
+                      ? conflict()
+                      : h.div.class("flex flex-wrap gap-2").children(
+                          copy.tools.map((tool) =>
+                            h.button
+                              .key(tool)
+                              .class(action)
+                              .on(
+                                "click",
+                                propose({
+                                  _tag: "Approve",
+                                  tool,
+                                  machine: MachineId.make(copy.machineId),
+                                  folder: copy.path,
+                                  repository: copy.repository,
+                                  project: copy.project,
+                                }),
+                              )
+                              .children(
+                                `Approve ${toolName(tool)}`,
+                                h.span
+                                  .class("sr-only")
+                                  .children(` for ${copy.machine} · ${visibleSpaces(copy.path)}`),
+                              ),
+                          ),
                         ),
-                      h.p.class("font-mono text-xs").children(visibleSpaces(copy.path)),
-                    ),
-                  shared(copy.project, copy.machineId, copy.path)
-                    ? conflict()
-                    : h.button
-                        .class(action)
-                        .on(
-                          "click",
-                          propose({
-                            _tag: "Approve",
-                            machine: MachineId.make(copy.machineId),
-                            folder: copy.path,
-                            project: copy.project,
-                          }),
-                        )
-                        .children("Approve copy"),
+                  ),
                 ),
-              ),
-            )),
+              )),
     ),
   );
 }
@@ -255,14 +314,16 @@ export function confirmation(
         ];
       case "Approve":
         return [
-          "Approve source",
-          `${projectName(data, change.project)} · ${checkouts(data).find((c) => c.machineId === change.machine)?.machine ?? change.machine} · ${change.machine} · ${visibleSpaces(change.folder)}`,
-          "This lets the paired machine import matching Codex sessions, including archives, into this project. Filtering can miss secrets. You still need to preview and confirm on the machine.",
+          `Approve ${toolName(change.tool)}`,
+          `${projectName(data, change.project)} · ${checkouts(data).find((c) => c.machineId === change.machine)?.machine ?? change.machine} · ${change.machine} · ${checkoutLabel(change.folder, change.repository)}`,
+          change.tool === "claude-code"
+            ? "Preview and confirm matching Claude Code sessions on the paired machine. Sessions with subagents stay local at import. If a subagent starts later, earlier imports remain on the hub. Filtering can miss secrets. Clients with history access can read imported prompts and tool results."
+            : "Preview and confirm matching Codex sessions on the paired machine, including archives. Filtering can miss secrets. Clients with history access can read imported prompts and tool results.",
         ];
       case "Stop":
         return [
-          "Stop imports",
-          `${source?.machine ?? ""} · ${visibleSpaces(source?.folder ?? "")} · ${change.source}`,
+          source ? `Stop ${toolName(source.tool)} imports` : "Stop imports",
+          `${source?.machine ?? ""} · ${source ? checkoutLabel(source.folder, source.repository) : ""} · ${change.source}`,
           "The hub will refuse further imports from this source. Existing history stays searchable.",
         ];
 
@@ -285,7 +346,7 @@ export function confirmation(
           h.p.children("From ", h.strong.children(projectName(data, change.from))),
           h.p.children("To ", h.strong.children(projectName(data, change.project))),
         ),
-    h.code.class("block text-xs").children(detail),
+    h.code.attr("dir", "ltr").class("block text-xs").children(detail),
     h.p.children(warning),
     model.error &&
       h.p
@@ -294,7 +355,7 @@ export function confirmation(
           model.error === "Unavailable"
             ? "The hub didn't confirm the change. Retrying sends the same request again."
             : model.error === "Conflict"
-              ? "Project links changed. Stop the old source before approving it again."
+              ? "The repository or project links changed. Stop the old source before approving it again."
               : "The hub refused this change. Cancel and refresh the list.",
         ),
     h.div.class("flex flex-wrap gap-2").children(
@@ -325,7 +386,7 @@ export function deletionReceipts(h: H, model: Model) {
     .children(
       h.h2.class("font-semibold").children("Deletion receipts"),
       h.p.children(
-        "Keep these owner and session IDs outside the backup. Merge them with any earlier records in purges.json before restoring a backup.",
+        "Keep the owner and FleetFrog session IDs outside the backup. Merge the receipts with earlier entries in purges.json before restoring a backup.",
       ),
       model.error &&
         h.p

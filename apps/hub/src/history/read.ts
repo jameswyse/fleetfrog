@@ -93,7 +93,7 @@ const listSessions = Effect.fnUntraced(function* (
   const before = input.before ? sql`where ${position} < ${input.before}` : sql``;
 
   const rows = yield* sql`with headers as (
-      select s.owner,s.session,s.project,s.source,s.machine,s.events,s.events<s.target as incomplete,
+      select s.owner,s.session,s.project,s.tool,s.source,s.machine,s.events,s.events<s.target as incomplete,
         e.body,e.details::json->>'at' as recorded
       from retained_history_sessions s left join history_events e
         on e.owner=s.owner and e.session=s.session and e.ordinal=0
@@ -106,7 +106,7 @@ const listSessions = Effect.fnUntraced(function* (
     ), page as (
       select * from dated ${before} order by ${position} desc limit ${sessionsPerPage + 1}
     )
-    select session,project,source,machine,events,incomplete,"startedAt",
+    select session,project,tool,source,machine,events,incomplete,"startedAt",
       case when octet_length(body)<=4096 and starts_with(body,'/') then body end as folder,
       (select left(e.body,180) from history_events e where e.owner=page.owner
         and e.session=page.session and e.kind='user'
@@ -144,7 +144,7 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
     const before = input.before ? sql`and e.id<${input.before}::bigint` : sql``;
 
     const hits =
-      yield* sql`select e.id::text,s.project,e.session,e.ordinal,e.kind,strpos(e.body,${needle})-1 as "offset",
+      yield* sql`select e.id::text,s.project,s.tool,e.session,e.ordinal,e.kind,strpos(e.body,${needle})-1 as "offset",
      substring(e.body from greatest(1,strpos(e.body,${needle})-80) for length(${needle}::text)+160) as snippet,
      s.events<s.target as incomplete
      from history_events e join retained_history_sessions s using(owner,session)
@@ -155,7 +155,8 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
   }
 
   const [session] =
-    yield* sql`select project,import_project as "importProject",source,machine,events,events<target as incomplete
+    yield* sql`select project,import_project as "importProject",tool,native_session as "nativeSession",
+     source,machine,events,events<target as incomplete
    from retained_history_sessions where owner=${owner} and session=${input.session} for share`.pipe(
       Effect.flatMap(decodeSessions),
     );

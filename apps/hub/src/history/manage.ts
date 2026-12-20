@@ -25,11 +25,12 @@ export const checkHistoryAccess = Effect.fnUntraced(function* () {
   return yield* enabled ? Effect.void : Effect.fail(denied);
 });
 
-export function sourceFolders(
+type Approval = Extract<ManageHistory, { _tag: "Approve" }>;
+
+export function sourceExclusions(
   snapshot: ProjectSnapshot,
   machine: MachineId,
-  project: string,
-  folder: string,
+  { project, folder, repository }: Pick<Approval, "project" | "folder" | "repository">,
 ) {
   const conflicts = new Set<string>();
   let linked = false;
@@ -44,7 +45,7 @@ export function sourceFolders(
         const other = path.posix.resolve(copy.path);
 
         if (item.projectId === project) {
-          linked ||= other === folder;
+          linked ||= other === folder && link.key === repository;
         } else {
           conflicts.add(other);
         }
@@ -58,31 +59,33 @@ export function sourceFolders(
     }
   }
 
-  return { linked, conflicts };
+  return linked && folder !== "/" && !conflicts.has(folder) ? conflicts : null;
 }
 
 export const approveSource = Effect.fnUntraced(function* (
   owner: UserId,
-  input: Extract<ManageHistory, { _tag: "Approve" }>,
+  input: Approval,
   snapshot: ProjectSnapshot,
 ) {
-  const { machine, folder, project } = input;
-  const { linked, conflicts } = sourceFolders(snapshot, machine, project, folder);
+  const { machine, folder, repository, project, tool = "codex" } = input;
+  const conflicts = sourceExclusions(snapshot, machine, input);
 
-  if (folder === "/" || !linked || conflicts.has(folder)) {
+  if (!conflicts) {
     return yield* denied;
   }
 
   const exclusions = [...conflicts].toSorted();
   const sql = yield* SqlClient.SqlClient;
 
-  const [saved] = yield* sql`insert into history_sources(id,owner,machine,project,folder,conflicts)
-    values(${randomUUID()},${owner},${machine},${project},${folder},array(select jsonb_array_elements_text(${JSON.stringify(exclusions)}::jsonb)))
-    on conflict(owner,machine,project,folder) where active
-    do update set conflicts=excluded.conflicts where history_sources.conflicts=excluded.conflicts
+  const [saved] =
+    yield* sql`insert into history_sources(id,owner,machine,project,folder,repository,tool,conflicts)
+    values(${randomUUID()},${owner},${machine},${project},${folder},${repository},${tool},array(select jsonb_array_elements_text(${JSON.stringify(exclusions)}::jsonb)))
+    on conflict(owner,machine,project,folder,tool) where active
+    do update set conflicts=excluded.conflicts
+    where history_sources.repository=excluded.repository and history_sources.conflicts=excluded.conflicts
     returning id as source`.pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(SourceReceipt))),
-  );
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(SourceReceipt))),
+    );
 
   if (!saved) {
     return yield* new ProjectError({ reason: "Conflict" });
@@ -154,7 +157,7 @@ export const manageHistory = Effect.fnUntraced(function* (
       );
 
     case "Sources":
-      return yield* sql`select id,project,machine,folder,active and machine is not null as active from history_sources
+      return yield* sql`select id,project,machine,folder,repository,tool,active and machine is not null as active from history_sources
    where owner=${owner}`.pipe(
         Effect.flatMap(decodeSources),
         Effect.catchTag("SchemaError", () => Effect.fail(unavailable)),

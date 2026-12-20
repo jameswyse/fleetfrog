@@ -9,11 +9,13 @@ import type { Html } from "effect/ui/html";
 
 import type {
   Counts,
+  HistoryTool,
   ProjectUsage,
   Event,
   SearchResults,
   SessionList,
   SessionPage,
+  Usage,
 } from "@fleetfrog/protocol/domain/history";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
@@ -33,6 +35,10 @@ const input =
 
 const number = new Intl.NumberFormat();
 type H = Html.H<Message>;
+
+export function toolName(tool: typeof HistoryTool.Type = "codex") {
+  return tool === "claude-code" ? "Claude Code" : "Codex";
+}
 
 export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
   const projects = data?.projects ?? [];
@@ -93,14 +99,15 @@ function tokenCount(count: number | null | undefined) {
   return count === null || count === undefined ? "Unknown" : number.format(count);
 }
 
-function tokens(h: H, usage: Counts | ProjectUsage | null) {
+function tokens(h: H, usage: Counts | ProjectUsage | NonNullable<Usage["claude"]> | null) {
+  const components = usage !== null && "uncached" in usage;
   const project = usage && "sessions" in usage ? usage : null;
 
   return h.dl.class("grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4").children(
     (
       [
-        ["Input", usage?.input],
-        ["Of which cached", usage?.cached, project?.unknownCached],
+        [components ? "Uncached input" : "Input", components ? usage.uncached : usage?.input],
+        [components ? "Cache reads" : "Of which cached", usage?.cached, project?.unknownCached],
         ["Output", usage?.output],
         ["Of which reasoning", usage?.reasoning, project?.unknownReasoning],
       ] as const
@@ -191,7 +198,7 @@ export function totals(h: H, data: ProjectSnapshot | null, usage: readonly Proje
       ? h.p
           .class("mt-2 text-ink-muted")
           .children(
-            "No imported sessions yet. Open Sources and access to approve a repository copy.",
+            "No imported sessions yet. Open Sources and access to approve Codex or Claude Code for a repository copy.",
           )
       : h.div.children(
           h.p
@@ -233,6 +240,10 @@ export function totals(h: H, data: ProjectSnapshot | null, usage: readonly Proje
           ),
         ),
   );
+}
+
+function bodyDirection(kind: string) {
+  return kind === "call" || kind === "session" ? "ltr" : "auto";
 }
 
 function marked(h: H, body: string, text: string) {
@@ -281,18 +292,17 @@ function sessionRow(
       .on("click", openSession(item.session, "latest"))
       .children(
         h.span.class("sr-only").children("Open session "),
-        h.span
-          .class("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1")
-          .children(
-            h.span
-              .class("min-w-0 flex-1 basis-64 font-medium text-accent-text")
-              .children(item.preview?.trim() || "No prompt to preview"),
-            h.span
-              .class("text-xs tabular-nums text-ink-muted")
-              .children(
-                started ? date.format(DateTime.toEpochMillis(started)) : "Start time unknown",
-              ),
-          ),
+        h.span.class("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1").children(
+          h.span
+            .class("min-w-0 flex-1 basis-64 font-medium text-accent-text")
+            .attr("dir", "auto")
+            .children(item.preview?.trim() || "No prompt to preview"),
+          h.span
+            .class("text-xs tabular-nums text-ink-muted")
+            .children(
+              started ? date.format(DateTime.toEpochMillis(started)) : "Start time unknown",
+            ),
+        ),
         !search.project &&
           h.span.class("mt-1 block font-medium").children(projectName(data, item.project)),
         h.span
@@ -300,8 +310,12 @@ function sessionRow(
           .children(
             item.incomplete &&
               h.span.class("font-medium text-changes").children("Incomplete import · "),
-            `Events: ${number.format(item.events)} · Imported from ${importedFrom(data, item.machine)} · Session …${item.session.slice(-8)}`,
-            item.folder && h.span.class("block font-mono").children(visibleSpaces(item.folder)),
+            `${toolName(item.tool)} · Events: ${number.format(item.events)} · Imported from ${importedFrom(data, item.machine)} · Session …${item.session.slice(-8)}`,
+            item.folder &&
+              h.span
+                .attr("dir", "ltr")
+                .class("block font-mono")
+                .children(visibleSpaces(item.folder)),
           ),
       ),
   );
@@ -352,11 +366,12 @@ export function searchResults(
                 .class("block font-medium text-accent-text")
                 .children(
                   projectName(data, hit.project),
-                  ` · ${hit.kind} · Event ${hit.ordinal + 1}`,
+                  ` · ${toolName(hit.tool)} · ${hit.kind} · Event ${hit.ordinal + 1}`,
                   hit.incomplete ? " · Incomplete import" : "",
                 ),
               h.span
-                .class("mt-1 block font-mono text-[13px] whitespace-pre-wrap")
+                .class("mt-1 block font-mono text-[0.8125rem] whitespace-pre-wrap")
+                .attr("dir", bodyDirection(hit.kind))
                 .children(marked(h, hit.snippet, text)),
               h.span
                 .class("mt-1 block text-xs text-ink-muted")
@@ -467,28 +482,49 @@ function eventBody(h: H, event: Event, text: string) {
           .class("mb-2 font-mono text-xs text-ink-muted")
           .children(event.kind === "call" ? event.name + " · " : "", event.call),
       h.pre
-        .class("max-h-80 overflow-auto rounded-md bg-fill p-3 text-[13px] whitespace-pre-wrap")
-        .attrs({ tabindex: "0", role: "region", "aria-label": labels[event.kind] })
+        .class("max-h-80 overflow-auto rounded-md bg-fill p-3 text-[0.8125rem] whitespace-pre-wrap")
+        .attrs({
+          dir: bodyDirection(event.kind),
+          tabindex: "0",
+          role: "region",
+          "aria-label": labels[event.kind],
+        })
         .children(marked(h, event.body, text)),
     );
   }
 
   if (event.kind === "usage") {
+    const response = event.claude ?? event.last;
+
     return h.div
       .class("space-y-2")
       .children(
         event.request && h.p.class("font-mono text-xs").children(event.request),
-        event.last &&
+        response &&
           h.details.children(
-            h.summary.class("cursor-pointer py-2").children("Last response"),
-            tokens(h, event.last),
+            h.summary
+              .class("cursor-pointer py-2")
+              .children(
+                event.claude
+                  ? event.claude.advisor === undefined
+                    ? "Response usage"
+                    : "Advisor usage"
+                  : "Last response",
+              ),
+            tokens(h, response),
+            event.claude &&
+              h.p
+                .class("mt-1 text-ink-muted")
+                .children(
+                  `Cache writes: ${tokenCount(event.claude.cacheWrite)}. Session input includes cache reads and writes. Repeated blocks count once.`,
+                ),
           ),
         event.total &&
           h.details.children(
             h.summary.class("cursor-pointer py-2").children("Cumulative counts"),
             tokens(h, event.total),
           ),
-        !event.total && !event.last && "Unknown usage",
+        !event.total && !response && "Unknown usage",
       );
   }
 
@@ -608,8 +644,23 @@ export function timeline(
           )
           .children("Delete session"),
       ),
-      h.p.class("font-mono text-xs text-ink-muted").children(request.session),
-      h.p.class("text-ink-muted").children(`Imported from ${importedFrom(data, session.machine)}`),
+      h.div
+        .class("space-y-1 text-ink-muted")
+        .children(
+          h.p.children(
+            `${toolName(session.tool)} · Imported from ${importedFrom(data, session.machine)}`,
+          ),
+          h.p.children(
+            "FleetFrog session ID ",
+            h.code.attr("dir", "ltr").class("text-xs").children(request.session),
+          ),
+          session.tool === "claude-code" &&
+            session.nativeSession &&
+            h.p.children(
+              "Claude Code session ID ",
+              h.code.attr("dir", "ltr").class("text-xs").children(session.nativeSession),
+            ),
+        ),
       sessionProjects(h, data, request.session, session),
       h.h3.class("font-medium").children("Session tokens"),
       tokens(h, page.reported ? usage : null),

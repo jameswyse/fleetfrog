@@ -1,3 +1,5 @@
+import { claudeResponses } from "./claudeUsage.ts";
+
 import type { Usage, Counts } from "@fleetfrog/protocol/domain/history";
 
 const metrics = ["input", "output", "cached", "reasoning"] as const;
@@ -96,15 +98,19 @@ function groupByModel(credits: readonly ResponseUsage[], totals: Counts) {
   return byModel;
 }
 
-export const usageVersion = "2";
+export const usageVersion = "3";
 
-export function reconcileUsage(observations: readonly Usage[]) {
+export function reconcileUsage(records: readonly Usage[]) {
+  const { observations, unresolved: ambiguous } = records[0]?.claude
+    ? claudeResponses(records)
+    : { observations: records, unresolved: 0 };
+
   let reported = false;
   let minimum = minimumCounts(zero);
   let identified = minimum;
   let totals: Counts = zero;
   const requests = new Map<string, ResponseUsage | null>();
-  let unresolved = 0;
+  let unresolved = ambiguous;
   const pending = new Set<string>();
   const anonymous = new Set<string>();
 

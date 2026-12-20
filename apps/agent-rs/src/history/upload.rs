@@ -5,12 +5,11 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::{
-    codex::Transcript,
     preview::{Preview, Session},
     request,
 };
 use crate::hub::rpc::HubClient;
-use crate::protocol::{HistoryPosition, HistoryReply};
+use crate::protocol::{HistoryPosition, HistoryReply, HistoryTool};
 
 const PIECE_BYTES: usize = 4096;
 const BATCH_BYTES: usize = 12 * 1024;
@@ -45,7 +44,6 @@ fn batches(
         pieces: 0,
         chain: String::new(),
     };
-    let mut transcript = Transcript::default();
     let mut batch = Batch {
         start: resume.clone(),
         end: resume.clone(),
@@ -58,7 +56,7 @@ fn batches(
             .map_err(|_| io::ErrorKind::BrokenPipe)
     };
     session.read(|row| {
-        let mut event = transcript.event(row).to_string();
+        let mut event = row.to_string();
         event.push('\n');
         let mut remaining = event.as_str();
         while !remaining.is_empty() {
@@ -99,7 +97,7 @@ fn batches(
 }
 
 const STOPPED: &str =
-    "Codex import paused. Check the source approval and connection, then run the import again.";
+    "History import paused. Check the source approval and connection, then run the import again.";
 
 async fn position(
     client: &HubClient,
@@ -121,22 +119,25 @@ pub(super) async fn run(
 ) -> Result<(), &'static str> {
     let mut held = 0;
     for (session, file) in preview.sessions {
-        let Some(resume) = position(
-            client,
-            "HistoryPosition",
-            json!({"version":2,"source":source,"session":session}),
-        )
-        .await?
-        else {
+        let key = match file.tool {
+            HistoryTool::Codex => json!({"version":2,"source":source,"session":session}),
+            HistoryTool::ClaudeCode => {
+                json!({"version":3,"tool":file.tool,"source":source,"session":session})
+            }
+        };
+        let Some(resume) = position(client, "HistoryPosition", key.clone()).await? else {
             held += 1;
             continue;
         };
-        let target = file.records();
+        let target = file.events;
         let (sender, mut receiver) = mpsc::channel(1);
         let read = tokio::task::spawn_blocking(move || batches(file, resume, sender));
         let mut rejected = false;
         while let Some(batch) = receiver.recv().await {
-            let payload = json!({"version":2,"source":source,"session":session,"target":target,"position":batch.start,"pieces":batch.pieces});
+            let mut payload = key.clone();
+            payload["target"] = json!(target);
+            payload["position"] = json!(batch.start);
+            payload["pieces"] = json!(batch.pieces);
             match position(client, "HistoryBatch", payload).await? {
                 Some(end) if end == batch.end => (),
                 Some(_) => return Err(STOPPED),
@@ -152,10 +153,10 @@ pub(super) async fn run(
         }
     }
     if held == 0 {
-        println!("Codex import finished.");
+        println!("History import finished.");
     } else {
         eprintln!(
-            "Codex import finished. Sessions held because they changed, were purged or could not be read: {held}."
+            "History import finished. Sessions held because they changed, were purged or could not be read: {held}."
         );
     }
     Ok(())
@@ -175,6 +176,7 @@ mod tests {
         std::fs::create_dir(dir.path("sessions")).unwrap();
         let path = dir.path("sessions/one.jsonl");
         let source = HistorySource {
+            tool: crate::protocol::HistoryTool::Codex,
             owner: "owner".into(),
             account: "owner@example.test".into(),
             project: "project".into(),

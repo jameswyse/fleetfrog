@@ -205,7 +205,10 @@ export function projectClient(
             ...(Option.isSome(span) && HttpTraceContext.toHeaders(span.value)),
             ...("token" in access
               ? { authorization: `Bearer ${Redacted.value(access.token)}` }
-              : { "x-fleetfrog-owner": access.owner }),
+              : {
+                  "x-fleetfrog-owner": access.owner,
+                  ...(route === "history" && { "x-fleetfrog-history-tools": "1" }),
+                }),
           },
           body: JSON.stringify(body),
         });

@@ -4,7 +4,8 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { NativeSessionId, SessionId, SourceId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -16,6 +17,7 @@ import {
   focusPart,
   Message,
   Projects,
+  refreshUsage,
   Results,
   save,
   Sources,
@@ -45,7 +47,7 @@ test(
       const picker = play.root.get(HtmlLocator.role("combobox"));
       assert.equal(HtmlLocator.value(picker), "");
       yield* play.expect(HtmlLocator.role("button", { name: "Back to project" })).toBeAbsent();
-      yield* play.expect(HtmlLocator.role("heading", { name: "Codex history" })).toBeFocused();
+      yield* play.expect(HtmlLocator.role("heading", { name: "Session history" })).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -492,6 +494,209 @@ for (const reason of ["Conflict", "Unavailable"] as const) {
     assert.equal(scene.query(commitMove), undefined);
   });
 }
+
+test("a Claude search match opens the FleetFrog recording and identifies the original session separately", () => {
+  const nativeSession = NativeSessionId.make(draftProject);
+
+  const hit = {
+    id: "17",
+    project,
+    tool: "claude-code",
+    session: session.session,
+    ordinal: 1,
+    kind: "assistant",
+    offset: 0,
+    snippet: "pump schedule",
+    incomplete: false,
+  } as const;
+
+  const scene = HtmlScene.start(History, { owner: "tester" })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("usage", [])
+    .resolve(focusHeading, { found: true })
+    .type(field, "pump schedule")
+    .click(HtmlLocator.role("button", { name: "Search" }))
+    .loaded("results", { hits: [hit], before: null })
+    .resolve(refreshUsage, Component.noop)
+    .resolve(focusHeading, { found: true })
+    .click(HtmlLocator.role("button", { name: /Claude Code.*Event 2.*Open session/ }))
+    .resolve(focusHeading, { found: true })
+    .loaded("timeline", {
+      session: { ...session, tool: "claude-code", nativeSession, events: 4 },
+      events: [
+        {
+          ordinal: 1,
+          event: { kind: "assistant", at: null, turn: null, model: "swift", body: hit.snippet },
+        },
+        {
+          ordinal: 2,
+          event: {
+            kind: "usage",
+            at: null,
+            turn: null,
+            model: "swift",
+            request: "req",
+            last: null,
+            total: null,
+            claude: {
+              message: "msg",
+              uncached: 2,
+              cached: 1,
+              cacheWrite: 2,
+              output: 2,
+              reasoning: null,
+            },
+          },
+        },
+        {
+          ordinal: 3,
+          event: {
+            kind: "usage",
+            at: null,
+            turn: null,
+            model: "heron",
+            request: "req",
+            last: null,
+            total: null,
+            claude: {
+              message: "msg",
+              uncached: 6,
+              cached: 1,
+              cacheWrite: null,
+              output: 3,
+              reasoning: null,
+              advisor: 0,
+            },
+          },
+        },
+      ],
+      from: null,
+      reported: true,
+      usage: { input: 12, output: 5, cached: 2, reasoning: null, unresolved: 0 },
+    });
+
+  assert(scene.query(Locator.text(`FleetFrog session ID ${session.session}`)));
+  assert(scene.query(Locator.text(`Claude Code session ID ${nativeSession}`)));
+  assert(scene.query(Locator.text("Response usage")));
+  assert.equal(scene.all(Locator.text("Uncached input")).length, 2);
+  assert(scene.query(Locator.text("Cache writes: 2")));
+  assert(scene.query(Locator.text("Advisor usage")));
+  assert(scene.query(Locator.text("Cache writes: Unknown")));
+});
+
+test("a Codex approval leaves the same checkout available for Claude Code", () => {
+  const machine = MachineId.make("1a504c8e-8b1c-4707-8718-e77b250f5f12");
+  const folder = "/work/fruit";
+
+  const link = {
+    linkId: "383eb554-3eb4-4c5b-bbdd-bf7341ef004e",
+    key: "remote:example.test/fruit",
+    purpose: "Harvest",
+    revision: 1,
+    copies: [
+      {
+        machineId: machine,
+        machine: "Workshop",
+        path: folder,
+        worktree: null,
+        branch: "main",
+        archived: false,
+        online: true,
+        observedAt: "2026-12-20T00:00:00Z",
+      },
+    ],
+  };
+
+  const snapshot = {
+    ...projects,
+    projects: [{ projectId: project, name: "Orchard", revision: 1, links: [link], references: [] }],
+  };
+
+  const codex = {
+    id: SourceId.make(draftProject),
+    machine,
+    project,
+    folder,
+    repository: link.key,
+    tool: "codex",
+    active: true,
+  } as const;
+
+  const scene = browseFromUsage()
+    .loaded("results", { sessions: [], before: null })
+    .click(HtmlLocator.role("button", { name: "Sources and access" }))
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", snapshot)
+    .loaded("deletions", 0)
+    .loaded("sources", [{ ...codex, repository: "remote:example.test/veg" }])
+    .loaded("grants", []);
+
+  const preview = Locator.text(`fleetfrog history preview ${codex.id}`);
+  const upload = Locator.text(`fleetfrog history import ${codex.id}`);
+  assert.equal(scene.query(preview), undefined);
+  assert.equal(scene.query(upload), undefined);
+  assert(scene.query(Locator.text("remote:example.test/veg")));
+  assert(scene.query(HtmlLocator.role("button", { name: /Stop Codex imports/ })));
+
+  scene
+    .click(HtmlLocator.role("button", { name: "Refresh" }))
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", snapshot)
+    .loaded("deletions", 0)
+    .loaded("sources", [codex])
+    .loaded("grants", []);
+  assert(scene.query(preview));
+  assert(scene.query(upload));
+
+  const approve = HtmlLocator.role("button", { name: /Approve Claude Code/ });
+  assert.equal(scene.query(HtmlLocator.role("button", { name: /Approve Codex/ })), undefined);
+  scene.click(approve).resolve(focusHeading, { found: true });
+  assert(scene.query(Locator.text("Clients with history access")));
+  assert(scene.query(Locator.text("Sessions with subagents stay local")));
+  assert(scene.query(Locator.text(link.key)));
+
+  const change = Redacted.make({
+    _tag: "Approve",
+    repository: link.key,
+    tool: "claude-code",
+    machine,
+    project,
+    folder,
+  } as const);
+
+  scene
+    .click(approve)
+    .resolve(save.make({ owner: "tester", change }), Message.Saved())
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", snapshot)
+    .loaded("grants", [])
+    .loaded("deletions", 0)
+    .loaded("sources", [codex, { ...codex, id: SourceId.make(project), tool: "claude-code" }]);
+  assert.equal(scene.query(approve), undefined);
+  assert(scene.query(Locator.text(`fleetfrog history preview ${project}`)));
+  assert(scene.query(HtmlLocator.role("button", { name: /Stop Codex imports/ })));
+  const stop = HtmlLocator.role("button", { name: /Stop Claude Code imports/ });
+  scene
+    .click(stop)
+    .resolve(focusHeading, { found: true })
+    .click(stop)
+    .resolve(
+      save.make({
+        owner: "tester",
+        change: Redacted.make({ _tag: "Stop", source: SourceId.make(project) } as const),
+      }),
+      Message.Saved(),
+    )
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("sources", [codex])
+    .loaded("grants", []);
+  assert(scene.query(HtmlLocator.role("button", { name: /Stop Codex imports/ })));
+  assert.equal(scene.query(preview), undefined);
+  assert.equal(scene.query(upload), undefined);
+});
 
 test("an unconfirmed permission change reloads the client list without offering a blind retry", () => {
   const permission = HtmlLocator.role("button", { name: "Allow history access" });
