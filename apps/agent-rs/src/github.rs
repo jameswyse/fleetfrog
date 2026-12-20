@@ -179,7 +179,11 @@ impl GithubReader {
         )
         .await
         .map_err(|error| error.message)?;
-        let repository = serde_json::from_str::<Response>(&output)
+        self.parse_response(&output)
+    }
+
+    fn parse_response(&self, output: &str) -> Result<RemoteState, String> {
+        let repository = serde_json::from_str::<Response>(output)
             .map_err(|error| error.to_string())?
             .data
             .repository;
@@ -294,24 +298,30 @@ impl GithubReader {
         .await
         .ok()
         .map(|sha| sha.trim().to_string());
+        Some(remote.for_checkout(tracking_sha, local_branches))
+    }
+}
+
+impl RemoteState {
+    fn for_checkout(self, tracking_sha: Option<String>, local_branches: &[String]) -> GithubState {
         let branches: HashSet<&String> = local_branches.iter().collect();
 
-        Some(GithubState {
-            default_branch: remote.default_branch,
-            remote_sha: remote.remote_sha,
+        GithubState {
+            default_branch: self.default_branch,
+            remote_sha: self.remote_sha,
             tracking_sha,
-            pull_requests: remote
+            pull_requests: self
                 .pull_requests
                 .into_iter()
                 .filter(|pull| branches.contains(&pull.branch))
                 .collect(),
-            merged_pull_requests: remote
+            merged_pull_requests: self
                 .merged_pull_requests
                 .into_iter()
                 .filter(|pull| branches.contains(&pull.branch))
                 .collect(),
-            checked_at: remote.checked_at,
-        })
+            checked_at: self.checked_at,
+        }
     }
 }
 
@@ -329,5 +339,52 @@ mod tests {
         assert_eq!(delays, [60, 120, 240, 480, 900, 900]);
         assert_eq!(retry_delay(40, interval), interval);
         assert_eq!(retry_delay(1, Duration::ZERO), Duration::ZERO);
+    }
+
+    #[test]
+    fn matches_local_branches_to_pulls_here_and_in_the_signed_in_users_fork() {
+        let reader = GithubReader::new("dev".into());
+        let response = r#"{"data":{"repository":{
+            "defaultBranchRef":{"name":"trunk","target":{"oid":"new"}},
+            "pullRequests":{"nodes":[
+                {"number":1,"title":"Same repo","url":"url1","headRefName":"feature","isDraft":true,"isCrossRepository":false},
+                {"number":2,"title":"Other fork","url":"url2","headRefName":"feature","isDraft":false,"isCrossRepository":true,"headRepositoryOwner":{"login":"other"}},
+                {"number":3,"title":"Remote only","url":"url3","headRefName":"other","isDraft":false,"isCrossRepository":false}
+            ]},
+            "merged":{"nodes":[
+                {"number":4,"url":"url4","headRefName":"feature","headRefOid":"merged","isCrossRepository":true,"headRepositoryOwner":{"login":"dev"}},
+                {"number":5,"url":"url5","headRefName":"feature","headRefOid":"deleted","isCrossRepository":true,"headRepositoryOwner":null},
+                {"number":6,"url":"url6","headRefName":"other","headRefOid":"other","isCrossRepository":false}
+            ]}
+        }}}"#;
+        let remote = reader.parse_response(response).unwrap();
+        let state = remote.for_checkout(Some("old".into()), &["feature".into()]);
+        assert_eq!(state.default_branch, "trunk");
+        assert_eq!(state.remote_sha, "new");
+        assert_eq!(state.tracking_sha.as_deref(), Some("old"));
+        assert_eq!(
+            state.pull_requests,
+            [PullRequest {
+                number: 1,
+                title: "Same repo".into(),
+                url: "url1".into(),
+                branch: "feature".into(),
+                draft: true
+            }]
+        );
+        assert_eq!(
+            state.merged_pull_requests,
+            [MergedPullRequest {
+                number: 4,
+                url: "url4".into(),
+                branch: "feature".into(),
+                sha: "merged".into()
+            }]
+        );
+        assert!(
+            reader
+                .parse_response(r#"{"data":{"repository":null}}"#)
+                .is_err()
+        );
     }
 }

@@ -1,6 +1,3 @@
-//! What pairing leaves behind, and the owner's policy. Both files are shared with the TypeScript
-//! agent, so either can run on a machine the other paired.
-
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 

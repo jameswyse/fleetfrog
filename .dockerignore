@@ -18,7 +18,6 @@ data
 
 !**/.env.example
 
-# The hub image builds neither agent. Leaving out the Rust one also keeps pnpm from needing Cargo.
 apps/agent-rs
 
 # The website is served by Cloudflare Pages, not the hub.

@@ -306,34 +306,6 @@ importers:
 
   apps/agent-rs: {}
 
-  apps/agent-ts:
-    dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.4.0)
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-    devDependencies:
-      '@fleetfrog/protocol':
-        specifier: workspace:*
-        version: link:../../packages/protocol
-      '@fleetfrog/testing':
-        specifier: workspace:*
-        version: link:../../packages/testing
-      '@types/node':
-        specifier: 'catalog:'
-        version: 26.6.11
-      tsdown:
-        specifier: 'catalog:'
-        version: 0.23.7(tsrs@7.1.0-beta.tsrs6)(typescript@7.0.2)
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-      ubqtest:
-        specifier: 'catalog:'
-        version: 1.0.0
-
   apps/hub:
     dependencies:
       '@effect/platform-node':

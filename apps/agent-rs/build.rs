@@ -1,6 +1,3 @@
-//! The agent reports the version in its `package.json`, which changesets bump with the rest of the
-//! workspace, so both agents built from one commit report the same version.
-//!
 //! The release workflow sets `FLEETFROG_RELEASE=1`, which marks the binary as one published with a
 //! GitHub release. Only those can replace themselves with another release: one built from source
 //! is updated with Git.

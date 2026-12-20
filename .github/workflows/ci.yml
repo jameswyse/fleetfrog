@@ -32,8 +32,8 @@ jobs:
           workspaces: apps/agent-rs -> target
       - run: pnpm verify
 
-  agents-macos:
-    name: Agents on macOS
+  agent-macos:
+    name: Agent on macOS
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,8 +47,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/agent-rs -> target
-      # The Rust agent's tests include the parity check against the TypeScript agent.
-      - run: pnpm test:unit --filter=@fleetfrog/agent-rs --filter=@fleetfrog/agent-ts
+      - run: pnpm test:unit --filter=@fleetfrog/agent-rs
 
   hub-image:
     name: Hub image

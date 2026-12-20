@@ -1,6 +1,4 @@
 //! Records kept beside checkouts: where an archived checkout came from, and what is in the trash.
-//! Both are shared with the TypeScript agent. A record that fails to decode is skipped, so every
-//! field added later needs a default.
 
 use serde::{Deserialize, Serialize};
 
@@ -181,4 +179,36 @@ pub async fn remove_tree(path: String) -> std::io::Result<()> {
     })
     .await
     .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::test_support::Sandbox;
+    use std::fs;
+
+    #[test]
+    fn lists_and_reads_trash_saved_before_worktrees() {
+        let home = Sandbox::new();
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        fs::create_dir(home.path(id)).unwrap();
+        fs::write(
+            home.path(&format!("{id}/item.json")),
+            r#"{
+        "id":"0f8fad5b-d9cb-469f-a165-70867728950e",
+        "originalPath":"/projects/shop", "directoryName":"shop",
+        "identity":{"_tag":"Remote","host":"github.com","path":"acme/shop"},
+        "branch":"main", "lastCommit":null,
+        "trashedAt":"2026-09-27T04:05:00.000Z", "sizeBytes":4096
+    }"#,
+        )
+        .unwrap();
+        let trash = home.path("");
+        let items = super::list_trash(&trash);
+        assert_eq!(items.len(), 1);
+        let item = super::read_trash_item(&trash, id).unwrap();
+        assert_eq!(items[0], item);
+        assert_eq!(item.original_path, "/projects/shop");
+        assert_eq!(item.identity.key(), "remote:github.com/acme/shop");
+        assert!(item.worktrees.is_empty());
+    }
 }

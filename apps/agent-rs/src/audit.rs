@@ -50,7 +50,6 @@ pub enum AuditEntry {
         machine_id: String,
     },
     /// The agent replaced its binary with another release, from `fleetfrog update` or for the hub.
-    /// Only the Rust agent updates itself, so the TypeScript agent never writes this event.
     AgentUpdated {
         previous_version: String,
         version: String,
