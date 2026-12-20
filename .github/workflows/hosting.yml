@@ -1,0 +1,25 @@
+name: Hosting
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/hosting.yml"
+      - "tools/hosting/**"
+      - "apps/hub/sql/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+      - run: pnpm exec shellcheck -x -s bash tools/hosting/*.sh
+      - run: pnpm exec docker pull postgres:17
+      - run: pnpm exec bash tools/hosting/verify-storage.sh "$RUNNER_TEMP/drill"
