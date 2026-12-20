@@ -492,7 +492,8 @@ function references(h: Html.H<Message>, model: Model, project: Project, snapshot
         ? `Environment: ${item.environment}`
         : "No environment specified";
 
-      const scope = `${item.resource ?? "Whole project"} · ${environment}`;
+      const resource = item.resource ? `Resource: ${item.resource}` : "Whole project";
+      const scope = `${resource} · ${environment}`;
 
       const target = ReferenceTarget.match(item.target, {
         Folder: ({ machineId, path }) =>
