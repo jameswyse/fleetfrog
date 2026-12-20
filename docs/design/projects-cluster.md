@@ -1,51 +1,35 @@
 # Test Projects recovery on one runner
 
-Use the [Alchemy stack](../../apps/hub/src/projects/alchemy.run.ts) and [recovery script](../../tools/projects-cluster/recovery.sh) with synthetic data only. The stack runs one FleetFrog hub, one Effect Cluster runner and Postgres 17 on a private Docker overlay. It publishes no ports. The [existing Compose installation](../../compose.yaml) runs a single hub.
+Use this drill to check that a project, its command receipt and a grant revocation survive a runner crash and a restore. It creates a synthetic owner and project on two disposable Docker daemons. It publishes no ports and stops both daemons on exit. For an installation with real data, follow the [storage runbook](../hosting.md) and keep restored data offline for access review.
 
-## Prepare two disposable Swarm managers
+## Run the drill
 
-Use two empty, single-node Linux Docker Swarms. Each needs its own daemon, storage and private management connection. Initialise Swarm only inside disposable machines. The script checks the node count, existing services and volumes. It records the manager ID to prevent stopping the wrong stack.
-
-Run these commands from the repository root with Bash, pnpm, Docker, `cmp` and GNU `sha256sum`. Set `SOURCE` and `TARGET` to the two private Docker endpoints, such as Unix sockets. Unset `DOCKER_CONTEXT` so it cannot override the selected endpoint. Use a private directory outside Git. Use the recovery script for every deploy. Alchemy 2.0.0-beta.88 can include the database URL and gateway token in a service creation error. The script disables CLI telemetry before invoking Alchemy, discards console output and directs the project log to `/dev/null`. Treat Alchemy state, global logs and the test client as secrets.
+Use a Linux test machine with Docker 29, Buildx, Bash, GNU coreutils, OpenSSL and the repository's pnpm. The drill needs permission to run privileged Docker containers. Run from the checkout root with the default local Docker daemon. Swarm starts only inside network-disabled containers.
 
 ```sh
-set -euo pipefail
+set -eu
 umask 077
 export ALCHEMY_TELEMETRY_DISABLED=1
-unset DOCKER_CONTEXT
+unset DOCKER_HOST DOCKER_CONTEXT
 work=$(mktemp -d)
-export DOCKER_HOST="${SOURCE:?Select the source daemon}"
-export ALCHEMY_DIR="$work/source"
-export BACKUP="$work/backup"
 pnpm install --frozen-lockfile
-pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 -t fleetfrog-hub:projects .
-pnpm exec docker save fleetfrog-hub:projects | DOCKER_HOST="${TARGET:?Select the recovery daemon}" pnpm exec docker load
-pnpm exec bash tools/projects-cluster/recovery.sh install
+pnpm exec docker pull postgres:17
+pnpm exec docker pull node:26.13.1-trixie-slim
+pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
+  --output "type=docker,dest=$work/hub.tar" -t fleetfrog-hub:projects .
+pnpm exec bash tools/projects-cluster/recovery.sh "$work/drill" "$work/hub.tar"
 ```
 
-The first deploy starts the hub with Projects off. The [probe](../../tools/projects-cluster/probe.mjs) enables password sign-in through `/auth/methods` inside the container. The second deploy selects `FLEETFROG_PROJECTS=cluster`. The probe signs in, creates Orchard with a client grant and revokes the grant. Expect revision 1 and a refusal for both a read and a retry with the revoked grant. The owner's retry uses the original project and command IDs.
+The [script](../../tools/projects-cluster/recovery.sh) loads the hub image into each manager and deploys it by image ID. The [stack](../../apps/hub/src/projects/alchemy.run.ts) uses the retained hub volume and private network. The runner connects as `fleetfrog_runner` to its own schema in Postgres 17.
 
-Repeat `install` with the same manager and state directory to verify the existing deployment. This preserves keys and data and does not apply code changes. If initial setup failed, start again on a fresh disposable manager.
+Keep the work directory private. Alchemy 2.0.0-beta.88 can include credentials in deployment errors. The script disables telemetry before starting the CLI, discards its console output and redirects both log directories to `/dev/null`. Never share the local state or enable shell tracing. Discard the work directory after the test.
 
-## Restart and recover
+## Check the result
 
-```sh
-pnpm exec bash tools/projects-cluster/recovery.sh restart
-pnpm exec bash tools/projects-cluster/recovery.sh verify
-pnpm exec bash tools/projects-cluster/recovery.sh backup
-export DOCKER_HOST="$TARGET"
-export ALCHEMY_DIR="$work/recovered"
-pnpm exec bash tools/projects-cluster/recovery.sh restore
-```
+The [probe](../../tools/projects-cluster/probe.mjs) sets up password sign-in before enabling Projects. It creates Orchard through a grant, revokes the grant and retries the same command as the owner. The drill repeats setup on the same manager, skipping owner creation on the second pass. It checks that the service IDs, agent TLS certificate and gateway token stay the same. Expect the following message three times, after repeated setup, after Swarm replaces the killed runner and after restore.
 
-The restart kills the runner. Swarm replaces it and the new task must acquire the shards. If a read times out during recovery, repeat `verify`. Check that all three services have one running replica with `pnpm exec docker service ls`. A running task alone does not prove that a project can be read.
+> The original command preserved the current project. The revoked grant cannot read or retry.
 
-Stop all client writes first. Backup records a checksum of the test project, then stops the hub and runner, leaving the source offline. Keep the whole backup together. The hub volume contains SQLite, grants and the agent TLS key. Postgres contains project decisions, receipts and views. Alchemy state holds the service configuration and credentials. The test client file lets the probe retry the same command after recovery. Keep the synthetic owner's password file separately for a fresh sign-in after recovery. Leave diagnostic logs out of the backup.
+The owner must recover revision 1 and the original receipt. The revoked client must receive HTTP 403 for both operations. Each time, the script compares the project name, revision and links with the checksum recorded just after creation. It also checks each service's network and published ports, the runner's database connections and ownership of tables in its schema.
 
-Restore checks the files against one checksum list, recreates the volumes and Postgres first, restores the hub files and database, then deploys the whole stack and compares the restored name, revision and links with the source checksum before repeating the access checks. Machine observations can change on reconnection and do not enter that checksum. Discard both disposable machines and the private test directory after verification.
-
-## Check the limits of the result
-
-On 20/12/2026 the test ran on two isolated Docker daemons on the same host. A separate browser and Rust agent check used loopback tunnels to the hub's dashboard and TLS agent ports. After restore, the agent reconnected without pairing and reported the same three copies across two links. The revoked client still received HTTP 403. In a separate run, a synthetic machine paired and authenticated before removal. After runner replacement and again after restore, its token returned `Unauthorised` and its ID returned `MachineNotFound`. The scripted check covers project recovery and grant revocation. Both machine checks ran separately.
-
-One sample after a write showed 130 MiB for the hub, 86 MiB for the runner and 68 MiB for Postgres in `docker stats --no-stream`. Repeat with the same workload before comparing installations. This experiment does not establish failover between runners, a full host reboot, a release upgrade or cloud operation.
+The drill stops both applications before backing up. It transfers the prototype hub's SQLite files separately so the synthetic owner can sign in. The test reuses that owner's session only inside the isolated drill. The [v1 storage backup](../hosting.md#back-up-stopped-applications) excludes SQLite. This drill cannot establish whether a backup taken before a revocation is safe to reopen.

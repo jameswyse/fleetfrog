@@ -1,44 +1,15 @@
 set -euo pipefail
-umask 077
-export ALCHEMY_TELEMETRY_DISABLED=1
-: "${DOCKER_HOST:?Select a disposable single-node Swarm manager}"
-: "${ALCHEMY_DIR:?Use a private absolute path outside the repository}"
-: "${BACKUP:?Use a fresh absolute path outside the repository}"
-[[ -z ${DOCKER_CONTEXT:-} && $ALCHEMY_DIR = /* && $BACKUP = /* ]] || {
-  echo "Unset DOCKER_CONTEXT and use absolute paths." >&2
-  exit 1
-}
-[[ $(docker info --format '{{.Swarm.ControlAvailable}} {{.Swarm.Nodes}}') == 'true 1' ]] || {
-  echo "Select a disposable single-node Swarm manager." >&2
-  exit 1
-}
+source tools/hosting/test-managers.sh
 
-manager=$(docker info --format '{{.Swarm.NodeID}}')
-action=$1
-if [[ $action == install && -f $ALCHEMY_DIR/manager ]]; then
-  echo "Checking the recorded installation. This does not deploy new code."
-  action=verify
-fi
+archive=${2:?Supply the hub image archive}
+[[ -s $archive ]] || fail "Build the hub image archive first."
 
-case "$action" in
-  install|restore)
-    services=$(docker service ls -q)
-    volumes=$(docker volume ls -q)
-    [[ -z $services && -z $volumes ]] || {
-      echo "Use an empty disposable daemon." >&2
-      exit 1
-    }
-    mkdir -m 700 "$ALCHEMY_DIR"
-    ln -s /dev/null "$ALCHEMY_DIR/log"
-    printf '%s\n' "$manager" > "$ALCHEMY_DIR/manager"
-    ;;
-  *)
-    [[ "$manager" == "$(cat "$ALCHEMY_DIR/manager")" ]] || {
-      echo "Wrong Swarm manager for this state." >&2
-      exit 1
-    }
-    ;;
-esac
+load_images() {
+  (unset DOCKER_HOST; docker save node:26.13.1-trixie-slim) | docker load
+  docker load -i "$archive"
+  FLEETFROG_IMAGE=$(docker image inspect fleetfrog-hub:projects --format '{{.Id}}')
+  export FLEETFROG_IMAGE
+}
 
 service_name() {
   docker service ls --filter label=alchemy::stack=FleetFrogProjects --filter label=alchemy::stage=test --filter "label=alchemy::id=$1" --format '{{.Name}}'
@@ -48,71 +19,102 @@ task_id() {
   docker ps -q --filter "label=com.docker.swarm.service.name=$(service_name "$1")"
 }
 
-hub_volume() {
-  docker volume ls -q --filter label=alchemy::stack=FleetFrogProjects --filter label=alchemy::stage=test --filter label=alchemy::id=HubData
-}
-
-deploy() {
-  pnpm --dir apps/hub exec alchemy deploy src/projects/alchemy.run.ts --stage test --no-input --yes "$@" > /dev/null 2>&1 || {
-    echo "Alchemy deployment failed during $action. Check the private manager and service status." >&2
-    exit 1
-  }
-}
+deploy() (
+  local password deadline
+  bash tools/hosting/storage.sh check
+  export ALCHEMY_DIR="$FLEETFROG_STATE/alchemy" ALCHEMY_HOME="$FLEETFROG_STATE/home"
+  unset ALCHEMY_LOG_FD DOCKER_BIN BUILDX_BUILDER
+  mkdir -p "$ALCHEMY_DIR" "$ALCHEMY_HOME"
+  for log in "$ALCHEMY_DIR/log" "$ALCHEMY_HOME/logs"; do
+    [[ -L $log ]] || ln -s /dev/null "$log"
+    [[ $(readlink "$log") == /dev/null ]] || fail "Use a fresh private Alchemy directory."
+  done
+  password=$(cat "$FLEETFROG_STATE/runner")
+  export CLUSTER_DATABASE_URL="postgresql://fleetfrog_runner:$password@postgres:5432/fleetfrog"
+  pnpm --dir apps/hub exec alchemy deploy src/projects/alchemy.run.ts --stage test --no-input --yes "$@" >/dev/null 2>&1 ||
+    fail "Alchemy deployment failed. Check the private manager, images and service status."
+  deadline=$((SECONDS + 60))
+  until docker exec "$(task_id Hub)" node --input-type=module -e '
+    const response = await fetch("http://127.0.0.1:7420/auth/session", { signal: AbortSignal.timeout(2000) });
+    if (!response.ok) process.exit(1);
+  ' >/dev/null 2>&1; do
+    (( SECONDS < deadline )) || fail "The hub did not answer on port 7420. Check the hub task."
+    sleep 1
+  done
+)
 
 probe() {
   docker exec -i "$(task_id Hub)" node --input-type=module -e "$(cat tools/projects-cluster/probe.mjs)" "$1"
 }
 
-case "$action" in
-  install)
+setup() {
+  if [[ ! -e $FLEETFROG_STATE ]]; then
+    bash tools/hosting/storage.sh prepare
     FLEETFROG_BOOTSTRAP=true deploy --exclude RunnerPool
-    probe setup </dev/null > "$ALCHEMY_DIR/password"
-    FLEETFROG_BOOTSTRAP=false deploy
-    probe write < "$ALCHEMY_DIR/password" > "$ALCHEMY_DIR/client"
-    probe verify < "$ALCHEMY_DIR/client"
-    ;;
-  restart)
-    docker kill --signal KILL "$(task_id RunnerPool)"
-    timeout_at=$((SECONDS + 120))
-    until [[ -n $(task_id RunnerPool) ]]; do
-      (( SECONDS < timeout_at )) || exit 1
-      sleep 1
-    done
-    ;;
-  verify)
-    [[ -s "$ALCHEMY_DIR/client" ]] || {
-      echo "Incomplete installation. Start again on an empty disposable daemon." >&2
-      exit 1
-    }
-    probe verify < "$ALCHEMY_DIR/client"
-    ;;
-  backup)
-    mkdir -m 700 "$BACKUP"
-    probe checkpoint < "$ALCHEMY_DIR/client" > "$BACKUP/project.sha256"
-    docker service scale --detach=false "$(service_name Hub)=0"
-    docker service scale --detach=false "$(service_name RunnerPool)=0"
-    timeout_at=$((SECONDS + 60))
-    while [[ -n $(task_id Hub) || -n $(task_id RunnerPool) ]]; do
-      (( SECONDS < timeout_at )) || exit 1
-      sleep 1
-    done
-    docker exec "$(task_id ProjectsPostgres)" pg_dump -U postgres -Fc cluster > "$BACKUP/projects.dump"
-    docker run --rm --network none -v "$(hub_volume):/data:ro" postgres:17-alpine tar -C /data -cf - . > "$BACKUP/hub.tar"
-    cp -R "$ALCHEMY_DIR/state" "$ALCHEMY_DIR/state.format.json" "$ALCHEMY_DIR/client" "$BACKUP/"
-    (cd "$BACKUP" && sha256sum hub.tar projects.dump project.sha256 client state.format.json state/*/*/*.json > checksums)
-    ;;
-  restore)
-    (cd "$BACKUP" && sha256sum --check --quiet checksums)
-    cp -R "$BACKUP/state" "$BACKUP/state.format.json" "$BACKUP/client" "$ALCHEMY_DIR/"
-    deploy --force --include ProjectsPostgres --include HubData
-    docker run --rm -i --network none -v "$(hub_volume):/data" postgres:17-alpine tar -C /data -xf - < "$BACKUP/hub.tar"
-    docker exec -i "$(task_id ProjectsPostgres)" pg_restore -U postgres -d cluster --exit-on-error < "$BACKUP/projects.dump"
-    FLEETFROG_BOOTSTRAP=false deploy --force
-    probe checkpoint < "$ALCHEMY_DIR/client" | cmp "$BACKUP/project.sha256" -
-    probe verify < "$ALCHEMY_DIR/client"
-    ;;
-  *)
-    echo "Choose install, restart, verify, backup or restore." >&2
-    exit 1
-    ;;
-esac
+    probe setup </dev/null > "$work/password"
+  fi
+  FLEETFROG_BOOTSTRAP=false deploy
+}
+
+identity() {
+  docker service ls -q | sort
+  docker exec "$(task_id Hub)" sha256sum /data/agent-tls/certificate.pem
+  docker exec "$(task_id RunnerPool)" sh -ec 'printf %s "${CLUSTER_GATEWAY_TOKEN:?}" | sha256sum'
+}
+
+verify() {
+  local service network
+  network=$(docker network inspect fleetfrog-private --format '{{.Id}}')
+  for service in postgres "$(service_name Hub)" "$(service_name RunnerPool)"; do
+    [[ $(docker service inspect "$service" --format '{{len .Endpoint.Ports}} {{range .Spec.TaskTemplate.Networks}}{{.Target}}{{end}}') == "0 $network" ]] ||
+      fail "Each service must use only the private overlay and publish no ports."
+  done
+  probe checkpoint < "$work/client" | cmp "$work/project.sha256" -
+  probe verify < "$work/client"
+  [[ $(admin -Atc "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = 'fleetfrog' AND usename = 'fleetfrog_runner')
+    AND EXISTS (SELECT FROM pg_tables WHERE schemaname = 'runner' AND tableowner = 'fleetfrog_runner')") == t ]] ||
+    fail "Check the runner database role and schema."
+}
+
+new_manager source false
+(unset DOCKER_HOST; docker save postgres:17) | docker load
+load_images
+setup
+probe write < "$work/password" > "$work/client"
+probe checkpoint < "$work/client" > "$work/project.sha256"
+identity > "$work/identity"
+setup
+identity | cmp "$work/identity" -
+verify
+
+runner=$(task_id RunnerPool)
+image=$(docker inspect "$runner" --format '{{.Image}}')
+status=0
+docker run --rm --network none -e CLUSTER_DATABASE_URL=unused "$image" 2>"$work/missing-token" || status=$?
+if [[ $status != 2 ]] || ! grep -q CLUSTER_GATEWAY_TOKEN "$work/missing-token"; then
+  fail "The runner did not refuse missing gateway credentials."
+fi
+docker kill --signal KILL "$runner" >/dev/null
+deadline=$((SECONDS + 120))
+until [[ -n $(task_id RunnerPool) && $(task_id RunnerPool) != "$runner" ]]; do
+  (( SECONDS < deadline )) || fail "Swarm did not replace the runner."
+  sleep 1
+done
+verify
+docker service scale --detach=false "$(service_name Hub)=0" "$(service_name RunnerPool)=0" >/dev/null
+deadline=$((SECONDS + 90))
+while [[ -n $(task_id Hub) || -n $(task_id RunnerPool) ]]; do
+  (( SECONDS < deadline )) || fail "The hub and runner did not stop."
+  sleep 1
+done
+bash tools/hosting/storage.sh backup "$work/backup"
+docker run --rm --network none -v fleetfrog-hub:/data:ro postgres:17 \
+  sh -ec 'cd /data && tar -cf - fleetfrog.db*' > "$work/prototype.tar"
+
+new_manager restored false
+load_images
+bash tools/hosting/storage.sh restore "$work/backup"
+docker run --rm -i --network none -v fleetfrog-hub:/data "$(docker inspect "$(postgres_task)" --format '{{.Image}}')" \
+  tar -C /data -xf - < "$work/prototype.tar"
+FLEETFROG_BOOTSTRAP=false deploy --force
+verify

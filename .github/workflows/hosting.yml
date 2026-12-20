@@ -5,14 +5,19 @@ on:
     paths:
       - ".github/workflows/hosting.yml"
       - "tools/hosting/**"
-      - "apps/hub/sql/**"
+      - "tools/projects-cluster/**"
+      - "apps/hub/**"
+      - "pnpm-lock.yaml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  ALCHEMY_TELEMETRY_DISABLED: "1"
+
 jobs:
-  storage:
+  recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -20,6 +25,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
-      - run: pnpm exec shellcheck -x -s bash tools/hosting/*.sh
+      - run: pnpm exec shellcheck -x -s bash tools/hosting/*.sh tools/projects-cluster/recovery.sh
       - run: pnpm exec docker pull postgres:17
       - run: pnpm exec bash tools/hosting/verify-storage.sh "$RUNNER_TEMP/drill"
+      - run: pnpm exec docker pull node:26.13.1-trixie-slim
+      - run: |
+          pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
+            --output "type=docker,dest=$RUNNER_TEMP/hub.tar" -t fleetfrog-hub:projects .
+      - run: pnpm exec bash tools/projects-cluster/recovery.sh "$RUNNER_TEMP/projects" "$RUNNER_TEMP/hub.tar"
