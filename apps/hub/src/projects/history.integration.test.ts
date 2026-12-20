@@ -1,0 +1,507 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { SourceId } from "@fleetfrog/protocol/agent/history";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { traceReceiver } from "../dashboard/traceReceiver.testSupport.ts";
+import { overlapWrites } from "../persistence/testDatabase.ts";
+import { installationWithMachine } from "./installation.testSupport.ts";
+
+const path = "/rpc/history";
+const folder = "/private-path/backend";
+
+const setup = Effect.gen(function* () {
+  const hub = yield* installationWithMachine;
+  const { post, signIn, grant, scan, machineId } = hub;
+  const owner = yield* signIn("owner");
+  const editor = yield* grant(owner, "edit");
+  const reader = yield* grant(owner, "read");
+  const project = randomUUID();
+  yield* scan("orchard");
+
+  const create = Effect.fnUntraced(function* (
+    projectId: string,
+    client: typeof editor.client = editor.client,
+  ) {
+    yield* client.execute({
+      _tag: "Create",
+      projectId,
+      name: "Orchard",
+      commandId: randomUUID(),
+    });
+    yield* client.execute({
+      _tag: "Link",
+      projectId,
+      linkId: randomUUID(),
+      commandId: randomUUID(),
+      key: "remote:example.test/orchard",
+      purpose: "API",
+    });
+  });
+
+  yield* create(project);
+  const approve = { _tag: "Approve", project, machine: machineId, folder };
+  const response = yield* post(path, owner, approve);
+  assert.equal(response.status, 200);
+
+  const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
+    yield* Effect.promise(() => response.json()),
+  );
+
+  const session = SessionId.make(randomUUID());
+  const key = { source, session };
+  const position = { pieces: 0, chain: "" };
+  const permit = { _tag: "Permit", grant: reader.id, read: true };
+  assert.equal((yield* post(path, owner, permit)).status, 200);
+
+  return { ...hub, owner, editor, reader, project, create, approve, key, position, permit };
+});
+
+const common = { at: null, turn: null, model: null };
+const line = (event: Schema.JsonObject) => JSON.stringify(event) + "\n";
+const header = line({ ...common, kind: "session", body: folder });
+
+const call = line({
+  ...common,
+  kind: "call",
+  body: "test --revision=1",
+  call: "one",
+  name: "exec_command",
+});
+
+const correction = line({ ...common, kind: "assistant", body: "Corrected to revision two." });
+const counts = { input: 40, cached: 12, output: 20, reasoning: 4 };
+const usage = line({ ...common, kind: "usage", last: counts, total: counts, request: null });
+
+test(
+  "only explicitly permitted readers see complete results and deduplicated usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        history,
+        machineId,
+        owner,
+        editor,
+        reader,
+        post,
+        key,
+        position,
+        signIn,
+        grant,
+        permit,
+      } = yield* setup;
+
+      const other = yield* signIn("other");
+      const stranger = yield* grant(other, "edit");
+      const text = "Result_50%\\end.ts";
+      const search = { text };
+      const read = { session: key.session };
+
+      const start = {
+        ...key,
+        position,
+        target: 6,
+        pieces: [
+          header,
+          call,
+          '{"kind":"result","call":"one","at":null,"turn":null,"model":null,"body":"',
+        ],
+      };
+
+      assert.equal((yield* history.append(MachineId.make(randomUUID()), start))._tag, "Denied");
+      const first = yield* history.append(machineId, start);
+      assert(first._tag === "Position");
+      assert.deepEqual(yield* history.append(machineId, start), first);
+      let checkpoint = first.position;
+
+      for (let index = 0; index < 10; index++) {
+        const part = yield* history.append(machineId, {
+          ...start,
+          position: checkpoint,
+          pieces: ["line ".repeat(750), "line ".repeat(750)],
+        });
+
+        assert(part._tag === "Position");
+        checkpoint = part.position;
+      }
+
+      const partial = yield* history.append(machineId, {
+        ...start,
+        position: checkpoint,
+        pieces: ["Result_"],
+      });
+
+      assert(partial._tag === "Position");
+      assert.deepEqual((yield* reader.client.searchHistory({ text: "line" })).hits, []);
+      assert.equal((yield* reader.client.readSession(read)).session.incomplete, true);
+
+      const finish = {
+        ...start,
+        position: partial.position,
+        pieces: ['50%\\\\end.ts"}\n', correction, usage, usage],
+      };
+
+      const done = yield* history.append(machineId, finish);
+      assert(done._tag === "Position");
+      assert.deepEqual(yield* history.append(machineId, finish), done);
+      assert.equal((yield* Effect.flip(editor.client.searchHistory(search))).reason, "Denied");
+      assert.equal((yield* post(path, other, permit)).status, 403);
+      assert.equal((yield* post(path, other, { ...permit, grant: stranger.id })).status, 200);
+      assert.deepEqual((yield* stranger.client.searchHistory(search)).hits, []);
+      assert.equal((yield* Effect.flip(stranger.client.readSession(read))).reason, "Denied");
+      const hits = yield* reader.client.searchHistory(search);
+      assert.match(hits.hits, [{ ordinal: 2, session: key.session, incomplete: false }]);
+      assert.deepEqual((yield* reader.client.searchHistory({ text: "ResultX50" })).hits, []);
+      const page = yield* reader.client.readSession(read);
+      assert.match(page.events[1]?.event, { kind: "call", call: "one" });
+      assert.match(page.events[2]?.event, {
+        kind: "result",
+        call: "one",
+        body: "line ".repeat(15000) + text,
+      });
+      assert.match(page.events[3]?.event, {
+        kind: "assistant",
+        body: "Corrected to revision two.",
+      });
+      assert.deepEqual(page.usage, { ...counts, unresolved: 0 });
+      assert.equal((yield* post(path, owner, { ...permit, read: false })).status, 200);
+      assert.equal((yield* Effect.flip(reader.client.readSession(read))).reason, "Denied");
+    }),
+  ),
+);
+
+test(
+  "an invalid batch rolls back, stopping retains history and purge blocks a second source",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, owner, reader, post, key, position, approve, create } =
+        yield* setup;
+
+      const start = { ...key, position, target: 2, pieces: [header, call] };
+      assert.equal(
+        (yield* history.append(machineId, { ...start, pieces: [header, "invalid\n"] }))._tag,
+        "Held",
+      );
+      assert.deepEqual(yield* history.position(machineId, key), { _tag: "Position", position });
+      assert.equal((yield* history.append(machineId, start))._tag, "Position");
+      assert.equal((yield* post(path, owner, { _tag: "Stop", source: key.source })).status, 200);
+      assert.equal((yield* history.append(machineId, start))._tag, "Denied");
+      const search = { text: "--revision=1" };
+      assert.equal((yield* reader.client.searchHistory(search)).hits.length, 1);
+      assert.equal((yield* post(path, owner, { _tag: "Purge", session: key.session })).status, 200);
+      const second = yield* post(path, owner, approve);
+
+      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
+        yield* Effect.promise(() => second.json()),
+      );
+
+      assert.equal((yield* history.append(machineId, { ...start, source }))._tag, "Held");
+      assert.deepEqual((yield* reader.client.searchHistory(search)).hits, []);
+      yield* create(randomUUID());
+      assert.equal((yield* post(path, owner, approve)).status, 403);
+    }),
+  ),
+);
+
+test(
+  "revoking a source or grant before a waiting request commits blocks it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position, database } = yield* setup;
+      const start = { ...key, position, target: 2, pieces: [header, call] };
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const [, append] = yield* overlapWrites(
+          sql`update history_sources set active=false where id=${key.source}`,
+          history.append(machineId, start),
+        );
+
+        assert.equal(append._tag, "Denied");
+        const search = { text: "revision" };
+        assert.deepEqual((yield* reader.client.searchHistory(search)).hits, []);
+
+        const [, error] = yield* overlapWrites(
+          sql`delete from project_grants where id=${reader.id}`,
+          Effect.flip(reader.client.searchHistory(search)),
+        );
+
+        assert.equal(error.reason, "Denied");
+      }).pipe(Effect.provide(database));
+    }),
+  ),
+);
+
+test(
+  "a permitted reader can page repeated hits and events without recounting usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position, project } = yield* setup;
+
+      const direct = line({
+        ...common,
+        kind: "usage",
+        last: counts,
+        total: null,
+        request: "request-one",
+      });
+
+      const missing = line({ ...common, kind: "usage", last: counts, total: null, request: null });
+      const pieces = [header, ...Array.from({ length: 51 }, () => call), direct, direct, missing];
+      const start = { ...key, position, target: pieces.length, pieces };
+      assert.equal((yield* history.append(machineId, start))._tag, "Position");
+      const search = { text: "--revision=1", project };
+      const hits = yield* reader.client.searchHistory(search);
+      assert.equal(hits.hits.length, 50);
+      assert(hits.before);
+      const rest = yield* reader.client.searchHistory({ ...search, before: hits.before });
+      assert.match(rest, { hits: [{ ordinal: 1 }], before: null });
+      assert.deepEqual(
+        (yield* reader.client.searchHistory({ ...search, project: randomUUID() })).hits,
+        [],
+      );
+      const page = yield* reader.client.readSession({ session: key.session });
+      assert.equal(page.from, 50);
+      const more = yield* reader.client.readSession({ session: key.session, from: 50 });
+      assert.equal(more.from, null);
+      assert.deepEqual(
+        more.events.map((e) => e.ordinal),
+        [50, 51, 52, 53, 54],
+      );
+      assert.deepEqual(page.usage, { ...counts, unresolved: 1 });
+      assert.deepEqual(more.usage, page.usage);
+    }),
+  ),
+);
+
+test(
+  "a failed import and search keep conversation data out of replies and exported traces",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { tracing, bodies } = yield* traceReceiver;
+      yield* Effect.gen(function* () {
+        const { history, machineId, reader, key, position, database, owner, post } = yield* setup;
+        const text = "synthetic-private-fault";
+
+        const start = {
+          ...key,
+          position,
+          target: 3,
+          pieces: [
+            header,
+            line({ ...common, kind: "user", body: text }),
+            line({ ...common, kind: "result", call: "one", body: "synthetic-private-output" }),
+          ],
+        };
+
+        assert.equal(
+          (yield* post(path, owner, { _tag: "Search", text, before: "synthetic-private-cursor" }))
+            .status,
+          400,
+        );
+        assert.deepEqual(
+          yield* history.append(machineId, { ...start, pieces: ["synthetic-private-invalid\n"] }),
+          { _tag: "Held" },
+        );
+        assert.equal((yield* history.append(machineId, start))._tag, "Position");
+        assert.match(
+          (yield* reader.client.searchHistory({ text: "synthetic-private-output" })).hits,
+          [{ ordinal: 2 }],
+        );
+        const next = { ...start, session: randomUUID() };
+        yield* SqlClient.SqlClient.use((sql) => sql`drop table history_events`).pipe(
+          Effect.provide(database),
+        );
+        assert.deepEqual(yield* history.append(machineId, next), { _tag: "Unavailable" });
+        assert.deepEqual(
+          yield* history.position(machineId, { source: key.source, session: next.session }),
+          { _tag: "Position", position },
+        );
+        const error = yield* Effect.flip(reader.client.searchHistory({ text }));
+        assert.equal(error.reason, "Unavailable");
+        assert.notContains(JSON.stringify(error), text);
+      }).pipe(Effect.scoped, Effect.provide(tracing));
+      const body = bodies.join("");
+      assert.contains(body, "Projects.operation");
+      assert(!/synthetic-private|private-path|exception|stacktrace|Bearer|token_hash/.test(body));
+    }),
+  ),
+);
+
+test(
+  "a shorter archive cannot hide an interrupted import's missing records",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position } = yield* setup;
+      const start = { ...key, position, target: 4, pieces: [header, call] };
+      const first = yield* history.append(machineId, start);
+      assert(first._tag === "Position");
+
+      const resumed = yield* history.append(machineId, {
+        ...start,
+        position: first.position,
+        pieces: [correction],
+        target: 3,
+      });
+
+      assert(resumed._tag === "Position");
+      const read = { session: key.session };
+      assert.equal((yield* reader.client.readSession(read)).session.incomplete, true);
+      assert.match((yield* reader.client.searchHistory({ text: "revision two" })).hits, [
+        { incomplete: true },
+      ]);
+      assert.equal(
+        (yield* history.append(machineId, {
+          ...start,
+          position: resumed.position,
+          pieces: [usage],
+        }))._tag,
+        "Position",
+      );
+      assert.equal((yield* reader.client.readSession(read)).session.incomplete, false);
+    }),
+  ),
+);
+
+test(
+  "an escaped NUL or broken surrogate in metadata leaves the session readable at the previous position",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader } = yield* setup;
+      const start = { ...key, position, target: 3, pieces: [header, call] };
+      const first = yield* history.append(machineId, start);
+      assert(first._tag === "Position");
+
+      for (const invalid of [{ model: "bad\0model" }, { at: "\ud800" }]) {
+        const piece = line({ ...common, ...invalid, kind: "assistant", body: "unreadable" });
+        assert.equal(
+          (yield* history.append(machineId, {
+            ...start,
+            position: first.position,
+            pieces: [piece],
+          }))._tag,
+          "Held",
+        );
+      }
+
+      assert.deepEqual(yield* history.position(machineId, key), first);
+      assert.equal((yield* reader.client.readSession({ session: key.session })).events.length, 2);
+    }),
+  ),
+);
+
+test(
+  "retrying an approval returns the same source so stopping it closes access",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, post, machineId, key, owner, approve } = yield* setup;
+      const retry = yield* post(path, owner, approve);
+      assert.deepEqual(yield* Effect.promise(() => retry.json()), { source: key.source });
+      assert.equal((yield* post(path, owner, { _tag: "Stop", source: key.source })).status, 200);
+      assert.equal(yield* history.source(machineId, { source: key.source }), null);
+      const next = yield* post(path, owner, approve);
+
+      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
+        yield* Effect.promise(() => next.json()),
+      );
+
+      assert.notEqual(source, key.source);
+    }),
+  ),
+);
+
+test(
+  "deleting an account erases only that owner's copy of an imported session",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        post,
+        signIn,
+        grant,
+        history,
+        machineId,
+        key,
+        position,
+        reader,
+        users,
+        database,
+        approve,
+        create,
+      } = yield* setup;
+
+      const other = yield* signIn("other");
+      const otherGrant = yield* grant(other, "edit");
+      const project = randomUUID();
+      yield* create(project, otherGrant.client);
+      const response = yield* post(path, other, { ...approve, project });
+
+      const { source } = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
+        yield* Effect.promise(() => response.json()),
+      );
+
+      assert.equal(
+        (yield* post(path, other, { _tag: "Permit", grant: otherGrant.id, read: true })).status,
+        200,
+      );
+      const original = yield* history.source(machineId, { source: key.source });
+      assert(original && "owner" in original);
+      const start = { ...key, position, target: 3, pieces: [header, call, "unfinished"] };
+      assert.equal((yield* history.append(machineId, start))._tag, "Position");
+      assert.equal((yield* history.append(machineId, { ...start, source }))._tag, "Position");
+      const read = { session: key.session };
+      assert.equal((yield* reader.client.readSession(read)).events.length, 2);
+      yield* users.remove(original.owner);
+      assert.equal((yield* Effect.flip(reader.client.readSession(read))).reason, "Denied");
+      assert.equal(yield* history.source(machineId, { source: key.source }), null);
+      assert.equal((yield* otherGrant.client.readSession(read)).events.length, 2);
+
+      const retained = yield* SqlClient.SqlClient.use(
+        (sql) => sql`
+   select 1 from history_sessions where owner=${original.owner}
+   union all select 1 from history_parts where owner=${original.owner}
+   union all select 1 from history_events where owner=${original.owner}
+ `,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(retained, []);
+    }),
+  ),
+);
+
+test(
+  "an identical first batch from a longer copy leaves a visible gap until it finishes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader } = yield* setup;
+
+      const start = {
+        ...key,
+        position,
+        target: 64,
+        pieces: [header, ...Array.from({ length: 63 }, () => call)],
+      };
+
+      const first = yield* history.append(machineId, start);
+      assert(first._tag === "Position");
+      assert.deepEqual(yield* history.append(machineId, { ...start, target: 65 }), first);
+      const read = { session: key.session };
+      assert.equal((yield* reader.client.readSession(read)).session.incomplete, true);
+      assert.equal(
+        (yield* history.append(machineId, {
+          ...start,
+          position: first.position,
+          target: 65,
+          pieces: [correction],
+        }))._tag,
+        "Position",
+      );
+      assert.equal((yield* reader.client.readSession(read)).session.incomplete, false);
+    }),
+  ),
+);

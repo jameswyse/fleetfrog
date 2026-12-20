@@ -1,0 +1,108 @@
+import { Schema } from "effect";
+
+import { Count } from "./count.ts";
+
+export const SessionId = Schema.String.check(Schema.isUUID(), Schema.isLowercased()).pipe(
+  Schema.brand("CodexSessionId"),
+);
+
+const identifier = Schema.NonEmptyString.check(
+  Schema.isMaxLength(256),
+  Schema.isPattern(/^[a-zA-Z0-9_.:/-]+$/),
+);
+
+const text = Schema.String.check(Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")));
+
+const Counts = Schema.Struct({
+  input: Count,
+  output: Count,
+  cached: Schema.NullOr(Count),
+  reasoning: Schema.NullOr(Count),
+});
+export type Counts = typeof Counts.Type;
+
+const common = {
+  at: Schema.NullOr(text.check(Schema.isMaxLength(64))),
+  model: Schema.NullOr(identifier),
+  turn: Schema.NullOr(identifier),
+};
+
+export const Usage = Schema.Struct({
+  ...common,
+  kind: Schema.Literal("usage"),
+  request: Schema.NullOr(identifier),
+  last: Schema.NullOr(Counts),
+  total: Schema.NullOr(Counts),
+});
+export type Usage = typeof Usage.Type;
+
+export const Event = Schema.Union([
+  Schema.Struct({
+    ...common,
+    kind: Schema.Literals(["session", "context", "user", "assistant", "developer", "system"]),
+    body: text,
+  }),
+  Schema.Struct({
+    ...common,
+    kind: Schema.Literal("call"),
+    call: identifier,
+    name: identifier,
+    body: text,
+  }),
+  Schema.Struct({ ...common, kind: Schema.Literal("result"), call: identifier, body: text }),
+  Schema.Struct({ ...common, kind: Schema.Literals(["gap", "notice"]) }),
+  Usage,
+]);
+export type Event = typeof Event.Type;
+
+const projectId = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
+
+const cursor = Schema.String.check(
+  Schema.isPattern(/^[1-9][0-9]{0,18}$/),
+  Schema.makeFilter((value) => value.length < 19 || value <= "9223372036854775807"),
+);
+
+const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
+
+export const HistoryRead = Schema.TaggedUnion({
+  Search: {
+    text: Schema.NonEmptyString.check(
+      Schema.isMaxLength(4096),
+      Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")),
+    ),
+    project: Schema.optionalKey(projectId),
+    before: Schema.optionalKey(cursor),
+  },
+  Session: { session: SessionId, from: Schema.optionalKey(ordinal) },
+});
+export type HistoryRead = typeof HistoryRead.Type;
+
+const Hit = Schema.Struct({
+  id: cursor,
+  project: projectId,
+  session: SessionId,
+  ordinal: Count,
+  kind: Schema.String,
+  snippet: Schema.String,
+  incomplete: Schema.Boolean,
+});
+
+const Session = Schema.Struct({
+  project: projectId,
+  source: Schema.String,
+  machine: Schema.String,
+  events: Count,
+  incomplete: Schema.Boolean,
+});
+
+export const SearchResults = Schema.Struct({
+  hits: Schema.Array(Hit),
+  before: Schema.NullOr(cursor),
+});
+
+export const SessionPage = Schema.Struct({
+  session: Session,
+  events: Schema.Array(Schema.Struct({ ordinal: Count, event: Event })),
+  usage: Schema.Struct({ ...Counts.fields, unresolved: Count }),
+  from: Schema.NullOr(ordinal),
+});

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Option, Schema } from "effect";
 import { ChevronDownIcon } from "lucide-react";
@@ -364,6 +364,8 @@ export function DeleteUserDialog({
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
+  const warningId = useId();
+
   const removeUser = async () => {
     setPending(true);
 
@@ -381,8 +383,9 @@ export function DeleteUserDialog({
   return (
     <Dialog title={`Delete ${user.displayName}?`} onClose={onClose}>
       <div className="space-y-4 text-sm">
-        <p>
-          They're signed out and can't sign in again. What they did stays in Activity.
+        <p id={warningId}>
+          This permanently deletes their imported history from the hub and signs them out. Older
+          backups may still contain their history. What they did stays in Activity.
           {user.linkedToProvider &&
             " If they can still sign in through the provider, that creates a new account for them."}
           {user.linkedToTailscale &&
@@ -393,7 +396,12 @@ export function DeleteUserDialog({
         </p>
         <div className="flex justify-end gap-3">
           <Button onClick={onClose}>Cancel</Button>
-          <Button tone="danger" disabled={pending} onClick={() => void removeUser()}>
+          <Button
+            tone="danger"
+            aria-describedby={warningId}
+            disabled={pending}
+            onClick={() => void removeUser()}
+          >
             {pending ? "Deleting…" : "Delete user"}
           </Button>
         </div>

@@ -19,6 +19,7 @@ import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { ProjectIconStore } from "./catalogue/projectIconStore.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { demoT3CodeReleases } from "./demo/demoWorld.ts";
+import { HistoryIngest } from "./history/ingest.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
@@ -33,6 +34,7 @@ import { T3CodeReleaseFeed } from "./t3Code/t3CodeReleaseFeed.ts";
 import { T3CodeUpdates } from "./t3Code/t3CodeUpdates.ts";
 
 const Stores = Layer.mergeAll(
+  HistoryIngest.layer,
   MachineStore.layer,
   CheckoutStore.layer,
   ActivityStore.layer,

@@ -16,6 +16,7 @@ import { UserStore } from "../auth/userStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
+import { HistoryIngest } from "../history/ingest.ts";
 import { StoredServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
@@ -104,6 +105,8 @@ export const installation = Effect.gen(function* () {
     grant,
     post,
     signIn,
+    users,
+    history: Context.get(context, HistoryIngest),
     machines: Context.get(context, MachineStore),
     checkouts: Context.get(context, CheckoutStore),
   };
