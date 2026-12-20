@@ -3,10 +3,10 @@ import { Layer } from "effect";
 
 import { AgentServer } from "./agents/agentServer.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
-import { DashboardTracing } from "./dashboard/dashboardTracing.ts";
 import { DemoFleet } from "./demo/demoFleet.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
+import { HubTracing } from "./hubTracing.ts";
 
 type AgentSource = typeof AgentServer | typeof DemoFleet;
 
@@ -20,7 +20,8 @@ const Agents = Layer.unwrap(
   }),
 );
 
-const Hub = Layer.merge(Agents, DashboardServer.pipe(Layer.provide(DashboardTracing))).pipe(
+const Hub = Layer.merge(Agents, DashboardServer).pipe(
+  Layer.provide(HubTracing),
   Layer.provide(HubServices),
   Layer.provide(HubConfig.layer),
 );

@@ -9,6 +9,10 @@ import { redactStorageErrors } from "../persistence/rpcErrors.ts";
 
 const bearerPrefix = "Bearer ";
 
+const unauthorised = Effect.annotateCurrentSpan("fleetfrog.outcome", "Denied").pipe(
+  Effect.andThen(Effect.fail(new Unauthorised())),
+);
+
 export const AgentAuthenticationLive = Layer.effect(AgentAuthentication)(
   Effect.gen(function* () {
     const machines = yield* MachineStore;
@@ -21,13 +25,13 @@ export const AgentAuthenticationLive = Layer.effect(AgentAuthentication)(
         );
 
         if (Option.isNone(token)) {
-          return yield* new Unauthorised();
+          return yield* unauthorised;
         }
 
         const machineId = yield* machines.findIdByTokenHash(hashAgentToken(token.value));
 
         if (Option.isNone(machineId)) {
-          return yield* new Unauthorised();
+          return yield* unauthorised;
         }
 
         return yield* Effect.provideService(effect, CurrentMachine, { id: machineId.value });

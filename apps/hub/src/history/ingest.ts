@@ -218,6 +218,20 @@ const receive = Effect.fnUntraced(function* (machine: MachineId, key: HistoryKey
   return position(end);
 });
 
+function recordOutcome(reply: HistoryReply | HistorySource | null) {
+  if (reply === null) {
+    return Effect.annotateCurrentSpan("fleetfrog.outcome", "Denied");
+  }
+
+  return "_tag" in reply && reply._tag !== "Position"
+    ? Effect.annotateCurrentSpan("fleetfrog.outcome", reply._tag)
+    : Effect.void;
+}
+
+function unavailableSource(reason: "Invalid" | "Unavailable") {
+  return Effect.annotateCurrentSpan("fleetfrog.outcome", reason).pipe(Effect.as(unavailable));
+}
+
 type Receive = (machine: MachineId, payload: unknown) => Effect.Effect<HistoryReply>;
 
 export class HistoryIngest extends Context.Service<
@@ -240,7 +254,7 @@ export class HistoryIngest extends Context.Service<
       const permits = yield* Semaphore.make(2);
 
       const handler = (schema: typeof HistoryKey | typeof HistoryBatch): Receive =>
-        Effect.fn("History.receive")(
+        Effect.fn(schema === HistoryKey ? "History.position" : "History.append")(
           function* (machine, payload) {
             if (store === null) {
               return denied;
@@ -267,6 +281,8 @@ export class HistoryIngest extends Context.Service<
             return yield* receive(machine, key).pipe(
               sql.withTransaction,
               Effect.provideService(SqlClient.SqlClient, sql),
+              Effect.withTracerEnabled(false),
+              Effect.withSpan("History.transaction"),
               permits.withPermits(1),
             );
           },
@@ -280,7 +296,7 @@ export class HistoryIngest extends Context.Service<
             (cause) => !Cause.hasInterrupts(cause),
             () => Effect.succeed(unavailable),
           ),
-          Effect.withTracerEnabled(false),
+          Effect.tap(recordOutcome),
         );
 
       return HistoryIngest.of({
@@ -292,7 +308,7 @@ export class HistoryIngest extends Context.Service<
 
             const { source, version } = yield* Schema.decodeUnknownEffect(
               Schema.Struct({ source: SourceId, version: Schema.optionalKey(Schema.Literal(3)) }),
-            )(payload);
+            )(payload).pipe(Effect.mapError(() => "Invalid" as const));
 
             const approval = sourceFor(machine, source).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
@@ -340,12 +356,15 @@ export class HistoryIngest extends Context.Service<
               ]).toSorted(),
             };
           },
-          Effect.orElseSucceed(() => unavailable),
+          Effect.withTracerEnabled(false),
+          Effect.tap(recordOutcome),
+          Effect.catch((error) =>
+            unavailableSource(error === "Invalid" ? "Invalid" : "Unavailable"),
+          ),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterrupts(cause),
-            () => Effect.succeed(unavailable),
+            () => unavailableSource("Unavailable"),
           ),
-          Effect.withTracerEnabled(false),
         ),
         position: handler(HistoryKey),
         append: handler(HistoryBatch),

@@ -35,6 +35,7 @@ fn terminal() -> (fs::File, fs::File) {
 
 async fn reply(
     ws: &mut WebSocketStream<TcpStream>,
+    parents: &mut Vec<(String, String)>,
     tag: &str,
     value: Value,
     before_reply: impl FnOnce(),
@@ -42,6 +43,19 @@ async fn reply(
     let msg = ws.next().await.unwrap().unwrap();
     let request: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
     assert_eq!(request["tag"], tag);
+    assert_eq!(request["sampled"], true);
+    let id = |key: &str, len| {
+        let value = request[key].as_str().unwrap();
+        assert_eq!(value.len(), len);
+        assert!(
+            value
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        );
+        assert!(value.bytes().any(|b| b != b'0'));
+        value.to_owned()
+    };
+    parents.push((id("traceId", 32), id("spanId", 16)));
     before_reply();
     let response =
         json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success","value":value}});
@@ -124,6 +138,7 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
     .unwrap();
     let archive = home.join("archived_sessions/session.jsonl");
     fs::create_dir(home.join("archived_sessions")).unwrap();
+    let mut traces = std::collections::HashSet::new();
     for case in [
         ClaudePreview,
         ClaudeImport,
@@ -178,6 +193,7 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
         let hub = async {
             let (socket, _) = listener.accept().await.unwrap();
             let mut ws = accept_async(socket).await.unwrap();
+            let mut parents = Vec::new();
             let mut conflicts = vec![home.join("unrelated"), excluded.clone()];
             let lookups = match case {
                 ClaudePreview | Preview | Redirect => 1,
@@ -194,7 +210,7 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
                 {
                     value["tool"] = json!("claude-code");
                 }
-                let request = reply(&mut ws, "HistorySource", value, || {
+                let request = reply(&mut ws, &mut parents, "HistorySource", value, || {
                     if round == 1 && case == ChangedDuplicate {
                         let turn = json!({"type":"turn_context","payload":{"cwd":excluded}});
                         fs::write(&archive, format!("{session}{turn}\n")).unwrap();
@@ -222,12 +238,19 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
             }
             if case == ClaudeImport {
                 let position = json!({"_tag":"Position","position":{"pieces":0,"chain":""}});
-                let key = reply(&mut ws, "HistoryPosition", position, || {}).await;
+                let key = reply(&mut ws, &mut parents, "HistoryPosition", position, || {}).await;
                 assert_eq!(
                     key,
                     json!({"version":3,"source":id,"session":id,"tool":"claude-code"})
                 );
-                let batch = reply(&mut ws, "HistoryBatch", json!({"_tag":"Held"}), || {}).await;
+                let batch = reply(
+                    &mut ws,
+                    &mut parents,
+                    "HistoryBatch",
+                    json!({"_tag":"Held"}),
+                    || {},
+                )
+                .await;
                 for field in ["tool", "version", "source", "session"] {
                     assert_eq!(batch[field], key[field]);
                 }
@@ -301,9 +324,16 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
             }
             if case == Append {
                 let position = json!({"_tag":"Position","position":{"pieces":0,"chain":""}});
-                let key = reply(&mut ws, "HistoryPosition", position, || {}).await;
+                let key = reply(&mut ws, &mut parents, "HistoryPosition", position, || {}).await;
                 assert_eq!(key, json!({"version":2,"source":id,"session":id}));
-                let batch = reply(&mut ws, "HistoryBatch", json!({"_tag":"Held"}), || {}).await;
+                let batch = reply(
+                    &mut ws,
+                    &mut parents,
+                    "HistoryBatch",
+                    json!({"_tag":"Held"}),
+                    || {},
+                )
+                .await;
                 assert_eq!(batch["version"], 2);
                 assert_eq!(batch["source"], id);
                 assert_eq!(batch["session"], id);
@@ -313,6 +343,9 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
                     session.lines().count()
                 );
             }
+            let first = parents.first().unwrap();
+            assert!(parents.iter().all(|parent| parent == first));
+            assert!(traces.insert(first.0.clone()));
             assert!(ws.next().await.unwrap().unwrap().is_close(), "{case:?}");
         };
         let (_, result) = timeout(Duration::from_secs(8), async {

@@ -88,6 +88,7 @@ const authorize = Effect.fn("Projects.authorize")(function* (
 
 function post<A, R>(
   path: `/${string}`,
+  operation: string,
   handler: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<A, ProjectError, R>,
 ) {
   return HttpRouter.add(
@@ -107,6 +108,8 @@ function post<A, R>(
 
       return HttpServerResponse.jsonUnsafe(result, { headers: { "cache-control": "no-store" } });
     }).pipe(
+      Effect.tapError((error) => Effect.annotateCurrentSpan("fleetfrog.outcome", error.reason)),
+      Effect.withSpan(operation),
       Effect.catch(({ reason }) =>
         Effect.succeed(
           HttpServerResponse.empty({
@@ -120,7 +123,8 @@ function post<A, R>(
 
 const grants = post(
   "/rpc/projects/grants",
-  Effect.fn("Projects.grant")(function* (request) {
+  "Projects.grant",
+  Effect.fnUntraced(function* (request) {
     const change = yield* HttpServerRequest.schemaBodyJson(grantChange, {
       onExcessProperty: "error",
     }).pipe(Effect.mapError(() => invalid));
@@ -163,6 +167,7 @@ const unavailable = new ProjectError({ reason: "Unavailable" });
 
 const history = post(
   "/rpc/history",
+  "History.request",
   Effect.fnUntraced(
     function* (request) {
       if (
@@ -178,6 +183,12 @@ const history = post(
           onExcessProperty: "error",
         },
       ).pipe(Effect.mapError(() => invalid));
+
+      const read = Schema.is(HistoryRead)(input);
+
+      if (read) {
+        yield* Effect.annotateCurrentSpan("history.read", input._tag);
+      }
 
       if (request.headers.authorization !== undefined && Schema.is(ManageHistory)(input)) {
         return yield* denied;
@@ -223,7 +234,7 @@ const history = post(
               return yield* prepared.operation;
             }
 
-            if (Schema.is(HistoryRead)(input)) {
+            if (read) {
               const result = yield* readHistory(owner, input);
 
               if (!result) {
@@ -248,7 +259,8 @@ const history = post(
 
 const operations = post(
   "/rpc/projects",
-  Effect.fn("Projects.operation")(function* (request) {
+  "Projects.operation",
+  Effect.fnUntraced(function* (request) {
     const input = yield* HttpServerRequest.schemaBodyJson(Schema.NullOr(ProjectCommand), {
       onExcessProperty: "error",
     }).pipe(Effect.mapError(() => invalid));

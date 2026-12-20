@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
-import { Deferred, Effect, Fiber, Schema } from "effect";
+import { Deferred, Effect, Fiber, Schema, Tracer } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -11,8 +11,8 @@ import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { traceReceiver } from "../dashboard/traceReceiver.testSupport.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
+import { readSpans, traceReceiver } from "../traceReceiver.testSupport.ts";
 import { connect, installationWithMachine } from "./installation.testSupport.ts";
 
 const path = "/rpc/history";
@@ -1438,9 +1438,37 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { tracing, bodies } = yield* traceReceiver;
+
+      const invalidTrace = Tracer.externalSpan({
+        traceId: "0123456789abcdef0123456789abcdef",
+        spanId: "1234567890abcdef",
+      });
+
       yield* Effect.gen(function* () {
-        const { history, machineId, reader, key, position, database, owner, post } = yield* setup;
+        const { history, machineId, reader, key, position, database, owner, post, url } =
+          yield* setup;
+
         const text = "synthetic-private-fault";
+
+        for (const headers of [
+          { "content-type": "text/plain" },
+          { "content-type": "application/json", origin: "https://synthetic-private.invalid" },
+        ]) {
+          const refused = yield* Effect.promise((signal) =>
+            fetch(url + path, { method: "POST", headers, body: text, signal }),
+          );
+
+          assert.equal(refused.status, 403);
+        }
+
+        assert.match(yield* history.source(machineId, { source: key.source }), { folder });
+        assert.equal(yield* history.source(machineId, { source: randomUUID() }), null);
+        assert.deepEqual(
+          yield* history
+            .source(machineId, { source: "AAAA1111-AAAA-4000-8000-111111111111" })
+            .pipe(Effect.withParentSpan(invalidTrace)),
+          { _tag: "Unavailable" },
+        );
 
         const start = {
           ...key,
@@ -1467,6 +1495,9 @@ test(
           (yield* reader.client.searchHistory({ text: "synthetic-private-output" })).hits,
           [{ ordinal: 2 }],
         );
+        yield* reader.client.listSessions({});
+        yield* reader.client.readSession({ session: key.session });
+        yield* reader.client.historyUsage();
         const next = { ...start, session: randomUUID() };
         yield* SqlClient.SqlClient.use((sql) => sql`drop table history_events`).pipe(
           Effect.provide(database),
@@ -1479,9 +1510,61 @@ test(
         const error = yield* Effect.flip(reader.client.searchHistory({ text }));
         assert.equal(error.reason, "Unavailable");
         assert.notContains(JSON.stringify(error), text);
+        yield* SqlClient.SqlClient.use(
+          (sql) => sql`update history_sources set repository='' where id=${key.source}`,
+        ).pipe(Effect.provide(database));
+        assert.deepEqual(yield* history.source(machineId, { source: key.source }), {
+          _tag: "Unavailable",
+        });
       }).pipe(Effect.scoped, Effect.provide(tracing));
       const body = bodies.join("");
       assert.contains(body, "Projects.operation");
+      const spans = readSpans(bodies);
+      const names = spans.map((span) => span.name);
+
+      for (const name of [
+        "History.source",
+        "History.source.Denied",
+        "History.source.Unavailable",
+        "History.position",
+        "History.append",
+        "History.append.Held",
+        "History.append.Unavailable",
+        "History.Sessions",
+        "History.Search",
+        "History.Session",
+        "History.Usage",
+        "History.request.Invalid",
+        "History.Search.Unavailable",
+      ]) {
+        assert.contains(names, name);
+      }
+
+      assert.deepEqual(
+        spans
+          .filter((span) => span.name === "History.request.Denied")
+          .map((span) => span.status.code),
+        [2, 2],
+      );
+      assert.equal(
+        spans.find((span) => span.traceId === invalidTrace.traceId)?.name,
+        "History.source.Invalid",
+      );
+      assert.equal(spans.find((span) => span.name === "History.Search")?.parentSpanId, undefined);
+      const append = spans.find((span) => span.name === "History.append");
+      assert(append);
+      assert(
+        spans.some(
+          (span) =>
+            span.name === "History.transaction" &&
+            span.parentSpanId === append.spanId &&
+            span.traceId === append.traceId,
+        ),
+      );
+      assert.equal(
+        spans.find((span) => span.name === "History.Search.Unavailable")?.status.code,
+        2,
+      );
       assert(!/synthetic-private|private-path|exception|stacktrace|Bearer|token_hash/.test(body));
     }),
   ),

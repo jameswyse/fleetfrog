@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use ring::rand::SecureRandom;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
@@ -69,7 +70,29 @@ struct State {
     closed: bool,
 }
 
+struct TraceParent {
+    trace_id: String,
+    span_id: String,
+}
+
+impl TraceParent {
+    fn new() -> Option<Self> {
+        let mut bytes = [0; 24];
+        ring::rand::SystemRandom::new().fill(&mut bytes).ok()?;
+        let (trace, span) = bytes.split_at(16);
+        if trace == [0; 16] || span == [0; 8] {
+            return None;
+        }
+        let hex = |id: &[u8]| id.iter().map(|byte| format!("{byte:02x}")).collect();
+        Some(Self {
+            trace_id: hex(trace),
+            span_id: hex(span),
+        })
+    }
+}
+
 pub struct HubClient {
+    trace_parent: Option<TraceParent>,
     outgoing: mpsc::UnboundedSender<Message>,
     state: Arc<Mutex<State>>,
     /// Cancelled once the socket drops.
@@ -331,11 +354,17 @@ impl HubClient {
         };
 
         Ok(HubClient {
+            trace_parent: None,
             outgoing,
             state,
             dropped,
             tasks: Mutex::new(vec![pinger, writer, reader]),
         })
+    }
+
+    pub fn with_new_trace(mut self) -> Self {
+        self.trace_parent = TraceParent::new();
+        self
     }
 
     fn send_request(
@@ -352,13 +381,19 @@ impl HubClient {
 
         let id = state.next_id;
         // Effect's JSON codec writes a request without a payload as null.
-        let request = json!({
+        let mut request = json!({
             "_tag": "Request",
             "id": id,
             "tag": tag,
             "payload": payload.unwrap_or(Value::Null),
             "headers": [],
         });
+
+        if let Some(parent) = &self.trace_parent {
+            request["traceId"] = json!(parent.trace_id);
+            request["spanId"] = json!(parent.span_id);
+            request["sampled"] = json!(true);
+        }
 
         state.next_id += 1;
         state.pending.insert(id, pending);

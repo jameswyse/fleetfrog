@@ -42,7 +42,10 @@ pub async fn run(
         "Cannot read the history source. Check the source ID, machine pairing and approval.";
     const CHANGED: &str = "The source changed. Run the import again to review the new preview.";
     load_policy().map_err(|_| "Repair the agent policy before importing history.")?;
-    let client = HubClient::connect(config).await.map_err(|_| UNAVAILABLE)?;
+    let client = HubClient::connect(config)
+        .await
+        .map_err(|_| UNAVAILABLE)?
+        .with_new_trace();
     let result = async {
         let read_source = async || {
             let reply = request(

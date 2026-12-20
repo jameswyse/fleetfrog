@@ -1,5 +1,6 @@
 import { NodeHttpClient } from "@effect/platform-node";
 import { Config, ConfigProvider, Effect, Layer, Option, Schema, Tracer } from "effect";
+import { HttpClient } from "effect/http";
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
 
 const renameSteps = new Set([
@@ -24,11 +25,24 @@ const projectSteps = new Set([
   "Projects.view",
 ]);
 
-function traceDashboard(otlp: Tracer.Tracer) {
+const historyRequests = new Set(["HistorySource", "HistoryPosition", "HistoryBatch"]);
+
+const historySteps = new Set([
+  "History.source",
+  "History.position",
+  "History.append",
+  "History.transaction",
+  "History.request",
+]);
+
+function traceHub(otlp: Tracer.Tracer) {
   return Tracer.make({
     span(options) {
       const parent = Option.getOrUndefined(options.parent);
-      const request = options.kind === "server" && options.name === "RenameMachine";
+
+      const request =
+        options.kind === "server" &&
+        (options.name === "RenameMachine" || historyRequests.has(options.name));
 
       const step =
         parent?._tag === "Span" &&
@@ -36,7 +50,7 @@ function traceDashboard(otlp: Tracer.Tracer) {
         parent.name === "RenameMachine" &&
         renameSteps.has(options.name);
 
-      if (!request && !step && !projectSteps.has(options.name)) {
+      if (!request && !step && !projectSteps.has(options.name) && !historySteps.has(options.name)) {
         return new Tracer.NativeSpan(options);
       }
 
@@ -49,6 +63,28 @@ function traceDashboard(otlp: Tracer.Tracer) {
   });
 }
 
+const reads = new Set(["Sessions", "Session", "Search", "Usage"]);
+const outcomes = new Set(["Denied", "Held", "Invalid", "Conflict", "Unavailable"]);
+
+function diagnosticName({ name, attributes }: OtlpTracer.ScopeSpan["spans"][number]) {
+  if (!historySteps.has(name) && !historyRequests.has(name)) {
+    return name;
+  }
+
+  const read = attributes.find(({ key }) => key === "history.read")?.value.stringValue;
+
+  const operation =
+    name === "History.request" && read && reads.has(read) ? `History.${read}` : name;
+
+  if (attributes.some(({ key, value }) => key === "effect.fiber.interrupted" && value.boolValue)) {
+    return `${operation}.Interrupted`;
+  }
+
+  const outcome = attributes.find(({ key }) => key === "fleetfrog.outcome")?.value.stringValue;
+
+  return outcome && outcomes.has(outcome) ? `${operation}.${outcome}` : operation;
+}
+
 function withoutPrivateData(data: OtlpTracer.TraceData): OtlpTracer.TraceData {
   return {
     resourceSpans: data.resourceSpans.map(({ resource, scopeSpans }) => ({
@@ -58,8 +94,11 @@ function withoutPrivateData(data: OtlpTracer.TraceData): OtlpTracer.TraceData {
         spans: spans.map((span) => ({
           traceId: span.traceId,
           spanId: span.spanId,
-          parentSpanId: span.parentSpanId,
-          name: span.name,
+          parentSpanId:
+            historyRequests.has(span.name) || span.name === "History.request"
+              ? undefined
+              : span.parentSpanId,
+          name: diagnosticName(span),
           kind: span.kind,
           startTimeUnixNano: span.startTimeUnixNano,
           endTimeUnixNano: span.endTimeUnixNano,
@@ -76,7 +115,7 @@ function withoutPrivateData(data: OtlpTracer.TraceData): OtlpTracer.TraceData {
   };
 }
 
-export const DashboardTracing = Layer.unwrap(
+export const HubTracing = Layer.unwrap(
   Effect.gen(function* () {
     const port = yield* Config.Port("FLEETFROG_TRACE_PORT").pipe(Config.withDefault(null));
 
@@ -88,8 +127,14 @@ export const DashboardTracing = Layer.unwrap(
       OtlpTracer.make({
         url: `http://127.0.0.1:${port}/v1/traces`,
         resource: { serviceName: "fleetfrog-hub" },
-      }).pipe(Effect.map(traceDashboard)),
+      }).pipe(Effect.map(traceHub)),
     ).pipe(
+      Layer.updateService(HttpClient.HttpClient, (client) =>
+        client.pipe(
+          HttpClient.tap((response) => Effect.ignore(response.arrayBuffer)),
+          HttpClient.timeout("2 seconds"),
+        ),
+      ),
       Layer.updateService(OtlpSerialization.OtlpSerialization, (json) => ({
         ...json,
         traces: (data) => json.traces(withoutPrivateData(data)),

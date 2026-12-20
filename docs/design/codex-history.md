@@ -59,6 +59,8 @@ Check the destination, account, tool, project, folder and exclusions. Expect one
 
 If interrupted, run the import command again. The agent checks the stored prefix before resuming. Keep original files for any sessions held because of conflicting copies, mixed project folders or unreadable data. The agent holds sessions with a source line over 64 MiB. The hub also limits each filtered event to 64 MiB.
 
+To [measure an import](references.md#trace-a-history-import), start a local receiver and enable trace export on the hub before starting the trial. Collection and search work with tracing off.
+
 ## Read the history offline
 
 Stop the foreground test agent with Ctrl+C. Leave the hub running. In the original shell, list the project's sessions and check its usage.

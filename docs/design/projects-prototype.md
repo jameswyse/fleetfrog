@@ -159,7 +159,7 @@ Stop the agent. Offline copies should keep their timestamps. Change the syntheti
 
 ## Check failures and traces
 
-With Docker running, run `pnpm --filter @fleetfrog/hub test:unit src/projects src/dashboard/dashboardTracing.test.ts`. The tests cover the Domain story, concurrent links, a delayed view, command replay, revocation during live reads, owner isolation, malformed requests, offline and changed copies, and the CLI and MCP transports.
+With Docker running, run `pnpm --filter @fleetfrog/hub test:unit src/projects src/hubTracing.test.ts`. The tests cover the Domain story, concurrent links, a delayed view, command replay, revocation during live reads, owner isolation, malformed requests, offline and changed copies, and the CLI and MCP transports.
 
 Every MCP write needs a fresh lowercase UUID for `commandId`. Creating a project also needs one for `projectId`, and linking a repository or adding a reference needs one for `linkId`. Keep them before sending the request. The CLI generates missing IDs and writes them to standard error before creating a project or adding a reference. For an operation that must survive a stopped process, supply the IDs yourself and record them privately. Never reuse a command ID with different input.
 

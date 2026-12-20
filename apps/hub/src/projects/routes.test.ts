@@ -7,9 +7,9 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { traceReceiver } from "../dashboard/traceReceiver.testSupport.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { traceReceiver } from "../traceReceiver.testSupport.ts";
 import { installation, installationWithMachine } from "./installation.testSupport.ts";
 
 test(

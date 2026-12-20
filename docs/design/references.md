@@ -6,10 +6,10 @@ FleetFrog pins `effect`, `@effect/platform-node` and `@effect/sql-pg` at 4.2.1. 
 
 ## Trace a machine rename
 
-Run the [hub tracing tests](../../apps/hub/src/dashboard/dashboardTracing.test.ts) without a collector.
+Run the [hub tracing tests](../../apps/hub/src/hubTracing.test.ts) without a collector.
 
 ```sh
-pnpm --filter @fleetfrog/hub test:unit src/dashboard/dashboardTracing.test.ts
+pnpm --filter @fleetfrog/hub test:unit src/hubTracing.test.ts
 ```
 
 The tests use the dashboard RPC handlers and a temporary PostgreSQL schema. A temporary HTTP server on loopback captures the OTLP request body. A missing machine should produce a failed lookup and a typed `MachineNotFound` reply. After the machine joins, the same call should save its new name.
@@ -20,13 +20,34 @@ To inspect live spans, start a trusted local OTLP/HTTP JSON receiver on port 431
 FLEETFROG_TRACE_PORT=4318 pnpm dev:demo
 ```
 
-Open Settings, select a machine under Fleet, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record. The hub bypasses environment proxies and sends batches directly to `http://127.0.0.1:4318/v1/traces`. Stop the receiver and rename the machine again. The dashboard should still show the new name. The exporter retries in the background and temporarily stops sending after repeated failures. Restart the hub without `FLEETFROG_TRACE_PORT` to turn export off. OpenTelemetry environment variables alone cannot enable it.
+Open Settings, select a machine under Fleet, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record. The hub bypasses environment proxies and sends batches directly to `http://127.0.0.1:4318/v1/traces`. Stop the receiver and rename the machine again. The dashboard should still show the new name. The exporter gives each attempt two seconds to finish, including the response body. After three failed retries it drops queued spans and pauses for a minute. Restart the hub without `FLEETFROG_TRACE_PORT` to turn export off. OpenTelemetry environment variables alone cannot enable it.
+
+## Trace a history import
+
+In the [signed-in trial](projects-prototype.md), set `FLEETFROG_TRACE_PORT` to the port of the local receiver before starting the hub. Run the [synthetic preview and import](codex-history.md#preview-and-import-on-the-paired-machine). Filter by `HistorySource` under `fleetfrog-hub` and group by trace ID.
+
+The Rust agent generates a new trace ID for each command. The hub keeps that ID and shows each request at the top of the trace. The agent sends no spans. Older agents omit trace context, so the hub groups their requests by WebSocket connection. A gap between source checks can include reading files, waiting for confirmation and checking the preview again.
+
+| What to look for                       | How to read it                                                                                                                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `HistorySource`                        | The hub rechecks the source and folders. A preview stops here.                                                                                                                       |
+| `HistoryPosition`                      | The agent asks where to resume. A replay can finish without sending a batch.                                                                                                         |
+| `HistoryBatch`                         | Count requests to measure activity. A repeated batch can acknowledge data the hub already has.                                                                                       |
+| `History.position` or `History.append` | The time before `History.transaction` includes input checks and waiting for one of two import slots. The transaction includes acquiring a connection and committing or rolling back. |
+
+Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. If `HistorySource.Denied` appears without an inner operation, check the machine pairing. An error on `HistorySource` alone can mean the hub could not look up the machine. For `History.source.Invalid`, copy the lowercase source ID from the dashboard. For `History.source.Denied`, check the approval and folder. For `History.source.Unavailable`, check the hub and database.
+
+The hub groups source management, malformed input and requests refused before decoding under `History.request`. For reads, look for `History.Sessions`, `History.Search`, `History.Session` or `History.Usage`.
+
+`.Interrupted` means the operation ended through interruption alone. If rollback also fails, the trace shows an error. A disconnected request may already have committed. Use the normal resume check to find out.
+
+Stop the receiver and repeat the import. Check that the same sessions and usage remain visible. Export is optional and retries can deliver the same span more than once. Count each span ID once per trace. The hub never uses these IDs for access or to decide what to import.
 
 ## Add a hub operation
 
 - Declare the payload, result and expected errors in the shared RPC group. Let Effect RPC decode the request and propagate trace context. Keep access checks in the hub even when the dashboard hides a control.
 - Compose services in [HubServices](../../apps/hub/src/hubServices.ts). Use `Effect.gen` for the handler and a stable `Effect.fn("Service.operation")` name for each service call worth timing. [MachineStore.find](../../apps/hub/src/machines/machineStore.ts) keeps a missing machine distinct from a database failure. Use the existing RPC span for the handler.
-- [DashboardTracing](../../apps/hub/src/dashboard/dashboardTracing.ts) exports only the rename RPC and selected direct children. Review each new span name before adding it. Keep names independent of input. Export IDs, timing, kind and status code only, alongside fixed service and SDK metadata. Exception messages and stacks can contain input even when attributes are empty. Check the serialised bytes for both success and failure.
+- [HubTracing](../../apps/hub/src/hubTracing.ts) selects spans for machine renames, project operations and history. Use fixed names and a closed list of permitted operations and outcomes. Keep request values out of names. Export IDs, timing, kind and status code only, alongside fixed service and SDK metadata. Exception messages and stacks can contain input even when attributes are empty. Check the serialised bytes for both success and failure.
 
 ## Find an example
 
