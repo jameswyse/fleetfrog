@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain";
-import { Layer, Schema } from "effect";
+import { Equal, Layer, Schema, Struct } from "effect";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { Project, ProjectCommand, SavedLink } from "@fleetfrog/protocol/projects";
@@ -7,6 +7,7 @@ import { Project, ProjectCommand, SavedLink } from "@fleetfrog/protocol/projects
 export const SavedProject = Schema.Struct({
   ...Project.fields,
   links: Schema.Array(SavedLink),
+  awaitingFirstPath: Schema.optionalKey(Schema.Literal(true)),
   retired: Schema.Array(SavedLink.fields.linkId),
 });
 export type SavedProject = typeof SavedProject.Type;
@@ -22,6 +23,14 @@ export class EditProject extends Domain.Command("EditProject", {
   rejects: [EditConflict],
 }) {}
 
+export function pathLinkId(edit: ProjectCommand) {
+  return edit._tag === "Link" ||
+    ((edit._tag === "AddReference" || edit._tag === "EditReference") &&
+      edit.target._tag === "Folder")
+    ? edit.linkId
+    : undefined;
+}
+
 function decide(current: SavedProject | null, { owner, edit }: EditProject) {
   const version = (current?.revision ?? 0) + 1;
   const save = (project: SavedProject) => [new ProjectChanged({ owner, project })];
@@ -31,7 +40,9 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
       ? save({
           name: edit.name,
           projectId: edit.projectId,
+          awaitingFirstPath: true,
           links: [],
+          references: [],
           retired: [],
           revision: version,
         })
@@ -42,7 +53,10 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
     return new EditConflict();
   }
 
-  const next = { ...current, revision: version };
+  const next = {
+    ...(pathLinkId(edit) ? Struct.omit(current, ["awaitingFirstPath"]) : current),
+    revision: version,
+  };
 
   if (edit._tag === "Rename") {
     return current.revision === edit.revision
@@ -51,13 +65,46 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
   }
 
   const existing = current.links.find(({ linkId }) => linkId === edit.linkId);
+  const reference = current.references.find(({ linkId }) => linkId === edit.linkId);
+  const used = existing || reference || current.retired.includes(edit.linkId);
+
+  if (edit._tag === "RemoveReference") {
+    return reference?.revision === edit.revision
+      ? save({
+          ...next,
+          references: current.references.filter((item) => item !== reference),
+          retired: [...current.retired, edit.linkId],
+        })
+      : new EditConflict();
+  }
+
+  if (edit._tag === "AddReference" || edit._tag === "EditReference") {
+    const duplicate = current.references.some(
+      (item) =>
+        item.linkId !== edit.linkId &&
+        Equal.equals(item.target, edit.target) &&
+        item.resource === edit.resource &&
+        item.environment === edit.environment,
+    );
+
+    const updated = { ...Struct.omit(edit, ["_tag", "projectId", "commandId"]), revision: version };
+
+    if (edit._tag === "AddReference") {
+      return used || duplicate
+        ? []
+        : save({ ...next, references: [...current.references, updated] });
+    }
+
+    return reference?.revision !== edit.revision || duplicate
+      ? new EditConflict()
+      : save({
+          ...next,
+          references: current.references.map((item) => (item === reference ? updated : item)),
+        });
+  }
 
   if (edit._tag === "Link") {
-    if (
-      existing ||
-      current.retired.includes(edit.linkId) ||
-      current.links.some(({ key }) => key === edit.key)
-    ) {
+    if (used || current.links.some(({ key }) => key === edit.key)) {
       return [];
     }
 
@@ -96,17 +143,20 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
   });
 }
 
+export const projectKey = (owner: UserId, projectId: string) => `${owner}:${projectId}`;
+
 export class ProjectRecord extends Domain.Aggregate("Project", {
   id: Schema.String,
   state: Schema.NullOr(SavedProject),
   initial: null,
   commands: [EditProject],
-  keyOf: ({ owner, edit }) => `${owner}:${edit.projectId}`,
+  keyOf: ({ owner, edit }) => projectKey(owner, edit.projectId),
   decide: { EditProject: decide },
   evolve: { ProjectChanged: (_, event) => event.project },
 }) {}
 
 export class OwnerProjects extends Domain.View("OwnerProjects", {
+  version: 1,
   from: [ProjectRecord],
   key: UserId,
   keyOf: { ProjectChanged: ({ event }) => event.owner },

@@ -102,6 +102,13 @@ install() {
 upgrade() {
   [[ -s $state/backup && -z $(task_id Hub) && -z $(task_id RunnerPool) ]] ||
     fail "Take a stopped backup with the installed version before upgrading."
+  local pending
+  pending=$(admin -Atc "SELECT EXISTS (
+    SELECT 1 FROM runner.alchemy_domain_objects
+    WHERE object LIKE '%ProjectAggregate/%' AND key ~ '^outbox:[0-9]+$'
+  )") || fail "Could not check the runner for pending project updates."
+  [[ $pending == f ]] ||
+    fail "Project updates are pending. Start the installed version, wait for the runner and take another stopped backup before upgrading."
   docker image inspect fleetfrog-hub:v1 --format '{{.Id}}' > "$state/next-image"
   : > "$state/installed"
   mv "$state/next-image" "$state/image"

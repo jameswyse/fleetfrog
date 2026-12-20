@@ -25,6 +25,7 @@ import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
+import { ActiveProjects } from "./projects/active.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
 import { IntegrationsStore } from "./settings/integrationsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
@@ -34,7 +35,6 @@ import { T3CodeReleaseFeed } from "./t3Code/t3CodeReleaseFeed.ts";
 import { T3CodeUpdates } from "./t3Code/t3CodeUpdates.ts";
 
 const Stores = Layer.mergeAll(
-  HistoryIngest.layer,
   MachineStore.layer,
   CheckoutStore.layer,
   ActivityStore.layer,
@@ -71,6 +71,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
 );
 
 const Requests = Layer.mergeAll(
+  HistoryIngest.layer,
   ActionDispatcher.layer,
   FolderRequests.layer,
   InspectionRequests.layer,
@@ -79,6 +80,7 @@ const Requests = Layer.mergeAll(
 export const StoredServices = Requests.pipe(
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
+  Layer.provideMerge(ActiveProjects.layer),
 );
 
 export const HubServices = StoredServices.pipe(Layer.provideMerge(Database));

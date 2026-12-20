@@ -14,7 +14,10 @@ import {
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event } from "@fleetfrog/protocol/domain/history";
 
-import { HubConfig } from "../hubConfig.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { ActiveProjects } from "../projects/active.ts";
+import { snapshot } from "../projects/snapshot.ts";
+import { sourceFolders } from "./manage.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -197,14 +200,15 @@ export class HistoryIngest extends Context.Service<
   static readonly layer = Layer.effect(
     HistoryIngest,
     Effect.gen(function* () {
-      const { projects } = yield* HubConfig;
+      const store = yield* ActiveProjects;
+      const feed = yield* FleetFeed;
       const sql = yield* SqlClient.SqlClient;
       const permits = yield* Semaphore.make(2);
 
       const handler = (schema: typeof HistoryKey | typeof HistoryBatch): Receive =>
         Effect.fn("History.receive")(
           function* (machine, payload) {
-            if (projects === null) {
+            if (store === null) {
               return denied;
             }
 
@@ -248,7 +252,7 @@ export class HistoryIngest extends Context.Service<
       return HistoryIngest.of({
         source: Effect.fn("History.source")(
           function* (machine, payload) {
-            if (projects === null) {
+            if (store === null) {
               return null;
             }
 
@@ -256,11 +260,30 @@ export class HistoryIngest extends Context.Service<
               Schema.Struct({ source: SourceId }),
             )(payload);
 
-            const grant = yield* sourceFor(machine, source).pipe(
+            const approval = sourceFor(machine, source).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
             );
 
+            const grant = yield* approval;
+
             if (!grant) {
+              return null;
+            }
+
+            const projects = yield* store.forHistory(grant.owner);
+
+            if (!projects.some((project) => project.projectId === grant.project)) {
+              return null;
+            }
+
+            const { conflicts } = sourceFolders(
+              snapshot(projects, yield* feed.current),
+              machine,
+              grant.project,
+              grant.folder,
+            );
+
+            if (conflicts.has(grant.folder)) {
               return null;
             }
 
@@ -269,9 +292,19 @@ export class HistoryIngest extends Context.Service<
               Effect.flatMap(decodeFolders),
             );
 
+            const current = yield* approval;
+
+            if (!current) {
+              return null;
+            }
+
             return {
-              ...grant,
-              conflicts: Array.dedupe([...grant.conflicts, ...nested.map(({ path }) => path)]),
+              ...current,
+              conflicts: Array.dedupe([
+                ...current.conflicts,
+                ...nested.map(({ path }) => path),
+                ...conflicts,
+              ]).toSorted(),
             };
           },
           Effect.orElseSucceed(() => unavailable),

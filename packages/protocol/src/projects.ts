@@ -28,9 +28,52 @@ const link = {
   purpose: Schema.Trim.check(Schema.isMaxLength(100)),
 };
 
+export const referencePatterns = {
+  numericId: /^[1-9][0-9]{0,29}$/u,
+  slug: /^[a-z0-9][a-z0-9_\x2d]{0,99}$/u,
+  path: /^(?:\/(?!\.{1,2}(?:\/|$))[^\x2f\p{Cc}]+)+$/u,
+  site: /^(?:[a-z0-9](?:[a-z0-9\x2d]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u,
+  accountId: /^[0-9]{12}$/u,
+};
+
+const numericId = Schema.String.check(Schema.isPattern(referencePatterns.numericId));
+const slug = Schema.String.check(Schema.isPattern(referencePatterns.slug));
+
+export const ReferenceTarget = Schema.TaggedUnion({
+  Folder: {
+    machineId: Id,
+    path: Schema.String.check(Schema.isMaxLength(4096), Schema.isPattern(referencePatterns.path)),
+  },
+  JiraBoard: {
+    site: Schema.String.check(Schema.isMaxLength(253), Schema.isPattern(referencePatterns.site)),
+    boardId: numericId,
+  },
+  SentryProject: { organization: slug, projectId: numericId },
+  AwsAccount: {
+    accountId: Schema.String.check(Schema.isPattern(referencePatterns.accountId)),
+    region: Schema.optionalKey(slug),
+  },
+});
+export type ReferenceTarget = typeof ReferenceTarget.Type;
+
+const reference = {
+  linkId: Id,
+  target: ReferenceTarget,
+  label: Name,
+  purpose: Name,
+  resource: Schema.optionalKey(Name),
+  environment: Schema.optionalKey(Name),
+};
+
+export const ProjectReference = Schema.Struct({ ...reference, revision: Revision });
+export type ProjectReference = typeof ProjectReference.Type;
+
 export const ProjectCommand = Schema.TaggedUnion({
   Create: { ...command, name: Name },
   Rename: { ...command, name: Name, revision: Revision },
+  AddReference: { ...command, ...reference },
+  EditReference: { ...command, ...reference, revision: Revision },
+  RemoveReference: { ...command, linkId: Id, revision: Revision },
   Link: { ...command, ...link },
   Correct: { ...command, ...link, revision: Revision },
   Unlink: { ...command, linkId: Id, revision: Revision },
@@ -69,11 +112,23 @@ export const Project = Schema.Struct({
   name: Name,
   revision: Revision,
   links: Schema.Array(ProjectLink),
+  references: Schema.Array(ProjectReference).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
 });
 export type Project = typeof Project.Type;
 
+export function linkedFolders(project: Project) {
+  return project.references.flatMap(({ target }) =>
+    target._tag === "Folder"
+      ? [{ project: project.projectId, machineId: target.machineId, path: target.path }]
+      : [],
+  );
+}
+
 export const ProjectSnapshot = Schema.Struct({
   projects: Schema.Array(Project),
+  machines: Schema.Array(Schema.Struct({ machineId: Id, label: Schema.String })),
   repositories: Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })),
 });
 export type ProjectSnapshot = typeof ProjectSnapshot.Type;

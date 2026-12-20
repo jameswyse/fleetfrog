@@ -8,6 +8,7 @@ export const TestDatabase = Migrations.pipe(Layer.provideMerge(DisposableClient)
 export const overlapWrites = Effect.fnUntraced(function* <A, B, E, R, E2, R2>(
   first: Effect.Effect<A, E, R>,
   second: Effect.Effect<B, E2, R2>,
+  beforeCommit: Effect.Effect<unknown, E, R> = Effect.void,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const written = yield* Deferred.make<void>();
@@ -23,6 +24,8 @@ export const overlapWrites = Effect.fnUntraced(function* <A, B, E, R, E2, R2>(
           Effect.repeat({ until: (locks) => locks.length > 0 }),
         ),
       );
+
+      yield* beforeCommit;
 
       return value;
     }),

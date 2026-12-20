@@ -6,9 +6,10 @@ import { SqlClient } from "effect/sql";
 
 import { HistorySources, PurgeReceipt, SourceReceipt } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { ProjectError } from "@fleetfrog/protocol/projects";
+import { ProjectError, linkedFolders } from "@fleetfrog/protocol/projects";
 
 import type { ManageHistory } from "@fleetfrog/protocol/dashboard/history";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
@@ -24,36 +25,59 @@ export const checkHistoryAccess = Effect.fnUntraced(function* () {
   return yield* enabled ? Effect.void : Effect.fail(denied);
 });
 
+export function sourceFolders(
+  snapshot: ProjectSnapshot,
+  machine: MachineId,
+  project: string,
+  folder: string,
+) {
+  const conflicts = new Set<string>();
+  let linked = false;
+
+  for (const item of snapshot.projects) {
+    for (const link of item.links) {
+      for (const copy of link.copies) {
+        if (copy.machineId !== machine) {
+          continue;
+        }
+
+        const other = path.posix.resolve(copy.path);
+
+        if (item.projectId === project) {
+          linked ||= other === folder;
+        } else {
+          conflicts.add(other);
+        }
+      }
+    }
+
+    for (const ref of linkedFolders(item)) {
+      if (ref.machineId === machine && (ref.project !== project || ref.path !== folder)) {
+        conflicts.add(ref.path);
+      }
+    }
+  }
+
+  return { linked, conflicts };
+}
+
 export const approveSource = Effect.fnUntraced(function* (
   owner: UserId,
   input: Extract<ManageHistory, { _tag: "Approve" }>,
   snapshot: ProjectSnapshot,
 ) {
   const { machine, folder, project } = input;
+  const { linked, conflicts } = sourceFolders(snapshot, machine, project, folder);
 
-  const copies = snapshot.projects.flatMap((p) =>
-    p.links.flatMap((link) =>
-      link.copies
-        .filter((copy) => copy.machineId === machine)
-        .map((copy) => ({ project: p.projectId, path: path.posix.resolve(copy.path) })),
-    ),
-  );
-
-  if (folder === "/" || !copies.some((copy) => copy.project === project && copy.path === folder)) {
+  if (folder === "/" || !linked || conflicts.has(folder)) {
     return yield* denied;
   }
 
-  const conflicts = copies.filter((copy) => copy.project !== project).map((copy) => copy.path);
-
-  if (conflicts.includes(folder)) {
-    return yield* denied;
-  }
-
-  const nested = conflicts.filter((other) => other.startsWith(folder + "/")).toSorted();
+  const exclusions = [...conflicts].toSorted();
   const sql = yield* SqlClient.SqlClient;
 
   const [saved] = yield* sql`insert into history_sources(id,owner,machine,project,folder,conflicts)
-    values(${randomUUID()},${owner},${machine},${project},${folder},array(select jsonb_array_elements_text(${JSON.stringify(nested)}::jsonb)))
+    values(${randomUUID()},${owner},${machine},${project},${folder},array(select jsonb_array_elements_text(${JSON.stringify(exclusions)}::jsonb)))
     on conflict(owner,machine,project,folder) where active
     do update set conflicts=excluded.conflicts where history_sources.conflicts=excluded.conflicts
     returning id as source`.pipe(

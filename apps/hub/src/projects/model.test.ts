@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as InMemory from "@alchemy.run/domain/InMemory";
 import { RunWait } from "@alchemy.run/domain/Platform";
 import { probe, Story } from "@alchemy.run/domain/Story";
-import { Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -43,6 +43,7 @@ test(
       name: "Orchard Labs",
       revision: 3,
       links: [{ linkId: backend.linkId, key: backend.key, purpose: "Membership API", revision: 2 }],
+      references: [],
       retired: [],
     };
 
@@ -67,7 +68,7 @@ test(
         ProjectRecord.ref(`${owner}:${projectId}`),
         new ProjectChanged({
           owner,
-          project: { ...project, name: "Orchard", revision: 1, links: [] },
+          project: { ...project, name: "Orchard", revision: 1, links: [], awaitingFirstPath: true },
         }),
         new ProjectChanged({ owner, project: { ...project, name: "Orchard", revision: 2 } }),
         new ProjectChanged({ owner, project }),
@@ -151,7 +152,19 @@ test(
       const receipt = yield* store.execute(owner, create);
       assert.equal(receipt.status, "CatchingUp");
       assert.equal(receipt.revision, 1);
+      const pending = yield* Effect.flip(store.execute(owner, backend));
+      assert.equal(pending.reason, "Unavailable");
       yield* platform.control.drain;
+
+      const first = yield* store
+        .execute(owner, backend)
+        .pipe(Effect.provideService(RunWait, () => Effect.die("offline")));
+
+      assert.equal(first.status, "CatchingUp");
+      assert.equal((yield* Effect.flip(store.forHistory(owner))).reason, "Unavailable");
+      yield* platform.control.drain;
+      assert.deepEqual(yield* store.execute(owner, backend), { ...first, status: "Saved" });
+      assert.equal((yield* store.forHistory(owner))[0]?.links[0]?.key, backend.key);
       assert.equal((yield* store.list(owner))[0]?.name, "Orchard");
     }).pipe(
       Effect.provide(
@@ -181,3 +194,100 @@ test(
     ),
   ),
 );
+
+test(
+  "removing the last repository or replacing a folder keeps earlier receipts available without the view",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
+      const store = yield* ProjectStore;
+      yield* store.execute(owner, create);
+      const linked = yield* store.execute(owner, backend);
+      const duplicate = { ...backend, commandId: randomUUID(), linkId: randomUUID() };
+      const unchanged = yield* store.execute(owner, duplicate);
+      yield* store.execute(owner, {
+        _tag: "Unlink",
+        projectId,
+        commandId: randomUUID(),
+        linkId: backend.linkId,
+        revision: linked.revision,
+      });
+
+      const folder = {
+        _tag: "AddReference",
+        projectId: randomUUID(),
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        label: "API",
+        purpose: "Development",
+        target: { _tag: "Folder", machineId: randomUUID(), path: "/orchard/api" },
+      } as const;
+
+      yield* store.execute(owner, {
+        ...create,
+        projectId: folder.projectId,
+        commandId: randomUUID(),
+      });
+      const added = yield* store.execute(owner, folder);
+
+      const change = {
+        ...folder,
+        _tag: "EditReference",
+        revision: added.revision,
+        commandId: randomUUID(),
+        label: "Backend",
+      } as const;
+
+      const edited = yield* store.execute(owner, change);
+      yield* store.execute(owner, {
+        ...change,
+        commandId: randomUUID(),
+        revision: edited.revision,
+        target: { _tag: "JiraBoard", site: "orchard.example.test", boardId: "11" },
+      });
+
+      const offline = yield* Layer.build(Layer.fresh(domainStore)).pipe(
+        Effect.provideService(OwnerProjects, { ...view, get: () => Effect.die("offline") }),
+      );
+
+      const retry = Context.get(offline, ProjectStore);
+      assert.deepEqual(yield* retry.execute(owner, duplicate), unchanged);
+      assert.deepEqual(yield* retry.execute(owner, folder), { ...added, status: "CatchingUp" });
+      assert.deepEqual(yield* retry.execute(owner, change), { ...edited, status: "CatchingUp" });
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        domainStore.pipe(
+          Layer.provideMerge(Projects.layer(Handlers)),
+          Layer.provide(InMemory.InMemory),
+        ),
+      ),
+    ),
+  ),
+);
+
+test("the runner reads repository-only Orchard state, events and owner views", () => {
+  const old = {
+    projectId,
+    name: "Orchard",
+    revision: 2,
+    retired: [],
+    links: [{ key: backend.key, linkId: backend.linkId, purpose: "Backend", revision: 2 }],
+  };
+
+  const expected = { ...old, references: [] };
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(ProjectRecord.definition.state));
+  assert.deepEqual(decode(old), expected);
+
+  const event = Schema.decodeUnknownSync(Schema.toCodecJson(ProjectChanged))({
+    _tag: "ProjectChanged",
+    owner,
+    project: old,
+  });
+
+  assert.deepEqual(event.project, expected);
+  const state = OwnerProjects.definition.state;
+  assert(state);
+  const view = Schema.decodeUnknownSync(Schema.toCodecJson(state));
+  assert.deepEqual(view([old]), [expected]);
+});

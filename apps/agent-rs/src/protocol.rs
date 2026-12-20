@@ -1160,7 +1160,7 @@ mod tests {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HistorySource {
     pub owner: String,

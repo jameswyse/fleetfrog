@@ -19,9 +19,11 @@ history_request() {
 projects read --project-id "$project" | jq '.links[].copies[] | {machineId,path}'
 ```
 
-Set `machine` and `folder` to the exact machine ID and absolute checkout path from the same copy. Approve only the folder you intend to import. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. A missing link can cause `Denied`. A missing conflict can put a nested session in the wrong project. Keep the links stable during import.
+Set `machine` and `folder` to the exact machine ID and absolute checkout path from the same copy. Approve only the folder you intend to import. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `Unavailable`. Retry after the edit appears. Keep the links stable during import.
 
-Approve one checkout at a time. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. If two projects link to the exact same folder, resolve the conflict before the hub can approve that folder.
+Approve one checkout at a time. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
+
+The paired agent receives possible exclusions from the owner's projects on that machine so it can check where aliases lead. It excludes nested manual folders even within the same project. If it cannot check a path, repair the link or permissions and try again. Removing a reference leaves its saved exclusion in place until you stop the source. After confirmation the agent checks the exclusions and the previewed sessions again. If either changed, run the import again to review the new preview. An upload already underway keeps the exclusions you confirmed.
 
 The agent checks both recorded paths and where they resolve on disk today. It holds a session locally if a link is broken or the path goes up through a folder that no longer exists. It cannot reconstruct an earlier link target or a checkout the machine never reported.
 

@@ -56,7 +56,7 @@ const setup = Effect.gen(function* () {
   );
 
   const session = SessionId.make(randomUUID());
-  const key = { source, session };
+  const key = { source, session, version: 2 };
   const position = { pieces: 0, chain: "" };
   const permit = { _tag: "Permit", grant: reader.id, read: true };
   assert.equal((yield* post(path, owner, permit)).status, 200);
@@ -205,6 +205,17 @@ test(
       const { history, machineId, owner, reader, post, key, position, approve, create } =
         yield* setup;
 
+      const legacy = { source: key.source, session: key.session };
+      assert.equal((yield* history.position(machineId, legacy))._tag, "Denied");
+      assert.equal(
+        (yield* history.append(machineId, {
+          ...legacy,
+          position,
+          target: 2,
+          pieces: [header, call],
+        }))._tag,
+        "Denied",
+      );
       const start = { ...key, position, target: 2, pieces: [header, call] };
       assert.equal(
         (yield* history.append(machineId, { ...start, pieces: [header, "invalid\n"] }))._tag,
@@ -227,6 +238,42 @@ test(
       assert.deepEqual((yield* reader.client.searchHistory(search)).hits, []);
       yield* create(randomUUID());
       assert.equal((yield* post(path, owner, approve)).status, 403);
+      assert.equal(yield* history.source(machineId, { source }), null);
+    }),
+  ),
+);
+
+test(
+  "an unrelated project cannot make a saved source available after its project disappears",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, database } = yield* setup;
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sources set project=${randomUUID()}, folder='/older' where id=${key.source}`,
+      ).pipe(Effect.provide(database));
+
+      assert.equal(yield* history.source(machineId, { source: key.source }), null);
+    }),
+  ),
+);
+
+test(
+  "stopping an import while the agent waits for checkouts withholds the source",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, database } = yield* setup;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+
+        const [, source] = yield* overlapWrites(
+          sql`lock table checkouts in access exclusive mode`,
+          history.source(machineId, { source: key.source }),
+          sql`update history_sources set active=false where id=${key.source}`,
+        );
+
+        assert.equal(source, null);
+      }).pipe(Effect.provide(database));
     }),
   ),
 );
@@ -341,10 +388,10 @@ test(
           Effect.provide(database),
         );
         assert.deepEqual(yield* history.append(machineId, next), { _tag: "Unavailable" });
-        assert.deepEqual(
-          yield* history.position(machineId, { source: key.source, session: next.session }),
-          { _tag: "Position", position },
-        );
+        assert.deepEqual(yield* history.position(machineId, { ...key, session: next.session }), {
+          _tag: "Position",
+          position,
+        });
         const error = yield* Effect.flip(reader.client.searchHistory({ text }));
         assert.equal(error.reason, "Unavailable");
         assert.notContains(JSON.stringify(error), text);
@@ -640,7 +687,7 @@ test(
       ] as const) {
         assert.equal(
           (yield* history.append(machineId, {
-            source: key.source,
+            ...key,
             session,
             position,
             pieces,
@@ -752,7 +799,7 @@ test(
         const session = SessionId.make(randomUUID());
         assert.equal(
           (yield* history.append(machineId, {
-            source: key.source,
+            ...key,
             session,
             position,
             target: 2,
@@ -774,8 +821,8 @@ test(
 
       assert.equal(
         (yield* history.append(machineId, {
+          ...key,
           source,
-          session: key.session,
           position,
           target: 2,
           pieces: [header, usage],
@@ -793,6 +840,92 @@ test(
         summary.find((row) => row.project === second),
         { sessions: 1, ...counts },
       );
+    }),
+  ),
+);
+
+test(
+  "manual folders exclude nested work from an approved source without authorising imports",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, editor, owner, post, approve } = yield* setup;
+      const projectId = randomUUID();
+      const nested = folder + "/design";
+      yield* editor.client.execute({
+        _tag: "Create",
+        projectId,
+        name: "Design",
+        commandId: randomUUID(),
+      });
+
+      const add = {
+        _tag: "AddReference",
+        projectId,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { _tag: "Folder", machineId, path: nested },
+        label: "Designs",
+        purpose: "Artwork",
+      } as const;
+
+      const before = yield* history.source(machineId, { source: key.source });
+      assert(before && "conflicts" in before);
+      assert.deepEqual(before.conflicts, []);
+      yield* editor.client.execute(add);
+      const after = yield* history.source(machineId, { source: key.source });
+      assert(after && "conflicts" in after);
+      assert.deepEqual(after.conflicts, [nested]);
+      assert.equal(
+        (yield* post(path, owner, { ...approve, project: projectId, folder: nested })).status,
+        403,
+      );
+      assert.equal((yield* post(path, owner, approve)).status, 409);
+      yield* post(path, owner, { _tag: "Stop", source: key.source });
+      const fresh = yield* post(path, owner, approve);
+      assert.equal(fresh.status, 200);
+
+      const input = yield* Schema.decodeUnknownEffect(Schema.Struct({ source: SourceId }))(
+        yield* Effect.promise(() => fresh.json()),
+      );
+
+      const approved = yield* history.source(machineId, input);
+      assert(approved && "conflicts" in approved);
+      assert.deepEqual(approved.conflicts, [nested]);
+      const alias = "/private-path";
+      const aliasId = randomUUID();
+
+      const linked = yield* editor.client.execute({
+        ...add,
+        commandId: randomUUID(),
+        linkId: aliasId,
+        target: { ...add.target, path: alias },
+      });
+
+      const changed = yield* history.source(machineId, input);
+      assert(changed && "conflicts" in changed);
+      assert.deepEqual(changed.conflicts, [alias, nested]);
+      yield* post(path, owner, { _tag: "Stop", source: input.source });
+      const reapproved = yield* post(path, owner, approve);
+      const active = yield* Effect.promise(() => reapproved.json());
+      yield* editor.client.execute({
+        _tag: "RemoveReference",
+        projectId,
+        commandId: randomUUID(),
+        linkId: aliasId,
+        revision: linked.revision,
+      });
+      const retained = yield* history.source(machineId, active);
+      assert(retained && "conflicts" in retained);
+      assert.deepEqual(retained.conflicts, [alias, nested]);
+      assert.equal((yield* post(path, owner, approve)).status, 409);
+      yield* editor.client.execute({
+        ...add,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { ...add.target, path: folder },
+      });
+      assert.equal(yield* history.source(machineId, active), null);
+      assert.equal((yield* post(path, owner, approve)).status, 403);
     }),
   ),
 );

@@ -1,8 +1,10 @@
 import { Redacted } from "effect";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { linkedFolders } from "@fleetfrog/protocol/projects";
 
-import { action, panel, primary, projectName, row } from "./reader.ts";
+import { projectName, visibleSpaces } from "../privateProjects/projectLabels.ts";
+import { action, panel, primary, row } from "./reader.ts";
 import { Message, readReceipts } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
@@ -26,6 +28,46 @@ function checkouts(data: ProjectSnapshot | null) {
 
 export function management(h: H, data: ProjectSnapshot | null, sources: Sources) {
   const copies = checkouts(data);
+  const folders = [...copies, ...(data?.projects.flatMap(linkedFolders) ?? [])];
+
+  const shared = (project: string, machine: string | null, path: string) =>
+    folders.some(
+      (other) => other.project !== project && other.machineId === machine && other.path === path,
+    );
+
+  const conflict = () =>
+    h.p
+      .class("text-changes")
+      .children("Resolve the shared folder in Projects before importing history.");
+
+  function instructions(source: Sources[number], status: string) {
+    if (!source.active) {
+      return h.p.class("text-xs text-ink-muted").children(source.id);
+    }
+
+    if (!data?.projects.some((project) => project.projectId === source.project)) {
+      return h.p
+        .class("text-ink-muted")
+        .children("Project unavailable. Refresh to check its folders before importing.");
+    }
+
+    if (shared(source.project, source.machine, source.folder)) {
+      return conflict();
+    }
+
+    return h.div
+      .class("space-y-1 rounded-md bg-fill p-3")
+      .children(
+        h.p.class("font-medium").children("Approved · ", status),
+        h.p
+          .class("text-ink-muted")
+          .children(
+            "Use a v1 agent built from the same revision as the hub. Keep the account, FLEETFROG_INSTANCE and FLEETFROG_CONFIG_DIR you used to pair this machine. Check the folder and exclusions before typing import.",
+          ),
+        h.code.class("block text-xs").children(`fleetfrog history preview ${source.id}`),
+        h.code.class("block text-xs").children(`fleetfrog history import ${source.id}`),
+      );
+  }
 
   const available = copies.filter(
     (copy) =>
@@ -73,7 +115,7 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
                           " · ",
                           copy?.machine ?? source.machine ?? "Removed machine",
                         ),
-                      h.p.class("font-mono text-xs").children(source.folder),
+                      h.p.class("font-mono text-xs").children(visibleSpaces(source.folder)),
                     ),
                   source.active
                     ? h.button
@@ -82,24 +124,7 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
                         .children("Stop imports")
                     : h.span.class("text-ink-muted").children("Stopped"),
                 ),
-                source.active
-                  ? h.div
-                      .class("space-y-1 rounded-md bg-fill p-3")
-                      .children(
-                        h.p.class("font-medium").children("Approved · ", status),
-                        h.p
-                          .class("text-ink-muted")
-                          .children(
-                            "Use the same v1 binary, account, FLEETFROG_INSTANCE and FLEETFROG_CONFIG_DIR you used to pair this machine. Check the folder and exclusions before typing import.",
-                          ),
-                        h.code
-                          .class("block text-xs")
-                          .children(`fleetfrog history preview ${source.id}`),
-                        h.code
-                          .class("block text-xs")
-                          .children(`fleetfrog history import ${source.id}`),
-                      )
-                  : h.p.class("text-xs text-ink-muted").children(source.id),
+                instructions(source, status),
               );
           }),
         ),
@@ -132,17 +157,10 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
                           copy.online ? "Online" : "Offline",
                           copy.archived ? " · Archived" : "",
                         ),
-                      h.p.class("font-mono text-xs").children(copy.path),
+                      h.p.class("font-mono text-xs").children(visibleSpaces(copy.path)),
                     ),
-                  copies.some(
-                    (other) =>
-                      other.project !== copy.project &&
-                      other.machineId === copy.machineId &&
-                      other.path === copy.path,
-                  )
-                    ? h.p
-                        .class("text-changes")
-                        .children("Resolve the shared folder in Projects before approval.")
+                  shared(copy.project, copy.machineId, copy.path)
+                    ? conflict()
                     : h.button
                         .class(action)
                         .on(
@@ -231,13 +249,13 @@ export function confirmation(
       case "Approve":
         return [
           "Approve source",
-          `${projectName(data, change.project)} · ${checkouts(data).find((c) => c.machineId === change.machine)?.machine ?? change.machine} · ${change.machine} · ${change.folder}`,
+          `${projectName(data, change.project)} · ${checkouts(data).find((c) => c.machineId === change.machine)?.machine ?? change.machine} · ${change.machine} · ${visibleSpaces(change.folder)}`,
           "This lets the paired machine import matching Codex sessions, including archives, into this project. Filtering can miss secrets. You still need to preview and confirm on the machine.",
         ];
       case "Stop":
         return [
           "Stop imports",
-          `${source?.machine ?? ""} · ${source?.folder ?? ""} · ${change.source}`,
+          `${source?.machine ?? ""} · ${visibleSpaces(source?.folder ?? "")} · ${change.source}`,
           "The hub will refuse further imports from this source. Existing history stays searchable.",
         ];
 

@@ -97,7 +97,13 @@ pnpm exec bash tools/hosting/host.sh upgrade
 pnpm exec bash tools/hosting/host.sh check
 ```
 
-Expect three services at `1/1` with no published ports. Verify the project and agent identity before publishing. If the upgrade fails, keep the manager private, stop the applications and restore the backup elsewhere. Never start older code against a database that may have migrated.
+If the command reports pending project updates, it stopped before changing the installation. Run `start` from the installed checkout and keep the manager private. Wait for the last saved projects and edits to appear. Take another stopped backup in a new directory, then retry the upgrade from the new checkout.
+
+Expect three services at `1/1` with no published ports. Verify the project and agent identity before publishing. If the upgrade fails after it starts, keep the manager private, stop the applications and restore the backup elsewhere. Never start older code against a database that may have migrated.
+
+After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
+
+Before importing Codex history, rebuild the [trial agent](#pair-a-trial-agent-alongside-0x) from the same v1 revision as the hub. Keep the same instance and config directory to reuse the pairing. Older trial agents can preview history but the hub rejects their uploads because they skip the final folder check. If the old agent reports "Codex import paused", run the import again with the rebuilt agent. Review the new preview before confirming.
 
 ## Restore offline and review access
 

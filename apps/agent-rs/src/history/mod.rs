@@ -38,23 +38,45 @@ pub async fn run(
 ) -> Result<(), &'static str> {
     const UNAVAILABLE: &str =
         "Cannot read the Codex source. Check the source ID, machine pairing and approval.";
+    const CHANGED: &str = "The source changed. Run the import again to review the new preview.";
     load_policy().map_err(|_| "Repair the agent policy before importing history.")?;
     let client = HubClient::connect(config).await.map_err(|_| UNAVAILABLE)?;
     let result = async {
-        let reply = request(
-            &client,
-            "HistorySource",
-            serde_json::json!({"source":source}),
-        )
-        .await
-        .ok_or(UNAVAILABLE)?;
-        let target: HistorySource = serde_json::from_value(reply).map_err(|_| UNAVAILABLE)?;
-        let url = config.agent_url.clone();
-        let approved = tokio::task::spawn_blocking(move || review(url, target, operation))
+        let read_source = async || {
+            let reply = request(
+                &client,
+                "HistorySource",
+                serde_json::json!({"source":source}),
+            )
             .await
-            .map_err(|_| "Cannot preview history. Check the local Codex files.")??;
-        if let Some(preview) = approved {
-            upload::run(&client, source, preview).await?;
+            .ok_or(UNAVAILABLE)?;
+            let source = serde_json::from_value::<HistorySource>(reply).map_err(|_| UNAVAILABLE)?;
+            tokio::task::spawn_blocking(move || resolve_conflicts(source))
+                .await
+                .map_err(|_| UNAVAILABLE)?
+                .map_err(|_| "Cannot check the project folders. Check for broken links and unreadable paths.")
+        };
+        let target = read_source().await?;
+        let url = config.agent_url.clone();
+        let (target, approved) = tokio::task::spawn_blocking(move || {
+            let approved = review(url, &target, operation)?;
+            Ok::<_, &'static str>((target, approved))
+        })
+        .await
+        .map_err(|_| "Cannot preview history. Check the local Codex files.")??;
+        if let Some((home, preview)) = approved {
+            let current = read_source().await?;
+            if current != target {
+                return Err(CHANGED);
+            }
+            let confirmed = tokio::task::spawn_blocking(move || preview.recheck(&home, &current))
+                .await
+                .map_err(|_| UNAVAILABLE)?
+                .ok_or(CHANGED)?;
+            if read_source().await? != target {
+                return Err(CHANGED);
+            }
+            upload::run(&client, source, confirmed).await?;
         }
         Ok(())
     }
@@ -63,11 +85,29 @@ pub async fn run(
     result
 }
 
+fn resolve_conflicts(mut source: HistorySource) -> io::Result<HistorySource> {
+    let folder = paths::resolve_existing(&source.folder)?;
+    let mut conflicts = Vec::new();
+    for path in source.conflicts {
+        let resolved = paths::resolve_existing(&path)?;
+        if paths::is_within(&path, &source.folder) {
+            conflicts.push(path);
+        }
+        if paths::is_within(&resolved, &folder) {
+            conflicts.push(resolved);
+        }
+    }
+    conflicts.sort();
+    conflicts.dedup();
+    source.conflicts = conflicts;
+    Ok(source)
+}
+
 fn review(
     url: String,
-    target: HistorySource,
+    target: &HistorySource,
     operation: Operation,
-) -> Result<Option<Preview>, &'static str> {
+) -> Result<Option<(PathBuf, Preview)>, &'static str> {
     let home = PathBuf::from(
         paths::env("CODEX_HOME").unwrap_or_else(|| paths::join(&paths::home(), ".codex")),
     );
@@ -78,7 +118,7 @@ fn review(
     for folder in &target.conflicts {
         println!("Excluded folder {folder:?}");
     }
-    let preview = preview(&home, &target);
+    let preview = preview(&home, target);
     for (name, archived) in [("Active", false), ("Archived", true)] {
         let matches = preview
             .sessions
@@ -108,7 +148,7 @@ fn review(
         .flush()
         .and_then(|_| io::stdin().read_line(&mut answer))
         .map_err(|_| "Cannot read confirmation. Run the import again in a terminal.")?;
-    Ok((answer.trim() == "import").then_some(preview))
+    Ok((answer.trim() == "import").then_some((home, preview)))
 }
 
 #[cfg(test)]

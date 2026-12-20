@@ -2,6 +2,7 @@ import { Redacted } from "effect";
 
 import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history";
 
+import { projectName } from "../privateProjects/projectLabels.ts";
 import { Message, part } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
@@ -31,21 +32,6 @@ const input =
 
 const number = new Intl.NumberFormat();
 type H = Html.H<Message>;
-
-export function projectName(snapshot: ProjectSnapshot | null, id: string) {
-  const projects = snapshot?.projects ?? [];
-  const project = projects.find((p) => p.projectId === id);
-
-  if (!project) {
-    return id;
-  }
-
-  const prefix = id.slice(0, 8);
-
-  const ambiguous = projects.some((p) => p.projectId !== id && p.projectId.startsWith(prefix));
-
-  return `${project.name} · ${ambiguous ? id : prefix}`;
-}
 
 export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
   const projects = data?.projects ?? [];

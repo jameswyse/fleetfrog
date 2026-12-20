@@ -1,12 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import { InMemory } from "@alchemy.run/domain/InMemory";
-import { Cause, DateTime, Effect, Layer, Schema } from "effect";
+import { Cause, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { ManageHistory } from "@fleetfrog/protocol/dashboard/history";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, ProjectError } from "@fleetfrog/protocol/projects";
@@ -16,14 +14,9 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { approveSource, checkHistoryAccess, manageHistory } from "../history/manage.ts";
 import { readHistory } from "../history/read.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
-import { HubConfig } from "../hubConfig.ts";
-import { Handlers, Projects } from "./model.ts";
-import { domainStore, ProjectStore } from "./store.ts";
-
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
-import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
-
-import type { SavedProject } from "./model.ts";
+import { ActiveProjects } from "./active.ts";
+import { snapshot } from "./snapshot.ts";
+import { ProjectStore } from "./store.ts";
 
 const Access = Schema.Literals(["read", "edit"]);
 
@@ -88,52 +81,6 @@ const authorize = Effect.fn("Projects.authorize")(function* (
 
   return grant;
 });
-
-function snapshot(saved: readonly SavedProject[], fleet: Fleet): ProjectSnapshot {
-  const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
-
-  const checkouts = new Map<string, Fleet["repositories"][number]["checkouts"]>(
-    fleet.repositories.map((repo) => [repo.key, repo.checkouts]),
-  );
-
-  for (const repo of fleet.archive) {
-    checkouts.set(repo.key, [...(checkouts.get(repo.key) ?? []), ...repo.checkouts]);
-  }
-
-  return {
-    repositories: fleet.repositories.map(({ key, label }) => ({ key, label })),
-    projects: saved.map(({ projectId, name, revision, links }) => ({
-      projectId,
-      name,
-      revision,
-      links: links.map((link) => ({
-        ...link,
-        copies: (checkouts.get(link.key) ?? []).flatMap(({ machineId, checkout }) => {
-          const machine = machines.get(machineId);
-
-          if (!machine) {
-            return [];
-          }
-
-          const head = checkout.status._tag === "Read" ? checkout.status.git.head : null;
-
-          return [
-            {
-              machineId,
-              machine: machineLabel(machine),
-              path: checkout.path,
-              worktree: checkout.worktree._tag === "Linked" ? checkout.worktree.mainPath : null,
-              branch: head && head._tag !== "Detached" ? head.name : null,
-              archived: checkout.placement._tag === "Archive",
-              online: machine.connection._tag === "Online",
-              observedAt: DateTime.formatIso(checkout.scannedAt),
-            },
-          ];
-        }),
-      })),
-    })),
-  };
-}
 
 function post<A, R>(
   path: `/${string}`,
@@ -231,7 +178,7 @@ const history = post(
         input._tag === "Approve"
           ? yield* Effect.gen(function* () {
               const owner = yield* signedIn(request);
-              const saved = yield* ProjectStore.use((store) => store.list(owner));
+              const saved = yield* ProjectStore.use((store) => store.forHistory(owner));
 
               return {
                 owner,
@@ -280,9 +227,9 @@ const history = post(
 const operations = post(
   "/rpc/projects",
   Effect.fn("Projects.operation")(function* (request) {
-    const input = yield* HttpServerRequest.schemaBodyJson(Schema.NullOr(ProjectCommand)).pipe(
-      Effect.mapError(() => invalid),
-    );
+    const input = yield* HttpServerRequest.schemaBodyJson(Schema.NullOr(ProjectCommand), {
+      onExcessProperty: "error",
+    }).pipe(Effect.mapError(() => invalid));
 
     const { owner, access } = yield* authorize(request);
     const store = yield* ProjectStore;
@@ -308,19 +255,14 @@ const operations = post(
 
 export const ProjectRoutes = Layer.unwrap(
   Effect.gen(function* () {
-    const { projects } = yield* HubConfig;
+    const projects = yield* ActiveProjects;
 
     if (projects === null) {
       return Layer.empty;
     }
 
-    const platform =
-      projects === "memory"
-        ? Projects.layer(Handlers).pipe(Layer.provide(InMemory))
-        : (yield* Effect.promise(() => import("./cluster.ts"))).clusterLayer;
-
-    const store = domainStore.pipe(Layer.provide(platform));
-
-    return Layer.mergeAll(grants, operations, history).pipe(HttpRouter.provideRequest(store));
+    return Layer.mergeAll(grants, operations, history).pipe(
+      HttpRouter.provideRequest(Layer.succeed(ProjectStore, projects)),
+    );
   }),
 );

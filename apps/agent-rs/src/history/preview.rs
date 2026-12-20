@@ -29,6 +29,20 @@ pub struct Preview {
     pub incomplete: usize,
 }
 
+impl Preview {
+    pub fn recheck(mut self, home: &Path, source: &HistorySource) -> Option<Self> {
+        let mut current = preview(home, source);
+        for (id, session) in &mut self.sessions {
+            let eligible = current.sessions.remove(id)?;
+            if !eligible.lines.starts_with(&session.lines) {
+                return None;
+            }
+            session.path = eligible.path;
+        }
+        Some(self)
+    }
+}
+
 struct Zstd(StreamingDecoder<BufReader<File>, FrameDecoder>);
 
 impl Read for Zstd {

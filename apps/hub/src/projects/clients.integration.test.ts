@@ -235,3 +235,124 @@ test(
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
+
+test(
+  "CLI references reach a fresh MCP client and require the observed revision and a current edit grant",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn, post } = yield* installation;
+      const owner = yield* signIn("owner");
+      const { client, env, id } = yield* grant(owner, "edit");
+      const reader = yield* grant(owner, "read");
+      const projectId = crypto.randomUUID();
+      const linkId = crypto.randomUUID();
+      yield* client.execute({
+        _tag: "Create",
+        projectId,
+        name: "Orchard",
+        commandId: crypto.randomUUID(),
+      });
+      assert.deepEqual((yield* client.read).projects[0]?.references, []);
+
+      const reference = {
+        linkId,
+        target: { _tag: "AwsAccount", accountId: "012345678901", region: "ap-southeast-2" },
+        label: "Orchard staging",
+        resource: "API",
+        environment: "staging",
+        purpose: "Deploy",
+      } as const;
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const receipt = yield* spawner.string(
+        ChildProcess.make(
+          process.execPath,
+          [
+            "src/projects/cli.ts",
+            "add-reference",
+            "--project-id",
+            projectId,
+            "--link-id",
+            linkId,
+            "--target",
+            JSON.stringify(reference.target),
+            "--label",
+            reference.label,
+            "--resource",
+            "API",
+            "--environment",
+            "staging",
+            "--purpose",
+            "Deploy",
+          ],
+          { env },
+        ),
+      );
+
+      assert.match(JSON.parse(receipt), { status: "Saved", revision: 2 });
+
+      const duplicate = {
+        ...reference,
+        _tag: "AddReference",
+        projectId,
+        commandId: crypto.randomUUID(),
+        linkId: crypto.randomUUID(),
+        purpose: "Replace",
+      } as const;
+
+      assert.equal((yield* client.execute(duplicate)).status, "Unchanged");
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
+
+      const call = (name: string, args: Schema.JsonObject) => {
+        const tool = tools.find((item) => item.name === name);
+        assert(tool);
+
+        return mcp.callTool({ tool, arguments: args });
+      };
+
+      assert.match((yield* call("read", { projectId })).structuredContent, {
+        references: [{ ...reference, revision: 2 }],
+      });
+
+      const edit = {
+        ...reference,
+        projectId,
+        commandId: crypto.randomUUID(),
+        revision: 2,
+        label: "Test API",
+      };
+
+      assert.equal(
+        (yield* Effect.flip(reader.client.execute({ _tag: "EditReference", ...edit }))).reason,
+        "Denied",
+      );
+      const update = call("edit-reference", edit);
+      const saved = (yield* update).structuredContent;
+      assert.match(saved, { status: "Saved", revision: 3 });
+      const stale = { ...edit, commandId: crypto.randomUUID() };
+      assert.contains(JSON.stringify(yield* call("edit-reference", stale)), "Conflict");
+      const remove = { projectId, linkId, revision: 2, commandId: crypto.randomUUID() };
+      assert.contains(JSON.stringify(yield* call("remove-reference", remove)), "Conflict");
+      assert.match((yield* reader.client.read).projects[0]?.references, [{ label: "Test API" }]);
+      assert.match(
+        (yield* call("remove-reference", {
+          ...remove,
+          revision: 3,
+          commandId: crypto.randomUUID(),
+        })).structuredContent,
+        { status: "Saved" },
+      );
+      assert.deepEqual((yield* update).structuredContent, saved);
+      assert.match(
+        (yield* call("add-reference", { ...reference, projectId, commandId: crypto.randomUUID() }))
+          .structuredContent,
+        { status: "Unchanged" },
+      );
+      assert.deepEqual((yield* reader.client.read).projects[0]?.references, []);
+      yield* post("/rpc/projects/grants", owner, { revoke: id });
+      assert.contains(JSON.stringify(yield* update), "Denied");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

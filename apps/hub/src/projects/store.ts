@@ -1,8 +1,18 @@
-import { Cause, Context, Effect, Layer, Option } from "effect";
+import { InMemory } from "@alchemy.run/domain/InMemory";
+import { Cause, Context, Effect, Layer, Option, Schedule } from "effect";
 
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
-import { EditProject, OwnerProjects, ProjectRecord } from "./model.ts";
+import { HubConfig } from "../hubConfig.ts";
+import {
+  EditProject,
+  Handlers,
+  OwnerProjects,
+  ProjectRecord,
+  Projects,
+  pathLinkId,
+  projectKey,
+} from "./model.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
@@ -13,6 +23,7 @@ export class ProjectStore extends Context.Service<
   ProjectStore,
   {
     readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
+    readonly forHistory: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
     readonly execute: (
       owner: UserId,
       edit: ProjectCommand,
@@ -28,14 +39,67 @@ export const domainStore = Layer.effect(ProjectStore)(
     const records = yield* ProjectRecord;
     const view = yield* OwnerProjects;
 
-    return ProjectStore.of({
-      list: Effect.fn("Projects.list")(function* (owner) {
+    const list = Effect.fn("Projects.list")(
+      function* (owner: UserId) {
+        const { complete } = yield* view.history;
         const projects = yield* view.get(owner).pipe(Effect.mapError(() => unavailable));
 
+        if (!complete) {
+          return yield* unavailable;
+        }
+
         return Option.getOrElse(projects, () => []);
-      }),
+      },
+      Effect.retry({ schedule: Schedule.exponential("25 millis"), times: 6 }),
+    );
+
+    return ProjectStore.of({
+      list,
+      forHistory: Effect.fn("Projects.forHistory")(
+        function* (owner) {
+          const projects = yield* list(owner);
+
+          if (projects.length === 0) {
+            return yield* unavailable;
+          }
+
+          yield* Effect.forEach(
+            projects,
+            Effect.fnUntraced(function* ({ projectId, revision }) {
+              const current = yield* records.get(projectKey(owner, projectId));
+
+              return yield* current?.revision === revision ? Effect.void : Effect.fail(unavailable);
+            }),
+            { concurrency: 4, discard: true },
+          );
+
+          return projects;
+        },
+        Effect.timeout("5 seconds"),
+        Effect.mapError(() => unavailable),
+      ),
       execute: Effect.fn("Projects.commit")(function* (owner, edit) {
         const { projectId, commandId } = edit;
+
+        const pathId = pathLinkId(edit);
+
+        if (pathId) {
+          const current = yield* records.get(projectKey(owner, projectId));
+
+          if (!current) {
+            return yield* conflict;
+          }
+
+          if (
+            current.awaitingFirstPath &&
+            (edit._tag === "EditReference" ||
+              !current.references.some(({ linkId }) => linkId === pathId)) &&
+            !current.retired.includes(pathId) &&
+            !(yield* list(owner)).some((item) => item.projectId === projectId)
+          ) {
+            return yield* unavailable;
+          }
+        }
 
         const receipt = yield* records
           .send(new EditProject({ owner, edit }), { commandId })
@@ -63,5 +127,18 @@ export const domainStore = Layer.effect(ProjectStore)(
         return { ...saved, status };
       }),
     });
+  }),
+);
+
+export const configuredStore = Layer.unwrap(
+  Effect.gen(function* () {
+    const { projects } = yield* HubConfig;
+
+    const platform =
+      projects === "cluster"
+        ? (yield* Effect.promise(() => import("./cluster.ts"))).clusterLayer
+        : Projects.layer(Handlers).pipe(Layer.provide(InMemory));
+
+    return domainStore.pipe(Layer.provide(platform));
   }),
 );
