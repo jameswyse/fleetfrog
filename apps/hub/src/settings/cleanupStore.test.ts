@@ -5,9 +5,9 @@ import { assert, describe, test } from "ubqtest";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { CleanupStore } from "../../settings/cleanupStore.ts";
-import { PollingStore } from "../../settings/pollingStore.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { CleanupStore } from "./cleanupStore.ts";
+import { PollingStore } from "./pollingStore.ts";
 
 import type { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
@@ -18,20 +18,19 @@ const polling: PollingSettings = {
   githubSeconds: 300,
 };
 
-const migratedDatabase = upgradedTestDatabase(
-  "0016",
+const withPolling = Layer.effectDiscard(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
     yield* sql`insert into settings ${sql.insert({ id: 1, polling_json: JSON.stringify(polling) })}`;
   }),
-);
+).pipe(Layer.provideMerge(TestDatabase));
 
 const Stores = Layer.merge(CleanupStore.layer, PollingStore.layer);
 
-describe("0016_cleanup_settings", () => {
+describe("cleanupStore", () => {
   test(
-    "reads the default ignored branches from a database saved before the change",
+    "reads the default ignored branches when only polling settings are stored",
     testEffect(() =>
       Effect.gen(function* () {
         const cleanup = yield* CleanupStore;
@@ -39,7 +38,7 @@ describe("0016_cleanup_settings", () => {
 
         assert.deepEqual(yield* SubscriptionRef.get(cleanup.settings), defaultCleanupSettings);
         assert.deepEqual(yield* SubscriptionRef.get(stored.settings), polling);
-      }).pipe(Effect.provide(Stores.pipe(Layer.provideMerge(migratedDatabase)))),
+      }).pipe(Effect.provide(Stores.pipe(Layer.provideMerge(withPolling)))),
     ),
   );
 
@@ -66,7 +65,7 @@ describe("0016_cleanup_settings", () => {
         }).pipe(Effect.provide(Stores, { local: true }));
 
         assert.deepEqual(reloaded, { cleanup: edited, polling });
-      }).pipe(Effect.provide(migratedDatabase)),
+      }).pipe(Effect.provide(withPolling)),
     ),
   );
 });

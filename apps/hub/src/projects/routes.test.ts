@@ -7,7 +7,6 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { traceReceiver } from "../dashboard/traceReceiver.testSupport.ts";
-import { Database } from "../persistence/database.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { installation, installationWithMachine } from "./installation.testSupport.ts";
 
@@ -119,15 +118,15 @@ test(
   "a private installation refuses anonymous administration even after disabling the feature",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { dataDirectory, post, signIn } = yield* installation;
+      const { database, post, signIn } = yield* installation;
       const cookie = yield* signIn("owner");
       assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 409);
       assert.equal((yield* post("/rpc/projects", "", null)).status, 403);
 
       const override = yield* Layer.build(
         AuthSettingsStore.layer.pipe(
-          Layer.provide(Database),
-          Layer.provide(testHubConfig({ dataDirectory, authModeOverride: "none" })),
+          Layer.provide(database),
+          Layer.provide(testHubConfig({ authModeOverride: "none" })),
         ),
       ).pipe(Effect.exit);
 

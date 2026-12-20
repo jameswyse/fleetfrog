@@ -63,6 +63,7 @@ export class CheckoutStore extends Context.Service<
         ),
         replace: Effect.fn("CheckoutStore.replace")(
           function* ({ machineId, checkouts }) {
+            yield* sql`select id from machines where id = ${machineId} for no key update`;
             yield* sql`delete from checkouts where machine_id = ${machineId}`;
             yield* upsert(machineId, checkouts);
           },
@@ -71,6 +72,8 @@ export class CheckoutStore extends Context.Service<
         ),
         apply: Effect.fn("CheckoutStore.apply")(
           function* ({ machineId, changed, removedPaths }) {
+            yield* sql`select id from machines where id = ${machineId} for no key update`;
+
             if (removedPaths.length > 0) {
               yield* sql`delete from checkouts where machine_id = ${machineId} and ${sql.in("path", removedPaths)}`;
             }

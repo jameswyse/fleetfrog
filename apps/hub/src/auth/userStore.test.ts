@@ -1,4 +1,5 @@
 import { Effect, Layer, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { defaultAuthSettings, Email } from "@fleetfrog/protocol/domain/user";
@@ -13,7 +14,7 @@ import type { Role } from "@fleetfrog/protocol/domain/user";
 
 const TestStore = UserStore.layer.pipe(
   Layer.provideMerge(AuthSettingsStore.layer),
-  Layer.provide(TestDatabase),
+  Layer.provideMerge(TestDatabase),
   Layer.provide(testHubConfig()),
 );
 
@@ -264,7 +265,7 @@ test(
       const local = yield* create("ada@example.com", "user");
       const first = yield* users.signInFromTailscale(tailnetUser("ada@example.com"));
 
-      assert.match(first, { id: local.id, tailscaleLogin: "ada@example.com" });
+      assert.match(first.user, { id: local.id, tailscaleLogin: "ada@example.com" });
 
       yield* users.update({
         userId: local.id,
@@ -274,7 +275,10 @@ test(
       });
       yield* create("ada@example.com", "user");
 
-      assert.equal((yield* users.signInFromTailscale(tailnetUser("ada@example.com"))).id, local.id);
+      assert.equal(
+        (yield* users.signInFromTailscale(tailnetUser("ada@example.com"))).user.id,
+        local.id,
+      );
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -287,8 +291,8 @@ test(
       const newcomer = yield* users.signInFromTailscale(tailnetUser("bo@example.com"));
       const promoted = yield* users.signInFromTailscale(tailnetUser("bo@example.com", true));
 
-      assert.equal(newcomer.role, "user");
-      assert.match(promoted, { id: newcomer.id, role: "admin" });
+      assert.equal(newcomer.user.role, "user");
+      assert.match(promoted, { user: { id: newcomer.user.id, role: "admin" }, roleChanged: true });
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -298,7 +302,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const users = yield* UserStore;
-      const ada = yield* users.signInFromTailscale(tailnetUser("ada@github"));
+      const { user: ada } = yield* users.signInFromTailscale(tailnetUser("ada@github"));
 
       yield* users.update({
         userId: ada.id,
@@ -310,6 +314,24 @@ test(
       const other = yield* Effect.flip(users.signInFromTailscale(tailnetUser("ada@example.com")));
 
       assert.equal(other._tag, "EmailTaken");
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "uses the committed role and password when another connection changes an account",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const users = yield* UserStore;
+      const sql = yield* SqlClient.SqlClient;
+      const admin = yield* create("ada@example.com", "admin");
+      yield* create("bo@example.com", "admin");
+      yield* sql`update users set role = 'user', password_hash = 'replaced' where id = ${admin.id}`;
+      assert.equal((yield* users.find(admin.id)).role, "user");
+      assert.equal(
+        Option.getOrThrow(yield* users.findByEmail(Email.make(admin.email))).passwordHash,
+        "replaced",
+      );
     }).pipe(Effect.provide(TestStore)),
   ),
 );

@@ -6,6 +6,7 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { freePort, stop } from "../e2e/environment.ts";
+import { startPostgres } from "../e2e/postgres.ts";
 
 export const repository = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -25,11 +26,14 @@ export async function startDemoHub(options: {
     }
   }
 
+  const database = startPostgres();
+
   const hub = spawn(process.execPath, ["apps/hub/src/main.ts"], {
     cwd: repository,
     env: {
       ...environment,
       FLEETFROG_DEMO: "1",
+      FLEETFROG_TEST_DATABASE_URL: database.url,
       FLEETFROG_HOST: "127.0.0.1",
       FLEETFROG_DASHBOARD_PORT: String(port),
       FLEETFROG_WEB_ROOT: path.join(repository, "apps/web/dist"),
@@ -45,6 +49,7 @@ export async function startDemoHub(options: {
 
   const close = async () => {
     await stop(hub);
+    database.close();
     rmSync(log, { force: true });
     rmdirSync(path.dirname(log));
   };
@@ -78,6 +83,7 @@ export async function startDemoHub(options: {
     }
   } catch (error) {
     await stop(hub);
+    database.close();
     throw error;
   }
 }

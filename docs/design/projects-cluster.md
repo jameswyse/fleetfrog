@@ -1,5 +1,7 @@
 # Test Projects recovery on one runner
 
+This stack can't run the current hub, which now stores its data in Postgres instead of SQLite. To repeat the 20/12/2026 test, check out commit a93dbbe. The v1 hosting work replaces this stack.
+
 Use the [Alchemy stack](../../apps/hub/src/projects/alchemy.run.ts) and [recovery script](../../tools/projects-cluster/recovery.sh) with synthetic data only. The stack runs one FleetFrog hub, one Effect Cluster runner and Postgres 17 on a private Docker overlay. It publishes no ports. The [existing Compose installation](../../compose.yaml) runs a single hub.
 
 ## Prepare two disposable Swarm managers

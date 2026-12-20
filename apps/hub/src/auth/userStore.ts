@@ -1,16 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import {
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  Option,
-  Schema,
-  Semaphore,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Context, DateTime, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { EmailTaken, LastAdmin, UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -143,10 +133,10 @@ export function describeUser(record: UserRecord, describing: Describing): User {
 export class UserStore extends Context.Service<
   UserStore,
   {
-    readonly records: SubscriptionRef.SubscriptionRef<ReadonlyArray<UserRecord>>;
     readonly watch: Stream.Stream<ReadonlyArray<User>>;
     readonly describe: (record: UserRecord) => Effect.Effect<User>;
     readonly find: (id: UserId) => Effect.Effect<UserRecord, UserNotFound>;
+    readonly passwordIsCurrent: (verified: UserRecord) => Effect.Effect<boolean>;
     readonly findByEmail: (email: Email) => Effect.Effect<Option.Option<UserRecord>>;
     readonly create: (user: {
       readonly email: Email;
@@ -159,7 +149,7 @@ export class UserStore extends Context.Service<
       readonly email: Email;
       readonly displayName: string;
       readonly role: Role;
-    }) => Effect.Effect<void, UserNotFound | EmailTaken | LastAdmin>;
+    }) => Effect.Effect<{ readonly roleChanged: boolean }, UserNotFound | EmailTaken | LastAdmin>;
     readonly setPasswordHash: (update: {
       readonly userId: UserId;
       readonly passwordHash: string;
@@ -178,7 +168,9 @@ export class UserStore extends Context.Service<
     readonly signInFromProvider: (
       identity: ProviderIdentity,
     ) => Effect.Effect<{ readonly user: UserRecord; readonly roleChanged: boolean }, EmailTaken>;
-    readonly signInFromTailscale: (identity: TailnetUser) => Effect.Effect<UserRecord, EmailTaken>;
+    readonly signInFromTailscale: (
+      identity: TailnetUser,
+    ) => Effect.Effect<{ readonly user: UserRecord; readonly roleChanged: boolean }, EmailTaken>;
   }
 >()("fleetfrog/UserStore") {
   static readonly layer = Layer.effect(this)(
@@ -186,46 +178,49 @@ export class UserStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const auth = yield* AuthSettingsStore;
 
-      const load = sql`
+      const selectUsers = sql`
         select users.*, user_avatars.id as avatar_id
         from users left join user_avatars on user_avatars.user_id = users.id
-        order by users.created_at
-      `.pipe(Effect.flatMap(decodeRows), Effect.orDie);
+      `;
 
-      const records = yield* SubscriptionRef.make<ReadonlyArray<UserRecord>>(
-        (yield* load).map(toRecord),
+      const records = sql`${selectUsers} order by users.created_at`.pipe(
+        Effect.flatMap(decodeRows),
+        Effect.map((rows) => rows.map(toRecord)),
+        Effect.orDie,
       );
 
-      const writes = yield* Semaphore.make(1);
+      const changed = yield* SubscriptionRef.make(0);
 
       const write = <A, E>(effect: Effect.Effect<A, E>) =>
-        effect.pipe(
-          Effect.tap(() =>
-            load.pipe(Effect.flatMap((rows) => SubscriptionRef.set(records, rows.map(toRecord)))),
-          ),
+        sql`lock table users in share row exclusive mode`.pipe(
+          Effect.orDie,
+          Effect.andThen(effect),
+          sql.withTransaction,
+          Effect.catchTag("SqlError", Effect.die),
+          Effect.tap(() => sql.afterCommit(SubscriptionRef.update(changed, (n) => n + 1))),
           Effect.uninterruptible,
-          Semaphore.withPermits(writes, 1),
         );
 
       const find = Effect.fn("UserStore.find")(function* (id: UserId) {
-        const record = (yield* SubscriptionRef.get(records)).find(
-          (candidate) => candidate.id === id,
+        const [record] = yield* sql`${selectUsers} where users.id = ${id}`.pipe(
+          Effect.flatMap(decodeRows),
+          Effect.orDie,
         );
 
         if (record === undefined) {
           return yield* new UserNotFound({ userId: id });
         }
 
-        return record;
+        return toRecord(record);
       });
 
       const emailTaken = (email: string, except: UserId | null) =>
-        SubscriptionRef.get(records).pipe(
+        records.pipe(
           Effect.map((all) => all.some((record) => record.email === email && record.id !== except)),
         );
 
       const otherAdmins = (userId: UserId) =>
-        SubscriptionRef.get(records).pipe(
+        records.pipe(
           Effect.map(
             (all) => all.filter((record) => record.role === "admin" && record.id !== userId).length,
           ),
@@ -239,9 +234,8 @@ export class UserStore extends Context.Service<
       });
 
       return {
-        records,
         watch: Stream.zipLatest(
-          SubscriptionRef.changes(records),
+          SubscriptionRef.changes(changed).pipe(Stream.mapEffect(() => records)),
           SubscriptionRef.changes(auth.settings),
         ).pipe(
           Stream.map(([all, settings]) =>
@@ -249,16 +243,20 @@ export class UserStore extends Context.Service<
           ),
         ),
         describe: Effect.fn("UserStore.describe")((record) =>
-          SubscriptionRef.get(auth.settings).pipe(
-            Effect.map((settings) => describeUser(record, describing(settings))),
-          ),
+          auth.current.pipe(Effect.map((settings) => describeUser(record, describing(settings)))),
         ),
         find,
+        passwordIsCurrent: Effect.fn("UserStore.passwordIsCurrent")(({ id, email, passwordHash }) =>
+          sql`select 1 from users where id = ${id} and email = ${email} and password_hash = ${passwordHash}`.pipe(
+            Effect.map((rows) => rows.length > 0),
+            Effect.orDie,
+          ),
+        ),
         findByEmail: Effect.fn("UserStore.findByEmail")((email) =>
-          SubscriptionRef.get(records).pipe(
-            Effect.map((all) =>
-              Option.fromUndefinedOr(all.find((record) => record.email === email)),
-            ),
+          sql`${selectUsers} where users.email = ${email}`.pipe(
+            Effect.flatMap(decodeRows),
+            Effect.map(([row]) => Option.map(Option.fromUndefinedOr(row), toRecord)),
+            Effect.orDie,
           ),
         ),
         create: Effect.fn("UserStore.create")((user) =>
@@ -300,10 +298,12 @@ export class UserStore extends Context.Service<
                 return yield* new LastAdmin();
               }
 
-              return yield* sql`
+              yield* sql`
                 update users set email = ${email}, display_name = ${displayName}, role = ${role}
                 where id = ${userId}
-              `.pipe(Effect.orDie, Effect.asVoid);
+              `.pipe(Effect.orDie);
+
+              return { roleChanged: record.role !== role };
             }),
           ),
         ),
@@ -369,9 +369,7 @@ export class UserStore extends Context.Service<
                 return yield* new LastAdmin();
               }
 
-              return yield* sql`delete from user_avatars where user_id = ${userId}`.pipe(
-                Effect.andThen(sql`delete from users where id = ${userId}`),
-                sql.withTransaction,
+              return yield* sql`delete from users where id = ${userId}`.pipe(
                 Effect.orDie,
                 Effect.asVoid,
               );
@@ -381,7 +379,7 @@ export class UserStore extends Context.Service<
         signInFromProvider: Effect.fn("UserStore.signInFromProvider")((identity) =>
           write(
             Effect.gen(function* () {
-              const all = yield* SubscriptionRef.get(records);
+              const all = yield* records;
 
               const existing =
                 all.find(
@@ -452,7 +450,7 @@ export class UserStore extends Context.Service<
         signInFromTailscale: Effect.fn("UserStore.signInFromTailscale")((identity) =>
           write(
             Effect.gen(function* () {
-              const all = yield* SubscriptionRef.get(records);
+              const all = yield* records;
 
               const existing =
                 all.find(({ tailscaleLogin }) => tailscaleLogin === identity.login) ??
@@ -477,7 +475,7 @@ export class UserStore extends Context.Service<
                   created_at: yield* now,
                 })}`.pipe(Effect.orDie);
 
-                return id;
+                return { id, roleChanged: false };
               }
 
               const role = identity.admin ? "admin" : existing.role;
@@ -486,9 +484,16 @@ export class UserStore extends Context.Service<
                 Effect.orDie,
               );
 
-              return existing.id;
+              return { id: existing.id, roleChanged: existing.role !== role };
             }),
-          ).pipe(Effect.flatMap((id) => find(id).pipe(Effect.orDie))),
+          ).pipe(
+            Effect.flatMap(({ id, roleChanged }) =>
+              find(id).pipe(
+                Effect.orDie,
+                Effect.map((user) => ({ user, roleChanged })),
+              ),
+            ),
+          ),
         ),
         recordSignIn: Effect.fn("UserStore.recordSignIn")((userId) =>
           write(

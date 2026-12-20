@@ -8,7 +8,7 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { TestDatabase } from "../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { ActivityStore } from "./activityStore.ts";
 
 import type { NonEmptyReadonlyArray } from "effect/Array";
@@ -18,7 +18,7 @@ import type { ActivityFilter, ActivityPage, Actor } from "@fleetfrog/protocol/do
 
 import type { NewRun } from "./activityStore.ts";
 
-const TestStore = ActivityStore.layer.pipe(Layer.provide(TestDatabase));
+const TestStore = ActivityStore.layer.pipe(Layer.provideMerge(TestDatabase));
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 const laptop = MachineId.make("bbbbbbbb-0000-4000-8000-000000000000");
@@ -257,3 +257,49 @@ describe("ActivityStore", () => {
     ),
   );
 });
+
+test(
+  "closes a batch when machines finish concurrently",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ActivityStore;
+
+      const { runs } = yield* recordBatch(0, [
+        newRun({ machineId: studio, path: "/a" }),
+        newRun({ machineId: laptop, path: "/b" }),
+      ]);
+
+      const finish = (run: NewRun) =>
+        store.markFinished({
+          runId: run.id,
+          machineId: run.machineId,
+          outcome: fetched,
+          output: [],
+          at: at(1),
+        });
+
+      assert(runs[1]);
+
+      yield* overlapWrites(finish(runs[0]), finish(runs[1]));
+      assert.deepEqual(yield* store.activeBatches, []);
+    }).pipe(Effect.scoped, Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "records a fleet-wide batch across two large inventories",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ActivityStore;
+
+      const { batchId } = yield* recordBatch(0, [
+        newRun({ machineId: studio, path: "/first" }),
+        ...Array.from({ length: 5957 }, (_, index) =>
+          newRun({ machineId: index % 2 === 0 ? studio : laptop, path: `/repo/${index}` }),
+        ),
+      ]);
+
+      assert.equal((yield* store.unfinished({ _tag: "Batch", batchId })).length, 5958);
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);

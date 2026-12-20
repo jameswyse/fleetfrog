@@ -1,15 +1,14 @@
-import { Clock, Context, Duration, Effect, Layer, Option, Schema, SubscriptionRef } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
-import { Email, isHttpUrl } from "@fleetfrog/protocol/domain/user";
+import { Email, isHttpUrl, isSignInOn, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "./authSettingsStore.ts";
+import { DashboardSessions } from "./dashboardSessions.ts";
 import { UserStore } from "./userStore.ts";
 
-import type { OidcSettings } from "@fleetfrog/protocol/domain/user";
-
-import type { UserRecord } from "./userStore.ts";
+const sameProvider = Schema.toEquivalence(OidcSettings);
 
 export const OidcIntent = Schema.Literals(["SignIn", "Activate"]);
 export type OidcIntent = typeof OidcIntent.Type;
@@ -87,12 +86,11 @@ export class OidcSignIn extends Context.Service<
     }) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure>;
     readonly finish: (callback: { readonly url: string }) => Effect.Effect<
       {
-        readonly user: UserRecord;
-        readonly roleChanged: boolean;
-        readonly intent: OidcIntent;
+        readonly token: string;
         readonly redirect: string;
       },
-      OidcFailure
+      OidcFailure,
+      DashboardSessions
     >;
   }
 >()("fleetfrog/OidcSignIn") {
@@ -135,7 +133,7 @@ export class OidcSignIn extends Context.Service<
           return config;
         });
 
-      const configured = SubscriptionRef.get(auth.settings).pipe(
+      const configured = auth.current.pipe(
         Effect.flatMap(({ oidc: settings }) =>
           settings === null
             ? Effect.fail(failure("NotSetUp", "No sign-in provider is set up."))
@@ -277,28 +275,55 @@ export class OidcSignIn extends Context.Service<
               );
             }
 
-            const { user, roleChanged } = yield* users
-              .signInFromProvider({
-                issuer: config.serverMetadata().issuer,
-                subject: sub,
-                email: address.value,
-                name: name ?? preferred_username ?? null,
-                picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
-                emailVerified: claims.value.email_verified ?? null,
-                role: started.intent === "Activate" ? "admin" : groupRole,
-              })
-              .pipe(
-                Effect.catchTag("EmailTaken", () =>
-                  Effect.fail(
-                    failure(
-                      "EmailTaken",
-                      `Another FleetFrog user already has ${address.value} as their email. If it's yours, ask your provider's admin to mark it verified.`,
-                    ),
-                  ),
-                ),
-              );
+            const sessions = yield* DashboardSessions;
+            const activating = started.intent === "Activate";
 
-            return { user, roleChanged, intent: started.intent, redirect: started.redirect };
+            return yield* auth.modifyEffect((latest) =>
+              Effect.gen(function* () {
+                if (
+                  auth.overridden ||
+                  latest.oidc === null ||
+                  !sameProvider(settings, latest.oidc) ||
+                  (activating ? isSignInOn(latest) : !latest.provider)
+                ) {
+                  return yield* failure("Expired", "Sign-in settings changed. Try again.");
+                }
+
+                const { user, roleChanged } = yield* users
+                  .signInFromProvider({
+                    issuer: config.serverMetadata().issuer,
+                    subject: sub,
+                    email: address.value,
+                    name: name ?? preferred_username ?? null,
+                    picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
+                    emailVerified: claims.value.email_verified ?? null,
+                    role: activating ? "admin" : groupRole,
+                  })
+                  .pipe(
+                    Effect.catchTag("EmailTaken", () =>
+                      Effect.fail(
+                        failure(
+                          "EmailTaken",
+                          `Another FleetFrog user already has ${address.value} as their email. If it's yours, ask your provider's admin to mark it verified.`,
+                        ),
+                      ),
+                    ),
+                  );
+
+                if (activating) {
+                  yield* sessions.endAll;
+                } else if (roleChanged) {
+                  yield* sessions.endForUser(user.id);
+                }
+
+                const token = yield* sessions.start(user.id);
+
+                return [
+                  { token, redirect: started.redirect },
+                  activating ? { ...latest, provider: true } : latest,
+                ] as const;
+              }),
+            );
           }).pipe(during(started.intent));
         }),
       };

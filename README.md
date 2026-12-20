@@ -170,15 +170,23 @@ apps/agent-rs/dist/fleetfrog --version
 
 A build from source never updates itself, so a release can't replace your own changes. Pull and build again to update it.
 
-To build the hub image from a checkout instead of pulling it:
-
-```sh
-docker compose -f compose.yaml -f compose.build.yaml up -d --build
-```
+The published Compose setup uses SQLite. To run this v1 checkout, follow [Develop](#develop) and use a separate PostgreSQL database.
 
 ## Develop
 
 Install Git, [pnpm](https://pnpm.io/installation) 12.24.0, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent-rs/rust-toolchain.toml`.
+
+For v1, start with a fresh PostgreSQL 17 database. Keep the old SQLite volume and agent credentials separate. As the database administrator, run these commands in the new database using `psql`. The password prompt keeps the password out of shell history.
+
+```sql
+CREATE EXTENSION pg_trgm;
+CREATE ROLE fleetfrog_hub LOGIN;
+\password fleetfrog_hub
+CREATE SCHEMA hub AUTHORIZATION fleetfrog_hub;
+ALTER ROLE fleetfrog_hub SET search_path = hub, public;
+```
+
+Set `FLEETFROG_DATABASE_URL` in your environment to the PostgreSQL URL for that role and database. The hub runs migrations on startup. For a temporary fleet, skip database setup and run `pnpm dev:demo` in place of `pnpm dev`. The demo, hub tests, screenshots and end-to-end tests start a private `postgres:17` container through Docker and discard it when they finish.
 
 Clone the repository and start the hub, dashboard and website:
 
@@ -191,7 +199,7 @@ pnpm dev
 
 `pnpm install` downloads the Node version pinned in `package.json`. Use `pnpm exec node` for scripts so they use that version.
 
-Open the dashboard URL printed by Vite, normally `http://localhost:5173`. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its database and certificate in `./data` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
+Open the dashboard URL printed by Vite, normally `http://localhost:5173`. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its agent TLS certificate in `./data/v1` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
 
 To populate the dashboard, build the native agent in another terminal:
 

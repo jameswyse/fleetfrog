@@ -201,9 +201,14 @@ export class MachineStore extends Context.Service<
         }) {
           yield* sql`update machines set info_json = ${encodeInfo(info)}, last_seen_at = ${yield* now} where id = ${machineId}`;
         }, Effect.orDie),
-        recordSeen: Effect.fn("MachineStore.recordSeen")(function* (id) {
-          yield* sql`update machines set last_seen_at = ${yield* now} where id = ${id}`;
-        }, Effect.orDie),
+        recordSeen: Effect.fn("MachineStore.recordSeen")(
+          function* (id) {
+            yield* sql`update machines set last_seen_at = ${yield* now} where id = ${id}`;
+          },
+          Effect.catch(() =>
+            Effect.logWarning("Could not save the machine's last connection time."),
+          ),
+        ),
         recordScan: Effect.fn("MachineStore.recordScan")(
           ({ machineId, kind, completedAt }) => {
             const at = DateTime.formatIso(completedAt);

@@ -6,13 +6,13 @@
   "type": "module",
   "scripts": {
     "build": "tsdown",
-    "dev": "FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=../../data node --watch src/main.ts",
+    "dev": "FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=${FLEETFROG_DATA_DIR:-../../data/v1} node --watch src/main.ts",
     "format": "oxfmt .",
     "format:check": "oxfmt --list-different .",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "start": "node dist/main.mjs",
-    "test:unit": "ubq",
+    "test:unit": "node ../../tools/e2e/withPostgres.ts ubq",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -20,8 +20,7 @@
     "@alchemy.run/domain": "2.0.0-beta.88",
     "@alchemy.run/effect-cluster": "2.0.0-beta.88",
     "@effect/platform-node": "catalog:",
-    "@effect/sql-pg": "4.2.1",
-    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/sql-pg": "catalog:",
     "alchemy": "2.0.0-beta.88",
     "effect": "catalog:",
     "openid-client": "catalog:"

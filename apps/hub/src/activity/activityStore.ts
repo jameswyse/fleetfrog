@@ -191,14 +191,14 @@ export class ActivityStore extends Context.Service<
         const counts =
           ids.length === 0
             ? []
-            : yield* sql`select batch_id, status, count(*) as count from action_runs where ${sql.in("batch_id", ids)} group by batch_id, status`.pipe(
+            : yield* sql`select batch_id, status, count(*)::int as count from action_runs where ${sql.in("batch_id", ids)} group by batch_id, status`.pipe(
                 Effect.flatMap(decodeCounts),
               );
 
         const machines =
           ids.length === 0
             ? []
-            : yield* sql`select distinct batch_id, machine_name from action_runs where ${sql.in("batch_id", ids)} order by machine_name collate nocase`.pipe(
+            : yield* sql`select batch_id, machine_name from action_runs where ${sql.in("batch_id", ids)} group by batch_id, machine_name order by lower(machine_name), machine_name`.pipe(
                 Effect.flatMap(decodeMachineNames),
               );
 
@@ -255,21 +255,24 @@ export class ActivityStore extends Context.Service<
               finished_at: settled ? requestedAt : null,
               requested_by_json: batch.requestedBy === null ? null : encodeActor(batch.requestedBy),
             })}`;
-            yield* sql`insert into action_runs ${sql.insert(
-              Arr.map(batch.runs, (run) => ({
-                id: run.id,
-                batch_id: batch.id,
-                machine_id: run.machineId,
-                machine_name: run.machineName,
-                repository_key: run.repositoryKey,
-                repository_name: run.repositoryName,
-                path: run.path,
-                request_json: encodeRequest(run.request),
-                status: run.outcome?._tag ?? "Queued",
-                outcome_json: run.outcome === null ? null : encodeOutcome(run.outcome),
-                finished_at: run.outcome === null ? null : requestedAt,
-              })),
-            )}`;
+
+            for (const runs of Arr.chunksOf(batch.runs, 1000)) {
+              yield* sql`insert into action_runs ${sql.insert(
+                Arr.map(runs, (run) => ({
+                  id: run.id,
+                  batch_id: batch.id,
+                  machine_id: run.machineId,
+                  machine_name: run.machineName,
+                  repository_key: run.repositoryKey,
+                  repository_name: run.repositoryName,
+                  path: run.path,
+                  request_json: encodeRequest(run.request),
+                  status: run.outcome?._tag ?? "Queued",
+                  outcome_json: run.outcome === null ? null : encodeOutcome(run.outcome),
+                  finished_at: run.outcome === null ? null : requestedAt,
+                })),
+              )}`;
+            }
           },
           sql.withTransaction,
           Effect.orDie,
@@ -289,6 +292,9 @@ export class ActivityStore extends Context.Service<
         ),
         markFinished: Effect.fn("ActivityStore.markFinished")(
           function* ({ outcome, output, at, ...run }) {
+            yield* sql`select id from action_batches
+              where id = (select batch_id from action_runs where ${unfinishedRun(run)}) for update`;
+
             const updated = yield* sql`update action_runs
                   set status = ${outcome._tag}, outcome_json = ${encodeOutcome(outcome)},
                       output_json = ${encodeOutput(output)}, progress = null,
@@ -324,20 +330,14 @@ export class ActivityStore extends Context.Service<
             Effect.orDie,
           ),
         activeRuns:
-          sql`select * from action_runs where ${sql.in("status", activeStatuses)} order by rowid`.pipe(
+          sql`select * from action_runs where ${sql.in("status", activeStatuses)} order by sequence`.pipe(
             Effect.flatMap(decodeRuns),
             Effect.map((rows) => rows.map(toRun)),
             Effect.orDie,
           ),
-        latestRuns: sql`select * from action_runs as run
-          where run.finished_at is not null and run.status != 'MachineOffline'
-            and run.rowid = (
-              select latest.rowid from action_runs as latest
-              where latest.machine_id = run.machine_id and latest.path = run.path
-                and latest.finished_at is not null and latest.status != 'MachineOffline'
-              order by latest.finished_at desc, latest.rowid desc
-              limit 1
-            )`.pipe(
+        latestRuns: sql`select distinct on (machine_id, path) * from action_runs
+          where finished_at is not null and status != 'MachineOffline'
+          order by machine_id, path, finished_at desc, sequence desc`.pipe(
           Effect.flatMap(decodeRuns),
           Effect.map((rows) => rows.map(toRun)),
           Effect.orDie,
@@ -406,7 +406,7 @@ export class ActivityStore extends Context.Service<
             }
 
             const runs = yield* sql`select * from action_runs where batch_id = ${batchId}
-              order by repository_name collate nocase, machine_name collate nocase, path`.pipe(
+              order by lower(repository_name), lower(machine_name), path`.pipe(
               Effect.flatMap(decodeRuns),
             );
 

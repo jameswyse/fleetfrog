@@ -1,4 +1,5 @@
-import { Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
+import { Duration, Effect, Option, Schema, Stream, SubscriptionRef } from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
   CurrentViewer,
@@ -18,7 +19,7 @@ import {
 import { batchTier } from "@fleetfrog/protocol/domain/activity";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { mayRun } from "@fleetfrog/protocol/domain/user";
+import { AuthSettings, mayRun } from "@fleetfrog/protocol/domain/user";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
@@ -35,7 +36,6 @@ import { checkPassword, hashPassword } from "../auth/passwords.ts";
 import { fetchProviderIcon, iconType, ProviderIconStore } from "../auth/providerIcon.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { ProjectIconStore } from "../catalogue/projectIconStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
@@ -48,6 +48,9 @@ import { DashboardPresence } from "./dashboardPresence.ts";
 
 import type { UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { Actor, HubEvent } from "@fleetfrog/protocol/domain/activity";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
 
 export const DashboardHandlers = DashboardRpcs.toLayer(
   Effect.gen(function* () {
@@ -58,7 +61,6 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
     const polling = yield* PollingStore;
     const integrations = yield* IntegrationsStore;
     const cleanup = yield* CleanupStore;
-    const icons = yield* ProjectIconStore;
     const offers = yield* PairingOffers;
     const dispatcher = yield* ActionDispatcher;
     const activity = yield* ActivityFeed;
@@ -77,7 +79,7 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
     const useProviderIcon = Effect.fnUntraced(function* (issuerUrl: string) {
       const replacing = yield* SubscriptionRef.get(buttonIcon.current);
       const found = yield* fetchProviderIcon(issuerUrl);
-      const saved = yield* SubscriptionRef.get(auth.settings);
+      const saved = yield* auth.current;
 
       if (saved.oidc?.issuerUrl !== issuerUrl) {
         return;
@@ -93,6 +95,16 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
     });
 
     const dashboardSessions = yield* DashboardSessions;
+    const sql = yield* SqlClient.SqlClient;
+
+    const setPassword = (userId: UserId, passwordHash: string, except?: string) =>
+      users
+        .setPasswordHash({ userId, passwordHash })
+        .pipe(
+          Effect.andThen(
+            dashboardSessions.endForUser(userId, except === undefined ? undefined : { except }),
+          ),
+        );
 
     const signedIn = Effect.gen(function* () {
       const viewer = yield* CurrentViewer;
@@ -154,8 +166,9 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
         Effect.gen(function* () {
           const machine = yield* machines.find(update.machineId);
 
-          yield* machines.setDiscoveryRoots(update);
-          yield* sessions.reconfigure(update.machineId);
+          yield* machines
+            .setDiscoveryRoots(update)
+            .pipe(Effect.andThen(sessions.reconfigure(update.machineId)), Effect.uninterruptible);
           yield* feed.invalidate;
           yield* recordChange({
             _tag: "DiscoveryRootsChanged",
@@ -196,7 +209,6 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
           const machine = yield* machines.find(machineId);
 
           yield* machines.remove(machineId);
-          yield* icons.replace({ machineId, icons: [] });
           yield* sessions.disconnect(machineId);
           yield* feed.invalidate;
           yield* recordChange({
@@ -237,8 +249,9 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
             return yield* new InvalidArchiveFolder();
           }
 
-          yield* machines.setArchiveFolder({ machineId, folder: trimmed });
-          yield* sessions.reconfigure(machineId);
+          yield* machines
+            .setArchiveFolder({ machineId, folder: trimmed })
+            .pipe(Effect.andThen(sessions.reconfigure(machineId)), Effect.uninterruptible);
           yield* feed.invalidate;
 
           return yield* recordChange({
@@ -326,11 +339,19 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
 
           yield* throttle.succeeded(attempt);
 
-          yield* users
-            .setPasswordHash({ userId: record.id, passwordHash: yield* hashPassword(newPassword) })
-            .pipe(missingUserAsSignedOut);
+          const replacement = yield* hashPassword(newPassword);
 
-          return yield* dashboardSessions.endForUser(record.id, { except: sessionHash });
+          return yield* auth.modifyEffect((latest) =>
+            Effect.gen(function* () {
+              if (!(yield* users.passwordIsCurrent(record))) {
+                return yield* new WrongPassword();
+              }
+
+              yield* setPassword(record.id, replacement, sessionHash).pipe(missingUserAsSignedOut);
+
+              return [undefined, latest] as const;
+            }),
+          );
         }),
       WatchUsers: () => users.watch,
       CreateUser: ({ password, ...user }) =>
@@ -342,29 +363,37 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
             .pipe(Effect.flatMap(users.describe));
         }),
       UpdateUser: (update) =>
-        Effect.gen(function* () {
-          const before = yield* users.find(update.userId);
-
-          yield* users.update(update);
-
-          if (before.role !== update.role) {
-            yield* dashboardSessions.endForUser(update.userId);
-          }
-        }),
+        users.update(update).pipe(
+          Effect.flatMap(({ roleChanged }) =>
+            roleChanged ? dashboardSessions.endForUser(update.userId) : Effect.void,
+          ),
+          sql.withTransaction,
+          Effect.catchTag("SqlError", Effect.die),
+        ),
       SetUserPassword: ({ userId, password }) =>
-        Effect.gen(function* () {
-          yield* users.setPasswordHash({ userId, passwordHash: yield* hashPassword(password) });
-          yield* dashboardSessions.endForUser(userId);
-        }),
+        hashPassword(password).pipe(
+          Effect.flatMap((hash) =>
+            setPassword(userId, hash).pipe(
+              sql.withTransaction,
+              Effect.catchTag("SqlError", Effect.die),
+            ),
+          ),
+        ),
       DeleteUser: ({ userId }) =>
-        users.remove(userId).pipe(Effect.andThen(dashboardSessions.endForUser(userId))),
+        users
+          .remove(userId)
+          .pipe(
+            Effect.andThen(dashboardSessions.endForUser(userId)),
+            sql.withTransaction,
+            Effect.catchTag("SqlError", Effect.die),
+          ),
       WatchAuthSettings: () =>
         Stream.zipLatest(auth.watch, SubscriptionRef.changes(buttonIcon.current)).pipe(
           Stream.map(([settings, icon]) => ({ ...settings, icon })),
         ),
       SetOidcSettings: ({ settings: input }) =>
         Effect.gen(function* () {
-          const current = yield* SubscriptionRef.get(auth.settings);
+          const current = yield* auth.current;
 
           const saved =
             current.oidc?.issuerUrl === input.issuerUrl && current.oidc.clientId === input.clientId
@@ -389,7 +418,7 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
             .pipe(Effect.mapError(({ detail }) => new ProviderRejected({ message: detail })));
 
           const applied = yield* auth.modify((latest) =>
-            input.clientSecret !== null || latest.oidc === current.oidc
+            input.clientSecret !== null || sameProvider(latest.oidc, current.oidc)
               ? [true, { ...latest, oidc: settings }]
               : [false, latest],
           );
@@ -408,7 +437,7 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
       SetProviderIcon: ({ icon }) =>
         Effect.gen(function* () {
           if (icon === null) {
-            const { oidc: saved } = yield* SubscriptionRef.get(auth.settings);
+            const { oidc: saved } = yield* auth.current;
 
             return yield* saved === null
               ? buttonIcon.replace(null)
