@@ -102,8 +102,9 @@ export const manageHistory = Effect.fnUntraced(function* (
 
   switch (input._tag) {
     case "Permit": {
-      const [updated] = yield* sql`update project_grants set history_read=${input.read}
-      where id=${input.grant} and owner=${owner} returning id`;
+      const [updated] =
+        yield* sql`update project_grants set history_read=${input.read}, revision=revision+1
+      where id=${input.grant} and owner=${owner} and (label is null or not ${input.read}) returning id`;
 
       if (!updated) {
         return yield* denied;
@@ -127,7 +128,8 @@ export const manageHistory = Effect.fnUntraced(function* (
       const { session, from, project } = input;
 
       const [moved] =
-        yield* sql`update history_sessions set assigned_project=nullif(${project},project)
+        yield* sql`update history_sessions set assigned_project=nullif(${project},project),
+        previous_projects=array_remove(array_remove(array_append(previous_projects,assigned_project),null),${project})
         where owner=${owner} and session=${session} and not purged
         and coalesce(assigned_project,project) in (${from},${project}) returning session`;
 

@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { ClientEditor } from "./ClientEditor.ts";
 import { confirmation, management, clientAccess, deletionReceipts } from "./management.ts";
 import {
   action,
@@ -84,7 +85,8 @@ export const HistoryView = Html.component({
     projects: { query: Projects, args: identity, onChange: checkAccess },
     grants: {
       query: ClientGrants,
-      args: (ctx) => (ctx.model.manage && !ctx.model.change ? identity(ctx) : undefined),
+      args: (ctx) =>
+        ctx.model.manage && !ctx.model.change && !ctx.model.client ? identity(ctx) : undefined,
       onChange: checkAccess,
     },
     usage: {
@@ -148,7 +150,6 @@ export const HistoryView = Html.component({
       $.evolve({
         revision: $.model.revision + 1,
         error: $.model.change ? $.model.error : null,
-        saved: "",
       }).run(focusHeading),
     Reset: ($) =>
       $.evolve({
@@ -231,6 +232,13 @@ export const HistoryView = Html.component({
         saved: "",
         submission: $.model.submission + 1,
       }).run(focusHeading),
+    OpenedClient: ($, { task }) => $.evolve({ client: task, error: null, saved: "" }),
+    ClosedClient: ($, { notice }) =>
+      $.model.client
+        ? $.evolve({ client: null, saved: notice, revision: $.model.revision + 1 }).run(
+            focusHeading,
+          )
+        : $.model,
     Proposed: ($, { change }) => $.evolve({ change, error: null, saved: "" }).run(focusHeading),
     Cancelled: ($) =>
       $.evolve({
@@ -271,16 +279,6 @@ export const HistoryView = Html.component({
         }).run(focusHeading);
       }
 
-      if (reason === "Unavailable" && operation === "Permit") {
-        return $.evolve({
-          saving: false,
-          change: null,
-          saved:
-            "The hub didn't confirm the change. Check the current client access before trying again.",
-          revision: revision + 1,
-        }).run(focusHeading);
-      }
-
       return $.evolve({ saving: false, error: reason });
     },
     Saved: ($) => {
@@ -295,7 +293,6 @@ export const HistoryView = Html.component({
       const saved = {
         Approve: "Source approved. Preview the import on the paired machine.",
         Stop: "Imports stopped.",
-        Permit: "History access updated.",
         Move: "Session moved with its token counts.",
         Purge: "Session deleted.",
       }[operation];
@@ -316,16 +313,18 @@ export const HistoryView = Html.component({
     RequestedDownload: ($) =>
       $.evolve({ error: null, saved: "" }).run(readReceipts.make({ owner: $.props.owner })),
     ReceivedReceipts: ($, { receipts }) => {
-      if (!$.model.manage || $.model.change) {
+      if (!$.model.manage || $.model.change || $.model.client) {
         return $.model;
       }
 
       return Redacted.value(receipts).length === 0
-        ? $.evolve({ saved: "No deletion receipts yet." })
+        ? $.evolve({ saved: "There were no deletion receipts to download." })
         : $.run(download.make({ receipts }));
     },
     DownloadFailed: ($) =>
-      $.model.manage && !$.model.change ? $.evolve({ error: "Unavailable" }) : $.model,
+      $.model.manage && !$.model.change && !$.model.client
+        ? $.evolve({ error: "Unavailable" })
+        : $.model,
   },
   view: (h, model) => {
     const { sources, projects, grants, deletions, usage, timeline: page, results } = h.queries;
@@ -339,6 +338,7 @@ export const HistoryView = Html.component({
     const counts = AsyncResult.isSuccess(usage) ? usage.value : null;
     const clients = value(grants);
     const blocked = model.error === "Denied";
+    const title = request ? "Session details" : manage ? "Sources and access" : "Session history";
 
     const loading =
       (model.purges === null && deletions.waiting) ||
@@ -363,6 +363,26 @@ export const HistoryView = Html.component({
         );
       }
 
+      if (model.client) {
+        return ClientEditor(h, {
+          props: { owner: h.props.owner, task: Redacted.value(model.client), data },
+          onEmit: {
+            Closed: ({ notice }) => Message.ClosedClient({ notice }),
+            Denied: () => Message.Denied(),
+          },
+          fallback: () =>
+            h.div.class("space-y-2").children(
+              h.p
+                .attr("role", "alert")
+                .children("Couldn't show this client. Check its access before trying again."),
+              h.button
+                .class(action)
+                .on("click", Message.ClosedClient({ notice: "" }))
+                .children("Back to clients"),
+            ),
+        });
+      }
+
       if (change) {
         return confirmation(
           h,
@@ -378,15 +398,15 @@ export const HistoryView = Html.component({
         return h.div
           .class("space-y-4")
           .children(
+            clients
+              ? clientAccess(h, clients, data)
+              : AsyncResult.isFailure(grants) &&
+                  retry("Couldn't load client access. Check your connection and try again."),
             deletionReceipts(h, model),
             list
               ? management(h, data, list)
               : AsyncResult.isFailure(sources) &&
                   retry("Couldn't load import sources. Check your connection and try again."),
-            clients
-              ? clientAccess(h, clients)
-              : AsyncResult.isFailure(grants) &&
-                  retry("Couldn't load client access. Check your connection and try again."),
           );
       }
 
@@ -432,10 +452,9 @@ export const HistoryView = Html.component({
             .class("scroll-mt-56 text-base font-semibold lg:scroll-mt-20")
             .ref(heading)
             .attr("tabindex", "-1")
-            .children(
-              request ? "Session details" : manage ? "Sources and access" : "Session history",
-            ),
+            .children(model.client ? "Client access" : title),
           !change &&
+            !model.client &&
             h.div.class("flex flex-wrap gap-1").children(
               h.props.fromProject && !manage && !request && h.slots.back,
               !blocked &&
@@ -470,6 +489,7 @@ export const HistoryView = Html.component({
               "Couldn't check for deletions. Check your connection. FleetFrog will try again automatically.",
             ),
         !blocked &&
+          !model.client &&
           AsyncResult.isFailure(projects) &&
           retry(
             "Couldn't load project names or repository copies. You can still search history and manage access.",

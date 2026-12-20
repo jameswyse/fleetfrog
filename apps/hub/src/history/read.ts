@@ -14,6 +14,9 @@ import { reconcileUsage } from "./events.ts";
 import { executorCalls, maxExecutorResultBytes } from "./executorCalls.ts";
 import { projectUsage } from "./projectUsage.ts";
 
+import type { Statement } from "effect/sql";
+
+import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -93,11 +96,10 @@ const linkTools = Effect.fnUntraced(function* (
 const sessionsPerPage = 20;
 
 const listSessions = Effect.fnUntraced(function* (
-  owner: UserId,
+  visible: Statement.Fragment,
   input: Extract<HistoryRead, { _tag: "Sessions" }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const project = input.project ? sql`and s.project=${input.project}` : sql``;
   const position = sql`(coalesce("startedAt",'') || '/' || session::text) collate "C"`;
   const before = input.before ? sql`where ${position} < ${input.before}` : sql``;
 
@@ -106,7 +108,7 @@ const listSessions = Effect.fnUntraced(function* (
         e.body,e.details::json->>'at' as recorded
       from retained_history_sessions s left join history_events e
         on e.owner=s.owner and e.session=s.session and e.ordinal=0
-      where s.owner=${owner} ${project}
+      where ${visible}
     ), dated as (
       select *,case when recorded ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
         and pg_input_is_valid(recorded,'timestamptz')
@@ -135,21 +137,37 @@ const listSessions = Effect.fnUntraced(function* (
   };
 });
 
-export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: HistoryRead) {
+interface HistoryReader {
+  readonly owner: UserId;
+  readonly projects: ProjectSelection;
+}
+
+export const readHistory = Effect.fnUntraced(function* (
+  { owner, projects }: HistoryReader,
+  input: HistoryRead,
+) {
   const sql = yield* SqlClient.SqlClient;
+  const project = "project" in input ? input.project : undefined;
+
+  if (project && projects !== "all" && !projects.includes(project)) {
+    return null;
+  }
+
+  const visible = sql`s.owner=${owner}
+    ${projects === "all" ? sql`` : sql`and s.required_projects <@ ${projects}::text[]`}
+    ${project ? sql`and s.project=${project}` : sql``}`;
 
   if (input._tag === "Sessions") {
-    return yield* listSessions(owner, input);
+    return yield* listSessions(visible, input);
   }
 
   if (input._tag === "Usage") {
-    return yield* projectUsage(owner, input.project);
+    return yield* projectUsage(visible);
   }
 
   if (input._tag === "Search") {
     const needle = input.text;
     const literal = "%" + needle.replace(/[\\%_]/g, "\\$&") + "%";
-    const project = input.project ? sql`and s.project=${input.project}` : sql``;
     const before = input.before ? sql`and e.id<${input.before}::bigint` : sql``;
 
     const hits =
@@ -157,7 +175,7 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
      substring(e.body from greatest(1,strpos(e.body,${needle})-80) for length(${needle}::text)+160) as snippet,
      s.events<s.target as incomplete
      from history_events e join retained_history_sessions s using(owner,session)
-     where e.owner=${owner} ${project} ${before} and e.body like ${literal}
+     where ${visible} ${before} and e.body like ${literal}
      order by e.id desc limit 51`.pipe(Effect.flatMap(decodeHits));
 
     return { hits: hits.slice(0, 50), before: hits.length > 50 ? hits[49]?.id : null };
@@ -165,8 +183,8 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
 
   const [session] =
     yield* sql`select project,import_project as "importProject",tool,native_session as "nativeSession",
-     source,machine,events,events<target as incomplete
-   from retained_history_sessions where owner=${owner} and session=${input.session} for share`.pipe(
+     required_projects as "requiredProjects",source,machine,events,events<target as incomplete
+   from retained_history_sessions s where ${visible} and s.session=${input.session} for share`.pipe(
       Effect.flatMap(decodeSessions),
     );
 

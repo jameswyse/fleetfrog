@@ -15,16 +15,20 @@ const changes = {
     tool: Schema.optionalKey(HistoryTool),
   },
   Stop: { source: SourceId },
-  Permit: { grant: id, read: Schema.Boolean },
   Move: { session: SessionId, from: id, project: id },
   Purge: { session: SessionId },
 };
 
-export const HistoryChange = Schema.TaggedUnion(changes);
+export const SessionOrSourceChange = Schema.TaggedUnion(changes);
+export type SessionOrSourceChange = typeof SessionOrSourceChange.Type;
+
+const writes = { ...changes, Permit: { grant: id, read: Schema.Boolean } };
+
+export const HistoryChange = Schema.TaggedUnion(writes);
 export type HistoryChange = typeof HistoryChange.Type;
 
 export const ManageHistory = Schema.TaggedUnion({
-  ...changes,
+  ...writes,
   Sources: {},
   Receipts: {},
   PurgeCount: {},
@@ -41,10 +45,6 @@ export const HistorySources = Schema.Array(
     repository: Schema.NullOr(Schema.NonEmptyString),
     active: Schema.Boolean,
   }),
-);
-
-export const Grants = Schema.Array(
-  Schema.Struct({ id, access: Schema.Literals(["read", "edit"]), historyRead: Schema.Boolean }),
 );
 
 export const MoveReceipt = Schema.Struct({ session: SessionId, project: id });

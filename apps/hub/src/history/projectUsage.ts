@@ -6,8 +6,9 @@ import { ProjectUsage, SessionId, SessionPage, Usage } from "@fleetfrog/protocol
 
 import { reconcileUsage, usageVersion } from "./events.ts";
 
+import type { Statement } from "effect/sql";
+
 import type { ModelUsage } from "@fleetfrog/protocol/domain/history";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const Summary = Schema.Struct({
   reported: SessionPage.fields.reported,
@@ -38,20 +39,20 @@ const eventsPerGroup = 128;
 const maxSummariesPerRead = 10_000;
 
 const saveSummaries = Effect.fnUntraced(function* (
-  owner: UserId,
+  visible: Statement.Fragment,
   updates: readonly PendingSummary[],
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`with current_sessions as (
-    select s.session,u.summary from history_sessions s
+    select s.owner,s.session,u.summary from retained_history_sessions s
     join jsonb_to_recordset(${JSON.stringify(updates)}::jsonb) u(session uuid,events integer,summary jsonb)
       on s.session=u.session and s.events=u.events
-    where s.owner=${owner} and not s.purged
+    where ${visible}
       and s.usage_summary->>'version' is distinct from ${usageVersion}
     for update of s skip locked
   )
   update history_sessions s set usage_summary=c.summary || jsonb_build_object('version',${usageVersion}::text)
-    from current_sessions c where s.owner=${owner} and s.session=c.session`;
+    from current_sessions c where s.owner=c.owner and s.session=c.session`;
 });
 
 function addKnown(left: number | null, right: number | null) {
@@ -72,7 +73,7 @@ function compareModels(left: ModelUsage, right: ModelUsage) {
   return Order.String(left.model, right.model);
 }
 
-export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectId?: string) {
+export const projectUsage = Effect.fnUntraced(function* (visible: Statement.Fragment) {
   const sql = yield* SqlClient.SqlClient;
 
   const projects = new Map<
@@ -87,8 +88,7 @@ export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectI
   yield* sql`with sessions as (
     select owner,project,session,events,events<target as incomplete,
       case when usage_summary->>'version'=${usageVersion} then usage_summary end as summary
-    from retained_history_sessions
-    where owner=${owner} ${projectId ? sql`and project=${projectId}` : sql``}
+    from retained_history_sessions s where ${visible}
   )
   select project,session,events,incomplete,summary,null as observations,null as part
     from sessions where summary is not null
@@ -156,7 +156,7 @@ export const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectI
   );
 
   if (updates.length) {
-    yield* saveSummaries(owner, updates);
+    yield* saveSummaries(visible, updates);
   }
 
   const totals = Array.from(projects.values(), (row) => ({

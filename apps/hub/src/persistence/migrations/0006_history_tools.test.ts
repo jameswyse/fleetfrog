@@ -65,7 +65,7 @@ test(
           { id: missing, active: false, repository: null },
         ),
       );
-      assert.match(yield* readHistory(owner, { _tag: "Session", session }), {
+      assert.match(yield* readHistory({ owner, projects: "all" }, { _tag: "Session", session }), {
         session: {
           project: assigned,
           importProject: project,

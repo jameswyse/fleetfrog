@@ -1,0 +1,251 @@
+import { Redacted } from "effect";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import {
+  ClientEditor,
+  ClientEvents,
+  ClientMessage,
+  focusClientName,
+  focusEditor,
+  focusSelection,
+  saveAccess,
+  selectToken,
+} from "./ClientEditor.ts";
+
+const project = "ef4016e4-e2b6-418c-b7e3-efb815002e58";
+const missing = "fd30f838-f7af-4a57-a558-d567d9bd73bc";
+const owner = "owner";
+
+const grant = {
+  id: "ea5b7090-7f33-4a09-973b-efd68f855c82",
+  access: "read",
+  revision: 7,
+  label: "Workshop",
+  projects: [project, missing],
+  historyRead: false,
+} as const;
+
+const data = {
+  projects: [{ projectId: project, name: "Orchard", revision: 1, links: [], references: [] }],
+  repositories: [],
+  machines: [],
+};
+
+const button = (name: string) => HtmlLocator.role("button", { name });
+const nameField = HtmlLocator.role("textbox", { name: "Client name" });
+const selected = HtmlLocator.role("radio", { name: "Selected projects only" });
+const orchard = HtmlLocator.role("checkbox", { name: /Orchard/ });
+const history = HtmlLocator.role("checkbox", { name: "Allow history access" });
+const tokenField = HtmlLocator.role("textbox", { name: "Reader token" });
+
+test("a new connection needs a name and an explicit selection, and only reveals its token on request", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    task: { _tag: "Connect", id: grant.id },
+    data,
+  }).resolve(focusEditor, { found: true });
+
+  const nameError = Locator.text("Enter a name");
+  const all = HtmlLocator.role("radio", { name: "All current and future projects" });
+  assert.equal(scene.query(nameError), undefined);
+  assert.equal(HtmlLocator.checked(scene.get(all)), true);
+  scene.click(button("Review access")).resolve(focusClientName, { found: true });
+  assert(scene.query(nameError));
+  assert.equal(scene.query(Locator.text("Select at least one project.")), undefined);
+  scene
+    .type(nameField, "  Workshop  ")
+    .change(selected, { checked: true })
+    .click(button("Review access"))
+    .resolve(focusSelection, { found: true });
+
+  assert.equal(scene.query(nameError), undefined);
+  assert.equal(HtmlLocator.checked(scene.get(selected)), true);
+  assert.equal(HtmlLocator.checked(scene.get(all)), false);
+  assert.equal(scene.query(history), undefined);
+  assert(scene.query(Locator.text("Select at least one project.")));
+  scene
+    .change(orchard, { checked: true })
+    .click(button("Review access"))
+    .resolve(focusEditor, { found: true });
+  assert(scene.query(Locator.text("Read only · History off")));
+  assert(scene.query(Locator.text("Orchard")));
+  scene.click(button("Create token")).expectExact(
+    saveAccess.make({
+      owner,
+      change: Redacted.make({
+        _tag: "IssueReader",
+        id: grant.id,
+        label: "Workshop",
+        projects: [project],
+      }),
+    }),
+  );
+  const value = crypto.randomUUID();
+  scene
+    .resolve(saveAccess, ClientMessage.Issued({ id: grant.id, token: Redacted.make(value) }))
+    .resolve(focusEditor, { found: true });
+  assert.equal(scene.query(tokenField), undefined);
+  scene.click(button("Show token")).resolve(selectToken, { found: true });
+  assert.equal(HtmlLocator.value(scene.get(tokenField)), value);
+  scene.click(button("Hide token"));
+  assert.equal(scene.query(tokenField), undefined);
+  scene.click(button("Done")).emitted(ClientEvents.Closed({ notice: "Reader connected." }));
+});
+
+test("missing projects stay selected until removed and enabling history uses the displayed revision", () => {
+  const task = { _tag: "Edit", grant } as const;
+
+  const scene = HtmlScene.start(ClientEditor, { owner, task, data })
+    .resolve(focusEditor, { found: true })
+    .change(history, { checked: true })
+    .click(button("Review access"))
+    .resolve(focusEditor, { found: true });
+
+  assert(scene.query(Locator.text(missing)));
+  scene
+    .click(button("Back"))
+    .resolve(focusEditor, { found: true })
+    .change(HtmlLocator.role("checkbox", { name: missing }), { checked: false })
+    .click(button("Review access"))
+    .resolve(focusEditor, { found: true });
+  assert.equal(scene.query(Locator.text(missing)), undefined);
+  scene
+    .click(button("Save access"))
+    .expectExact(
+      saveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "Update",
+          label: grant.label,
+          id: grant.id,
+          revision: 7,
+          projects: [project],
+          historyRead: true,
+        }),
+      }),
+    )
+    .resolve(saveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
+    .emitted(
+      ClientEvents.Closed({
+        notice:
+          "The hub didn't confirm the change. Check the current client access before trying again.",
+      }),
+    );
+});
+
+test("the owner can undo a removal and narrow a reader while project names are unavailable", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    task: { _tag: "Edit", grant },
+    data: null,
+  }).resolve(focusEditor, { found: true });
+
+  const retained = HtmlLocator.role("checkbox", { name: project });
+  const removed = HtmlLocator.role("checkbox", { name: missing });
+  assert(scene.query(Locator.text("Project names are unavailable")));
+  scene.change(retained, { checked: false });
+  assert.equal(HtmlLocator.checked(scene.get(retained)), false);
+  scene
+    .change(retained, { checked: true })
+    .change(removed, { checked: false })
+    .click(button("Review access"))
+    .resolve(focusEditor, { found: true });
+  assert(scene.query(Locator.text(project)));
+  assert.equal(scene.query(Locator.text(missing)), undefined);
+  scene
+    .click(button("Save access"))
+    .resolve(saveAccess, ClientMessage.Saved())
+    .emitted(ClientEvents.Closed({ notice: "Client access updated." }));
+});
+
+test("a second click while connecting cannot issue another token and a lost reply sends the owner back to check", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    task: { _tag: "Connect", id: grant.id },
+    data,
+  })
+    .resolve(focusEditor, { found: true })
+    .type(nameField, "Office")
+    .click(button("Review access"))
+    .resolve(focusEditor, { found: true });
+
+  assert(scene.query(Locator.text("machine IDs")));
+  scene.click(button("Create token")).keepPending(saveAccess).click(button("Create token"));
+  assert(scene.query(Locator.text("Saving access")));
+  scene
+    .expectExact(
+      saveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "IssueReader",
+          id: grant.id,
+          label: "Office",
+          projects: "all",
+        }),
+      }),
+    )
+    .resolve(saveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
+    .emitted(
+      ClientEvents.Closed({
+        notice: `The hub didn't confirm whether it connected this reader. If you see client ID ${grant.id} in the list, revoke it before trying again.`,
+      }),
+    );
+});
+
+test("an editor can change history but cannot appear limited to a selection", () => {
+  const editor = { ...grant, projects: "all", access: "edit", historyRead: true } as const;
+
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    task: { _tag: "Edit", grant: editor },
+    data: null,
+  }).resolve(focusEditor, { found: true });
+
+  assert.equal(scene.query(selected), undefined);
+  scene
+    .change(history, { checked: false })
+    .click(button("Review access"))
+    .resolve(focusEditor, { found: true })
+    .click(button("Save access"))
+    .expectExact(
+      saveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "Update",
+          label: grant.label,
+          id: grant.id,
+          revision: 7,
+          projects: "all",
+          historyRead: false,
+        }),
+      }),
+    )
+    .resolve(saveAccess, ClientMessage.Failed({ reason: "Denied" }))
+    .emitted(ClientEvents.Denied());
+});
+
+test("revocation confirms the specific client and reloads after a conflict", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    task: { _tag: "Revoke", grant },
+    data,
+  }).resolve(focusEditor, { found: true });
+
+  assert(scene.query(Locator.text(grant.id)));
+  scene
+    .click(button("Revoke access"))
+    .expectExact(
+      saveAccess.make({
+        owner,
+        change: Redacted.make({ _tag: "Revoke", id: grant.id, revision: 7 }),
+      }),
+    )
+    .resolve(saveAccess, ClientMessage.Failed({ reason: "Conflict" }))
+    .emitted(
+      ClientEvents.Closed({
+        notice: "This client changed elsewhere. Check its current access before editing again.",
+      }),
+    );
+});

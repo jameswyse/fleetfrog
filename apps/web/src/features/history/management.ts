@@ -1,4 +1,5 @@
 import { Redacted } from "effect";
+import { SecureRandom } from "effect/crypto";
 
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -10,13 +11,16 @@ import { Message, readReceipts } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Grants, HistoryChange, HistorySources } from "@fleetfrog/protocol/dashboard/history";
+import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { SessionOrSourceChange, HistorySources } from "@fleetfrog/protocol/dashboard/history";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import type { Model } from "./state.ts";
+import type { ClientTask, Model } from "./state.ts";
 
 type H = Html.H<Message>;
-const propose = (change: HistoryChange) => Message.Proposed({ change: Redacted.make(change) });
+
+const propose = (change: SessionOrSourceChange) =>
+  Message.Proposed({ change: Redacted.make(change) });
 type Sources = typeof HistorySources.Type;
 
 function checkouts(data: ProjectSnapshot | null) {
@@ -239,50 +243,82 @@ export function management(h: H, data: ProjectSnapshot | null, sources: Sources)
   );
 }
 
-export function clientAccess(h: H, grants: typeof Grants.Type) {
+export function accessSummary(
+  grant: Pick<ClientGrant, "projects" | "access" | "historyRead">,
+  data: ProjectSnapshot | null,
+) {
+  const projects =
+    grant.projects === "all"
+      ? "All current and future projects. Includes machine IDs and labels, plus active repository keys and labels across the fleet."
+      : new Intl.ListFormat().format(grant.projects.map((id) => projectName(data, id)));
+
+  return {
+    projects,
+    role: grant.access === "edit" ? "Can edit projects" : "Read only",
+    history: grant.historyRead ? "History on" : "History off",
+  };
+}
+
+export function clientAccess(h: H, grants: readonly ClientGrant[], data: ProjectSnapshot | null) {
+  const open = (task: ClientTask) => Message.OpenedClient({ task: Redacted.make(task) });
+
   return h.section.class(panel).children(
-    h.h2.class("text-base font-semibold").children("Client access"),
+    h.div.class(row).children(
+      h.h2.class("text-base font-semibold").children("Client access"),
+      h.button
+        .class(primary)
+        .on("click", () => open({ _tag: "Connect", id: SecureRandom.uuidV4Unsafe() }))
+        .children("Connect reader"),
+    ),
     h.p
-      .class("mt-1 text-ink-muted")
+      .class("mt-1 max-w-prose text-ink-muted")
       .children(
-        "History access lets a Projects client search and read conversations, tool results and usage across all your projects. Clients can't manage sources, move sessions or delete them.",
+        "Use a separate token for each CLI or MCP client. Every agent using that token shares the same access, even after you sign out or change your password.",
       ),
     grants.length === 0
       ? h.p
-          .class("mt-3")
-          .children(
-            "No Projects grants. Create a separate grant for each client before allowing history access.",
-          )
+          .class("mt-4")
+          .children("No clients connected. Connect a reader to share projects. History starts off.")
       : h.ul.class("mt-3 divide-y divide-line").children(
-          grants.map((grant) =>
-            h.li
+          grants.map((grant) => {
+            const summary = accessSummary(grant, data);
+            const label = grant.label ?? "Unnamed client";
+            const suffix = ` for ${label} · ${grant.id}`;
+
+            return h.li
               .key(grant.id)
-              .class(row + " py-3")
+              .class(row + " py-4")
               .children(
-                h.div.children(
-                  h.p
-                    .class("font-medium")
-                    .children(
-                      `Projects: ${grant.access} · History: ${grant.historyRead ? "read" : "off"}`,
-                    ),
-                  h.code.class("text-xs text-ink-muted").children(grant.id),
+                h.div
+                  .class("min-w-0 flex-1 basis-64 space-y-1")
+                  .children(
+                    h.h3.class("font-semibold").children(label),
+                    h.p.children(summary.role, " · ", summary.history),
+                    h.p.class("text-ink-muted").children(summary.projects),
+                    h.code
+                      .attr("dir", "ltr")
+                      .class("block text-xs text-ink-muted")
+                      .children(grant.id),
+                  ),
+                h.div.class("flex flex-wrap gap-1").children(
+                  h.button
+                    .class(action)
+                    .on("click", open({ _tag: "Edit", grant }))
+                    .children("Edit access", h.span.class("sr-only").children(suffix)),
+                  h.button
+                    .class("min-h-10 rounded-md px-3 font-medium text-danger hover:bg-danger-soft")
+                    .on("click", open({ _tag: "Revoke", grant }))
+                    .children("Revoke access", h.span.class("sr-only").children(suffix)),
                 ),
-                h.button
-                  .class(action)
-                  .on(
-                    "click",
-                    propose({ _tag: "Permit", grant: grant.id, read: !grant.historyRead }),
-                  )
-                  .children(grant.historyRead ? "Remove history access" : "Allow history access"),
-              ),
-          ),
+              );
+          }),
         ),
   );
 }
 
 export function confirmation(
   h: H,
-  change: HistoryChange,
+  change: SessionOrSourceChange,
   data: ProjectSnapshot | null,
   sources: Sources,
   model: Model,
@@ -296,21 +332,13 @@ export function confirmation(
         return [
           "Move session",
           change.session,
-          `This session's token counts and later events move with it. If this source is active, new sessions still go to ${importProject ? projectName(data, importProject) : "the project you approved"}. Other sessions and access stay the same.`,
+          `This session's token counts and later events move with it. If this source is active, new sessions still go to ${importProject ? projectName(data, importProject) : "the project you approved"}. Readers need access to every project the hub has recorded for this session. Moving it back won't restore access on its own.`,
         ];
       case "Purge":
         return [
           "Delete session",
           change.session,
           "This permanently deletes this session and its usage from the hub and blocks reimport across all your sources. Local files and older backups can still contain it. Save the receipt from Sources and access outside the backup so the operator can apply the deletion before reopening a restored hub.",
-        ];
-      case "Permit":
-        return [
-          change.read ? "Allow history access" : "Remove history access",
-          change.grant,
-          change.read
-            ? "This client will be able to read history across all your current and future projects, including prompts and tool results."
-            : "This client will lose history access. Its Projects access stays the same.",
         ];
       case "Approve":
         return [

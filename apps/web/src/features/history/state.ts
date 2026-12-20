@@ -2,10 +2,10 @@ import { Effect, Redacted, Schema } from "effect";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 
+import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import {
-  Grants,
   HistorySources,
-  HistoryChange,
+  SessionOrSourceChange,
   PurgeReceipt,
 } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -18,6 +18,13 @@ import {
   SessionPage,
 } from "@fleetfrog/protocol/domain/history";
 import { ProjectError, ProjectSnapshot, projectClient } from "@fleetfrog/protocol/projects";
+
+export const ClientTask = Schema.TaggedUnion({
+  Connect: { id: ClientGrant.fields.id },
+  Edit: { grant: ClientGrant },
+  Revoke: { grant: ClientGrant },
+});
+export type ClientTask = typeof ClientTask.Type;
 
 const Text = Schema.Redacted(Schema.String);
 
@@ -48,7 +55,8 @@ export const Model = Schema.Struct({
   returnTo: Schema.NullOr(ToolOrigin),
   focus: Schema.NullOr(Schema.Union([Schema.Literal("part"), Count])),
   manage: Schema.Boolean,
-  change: Schema.NullOr(Schema.Redacted(HistoryChange)),
+  client: Schema.NullOr(Schema.Redacted(ClientTask)),
+  change: Schema.NullOr(Schema.Redacted(SessionOrSourceChange)),
   saving: Schema.Boolean,
   error: Schema.NullOr(ProjectError.fields.reason),
   saved: Schema.String,
@@ -66,6 +74,7 @@ export const initial: Model = {
   returnTo: null,
   focus: null,
   manage: false,
+  client: null,
   change: null,
   saving: false,
   error: null,
@@ -93,7 +102,9 @@ export const Message = UiSchema.TaggedEnum({
   PartRequested: { request: Request },
   TimelineLoaded: {},
   Returned: {},
-  Proposed: { change: Schema.Redacted(HistoryChange) },
+  OpenedClient: { task: Schema.Redacted(ClientTask) },
+  ClosedClient: { notice: Schema.String },
+  Proposed: { change: Schema.Redacted(SessionOrSourceChange) },
   Cancelled: {},
   Confirmed: {},
   Saved: {},
@@ -137,7 +148,7 @@ export const refreshUsage = Command.make("History/refreshUsage", { args }, (inpu
 export class ClientGrants extends Query.Service<ClientGrants>()("History/grants", {
   ...options,
   args,
-  success: Grants,
+  success: Schema.Array(ClientGrant),
 }) {
   static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).grants);
 }
@@ -179,7 +190,7 @@ export class Timeline extends Query.Service<Timeline>()("History/session", {
 
 export const save = Command.make(
   "History/save",
-  { args: { owner: Schema.String, change: Schema.Redacted(HistoryChange) } },
+  { args: { owner: Schema.String, change: Schema.Redacted(SessionOrSourceChange) } },
   ({ owner, change }) =>
     projectClient({ owner })
       .changeHistory(Redacted.value(change))

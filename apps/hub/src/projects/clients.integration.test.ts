@@ -419,3 +419,76 @@ test(
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
+
+test(
+  "CLI and live MCP lookups share only the chosen project's folder even on a shared machine",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn, post, machineId, scan } = yield* installationWithMachine;
+      const owner = yield* signIn("owner");
+      const { client } = yield* grant(owner, "edit");
+      yield* scan("unlinked");
+
+      const create = Effect.fnUntraced(function* (name: string) {
+        const projectId = crypto.randomUUID();
+        yield* client.execute({ _tag: "Create", commandId: crypto.randomUUID(), projectId, name });
+        yield* client.execute({
+          _tag: "AddReference",
+          projectId,
+          commandId: crypto.randomUUID(),
+          linkId: crypto.randomUUID(),
+          target: { _tag: "Folder", machineId, path: "/work" },
+          label: name,
+          purpose: name,
+        });
+
+        return projectId;
+      });
+
+      const orchard = yield* create("Orchard");
+      const privateId = yield* create("Personal");
+
+      const { id, env } = yield* grant(owner, {
+        _tag: "IssueReader",
+        id: crypto.randomUUID(),
+        label: "Editor assistant",
+        projects: [orchard],
+      });
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const list = yield* spawner.string(
+        ChildProcess.make(process.execPath, ["src/projects/cli.ts", "list"], { env }),
+      );
+
+      assert.match(JSON.parse(list), {
+        projects: [{ projectId: orchard }],
+        machines: [{ machineId }],
+        repositories: [],
+      });
+      const mcp = yield* connect(env);
+      const tool = (yield* mcp.listTools()).find((item) => item.name === "locate");
+      assert(tool);
+      const locate = mcp.callTool({ tool, arguments: { machineId, path: "/work/src" } });
+      assert.match((yield* locate).structuredContent, {
+        matches: [{ projectId: orchard, folders: [{ label: "Orchard" }] }],
+      });
+
+      const saved = yield* post("/rpc/projects/grants", owner, {
+        _tag: "Update",
+        id,
+        label: "Personal only",
+        historyRead: false,
+        projects: [privateId],
+        revision: 1,
+      });
+
+      assert.equal(saved.status, 200);
+      assert.match((yield* locate).structuredContent, {
+        matches: [{ projectId: privateId, folders: [{ label: "Personal" }] }],
+      });
+      assert.equal((yield* post("/rpc/projects/grants", owner, { revoke: id })).status, 200);
+      assert((yield* locate).isError);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

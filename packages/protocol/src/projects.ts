@@ -1,8 +1,8 @@
 import { Effect, Option, Redacted, References, Schedule, Schema, Stream, Tracer } from "effect";
 import { HttpClient, HttpTraceContext } from "effect/http";
 
+import { ClientGrant, GrantReceipt, IssuedGrant } from "./dashboard/clientGrants.ts";
 import {
-  Grants,
   HistorySources,
   MoveReceipt,
   PermitReceipt,
@@ -13,6 +13,7 @@ import { isWithin } from "./domain/cloneDestination.ts";
 import { Count } from "./domain/count.ts";
 import { ProjectUsage, SearchResults, SessionList, SessionPage } from "./domain/history.ts";
 
+import type { GrantChange, GrantRequest } from "./dashboard/clientGrants.ts";
 import type { HistoryChange, ManageHistory } from "./dashboard/history.ts";
 import type { HistoryRead } from "./domain/history.ts";
 
@@ -184,7 +185,7 @@ export function projectClient(
 ) {
   const request = Effect.fn("Projects.request")(function* <A>(
     schema: Schema.Decoder<A>,
-    body: ProjectCommand | HistoryRead | ManageHistory | { list: true } | null,
+    body: ProjectCommand | HistoryRead | ManageHistory | GrantRequest | null,
     route = "projects",
   ) {
     const span =
@@ -241,7 +242,11 @@ export function projectClient(
     historyReceipts: request(Schema.Array(PurgeReceipt), { _tag: "Receipts" }, "history"),
     purgeCount: request(Count, { _tag: "PurgeCount" }, "history"),
     historySources: request(HistorySources, { _tag: "Sources" }, "history"),
-    grants: request(Grants, { list: true }, "projects/grants"),
+    grants: request(Schema.Array(ClientGrant), { _tag: "List" }, "projects/grants"),
+    issueReader: (change: Extract<GrantChange, { _tag: "IssueReader" }>) =>
+      request(IssuedGrant, change, "projects/grants"),
+    changeGrant: (change: Exclude<GrantChange, { _tag: "IssueReader" }>) =>
+      request(GrantReceipt, change, "projects/grants"),
     changeHistory: Effect.fnUntraced(function* (change: HistoryChange) {
       switch (change._tag) {
         case "Approve":

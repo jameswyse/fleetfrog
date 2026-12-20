@@ -67,7 +67,19 @@ In Settings, open Fleet, choose Pair a machine and create a pairing code. Run th
 
 In Projects, enter Orchard and press Enter. Choose backend, enter Membership API as its purpose and select Link repository. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
 
-Use a third Bash shell at the repository root with the same `trial` path. The following commands sign in and create an owner-wide grant. A read grant can see all the owner's projects, references, inventory keys, machine labels and paths of linked copies. History access starts off and needs separate permission. An edit grant can also change those projects. Use separate grants for separate clients. Keep cookies and grant files private.
+### Limit a reader to Orchard
+
+1. In **History**, open **Sources and access**. Under **Client access**, choose **Connect reader**.
+2. Enter a name you can recognise. Leave secrets out of the name. The default shares all current and future projects. It also shares machine IDs and labels, plus active repository keys and labels across the fleet. Choose **Selected projects only** and tick Orchard. Match the ID if names repeat.
+3. Choose **Review access**. Check for Orchard alone and **History off**. The reader can see Orchard's references, linked folders and every reported copy of a linked repository, including archived copies.
+4. Choose **Create token**, then **Show token**. Save the token in the client's private environment as `FLEETFROG_PROJECTS_TOKEN`. Choose **Done**. You cannot reveal the token again. If the reply goes missing, match the client ID in the notice to the list. Revoke that reader before trying again. Names can repeat.
+5. Create another project. Run the CLI or MCP `list` command with the reader token. Only Orchard should appear. New projects stay private until you change the selection.
+6. To share conversations and token counts, choose **Edit access** for this reader. Select **Allow history access**, review the project list and choose **Save access**. The same token can now read eligible [history](codex-history.md) from both tools. Every agent using the token shares this access.
+7. Choose **Revoke access** for the reader. Check the name and ID before confirming. Repeat `list` and expect `Denied`. The projects and recordings stay on the hub.
+
+### Try a reader and an editor across all projects
+
+Use a third Bash shell at the repository root with the same `trial` path. The following commands create two separate clients with access to all current and future projects, inventory keys and machine labels. The editor can also change projects. History starts off for both clients. Keep cookies and grant files private.
 
 ```sh
 umask 077
@@ -83,10 +95,12 @@ grant() {
 }
 grant '{"access":"read"}' > "$trial/reader"
 grant '{"access":"edit"}' > "$trial/editor"
-grant '{"list":true}'
+grant '{"_tag":"List"}'
 ```
 
-The list returns grant IDs and permissions. The hub shows each token only when it issues the grant. Use the reader token to start a stdio server from your MCP client. Set the working directory to the checkout root. Pass the hub URL and reader token through the environment and set `ALCHEMY_TELEMETRY_DISABLED=1`.
+The list returns each client's ID, name, revision, project selection and permissions. The dashboard shows clients created by these commands as **Unnamed client** until you name them. Match each ID against the grant file. Editors always cover all projects. To limit an editor, revoke it and connect a reader.
+
+The hub issues each token once. Use the reader token to start a stdio server from your MCP client. Set the working directory to the checkout root. Pass the hub URL and reader token through the environment and set `ALCHEMY_TELEMETRY_DISABLED=1`.
 
 ```sh
 FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/reader")" pnpm exec node apps/hub/src/projects/mcp.ts

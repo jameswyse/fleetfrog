@@ -538,6 +538,120 @@ test(
 );
 
 test(
+  "readers need every project a recording has visited for its previews, messages and cached use",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const { history, machineId, owner, post, key, position, reader, editor, project, create } =
+        hub;
+
+      const claude = yield* approveClaude(hub);
+      const middle = randomUUID();
+      const end = randomUUID();
+      yield* create(middle, editor.client, "remote:example.test/middle");
+      yield* create(end, editor.client, "remote:example.test/end");
+      const { session } = key;
+      const user = line({ ...common, kind: "user", body: "Keep garden notes" });
+
+      const stored = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 4,
+        pieces: [header, user, usage],
+      });
+
+      assert(stored._tag === "Position");
+      assert.equal(
+        (yield* history.append(machineId, {
+          ...claude,
+          position,
+          target: 2,
+          pieces: [header, user],
+        }))._tag,
+        "Position",
+      );
+      const { client, id } = reader;
+      assert.match(yield* client.historyUsage(), [{ sessions: 2, project, input: 40 }]);
+
+      const select = Effect.fnUntraced(function* (revision: number, projects: readonly string[]) {
+        const saved = yield* post("/rpc/projects/grants", owner, {
+          _tag: "Update",
+          id,
+          revision,
+          projects,
+          historyRead: true,
+          label: "Planner",
+        });
+
+        assert.equal(saved.status, 200);
+      });
+
+      const move = Effect.fnUntraced(function* (from: string, to: string) {
+        assert.equal(
+          (yield* post(path, owner, { _tag: "Move", from, session, project: to })).status,
+          200,
+        );
+      });
+
+      yield* select(2, [project, end]);
+      assert.equal((yield* client.listSessions({})).sessions.length, 2);
+      yield* move(project, middle);
+      const visible = { tool: "claude-code", project } as const;
+      assert.match(yield* client.listSessions({}), {
+        sessions: [{ ...visible, preview: "Keep garden notes" }],
+        before: null,
+      });
+      assert.match(yield* client.searchHistory({ text: "garden" }), {
+        hits: [visible],
+        before: null,
+      });
+      assert.match(yield* client.historyUsage(), [{ project, sessions: 1, unknown: 1 }]);
+      assert.equal((yield* Effect.flip(client.readSession({ session }))).reason, "Denied");
+      assert.equal((yield* Effect.flip(client.historyUsage({ project: middle }))).reason, "Denied");
+      assert.equal(
+        (yield* Effect.flip(client.searchHistory({ text: "garden", project: middle }))).reason,
+        "Denied",
+      );
+      assert.equal((yield* Effect.flip(client.listSessions({ project: middle }))).reason, "Denied");
+
+      const completed = yield* history.append(machineId, {
+        ...key,
+        position: stored.position,
+        target: 4,
+        pieces: [correction],
+      });
+
+      assert.equal(completed._tag, "Position");
+      yield* move(middle, end);
+      assert.deepEqual(yield* client.historyUsage({ project: end }), []);
+      assert.equal(
+        (yield* Effect.flip(client.readSession({ session, window: "latest" }))).reason,
+        "Denied",
+      );
+      assert.deepEqual((yield* client.searchHistory({ text: "Corrected" })).hits, []);
+      yield* select(3, [middle, end]);
+      assert.equal((yield* Effect.flip(client.readSession({ session }))).reason, "Denied");
+      assert.deepEqual((yield* client.listSessions({})).sessions, []);
+      yield* move(end, project);
+      yield* select(4, [project]);
+      assert.equal((yield* Effect.flip(client.readSession({ session }))).reason, "Denied");
+      yield* select(5, [project, end, middle]);
+      const page = yield* client.readSession({ session });
+      assert.match(page.events[3], { event: { body: "Corrected to revision two." } });
+      assert.match(yield* client.historyUsage(), [
+        { project, sessions: 2, incomplete: 0, input: 40 },
+      ]);
+      assert.match((yield* client.searchHistory({ text: "Corrected" })).hits, [
+        { session, project },
+      ]);
+      assert.equal((yield* post(path, owner, { _tag: "Purge", session })).status, 200);
+      assert.equal((yield* Effect.flip(client.readSession({ session }))).reason, "Denied");
+    }),
+  ),
+);
+
+test(
   "moving a partial session changes its project without redirecting the original source",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -1075,12 +1189,44 @@ test(
   ),
 );
 
+const hideNewerSession = Effect.fnUntraced(function* (hub: Effect.Success<typeof setup>) {
+  const { history, machineId, owner, reader, key, position, project, create, post } = hub;
+  const session = SessionId.make(randomUUID());
+  const later = line({ ...common, kind: "session", body: folder, at: "2026-09-13T00:00:00Z" });
+
+  const result = yield* history.append(machineId, {
+    ...key,
+    session,
+    position,
+    target: 2,
+    pieces: [later, call],
+  });
+
+  assert.equal(result._tag, "Position");
+  const other = randomUUID();
+  yield* create(other);
+  const move = { _tag: "Move", session, from: project, project: other };
+  assert.equal((yield* post(path, owner, move)).status, 200);
+  assert.equal((yield* post(path, owner, { ...move, from: other, project })).status, 200);
+
+  const limit = {
+    _tag: "Update",
+    id: reader.id,
+    revision: 2,
+    label: "Planner",
+    projects: [project],
+    historyRead: true,
+  };
+
+  assert.equal((yield* post("/rpc/projects/grants", owner, limit)).status, 200);
+});
+
 test(
   "session pages use recorded starts and keep their place when the last item is purged",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, project, key, position, owner, reader, post, signIn } =
-        yield* setup;
+      const hub = yield* setup;
+      const { history, machineId, project, key, position, owner, reader, post, signIn } = hub;
 
       const latest = "2026-09-12T01:23:45.678Z";
       const start = line({ ...common, at: latest, kind: "session", body: folder });
@@ -1111,8 +1257,10 @@ test(
       }
 
       assert.equal((yield* append(partial, header.slice(0, 8)))._tag, "Position");
+      yield* hideNewerSession(hub);
       const list = { _tag: "Sessions", project };
       const first = yield* reader.client.listSessions({ project });
+      assert.equal(first.sessions.length, 20);
       assert.match(first.sessions[0], { session: key.session, startedAt: latest });
       assert(first.before);
       const boundary = first.sessions.at(-1);
@@ -1394,7 +1542,8 @@ test(
   "a permitted reader can page repeated hits and events without recounting usage",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, reader, key, position, project } = yield* setup;
+      const hub = yield* setup;
+      const { history, machineId, reader, key, position, project } = hub;
 
       const direct = line({
         ...common,
@@ -1409,15 +1558,17 @@ test(
       const start = { ...key, position, target: pieces.length, pieces };
       assert.equal((yield* history.append(machineId, start))._tag, "Position");
       const search = { text: "--revision=1", project };
-      const hits = yield* reader.client.searchHistory(search);
-      assert.equal(hits.hits.length, 50);
-      assert(hits.before);
-      const rest = yield* reader.client.searchHistory({ ...search, before: hits.before });
-      assert.match(rest, { hits: [{ ordinal: 1 }], before: null });
       assert.deepEqual(
         (yield* reader.client.searchHistory({ ...search, project: randomUUID() })).hits,
         [],
       );
+      yield* hideNewerSession(hub);
+      const hits = yield* reader.client.searchHistory(search);
+      assert.equal(hits.hits.length, 50);
+      assert.match(hits.hits[0], { session: key.session, ordinal: 51 });
+      assert(hits.before);
+      const rest = yield* reader.client.searchHistory({ ...search, before: hits.before });
+      assert.match(rest, { hits: [{ ordinal: 1 }], before: null });
       const page = yield* reader.client.readSession({ session: key.session });
       assert.equal(page.from, 50);
       const more = yield* reader.client.readSession({ session: key.session, from: 50 });

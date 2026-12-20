@@ -622,7 +622,7 @@ function sessionProjects(
   h: H,
   data: ProjectSnapshot | null,
   id: Request["session"],
-  { project, importProject }: (typeof SessionPage.Type)["session"],
+  { project, importProject, requiredProjects }: (typeof SessionPage.Type)["session"],
 ) {
   if (!importProject) {
     return null;
@@ -640,6 +640,13 @@ function sessionProjects(
       h.p
         .class("text-ink-muted")
         .children(`Originally imported into ${projectName(data, importProject)}`),
+    requiredProjects &&
+      requiredProjects.length > 1 &&
+      h.p
+        .class("text-ink-muted")
+        .children(
+          `Readers need access to ${new Intl.ListFormat().format(requiredProjects.map((item) => projectName(data, item)))}.`,
+        ),
     others.length > 0 &&
       h.details.children(
         h.summary

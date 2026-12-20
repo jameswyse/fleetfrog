@@ -37,7 +37,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const totals = readHistory(owner, { _tag: "Usage" });
+      const totals = readHistory({ owner, projects: "all" }, { _tag: "Usage" });
 
       const expected = [
         {

@@ -91,7 +91,7 @@ Start with one private collection of projects. You can search your history witho
 
 When you enable history for a project, each machine counts matching sessions and measures their size locally. You can then choose to import all matching history. Show which archives the count includes and flag sessions that could belong to more than one project. Leave those on the machine until you resolve them.
 
-When you connect a client, let it read all permitted projects or select individual projects. The proposed default covers all permitted projects, including new ones. A selection stays fixed until you edit it. Every agent using the same sign-in gets the same access. You can change or revoke that access in one place.
+When you connect a client, let it read all permitted projects or select individual projects. [Readers](projects-prototype.md#limit-a-reader-to-orchard) default to all permitted projects, including new ones. A selection stays fixed until you edit it. Every agent using the same token gets the same access. You can change or revoke that access in one place.
 
 For personal and work separation, save two profiles and give each access to its own set of projects. An agent using your personal profile can find a connector fit test from another personal project while working on the weather station. Work history stays outside that grant, even on the same machine. Selecting a project in the dashboard only filters the view.
 

@@ -323,7 +323,7 @@ export class HistoryIngest extends Context.Service<
             const projects = yield* store.forHistory(grant.owner);
 
             const conflicts = sourceExclusions(
-              snapshot(projects, yield* feed.current),
+              snapshot(projects, yield* feed.current, "all"),
               machine,
               grant,
             );

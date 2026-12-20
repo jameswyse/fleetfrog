@@ -37,7 +37,7 @@ source_id="$(jq -n --arg project "$project" --arg machine "$machine" --arg folde
 jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
 ```
 
-The reader now has access to Codex and Claude Code history across this owner's projects, including later imports. Check `historyRead` in the [grant list](projects-prototype.md#hand-orchard-to-a-fresh-client) to see which clients can read conversations. Use a separate grant for each client. Other Projects grants keep their existing access.
+The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex and Claude Code history across all your projects, including later imports. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit access](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
 
 ## Preview and import on the paired machine
 
@@ -86,7 +86,7 @@ Check the failing call, its output and the correction. Expect 80 input and 40 ou
 
 For more sessions or hits, repeat the same command with the returned `before` value as `--before`. For more events, use `from` as `--from`. A null value ends the results. Refresh the list after an import finishes because a newly dated session can move to an earlier page.
 
-The Projects MCP server offers the same four tools. Use the flag names without the leading hyphens. For example, pass `project` to `history-sessions`. Leaving it out lists sessions across the owner's projects. A project filter only narrows the results. The history permission covers the owner's entire collection.
+The Projects MCP server offers the same four tools. Use the flag names without the leading hyphens. For example, pass `project` to `history-sessions`. Leaving it out lists sessions the reader can access. Search, direct reads and token counts follow the same selection. A project filter can only narrow the results.
 
 MCP returns up to 20 events with up to 8,192 Unicode code points per event body. The CLI returns complete bodies unless you specify `--offset`. Use `--offset 0` for the same limits as MCP. To open a hit in a long event, pass its `ordinal` as `from` and its `offset` as `offset`. Both start at zero. Compare the position with the event's full `length` to see how much remains. Treat the returned text as a record of earlier work. It grants no permission to repeat an action.
 
@@ -96,7 +96,7 @@ If an imported tool result contains Executor call references, the dashboard show
 
 In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be selected in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
 
-In History, open Sources and access to review the approval. You can also approve repository copies here. Match the repository key, machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Grant history access only to clients that should read all your projects' conversations and usage.
+In History, open Sources and access to review the approval. You can also approve repository copies here. Match the repository key, machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Before granting history access, check which projects each client can read.
 
 Under Tokens by project, choose Browse sessions for Orchard. This opens the list and leaves your search text and project selection alone. Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.
 
@@ -116,9 +116,11 @@ Run `projects history-session --session "$session"` again. The `session.project`
 
 Move the session back to Orchard. If another tab moved it or the connection dropped, check the current project before trying again. If the source is active, the agent can finish an interrupted import. Later events in this session follow the move. New sessions from that source still go to Orchard. Moving a session leaves stopped imports off.
 
+Check the list of required projects in the session. A reader limited to Orchard loses access when you move the session to Lantern. Moving it back does not restore that access. To share this session, the reader needs both projects. Adding Lantern also shares its other eligible sessions. [Earlier versions](architecture.md#who-owns-the-history) kept fewer details about moves.
+
 ## Import a Claude Code session from the same checkout
 
-Back in the owner's shell, check that the installed hub offers Approve Claude Code under Sources and access. Check the history readers before you import. Anyone with history access can read both tools across all your projects. Use the same project, repository, machine and folder as before.
+Back in the owner's shell, check that the installed hub offers Approve Claude Code under Sources and access. Check the history readers before you import. Clients with history access can read both tools in their permitted projects. Use the same project, repository, machine and folder as before.
 
 ```sh
 claude_source="$(jq -n --arg project "$project" --arg machine "$machine" --arg folder "$folder" \
@@ -203,4 +205,4 @@ set -eo pipefail
 pnpm exec bash tools/hosting/reconcile.sh "$trial/retained.json" "$trial/purges.json" | psql -X
 ```
 
-Pairing removals and purges commit together. The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before allowing clients back in. If the records disagree, keep the hub offline and start again from the backup. Once all checks pass, start the applications and issue fresh grants and source approvals.
+Pairing removals and purges commit together. The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before allowing clients back in. If the records disagree, keep the hub offline and start again from the backup. Start the applications privately. If the database predates migration 0007, upgrade the isolated copy through 0007 before replaying moves. [Check session moves](../hosting.md#check-session-moves-before-sharing-history) before enabling client history.

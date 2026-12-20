@@ -14,6 +14,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { ClientEditor, ClientEvents } from "./ClientEditor.ts";
 import { History, HistoryView } from "./History.ts";
 import {
   ClientGrants,
@@ -735,9 +736,46 @@ test("a Codex approval leaves the same checkout available for Claude Code", () =
   assert.equal(scene.query(upload), undefined);
 });
 
+test("the first reader's recovery notice survives a failed client list and retry", () => {
+  const scene = browseFromUsage()
+    .loaded("results", { sessions: [], before: null })
+    .click(HtmlLocator.role("button", { name: "Sources and access" }))
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("sources", [])
+    .loaded("grants", []);
+
+  scene.click(HtmlLocator.role("button", { name: "Connect reader" }));
+  assert(scene.query(HtmlLocator.role("heading", { name: "Client access", level: 1 })));
+  const notice = `Check client ID ${draftProject}.`;
+  scene
+    .childEmit(ClientEditor, ClientEvents.Closed({ notice }))
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("sources", [])
+    .loadFailed("grants", new ProjectError({ reason: "Unavailable" }))
+    .click("Retry")
+    .resolve(focusHeading, { found: true })
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("sources", [])
+    .loaded("grants", []);
+  assert(scene.query(Locator.text(notice)));
+});
+
 test("an unconfirmed permission change reloads the client list without offering a blind retry", () => {
-  const permission = HtmlLocator.role("button", { name: "Allow history access" });
-  const grant = { id: draftProject, access: "edit", historyRead: false } as const;
+  const permission = HtmlLocator.role("button", { name: /Edit access for Unnamed client/ });
+
+  const grant = {
+    id: draftProject,
+    access: "edit",
+    historyRead: false,
+    label: null,
+    projects: "all",
+    revision: 1,
+  } as const;
 
   const scene = browseFromUsage()
     .loaded("results", { sessions: [], before: null })
@@ -748,15 +786,14 @@ test("an unconfirmed permission change reloads the client list without offering 
     .loaded("sources", [])
     .loaded("grants", [grant])
     .click(permission)
-    .resolve(focusHeading, { found: true })
-    .click(permission)
-    .resolve(save, Message.Failed({ reason: "Unavailable" }))
+    .childEmit(ClientEditor, ClientEvents.Closed({ notice: "Check the current client access." }))
     .resolve(focusHeading, { found: true });
 
   assert.equal(scene.query(permission), undefined);
   assert.equal(scene.query(HtmlLocator.role("button", { name: "Retry" })), undefined);
-  scene.loaded("grants", [{ ...grant, historyRead: true }]);
-  assert(scene.query(HtmlLocator.role("button", { name: "Remove history access" })));
+  scene.loaded("grants", [{ ...grant, historyRead: true, revision: 2 }]);
+  assert(scene.query(Locator.text("Can edit projects · History on")));
+  assert(scene.query(permission));
 });
 
 test("going back hides old previews until the hub confirms which sessions remain", () => {

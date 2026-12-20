@@ -83,7 +83,9 @@ pnpm exec bash tools/hosting/host.sh backup "$PRIVATE/backup"
 
 Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex and Claude Code history. Older backups can still contain conversations you purge later.
 
-Keep a separate trusted record of changes to accounts, access and pairings. Save the owner and session IDs from each [purge receipt](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions) there too. If resuming the source, run `start`, verify it and then `publish`.
+Keep a trusted record of account, access and pairing changes outside the backup. Save the owner and FleetFrog session IDs from each [purge receipt](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions). For each session move, record the same IDs and both project IDs in move order, including any moves back. Keep these records private.
+
+If resuming the source, run `start`, verify it and then `publish`.
 
 ## Upgrade within v1
 
@@ -101,7 +103,9 @@ If the command reports pending project updates, it stopped before changing the i
 
 Expect three services at `1/1` with no published ports. Verify the project and agent identity before publishing. If the upgrade fails after it starts, keep the manager private, stop the applications and restore the backup elsewhere. Never start older code against a database that may have migrated.
 
-Reload open dashboard tabs after the upgrade. The hub refuses history requests from older dashboards because they show Claude Code sessions as Codex. If you see "The hub refused this request" in an old tab, reload it before checking account permissions.
+Reload open dashboard tabs after the upgrade. Before enabling history for a limited reader, check any sessions moved more than once before migration 0007. Earlier hubs kept only the original and current projects. A reader with both can see the session even if it lacks an intermediate project.
+
+Existing clients keep their project and history permissions. Review them under **History**, **Sources and access**. Once you name a client, the hub refuses the old client list request because it omits project selections. Use `{"_tag":"List"}` at `POST /rpc/projects/grants` for scripts. The hub refuses history requests from older dashboards because they show Claude Code sessions as Codex. If you see "The hub refused this request" in an old tab, reload it before checking account permissions.
 
 After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
 
@@ -140,6 +144,8 @@ pnpm exec bash tools/hosting/host.sh start
 pnpm exec bash tools/hosting/host.sh check
 ```
 
+If the backup predates migration 0007, keep both ports blocked. Take a new stopped backup of this private copy with the original checkout in a separate directory. [Upgrade within v1](#upgrade-within-v1) through migration 0007 and run `check` with the new checkout. Earlier hubs cannot retain intermediate projects when you replay moves. Use the upgraded checkout for the remaining steps.
+
 With the previous host offline, restrict the proxy to the owner and block the agent port before running `publish`. Sign in privately. Under Users, reset passwords changed since the backup, remove obsolete accounts and correct roles. Check provider settings and group membership before allowing anyone else in. If you cannot establish owner access safely, keep both ports blocked.
 
 Verify the agent TLS certificate and trusted inventory. If only the IP address changed, point the existing dashboard hostname at the recovery host. Agents always use TCP 17421 on the dashboard hostname. Forward that port to the restored TLS listener and allow connections from the reviewed machines. Confirm they can reach the listener before replacing any pairing.
@@ -148,7 +154,16 @@ If the hostname changed, keep the old endpoint offline. Verify the new dashboard
 
 Create a new pairing code in **Settings › Fleet › Pair a machine**. In the [trial pairing commands](#pair-a-trial-agent-alongside-0x), skip **both** `export` lines and `mkdir`. Run the rest of the block with the existing settings. This replaces that instance's pairing and assigns it a new machine ID.
 
-Confirm a retained machine reports and a removed machine stays blocked. With a fresh owner sign-in, read Projects, search for a retained session and confirm purged sessions stay absent. Issue new grants and approve individual sources only after review.
+Confirm a retained machine reports and a removed machine stays blocked. With a fresh owner sign-in, read Projects, search for a retained session and confirm purged sessions stay absent.
+
+### Check session moves before sharing history
+
+The restore reapplies deletions but loses moves made after the backup. A resumed import can add events to a session under its earlier project. Keep client history off throughout recovery.
+
+1. Compare each owner's retained sessions with the trusted move records. If a project or account is missing, verify it before proceeding. Names alone cannot identify the original account or project.
+2. For a retained session, [repeat the missing moves](design/codex-history.md#correct-a-sessions-project) in order before resuming imports. Include moves back to an earlier project.
+3. If you first imported a session after the backup, it may be absent. Check the purge receipts first. For a session you still want to keep, privately approve its original source, preview the import and confirm it on the reviewed machine. Match the owner and FleetFrog session ID before repeating its moves.
+4. Check the current project and every required project against the records before enabling history for any client. If you cannot account for a session, its projects or its moves, stop the affected source and leave client history off.
 
 ## Recover a Projects backup from before history
 
@@ -162,7 +177,7 @@ Use this procedure only for a single-host v1 backup made with migration 0002 and
    ```
 
 2. Run `pnpm exec bash tools/hosting/host.sh start` privately. Confirm that no ports are published. Take a stopped backup with that checkout in a new directory.
-3. [Upgrade within v1](#upgrade-within-v1) on this isolated copy. The new hub applies migrations 0003 to 0006. No sources are approved. Keep clients disconnected. Take another stopped backup in a separate directory using the new checkout.
+3. [Upgrade within v1](#upgrade-within-v1) on this isolated copy. The new hub applies migrations 0003 to 0007. No sources are approved. Keep clients disconnected. Take another stopped backup in a separate directory using the new checkout.
 4. On the second manager, [restore the upgraded backup](#restore-offline-and-review-access) with the new checkout. Use all purge receipts since the **original** snapshot, including sessions imported and deleted after it. Review the results before allowing access.
 
 If the matching installer or the records are missing, leave the copy offline.

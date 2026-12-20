@@ -7,6 +7,7 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { ChildProcess } from "effect/process";
 import { assert } from "ubqtest";
 
+import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { projectClient } from "@fleetfrog/protocol/projects";
@@ -25,6 +26,8 @@ import { TestDatabase } from "../persistence/testDatabase.ts";
 import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { ProjectRoutes } from "./routes.ts";
+
+import type { GrantRequest } from "@fleetfrog/protocol/dashboard/clientGrants";
 
 export const connect = Effect.fnUntraced(function* (env: Record<string, string>) {
   return Context.get(
@@ -101,17 +104,24 @@ export const installation = Effect.gen(function* () {
       }),
     );
 
-  const grant = Effect.fnUntraced(function* (cookie: string, access: "read" | "edit") {
-    const response = yield* post("/rpc/projects/grants", cookie, { access });
+  const grant = Effect.fnUntraced(function* (
+    cookie: string,
+    access: "read" | "edit" | Extract<GrantRequest, { _tag: "IssueReader" }>,
+  ) {
+    const response = yield* post(
+      "/rpc/projects/grants",
+      cookie,
+      typeof access === "string" ? { access } : access,
+    );
 
-    const { id, token } = yield* Schema.decodeUnknownEffect(
-      Schema.Struct({ id: Schema.String, token: Schema.String }),
-    )(yield* Effect.promise(() => response.json()));
+    const { id, token } = yield* Schema.decodeUnknownEffect(IssuedGrant)(
+      yield* Effect.promise(() => response.json()),
+    );
 
     return {
       id,
-      env: { FLEETFROG_HUB_URL: url, FLEETFROG_PROJECTS_TOKEN: token },
-      client: projectClient({ url, token: Redacted.make(token) }),
+      env: { FLEETFROG_HUB_URL: url, FLEETFROG_PROJECTS_TOKEN: Redacted.value(token) },
+      client: projectClient({ url, token }),
     };
   });
 

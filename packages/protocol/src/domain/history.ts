@@ -163,6 +163,7 @@ export const SessionPage = Schema.Struct({
   session: Schema.Struct({
     ...Session.fields,
     importProject: Schema.optionalKey(projectId),
+    requiredProjects: Schema.optionalKey(Schema.NonEmptyArray(projectId)),
     nativeSession: Schema.optionalKey(NativeSessionId),
   }),
   reported: Schema.Boolean,
