@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain";
-import { Layer, Schema } from "effect";
+import { Equal, Layer, Schema, Struct } from "effect";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { Project, ProjectCommand, SavedLink } from "@fleetfrog/protocol/projects";
@@ -32,6 +32,7 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
           name: edit.name,
           projectId: edit.projectId,
           links: [],
+          references: [],
           retired: [],
           revision: version,
         })
@@ -51,13 +52,46 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
   }
 
   const existing = current.links.find(({ linkId }) => linkId === edit.linkId);
+  const reference = current.references.find(({ linkId }) => linkId === edit.linkId);
+  const used = existing || reference || current.retired.includes(edit.linkId);
+
+  if (edit._tag === "RemoveReference") {
+    return reference?.revision === edit.revision
+      ? save({
+          ...next,
+          references: current.references.filter((item) => item !== reference),
+          retired: [...current.retired, edit.linkId],
+        })
+      : new EditConflict();
+  }
+
+  if (edit._tag === "AddReference" || edit._tag === "EditReference") {
+    const duplicate = current.references.some(
+      (item) =>
+        item.linkId !== edit.linkId &&
+        Equal.equals(item.target, edit.target) &&
+        item.resource === edit.resource &&
+        item.environment === edit.environment,
+    );
+
+    const updated = { ...Struct.omit(edit, ["_tag", "projectId", "commandId"]), revision: version };
+
+    if (edit._tag === "AddReference") {
+      return used || duplicate
+        ? []
+        : save({ ...next, references: [...current.references, updated] });
+    }
+
+    return reference?.revision !== edit.revision || duplicate
+      ? new EditConflict()
+      : save({
+          ...next,
+          references: current.references.map((item) => (item === reference ? updated : item)),
+        });
+  }
 
   if (edit._tag === "Link") {
-    if (
-      existing ||
-      current.retired.includes(edit.linkId) ||
-      current.links.some(({ key }) => key === edit.key)
-    ) {
+    if (used || current.links.some(({ key }) => key === edit.key)) {
       return [];
     }
 

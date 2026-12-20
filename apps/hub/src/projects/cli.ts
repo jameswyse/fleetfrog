@@ -13,7 +13,7 @@ import {
 import { CliError, Command, Flag } from "effect/cli";
 
 import { HistoryRead } from "@fleetfrog/protocol/domain/history";
-import { ProjectCommand, projectClient } from "@fleetfrog/protocol/projects";
+import { ProjectCommand, ReferenceTarget, projectClient } from "@fleetfrog/protocol/projects";
 
 import packageJson from "../../package.json" with { type: "json" };
 
@@ -57,10 +57,10 @@ const execute = Effect.fnUntraced(function* (client: Client, command: ProjectCom
   const ids = {
     projectId: command.projectId,
     commandId: command.commandId,
-    ...(command._tag === "Link" && { linkId: command.linkId }),
+    ...("linkId" in command && { linkId: command.linkId }),
   };
 
-  if (import.meta.main && command._tag === "Create") {
+  if (import.meta.main && (command._tag === "Create" || command._tag === "AddReference")) {
     yield* Console.error(JSON.stringify(ids));
   }
 
@@ -107,7 +107,8 @@ function operation<A>(
   return { name, description, schema, run };
 }
 
-const { Create, Link, Rename, Correct, Unlink } = ProjectCommand.cases;
+const { Create, Link, Rename, Correct, Unlink, AddReference, EditReference, RemoveReference } =
+  ProjectCommand.cases;
 
 const generatedId = Create.fields.commandId.pipe(
   Schema.withDecodingDefaultKey(Effect.sync(() => crypto.randomUUID())),
@@ -129,24 +130,35 @@ const readError = Effect.mapError(({ reason }: { reason: keyof typeof messages }
 
 const read = (client: Client) => client.read.pipe(readError);
 
+const reference = {
+  ...Struct.omit(AddReference.fields, ["_tag"]),
+  commandId: writeId,
+  target: import.meta.main ? Schema.fromJsonString(ReferenceTarget) : ReferenceTarget,
+};
+
+const targetHelp = import.meta.main
+  ? ' Supply --target as JSON with "_tag" and string fields. Use Folder with machineId and absolute path, JiraBoard with site hostname and boardId, SentryProject with organization slug and projectId, or AwsAccount with accountId and optional region.'
+  : " Use a hostname for a Jira site and a slug for a Sentry organization.";
+
 export const operations = [
   operation(
     "list",
-    "List repository keys and projects. Supply a name to find all exact matches.",
+    "List machines, repository keys and projects. Supply a name to find all exact matches.",
     Schema.Struct({ name: Schema.optionalKey(Create.fields.name) }),
     (client, { name }) =>
       read(client).pipe(
-        Effect.map(({ projects, repositories }) => ({
+        Effect.map(({ projects, repositories, machines }) => ({
+          machines,
           projects: projects
             .filter((project) => name === undefined || project.name === name)
-            .map(Struct.omit(["links"])),
+            .map(Struct.omit(["links", "references"])),
           repositories,
         })),
       ),
   ),
   operation(
     "read",
-    "Show a project, its links and known copies.",
+    "Show repository links with dated copies and explicit references. Match resource, environment and purpose exactly. Ask if ambiguous. References grant no access.",
     Schema.Struct({ projectId: command.projectId }),
     (client, { projectId }) =>
       read(client).pipe(
@@ -180,6 +192,24 @@ export const operations = [
       : "Link a repository by key. Existing links keep their purpose. Generate fresh lowercase UUIDs for linkId and commandId. Reuse both IDs with the same input on retry.",
     Schema.Struct({ ...command, linkId: writeId, key: Link.fields.key, purpose }),
     (client, input) => execute(client, { _tag: "Link", ...input }),
+  ),
+  operation(
+    "add-reference",
+    `Add a folder, Jira board, Sentry project or AWS account. References grant no access or history approval. Existing references keep their details.${targetHelp}${import.meta.main ? "" : " Generate a fresh lowercase UUID for linkId and keep it on retry."}${retryWithCommandId}`,
+    Schema.Struct({ ...reference, linkId: writeId }),
+    (client, input) => execute(client, { _tag: "AddReference", ...input }),
+  ),
+  operation(
+    "edit-reference",
+    `Replace a reference at its link revision. Omitted optional fields are cleared.${targetHelp}${retryWithCommandId}`,
+    Schema.Struct({ ...reference, revision: EditReference.fields.revision }),
+    (client, input) => execute(client, { _tag: "EditReference", ...input }),
+  ),
+  operation(
+    "remove-reference",
+    `Remove a reference at its link revision. Files and external resources stay in place.${retryWithCommandId}`,
+    Schema.Struct({ ...Struct.omit(RemoveReference.fields, ["_tag"]), commandId: writeId }),
+    (client, input) => execute(client, { _tag: "RemoveReference", ...input }),
   ),
   operation(
     "correct",

@@ -14,7 +14,8 @@ import {
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event } from "@fleetfrog/protocol/domain/history";
 
-import { HubConfig } from "../hubConfig.ts";
+import { ActiveProjects } from "../projects/active.ts";
+import { folderConflicts } from "./manage.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -197,14 +198,14 @@ export class HistoryIngest extends Context.Service<
   static readonly layer = Layer.effect(
     HistoryIngest,
     Effect.gen(function* () {
-      const { projects } = yield* HubConfig;
+      const store = yield* ActiveProjects;
       const sql = yield* SqlClient.SqlClient;
       const permits = yield* Semaphore.make(2);
 
       const handler = (schema: typeof HistoryKey | typeof HistoryBatch): Receive =>
         Effect.fn("History.receive")(
           function* (machine, payload) {
-            if (projects === null) {
+            if (store === null) {
               return denied;
             }
 
@@ -248,7 +249,7 @@ export class HistoryIngest extends Context.Service<
       return HistoryIngest.of({
         source: Effect.fn("History.source")(
           function* (machine, payload) {
-            if (projects === null) {
+            if (store === null) {
               return null;
             }
 
@@ -264,6 +265,17 @@ export class HistoryIngest extends Context.Service<
               return null;
             }
 
+            const folders = folderConflicts(
+              yield* store.list(grant.owner),
+              machine,
+              grant.project,
+              grant.folder,
+            );
+
+            if (folders.includes(grant.folder)) {
+              return null;
+            }
+
             const nested = yield* sql`select path from checkouts
               where machine_id=${machine} and starts_with(path, ${grant.folder + "/"}) order by path`.pipe(
               Effect.flatMap(decodeFolders),
@@ -271,7 +283,11 @@ export class HistoryIngest extends Context.Service<
 
             return {
               ...grant,
-              conflicts: Array.dedupe([...grant.conflicts, ...nested.map(({ path }) => path)]),
+              conflicts: Array.dedupe([
+                ...grant.conflicts,
+                ...nested.map(({ path }) => path),
+                ...folders.filter((path) => path.startsWith(grant.folder + "/")),
+              ]).toSorted(),
             };
           },
           Effect.orElseSucceed(() => unavailable),

@@ -1,6 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import { InMemory } from "@alchemy.run/domain/InMemory";
 import { Cause, DateTime, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -20,9 +19,8 @@ import {
 } from "../history/manage.ts";
 import { readHistory } from "../history/read.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
-import { HubConfig } from "../hubConfig.ts";
-import { Handlers, Projects } from "./model.ts";
-import { domainStore, ProjectStore } from "./store.ts";
+import { ActiveProjects } from "./active.ts";
+import { ProjectStore } from "./store.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
@@ -105,11 +103,16 @@ function snapshot(saved: readonly SavedProject[], fleet: Fleet): ProjectSnapshot
   }
 
   return {
+    machines: fleet.machines.map((machine) => ({
+      machineId: machine.id,
+      label: machineLabel(machine),
+    })),
     repositories: fleet.repositories.map(({ key, label }) => ({ key, label })),
-    projects: saved.map(({ projectId, name, revision, links }) => ({
+    projects: saved.map(({ projectId, name, revision, links, references }) => ({
       projectId,
       name,
       revision,
+      references,
       links: links.map((link) => ({
         ...link,
         copies: (checkouts.get(link.key) ?? []).flatMap(({ machineId, checkout }) => {
@@ -288,9 +291,9 @@ const history = post(
 const operations = post(
   "/rpc/projects",
   Effect.fn("Projects.operation")(function* (request) {
-    const input = yield* HttpServerRequest.schemaBodyJson(Schema.NullOr(ProjectCommand)).pipe(
-      Effect.mapError(() => invalid),
-    );
+    const input = yield* HttpServerRequest.schemaBodyJson(Schema.NullOr(ProjectCommand), {
+      onExcessProperty: "error",
+    }).pipe(Effect.mapError(() => invalid));
 
     const { owner, access } = yield* authorize(request);
     const store = yield* ProjectStore;
@@ -316,19 +319,14 @@ const operations = post(
 
 export const ProjectRoutes = Layer.unwrap(
   Effect.gen(function* () {
-    const { projects } = yield* HubConfig;
+    const projects = yield* ActiveProjects;
 
     if (projects === null) {
       return Layer.empty;
     }
 
-    const platform =
-      projects === "memory"
-        ? Projects.layer(Handlers).pipe(Layer.provide(InMemory))
-        : (yield* Effect.promise(() => import("./cluster.ts"))).clusterLayer;
-
-    const store = domainStore.pipe(Layer.provide(platform));
-
-    return Layer.mergeAll(grants, operations, history).pipe(HttpRouter.provideRequest(store));
+    return Layer.mergeAll(grants, operations, history).pipe(
+      HttpRouter.provideRequest(Layer.succeed(ProjectStore, projects)),
+    );
   }),
 );

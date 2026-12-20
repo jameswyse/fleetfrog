@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as InMemory from "@alchemy.run/domain/InMemory";
 import { RunWait } from "@alchemy.run/domain/Platform";
 import { probe, Story } from "@alchemy.run/domain/Story";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -43,6 +43,7 @@ test(
       name: "Orchard Labs",
       revision: 3,
       links: [{ linkId: backend.linkId, key: backend.key, purpose: "Membership API", revision: 2 }],
+      references: [],
       retired: [],
     };
 
@@ -181,3 +182,29 @@ test(
     ),
   ),
 );
+
+test("the runner reads repository-only Orchard state, events and owner views", () => {
+  const old = {
+    projectId,
+    name: "Orchard",
+    revision: 2,
+    retired: [],
+    links: [{ key: backend.key, linkId: backend.linkId, purpose: "Backend", revision: 2 }],
+  };
+
+  const expected = { ...old, references: [] };
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(ProjectRecord.definition.state));
+  assert.deepEqual(decode(old), expected);
+
+  const event = Schema.decodeUnknownSync(Schema.toCodecJson(ProjectChanged))({
+    _tag: "ProjectChanged",
+    owner,
+    project: old,
+  });
+
+  assert.deepEqual(event.project, expected);
+  const state = OwnerProjects.definition.state;
+  assert(state);
+  const view = Schema.decodeUnknownSync(Schema.toCodecJson(state));
+  assert.deepEqual(view([old]), [expected]);
+});

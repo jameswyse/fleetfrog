@@ -1,8 +1,10 @@
+import { InMemory } from "@alchemy.run/domain/InMemory";
 import { Cause, Context, Effect, Layer, Option } from "effect";
 
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
-import { EditProject, OwnerProjects, ProjectRecord } from "./model.ts";
+import { HubConfig } from "../hubConfig.ts";
+import { EditProject, Handlers, OwnerProjects, ProjectRecord, Projects } from "./model.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
@@ -63,5 +65,18 @@ export const domainStore = Layer.effect(ProjectStore)(
         return { ...saved, status };
       }),
     });
+  }),
+);
+
+export const configuredStore = Layer.unwrap(
+  Effect.gen(function* () {
+    const { projects } = yield* HubConfig;
+
+    const platform =
+      projects === "cluster"
+        ? (yield* Effect.promise(() => import("./cluster.ts"))).clusterLayer
+        : Projects.layer(Handlers).pipe(Layer.provide(InMemory));
+
+    return domainStore.pipe(Layer.provide(platform));
   }),
 );

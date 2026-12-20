@@ -41,19 +41,28 @@ pub async fn run(
     load_policy().map_err(|_| "Repair the agent policy before importing history.")?;
     let client = HubClient::connect(config).await.map_err(|_| UNAVAILABLE)?;
     let result = async {
-        let reply = request(
-            &client,
-            "HistorySource",
-            serde_json::json!({"source":source}),
-        )
-        .await
-        .ok_or(UNAVAILABLE)?;
-        let target: HistorySource = serde_json::from_value(reply).map_err(|_| UNAVAILABLE)?;
-        let url = config.agent_url.clone();
-        let approved = tokio::task::spawn_blocking(move || review(url, target, operation))
+        let read_source = async || {
+            let reply = request(
+                &client,
+                "HistorySource",
+                serde_json::json!({"source":source}),
+            )
             .await
-            .map_err(|_| "Cannot preview history. Check the local Codex files.")??;
+            .ok_or(UNAVAILABLE)?;
+            serde_json::from_value::<HistorySource>(reply).map_err(|_| UNAVAILABLE)
+        };
+        let target = read_source().await?;
+        let url = config.agent_url.clone();
+        let (target, approved) = tokio::task::spawn_blocking(move || {
+            let approved = review(url, &target, operation)?;
+            Ok::<_, &'static str>((target, approved))
+        })
+        .await
+        .map_err(|_| "Cannot preview history. Check the local Codex files.")??;
         if let Some(preview) = approved {
+            if read_source().await? != target {
+                return Err("The source changed. Run the import again to review the new preview.");
+            }
             upload::run(&client, source, preview).await?;
         }
         Ok(())
@@ -65,7 +74,7 @@ pub async fn run(
 
 fn review(
     url: String,
-    target: HistorySource,
+    target: &HistorySource,
     operation: Operation,
 ) -> Result<Option<Preview>, &'static str> {
     let home = PathBuf::from(
@@ -78,7 +87,7 @@ fn review(
     for folder in &target.conflicts {
         println!("Excluded folder {folder:?}");
     }
-    let preview = preview(&home, &target);
+    let preview = preview(&home, target);
     for (name, archived) in [("Active", false), ("Archived", true)] {
         let matches = preview
             .sessions

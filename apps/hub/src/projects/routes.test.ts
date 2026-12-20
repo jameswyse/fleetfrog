@@ -237,3 +237,70 @@ test(
     }),
   ),
 );
+
+test(
+  "project reads keep ambiguous references and environments distinct without accepting credentials",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn, post } = yield* installation;
+      const cookie = yield* signIn("owner");
+      const { client } = yield* grant(cookie, "edit");
+      const projectId = randomUUID();
+      yield* client.execute({
+        _tag: "Create",
+        name: "Orchard",
+        projectId,
+        commandId: randomUUID(),
+      });
+      const sentry = { _tag: "SentryProject", organization: "orchard", projectId: "415" } as const;
+
+      const add = {
+        _tag: "AddReference",
+        projectId,
+        label: "API errors",
+        purpose: "Investigate errors",
+        resource: "API",
+        environment: "staging",
+        target: sentry,
+      } as const;
+
+      for (const target of [
+        { ...sentry, token: "unexpected field" },
+        { _tag: "JiraBoard", site: "user:password@example.test", boardId: "32" },
+        { _tag: "Folder", machineId: randomUUID(), path: "/work/../other" },
+        { _tag: "AwsAccount", accountId: "123" },
+      ]) {
+        const response = yield* post("/rpc/projects", cookie, {
+          ...add,
+          commandId: randomUUID(),
+          linkId: randomUUID(),
+          target,
+        });
+
+        assert.equal(response.status, 400);
+      }
+
+      const entries = [
+        add,
+        { ...add, environment: "production" },
+        { ...add, target: { ...sentry, projectId: "416" } },
+      ];
+
+      for (const entry of entries) {
+        yield* client.execute({ ...entry, linkId: randomUUID(), commandId: randomUUID() });
+      }
+
+      const [project] = (yield* client.read).projects;
+      assert(project);
+      assert.deepEqual(
+        project.references.map(({ environment, target }) => [environment, target]),
+        [
+          ["staging", sentry],
+          ["production", sentry],
+          ["staging", { ...sentry, projectId: "416" }],
+        ],
+      );
+      assert.deepEqual(project.links, []);
+    }),
+  ),
+);

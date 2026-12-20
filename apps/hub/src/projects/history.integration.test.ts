@@ -569,3 +569,58 @@ test(
     }),
   ),
 );
+
+test(
+  "manual folders exclude nested work from an approved source without authorising imports",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, editor, owner, post, approve } = yield* setup;
+      const projectId = randomUUID();
+      const nested = folder + "/design";
+      yield* editor.client.execute({
+        _tag: "Create",
+        projectId,
+        name: "Design",
+        commandId: randomUUID(),
+      });
+
+      const add = {
+        _tag: "AddReference",
+        projectId,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { _tag: "Folder", machineId, path: nested },
+        label: "Designs",
+        purpose: "Artwork",
+      } as const;
+
+      const before = yield* history.source(machineId, { source: key.source });
+      assert(before && "conflicts" in before);
+      assert.deepEqual(before.conflicts, []);
+      yield* editor.client.execute(add);
+      const after = yield* history.source(machineId, { source: key.source });
+      assert(after && "conflicts" in after);
+      assert.deepEqual(after.conflicts, [nested]);
+      assert.equal(
+        (yield* post(path, owner, { ...approve, project: projectId, folder: nested })).status,
+        403,
+      );
+      assert.equal((yield* post(path, owner, approve)).status, 409);
+      yield* post(path, owner, { _tag: "Stop", source: key.source });
+      const fresh = yield* post(path, owner, approve);
+      assert.equal(fresh.status, 200);
+      const input = yield* Effect.promise(() => fresh.json());
+      const approved = yield* history.source(machineId, input);
+      assert(approved && "conflicts" in approved);
+      assert.deepEqual(approved.conflicts, [nested]);
+      yield* editor.client.execute({
+        ...add,
+        commandId: randomUUID(),
+        linkId: randomUUID(),
+        target: { ...add.target, path: folder },
+      });
+      assert.equal(yield* history.source(machineId, input), null);
+      assert.equal((yield* post(path, owner, approve)).status, 403);
+    }),
+  ),
+);

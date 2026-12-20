@@ -44,6 +44,23 @@ export const checkHistoryAccess = Effect.fnUntraced(function* () {
   return yield* enabled ? Effect.void : Effect.fail(denied);
 });
 
+export function folderConflicts(
+  projects: ReadonlyArray<Pick<ProjectSnapshot["projects"][number], "projectId" | "references">>,
+  machine: MachineId,
+  project: string,
+  folder: string,
+) {
+  return projects.flatMap((item) =>
+    item.references.flatMap(({ target }) =>
+      target._tag === "Folder" &&
+      target.machineId === machine &&
+      (item.projectId !== project || target.path !== folder)
+        ? [target.path]
+        : [],
+    ),
+  );
+}
+
 export const approveSource = Effect.fnUntraced(function* (
   owner: UserId,
   input: Extract<ManageHistory, { _tag: "Approve" }>,
@@ -63,13 +80,16 @@ export const approveSource = Effect.fnUntraced(function* (
     return yield* denied;
   }
 
-  const conflicts = copies.filter((copy) => copy.project !== project).map((copy) => copy.path);
+  const conflicts = new Set([
+    ...copies.filter((copy) => copy.project !== project).map((copy) => copy.path),
+    ...folderConflicts(snapshot.projects, machine, project, folder),
+  ]);
 
-  if (conflicts.includes(folder)) {
+  if (conflicts.has(folder)) {
     return yield* denied;
   }
 
-  const nested = conflicts.filter((other) => other.startsWith(folder + "/")).toSorted();
+  const nested = [...conflicts].filter((other) => other.startsWith(folder + "/")).toSorted();
   const sql = yield* SqlClient.SqlClient;
 
   const [saved] = yield* sql`insert into history_sources(id,owner,machine,project,folder,conflicts)

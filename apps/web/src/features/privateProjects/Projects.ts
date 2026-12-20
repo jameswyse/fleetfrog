@@ -9,8 +9,12 @@ import {
   ProjectError,
   ProjectReceipt,
   ProjectSnapshot,
+  ReferenceTarget,
   projectClient,
+  referencePatterns,
 } from "@fleetfrog/protocol/projects";
+
+import { Draft, Kind, draft, kinds, saveReference } from "./referenceDraft.ts";
 
 import type { Project, ProjectCopy, ProjectLink } from "@fleetfrog/protocol/projects";
 
@@ -34,6 +38,7 @@ const Model = Schema.Struct({
   correcting: Schema.NullOr(
     Schema.Struct({ linkId: Schema.String, revision: ProjectReceipt.fields.revision }),
   ),
+  draft: Schema.NullOr(Draft),
   edit: Edit,
   slower: Schema.Boolean,
 });
@@ -46,6 +51,9 @@ const Message = UiSchema.TaggedEnum({
   Named: { name: Schema.String },
   Picked: { key: Schema.String },
   Described: { purpose: Schema.String },
+  OpenedReference: { value: Draft },
+  Drafted: { value: Draft },
+  ClosedReference: {},
   Correct: { linkId: Schema.String },
   Cancel: {},
   Submit: { command: ProjectCommand },
@@ -92,6 +100,7 @@ const emptyLink = { key: "", purpose: "", correcting: null };
 
 const initial: Model = {
   ...emptyLink,
+  draft: null,
   projectId: null,
   slower: false,
   name: "",
@@ -120,6 +129,11 @@ function locked(model: Model) {
   );
 }
 
+const status = Html.ref("Project status", "div");
+const focusStatus = HtmlCommand.focus(status, () => Component.noop);
+const editorHeading = Html.ref("Edit reference", "h4");
+const contextHeading = Html.ref("Project references", "h3");
+const focusContext = HtmlCommand.focus(contextHeading, () => Component.noop);
 const heading = Html.ref("Projects", "h1");
 const repository = Html.ref("Repository", "select");
 const focusRepository = HtmlCommand.focus(repository, () => Component.noop);
@@ -181,7 +195,7 @@ function linkedRepository(h: Html.H<Message>, model: Model, link: ProjectLink) {
           h.button
             .class(action)
             .attr("aria-label", `Edit link for ${link.key}`)
-            .disabled(locked(model))
+            .disabled(locked(model) || model.draft !== null)
             .on("click", Message.Correct({ linkId: link.linkId }))
             .children("Edit link"),
         ),
@@ -282,6 +296,237 @@ function linkForm(h: Html.H<Message>, model: Model, project: Project, snapshot: 
     );
 }
 
+function referenceForm(
+  h: Html.H<Message>,
+  value: Draft,
+  project: Project,
+  snapshot: ProjectSnapshot,
+  blocked: boolean,
+) {
+  const update = (key: Exclude<keyof Draft, "kind" | "editing">, text: string) =>
+    Message.Drafted({ value: { ...value, [key]: text } });
+
+  const field = (
+    key: Exclude<keyof Draft, "kind" | "editing">,
+    label: string,
+    options: Record<string, string> = {},
+  ) => {
+    const optional = key === "region" || key === "resource" || key === "environment";
+
+    return h.label
+      .key(key)
+      .class("min-w-0")
+      .children(
+        label,
+        optional && " (optional)",
+        h.input
+          .class(input)
+          .attrs({
+            name: key,
+            maxlength: "100",
+            ...(!optional && { required: "", pattern: ".*\\S.*" }),
+            ...options,
+          })
+          .disabled(blocked)
+          .value(value[key])
+          .on("input", ({ value: text }) => update(key, text)),
+      );
+  };
+
+  const numeric = {
+    inputmode: "numeric",
+    pattern: referencePatterns.numericId.source,
+    title: "Enter a positive numeric ID without leading zeros.",
+  };
+
+  const { editing, kind, machineId } = value;
+  const machines = snapshot.machines;
+
+  return h.form
+    .class("space-y-4 border-t border-line py-4")
+    .on("submit", () => Message.Submit({ command: saveReference(project.projectId, value) }))
+    .children(
+      h.h4
+        .class("font-medium")
+        .attr("tabindex", "-1")
+        .ref(editorHeading)
+        .children(editing ? "Edit reference" : "New reference"),
+      h.div.class("grid gap-3 sm:grid-cols-2").children(
+        h.label.children(
+          "Reference type",
+          h.select
+            .class(input)
+            .disabled(blocked || editing !== null)
+            .value(kind)
+            .on("change", ({ value: selected }) =>
+              Message.Drafted({
+                value: { ...value, kind: Schema.is(Kind)(selected) ? selected : kind },
+              }),
+            )
+            .children(
+              Object.entries(kinds).map(([key, label]) =>
+                h.option.attr("value", key).children(label),
+              ),
+            ),
+        ),
+        field("label", "Label"),
+        kind === "Folder" &&
+          h.label.class("min-w-0").children(
+            "Machine",
+            h.select
+              .class(input)
+              .attrs({ name: "machineId", required: "" })
+              .disabled(blocked)
+              .value(machineId)
+              .on("change", ({ value: id }) => update("machineId", id))
+              .children(
+                h.option
+                  .attr("value", "")
+                  .children(machines.length ? "Choose a machine" : "Pair a machine first"),
+                machineId &&
+                  !machines.some((m) => m.machineId === machineId) &&
+                  h.option.attr("value", machineId).children(`Unavailable · ${machineId}`),
+                machines.map((m) =>
+                  h.option
+                    .key(m.machineId)
+                    .attr("value", m.machineId)
+                    .children(`${m.label} · ${m.machineId}`),
+                ),
+              ),
+          ),
+        kind === "Folder" &&
+          field("path", "Absolute folder path", {
+            maxlength: "4096",
+            placeholder: "/work/orchard",
+            pattern: referencePatterns.path.source,
+            title: "Start with / and omit trailing slashes, . and .. folders.",
+          }),
+        kind === "JiraBoard" &&
+          field("site", "Jira hostname", {
+            maxlength: "253",
+            placeholder: "orchard.atlassian.net",
+            pattern: referencePatterns.site.source,
+            title: "Enter a lowercase hostname without a protocol or path.",
+          }),
+        kind === "JiraBoard" && field("boardId", "Board ID", numeric),
+        kind === "SentryProject" &&
+          field("organization", "Organisation slug", {
+            pattern: referencePatterns.slug.source,
+            title: "Use lowercase letters, numbers, hyphens and underscores.",
+          }),
+        kind === "SentryProject" && field("projectId", "Sentry project ID", numeric),
+        kind === "AwsAccount" &&
+          field("accountId", "AWS account ID", {
+            inputmode: "numeric",
+            pattern: referencePatterns.accountId.source,
+            title: "Enter all 12 digits.",
+          }),
+        kind === "AwsAccount" &&
+          field("region", "Region", {
+            placeholder: "ap-southeast-2",
+            pattern: referencePatterns.slug.source,
+          }),
+        field("resource", "Resource", { placeholder: "Member portal" }),
+        field("environment", "Environment", { placeholder: "Staging" }),
+        field("purpose", "Purpose"),
+      ),
+      h.div.class("flex flex-wrap gap-2").children(
+        h.button
+          .class(primary)
+          .attrs({ type: "submit", "aria-disabled": blocked ? "true" : "false" })
+          .children("Save reference"),
+        h.button
+          .class(action)
+          .attr("type", "button")
+          .disabled(blocked)
+          .on("click", Message.ClosedReference())
+          .children("Cancel"),
+        editing &&
+          h.button
+            .class(action + " sm:ml-auto")
+            .attr("type", "button")
+            .disabled(blocked)
+            .on("click", () =>
+              Message.Submit({
+                command: {
+                  _tag: "RemoveReference",
+                  ...editing,
+                  projectId: project.projectId,
+                  commandId: SecureRandom.uuidV4Unsafe(),
+                },
+              }),
+            )
+            .children("Remove reference"),
+      ),
+    );
+}
+
+function references(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
+  const blocked = locked(model);
+
+  return h.section.class("rounded-xl border border-line bg-surface px-5 py-3").children(
+    h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+      h.h3
+        .class("font-semibold")
+        .ref(contextHeading)
+        .attr("tabindex", "-1")
+        .children("Project references"),
+      !model.draft &&
+        h.button
+          .class(action)
+          .disabled(blocked)
+          .on("click", Message.OpenedReference({ value: draft() }))
+          .children("Add reference"),
+    ),
+    h.p
+      .class("pb-3 text-ink-muted")
+      .children("References don't grant access or enable history imports. Leave credentials out."),
+    model.draft && referenceForm(h, model.draft, project, snapshot, blocked),
+    project.references.length === 0 &&
+      !model.draft &&
+      h.p
+        .class("border-t border-line py-3 text-ink-muted")
+        .children("Add a working folder, Jira board, Sentry project or AWS account."),
+    project.references.map((item) => {
+      const target = ReferenceTarget.match(item.target, {
+        Folder: ({ machineId, path }) =>
+          `${snapshot.machines.find((m) => m.machineId === machineId)?.label ?? "Unavailable"} · ${machineId} · ${path}`,
+        JiraBoard: ({ site, boardId }) => `${site} · Board ${boardId}`,
+        SentryProject: ({ organization, projectId }) => `${organization} · Project ${projectId}`,
+        AwsAccount: ({ accountId, region }) => (region ? `${accountId} · ${region}` : accountId),
+      });
+
+      return h.div
+        .key(item.linkId)
+        .class("flex items-start justify-between gap-2 border-t border-line py-3")
+        .children(
+          h.div
+            .class("min-w-0 space-y-1")
+            .children(
+              h.h4.class("font-medium").children(item.label, " · ", kinds[item.target._tag]),
+              h.p.class("font-mono text-[13px]").children(target),
+              h.p.children(item.purpose),
+              h.p
+                .class("text-ink-muted")
+                .children(
+                  item.resource ?? "Whole project",
+                  " · ",
+                  item.environment
+                    ? `Environment: ${item.environment}`
+                    : "No environment specified",
+                ),
+            ),
+          h.button
+            .class(action + " shrink-0")
+            .disabled(blocked || model.draft !== null)
+            .attr("aria-label", `Edit reference for ${item.label} · ${target}`)
+            .on("click", Message.OpenedReference({ value: draft(item) }))
+            .children("Edit"),
+        );
+    }),
+  );
+}
+
 function projectDetails(
   h: Html.H<Message>,
   model: Model,
@@ -301,7 +546,7 @@ function projectDetails(
           h.select
             .class("min-h-9 max-w-full rounded-md border border-ink-muted bg-surface px-2")
             .attr("aria-label", "Switch project")
-            .disabled(locked(model))
+            .disabled(locked(model) || model.draft !== null)
             .value(project.projectId)
             .on("change", ({ value }) => Message.Selected({ projectId: value }))
             .children(
@@ -313,8 +558,9 @@ function projectDetails(
               ),
             ),
       ),
-      linkForm(h, model, project, snapshot),
+      !model.draft && linkForm(h, model, project, snapshot),
     ),
+    references(h, model, project, snapshot),
     project.links.length === 0
       ? h.p.class("px-1 text-ink-muted").children("No repositories linked yet.")
       : project.links.map((link) => linkedRepository(h, model, link)),
@@ -347,6 +593,7 @@ function view(
     ),
     h.div.class("mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-8").children(
       snapshot !== null &&
+        !model.draft &&
         h.form
           .class("flex flex-wrap items-end gap-3")
           .on("submit", () =>
@@ -381,8 +628,9 @@ function view(
               .children("Create project"),
           ),
       h.div
-        .attr("role", "status")
-        .class("space-y-1 empty:sr-only")
+        .attrs({ role: "status", tabindex: "-1" })
+        .ref(status)
+        .class("scroll-mt-48 space-y-1 empty:sr-only")
         .children(
           denied &&
             "You don't have access to these projects. Sign in again. If you lost a reply, check whether your change was saved before trying again.",
@@ -403,9 +651,8 @@ function view(
                 "No changes made. Check the existing project or link before editing.",
               Saved: () => h.p.class("text-clean").children("Changes saved."),
               Conflict: () =>
-                "Someone changed this project. Check the latest details before editing it again.",
-              Invalid: () =>
-                "The hub refused the change. Check the name, repository and purpose and try again.",
+                "Check the latest details for changes or a duplicate reference, then try again.",
+              Invalid: () => "The hub refused the change. Check the fields and try again.",
             }),
         ),
       edit._tag === "Unknown" &&
@@ -417,7 +664,7 @@ function view(
       snapshot?.projects.length === 0 &&
         h.p
           .class("text-ink-muted")
-          .children("No projects yet. Create one to link repositories from your inventory."),
+          .children("No projects yet. Create one to link repositories, folders and services."),
       snapshot !== null && project !== undefined && projectDetails(h, model, project, snapshot),
     ),
   );
@@ -453,10 +700,17 @@ export const Projects = Html.component({
           edit: edit._tag === "Waiting" ? saved(snapshot, edit.receipt) : edit,
         });
       },
-      Selected: ($, { projectId }) => $.evolve({ projectId, ...emptyLink, edit: Edit.Idle() }),
+      Selected: ($, { projectId }) =>
+        $.evolve({ projectId, ...emptyLink, draft: null, edit: Edit.Idle() }),
       Named: ($, { name }) => $.evolve({ name }),
       Picked: ($, { key }) => $.evolve({ key }),
       Described: ($, { purpose }) => $.evolve({ purpose }),
+      OpenedReference: ($, { value }) =>
+        $.evolve({ draft: value, edit: Edit.Idle() }).run(
+          HtmlCommand.focus(editorHeading, () => Component.noop),
+        ),
+      Drafted: ($, { value }) => $.evolve({ draft: value }),
+      ClosedReference: ($) => $.evolve({ draft: null, edit: Edit.Idle() }).run(focusContext),
       Correct: ($, { linkId }) => {
         const project = snapshotOf($.queries.projects)?.projects.find(
           (p) => p.projectId === $.model.projectId,
@@ -489,23 +743,31 @@ export const Projects = Html.component({
 
         return $.evolve({ edit: Edit.Saving() }).run(save.make({ owner: $.props.owner, command }));
       },
-      Committed: ($, { receipt, created }) =>
-        $.evolve({
+      Committed: ($, { receipt, created }) => {
+        const result = $.evolve({
           ...emptyLink,
+          draft: null,
           name: created ? "" : $.model.name,
           projectId: receipt.projectId,
           edit: saved(snapshotOf($.queries.projects), receipt),
-        }),
+        });
+
+        if (!$.model.draft) {
+          return result;
+        }
+
+        return result.run(receipt.status === "Unchanged" ? focusStatus : focusContext);
+      },
       Failed: ($, { command, error }) => {
         switch (error.reason) {
           case "Unavailable":
-            return $.evolve({ edit: Edit.Unknown({ command }) });
+            return $.evolve({ edit: Edit.Unknown({ command }) }).run(focusStatus);
           case "Denied":
             return { ...initial, edit: Edit.Denied() };
           case "Conflict":
-            return $.evolve({ ...emptyLink, edit: Edit.Conflict() });
+            return $.evolve({ ...emptyLink, draft: null, edit: Edit.Conflict() }).run(focusStatus);
           case "Invalid":
-            return $.evolve({ edit: Edit.Invalid() });
+            return $.evolve({ edit: Edit.Invalid() }).run(focusStatus);
 
           default: {
             const _exhaustive: never = error.reason;
