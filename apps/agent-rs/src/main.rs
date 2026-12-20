@@ -6,6 +6,7 @@ mod discovery;
 mod folders;
 mod git;
 mod github;
+mod history;
 mod http;
 mod hub;
 mod inspect;
@@ -43,6 +44,8 @@ Commands:
       --insecure          Allow an unencrypted connection to a hub on another machine
       --allow <tier>      Allow a tier of actions from the start, as `fleetfrog allow` does. Repeatable.
   run                     Connect to the hub and report this machine's repositories
+  history preview <id>    Count matching Codex sessions locally for an approved source
+  history import <id>     Preview and confirm a one-off Codex import
   status                  Show how this agent is paired
   service install         Run the agent in the background whenever you are logged in
   service uninstall       Stop the background agent and remove its service
@@ -530,6 +533,19 @@ fn update_command(arguments: &[String]) -> ExitCode {
     }
 }
 
+fn history_command(source: &str, operation: history::Operation) -> ExitCode {
+    if !config::is_uuid(source) {
+        return report_failure("Enter the source ID from the hub.");
+    }
+    let Ok(Some(config)) = config::load_agent_config() else {
+        return report_failure("Pair this machine before previewing history.");
+    };
+    match runtime().block_on(history::run(&config, source, operation)) {
+        Err(message) => report_failure(message),
+        Ok(()) => ExitCode::SUCCESS,
+    }
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let rest = arguments.get(1..).unwrap_or_default();
@@ -544,6 +560,13 @@ fn main() -> ExitCode {
     match arguments.first().map(String::as_str) {
         Some("pair") => pair(rest),
         Some("run") => run(),
+        Some("history") => match rest {
+            [action, id] if action == "preview" => history_command(id, history::Operation::Preview),
+            [action, id] if action == "import" => history_command(id, history::Operation::Import),
+            _ => {
+                usage_error("Use fleetfrog history preview <id> or fleetfrog history import <id>.")
+            }
+        },
         Some("status") => status(),
         Some("service") => service_command(rest),
         Some("allow") => set_tier(rest, true),
