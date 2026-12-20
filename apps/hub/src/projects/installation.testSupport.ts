@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import { Context, DateTime, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
+import { McpClient, McpProtocol } from "effect/ai";
 import { HttpRouter, HttpServer } from "effect/http";
+import { ChildProcess } from "effect/process";
 import { assert } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -23,6 +25,20 @@ import { TestDatabase } from "../persistence/testDatabase.ts";
 import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { ProjectRoutes } from "./routes.ts";
+
+export const connect = Effect.fnUntraced(function* (env: Record<string, string>) {
+  return Context.get(
+    yield* Layer.build(
+      McpClient.layerStdio({
+        name: "test",
+        version: "1",
+        command: ChildProcess.make(process.execPath, ["src/projects/mcp.ts"], { env }),
+        protocol: McpProtocol.v2025_11_25,
+      }),
+    ),
+    McpClient.McpClient,
+  );
+});
 
 export const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+import { NodeServices } from "@effect/platform-node";
 import { Effect, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -11,7 +13,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { traceReceiver } from "../dashboard/traceReceiver.testSupport.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { installationWithMachine } from "./installation.testSupport.ts";
+import { connect, installationWithMachine } from "./installation.testSupport.ts";
 
 const path = "/rpc/history";
 const folder = "/private-path/backend";
@@ -79,6 +81,259 @@ const call = line({
 const correction = line({ ...common, kind: "assistant", body: "Corrected to revision two." });
 const counts = { input: 40, cached: 12, output: 20, reasoning: 4 };
 const usage = line({ ...common, kind: "usage", last: counts, total: counts, request: null });
+
+test(
+  "a running MCP client can follow a project into history only while the owner permits it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, project, owner, reader, key, position, post, permit } =
+        yield* setup;
+
+      const question = "Which lid passed the fit test?";
+      const text = "Use the blue lid.";
+      const firstPart = "🌏" + "x".repeat(8191);
+      const answer = line({ ...common, kind: "assistant", body: firstPart + text });
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 4,
+        pieces: [
+          header,
+          line({ ...common, kind: "user", body: question }),
+          answer.slice(0, 4000),
+          answer.slice(4000, 8000),
+          answer.slice(8000),
+          usage,
+        ],
+      });
+
+      assert.equal(saved._tag, "Position");
+
+      const mcp = yield* connect(reader.env);
+      const tools = yield* mcp.listTools();
+
+      const query = (name: string, args: Schema.JsonObject) => {
+        const tool = tools.find((item) => item.name === name);
+        assert(tool);
+        assert.equal(tool.annotations?.readOnlyHint, true);
+
+        return mcp.callTool({ tool, arguments: args });
+      };
+
+      const sessions = query("history-sessions", { project });
+      const search = query("history-search", { text, project });
+      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
+      const totals = query("history-usage", {});
+      assert.match((yield* query("history-usage", { project: randomUUID() })).structuredContent, {
+        projects: [],
+      });
+      assert.match((yield* sessions).structuredContent, {
+        sessions: [
+          { session: key.session, machine: machineId, project, folder, preview: question },
+        ],
+        before: null,
+      });
+      assert.match((yield* search).structuredContent, {
+        hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
+      });
+      assert.match((yield* read).structuredContent, {
+        events: [
+          { ordinal: 2, event: { body: text } },
+          { ordinal: 3, event: { kind: "usage" } },
+        ],
+        usage: counts,
+      });
+      assert.match((yield* query("history-session", { session: key.session })).structuredContent, {
+        events: [
+          { ordinal: 0, event: { body: folder } },
+          { ordinal: 1, event: { body: question } },
+          { ordinal: 2, length: 8192 + text.length, event: { body: firstPart } },
+          { ordinal: 3 },
+        ],
+      });
+      const expected = { projects: [{ project, sessions: 1, ...counts }] };
+      assert.match((yield* totals).structuredContent, expected);
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const cli = (...args: string[]) =>
+        spawner.string(
+          ChildProcess.make(process.execPath, ["src/projects/cli.ts", ...args], {
+            env: reader.env,
+          }),
+        );
+
+      const [output, start, full] = yield* Effect.all(
+        [
+          cli("history-usage", "--project", project),
+          cli("history-session", "--session", key.session, "--from", "2", "--offset", "0"),
+          cli("history-session", "--session", key.session, "--from", "2"),
+        ],
+        { concurrency: 3 },
+      );
+
+      assert.match(JSON.parse(output), expected);
+      assert.match(JSON.parse(start), {
+        events: [
+          { ordinal: 2, length: 8192 + text.length, event: { body: firstPart } },
+          { ordinal: 3 },
+        ],
+      });
+      assert.match(JSON.parse(full), {
+        events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
+      });
+
+      assert.equal((yield* post(path, owner, { ...permit, read: false })).status, 200);
+
+      for (const request of [sessions, search, read, totals]) {
+        const denied = yield* request;
+        assert(denied.isError);
+        assert.contains(JSON.stringify(denied), "Denied");
+        assert.notContains(JSON.stringify(denied), key.session);
+        assert.notContains(JSON.stringify(denied), text);
+        assert.notContains(JSON.stringify(denied), question);
+      }
+
+      assert.match((yield* reader.client.read).projects, [{ projectId: project }]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "session previews skip Codex setup while keeping the original text searchable",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, project, reader, key, position } = yield* setup;
+      const instructions = `# AGENTS.md instructions for ${folder}\n\n<INSTRUCTIONS>\nUse pnpm.\n</INSTRUCTIONS>`;
+      const redacted = `# AGENTS.md instructions for ${folder}\n\n<INSTRUCTIONS>\n[redacted]`;
+      const environment = `<environment_context>\n<cwd>${folder}</cwd>\n</environment_context>`;
+      const question = "<environment_context> is in my history. Where does it come from?";
+
+      for (const setupMessage of [
+        instructions + "\n" + environment,
+        instructions,
+        environment,
+        redacted,
+      ]) {
+        const saved = yield* history.append(machineId, {
+          ...key,
+          session: randomUUID(),
+          position,
+          target: 3,
+          pieces: [
+            header,
+            line({ ...common, kind: "user", body: setupMessage }),
+            line({ ...common, kind: "user", body: question }),
+          ],
+        });
+
+        assert.equal(saved._tag, "Position");
+      }
+
+      const list = yield* reader.client.listSessions({ project });
+      assert.deepEqual(
+        list.sessions.map((item) => item.preview),
+        [question, question, question, question],
+      );
+      assert(list.sessions[0]);
+
+      const opened = yield* reader.client.readSession({
+        session: list.sessions[0].session,
+        window: "latest",
+      });
+
+      assert.match(opened.events[0], { ordinal: 0, event: { kind: "session", body: folder } });
+      const setupHits = yield* reader.client.searchHistory({ text: "Use pnpm." });
+      assert.equal(setupHits.hits.length, 2);
+    }),
+  ),
+);
+
+test(
+  "session pages use recorded starts and keep their place when the last item is purged",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, project, key, position, owner, reader, post, signIn } =
+        yield* setup;
+
+      const latest = "2026-09-12T01:23:45.678Z";
+      const start = line({ ...common, at: latest, kind: "session", body: folder });
+
+      const append = (session: string, piece: string) =>
+        history.append(machineId, { ...key, session, position, target: 1, pieces: [piece] });
+
+      assert.equal((yield* append(key.session, start))._tag, "Position");
+
+      const sameDay = line({
+        ...common,
+        at: "2026-09-10T11:35:00.000Z",
+        kind: "session",
+        body: folder,
+      });
+
+      const ids = Array.from({ length: 21 }, () => SessionId.make(randomUUID()));
+
+      for (const id of ids) {
+        assert.equal((yield* append(id, sameDay))._tag, "Position");
+      }
+
+      const undated = Array.from({ length: 20 }, () => SessionId.make(randomUUID()));
+      const partial = SessionId.make(randomUUID());
+
+      for (const id of undated) {
+        assert.equal((yield* append(id, header))._tag, "Position");
+      }
+
+      assert.equal((yield* append(partial, header.slice(0, 8)))._tag, "Position");
+      const list = { _tag: "Sessions", project };
+      const first = yield* reader.client.listSessions({ project });
+      assert.match(first.sessions[0], { session: key.session, startedAt: latest });
+      assert(first.before);
+      const boundary = first.sessions.at(-1);
+      assert(boundary);
+      assert.equal(
+        (yield* post(path, owner, { _tag: "Purge", session: boundary.session })).status,
+        200,
+      );
+      const second = yield* reader.client.listSessions({ project, before: first.before });
+      assert(second.before);
+      assert.equal(second.sessions.at(-1)?.startedAt, null);
+      const third = yield* reader.client.listSessions({ project, before: second.before });
+      assert.equal(third.before, null);
+      const all = [...first.sessions, ...second.sessions, ...third.sessions];
+      assert.deepEqual(
+        all.map(({ session }) => session).toSorted(),
+        [key.session, ...ids, ...undated, partial].toSorted(),
+      );
+      assert(all.slice(1 + ids.length).every((item) => item.startedAt === null));
+      assert.match(
+        all.find((item) => item.session === partial),
+        { startedAt: null, incomplete: true },
+      );
+
+      for (const item of third.sessions) {
+        assert.equal(
+          (yield* post(path, owner, { _tag: "Purge", session: item.session })).status,
+          200,
+        );
+      }
+
+      const lastPage = yield* reader.client.listSessions({ project, before: first.before });
+      assert.deepEqual(lastPage, { sessions: second.sessions, before: null });
+      const other = yield* signIn("other");
+
+      for (const response of [
+        yield* post(path, other, list),
+        yield* post(path, owner, { ...list, project: randomUUID() }),
+      ]) {
+        assert.deepEqual(yield* Effect.promise(() => response.json()), {
+          sessions: [],
+          before: null,
+        });
+      }
+    }),
+  ),
+);
 
 test(
   "only explicitly permitted readers see complete results and deduplicated usage",
@@ -597,9 +852,25 @@ test(
       );
       const original = yield* history.source(machineId, { source: key.source });
       assert(original && "owner" in original);
-      const start = { ...key, position, target: 3, pieces: [header, call, "unfinished"] };
+
+      const copy = (cwd: string, prompt: string) => [
+        line({ ...common, kind: "session", body: cwd }),
+        line({ ...common, kind: "user", body: prompt }),
+        "unfinished",
+      ];
+
+      const start = { ...key, position, target: 3, pieces: copy(folder, "Which pump?") };
+      const otherFolder = folder + "/tools";
+      const second = { ...start, source, pieces: copy(otherFolder, "Which lid?") };
+
       assert.equal((yield* history.append(machineId, start))._tag, "Position");
-      assert.equal((yield* history.append(machineId, { ...start, source }))._tag, "Position");
+      assert.equal((yield* history.append(machineId, second))._tag, "Position");
+      assert.match((yield* reader.client.listSessions({})).sessions, [
+        { session: key.session, folder, preview: "Which pump?" },
+      ]);
+      assert.match((yield* otherGrant.client.listSessions({})).sessions, [
+        { session: key.session, folder: otherFolder, preview: "Which lid?" },
+      ]);
       const read = { session: key.session };
       assert.equal((yield* reader.client.readSession(read)).events.length, 2);
       yield* users.remove(original.owner);
@@ -624,7 +895,7 @@ test(
   "an identical first batch from a longer copy leaves a visible gap until it finishes",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, key, position, reader } = yield* setup;
+      const { history, machineId, key, position, reader, post, owner } = yield* setup;
 
       const start = {
         ...key,
@@ -638,6 +909,11 @@ test(
       assert.deepEqual(yield* history.append(machineId, { ...start, target: 65 }), first);
       const read = { session: key.session };
       assert.equal((yield* reader.client.readSession(read)).session.incomplete, true);
+      const latest = { ...read, window: "latest" } as const;
+      const current = yield* reader.client.readSession(latest);
+      assert.equal(current.events[0]?.ordinal, 44);
+      assert.equal(current.from, null);
+      assert.equal((yield* post(path, owner, { _tag: "Session", ...latest, from: 0 })).status, 400);
       assert.equal(
         (yield* history.append(machineId, {
           ...start,
@@ -648,6 +924,14 @@ test(
         "Position",
       );
       assert.equal((yield* reader.client.readSession(read)).session.incomplete, false);
+      const page = yield* reader.client.readSession(latest);
+      assert.equal(page.events[0]?.ordinal, 45);
+      assert.match(page.events.at(-1), {
+        ordinal: 64,
+        length: 26,
+        event: { kind: "assistant", body: "Corrected to revision two." },
+      });
+      assert.equal(page.from, null);
     }),
   ),
 );
@@ -714,13 +998,13 @@ test(
       ];
 
       assert.deepEqual(yield* Effect.promise(() => response.json()), expected);
-      assert.deepEqual(yield* reader.client.historyUsage, expected);
-      assert.equal((yield* Effect.flip(editor.client.historyUsage)).reason, "Denied");
+      assert.deepEqual(yield* reader.client.historyUsage(), expected);
+      assert.equal((yield* Effect.flip(editor.client.historyUsage())).reason, "Denied");
       const other = yield* signIn("other");
       const hidden = yield* post(path, other, summary);
       assert.deepEqual(yield* Effect.promise(() => hidden.json()), []);
       yield* post(path, owner, { ...permit, read: false });
-      assert.equal((yield* Effect.flip(reader.client.historyUsage)).reason, "Denied");
+      assert.equal((yield* Effect.flip(reader.client.historyUsage())).reason, "Denied");
       yield* post(path, owner, { _tag: "Purge", session: key.session });
       const after = yield* post(path, owner, summary);
       assert.match(yield* Effect.promise(() => after.json()), [
@@ -757,7 +1041,7 @@ test(
         assert.equal((yield* history.append(machineId, batch))._tag, "Position");
       }
 
-      assert.match(yield* reader.client.historyUsage, [
+      assert.match(yield* reader.client.historyUsage(), [
         {
           sessions: 3,
           input: 120,
@@ -830,7 +1114,13 @@ test(
         "Position",
       );
 
-      const summary = yield* reader.client.historyUsage;
+      const filtered = yield* post(path, owner, { _tag: "Usage", project: second });
+      assert.equal(filtered.status, 200);
+      assert.match(yield* Effect.promise(() => filtered.json()), [
+        { project: second, sessions: 1, ...counts },
+      ]);
+
+      const summary = yield* reader.client.historyUsage();
       assert.equal(summary.length, 2);
       assert.match(
         summary.find((row) => row.project === project),

@@ -14,12 +14,17 @@ import {
   ProjectUsage,
   SearchResults,
   SessionId,
+  SessionList,
   SessionPage,
 } from "@fleetfrog/protocol/domain/history";
 import { ProjectError, ProjectSnapshot, projectClient } from "@fleetfrog/protocol/projects";
 
 const Text = Schema.Redacted(Schema.String);
-const Request = Schema.Struct({ session: SessionId, from: Schema.Int, window: BodyWindow });
+
+const Request = Schema.Union([
+  Schema.Struct({ session: SessionId, window: Schema.Literal("latest") }),
+  Schema.Struct({ session: SessionId, from: Schema.Int, window: BodyWindow }),
+]);
 export type Request = typeof Request.Type;
 
 const Change = Schema.Union([
@@ -81,7 +86,8 @@ export const Message = UiSchema.TaggedEnum({
   Typed: { text: Text },
   Filtered: { project: Schema.String },
   Searched: {},
-  RetriedMatches: {},
+  BrowsedProject: { project: Schema.String },
+  RetriedResults: {},
   Older: { before: Schema.String },
   Newer: {},
   Opened: { request: Request },
@@ -122,7 +128,7 @@ export class Usage extends Query.Service<Usage>()("History/usage", {
   args,
   success: Schema.Array(ProjectUsage),
 }) {
-  static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).historyUsage);
+  static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).historyUsage());
 }
 
 export const refreshUsage = Command.make("History/refreshUsage", { args }, (input) =>
@@ -147,24 +153,24 @@ export class Deletions extends Query.Service<Deletions>()("History/deletions", {
   static readonly layer = this.toLayer(({ owner }) => projectClient({ owner }).purgeCount);
 }
 
-export class Matches extends Query.Service<Matches>()("History/matches", {
+export class Results extends Query.Service<Results>()("History/results", {
   ...options,
   args: { ...args, submission: Schema.Int, search: Search },
-  success: SearchResults,
+  success: Schema.Union([SessionList, SearchResults]),
 }) {
   static readonly layer = this.toLayer(({ owner, search: { text, project, cursors } }) => {
     const before = cursors.at(-1);
 
-    return projectClient({ owner }).searchHistory({
-      text: Redacted.value(text),
-      ...(project && { project }),
-      ...(before && { before }),
-    });
+    const client = projectClient({ owner });
+    const filter = { ...(project && { project }), ...(before && { before }) };
+    const phrase = Redacted.value(text);
+
+    return phrase ? client.searchHistory({ text: phrase, ...filter }) : client.listSessions(filter);
   });
 }
 export class Timeline extends Query.Service<Timeline>()("History/session", {
   ...options,
-  args: { ...args, request: Request },
+  args: { ...args, submission: Schema.Int, request: Request },
   success: SessionPage,
 }) {
   static readonly layer = this.toLayer(({ owner, request }) =>

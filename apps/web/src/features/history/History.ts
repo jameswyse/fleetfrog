@@ -4,7 +4,7 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { confirmation, management, clientAccess, deletionReceipts } from "./management.ts";
-import { action, matches, searchForm, timeline, totals } from "./reader.ts";
+import { action, resultCount, searchForm, searchResults, timeline, totals } from "./reader.ts";
 import {
   Message,
   Model,
@@ -18,7 +18,7 @@ import {
   refreshUsage,
   ClientGrants,
   Deletions,
-  Matches,
+  Results,
   Timeline,
   save,
   readReceipts,
@@ -80,8 +80,9 @@ export const History = Html.component({
       dropPrevious: true,
       onChange: checkAccess,
     },
-    matches: {
-      query: Matches,
+    results: {
+      query: Results,
+      dropPrevious: true,
       args: (ctx) =>
         ctx.model.search && !ctx.model.request && !ctx.model.manage && ctx.model.purges !== null
           ? {
@@ -95,9 +96,15 @@ export const History = Html.component({
     },
     timeline: {
       query: Timeline,
+      dropPrevious: true,
       args: (ctx) =>
         ctx.model.request && !ctx.model.change
-          ? { owner: ctx.props.owner, revision: ctx.model.revision, request: ctx.model.request }
+          ? {
+              owner: ctx.props.owner,
+              revision: ctx.model.revision,
+              submission: ctx.model.submission,
+              request: ctx.model.request,
+            }
           : undefined,
       onChange: (result) =>
         AsyncResult.isSuccess(result) && !result.waiting
@@ -129,9 +136,12 @@ export const History = Html.component({
           saved: "",
         }).run(focusHeading),
       Reset: ($) =>
-        $.evolve({ search: null, request: null, text: initial.text, project: "", saved: "" }).run(
-          focusHeading,
-        ),
+        $.evolve({
+          search: null,
+          saved: "",
+          ...($.model.search &&
+            Redacted.value($.model.search.text) && { text: initial.text, project: "" }),
+        }).run(focusHeading),
       Manage: ($) =>
         $.evolve({
           manage: !$.model.manage,
@@ -149,7 +159,13 @@ export const History = Html.component({
         })
           .run(focusHeading)
           .run(refreshUsage.make({ owner: $.props.owner, revision: $.model.revision })),
-      RetriedMatches: ($) => $.evolve({ submission: $.model.submission + 1 }).run(focusHeading),
+      BrowsedProject: ($, { project }) =>
+        $.evolve({
+          submission: $.model.submission + 1,
+          search: { text: initial.text, project, cursors: [] },
+          saved: "",
+        }).run(focusHeading),
+      RetriedResults: ($) => $.evolve({ submission: $.model.submission + 1 }).run(focusHeading),
       Older: ($, { before }) => {
         const { search } = $.model;
 
@@ -172,13 +188,17 @@ export const History = Html.component({
       PartRequested: ($, { request }) => $.evolve({ request, focusRange: true }),
       TimelineLoaded: ($) =>
         $.model.focusRange ? $.evolve({ focusRange: false }).run(focusPart) : $.model,
-      Returned: ($) => $.evolve({ request: null, focusRange: false }).run(focusHeading),
+      Returned: ($) =>
+        $.evolve({ request: null, focusRange: false, submission: $.model.submission + 1 }).run(
+          focusHeading,
+        ),
       Proposed: ($, { change }) => $.evolve({ change, error: null, saved: "" }).run(focusHeading),
       Cancelled: ($) =>
         $.evolve({
           change: null,
           error: null,
-          ...($.model.error && { request: null, search: null, revision: $.model.revision + 1 }),
+          revision: $.model.revision + 1,
+          ...($.model.error && { request: null, search: null }),
         }).run(focusHeading),
       Confirmed: ($) => {
         const { change, saving } = $.model;
@@ -255,20 +275,13 @@ export const History = Html.component({
         $.model.manage && !$.model.change ? $.evolve({ error: "Unavailable" }) : $.model,
     },
     view: (h, model) => {
-      const {
-        sources,
-        projects,
-        grants,
-        deletions,
-        usage,
-        timeline: page,
-        matches: results,
-      } = h.queries;
+      const { sources, projects, grants, deletions, usage, timeline: page, results } = h.queries;
 
       const { request, search, change, manage } = model;
       const data = value(projects);
       const list = value(sources);
-      const hits = value(results);
+      const pageResults = value(results);
+      const browsing = search && !Redacted.value(search.text);
       const events = value(page);
       const counts = AsyncResult.isSuccess(usage) ? usage.value : null;
       const clients = value(grants);
@@ -324,26 +337,29 @@ export const History = Html.component({
                 retry("Couldn't load this session. Check your connection and try again.");
         }
 
-        return h.div
-          .class("space-y-4")
-          .children(
-            searchForm(h, model, data),
-            search &&
-              (hits
-                ? matches(h, data, search, hits)
-                : h.div.children(
-                    AsyncResult.isFailure(results) &&
-                      retry(
-                        "Couldn't load matches. Check your connection or change the search.",
-                        Message.RetriedMatches(),
-                      ),
-                    h.button.class(action).on("click", Message.Reset()).children("Clear search"),
-                  )),
-            counts && (counts.length > 0 || !usage.waiting)
-              ? totals(h, data, counts)
-              : AsyncResult.isFailure(usage) &&
-                  retry("Couldn't load token counts. Check your connection and try again."),
-          );
+        return h.div.class("space-y-4").children(
+          searchForm(h, model, data),
+          search &&
+            (pageResults
+              ? searchResults(h, data, search, pageResults)
+              : h.div.children(
+                  AsyncResult.isFailure(results) &&
+                    retry(
+                      browsing
+                        ? "Couldn't load sessions. Check your connection and try again."
+                        : "Couldn't load matches. Check your connection or change the search.",
+                      Message.RetriedResults(),
+                    ),
+                  h.button
+                    .class(action)
+                    .on("click", Message.Reset())
+                    .children(browsing ? "Close list" : "Clear search"),
+                )),
+          counts && (counts.length > 0 || !usage.waiting)
+            ? totals(h, data, counts)
+            : AsyncResult.isFailure(usage) &&
+                retry("Couldn't load token counts. Check your connection and try again."),
+        );
       }
 
       return h.div.class("text-sm wrap-anywhere").children(
@@ -366,7 +382,7 @@ export const History = Html.component({
                   ? h.button
                       .class(action)
                       .on("click", Message.Returned())
-                      .children("Back to matches")
+                      .children(browsing ? "Back to sessions" : "Back to matches")
                   : h.button
                       .class(action)
                       .on("click", Message.Manage())
@@ -381,15 +397,11 @@ export const History = Html.component({
             .children(
               blocked ? "" : loading ? loadingMessage : model.saved,
               !blocked &&
-                hits &&
+                pageResults &&
                 search &&
                 h.span
                   .class("sr-only")
-                  .children(
-                    hits.hits.length === 0
-                      ? "No matches."
-                      : `Matches on page ${search.cursors.length + 1}: ${hits.hits.length.toLocaleString()}.`,
-                  ),
+                  .children(resultCount(pageResults, search.cursors.length + 1)),
             ),
           !blocked &&
             AsyncResult.isFailure(deletions) &&
@@ -416,7 +428,7 @@ export const History = Html.component({
         Usage.layer,
         ClientGrants.layer,
         Deletions.layer,
-        Matches.layer,
+        Results.layer,
         Timeline.layer,
       ),
     ),

@@ -5,8 +5,8 @@ import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import packageJson from "../../package.json" with { type: "json" };
 import { operations } from "./cli.ts";
 
-const tools = operations.map(({ name, description, schema }) => {
-  const readOnlyHint = name === "list" || name === "read";
+const tools = operations.map(({ name, kind, description, schema }) => {
+  const readOnlyHint = kind === "query";
 
   return new McpSchema.Tool({
     name,

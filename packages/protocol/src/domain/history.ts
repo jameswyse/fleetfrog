@@ -66,6 +66,10 @@ const cursor = Schema.String.check(
   Schema.makeFilter((value) => value.length < 19 || value <= "9223372036854775807"),
 );
 
+const sessionCursor = Schema.String.check(
+  Schema.isPattern(/^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f-]{36}$/),
+);
+
 const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
 
 export const windowSize = 8192;
@@ -77,6 +81,10 @@ export const BodyWindow = Schema.Struct({
 });
 
 export const HistoryRead = Schema.TaggedUnion({
+  Sessions: {
+    project: Schema.optionalKey(projectId),
+    before: Schema.optionalKey(sessionCursor),
+  },
   Search: {
     text: Schema.NonEmptyString.check(
       Schema.isMaxLength(4096),
@@ -85,13 +93,17 @@ export const HistoryRead = Schema.TaggedUnion({
     project: Schema.optionalKey(projectId),
     before: Schema.optionalKey(cursor),
   },
-  Usage: {},
+  Usage: { project: Schema.optionalKey(projectId) },
   Session: {
     session: SessionId,
-    window: Schema.optionalKey(BodyWindow),
+    window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
     from: Schema.optionalKey(ordinal),
   },
-});
+}).check(
+  Schema.makeFilter(
+    (read) => read._tag !== "Session" || read.window !== "latest" || read.from === undefined,
+  ),
+);
 export type HistoryRead = typeof HistoryRead.Type;
 
 const Hit = Schema.Struct({
@@ -116,6 +128,19 @@ const Session = Schema.Struct({
 export const SearchResults = Schema.Struct({
   hits: Schema.Array(Hit),
   before: Schema.NullOr(cursor),
+});
+
+export const SessionList = Schema.Struct({
+  sessions: Schema.Array(
+    Schema.Struct({
+      ...Session.fields,
+      session: SessionId,
+      startedAt: common.at,
+      folder: Schema.NullOr(Schema.String),
+      preview: Schema.NullOr(Schema.String),
+    }),
+  ),
+  before: Schema.NullOr(sessionCursor),
 });
 
 export const SessionPage = Schema.Struct({

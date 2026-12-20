@@ -1,6 +1,5 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Context, Effect, Layer, Schema, Struct } from "effect";
-import { McpClient, McpProtocol } from "effect/ai";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
@@ -8,21 +7,7 @@ import { assert, test } from "ubqtest";
 import { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { installation, installationWithMachine } from "./installation.testSupport.ts";
-
-const connect = Effect.fnUntraced(function* (env: Record<string, string>) {
-  return Context.get(
-    yield* Layer.build(
-      McpClient.layerStdio({
-        name: "test",
-        version: "1",
-        command: ChildProcess.make(process.execPath, ["src/projects/mcp.ts"], { env }),
-        protocol: McpProtocol.v2025_11_25,
-      }),
-    ),
-    McpClient.McpClient,
-  );
-});
+import { connect, installation, installationWithMachine } from "./installation.testSupport.ts";
 
 const serve = Effect.fnUntraced(function* (
   respond: (body: ProjectCommand | null) => HttpServerResponse.HttpServerResponse,

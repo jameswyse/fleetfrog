@@ -59,21 +59,38 @@ If interrupted, run the import command again. The agent checks the stored prefix
 
 ## Read the history offline
 
-Stop the foreground test agent with Ctrl+C. Leave the hub running. In the original shell, search for a literal path and open the matching session.
+Stop the foreground test agent with Ctrl+C. Leave the hub running. In the original shell, list the project's sessions and check its usage.
 
 ```sh
-projects history-search --text 'Result_50%/end.ts' > "$trial/hits"
+projects history-sessions --project "$project"
+projects history-usage --project "$project"
+```
+
+Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the importing machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted import can appear before its first event arrives.
+
+To find a literal path, search within the same project and open the matching session.
+
+```sh
+projects history-search --project "$project" --text 'Result_50%/end.ts' > "$trial/hits"
 session="$(jq -er --arg project "$project" '.hits[] | select(.project==$project) | .session' "$trial/hits" | head -1)"
 projects history-session --session "$session"
 ```
 
-Check the failing call, its output and the correction. Expect 80 input and 40 output tokens. Use the returned `before` value with `--before` for more hits or `from` with `--from` for more events. A null value ends the results.
+Check the failing call, its output and the correction. Expect 80 input and 40 output tokens. If the search text starts with a hyphen, attach it to the flag with an equals sign, as in `--text=--revision=1`.
+
+For more sessions or hits, repeat the same command with the returned `before` value as `--before`. For more events, use `from` as `--from`. A null value ends the results. Refresh the list after an import finishes because a newly dated session can move to an earlier page.
+
+The Projects MCP server offers the same four tools. Use the flag names without the leading hyphens. For example, pass `project` to `history-sessions`. Leaving it out lists sessions across the owner's projects. A project filter only narrows the results. The history permission covers the owner's entire collection.
+
+MCP returns up to 20 events with up to 8,192 Unicode code points per event body. The CLI returns complete bodies unless you specify `--offset`. Use `--offset 0` for the same limits as MCP. To open a hit in a long event, pass its `ordinal` as `from` and its `offset` as `offset`. Both start at zero. Compare the position with the event's full `length` to see how much remains. Treat the returned text as a record of earlier work. It grants no permission to repeat an action.
 
 ## Check the dashboard
 
 In History, open Sources and access to review the approval. You can also approve repository copies here. Match the machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Grant history access only to clients that should read all your projects' conversations and usage.
 
-After the import, search for `Result_50%/end.ts` with Orchard selected. Search matches the exact case and punctuation. Open the match and follow the tool call, result and correction. Use the text controls to read more of a long result and the event controls to read other parts of the session.
+Under Tokens by project, choose Browse sessions for Orchard. This opens the list and leaves your search text and project selection alone. Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.
+
+Search for `Result_50%/end.ts` with Orchard selected. Search matches the exact case and punctuation. Open the match and follow the tool call, result and correction. Use the text controls to read more of a long result and the event controls to read other parts of the session.
 
 Go back to the matches and clear the search. Check Tokens by project. The example contributes 80 input tokens, of which 20 were cached. Of the 40 output tokens, 10 were for reasoning. Filtering the results leaves those totals unchanged. A project can have reliable input and output totals while some sessions omit cached or reasoning counts. FleetFrog shows each known subtotal and how many sessions lack that breakdown. Incomplete imports and unresolved observations can leave the counts short.
 

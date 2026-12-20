@@ -1,8 +1,8 @@
-import { Redacted } from "effect";
+import { DateTime, Option, Redacted } from "effect";
 
 import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history";
 
-import { projectName } from "../privateProjects/projectLabels.ts";
+import { projectName, visibleSpaces } from "../privateProjects/projectLabels.ts";
 import { Message, part } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
@@ -12,6 +12,7 @@ import type {
   ProjectUsage,
   Event,
   SearchResults,
+  SessionList,
   SessionPage,
 } from "@fleetfrog/protocol/domain/history";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
@@ -41,12 +42,12 @@ export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
     .on("submit", Message.Searched())
     .children(
       h.label.class("min-w-0 grow basis-72 font-medium").children(
-        "Exact text",
+        "Exact text (optional)",
         h.textarea
           .class(input + " py-2")
           .attr("rows", "1")
           .attrs({
-            required: "",
+            "aria-describedby": "history-search-hint",
             maxlength: "4096",
             autocomplete: "off",
             spellcheck: "false",
@@ -75,7 +76,16 @@ export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
             ),
           ),
       ),
-      h.button.class(primary).attr("type", "submit").children("Search"),
+      h.button
+        .class(primary)
+        .attr("type", "submit")
+        .children(Redacted.value(model.text) ? "Search" : "Browse sessions"),
+      h.p
+        .class("w-full text-ink-muted")
+        .attr("id", "history-search-hint")
+        .children(
+          "Search matches case and punctuation. Leave the text blank to browse by start time.",
+        ),
     );
 }
 
@@ -140,6 +150,13 @@ export function totals(h: H, data: ProjectSnapshot | null, usage: readonly Proje
                         .children(
                           `Incomplete imports: ${number.format(item.incomplete)} · Unknown usage: ${number.format(item.unknown)} · Unresolved observations: ${number.format(item.unresolved)}`,
                         ),
+                    h.button
+                      .class(action + " -ml-3 mt-1")
+                      .on("click", Message.BrowsedProject({ project: item.project }))
+                      .children(
+                        "Browse sessions",
+                        h.span.class("sr-only").children(` for ${projectName(data, item.project)}`),
+                      ),
                   ),
                   tokens(h, item),
                 ),
@@ -161,35 +178,93 @@ function marked(h: H, body: string, text: string) {
       ];
 }
 
-export function matches(
+type ResultPage = typeof SessionList.Type | typeof SearchResults.Type;
+const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const resultButton = "block w-full rounded-md py-3 text-left hover:bg-accent-soft";
+
+function importedFrom(data: ProjectSnapshot | null, machine: string) {
+  const label = data?.machines.find((m) => m.machineId === machine)?.label;
+
+  return label ? `${label} · ${machine}` : machine;
+}
+
+function eventPage(session: Request["session"], from: number) {
+  return { session, from, window: { ordinal: from, offset: 0 } };
+}
+
+function openSession(session: Request["session"], from: number | "latest") {
+  return Message.Opened({
+    request: from === "latest" ? { session, window: from } : eventPage(session, from),
+  });
+}
+
+function sessionRow(
   h: H,
   data: ProjectSnapshot | null,
   search: Search,
-  results: typeof SearchResults.Type,
+  item: (typeof SessionList.Type.sessions)[number],
+) {
+  const started = item.startedAt && Option.getOrNull(DateTime.make(item.startedAt));
+
+  return h.li.key(item.session).children(
+    h.button
+      .class(resultButton)
+      .on("click", openSession(item.session, "latest"))
+      .children(
+        h.span.class("sr-only").children("Open session "),
+        h.span
+          .class("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1")
+          .children(
+            h.span
+              .class("min-w-0 flex-1 basis-64 font-medium text-accent-text")
+              .children(item.preview?.trim() || "No prompt to preview"),
+            h.span
+              .class("text-xs tabular-nums text-ink-muted")
+              .children(
+                started ? date.format(DateTime.toEpochMillis(started)) : "Start time unknown",
+              ),
+          ),
+        !search.project &&
+          h.span.class("mt-1 block font-medium").children(projectName(data, item.project)),
+        h.span
+          .class("mt-1 block text-xs text-ink-muted")
+          .children(
+            item.incomplete &&
+              h.span.class("font-medium text-changes").children("Incomplete import · "),
+            `Events: ${number.format(item.events)} · Imported from ${importedFrom(data, item.machine)} · Session …${item.session.slice(-8)}`,
+            item.folder && h.span.class("block font-mono").children(visibleSpaces(item.folder)),
+          ),
+      ),
+  );
+}
+
+export function resultCount(page: ResultPage, index: number) {
+  if ("sessions" in page) {
+    return page.sessions.length === 0
+      ? "No sessions."
+      : `Sessions on page ${number.format(index)}: ${number.format(page.sessions.length)}.`;
+  }
+
+  return page.hits.length === 0
+    ? "No matches."
+    : `Matches on page ${number.format(index)}: ${number.format(page.hits.length)}.`;
+}
+
+export function searchResults(
+  h: H,
+  data: ProjectSnapshot | null,
+  search: Search,
+  results: ResultPage,
 ) {
   const text = Redacted.value(search.text);
+  const browsing = "sessions" in results;
 
-  return h.section.class(panel).children(
-    h.div
-      .class(row)
-      .children(
-        h.h2
-          .class("text-base font-semibold")
-          .children(`Matches · Page ${search.cursors.length + 1}`),
-        h.button.class(action).on("click", Message.Reset()).children("Clear search"),
-      ),
-    h.p
-      .class("text-ink-muted whitespace-pre-wrap")
-      .children(search.project ? projectName(data, search.project) : "All projects", " · ", text),
-    results.hits.length === 0 &&
-      h.p
-        .class("mt-4")
-        .children("No matches. Check the case and punctuation or try a shorter phrase."),
-    h.ul.class("mt-3 divide-y divide-line").children(
-      results.hits.map((hit) =>
+  const rows = browsing
+    ? results.sessions.map((item) => sessionRow(h, data, search, item))
+    : results.hits.map((hit) =>
         h.li.key(hit.id).children(
           h.button
-            .class("block w-full rounded-md py-3 text-left hover:bg-accent-soft")
+            .class(resultButton)
             .on(
               "click",
               Message.Opened({
@@ -219,16 +294,47 @@ export function matches(
                 .children("Open session ", hit.session),
             ),
         ),
-      ),
+      );
+
+  return h.section.class(panel).children(
+    h.div.class(row).children(
+      h.h2
+        .class("text-base font-semibold")
+        .children(
+          `${browsing ? "Sessions" : "Matches"} · Page ${number.format(search.cursors.length + 1)}`,
+        ),
+      h.button
+        .class(action)
+        .on("click", Message.Reset())
+        .children(browsing ? "Close list" : "Clear search"),
     ),
+    h.p
+      .class("text-ink-muted whitespace-pre-wrap")
+      .children(
+        search.project ? projectName(data, search.project) : "All projects",
+        " · ",
+        browsing ? "Newest first by start time" : text,
+      ),
+    rows.length === 0
+      ? h.p
+          .class("mt-4")
+          .children(
+            browsing
+              ? "No sessions here. Check Sources and access or try another project."
+              : "No matches. Check the case and punctuation or try a shorter phrase.",
+          )
+      : h.ul.class("mt-3 divide-y divide-line").children(rows),
     h.div.class(row).children(
       search.cursors.length > 0 &&
-        h.button.class(action).on("click", Message.Newer()).children("Newer matches"),
+        h.button
+          .class(action)
+          .on("click", Message.Newer())
+          .children(browsing ? "Newer sessions" : "Newer matches"),
       results.before !== null &&
         h.button
           .class(action)
           .on("click", Message.Older({ before: results.before }))
-          .children("Older matches"),
+          .children(browsing ? "Older sessions" : "Older matches"),
     ),
   );
 }
@@ -289,7 +395,12 @@ function eventBody(h: H, event: Event, text: string) {
     );
 }
 
-function bodyPages(h: H, request: Request, ordinal: number, length: number) {
+function bodyPages(
+  h: H,
+  request: Extract<Request, { from: number }>,
+  ordinal: number,
+  length: number,
+) {
   const start = request.window.ordinal === ordinal ? request.window.offset : 0;
   const end = Math.min(length, start + windowSize);
 
@@ -323,20 +434,17 @@ function bodyPages(h: H, request: Request, ordinal: number, length: number) {
 export function timeline(
   h: H,
   data: ProjectSnapshot | null,
-  request: Request,
+  selection: Request,
   page: typeof SessionPage.Type,
   text: string,
 ) {
   const { session, usage } = page;
 
-  const move = (label: string, from: number) =>
-    h.button
-      .class(action)
-      .on(
-        "click",
-        Message.Opened({ request: { ...request, from, window: { ordinal: from, offset: 0 } } }),
-      )
-      .children(label);
+  const request =
+    "from" in selection ? selection : eventPage(selection.session, page.events[0]?.ordinal ?? 0);
+
+  const move = (label: string, from: number | "latest") =>
+    h.button.class(action).on("click", openSession(request.session, from)).children(label);
 
   return h.div.class("space-y-4").children(
     h.section.class(panel + " space-y-3").children(
@@ -353,6 +461,7 @@ export function timeline(
           .children("Delete session"),
       ),
       h.p.class("font-mono text-xs text-ink-muted").children(request.session),
+      h.p.class("text-ink-muted").children(`Imported from ${importedFrom(data, session.machine)}`),
       h.h3.class("font-medium").children("Session tokens"),
       tokens(h, page.reported ? usage : null),
       session.incomplete &&
@@ -368,9 +477,17 @@ export function timeline(
         h.h2
           .class("font-medium")
           .children(
-            `Events ${request.from + 1} to ${request.from + page.events.length} of ${session.events}`,
+            session.events === 0
+              ? "No events imported yet."
+              : `Events ${request.from + 1} to ${request.from + page.events.length} of ${session.events}`,
           ),
-        request.from > 0 && move("Previous events", Math.max(0, request.from - eventsPerWindow)),
+        h.div
+          .class("flex flex-wrap")
+          .children(
+            request.from > eventsPerWindow && move("First events", 0),
+            request.from > 0 &&
+              move("Previous events", Math.max(0, request.from - eventsPerWindow)),
+          ),
       ),
     h.ol.class("space-y-3").children(
       page.events.map(({ ordinal, event, length }) =>
@@ -394,6 +511,12 @@ export function timeline(
           ),
       ),
     ),
-    page.from !== null && move("Next events", page.from),
+    page.from !== null &&
+      h.div
+        .class(row)
+        .children(
+          move("Next events", page.from),
+          page.from + eventsPerWindow < session.events && move("Latest events", "latest"),
+        ),
   );
 }

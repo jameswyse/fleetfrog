@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import {
   SearchResults,
+  SessionList,
   SessionPage,
   Usage,
   eventsPerWindow,
@@ -17,6 +18,7 @@ import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
+const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
 const decodeSessions = Schema.decodeUnknownEffect(Schema.Array(SessionPage.fields.session));
 const decodePage = Schema.decodeUnknownEffect(SessionPage.fields.events);
 
@@ -43,14 +45,15 @@ function addKnown(left: number | null, right: number | null) {
   return Number.isSafeInteger(sum) ? sum : null;
 }
 
-const projectUsage = Effect.fnUntraced(function* (owner: UserId) {
+const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectId?: string) {
   const sql = yield* SqlClient.SqlClient;
   const projects = new Map<string, ProjectUsage>();
 
   yield* sql`select s.project,s.session,s.events<s.target as incomplete,e.details
     from history_sessions s left join history_events e
       on e.owner=s.owner and e.session=s.session and e.kind='usage'
-    where s.owner=${owner} and not s.purged order by s.session,e.ordinal`.stream.pipe(
+    where s.owner=${owner} and not s.purged ${projectId ? sql`and s.project=${projectId}` : sql``}
+    order by s.session,e.ordinal`.stream.pipe(
     Stream.mapEffect((row) => decodeObservation(row)),
     Stream.groupAdjacentBy((row) => row.session),
     Stream.runForEach(([, rows]) =>
@@ -102,11 +105,60 @@ const projectUsage = Effect.fnUntraced(function* (owner: UserId) {
   return yield* Schema.decodeUnknownEffect(Schema.Array(ProjectUsage))(totals);
 });
 
+const sessionsPerPage = 20;
+
+const listSessions = Effect.fnUntraced(function* (
+  owner: UserId,
+  input: Extract<HistoryRead, { _tag: "Sessions" }>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const project = input.project ? sql`and s.project=${input.project}` : sql``;
+  const position = sql`(coalesce("startedAt",'') || '/' || session::text) collate "C"`;
+  const before = input.before ? sql`where ${position} < ${input.before}` : sql``;
+
+  const rows = yield* sql`with headers as (
+      select s.owner,s.session,s.project,s.source,s.machine,s.events,s.events<s.target as incomplete,
+        e.body,e.details::json->>'at' as recorded
+      from history_sessions s left join history_events e
+        on e.owner=s.owner and e.session=s.session and e.ordinal=0
+      where s.owner=${owner} and not s.purged ${project}
+    ), dated as (
+      select *,case when recorded ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
+        and pg_input_is_valid(recorded,'timestamptz')
+        then to_char(recorded::timestamptz at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+        end as "startedAt" from headers
+    ), page as (
+      select * from dated ${before} order by ${position} desc limit ${sessionsPerPage + 1}
+    )
+    select session,project,source,machine,events,incomplete,"startedAt",
+      case when octet_length(body)<=4096 and starts_with(body,'/') then body end as folder,
+      (select left(e.body,180) from history_events e where e.owner=page.owner
+        and e.session=page.session and e.kind='user'
+        and e.body !~ '^# AGENTS[.]md instructions for [^[:cntrl:]]+[[:space:]]+<INSTRUCTIONS>'
+        and not (starts_with(e.body,'<environment_context>')
+          and e.body ~ '</environment_context>[[:space:]]*$')
+        order by e.ordinal limit 1) as preview
+    from page order by ${position} desc`.pipe(Effect.flatMap(decodeList));
+
+  const sessions = rows.slice(0, sessionsPerPage);
+  const last = sessions.at(-1);
+
+  return {
+    sessions,
+    before:
+      last && rows.length > sessionsPerPage ? `${last.startedAt ?? ""}/${last.session}` : null,
+  };
+});
+
 export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: HistoryRead) {
   const sql = yield* SqlClient.SqlClient;
 
+  if (input._tag === "Sessions") {
+    return yield* listSessions(owner, input);
+  }
+
   if (input._tag === "Usage") {
-    return yield* projectUsage(owner);
+    return yield* projectUsage(owner, input.project);
   }
 
   if (input._tag === "Search") {
@@ -139,23 +191,28 @@ export const readHistory = Effect.fnUntraced(function* (owner: UserId, input: Hi
     Effect.flatMap(decodeUsage),
   );
 
+  const from =
+    input.window === "latest" ? Math.max(0, session.events - eventsPerWindow) : (input.from ?? 0);
+
+  const window = input.window === "latest" ? { ordinal: from, offset: 0 } : input.window;
+
   const events = yield* (
-    input.window
+    window
       ? sql`select ordinal,coalesce(length(body),0) as length,details::jsonb ||
         case when body is null then '{}'::jsonb else jsonb_build_object('body',
-          substring(body from case when ordinal=${input.window.ordinal}
-            then ${input.window.offset + 1}::integer else 1 end for ${windowSize}::integer)) end as event
+          substring(body from case when ordinal=${window.ordinal}
+            then ${window.offset + 1}::integer else 1 end for ${windowSize}::integer)) end as event
         from history_events where owner=${owner} and session=${input.session}
-        and ordinal>=${input.from ?? 0} order by ordinal limit ${eventsPerWindow}`
+        and ordinal>=${from} order by ordinal limit ${eventsPerWindow}`
       : sql`select ordinal, details::jsonb ||
    case when body is null then '{}'::jsonb else jsonb_build_object('body',body) end as event
    from (select ordinal,body,details,coalesce(sum(octet_length(body)) over (order by ordinal rows between unbounded preceding and 1 preceding),0) as preceding_bytes
    from history_events where owner=${owner} and session=${input.session}
-   and ordinal>=${input.from ?? 0} order by ordinal limit 50) page
+   and ordinal>=${from} order by ordinal limit 50) page
    where preceding_bytes<4194304 order by ordinal`
   ).pipe(Effect.flatMap(decodePage));
 
-  const next = (input.from ?? 0) + events.length;
+  const next = from + events.length;
 
   return {
     session,

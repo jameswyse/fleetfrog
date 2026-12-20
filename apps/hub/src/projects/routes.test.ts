@@ -34,7 +34,7 @@ test(
         403,
       );
 
-      for (const _tag of ["Usage", "Receipts", "PurgeCount"]) {
+      for (const _tag of ["Sessions", "Usage", "Receipts", "PurgeCount"]) {
         assert.equal((yield* post("/rpc/history", cookie, { _tag })).status, 200);
         assert.equal((yield* post("/rpc/history", cookie, { _tag }, expected)).status, 403);
       }

@@ -9,7 +9,7 @@ import {
   SourceReceipt,
 } from "./dashboard/history.ts";
 import { Count } from "./domain/count.ts";
-import { ProjectUsage, SearchResults, SessionPage } from "./domain/history.ts";
+import { ProjectUsage, SearchResults, SessionList, SessionPage } from "./domain/history.ts";
 
 import type { ManageHistory } from "./dashboard/history.ts";
 import type { HistoryRead } from "./domain/history.ts";
@@ -191,7 +191,8 @@ export function projectClient(
     read,
     watch: (interval: "2 seconds" | "1 minute" = "2 seconds") =>
       Stream.fromEffectSchedule(read, Schedule.spaced(interval)),
-    historyUsage: request(Schema.Array(ProjectUsage), { _tag: "Usage" }, "history"),
+    historyUsage: (input: Omit<Extract<HistoryRead, { _tag: "Usage" }>, "_tag"> = {}) =>
+      request(Schema.Array(ProjectUsage), { _tag: "Usage", ...input }, "history"),
     historyReceipts: request(Schema.Array(PurgeReceipt), { _tag: "Receipts" }, "history"),
     purgeCount: request(Count, { _tag: "PurgeCount" }, "history"),
     historySources: request(HistorySources, { _tag: "Sources" }, "history"),
@@ -215,6 +216,8 @@ export function projectClient(
         }
       }
     }),
+    listSessions: (input: Omit<Extract<HistoryRead, { _tag: "Sessions" }>, "_tag">) =>
+      request(SessionList, { _tag: "Sessions", ...input }, "history"),
     searchHistory: (input: Omit<Extract<HistoryRead, { _tag: "Search" }>, "_tag">) =>
       request(SearchResults, { _tag: "Search", ...input }, "history"),
     readSession: (input: Omit<Extract<HistoryRead, { _tag: "Session" }>, "_tag">) =>

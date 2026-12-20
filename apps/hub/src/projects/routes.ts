@@ -201,7 +201,7 @@ const history = post(
               return yield* approveSource(owner, input, approval.projects);
             }
 
-            if (input._tag === "Search" || input._tag === "Session" || input._tag === "Usage") {
+            if (Schema.is(HistoryRead)(input)) {
               const result = yield* readHistory(owner, input);
 
               if (!result) {
