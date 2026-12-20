@@ -13,7 +13,13 @@ import {
 import { CliError, Command, Flag } from "effect/cli";
 
 import { BodyWindow, HistoryRead } from "@fleetfrog/protocol/domain/history";
-import { ProjectCommand, ReferenceTarget, projectClient } from "@fleetfrog/protocol/projects";
+import {
+  ProjectCommand,
+  ProjectLocation,
+  ReferenceTarget,
+  locateProjects,
+  projectClient,
+} from "@fleetfrog/protocol/projects";
 
 import packageJson from "../../package.json" with { type: "json" };
 
@@ -157,6 +163,14 @@ export const operations = [
           repositories,
         })),
       ),
+  ),
+  operation(
+    "locate",
+    "query",
+    "Find projects with a linked folder or checkout at or above an absolute path on one machine. Get the machine ID from list or, for a removed machine, from a saved folder in read. Omit trailing slashes, . and .. segments. Keep the chosen project. Ask if several match.",
+    ProjectLocation,
+    (client, location) =>
+      read(client).pipe(Effect.map((snapshot) => locateProjects(snapshot, location))),
   ),
   operation(
     "read",

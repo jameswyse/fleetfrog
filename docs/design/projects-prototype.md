@@ -101,6 +101,25 @@ pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
 
 Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. Choose Refresh every minute to slow the updates while reading. The unrelated repository stays in Inventory.
 
+### Find a project by folder
+
+In Projects, open Find projects by folder. Select the test machine and paste the full path to `backend-release/src`. Expect Orchard, its Membership API link and the release worktree. The main checkout is a different copy. The parent `Projects` folder alone should match nothing.
+
+In the shell where you ran `link` and `read`, use the machine ID from `list` to make the same query.
+
+```sh
+pnpm exec node apps/hub/src/projects/cli.ts list | jq '.machines'
+read -r -p 'Machine ID: ' machine
+pnpm exec node apps/hub/src/projects/cli.ts locate --machine-id "$machine" \
+  --path "$trial/machine/Projects/backend-release/src"
+```
+
+Call `locate` through MCP with `machineId` and `path`. Each client checks the owner's project list for linked folders and checkout paths that equal or contain the supplied path on that machine. Use an absolute path with the same capitalisation and spaces. Leave out trailing slashes and `.` or `..` segments. The client keeps the query path out of hub requests. It doesn't inspect the filesystem, resolve aliases or confirm where an agent ran a command.
+
+Check a copy's observation time and archive status before using it. A stored folder can still match after the machine is removed. The dashboard marks it Unavailable and `locate` returns `null` for `machine`.
+
+If another project links the backend, both projects appear in `matches`, each with its own ID and purpose. The dashboard keeps your current project until you select Show. To try this before importing history, remove the extra link afterwards. Use `unlink` with the second project's ID and the link's ID and revision from `read`. History approval requires a checkout linked to only one project.
+
 ### Check the project references
 
 In Projects, add a reference to a working folder on the test machine. Use the label Design notes, an absolute path such as `$trial/machine/Projects/notes` with the value of `trial` filled in, and a purpose such as Read the decision log. This records the path even if the folder doesn't exist. It leaves the files alone. Only a repository copy can be approved for history. If you link a folder inside an approved copy, the importer holds sessions that use it, even within the same project. After removing the folder reference, stop and approve the source again to clear any exclusion saved at approval.

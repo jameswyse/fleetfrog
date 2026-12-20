@@ -7,9 +7,12 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import {
   ProjectCommand,
   ProjectError,
+  ProjectLocation,
   ProjectReceipt,
   ProjectSnapshot,
   ReferenceTarget,
+  linkedFolders,
+  locateProjects,
   projectClient,
   referencePatterns,
 } from "@fleetfrog/protocol/projects";
@@ -18,7 +21,12 @@ import { History } from "../history/History.ts";
 import { projectName, visibleSpaces } from "./projectLabels.ts";
 import { Draft, Kind, draft, kinds, saveReference } from "./referenceDraft.ts";
 
-import type { Project, ProjectCopy, ProjectLink } from "@fleetfrog/protocol/projects";
+import type {
+  Project,
+  ProjectCopy,
+  ProjectLink,
+  ProjectReference,
+} from "@fleetfrog/protocol/projects";
 
 const Edit = UiSchema.TaggedEnum({
   Idle: {},
@@ -32,7 +40,10 @@ const Edit = UiSchema.TaggedEnum({
   Denied: {},
 });
 
+const LocationInput = { machineId: Schema.String, path: Schema.String };
+
 const Model = Schema.Struct({
+  location: Schema.Struct(LocationInput),
   projectId: Schema.NullOr(Schema.String),
   screen: Schema.Literals(["Projects", "History", "Returning"]),
   visit: Schema.Int,
@@ -52,6 +63,8 @@ const Message = UiSchema.TaggedEnum({
   Received: {},
   ToggledRefresh: {},
   Selected: { projectId: Schema.String },
+  ChangedLocation: LocationInput,
+  OpenedMatch: { projectId: Schema.String },
   OpenedHistory: {},
   ClosedHistory: {},
   Named: { name: Schema.String },
@@ -108,6 +121,7 @@ const initial: Model = {
   ...emptyLink,
   draft: null,
   projectId: null,
+  location: { machineId: "", path: "" },
   screen: "Projects",
   visit: 0,
   slower: false,
@@ -215,9 +229,13 @@ function linkedRepository(h: Html.H<Message>, model: Model, link: ProjectLink) {
     );
 }
 
+function draftingLink({ correcting, key, purpose }: Model) {
+  return correcting !== null || key !== "" || purpose !== "";
+}
+
 function linkForm(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
   const { correcting, key, purpose } = model;
-  const drafting = correcting !== null || key !== "" || purpose !== "";
+  const drafting = draftingLink(model);
 
   const available = snapshot.repositories.filter(
     (repo) =>
@@ -314,6 +332,29 @@ function linkForm(h: Html.H<Message>, model: Model, project: Project, snapshot: 
     );
 }
 
+function machinePrompt(machines: ProjectSnapshot["machines"]) {
+  return machines.length ? "Choose a machine" : "Pair a machine first";
+}
+
+function machineOptions(
+  h: Html.H<Message>,
+  machines: ProjectSnapshot["machines"],
+  machineId: string,
+) {
+  return [
+    h.option.attr("value", "").children(machinePrompt(machines)),
+    machineId &&
+      !machines.some((item) => item.machineId === machineId) &&
+      h.option.attr("value", machineId).children(`Unavailable · ${machineId}`),
+    ...machines.map((item) =>
+      h.option
+        .key(item.machineId)
+        .attr("value", item.machineId)
+        .children(`${item.label} · ${item.machineId}`),
+    ),
+  ];
+}
+
 function referenceForm(
   h: Html.H<Message>,
   value: Draft,
@@ -362,7 +403,6 @@ function referenceForm(
   };
 
   const { editing, kind, machineId } = value;
-  const machines = snapshot.machines;
 
   return h.form
     .class("space-y-4 border-t border-line py-4")
@@ -401,20 +441,7 @@ function referenceForm(
               .disabled(blocked)
               .value(machineId)
               .on("change", ({ value: id }) => update("machineId", id))
-              .children(
-                h.option
-                  .attr("value", "")
-                  .children(machines.length ? "Choose a machine" : "Pair a machine first"),
-                machineId &&
-                  !machines.some((m) => m.machineId === machineId) &&
-                  h.option.attr("value", machineId).children(`Unavailable · ${machineId}`),
-                machines.map((m) =>
-                  h.option
-                    .key(m.machineId)
-                    .attr("value", m.machineId)
-                    .children(`${m.label} · ${m.machineId}`),
-                ),
-              ),
+              .children(machineOptions(h, snapshot.machines, machineId)),
           ),
         kind === "Folder" &&
           field("path", "Absolute folder path", {
@@ -483,6 +510,16 @@ function referenceForm(
     );
 }
 
+function referenceScope(item: Pick<ProjectReference, "resource" | "environment">) {
+  const environment = item.environment
+    ? `Environment: ${visibleSpaces(item.environment)}`
+    : "No environment specified";
+
+  const resource = item.resource ? `Resource: ${visibleSpaces(item.resource)}` : "Whole project";
+
+  return `${resource} · ${environment}`;
+}
+
 function references(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
   const blocked = locked(model);
 
@@ -512,15 +549,7 @@ function references(h: Html.H<Message>, model: Model, project: Project, snapshot
         .class("border-t border-line py-3 text-ink-muted")
         .children("Add a working folder, Jira board, Sentry project or AWS account."),
     project.references.map((item) => {
-      const environment = item.environment
-        ? `Environment: ${visibleSpaces(item.environment)}`
-        : "No environment specified";
-
-      const resource = item.resource
-        ? `Resource: ${visibleSpaces(item.resource)}`
-        : "Whole project";
-
-      const scope = `${resource} · ${environment}`;
+      const scope = referenceScope(item);
 
       const target = ReferenceTarget.match(item.target, {
         Folder: ({ machineId, path }) =>
@@ -550,6 +579,143 @@ function references(h: Html.H<Message>, model: Model, project: Project, snapshot
             .children("Edit"),
         );
     }),
+  );
+}
+
+function findByFolder(h: Html.H<Message>, model: Model, snapshot: ProjectSnapshot) {
+  const { machineId, path } = model.location;
+
+  const unavailable = new Set(
+    snapshot.projects.flatMap(linkedFolders).map((folder) => folder.machineId),
+  );
+
+  for (const machine of snapshot.machines) {
+    unavailable.delete(machine.machineId);
+  }
+
+  const machines = [
+    ...snapshot.machines,
+    ...Array.from(unavailable, (id) => ({ machineId: id, label: "Unavailable" })),
+  ];
+
+  const isPath = Schema.is(ProjectLocation.fields.path);
+  const incomplete = path.endsWith("/") && isPath(`${path}x`);
+  const invalid = path !== "" && !incomplete && !isPath(path);
+
+  const result = Schema.is(ProjectLocation)(model.location)
+    ? locateProjects(snapshot, model.location)
+    : null;
+
+  const editing = model.draft !== null || draftingLink(model);
+
+  return h.details.class("rounded-xl border border-line bg-surface px-4").children(
+    h.summary.class("cursor-pointer py-3 font-medium").children("Find projects by folder"),
+    h.div.class("space-y-3 pb-4").children(
+      h.p
+        .class("text-ink-muted")
+        .children(
+          "Search linked folders and known checkouts, including archived copies. Matches update as you type.",
+        ),
+      h.div.class("grid gap-3 sm:grid-cols-2").children(
+        h.label.class("min-w-0").children(
+          "Machine to search",
+          h.select
+            .class(input)
+            .value(machineId)
+            .on("change", ({ value }) => Message.ChangedLocation({ machineId: value, path }))
+            .children(machineOptions(h, machines, machineId)),
+        ),
+        h.label.class("min-w-0").children(
+          "Folder path",
+          h.input
+            .class(input)
+            .attrs({
+              type: "search",
+              name: "folder",
+              autocomplete: "off",
+              autocapitalize: "none",
+              spellcheck: "false",
+              placeholder: "/work/orchard",
+              "aria-describedby": invalid ? "folder-hint folder-feedback" : "folder-hint",
+              ...(invalid && { "aria-invalid": "true" }),
+            })
+            .value(path)
+            .on("input", ({ value }) => Message.ChangedLocation({ machineId, path: value })),
+        ),
+      ),
+      h.p
+        .attr("id", "folder-hint")
+        .class("text-ink-muted")
+        .children(
+          incomplete
+            ? "Finish the path with a folder name."
+            : "Use the full path without a trailing slash. Capitalisation and spaces must match.",
+        ),
+      h.p
+        .attrs({ role: "status", id: "folder-feedback" })
+        .class(invalid ? "text-danger" : "empty:sr-only")
+        .children(
+          invalid &&
+            "Check the folder path. Start with / and leave out empty, . or .. segments. Use up to 4096 characters.",
+          !machineId && isPath(path) && machinePrompt(machines),
+          result &&
+            (result.matches.length === 0
+              ? "No matching projects. Check the machine, folder and capitalisation."
+              : result.matches.length === 1
+                ? "One matching project."
+                : "Several projects match. Check the links before choosing one."),
+        ),
+      result &&
+        h.p
+          .class("font-mono text-[13px] text-ink-muted")
+          .children(
+            `${result.machine ?? "Unavailable"} · ${result.machineId} · ${visibleSpaces(path)}`,
+          ),
+      editing &&
+        result?.matches.some((item) => item.projectId !== model.projectId) &&
+        h.p.children("Save or cancel your edit before switching projects."),
+      result?.matches.map(({ projectId, folders, links }) => {
+        const name = projectName(snapshot, projectId);
+
+        return h.section
+          .key(projectId)
+          .class("space-y-2 border-t border-line pt-3")
+          .children(
+            h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+              h.h2.class("font-semibold").children(name),
+              projectId === model.projectId
+                ? h.span.class("text-ink-muted").children("Selected project")
+                : h.button
+                    .class(action)
+                    .disabled(locked(model) || editing)
+                    .attr("aria-label", `Show ${name}`)
+                    .on("click", Message.OpenedMatch({ projectId }))
+                    .children("Show"),
+            ),
+            folders.map((item) =>
+              h.div
+                .key(item.linkId)
+                .children(
+                  h.h3.class("font-medium").children(item.label, " · Working folder"),
+                  h.p.class("font-mono text-[13px]").children(visibleSpaces(item.path)),
+                  h.p.children(item.purpose),
+                  h.p.class("text-ink-muted").children(referenceScope(item)),
+                ),
+            ),
+            links.map((item) =>
+              h.div
+                .key(item.linkId)
+                .children(
+                  h.h3.class("font-medium").children(item.key),
+                  item.purpose && h.p.children(item.purpose),
+                  h.ul
+                    .class("divide-y divide-line")
+                    .children(item.copies.map((copy) => copyRow(h, copy))),
+                ),
+            ),
+          );
+      }),
+    ),
   );
 }
 
@@ -705,7 +871,11 @@ function view(
         h.p
           .class("text-ink-muted")
           .children("No projects yet. Create one to link repositories, folders and services."),
-      snapshot !== null && project !== undefined && projectDetails(h, model, project, snapshot),
+      snapshot !== null &&
+        project !== undefined && [
+          findByFolder(h, model, snapshot),
+          projectDetails(h, model, project, snapshot),
+        ],
     ),
   );
 }
@@ -748,6 +918,11 @@ export const Projects = Html.component({
           edit: edit._tag === "Waiting" ? saved(snapshot, edit.receipt) : edit,
         });
       },
+      ChangedLocation: ($, { machineId, path }) => $.evolve({ location: { machineId, path } }),
+      OpenedMatch: ($, { projectId }) =>
+        $.evolve({ projectId, edit: Edit.Idle() }).run(
+          HtmlCommand.focus(projectHeading, () => Component.noop),
+        ),
       Selected: ($, { projectId }) =>
         $.evolve({ projectId, ...emptyLink, draft: null, edit: Edit.Idle() }),
       Named: ($, { name }) => $.evolve({ name }),

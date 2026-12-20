@@ -141,7 +141,7 @@ test(
   "a running MCP client reads linked copies and respects revocation without disclosing private data",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, post, signIn, scan } = yield* installationWithMachine;
+      const { grant, post, signIn, scan, machineId } = yield* installationWithMachine;
       const cookie = yield* signIn("owner");
       const { env, id, client } = yield* grant(cookie, "edit");
       yield* scan("backend");
@@ -172,7 +172,44 @@ test(
       assert.match((yield* read).structuredContent, {
         links: [{ copies: [{ path: "/private-path/backend", online: false }] }],
       });
+      const locate = tools.find((item) => item.name === "locate");
+      assert(locate);
+
+      const path = "/private-path/backend/src";
+
+      const field = yield* Schema.decodeUnknownEffect(Schema.Struct({ pattern: Schema.String }))(
+        locate.inputSchema.properties?.path,
+      );
+
+      const pattern = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(Schema.RegExp))({
+        source: field.pattern,
+        flags: "",
+      });
+
+      assert(pattern.test(path));
+      assert(!pattern.test("/work/\u0085cad"));
+
+      const lookup = mcp.callTool({
+        tool: locate,
+        arguments: { machineId, path },
+      });
+
+      assert.match((yield* lookup).structuredContent, {
+        matches: [
+          { projectId, links: [{ copies: [{ path: "/private-path/backend", online: false }] }] },
+        ],
+      });
+      yield* scan("backend", "Archive");
+      assert.match((yield* lookup).structuredContent, {
+        matches: [{ projectId, links: [{ copies: [{ archived: true }] }] }],
+      });
+
       assert.equal((yield* post("/rpc/projects/grants", cookie, { revoke: id })).status, 200);
+      const refused = yield* lookup;
+      assert(refused.isError);
+      assert.contains(JSON.stringify(refused), "Denied");
+      assert.notContains(JSON.stringify(refused), "/private-path");
+      assert.notContains(JSON.stringify(refused), "Orchard");
       const denied = yield* read;
       assert(denied.isError);
       assert.contains(JSON.stringify(denied), "Denied");

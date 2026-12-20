@@ -8,6 +8,7 @@ import {
   PurgeReceipt,
   SourceReceipt,
 } from "./dashboard/history.ts";
+import { isWithin } from "./domain/cloneDestination.ts";
 import { Count } from "./domain/count.ts";
 import { ProjectUsage, SearchResults, SessionList, SessionPage } from "./domain/history.ts";
 
@@ -31,7 +32,8 @@ const link = {
 export const referencePatterns = {
   numericId: /^[1-9][0-9]{0,29}$/u,
   slug: /^[a-z0-9][a-z0-9_\x2d]{0,99}$/u,
-  path: /^(?:\/(?!\.{1,2}(?:\/|$))[^\x2f\p{Cc}]+)+$/u,
+  // oxlint-disable-next-line eslint/no-control-regex -- MCP clients can read the pattern without Unicode mode, so exclude both control ranges explicitly.
+  path: /^(?:\/(?!\.{1,2}(?:\/|$))[^\x00-\x1f\x2f\x7f-\x9f]+)+$/u,
   site: /^(?:[a-z0-9](?:[a-z0-9\x2d]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u,
   accountId: /^[0-9]{12}$/u,
 };
@@ -39,11 +41,14 @@ export const referencePatterns = {
 const numericId = Schema.String.check(Schema.isPattern(referencePatterns.numericId));
 const slug = Schema.String.check(Schema.isPattern(referencePatterns.slug));
 
+export const ProjectLocation = Schema.Struct({
+  machineId: Id,
+  path: Schema.String.check(Schema.isMaxLength(4096), Schema.isPattern(referencePatterns.path)),
+});
+export type ProjectLocation = typeof ProjectLocation.Type;
+
 export const ReferenceTarget = Schema.TaggedUnion({
-  Folder: {
-    machineId: Id,
-    path: Schema.String.check(Schema.isMaxLength(4096), Schema.isPattern(referencePatterns.path)),
-  },
+  Folder: ProjectLocation.fields,
   JiraBoard: {
     site: Schema.String.check(Schema.isMaxLength(253), Schema.isPattern(referencePatterns.site)),
     boardId: numericId,
@@ -132,6 +137,37 @@ export const ProjectSnapshot = Schema.Struct({
   repositories: Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })),
 });
 export type ProjectSnapshot = typeof ProjectSnapshot.Type;
+
+const isFolderPath = Schema.is(ProjectLocation.fields.path);
+
+export function locateProjects(snapshot: ProjectSnapshot, { machineId, path }: ProjectLocation) {
+  const matches = snapshot.projects.flatMap(({ projectId, name, references, links }) => {
+    const folders = references.flatMap(({ target, ...folder }) =>
+      target._tag === "Folder" && target.machineId === machineId && isWithin(path, target.path)
+        ? [{ ...folder, path: target.path }]
+        : [],
+    );
+
+    const repositories = links.flatMap((repository) => {
+      const copies = repository.copies.filter(
+        (copy) =>
+          copy.machineId === machineId && isFolderPath(copy.path) && isWithin(path, copy.path),
+      );
+
+      return copies.length ? [{ ...repository, copies }] : [];
+    });
+
+    return folders.length || repositories.length
+      ? [{ projectId, name, folders, links: repositories }]
+      : [];
+  });
+
+  return {
+    machineId,
+    machine: snapshot.machines.find((item) => item.machineId === machineId)?.label ?? null,
+    matches,
+  };
+}
 
 export class ProjectError extends Schema.TaggedError<
   ProjectError,
