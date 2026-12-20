@@ -21,6 +21,16 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "overrides": [
+          {
+            "include": [
+              "**/src/projects/*.ts",
+              "**/src/features/privateProjects/*.ts",
+              "**/src/routes/_app/projects.tsx"
+            ],
+            "options": { "diagnosticSeverity": { "experimentalApiUsage": "suggestion" } }
+          }
+        ],
         "diagnosticSeverity": {
           "globalConsoleInEffect": "error",
           "globalDateInEffect": "error",

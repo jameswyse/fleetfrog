@@ -16,7 +16,15 @@ const validParent = Schema.is(
   }),
 );
 
-function traceRenames(otlp: Tracer.Tracer) {
+const projectSteps = new Set([
+  "Projects.operation",
+  "Projects.authorize",
+  "Projects.commit",
+  "Domain.send Project.EditProject",
+  "Projects.view",
+]);
+
+function traceDashboard(otlp: Tracer.Tracer) {
   return Tracer.make({
     span(options) {
       const parent = Option.getOrUndefined(options.parent);
@@ -28,7 +36,7 @@ function traceRenames(otlp: Tracer.Tracer) {
         parent.name === "RenameMachine" &&
         renameSteps.has(options.name);
 
-      if (!request && !step) {
+      if (!request && !step && !projectSteps.has(options.name)) {
         return new Tracer.NativeSpan(options);
       }
 
@@ -80,7 +88,7 @@ export const DashboardTracing = Layer.unwrap(
       OtlpTracer.make({
         url: `http://127.0.0.1:${port}/v1/traces`,
         resource: { serviceName: "fleetfrog-hub" },
-      }).pipe(Effect.map(traceRenames)),
+      }).pipe(Effect.map(traceDashboard)),
     ).pipe(
       Layer.updateService(OtlpSerialization.OtlpSerialization, (json) => ({
         ...json,

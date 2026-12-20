@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./projects": "./src/projects.ts",
     "./agent/*": "./src/agent/*.ts",
     "./dashboard/*": "./src/dashboard/*.ts",
     "./domain/*": "./src/domain/*.ts",

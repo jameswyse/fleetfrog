@@ -1,0 +1,114 @@
+# Try the Projects prototype
+
+Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. A fresh hub allows anonymous administration until you enable sign-in. Never point this experiment at an existing data directory.
+
+Give administrator access only to people you trust with every project. An administrator can reset another account's password and sign in as that owner. Changing a password does not revoke client grants. Review the grant list after recovering an account and revoke any access you cannot account for.
+
+Use the [Cluster runbook](projects-cluster.md) for persistence and recovery. The walkthrough below runs the same Alchemy Domain model in memory for interactive checks. Restarting it loses every project. SQLite keeps the users, grants, sessions and machine reports. Once you enable Projects, the hub records the chosen store and refuses open access even if you later unset the feature flag.
+
+## Start a private test hub
+
+From the checkout root on Linux with pnpm, Rust, Git, curl and jq installed, run the following in Bash. Use free ports for both listeners.
+
+```sh
+umask 077
+export trial="$(mktemp -d)"
+echo "$trial"
+export FLEETFROG_HOST=127.0.0.1
+export FLEETFROG_DASHBOARD_PORT=17420 FLEETFROG_AGENT_PORT=17421
+export FLEETFROG_HUB_URL=http://127.0.0.1:17420
+export FLEETFROG_DATA_DIR="$trial/hub" FLEETFROG_WEB_ROOT="$PWD/apps/web/dist"
+unset FLEETFROG_AUTH_MODE FLEETFROG_PROJECTS FLEETFROG_DEMO FLEETFROG_AGENT_URL FLEETFROG_AGENT_TLS
+pnpm install --frozen-lockfile
+pnpm --filter @fleetfrog/agent-rs build
+VITE_FLEETFROG_PROJECTS=1 pnpm --filter @fleetfrog/web build
+pnpm exec node apps/hub/src/main.ts
+```
+
+Keep the printed temporary path for the other shells. Open the dashboard at the configured origin. In Settings, open Authentication and turn on email and password. Set up a synthetic owner. Stop the hub with Ctrl+C, then start it again in the same shell.
+
+```sh
+FLEETFROG_PROJECTS=memory pnpm exec node apps/hub/src/main.ts
+```
+
+Sign in again if asked. Projects starts empty. Inventory still opens the original grid.
+
+## Pair a disposable machine
+
+In a second shell at the repository root, set `trial` to the temporary path from the first shell. Use a new agent home so discovery sees only the fixtures.
+
+```sh
+umask 077
+mkdir -p "$trial/machine/Projects"
+for repo in backend dashboard other
+do
+  folder="$trial/machine/Projects/$repo"
+  git init -b main "$folder"
+  git -C "$folder" -c user.name=Orchard -c user.email=demo@example.test commit --allow-empty -m "$repo"
+  git -C "$folder" remote add origin "https://example.test/orchard/$repo.git"
+done
+git -C "$trial/machine/Projects/backend" worktree add -b release ../backend-release
+fleetfrog() {
+  env -i PATH="$PATH" HOME="$trial/machine" FLEETFROG_CONFIG_DIR="$trial/config" \
+    GIT_CONFIG_NOSYSTEM=1 "$PWD/apps/agent-rs/dist/fleetfrog" "$@"
+}
+```
+
+In Settings, open Fleet, choose Pair a machine and create a pairing code. Run the displayed `fleetfrog pair` command in the second shell using the function above. Run `fleetfrog deny update` and then `fleetfrog run`. Check that Inventory finds three repositories. Projects should still be empty.
+
+## Hand Orchard to a fresh client
+
+In Projects, enter Orchard and press Enter. Choose backend, enter Membership API as its purpose and select Link repository. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
+
+Use a third Bash shell at the repository root with the same `trial` path. The following commands sign in and create an owner-wide grant. A read grant can list all the owner's projects, inventory keys and labels, and paths of linked copies. An edit grant can also change those projects. Use separate grants for separate clients. Keep cookies and grant files private.
+
+```sh
+umask 077
+export FLEETFROG_HUB_URL=http://127.0.0.1:17420
+read -r -p 'Owner email: ' email
+read -r -s -p 'Password: ' password
+printf '%s' "$password" | jq -Rs --arg email "$email" '{email:$email,password:.}' |
+  curl -fsS -c "$trial/cookies" -o /dev/null --json @- "$FLEETFROG_HUB_URL/auth/login"
+unset password
+grant() {
+  curl -fsS -b "$trial/cookies" --json "$1" "$FLEETFROG_HUB_URL/rpc/projects/grants"
+}
+grant '{"access":"read"}' > "$trial/reader"
+grant '{"access":"edit"}' > "$trial/editor"
+grant '{"list":true}'
+```
+
+The list returns grant IDs and permissions. The hub shows each token only when it issues the grant. Use the reader token to start a stdio server from your MCP client. Set the working directory to the checkout root and pass both variables through the environment.
+
+```sh
+FLEETFROG_PROJECTS_TOKEN="$(jq -r .token "$trial/reader")" pnpm exec node apps/hub/src/projects/mcp.ts
+```
+
+Call `list` with `{"name":"Orchard"}`, then `read` with the selected `projectId`. Never pick a project by name alone when multiple IDs match. Check both copies. In another shell with the editor grant and hub URL, add the second repository.
+
+```sh
+export FLEETFROG_PROJECTS_TOKEN="$(jq -r .token "$trial/editor")"
+read -r -p 'Project ID: ' project
+pnpm exec node apps/hub/src/projects/cli.ts link --project-id "$project" \
+  --key remote:example.test/orchard/dashboard --purpose Dashboard
+pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
+```
+
+Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. Choose Refresh every minute to slow the updates while reading. The unrelated repository stays in Inventory. Back in the shell with the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
+
+```sh
+grant "$(jq -c '{revoke:.id}' "$trial/reader")"
+grant "$(jq -c '{revoke:.id}' "$trial/editor")"
+```
+
+Stop the agent. Offline copies should keep their timestamps. Change the synthetic backend's origin with `git -C "$trial/machine/Projects/backend" remote set-url origin https://example.test/moved/backend.git` and restart the agent. The old key now has no matches. Use Edit link to select the new key. The link ID and purpose should survive. Stop the processes and discard the disposable environment when finished.
+
+## Check failures and traces
+
+Run `pnpm --filter @fleetfrog/hub exec ubq src/projects src/dashboard/dashboardTracing.test.ts`. The tests cover the Domain story, concurrent links, a delayed view, command replay, revocation during live reads, owner isolation, malformed requests, offline and changed copies, and the CLI and MCP transports.
+
+Every MCP write needs a fresh lowercase UUID for `commandId`. Creating a project also needs one for `projectId`, and linking a repository needs one for `linkId`. Keep them before sending the request. The CLI generates missing IDs and writes them to standard error before sending a create command. For an operation that must survive a stopped process, supply the IDs yourself and record them privately. Never reuse a command ID with different input.
+
+A Saved receipt means the owner's view reached the committed revision. Unchanged means the operation left existing data alone. CatchingUp includes the committed revision and the dashboard waits for it. An interrupted reply leaves the outcome unknown. Retry in the same mounted route, or repeat the CLI command with its original input and IDs, including `--command-id`, `--project-id` and, for a link, `--link-id`. Reloading the page drops a pending retry. If the owner revoked access before the automatic retry, the client reports Denied and an unknown outcome. Check the original project ID from the signed-in dashboard before repeating the work.
+
+The trace test captures actual OTLP JSON on loopback and checks for private input on both accepted and failed requests. To inspect a live operation, start the [local receiver](references.md#trace-a-machine-rename) and set `FLEETFROG_TRACE_PORT=4318` on the signed-in hub before creating Orchard. Look for `Projects.operation`, `Projects.authorize`, `Projects.commit`, `Domain.send Project.EditProject` and `Projects.view` in one trace. The last two spans measure the hub's call and wait. They do not measure database work inside the runner. Export is off by default.

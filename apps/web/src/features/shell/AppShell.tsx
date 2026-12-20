@@ -1,13 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { Link, Outlet, useRouter } from "@tanstack/react-router";
+import { Schema } from "effect";
 
+import { projectOwner, sessionChannel } from "#/features/privateProjects/projectOwner.ts";
 import { knownFleet, useHub, useRuns } from "#/rpc/hubConnection.ts";
 import { isSignedOut, useRole, useSession } from "#/rpc/session.ts";
 import { Logo } from "#/ui/Logo.tsx";
 import { Spinner } from "#/ui/Spinner.tsx";
 import { agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { outdatedT3Code } from "@fleetfrog/protocol/domain/t3CodeUpdate";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { t3CodeNeedsAttention } from "../settings/integrations/t3CodeHealth.ts";
 import { HubStatus } from "./HubStatus.tsx";
@@ -17,11 +20,13 @@ import { UserMenu } from "./UserMenu.tsx";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 const navigation = [
-  { to: "/", label: "Projects", adminOnly: false },
   { to: "/cleanup", label: "Cleanup", adminOnly: true },
   { to: "/activity", label: "Activity", adminOnly: false },
   { to: "/settings", label: "Settings", adminOnly: true },
 ] as const;
+
+const inventory = { to: "/", label: "Inventory", adminOnly: false } as const;
+const projects = { to: "/projects", label: "Projects", adminOnly: false } as const;
 
 function RunningIndicator() {
   const { active } = useRuns();
@@ -59,6 +64,31 @@ function settingsNoticeOf(fleet: Fleet) {
 
 export function AppShell() {
   const session = useSession();
+
+  const owner = projectOwner(session);
+  const [accountChanged, setAccountChanged] = useState(false);
+
+  useEffect(() => {
+    if (owner === null || sessionChannel === null) {
+      return undefined;
+    }
+
+    const noticeAccountChange = (event: MessageEvent<unknown>) => {
+      if (Schema.is(Schema.NullOr(UserId))(event.data) && event.data !== owner) {
+        setAccountChanged(true);
+      }
+    };
+
+    sessionChannel.addEventListener("message", noticeAccountChange);
+
+    return () => sessionChannel?.removeEventListener("message", noticeAccountChange);
+  }, [owner]);
+
+  const links =
+    owner === null
+      ? [{ ...inventory, label: "Projects" }, ...navigation]
+      : [inventory, projects, ...navigation];
+
   const role = useRole();
   const router = useRouter();
   const signedOut = isSignedOut(session);
@@ -76,6 +106,27 @@ export function AppShell() {
     return null;
   }
 
+  if (accountChanged) {
+    return (
+      <main className="mx-auto max-w-lg space-y-4 p-8">
+        <h1 className="text-lg font-semibold">
+          <span role="alert">Your session changed in another tab</span>
+        </h1>
+        <p>
+          Reload to use the current account. If you lost a reply, check whether your change was
+          saved in the original account.
+        </p>
+        <button
+          className="min-h-9 rounded-md bg-accent px-3 font-medium text-accent-ink"
+          onClick={() => window.location.reload()}
+          type="button"
+        >
+          Reload dashboard
+        </button>
+      </main>
+    );
+  }
+
   return (
     <div className="flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh">
       <a
@@ -90,8 +141,8 @@ export function AppShell() {
             <Logo className="h-7 w-auto" />
           </Link>
           <nav aria-label="Main">
-            <ul className="flex gap-1">
-              {navigation.flatMap(({ to, label, adminOnly }) =>
+            <ul className="flex flex-wrap gap-1">
+              {links.flatMap(({ to, label, adminOnly }) =>
                 adminOnly && role !== "admin"
                   ? []
                   : [

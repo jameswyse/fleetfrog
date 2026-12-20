@@ -1,0 +1,127 @@
+import * as Domain from "@alchemy.run/domain";
+import { Layer, Schema } from "effect";
+
+import { UserId } from "@fleetfrog/protocol/domain/user";
+import { Project, ProjectCommand, SavedLink } from "@fleetfrog/protocol/projects";
+
+export const SavedProject = Schema.Struct({
+  ...Project.fields,
+  links: Schema.Array(SavedLink),
+  retired: Schema.Array(SavedLink.fields.linkId),
+});
+export type SavedProject = typeof SavedProject.Type;
+
+export class EditConflict extends Domain.Rejection("EditConflict") {}
+export class ProjectChanged extends Domain.Event("ProjectChanged", {
+  owner: UserId,
+  project: SavedProject,
+}) {}
+export class EditProject extends Domain.Command("EditProject", {
+  input: { owner: UserId, edit: ProjectCommand },
+  events: [ProjectChanged],
+  rejects: [EditConflict],
+}) {}
+
+function decide(current: SavedProject | null, { owner, edit }: EditProject) {
+  const version = (current?.revision ?? 0) + 1;
+  const save = (project: SavedProject) => [new ProjectChanged({ owner, project })];
+
+  if (edit._tag === "Create") {
+    return current === null
+      ? save({
+          name: edit.name,
+          projectId: edit.projectId,
+          links: [],
+          retired: [],
+          revision: version,
+        })
+      : [];
+  }
+
+  if (current === null) {
+    return new EditConflict();
+  }
+
+  const next = { ...current, revision: version };
+
+  if (edit._tag === "Rename") {
+    return current.revision === edit.revision
+      ? save({ ...next, name: edit.name })
+      : new EditConflict();
+  }
+
+  const existing = current.links.find(({ linkId }) => linkId === edit.linkId);
+
+  if (edit._tag === "Link") {
+    if (
+      existing ||
+      current.retired.includes(edit.linkId) ||
+      current.links.some(({ key }) => key === edit.key)
+    ) {
+      return [];
+    }
+
+    return save({
+      ...next,
+      links: [
+        ...current.links,
+        { linkId: edit.linkId, key: edit.key, purpose: edit.purpose, revision: version },
+      ],
+    });
+  }
+
+  if (existing?.revision !== edit.revision) {
+    return new EditConflict();
+  }
+
+  if (edit._tag === "Unlink") {
+    return save({
+      ...next,
+      links: current.links.filter((link) => link !== existing),
+      retired: [...current.retired, edit.linkId],
+    });
+  }
+
+  if (current.links.some((link) => link !== existing && link.key === edit.key)) {
+    return new EditConflict();
+  }
+
+  return save({
+    ...next,
+    links: current.links.map((link) =>
+      link === existing
+        ? { ...link, key: edit.key, purpose: edit.purpose, revision: version }
+        : link,
+    ),
+  });
+}
+
+export class ProjectRecord extends Domain.Aggregate("Project", {
+  id: Schema.String,
+  state: Schema.NullOr(SavedProject),
+  initial: null,
+  commands: [EditProject],
+  keyOf: ({ owner, edit }) => `${owner}:${edit.projectId}`,
+  decide: { EditProject: decide },
+  evolve: { ProjectChanged: (_, event) => event.project },
+}) {}
+
+export class OwnerProjects extends Domain.View("OwnerProjects", {
+  from: [ProjectRecord],
+  key: UserId,
+  keyOf: { ProjectChanged: ({ event }) => event.owner },
+  state: Schema.Array(SavedProject),
+  initial: [],
+  evolve: {
+    ProjectChanged: (projects, { project }) => [
+      ...projects.filter((p) => p.projectId !== project.projectId),
+      project,
+    ],
+  },
+}) {}
+
+export class Projects extends Domain.Model("Projects", {
+  aggregates: [ProjectRecord],
+  views: [OwnerProjects],
+}) {}
+export const Handlers = Layer.empty;

@@ -77,5 +77,5 @@ const Requests = Layer.mergeAll(
 export const HubServices = Requests.pipe(
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
-  Layer.provide(Database),
+  Layer.provideMerge(Database),
 );
