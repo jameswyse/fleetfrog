@@ -10,6 +10,7 @@
   "noUpdateNotifier": true,
   "tasks": {
     "build": {
+      "env": ["VITE_FLEETFROG_PROJECTS"],
       "dependsOn": ["^transit", "typegen"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -22,7 +23,7 @@
     },
     "dev": {
       "cache": false,
-      "passThroughEnv": ["FLEETFROG_*"],
+      "passThroughEnv": ["FLEETFROG_*", "VITE_FLEETFROG_PROJECTS"],
       "persistent": true
     },
     "format": {

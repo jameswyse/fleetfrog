@@ -17,7 +17,7 @@ import { HubConfig } from "../hubConfig.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { ProjectLayoutStore } from "../settings/projectLayoutStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
-import { DashboardSessions, sessionCookie, sessionLifetime } from "./dashboardSessions.ts";
+import { DashboardSessions, sessionCookie, sessionCookieLifetime } from "./dashboardSessions.ts";
 import { LoginThrottle } from "./loginThrottle.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
 import { checkPassword, hashPassword } from "./passwords.ts";
@@ -126,7 +126,7 @@ const signIn = Effect.fnUntraced(function* (userId: UserId) {
 
   return yield* HttpServerResponse.setCookie(response, sessionCookie, token, {
     ...cookieOptions(request),
-    maxAge: sessionLifetime,
+    maxAge: sessionCookieLifetime,
   });
 });
 
@@ -145,18 +145,11 @@ const session = HttpRouter.add(
       yield* describeSession(viewer?._tag === "SignedIn" ? viewer.userId : null),
     );
 
-    const token = request.cookies[sessionCookie];
-
-    if (viewer?._tag !== "SignedIn" || token === undefined) {
-      return response;
+    if (viewer?._tag === "SignedIn") {
+      yield* sessions.extend(viewer.sessionHash);
     }
 
-    yield* sessions.extend(viewer.sessionHash);
-
-    return yield* HttpServerResponse.setCookie(response, sessionCookie, token, {
-      ...cookieOptions(request),
-      maxAge: sessionLifetime,
-    });
+    return response;
   }).pipe(Effect.orDie),
 );
 
@@ -420,6 +413,10 @@ const changeMethods = HttpRouter.add(
 
     switch (change._tag) {
       case "TurnOff": {
+        if (auth.requiresSignIn) {
+          return refuse("This hub stores private projects. Keep sign-in on.");
+        }
+
         const turnedOff = yield* auth
           .modify((latest) =>
             stillAuthorised(latest)
@@ -670,7 +667,7 @@ const oidcCallback = HttpRouter.add(
       HttpServerResponse.redirect(redirect),
       sessionCookie,
       token,
-      { ...cookieOptions(request), maxAge: sessionLifetime },
+      { ...cookieOptions(request), maxAge: sessionCookieLifetime },
     );
 
     return yield* HttpServerResponse.expireCookie(response, oidcStateCookie, {

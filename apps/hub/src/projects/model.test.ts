@@ -1,0 +1,183 @@
+import { randomUUID } from "node:crypto";
+
+import * as InMemory from "@alchemy.run/domain/InMemory";
+import { RunWait } from "@alchemy.run/domain/Platform";
+import { probe, Story } from "@alchemy.run/domain/Story";
+import { Effect, Layer } from "effect";
+import { assert, test } from "ubqtest";
+
+import { UserId } from "@fleetfrog/protocol/domain/user";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
+
+import {
+  EditProject,
+  Handlers,
+  OwnerProjects,
+  ProjectChanged,
+  ProjectRecord,
+  Projects,
+} from "./model.ts";
+import { domainStore, ProjectStore } from "./store.ts";
+
+const owner = UserId.make(randomUUID());
+const projectId = randomUUID();
+const create = { _tag: "Create", name: "Orchard", projectId, commandId: randomUUID() } as const;
+
+const backend = {
+  _tag: "Link",
+  projectId,
+  commandId: randomUUID(),
+  linkId: randomUUID(),
+  key: "remote:example.test/orchard/backend",
+  purpose: "Backend",
+} as const;
+
+const { then: expectEvents } = Story;
+const story = Story.make(Projects, { layer: Handlers });
+
+test(
+  "repeating an import keeps the owner's new name and purpose",
+  testEffect(() => {
+    const project = {
+      projectId,
+      name: "Orchard Labs",
+      revision: 3,
+      links: [{ linkId: backend.linkId, key: backend.key, purpose: "Membership API", revision: 2 }],
+      retired: [],
+    };
+
+    return story(
+      Story.when(new EditProject({ owner, edit: create })),
+      Story.when(new EditProject({ owner, edit: { ...backend, purpose: "Membership API" } })),
+      Story.when(
+        new EditProject({
+          owner,
+          edit: {
+            _tag: "Rename",
+            projectId,
+            commandId: randomUUID(),
+            name: "Orchard Labs",
+            revision: 2,
+          },
+        }),
+      ),
+      Story.when(new EditProject({ owner, edit: create })),
+      Story.when(new EditProject({ owner, edit: backend })),
+      expectEvents(
+        ProjectRecord.ref(`${owner}:${projectId}`),
+        new ProjectChanged({
+          owner,
+          project: { ...project, name: "Orchard", revision: 1, links: [] },
+        }),
+        new ProjectChanged({ owner, project: { ...project, name: "Orchard", revision: 2 } }),
+        new ProjectChanged({ owner, project }),
+      ),
+      Story.view(OwnerProjects, owner, [project]),
+      probe(({ instances }) => Effect.sync(() => assert.equal(instances.length, 1))),
+    );
+  }),
+);
+
+test(
+  "independent links survive simultaneous edits and a lost reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ProjectStore;
+      assert.deepEqual(yield* store.list(owner), []);
+      const receipt = yield* store.execute(owner, create);
+
+      const second = {
+        ...backend,
+        linkId: randomUUID(),
+        commandId: randomUUID(),
+        key: "remote:example.test/orchard/dashboard",
+      };
+
+      yield* Effect.all([store.execute(owner, backend), store.execute(owner, second)], {
+        concurrency: 2,
+      });
+      assert.deepEqual(yield* store.execute(owner, create), receipt);
+
+      const duplicate = yield* store
+        .execute(owner, {
+          ...backend,
+          commandId: randomUUID(),
+          linkId: randomUUID(),
+          purpose: "Another",
+        })
+        .pipe(Effect.provideService(RunWait, () => Effect.die("view unavailable")));
+
+      assert.equal(duplicate.status, "Unchanged");
+      const [saved] = yield* store.list(owner);
+      assert(saved);
+      assert.equal(saved.revision, 3);
+      assert.deepEqual(saved.links.map((link) => link.key).toSorted(), [backend.key, second.key]);
+      assert.deepEqual(yield* store.list(UserId.make(randomUUID())), []);
+      const link = saved.links.find((item) => item.key === backend.key);
+      assert(link);
+
+      const change = {
+        ...backend,
+        _tag: "Correct" as const,
+        commandId: randomUUID(),
+        revision: link.revision,
+        key: "remote:example.test/orchard/api",
+      };
+
+      yield* store.execute(owner, change);
+
+      const refused = yield* Effect.flip(
+        store.execute(owner, { ...change, commandId: randomUUID(), purpose: "stale" }),
+      );
+
+      assert.equal(refused.reason, "Conflict");
+      const replay = yield* Effect.flip(store.execute(owner, { ...create, name: "Other" }));
+      assert.equal(replay.reason, "Conflict");
+    }).pipe(
+      Effect.provide(
+        domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(InMemory.InMemory)),
+      ),
+    ),
+  ),
+);
+
+test(
+  "a committed edit returns a receipt even while its view is behind",
+  liveEffect(() => {
+    const platform = InMemory.make({ manual: true });
+
+    return Effect.gen(function* () {
+      const store = yield* ProjectStore;
+      const receipt = yield* store.execute(owner, create);
+      assert.equal(receipt.status, "CatchingUp");
+      assert.equal(receipt.revision, 1);
+      yield* platform.control.drain;
+      assert.equal((yield* store.list(owner))[0]?.name, "Orchard");
+    }).pipe(
+      Effect.provide(
+        domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(platform.layer)),
+      ),
+    );
+  }),
+);
+
+test(
+  "a failed view read after commit keeps the receipt for replay",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ProjectStore;
+
+      const receipt = yield* store
+        .execute(owner, create)
+        .pipe(Effect.provideService(RunWait, () => Effect.die("offline")));
+
+      assert.equal(receipt.status, "CatchingUp");
+      const replay = yield* store.execute(owner, create);
+      assert.deepEqual(replay, { ...receipt, status: "Saved" });
+    }).pipe(
+      Effect.provide(
+        domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(InMemory.InMemory)),
+      ),
+    ),
+  ),
+);

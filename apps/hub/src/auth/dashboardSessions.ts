@@ -13,7 +13,8 @@ import { UserStore } from "./userStore.ts";
 import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
 
 export const sessionCookie = "fleetfrog_session";
-export const sessionLifetime = Duration.days(30);
+export const sessionCookieLifetime = Duration.days(400);
+const sessionLifetime = Duration.days(30);
 
 function hashSessionToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
