@@ -4,7 +4,8 @@ import { SearchIcon } from "lucide-react";
 
 import { Button } from "#/ui/Button.tsx";
 import { Dialog } from "#/ui/Dialog.tsx";
-import { gitHost, HostIcon } from "#/ui/HostIcon.tsx";
+import { gitHost } from "#/ui/gitHost.ts";
+import { HostIcon } from "#/ui/HostIcon.tsx";
 import { plural } from "#/ui/plural.ts";
 import { TextField } from "#/ui/TextField.tsx";
 import {

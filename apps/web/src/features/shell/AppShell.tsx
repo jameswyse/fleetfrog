@@ -90,7 +90,7 @@ export function AppShell() {
   const links =
     owner === null
       ? [{ ...inventory, label: "Projects" }, ...navigation]
-      : [inventory, projects, history, ...navigation];
+      : [projects, inventory, history, ...navigation];
 
   const role = useRole();
   const router = useRouter();

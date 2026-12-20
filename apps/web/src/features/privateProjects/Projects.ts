@@ -1,16 +1,14 @@
 import { Effect, Schedule, Schema, Stream } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Query, UiSchema } from "effect/ui";
+import { Command, Component, Query } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import {
   ProjectCommand,
   ProjectError,
   ProjectLocation,
-  ProjectReceipt,
   ProjectSnapshot,
-  ReferenceTarget,
   linkedFolders,
   locateProjects,
   projectClient,
@@ -18,68 +16,25 @@ import {
 } from "@fleetfrog/protocol/projects";
 
 import { History } from "../history/History.ts";
+import { serviceTarget } from "./destinations.ts";
+import { directory, sidebar, copyRow, chooser, referenceContext } from "./directory.ts";
+import { icon } from "./directoryIcons.ts";
+import {
+  Edit,
+  Model,
+  Page,
+  Message,
+  action,
+  primary,
+  input,
+  locked,
+  editing as editingProject,
+  subtle,
+} from "./directoryModel.ts";
 import { projectName, visibleSpaces } from "./projectLabels.ts";
-import { Draft, Kind, draft, kinds, saveReference } from "./referenceDraft.ts";
+import { type Draft, Kind, kinds, saveReference } from "./referenceDraft.ts";
 
-import type {
-  Project,
-  ProjectCopy,
-  ProjectLink,
-  ProjectReference,
-} from "@fleetfrog/protocol/projects";
-
-const Edit = UiSchema.TaggedEnum({
-  Idle: {},
-  Saving: {},
-  Unknown: { command: ProjectCommand },
-  Waiting: { receipt: ProjectReceipt },
-  Saved: {},
-  Unchanged: {},
-  Conflict: {},
-  Invalid: {},
-  Denied: {},
-});
-
-const LocationInput = { machineId: Schema.String, path: Schema.String };
-
-const Model = Schema.Struct({
-  location: Schema.Struct(LocationInput),
-  projectId: Schema.NullOr(Schema.String),
-  screen: Schema.Literals(["Projects", "History", "Returning"]),
-  visit: Schema.Int,
-  name: Schema.String,
-  key: Schema.String,
-  purpose: Schema.String,
-  correcting: Schema.NullOr(
-    Schema.Struct({ linkId: Schema.String, revision: ProjectReceipt.fields.revision }),
-  ),
-  draft: Schema.NullOr(Draft),
-  edit: Edit,
-  slower: Schema.Boolean,
-});
-type Model = typeof Model.Type;
-
-const Message = UiSchema.TaggedEnum({
-  Received: {},
-  ToggledRefresh: {},
-  Selected: { projectId: Schema.String },
-  ChangedLocation: LocationInput,
-  OpenedMatch: { projectId: Schema.String },
-  OpenedHistory: {},
-  ClosedHistory: {},
-  Named: { name: Schema.String },
-  Picked: { key: Schema.String },
-  Described: { purpose: Schema.String },
-  OpenedReference: { value: Draft },
-  Drafted: { value: Draft },
-  ClosedReference: {},
-  Correct: { linkId: Schema.String },
-  Cancel: {},
-  Submit: { command: ProjectCommand },
-  Committed: { receipt: ProjectReceipt, created: Schema.Boolean },
-  Failed: { command: ProjectCommand, error: ProjectError },
-});
-type Message = typeof Message.Type;
+import type { Project, ProjectReference, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
 class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
   args: { owner: Schema.String, slower: Schema.Boolean, visit: Schema.Int },
@@ -96,11 +51,20 @@ class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch",
           () => Stream.succeed(null),
         ),
         Stream.repeat(Schedule.spaced("3 seconds")),
+        Stream.map(
+          (snapshot) =>
+            snapshot && {
+              ...snapshot,
+              projects: snapshot.projects.toSorted(
+                (a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId),
+              ),
+            },
+        ),
       ),
   );
 }
 
-const save = Command.make(
+export const save = Command.make(
   "Projects/save",
   { args: { owner: Schema.String, command: ProjectCommand } },
   ({ owner, command }) =>
@@ -115,18 +79,42 @@ const save = Command.make(
       ),
 );
 
-const emptyLink = { key: "", purpose: "", correcting: null };
+const copyPath = Command.make("Projects/copy", { args: { path: Schema.String } }, ({ path }) =>
+  Effect.tryPromise(() => navigator.clipboard.writeText(path)).pipe(
+    Effect.match({
+      onSuccess: () => Message.Copied({ notice: "Path copied." }),
+      onFailure: () =>
+        Message.Copied({ notice: "Couldn’t copy. Select the path and copy it manually." }),
+    }),
+  ),
+);
+
+const closed = {
+  key: "",
+  title: "",
+  purpose: "",
+
+  page: Page.Browse(),
+  confirm: false,
+  menu: false,
+  sidebar: false,
+  partial: false,
+  importing: false,
+  selected: [],
+  copied: "",
+  edit: Edit.Idle(),
+  name: "",
+};
 
 const initial: Model = {
-  ...emptyLink,
-  draft: null,
+  ...closed,
+  managing: false,
+  filter: "",
   projectId: null,
   location: { machineId: "", path: "" },
   screen: "Projects",
   visit: 0,
   slower: false,
-  name: "",
-  edit: Edit.Idle(),
 };
 
 function snapshotOf(result: AsyncResult.AsyncResult<ProjectSnapshot | null, ProjectError>) {
@@ -141,118 +129,83 @@ function saved(snapshot: ProjectSnapshot | null, receipt: ProjectReceipt) {
     : Edit.Waiting({ receipt });
 }
 
-function locked(model: Model) {
-  return (
-    model.edit._tag === "Saving" || model.edit._tag === "Waiting" || model.edit._tag === "Unknown"
-  );
-}
-
 const status = Html.ref("Project status", "div");
 const focusStatus = HtmlCommand.focus(status, () => Component.noop);
-const editorHeading = Html.ref("Edit reference", "h4");
-const contextHeading = Html.ref("Project references", "h3");
-const focusContext = HtmlCommand.focus(contextHeading, () => Component.noop);
 const heading = Html.ref("Projects", "h1");
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 const projectHeading = Html.ref("Selected project", "h2");
+const focusProject = HtmlCommand.focus(projectHeading, () => Component.noop);
 const repository = Html.ref("Repository", "select");
 const focusRepository = HtmlCommand.focus(repository, () => Component.noop);
 
-const input =
-  "mt-1 block min-h-9 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-base sm:text-sm";
-
-const primary =
-  "min-h-9 rounded-md bg-accent px-3 font-medium text-accent-ink hover:bg-accent-hover aria-disabled:opacity-60";
-
-const action =
-  "min-h-9 rounded-md px-2.5 font-medium text-accent-text hover:bg-accent-soft disabled:opacity-60";
-
 const lineBreak = /[\r\n]/u;
-const observed = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
 
-function copyRow(h: Html.H<Message>, copy: ProjectCopy) {
-  return h.li
-    .class("grid gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-4")
-    .children(
-      h.div.children(
-        h.p.class("font-medium").children(copy.machine),
-        h.p
-          .class(copy.online ? "text-clean" : "text-ink-muted")
-          .children(copy.online ? "Online" : "Offline"),
-      ),
-      h.div
-        .class("space-y-1")
-        .children(
-          h.p.class("font-mono text-[13px]").children(visibleSpaces(copy.path)),
-          copy.archived && h.p.children("Archived"),
-          copy.worktree !== null &&
-            h.p.children("Main worktree ", h.code.children(visibleSpaces(copy.worktree))),
-          copy.branch !== null && h.p.children("Branch ", h.code.children(copy.branch)),
-          h.p
-            .class("text-xs text-ink-muted tabular-nums")
-            .children(
-              "Observed ",
-              h.time
-                .attr("datetime", copy.observedAt)
-                .children(observed.format(new Date(copy.observedAt))),
-            ),
-        ),
-    );
+function cancel(h: Html.H<Message>, model: Model) {
+  return h.button
+    .class(action)
+    .attr("type", "button")
+    .disabled(locked(model))
+    .on("click", Message.Cancel())
+    .children("Cancel");
 }
 
-function linkedRepository(h: Html.H<Message>, model: Model, link: ProjectLink) {
-  return h.section
-    .key(link.linkId)
-    .class("rounded-xl border border-line bg-surface px-5 py-2")
-    .children(
-      h.div
-        .class("flex flex-wrap items-center justify-between gap-2 border-b border-line py-2")
-        .children(
-          h.div
-            .class("min-w-0")
-            .children(
-              h.h3.class("font-semibold").children(link.key),
-              link.purpose && h.p.class("mt-1 text-ink-muted").children(link.purpose),
-            ),
-          h.button
-            .class(action)
-            .attr("aria-label", `Edit link for ${link.key}`)
-            .disabled(locked(model) || model.draft !== null)
-            .on("click", Message.Correct({ linkId: link.linkId }))
-            .children("Edit link"),
-        ),
-      link.copies.length === 0
-        ? h.p
-            .class("py-3 text-ink-muted")
-            .children("No known copies. The repository is still linked.")
-        : h.ul.class("divide-y divide-line").children(link.copies.map((copy) => copyRow(h, copy))),
-    );
+function savedReference(item: ProjectReference) {
+  const { target } = item;
+
+  const identifier =
+    target._tag === "Folder"
+      ? target.machineId + " · " + visibleSpaces(target.path)
+      : serviceTarget(target).id;
+
+  return [item.label, identifier, referenceContext(item)].filter(Boolean).join(" · ");
 }
 
-function draftingLink({ correcting, key, purpose }: Model) {
-  return correcting !== null || key !== "" || purpose !== "";
+function remove(
+  h: Html.H<Message>,
+  model: Model,
+  label: string,
+  identifier: string,
+  command: () => ProjectCommand,
+) {
+  return h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
+    model.confirm &&
+      h.span.children("Remove ", h.strong.children(identifier), " from the project?"),
+    h.button
+      .class(action)
+      .attr("type", "button")
+      .disabled(locked(model))
+      .on("click", () =>
+        model.confirm ? Message.Submit({ command: command() }) : Message.Confirm({ confirm: true }),
+      )
+      .children(model.confirm ? "Confirm removal" : label),
+    model.confirm &&
+      h.button
+        .class(action)
+        .attr("type", "button")
+        .disabled(locked(model))
+        .on("click", Message.Confirm({ confirm: false }))
+        .children("Keep link"),
+  );
 }
 
-function linkForm(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
-  const { correcting, key, purpose } = model;
-  const drafting = draftingLink(model);
+const validKey = Schema.is(ProjectCommand.cases.Link.fields.key);
+
+function linkForm(
+  h: Html.H<Message>,
+  model: Model,
+  project: Project,
+  snapshot: ProjectSnapshot,
+  correcting: Extract<typeof Page.Type, { _tag: "Repository" }>,
+) {
+  const { key, purpose, title } = model;
 
   const available = snapshot.repositories.filter(
     (repo) =>
-      !project.links.some((link) => link.key === repo.key && link.linkId !== correcting?.linkId),
+      validKey(repo.key) &&
+      !project.links.some((link) => link.key === repo.key && link.linkId !== correcting.linkId),
   );
 
-  if (!drafting && available.length === 0) {
-    return h.p
-      .class("text-ink-muted")
-      .children(
-        snapshot.repositories.length === 0
-          ? "No repositories in inventory. Scan a machine to find repositories."
-          : "All repositories in inventory are linked.",
-      );
-  }
-
-  const original = project.links.find((link) => link.linkId === correcting?.linkId);
+  const original = project.links.find((link) => link.linkId === correcting.linkId);
 
   if (original !== undefined && !available.some((repo) => repo.key === original.key)) {
     available.push({
@@ -265,20 +218,23 @@ function linkForm(h: Html.H<Message>, model: Model, project: Project, snapshot: 
   const blocked = locked(model);
 
   return h.form
-    .class("flex flex-wrap items-end gap-3")
+    .class("grid gap-4")
     .on("submit", () => {
       const common = {
         commandId: SecureRandom.uuidV4Unsafe(),
         projectId: project.projectId,
         key,
+        title: title.trim(),
         purpose: purpose.trim(),
       };
 
       return Message.Submit({
-        command:
-          correcting === null
-            ? { ...common, _tag: "Link", linkId: SecureRandom.uuidV4Unsafe() }
-            : { ...common, _tag: "Correct", ...correcting },
+        command: {
+          ...common,
+          _tag: "Correct",
+          linkId: correcting.linkId,
+          revision: correcting.revision,
+        },
       });
     })
     .children(
@@ -302,6 +258,15 @@ function linkForm(h: Html.H<Message>, model: Model, project: Project, snapshot: 
             ),
           ),
       ),
+      h.label.children(
+        "Title (optional)",
+        h.input
+          .class(input)
+          .attrs({ name: "title", maxlength: "100", placeholder: "Use repository name" })
+          .disabled(blocked)
+          .value(title)
+          .on("input", ({ value }) => Message.Titled({ title: value })),
+      ),
       h.label.class("min-w-0 grow basis-40").children(
         "Purpose (optional)",
         h.input
@@ -311,17 +276,21 @@ function linkForm(h: Html.H<Message>, model: Model, project: Project, snapshot: 
           .value(purpose)
           .on("input", ({ value }) => Message.Described({ purpose: value })),
       ),
-      h.button
-        .class(primary)
-        .attrs({ type: "submit", "aria-disabled": blocked ? "true" : "false" })
-        .children(correcting === null ? "Link repository" : "Save link"),
-      drafting &&
+      h.div.class("flex flex-wrap items-center gap-2").children(
         h.button
-          .class(action)
-          .attr("type", "button")
-          .disabled(blocked)
-          .on("click", Message.Cancel())
-          .children("Cancel"),
+          .class(primary)
+          .attrs({ type: "submit", "aria-disabled": blocked ? "true" : "false" })
+          .children("Save link"),
+        cancel(h, model),
+        original &&
+          remove(h, model, "Unlink repository", visibleSpaces(original.key), () => ({
+            _tag: "Unlink",
+            projectId: project.projectId,
+            commandId: SecureRandom.uuidV4Unsafe(),
+            linkId: correcting.linkId,
+            revision: correcting.revision,
+          })),
+      ),
       unavailable &&
         h.p
           .class("basis-full text-ink-muted")
@@ -360,8 +329,10 @@ function referenceForm(
   value: Draft,
   project: Project,
   snapshot: ProjectSnapshot,
-  blocked: boolean,
+  model: Model,
 ) {
+  const blocked = locked(model);
+
   const update = (key: Exclude<keyof Draft, "kind" | "editing">, text: string) =>
     Message.Drafted({ value: { ...value, [key]: text } });
 
@@ -403,35 +374,39 @@ function referenceForm(
   };
 
   const { editing, kind, machineId } = value;
+  const savedItem = project.references.find((item) => item.linkId === editing?.linkId);
 
   return h.form
     .class("space-y-4 border-t border-line py-4")
     .on("submit", () => Message.Submit({ command: saveReference(project.projectId, value) }))
     .children(
-      h.h4
-        .class("font-medium")
-        .attr("tabindex", "-1")
-        .ref(editorHeading)
-        .children(editing ? "Edit reference" : "New reference"),
-      h.div.class("grid gap-3 sm:grid-cols-2").children(
-        h.label.children(
-          "Reference type",
-          h.select
-            .class(input)
-            .disabled(blocked || editing !== null)
-            .value(kind)
-            .on("change", ({ value: selected }) =>
-              Message.Drafted({
-                value: { ...value, kind: Schema.is(Kind)(selected) ? selected : kind },
-              }),
-            )
-            .children(
-              Object.entries(kinds).map(([key, label]) =>
-                h.option.attr("value", key).children(label),
-              ),
-            ),
+      h.p
+        .class("text-ink-muted")
+        .children(
+          "Links don’t grant access or enable imports. Leave credentials out.",
+          kind === "Folder" &&
+            " Linking a folder inside an approved checkout excludes its sessions from history, even in this project.",
         ),
-        field("label", "Label"),
+      h.div.class("grid gap-3 sm:grid-cols-2").children(
+        kind !== "Folder" &&
+          h.label.children(
+            "Service",
+            h.select
+              .class(input)
+              .disabled(blocked || editing !== null)
+              .value(kind)
+              .on("change", ({ value: selected }) =>
+                Message.Drafted({
+                  value: { ...value, kind: Schema.is(Kind)(selected) ? selected : kind },
+                }),
+              )
+              .children(
+                Object.entries(kinds)
+                  .filter(([key]) => key !== "Folder")
+                  .map(([key, label]) => h.option.attr("value", key).children(label)),
+              ),
+          ),
+        field("label", "Title"),
         kind === "Folder" &&
           h.label.class("min-w-0").children(
             "Machine",
@@ -488,24 +463,16 @@ function referenceForm(
           .class(action)
           .attr("type", "button")
           .disabled(blocked)
-          .on("click", Message.ClosedReference())
+          .on("click", Message.Cancel())
           .children("Cancel"),
         editing &&
-          h.button
-            .class(action + " sm:ml-auto")
-            .attr("type", "button")
-            .disabled(blocked)
-            .on("click", () =>
-              Message.Submit({
-                command: {
-                  _tag: "RemoveReference",
-                  ...editing,
-                  projectId: project.projectId,
-                  commandId: SecureRandom.uuidV4Unsafe(),
-                },
-              }),
-            )
-            .children("Remove reference"),
+          savedItem &&
+          remove(h, model, "Remove reference", savedReference(savedItem), () => ({
+            _tag: "RemoveReference",
+            ...editing,
+            projectId: project.projectId,
+            commandId: SecureRandom.uuidV4Unsafe(),
+          })),
       ),
     );
 }
@@ -518,68 +485,6 @@ function referenceScope(item: Pick<ProjectReference, "resource" | "environment">
   const resource = item.resource ? `Resource: ${visibleSpaces(item.resource)}` : "Whole project";
 
   return `${resource} · ${environment}`;
-}
-
-function references(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
-  const blocked = locked(model);
-
-  return h.section.class("rounded-xl border border-line bg-surface px-5 py-3").children(
-    h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-      h.h3
-        .class("font-semibold")
-        .ref(contextHeading)
-        .attr("tabindex", "-1")
-        .children("Project references"),
-      !model.draft &&
-        h.button
-          .class(action)
-          .disabled(blocked)
-          .on("click", Message.OpenedReference({ value: draft() }))
-          .children("Add reference"),
-    ),
-    h.p
-      .class("pb-3 text-ink-muted")
-      .children(
-        "References don't grant access or enable history imports. Leave credentials out. If you link a folder inside an approved checkout, the importer skips sessions that use that folder, even in this project.",
-      ),
-    model.draft && referenceForm(h, model.draft, project, snapshot, blocked),
-    project.references.length === 0 &&
-      !model.draft &&
-      h.p
-        .class("border-t border-line py-3 text-ink-muted")
-        .children("Add a working folder, Jira board, Sentry project or AWS account."),
-    project.references.map((item) => {
-      const scope = referenceScope(item);
-
-      const target = ReferenceTarget.match(item.target, {
-        Folder: ({ machineId, path }) =>
-          `${snapshot.machines.find((m) => m.machineId === machineId)?.label ?? "Unavailable"} · ${machineId} · ${visibleSpaces(path)}`,
-        JiraBoard: ({ site, boardId }) => `${site} · Board ${boardId}`,
-        SentryProject: ({ organization, projectId }) => `${organization} · Project ${projectId}`,
-        AwsAccount: ({ accountId, region }) => (region ? `${accountId} · ${region}` : accountId),
-      });
-
-      return h.div
-        .key(item.linkId)
-        .class("flex items-start justify-between gap-2 border-t border-line py-3")
-        .children(
-          h.div
-            .class("min-w-0 space-y-1")
-            .children(
-              h.h4.class("font-medium").children(item.label, " · ", kinds[item.target._tag]),
-              h.p.class("font-mono text-[13px]").children(target),
-              h.p.children(item.purpose),
-              h.p.class("text-ink-muted").children(scope),
-            ),
-          h.button
-            .class(action + " shrink-0")
-            .disabled(blocked || model.draft !== null)
-            .attr("aria-label", `Edit reference for ${item.label} · ${target} · ${scope}`)
-            .on("click", Message.OpenedReference({ value: draft(item) }))
-            .children("Edit"),
-        );
-    }),
-  );
 }
 
 function findByFolder(h: Html.H<Message>, model: Model, snapshot: ProjectSnapshot) {
@@ -606,170 +511,344 @@ function findByFolder(h: Html.H<Message>, model: Model, snapshot: ProjectSnapsho
     ? locateProjects(snapshot, model.location)
     : null;
 
-  const editing = model.draft !== null || draftingLink(model);
+  const isEditing = editingProject(model);
 
-  return h.details.class("rounded-xl border border-line bg-surface px-4").children(
-    h.summary.class("cursor-pointer py-3 font-medium").children("Find projects by folder"),
-    h.div.class("space-y-3 pb-4").children(
-      h.p
-        .class("text-ink-muted")
-        .children(
-          "Search linked folders and known checkouts, including archived copies. Matches update as you type.",
+  return h.details
+    .attr("aria-label", "Find projects by folder")
+    .class("rounded-xl border border-line bg-surface px-4")
+    .children(
+      h.summary.class("cursor-pointer py-3 font-medium").children("Find projects by folder"),
+      h.div.class("space-y-3 pb-4").children(
+        h.p
+          .class("text-ink-muted")
+          .children(
+            "Search linked folders and known checkouts, including archived copies. Matches update as you type.",
+          ),
+        h.div.class("grid gap-3 sm:grid-cols-2").children(
+          h.label.class("min-w-0").children(
+            "Machine to search",
+            h.select
+              .class(input)
+              .value(machineId)
+              .on("change", ({ value }) => Message.ChangedLocation({ machineId: value, path }))
+              .children(machineOptions(h, machines, machineId)),
+          ),
+          h.label.class("min-w-0").children(
+            "Folder path",
+            h.input
+              .class(input)
+              .attrs({
+                type: "search",
+                name: "folder",
+                autocomplete: "off",
+                autocapitalize: "none",
+                spellcheck: "false",
+                placeholder: "/work/orchard",
+                "aria-describedby": invalid ? "folder-hint folder-feedback" : "folder-hint",
+                ...(invalid && { "aria-invalid": "true" }),
+              })
+              .value(path)
+              .on("input", ({ value }) => Message.ChangedLocation({ machineId, path: value })),
+          ),
         ),
-      h.div.class("grid gap-3 sm:grid-cols-2").children(
-        h.label.class("min-w-0").children(
-          "Machine to search",
-          h.select
-            .class(input)
-            .value(machineId)
-            .on("change", ({ value }) => Message.ChangedLocation({ machineId: value, path }))
-            .children(machineOptions(h, machines, machineId)),
-        ),
-        h.label.class("min-w-0").children(
-          "Folder path",
+        h.p
+          .attr("id", "folder-hint")
+          .class("text-ink-muted")
+          .children(
+            incomplete
+              ? "Finish the path with a folder name."
+              : "Use the full path without a trailing slash. Capitalisation and spaces must match.",
+          ),
+        h.p
+          .attrs({ role: "status", id: "folder-feedback" })
+          .class(invalid ? "text-danger" : "empty:sr-only")
+          .children(
+            invalid &&
+              "Check the folder path. Start with / and leave out empty, . or .. segments. Use up to 4096 characters.",
+            !machineId && isPath(path) && machinePrompt(machines),
+            result &&
+              (result.matches.length === 0
+                ? "No matching projects. Check the machine, folder and capitalisation."
+                : result.matches.length === 1
+                  ? "One matching project."
+                  : "Several projects match. Check the links before choosing one."),
+          ),
+        result &&
+          h.p
+            .class("font-mono text-[13px] text-ink-muted")
+            .children(
+              `${result.machine ?? "Unavailable"} · ${result.machineId} · ${visibleSpaces(path)}`,
+            ),
+        isEditing &&
+          result?.matches.some((item) => item.projectId !== model.projectId) &&
+          h.p.children("Save or cancel your edit before switching projects."),
+        result?.matches.map(({ projectId, folders, links }) => {
+          const name = projectName(snapshot, projectId);
+
+          return h.section
+            .key(projectId)
+            .class("space-y-2 border-t border-line pt-3")
+            .children(
+              h.div.class("flex flex-wrap items-center justify-between gap-2").children(
+                h.h2.class("font-semibold").children(name),
+                projectId === model.projectId
+                  ? h.span.class("text-ink-muted").children("Selected project")
+                  : h.button
+                      .class(action)
+                      .disabled(locked(model) || isEditing)
+                      .attr("aria-label", `Show ${name}`)
+                      .on("click", Message.OpenedMatch({ projectId }))
+                      .children("Show"),
+              ),
+              folders.map((item) =>
+                h.div
+                  .key(item.linkId)
+                  .children(
+                    h.h3.class("font-medium").children(item.label, " · Working folder"),
+                    h.p.class("font-mono text-[13px]").children(visibleSpaces(item.path)),
+                    h.p.children(item.purpose),
+                    h.p.class("text-ink-muted").children(referenceScope(item)),
+                  ),
+              ),
+              links.map((item) =>
+                h.div
+                  .key(item.linkId)
+                  .children(
+                    h.h3.class("font-medium").children(item.key),
+                    item.purpose && h.p.children(item.purpose),
+                    h.ul
+                      .class("divide-y divide-line")
+                      .children(item.copies.map((copy) => copyRow(h, copy))),
+                  ),
+              ),
+            );
+        }),
+      ),
+    );
+}
+
+function projectForm(
+  h: Html.H<Message>,
+  model: Model,
+  snapshot: ProjectSnapshot,
+  project: Project | undefined,
+) {
+  const { page, projectId } = model;
+  const blocked = locked(model);
+  const importing = page._tag === "Import";
+  const linking = page._tag === "LinkMany";
+  const picking = importing || linking;
+  const linked = new Set(linking ? project?.links.map((link) => link.key) : []);
+  const candidates = snapshot.repositories.filter((item) => !linked.has(item.key));
+  const selected = new Set(model.selected);
+
+  const unavailable = model.selected.filter((key) => !candidates.some((item) => item.key === key));
+
+  const submitLabel = picking
+    ? linking
+      ? "Link repositories"
+      : "Import project"
+    : page._tag === "Rename"
+      ? "Save name"
+      : "Create project";
+
+  const choices = [...candidates, ...unavailable.map((key) => ({ key, label: "Unavailable" }))];
+
+  return h.form
+    .class("grid max-w-xl gap-5")
+    .on("submit", () => {
+      if (linking) {
+        return Message.LinkSelected();
+      }
+
+      const common = { name: model.name.trim(), commandId: SecureRandom.uuidV4Unsafe() };
+
+      return Message.Submit({
+        command:
+          page._tag === "Rename" && projectId !== null
+            ? { ...common, _tag: "Rename", projectId, revision: page.revision }
+            : { ...common, _tag: "Create", projectId: SecureRandom.uuidV4Unsafe() },
+      });
+    })
+    .children(
+      !linking &&
+        h.label.class("min-w-0 grow basis-52").children(
+          "Project name",
           h.input
             .class(input)
             .attrs({
-              type: "search",
-              name: "folder",
-              autocomplete: "off",
-              autocapitalize: "none",
-              spellcheck: "false",
-              placeholder: "/work/orchard",
-              "aria-describedby": invalid ? "folder-hint folder-feedback" : "folder-hint",
-              ...(invalid && { "aria-invalid": "true" }),
+              name: "name",
+              required: "",
+              maxlength: "100",
+              pattern: ".*\\S.*",
+              title: "Include at least one character that isn't a space.",
             })
-            .value(path)
-            .on("input", ({ value }) => Message.ChangedLocation({ machineId, path: value })),
+            .value(model.name)
+            .disabled(blocked)
+            .on("input", ({ value }) => Message.Named({ name: value })),
         ),
+      picking &&
+        h.fieldset.class("min-w-0 space-y-2").children(
+          h.legend
+            .class("font-semibold")
+            .children("Repositories · " + String(selected.size) + " selected"),
+          h.p
+            .class("text-ink-muted")
+            .children("Choose repositories to link. Files stay on their machines."),
+          !choices.length &&
+            h.p.children(
+              snapshot.repositories.length
+                ? "All repositories in inventory are linked."
+                : "Scan a machine to add repositories to inventory.",
+            ),
+          unavailable.length > 0 &&
+            h.p.attr("role", "alert").children("Deselect unavailable repositories to continue."),
+          h.div
+            .class(
+              "max-h-80 divide-y divide-line overflow-y-auto rounded-lg border border-line bg-surface",
+            )
+            .children(
+              choices.map(({ label, key }) =>
+                h.label
+                  .key(key)
+                  .class("flex cursor-pointer items-center gap-3 px-4 py-2 hover:bg-accent-soft")
+                  .children(
+                    h.input
+                      .attr("type", "checkbox")
+                      .class("size-4 shrink-0 accent-accent")
+                      .disabled(blocked || !validKey(key))
+                      .checked(selected.has(key))
+                      .on("change", ({ checked }) => Message.Checked({ key, checked })),
+                    h.span.children(
+                      label,
+                      !validKey(key) && " · Unsupported repository key",
+                      h.span.class("block text-xs text-ink-muted").children(key),
+                    ),
+                  ),
+              ),
+            ),
+        ),
+      h.div.class("flex gap-2").children(
+        h.button
+          .class(primary)
+          .attr("type", "submit")
+          .disabled(blocked || (picking && (!selected.size || Boolean(unavailable.length))))
+          .children(submitLabel),
+        cancel(h, model),
       ),
-      h.p
-        .attr("id", "folder-hint")
-        .class("text-ink-muted")
-        .children(
-          incomplete
-            ? "Finish the path with a folder name."
-            : "Use the full path without a trailing slash. Capitalisation and spaces must match.",
-        ),
-      h.p
-        .attrs({ role: "status", id: "folder-feedback" })
-        .class(invalid ? "text-danger" : "empty:sr-only")
-        .children(
-          invalid &&
-            "Check the folder path. Start with / and leave out empty, . or .. segments. Use up to 4096 characters.",
-          !machineId && isPath(path) && machinePrompt(machines),
-          result &&
-            (result.matches.length === 0
-              ? "No matching projects. Check the machine, folder and capitalisation."
-              : result.matches.length === 1
-                ? "One matching project."
-                : "Several projects match. Check the links before choosing one."),
-        ),
-      result &&
-        h.p
-          .class("font-mono text-[13px] text-ink-muted")
-          .children(
-            `${result.machine ?? "Unavailable"} · ${result.machineId} · ${visibleSpaces(path)}`,
-          ),
-      editing &&
-        result?.matches.some((item) => item.projectId !== model.projectId) &&
-        h.p.children("Save or cancel your edit before switching projects."),
-      result?.matches.map(({ projectId, folders, links }) => {
-        const name = projectName(snapshot, projectId);
-
-        return h.section
-          .key(projectId)
-          .class("space-y-2 border-t border-line pt-3")
-          .children(
-            h.div.class("flex flex-wrap items-center justify-between gap-2").children(
-              h.h2.class("font-semibold").children(name),
-              projectId === model.projectId
-                ? h.span.class("text-ink-muted").children("Selected project")
-                : h.button
-                    .class(action)
-                    .disabled(locked(model) || editing)
-                    .attr("aria-label", `Show ${name}`)
-                    .on("click", Message.OpenedMatch({ projectId }))
-                    .children("Show"),
-            ),
-            folders.map((item) =>
-              h.div
-                .key(item.linkId)
-                .children(
-                  h.h3.class("font-medium").children(item.label, " · Working folder"),
-                  h.p.class("font-mono text-[13px]").children(visibleSpaces(item.path)),
-                  h.p.children(item.purpose),
-                  h.p.class("text-ink-muted").children(referenceScope(item)),
-                ),
-            ),
-            links.map((item) =>
-              h.div
-                .key(item.linkId)
-                .children(
-                  h.h3.class("font-medium").children(item.key),
-                  item.purpose && h.p.children(item.purpose),
-                  h.ul
-                    .class("divide-y divide-line")
-                    .children(item.copies.map((copy) => copyRow(h, copy))),
-                ),
-            ),
-          );
-      }),
-    ),
-  );
+    );
 }
 
-function projectDetails(
+function workspace(
   h: Html.H<Message>,
   model: Model,
-  project: Project,
+  project: Project | undefined,
   snapshot: ProjectSnapshot,
 ) {
-  return h.section.class("space-y-4").children(
-    h.div.class("space-y-4 rounded-xl border border-line bg-surface p-5").children(
-      h.div.class("flex flex-wrap items-start justify-between gap-3").children(
-        h.div.class("min-w-0").children(
-          h.div.class("flex flex-wrap items-center gap-x-2").children(
-            h.h2
-              .class("text-base font-semibold scroll-mt-48")
-              .attr("tabindex", "-1")
-              .ref(projectHeading)
-              .children(project.name),
-            h.button
-              .class(action)
-              .disabled(locked(model))
-              .on("click", Message.OpenedHistory())
-              .children(
-                "Browse sessions",
-                h.span
-                  .class("sr-only")
-                  .children(` for ${projectName(snapshot, project.projectId)}`),
-              ),
-          ),
-          h.p.class("mt-1 font-mono text-xs text-ink-muted").children(project.projectId),
-        ),
-        snapshot.projects.length > 1 &&
-          h.select
-            .class("min-h-9 max-w-full rounded-md border border-ink-muted bg-surface px-2")
-            .attr("aria-label", "Switch project")
-            .disabled(locked(model) || model.draft !== null)
-            .value(project.projectId)
-            .on("change", ({ value }) => Message.Selected({ projectId: value }))
+  const { page, managing } = model;
+
+  const name = Page.match(page, {
+    Browse: () => project?.name ?? "Projects",
+
+    Rename: () => "Rename project",
+    Create: () => "Create project",
+    Import: () => "Import from inventory",
+    Repository: () => "Edit repository",
+    LinkMany: () => "Link repositories",
+    Reference: ({ value }) =>
+      (value.editing ? "Edit " : "Add ") + (value.kind === "Folder" ? "folder" : "service"),
+  });
+
+  const overview = !editingProject(model);
+  const creating = page._tag === "Create" || page._tag === "Import";
+  const blocked = locked(model);
+
+  function body() {
+    if (creating || page._tag === "Rename" || page._tag === "LinkMany") {
+      return projectForm(h, model, snapshot, project);
+    }
+
+    if (project) {
+      if (page._tag === "Reference") {
+        return referenceForm(h, page.value, project, snapshot, model);
+      }
+
+      if (page._tag === "Repository") {
+        return linkForm(h, model, project, snapshot, page);
+      }
+
+      return directory(h, model, project, snapshot);
+    }
+
+    return (
+      !blocked &&
+      h.div.class("space-y-4").children(
+        h.p
+          .class("text-ink-muted")
+          .children("Create a project to group repositories, services and working folders."),
+        h.button
+          .class(primary)
+          .on("click", Message.Opened({ page: Page.Create() }))
+          .children("Create project"),
+        h.button
+          .class(action)
+          .on("click", Message.Opened({ page: Page.Import() }))
+          .children("Import from inventory"),
+      )
+    );
+  }
+
+  return h.div.class("space-y-6").children(
+    h.div.class("flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-5").children(
+      overview &&
+        project &&
+        h.span
+          .class(
+            "flex size-9 items-center justify-center rounded-lg bg-accent-soft text-accent-text",
+          )
+          .children(icon(h, "project")),
+      h.h2
+        .class("min-w-0 scroll-mt-48 text-xl font-semibold tracking-tight lg:scroll-mt-20")
+        .attrs({ tabindex: "-1" })
+        .ref(projectHeading)
+        .children(name),
+      overview &&
+        project &&
+        managing &&
+        h.button
+          .class(subtle)
+          .attrs({ "aria-label": "Rename project", title: "Rename project" })
+          .disabled(blocked)
+          .on("click", Message.Opened({ page: Page.Rename({ revision: project.revision }) }))
+          .children(icon(h, "edit")),
+      project &&
+        !creating &&
+        h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
+          h.button
+            .class(action)
+            .disabled(blocked)
+            .on("click", Message.OpenedHistory())
             .children(
-              snapshot.projects.map((item) =>
-                h.option
-                  .key(item.projectId)
-                  .attr("value", item.projectId)
-                  .children(projectName(snapshot, item.projectId)),
-              ),
+              "Browse sessions",
+              h.span.class("sr-only").children(" for " + projectName(snapshot, project.projectId)),
             ),
-      ),
-      !model.draft && linkForm(h, model, project, snapshot),
+          overview &&
+            h.button
+              .class(managing ? primary : action + " border border-line bg-surface text-ink")
+              .disabled(blocked)
+              .on("click", Message.ToggledManagement())
+              .children(icon(h, managing ? "done" : "edit"), managing ? "Done" : "Edit project"),
+        ),
+      project &&
+        !overview &&
+        !creating &&
+        h.p.class("basis-full text-ink-muted").children(projectName(snapshot, project.projectId)),
+      project &&
+        overview &&
+        managing &&
+        h.code.class("basis-full text-xs text-ink-muted").children(project.projectId),
     ),
-    references(h, model, project, snapshot),
-    project.links.length === 0
-      ? h.p.class("px-1 text-ink-muted").children("No repositories linked yet.")
-      : project.links.map((link) => linkedRepository(h, model, link)),
+    body(),
   );
 }
 
@@ -782,102 +861,94 @@ function view(
   const denied = edit._tag === "Denied" || AsyncResult.isFailure(result);
   const snapshot = denied ? null : snapshotOf(result);
   const project = snapshot?.projects.find((p) => p.projectId === model.projectId);
-  const blocked = locked(model);
 
-  return h.div.class("text-sm wrap-anywhere").children(
-    h.div.class("flex min-h-14 items-center border-b border-line px-4 py-2 sm:px-8").children(
-      h.h1
-        .class("scroll-mt-56 text-base font-semibold lg:scroll-mt-20")
-        .attr("tabindex", "-1")
-        .ref(heading)
-        .children("Projects"),
-      snapshot !== null &&
-        h.button
-          .class(action + " ml-auto")
-          .on("click", Message.ToggledRefresh())
-          .children(model.slower ? "Refresh every 2 seconds" : "Refresh every minute"),
-    ),
-    h.div.class("mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-8").children(
-      snapshot !== null &&
-        !model.draft &&
-        h.form
-          .class("flex flex-wrap items-end gap-3")
-          .on("submit", () =>
-            Message.Submit({
-              command: {
-                _tag: "Create",
-                commandId: SecureRandom.uuidV4Unsafe(),
-                projectId: SecureRandom.uuidV4Unsafe(),
-                name: model.name.trim(),
-              },
-            }),
-          )
-          .children(
-            h.label.class("min-w-0 grow basis-52").children(
-              "Project name",
-              h.input
-                .class(input)
-                .attrs({
-                  name: "name",
-                  required: "",
-                  maxlength: "100",
-                  pattern: ".*\\S.*",
-                  title: "Include at least one character that isn't a space.",
-                })
-                .value(model.name)
-                .disabled(blocked)
-                .on("input", ({ value }) => Message.Named({ name: value })),
-            ),
-            h.button
-              .class(primary)
-              .attrs({ type: "submit", "aria-disabled": blocked ? "true" : "false" })
-              .children("Create project"),
-          ),
-      h.div
-        .attrs({ role: "status", tabindex: "-1" })
-        .ref(status)
-        .class("scroll-mt-48 space-y-1 empty:sr-only")
+  return h.div
+    .class(
+      "min-h-[calc(100dvh-var(--app-header-height))] text-sm wrap-anywhere md:grid md:grid-cols-[16rem_minmax(0,1fr)]",
+    )
+    .children(
+      h.aside
+        .class("border-b border-line bg-surface md:border-r md:border-b-0")
         .children(
-          denied &&
-            "You don't have access to these projects. Sign in again. If you lost a reply, check whether your change was saved before trying again.",
-          !denied &&
-            snapshot === null &&
-            (AsyncResult.isInitial(result)
-              ? "Loading projects…"
-              : "Can't reach the hub. Reconnecting…"),
-          !denied &&
-            Edit.match(edit, {
-              Denied: () => null,
-              Idle: () => null,
-              Saving: () => "Saving changes…",
-              Unknown: () =>
-                "The hub didn't confirm the change. Retry before leaving this page to check whether it was saved.",
-              Waiting: () => "Changes saved. Waiting for the project list to catch up…",
-              Unchanged: () =>
-                "No changes made. Check the existing project, repository link or reference for a duplicate.",
-              Saved: () => h.p.class("text-clean").children("Changes saved."),
-              Conflict: () =>
-                "Check for a duplicate. If the saved details have changed, copy your edits, choose Cancel and reopen the latest version.",
-              Invalid: () => "The hub refused the change. Check the fields and try again.",
-            }),
+          h.h1.class("sr-only").attr("tabindex", "-1").ref(heading).children("Projects"),
+          snapshot &&
+            h.div
+              .class("md:sticky md:top-32 lg:top-(--app-header-height)")
+              .children(sidebar(h, model, snapshot)),
         ),
-      edit._tag === "Unknown" &&
-        snapshot !== null &&
-        h.button
-          .class(action)
-          .on("click", Message.Submit({ command: edit.command }))
-          .children("Retry"),
-      snapshot?.projects.length === 0 &&
-        h.p
-          .class("text-ink-muted")
-          .children("No projects yet. Create one to link repositories, folders and services."),
-      snapshot !== null &&
-        project !== undefined && [
-          findByFolder(h, model, snapshot),
-          projectDetails(h, model, project, snapshot),
-        ],
-    ),
-  );
+      h.div.class("mx-auto w-full min-w-0 max-w-5xl space-y-5 px-4 py-5 sm:px-8 sm:py-6").children(
+        h.div
+          .attrs({ role: "status", tabindex: "-1" })
+          .ref(status)
+          .class("scroll-mt-48 space-y-1 empty:sr-only")
+          .children(
+            model.copied && !denied && h.p.children(model.copied),
+            model.partial &&
+              !denied &&
+              h.p.children(
+                "Some repositories couldn’t be linked. Check the project before adding the missing links.",
+              ),
+            denied &&
+              "You don't have access to these projects. Sign in again. If you lost a reply, check whether your change was saved before trying again.",
+            !denied &&
+              snapshot === null &&
+              (AsyncResult.isInitial(result)
+                ? "Loading projects…"
+                : "Can't reach the hub. Reconnecting…"),
+            !denied &&
+              Edit.match(edit, {
+                Denied: () => null,
+                Idle: () => null,
+                Saving: () => "Saving changes…",
+                Unknown: () =>
+                  "The hub didn't confirm the change. Retry before leaving this page to check whether it was saved.",
+                Waiting: () => "Changes saved. Waiting for the project list to catch up…",
+                Unchanged: () =>
+                  "No changes made. Check the existing project, repository link or reference for a duplicate.",
+                Saved: () => h.p.class("text-clean").children("Changes saved."),
+                Conflict: () =>
+                  "Check for a duplicate. If the saved details have changed, copy your edits, choose Cancel and reopen the latest version.",
+                Invalid: () => "The hub refused the change. Check the fields and try again.",
+              }),
+          ),
+        edit._tag === "Unknown" &&
+          snapshot !== null &&
+          h.button
+            .class(action)
+            .on("click", Message.Submit({ command: edit.command }))
+            .children("Retry"),
+        snapshot && workspace(h, model, project, snapshot),
+        snapshot && project && findByFolder(h, model, snapshot),
+        snapshot &&
+          h.button
+            .class("min-h-9 rounded-md text-xs text-ink-muted hover:text-accent-text")
+            .on("click", Message.ToggledRefresh())
+            .children(model.slower ? "Refresh every 2 seconds" : "Refresh every minute"),
+      ),
+    );
+}
+
+function nextLink(owner: string, projectId: string, keys: readonly string[]) {
+  const [key, ...selected] = keys;
+
+  if (key === undefined) {
+    return null;
+  }
+
+  return {
+    change: { ...closed, projectId, selected, importing: true, edit: Edit.Saving() },
+    request: save.make({
+      owner,
+      command: {
+        _tag: "Link",
+        projectId,
+        commandId: SecureRandom.uuidV4Unsafe(),
+        linkId: SecureRandom.uuidV4Unsafe(),
+        key,
+        purpose: "",
+      },
+    }),
+  };
 }
 
 export const Projects = Html.component({
@@ -912,28 +983,60 @@ export const Projects = Html.component({
         const snapshot = snapshotOf($.queries.projects);
         const { projectId, edit } = $.model;
 
+        const progress = edit._tag === "Waiting" ? saved(snapshot, edit.receipt) : edit;
+
+        if (edit._tag === "Waiting" && progress._tag === "Saved" && $.model.importing) {
+          const next = nextLink($.props.owner, edit.receipt.projectId, $.model.selected);
+
+          if (next) {
+            return $.evolve(next.change).run(next.request);
+          }
+        }
+
         return $.evolve({
           screen: "Projects",
           projectId: projectId ?? snapshot?.projects[0]?.projectId ?? null,
-          edit: edit._tag === "Waiting" ? saved(snapshot, edit.receipt) : edit,
+          edit: progress,
         });
       },
       ChangedLocation: ($, { machineId, path }) => $.evolve({ location: { machineId, path } }),
       OpenedMatch: ($, { projectId }) =>
-        $.evolve({ projectId, edit: Edit.Idle() }).run(
-          HtmlCommand.focus(projectHeading, () => Component.noop),
-        ),
+        $.evolve({ ...closed, projectId, managing: false, filter: "" }).run(focusProject),
       Selected: ($, { projectId }) =>
-        $.evolve({ projectId, ...emptyLink, draft: null, edit: Edit.Idle() }),
+        $.evolve({ ...closed, projectId, managing: false }).run(focusProject),
+      Filtered: ($, { filter }) => $.evolve({ filter, menu: false }),
+      ToggledManagement: ($) =>
+        $.evolve({ ...closed, managing: !$.model.managing }).run(focusProject),
+      ToggledSidebar: ($) => $.evolve({ sidebar: !$.model.sidebar, menu: false }),
+      Menu: ($, { open }) =>
+        open
+          ? $.evolve({ menu: true })
+          : $.evolve({ menu: false }).run(HtmlCommand.focus(chooser, () => Component.noop)),
+      Confirm: ($, { confirm }) => $.evolve({ confirm }),
+      Checked: ($, { key, checked }) =>
+        $.evolve({
+          selected: checked
+            ? [...$.model.selected, key]
+            : $.model.selected.filter((item) => item !== key),
+        }),
+      Titled: ($, { title }) => $.evolve({ title, confirm: false }),
+      Copy: ($, { path }) => $.evolve({ copied: "" }).run(copyPath.make({ path })),
+      Copied: ($, { notice }) => $.evolve({ copied: notice }),
       Named: ($, { name }) => $.evolve({ name }),
-      Picked: ($, { key }) => $.evolve({ key }),
-      Described: ($, { purpose }) => $.evolve({ purpose }),
-      OpenedReference: ($, { value }) =>
-        $.evolve({ draft: value, edit: Edit.Idle() }).run(
-          HtmlCommand.focus(editorHeading, () => Component.noop),
-        ),
-      Drafted: ($, { value }) => $.evolve({ draft: value }),
-      ClosedReference: ($) => $.evolve({ draft: null, edit: Edit.Idle() }).run(focusContext),
+      Picked: ($, { key }) => $.evolve({ key, confirm: false }),
+      Described: ($, { purpose }) => $.evolve({ purpose, confirm: false }),
+      Opened: ($, { page }) => {
+        const project = snapshotOf($.queries.projects)?.projects.find(
+          (p) => p.projectId === $.model.projectId,
+        );
+
+        return $.evolve({
+          ...closed,
+          page,
+          name: page._tag === "Rename" && project ? project.name : "",
+        }).run(focusProject);
+      },
+      Drafted: ($, { value }) => $.evolve({ page: Page.Reference({ value }), confirm: false }),
       Correct: ($, { linkId }) => {
         const project = snapshotOf($.queries.projects)?.projects.find(
           (p) => p.projectId === $.model.projectId,
@@ -946,16 +1049,27 @@ export const Projects = Html.component({
         }
 
         return $.evolve({
+          ...closed,
+          page: Page.Repository({ linkId, revision: link.revision }),
+          title: link.title ?? "",
           key: link.key,
           purpose: link.purpose,
-          correcting: { linkId, revision: link.revision },
+
           edit: Edit.Idle(),
         }).run(focusRepository);
       },
-      Cancel: ($) =>
-        $.evolve({ ...emptyLink, edit: Edit.Idle() }).run(
-          HtmlCommand.focus(projectHeading, () => Component.noop),
-        ),
+      Cancel: ($) => $.evolve(closed).run(focusProject),
+      LinkSelected: ($) => {
+        const { projectId, selected } = $.model;
+
+        if (!projectId || locked($.model) || $.model.page._tag !== "LinkMany") {
+          return $.model;
+        }
+
+        const next = nextLink($.props.owner, projectId, selected);
+
+        return next ? $.evolve(next.change).run(next.request) : $.model;
+      },
       Submit: ($, { command }) => {
         const { edit } = $.model;
 
@@ -967,24 +1081,59 @@ export const Projects = Html.component({
           return $.model;
         }
 
-        return $.evolve({ edit: Edit.Saving() }).run(save.make({ owner: $.props.owner, command }));
+        return $.evolve({ edit: Edit.Saving(), copied: "" }).run(
+          save.make({ owner: $.props.owner, command }),
+        );
       },
       Committed: ($, { receipt, created }) => {
-        if (receipt.status === "Unchanged") {
+        if (receipt.status === "Unchanged" && !$.model.importing) {
           return $.evolve({ edit: Edit.Unchanged() }).run(focusStatus);
         }
 
-        const result = $.evolve({
-          ...($.model.draft === null && emptyLink),
-          draft: null,
-          name: created ? "" : $.model.name,
-          projectId: receipt.projectId,
-          edit: saved(snapshotOf($.queries.projects), receipt),
-        });
+        const { selected } = $.model;
+        const progress = saved(snapshotOf($.queries.projects), receipt);
 
-        return $.model.draft ? result.run(focusContext) : result;
+        if (
+          created &&
+          receipt.status === "CatchingUp" &&
+          progress._tag === "Waiting" &&
+          selected.length
+        ) {
+          return $.evolve({
+            ...closed,
+            projectId: receipt.projectId,
+            filter: "",
+            managing: false,
+            importing: true,
+            selected,
+            edit: progress,
+          });
+        }
+
+        const next = nextLink($.props.owner, receipt.projectId, selected);
+
+        if (next) {
+          return $.evolve({ ...next.change, ...(created && { filter: "", managing: false }) }).run(
+            next.request,
+          );
+        }
+
+        const managing = !created && $.model.managing;
+
+        return $.evolve({
+          ...closed,
+          managing,
+
+          filter: created || $.model.page._tag === "Rename" ? "" : $.model.filter,
+          projectId: receipt.projectId,
+          edit: progress,
+        }).run(focusProject);
       },
       Failed: ($, { command, error }) => {
+        if ($.model.importing && (error.reason === "Conflict" || error.reason === "Invalid")) {
+          return $.evolve({ ...closed, partial: true }).run(focusStatus);
+        }
+
         switch (error.reason) {
           case "Unavailable":
             return $.evolve({ edit: Edit.Unknown({ command }) }).run(focusStatus);

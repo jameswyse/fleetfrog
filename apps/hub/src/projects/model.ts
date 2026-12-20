@@ -112,7 +112,7 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
       ...next,
       links: [
         ...current.links,
-        { linkId: edit.linkId, key: edit.key, purpose: edit.purpose, revision: version },
+        { ...Struct.omit(edit, ["_tag", "projectId", "commandId"]), revision: version },
       ],
     });
   }
@@ -137,7 +137,7 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
     ...next,
     links: current.links.map((link) =>
       link === existing
-        ? { ...link, key: edit.key, purpose: edit.purpose, revision: version }
+        ? { ...link, ...Struct.omit(edit, ["_tag", "projectId", "commandId"]), revision: version }
         : link,
     ),
   });

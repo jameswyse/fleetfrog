@@ -1,13 +1,14 @@
-import { Cause } from "effect";
+import { Cause, Schema } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { ProjectError } from "@fleetfrog/protocol/projects";
+import { ProjectError, ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import { History } from "../history/History.ts";
-import { Projects } from "./Projects.ts";
+import { Message } from "./directoryModel.ts";
+import { Projects, save } from "./Projects.ts";
 
 const projectId = "f036d74d-b741-4c46-a7ea-cf941322049a";
 const other = "f036d74d-9bad-4101-9980-137910dc4934";
@@ -25,14 +26,15 @@ const snapshot = {
 };
 
 test("returning from sessions restores the selected project and its unfinished reference", () => {
-  const picker = HtmlLocator.role("combobox", { name: "Switch project" });
-  const label = HtmlLocator.role("textbox", { name: "Label" });
+  const picker = (id: string) => HtmlLocator.role("button", { name: `Orchard · ${id}` });
+  const label = HtmlLocator.role("textbox", { name: "Title" });
 
   const scene = HtmlScene.start(Projects, { owner: "tester" })
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
-    .change(picker, projectId)
-    .click("Add reference")
+    .click(picker(projectId))
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Add folder")
     .resolve(HtmlCommand.Focus, { found: true })
     .type(label, "Climate station")
     .click(HtmlLocator.role("button", { name: `Browse sessions for Orchard · ${projectId}` }));
@@ -42,7 +44,7 @@ test("returning from sessions restores the selected project and its unfinished r
   assert.equal(scene.query(label), undefined);
   scene.loaded("projects", snapshot);
   assert.equal(HtmlLocator.value(scene.get(label)), "Climate station");
-  assert.equal(HtmlLocator.value(scene.get(picker)), projectId);
+  assert(scene.query(Locator.and(picker(projectId), Locator.attr("aria-current", "page"))));
 });
 
 const matchStatus = (message: string) =>
@@ -50,7 +52,7 @@ const matchStatus = (message: string) =>
 
 test("folder matches stay separate from the chosen project until the owner opens one", () => {
   const machineId = "83db8c34-7c57-41df-bb17-6c367019f8cd";
-  const picker = HtmlLocator.role("combobox", { name: "Switch project" });
+  const picker = (id: string) => HtmlLocator.role("button", { name: `Orchard · ${id}` });
   const search = HtmlLocator.role("searchbox", { name: "Folder path", hidden: true });
   const open = HtmlLocator.role("button", { name: `Show Orchard · ${projectId}`, hidden: true });
 
@@ -126,17 +128,17 @@ test("folder matches stay separate from the chosen project until the owner opens
   assert(scene.query(Locator.text("Cover · Environment: staging")));
   assert(scene.query(unavailable));
 
-  assert.equal(HtmlLocator.value(scene.get(picker)), other);
+  assert(scene.query(Locator.and(picker(other), Locator.attr("aria-current", "page"))));
   assert(scene.query(open));
-  scene.click("Add reference").resolve(HtmlCommand.Focus, { found: true });
+  scene.click("Add folder").resolve(HtmlCommand.Focus, { found: true });
   assert(scene.query(Locator.text("Save or cancel your edit")));
   scene.click("Cancel").resolve(HtmlCommand.Focus, { found: true });
   scene.click(open).resolve(HtmlCommand.Focus, { found: true });
-  assert.equal(HtmlLocator.value(scene.get(picker)), projectId);
+  assert(scene.query(Locator.and(picker(projectId), Locator.attr("aria-current", "page"))));
   scene.loaded("projects", snapshot);
   assert(scene.query(matchStatus("No matching projects")));
   assert(scene.query(unavailable));
-  assert.equal(HtmlLocator.value(scene.get(picker)), projectId);
+  assert(scene.query(Locator.and(picker(projectId), Locator.attr("aria-current", "page"))));
 });
 
 test("shared worktree matches show the observed branch and cannot discard a link draft", () => {
@@ -176,23 +178,45 @@ test("shared worktree matches show the observed branch and cannot discard a link
   const disabled = Locator.and(open, Locator.attr("disabled"));
   assert(scene.query(matchStatus("Several projects")));
   assert.equal(
-    scene.all(Locator.inside(HtmlLocator.role("group"), Locator.text("Shared backend"))).length,
+    scene.all(
+      Locator.inside(
+        HtmlLocator.role("group", { name: "Find projects by folder" }),
+        Locator.text("Shared backend"),
+      ),
+    ).length,
     2,
   );
   assert.equal(
-    scene.all(Locator.inside(HtmlLocator.role("group"), Locator.text("Branch release"))).length,
+    scene.all(
+      Locator.inside(
+        HtmlLocator.role("group", { name: "Find projects by folder" }),
+        Locator.text("Branch release"),
+      ),
+    ).length,
     2,
   );
   assert(scene.query(open));
   assert.equal(scene.query(disabled), undefined);
+  scene
+    .click("Edit project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(HtmlLocator.role("button", { name: `Edit link for ${key}` }))
+    .resolve(HtmlCommand.Focus, { found: true });
   scene.change(HtmlLocator.role("combobox", { name: "Repository" }), "remote:example.test/docs");
+  scene.click("Unlink repository");
+  assert(scene.query(Locator.and(Locator.tag("strong"), Locator.text(key))));
+  scene.change(HtmlLocator.role("combobox", { name: "Repository" }), key);
+  assert.equal(scene.query(Locator.text("Confirm removal")), undefined);
   assert(scene.query(disabled));
   scene.click("Cancel").resolve(HtmlCommand.Focus, { found: true });
+  scene
+    .click(HtmlLocator.role("button", { name: `Edit link for ${key}` }))
+    .resolve(HtmlCommand.Focus, { found: true });
   scene.type(HtmlLocator.role("textbox", { name: /Purpose/ }), "Design notes");
   assert(scene.query(disabled));
   scene.click("Cancel").resolve(HtmlCommand.Focus, { found: true });
   assert.equal(scene.query(disabled), undefined);
-  scene.click("Add reference").resolve(HtmlCommand.Focus, { found: true });
+  scene.click("Add folder").resolve(HtmlCommand.Focus, { found: true });
   assert(scene.query(disabled));
 });
 
@@ -202,6 +226,10 @@ test("after history fails, returning to a refused project keeps the previous dra
   const scene = HtmlScene.start(Projects, { owner: "tester" })
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
+    .click("Edit project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(HtmlLocator.role("button", { name: "Rename project" }))
+    .resolve(HtmlCommand.Focus, { found: true })
     .type(name, "Greenhouse")
     .click("Browse sessions")
     .childFailure(History, Cause.die("History failed"));
@@ -210,4 +238,226 @@ test("after history fails, returning to a refused project keeps the previous dra
   scene.click("Back to project").loadFailed("projects", new ProjectError({ reason: "Denied" }));
   assert.equal(scene.query(name), undefined);
   assert.equal(scene.query(HtmlLocator.role("combobox")), undefined);
+});
+
+test("the directory uses custom titles and opens resources in a new tab", () => {
+  const scene = HtmlScene.start(Projects, { owner: "tester" }).loaded("projects", {
+    ...snapshot,
+    projects: [
+      {
+        projectId,
+        name: "Orchard",
+        revision: 4,
+        links: [
+          {
+            key: "remote:git/garden/tools",
+            title: "Tools",
+            purpose: "",
+            linkId: "b98dc870-0237-4782-8efb-9d73a0153cbf",
+            revision: 1,
+            copies: [],
+          },
+          {
+            key: "remote:192.168.1.12/garden/site",
+            title: "Site",
+            purpose: "",
+            linkId: "7ad10453-6d1d-43c2-9758-23fc7739d468",
+            revision: 1,
+            copies: [],
+          },
+          {
+            key: "remote:ssh.dev.azure.com/v3/garden/team%20one/caf%c3%a9",
+            linkId: "361516c2-7b0b-4c60-a789-1a2c0cc05287",
+            revision: 1,
+            purpose: "",
+            copies: [],
+          },
+          {
+            key: "remote:github.com/garden/firmware",
+            linkId: other,
+            revision: 2,
+            purpose: "Build firmware",
+            title: "Controller",
+            copies: [],
+          },
+          {
+            key: "remote:github.com@example.test/not-a-host",
+            linkId: "d17cceb5-e8af-4f99-ad05-a2c49e17b6f9",
+            revision: 3,
+            purpose: "Offline",
+            copies: [],
+          },
+        ],
+        references: [
+          {
+            label: "Planning",
+            purpose: "Prioritise work",
+            linkId: "11a7175d-4439-4c05-a2a6-1ab139bb0634",
+            revision: 4,
+            target: { _tag: "JiraBoard", site: "garden.atlassian.net", boardId: "42" },
+          },
+        ],
+      },
+    ],
+  });
+
+  const link = (name: RegExp, href: string) =>
+    Locator.and(
+      HtmlLocator.role("link", { name }),
+      Locator.attr("href", href),
+      Locator.attr("target", "_blank"),
+      Locator.attr("rel", "noopener noreferrer"),
+    );
+
+  assert(scene.query(link(/Controller/, "https://github.com/garden/firmware")));
+  assert(
+    scene.query(
+      link(
+        /Planning.*garden\.atlassian\.net/u,
+        "https://garden.atlassian.net/secure/RapidBoard.jspa?rapidView=42",
+      ),
+    ),
+  );
+  assert(
+    scene.query(
+      link(/café.*Azure DevOps/u, "https://dev.azure.com/garden/team%20one/_git/caf%C3%A9"),
+    ),
+  );
+  assert(scene.query(link(/Tools/u, "https://git/garden/tools")));
+  assert(scene.query(link(/Site/u, "https://192.168.1.12/garden/site")));
+  assert.equal(scene.all(HtmlLocator.role("link")).length, 5);
+  assert(scene.query(Locator.and(Locator.tag("p"), Locator.text("github.com/garden/firmware"))));
+  assert.equal(scene.query(Locator.text("Build firmware")), undefined);
+  assert.equal(scene.query(Locator.text("Prioritise work")), undefined);
+  scene
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Edit project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(HtmlLocator.role("button", { name: "Edit link for remote:github.com/garden/firmware" }));
+  assert.equal(
+    HtmlLocator.value(scene.get(HtmlLocator.role("textbox", { name: /Title/ }))),
+    "Controller",
+  );
+  assert.equal(
+    HtmlLocator.value(scene.get(HtmlLocator.role("textbox", { name: /Purpose/ }))),
+    "Build firmware",
+  );
+});
+
+function pendingChange(scene: HtmlScene.Steps<typeof Projects>) {
+  const args = scene.pending.find((item) => item.command.name === save.name)?.command.args;
+
+  return Schema.decodeUnknownSync(Schema.Struct({ command: ProjectCommand }))(args).command;
+}
+
+test("an interrupted inventory import keeps the created project selected", () => {
+  const repositories = ["api", "app"].map((label) => ({
+    key: "remote:example.test/" + label,
+    label,
+  }));
+
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", { ...snapshot, repositories })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(HtmlLocator.role("button", { name: "Create or import project" }))
+    .click("Import from inventory")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .type(HtmlLocator.role("textbox", { name: "Project name" }), "Greenhouse")
+    .click(HtmlLocator.role("checkbox", { name: /api/ }))
+    .click(HtmlLocator.role("checkbox", { name: /app/ }))
+    .click("Import project");
+
+  const create = pendingChange(scene);
+  assert.equal(create._tag, "Create");
+
+  const receipt = {
+    projectId: create.projectId,
+    commandId: create.commandId,
+    revision: 1,
+    status: "CatchingUp",
+  } as const;
+
+  scene.resolve(save, Message.Committed({ receipt, created: true }));
+  assert.equal(scene.pending.length, 0);
+  scene.loaded("projects", {
+    ...snapshot,
+    repositories,
+    projects: [
+      ...snapshot.projects,
+      { projectId: create.projectId, name: "Greenhouse", revision: 1, links: [], references: [] },
+    ],
+  });
+  const first = pendingChange(scene);
+  assert.match(first, {
+    _tag: "Link",
+    projectId: create.projectId,
+    key: "remote:example.test/api",
+  });
+  scene.resolve(
+    save,
+    Message.Committed({
+      receipt: { ...receipt, commandId: first.commandId, status: "Saved", revision: 2 },
+      created: false,
+    }),
+  );
+  const second = pendingChange(scene);
+  assert.match(second, {
+    _tag: "Link",
+    projectId: create.projectId,
+    key: "remote:example.test/app",
+  });
+  scene.resolve(
+    save,
+    Message.Failed({ command: second, error: new ProjectError({ reason: "Conflict" }) }),
+  );
+  assert(scene.query(Locator.text("Some repositories couldn’t be linked")));
+  assert(
+    scene.query(
+      Locator.and(
+        HtmlLocator.role("button", { name: "Greenhouse" }),
+        Locator.attr("aria-current", "page"),
+      ),
+    ),
+  );
+  assert.equal(scene.query(HtmlLocator.role("button", { name: "Import project" })), undefined);
+});
+
+test("linking an existing project checks keys and sends only the selected repositories", () => {
+  const repositories = ["api", "app", "legacy"].map((label) => ({
+    label,
+    key:
+      label === "legacy"
+        ? "remote:example.test/" + "x".repeat(2048)
+        : "remote:example.test/" + label,
+  }));
+
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", { ...snapshot, repositories })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Link repositories")
+    .resolve(HtmlCommand.Focus, { found: true });
+
+  assert(
+    scene.query(
+      Locator.and(HtmlLocator.role("checkbox", { name: /legacy/ }), Locator.attr("disabled")),
+    ),
+  );
+  scene
+    .click(HtmlLocator.role("checkbox", { name: /api/ }))
+    .click(HtmlLocator.role("checkbox", { name: /app/ }))
+    .click(HtmlLocator.role("button", { name: "Link repositories" }));
+  const first = pendingChange(scene);
+  assert.match(first, { _tag: "Link", projectId: other, key: "remote:example.test/api" });
+  scene.resolve(
+    save,
+    Message.Committed({
+      receipt: { projectId: other, commandId: first.commandId, revision: 2, status: "Saved" },
+      created: false,
+    }),
+  );
+  assert.match(pendingChange(scene), {
+    _tag: "Link",
+    projectId: other,
+    key: "remote:example.test/app",
+  });
 });

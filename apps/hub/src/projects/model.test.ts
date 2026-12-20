@@ -125,7 +125,32 @@ test(
         key: "remote:example.test/orchard/api",
       };
 
-      yield* store.execute(owner, change);
+      const titled = yield* store.execute(owner, { ...change, title: "Public API" });
+
+      const corrected = yield* store.execute(owner, {
+        ...change,
+        commandId: randomUUID(),
+        revision: titled.revision,
+        purpose: "Serve requests",
+      });
+
+      const readLink = () =>
+        store
+          .list(owner)
+          .pipe(
+            Effect.map((projects) =>
+              projects[0]?.links.find((item) => item.linkId === link.linkId),
+            ),
+          );
+
+      assert.match(yield* readLink(), { title: "Public API", purpose: "Serve requests" });
+      yield* store.execute(owner, {
+        ...change,
+        commandId: randomUUID(),
+        revision: corrected.revision,
+        title: "",
+      });
+      assert.equal((yield* readLink())?.title, "");
 
       const refused = yield* Effect.flip(
         store.execute(owner, { ...change, commandId: randomUUID(), purpose: "stale" }),

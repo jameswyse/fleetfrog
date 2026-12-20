@@ -28,6 +28,7 @@ const link = {
     Schema.isPattern(/^(?:remote|root):[\s\S]+$/u),
     Schema.isMaxLength(2048),
   ),
+  title: Schema.optionalKey(Schema.Trim.check(Schema.isMaxLength(100))),
   purpose: Schema.Trim.check(Schema.isMaxLength(100)),
 };
 

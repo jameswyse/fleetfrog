@@ -210,7 +210,13 @@ export const operations = [
     import.meta.main
       ? "Link a repository by key. Existing links keep their purpose."
       : "Link a repository by key. Existing links keep their purpose. Generate fresh lowercase UUIDs for linkId and commandId. Reuse both IDs with the same input on retry.",
-    Schema.Struct({ ...command, linkId: writeId, key: Link.fields.key, purpose }),
+    Schema.Struct({
+      ...command,
+      linkId: writeId,
+      key: Link.fields.key,
+      title: Link.fields.title,
+      purpose,
+    }),
     (client, input) => execute(client, { _tag: "Link", ...input }),
   ),
   operation(
@@ -237,7 +243,7 @@ export const operations = [
   operation(
     "correct",
     "command",
-    `Set a link's repository key and purpose at the given link revision.${retryWithCommandId}`,
+    `Set a link's repository key and purpose at the given link revision. Omit title to keep it or use an empty string to clear it.${retryWithCommandId}`,
     Schema.Struct({ ...Struct.omit(Correct.fields, ["_tag"]), commandId: writeId }),
     (client, input) => execute(client, { _tag: "Correct", ...input }),
   ),
