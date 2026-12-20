@@ -15,6 +15,7 @@ import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { T3CodeStatus } from "../domain/t3Code.ts";
 import { T3CodeUpdateOutcome } from "../domain/t3CodeUpdate.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
+import { HistoryReply, HistorySource } from "./history.ts";
 
 import type { MachineId } from "../domain/machine.ts";
 
@@ -126,6 +127,12 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
   }),
+  Rpc.make("HistorySource", {
+    payload: Schema.Unknown,
+    success: Schema.NullOr(Schema.Union([HistorySource, HistoryReply.cases.Unavailable])),
+  }),
+  Rpc.make("HistoryPosition", { payload: Schema.Unknown, success: HistoryReply }),
+  Rpc.make("HistoryBatch", { payload: Schema.Unknown, success: HistoryReply }),
   Rpc.make("Heartbeat"),
   Rpc.make("TargetVersion", { success: Schema.Struct({ version: Schema.String }) }),
   Rpc.make("ReportUpdateFailure", {

@@ -1,6 +1,10 @@
 import { Effect, Option, Redacted, Schedule, Schema, Stream } from "effect";
 import { HttpTraceContext } from "effect/http";
 
+import { SearchResults, SessionPage } from "./domain/history.ts";
+
+import type { HistoryRead } from "./domain/history.ts";
+
 const Id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 const Revision = Schema.Int.check(Schema.isGreaterThan(0));
 const Name = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(100));
@@ -79,13 +83,14 @@ export function projectClient(
 ) {
   const request = Effect.fn("Projects.request")(function* <A>(
     schema: Schema.Decoder<A>,
-    body: ProjectCommand | null,
+    body: ProjectCommand | HistoryRead | null,
+    route = "projects",
   ) {
     const span = yield* Effect.option(Effect.currentSpan);
 
     const { status, json } = yield* Effect.tryPromise({
       try: async (signal) => {
-        const response = await fetch(`${"url" in access ? access.url : ""}/rpc/projects`, {
+        const response = await fetch(`${"url" in access ? access.url : ""}/rpc/${route}`, {
           method: "POST",
           signal,
           redirect: "error",
@@ -122,6 +127,10 @@ export function projectClient(
     read,
     watch: (interval: "2 seconds" | "1 minute" = "2 seconds") =>
       Stream.fromEffectSchedule(read, Schedule.spaced(interval)),
+    searchHistory: (input: Omit<Extract<HistoryRead, { _tag: "Search" }>, "_tag">) =>
+      request(SearchResults, { _tag: "Search", ...input }, "history"),
+    readSession: (input: Omit<Extract<HistoryRead, { _tag: "Session" }>, "_tag">) =>
+      request(SessionPage, { _tag: "Session", ...input }, "history"),
     execute: (input: ProjectCommand) => request(ProjectReceipt, input),
   };
 }

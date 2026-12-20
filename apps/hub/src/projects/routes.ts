@@ -1,16 +1,24 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { InMemory } from "@alchemy.run/domain/InMemory";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { Cause, DateTime, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, ProjectError } from "@fleetfrog/protocol/projects";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import {
+  ManageHistory,
+  approveSource,
+  checkHistoryAccess,
+  manageHistory,
+} from "../history/manage.ts";
+import { readHistory } from "../history/read.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { Handlers, Projects } from "./model.ts";
@@ -54,6 +62,7 @@ const signedIn = Effect.fn("Projects.session")(function* (
 
 const authorize = Effect.fn("Projects.authorize")(function* (
   request: HttpServerRequest.HttpServerRequest,
+  scope: "projects" | "history" = "projects",
 ) {
   const header = request.headers.authorization;
 
@@ -67,8 +76,12 @@ const authorize = Effect.fn("Projects.authorize")(function* (
 
   const sql = yield* SqlClient.SqlClient;
 
+  const permission =
+    scope === "history" ? sql`and history_read for share of project_grants` : sql``;
+
   const [grant] =
-    yield* sql`select owner,access from project_grants join users on users.id=project_grants.owner where token_hash=${hash(header.slice(7))}`.pipe(
+    yield* sql`select owner,access from project_grants join users on users.id=project_grants.owner
+       where token_hash=${hash(header.slice(7))} ${permission}`.pipe(
       Effect.flatMap(decodeGrant),
       Effect.orDie,
     );
@@ -173,7 +186,7 @@ const grants = post(
           const owner = yield* signedIn(request);
 
           if ("list" in change) {
-            return yield* sql`select id,access from project_grants where owner=${owner}`.pipe(
+            return yield* sql`select id,access,history_read as "historyRead" from project_grants where owner=${owner}`.pipe(
               Effect.orDie,
             );
           }
@@ -197,6 +210,79 @@ const grants = post(
       )
       .pipe(Effect.catchTag("SqlError", Effect.die));
   }),
+);
+
+const unavailable = new ProjectError({ reason: "Unavailable" });
+
+const history = post(
+  "/rpc/history",
+  Effect.fnUntraced(
+    function* (request) {
+      const input = yield* HttpServerRequest.schemaBodyJson(
+        Schema.Union([HistoryRead, ManageHistory]),
+        {
+          onExcessProperty: "error",
+        },
+      ).pipe(Effect.mapError(() => invalid));
+
+      if (
+        request.headers.authorization !== undefined &&
+        input._tag !== "Search" &&
+        input._tag !== "Session"
+      ) {
+        return yield* denied;
+      }
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const approval =
+        input._tag === "Approve"
+          ? yield* Effect.gen(function* () {
+              const owner = yield* signedIn(request);
+              const saved = yield* ProjectStore.use((store) => store.list(owner));
+
+              return {
+                owner,
+                projects: snapshot(saved, yield* FleetFeed.use((feed) => feed.current)),
+              };
+            })
+          : null;
+
+      return yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const { owner } = yield* authorize(request, "history");
+            yield* checkHistoryAccess();
+
+            if (input._tag === "Approve") {
+              if (approval?.owner !== owner) {
+                return yield* denied;
+              }
+
+              return yield* approveSource(owner, input, approval.projects);
+            }
+
+            if (input._tag === "Search" || input._tag === "Session") {
+              const result = yield* readHistory(owner, input);
+
+              if (!result) {
+                return yield* denied;
+              }
+
+              return result;
+            }
+
+            return yield* manageHistory(owner, input);
+          }),
+        )
+        .pipe(Effect.catchTag(["SqlError", "SchemaError"], () => Effect.fail(unavailable)));
+    },
+    Effect.catchCauseIf(
+      (cause) => !Cause.hasInterrupts(cause) && Cause.hasDies(cause),
+      () => Effect.fail(unavailable),
+    ),
+    Effect.withTracerEnabled(false),
+  ),
 );
 
 const operations = post(
@@ -243,6 +329,6 @@ export const ProjectRoutes = Layer.unwrap(
 
     const store = domainStore.pipe(Layer.provide(platform));
 
-    return Layer.merge(grants, operations).pipe(HttpRouter.provideRequest(store));
+    return Layer.mergeAll(grants, operations, history).pipe(HttpRouter.provideRequest(store));
   }),
 );

@@ -401,34 +401,6 @@ pub fn destination_problem(check: &DestinationCheck) -> Option<&'static str> {
     }
 }
 
-/// The path with every existing ancestor's symbolic links resolved.
-fn resolve_existing(target: &str) -> std::io::Result<String> {
-    let mut missing: Vec<String> = Vec::new();
-    let mut existing = target.to_string();
-
-    loop {
-        match std::fs::canonicalize(&existing) {
-            Ok(resolved) => {
-                let mut path = resolved.to_string_lossy().into_owned();
-
-                for part in missing.iter().rev() {
-                    path = paths::join(&path, part);
-                }
-
-                return Ok(path);
-            }
-            Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound
-                    && paths::dirname(&existing) != existing =>
-            {
-                missing.push(paths::basename(&existing));
-                existing = paths::dirname(&existing);
-            }
-            Err(error) => return Err(error),
-        }
-    }
-}
-
 /// Why a destination that passed the path checks still can't be cloned into, or None when it can.
 /// Its discovery folder must exist, it must not, and with symbolic links resolved it must still
 /// pass the path checks, so a link can't lead the clone elsewhere.
@@ -449,8 +421,12 @@ fn clone_destination_problem(
     }
 
     let resolved_root = std::fs::canonicalize(root)?.to_string_lossy().into_owned();
-    let check =
-        paths::check_clone_destination(&resolve_existing(target)?, home, &[resolved_root], archive);
+    let check = paths::check_clone_destination(
+        &paths::resolve_existing(target)?,
+        home,
+        &[resolved_root],
+        archive,
+    );
 
     Ok(destination_problem(&check).map(String::from))
 }

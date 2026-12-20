@@ -1159,3 +1159,28 @@ mod tests {
         assert_eq!(parse_dropped_stash_ref("refs/fleetfrog/stashes/17/a"), None);
     }
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistorySource {
+    pub owner: String,
+    pub account: String,
+    pub project: String,
+    pub folder: String,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq, Eq, Clone)]
+pub struct HistoryPosition {
+    pub pieces: u64,
+    pub chain: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "_tag")]
+pub enum HistoryReply {
+    Position { position: HistoryPosition },
+    Held,
+    Denied,
+    Unavailable,
+}

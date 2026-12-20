@@ -66,7 +66,9 @@ test(
       assert.equal((yield* post(path, cookie, { access: "edit", revoke: id })).status, 400);
       assert.equal((yield* post(path, cookie, { revoke: id.toUpperCase() })).status, 400);
       const response = yield* post(path, cookie, { list: true });
-      assert.deepEqual(yield* Effect.promise(() => response.json()), [{ id, access: "read" }]);
+      assert.deepEqual(yield* Effect.promise(() => response.json()), [
+        { id, access: "read", historyRead: false },
+      ]);
     }),
   ),
 );

@@ -144,10 +144,18 @@ test("[deterministic] user management creates, edits, resets password and delete
   await app.open("/settings/authentication/users");
   await screen.getByRole("button", { name: "Actions for E2E renamed user", exact: true }).click();
   await screen.getByRole("button", { name: "Delete…", exact: true }).click();
-  await screen
-    .getByRole("dialog")
-    .getByRole("button", { name: "Delete user", exact: true })
-    .click();
+  const confirmation = screen.getByRole("dialog");
+  const warning = confirmation.getByText(/permanently delete.*imported history.*backups/i);
+  const remove = confirmation.getByRole("button", { name: "Delete user", exact: true });
+  await expect(warning).toBeVisible();
+  const description = await remove.getAttribute("aria-describedby");
+
+  if (!description) {
+    throw new Error("The delete button needs a description of the data loss.");
+  }
+
+  await expect(warning).toHaveAttribute("id", description);
+  await remove.click();
   await expect(
     screen.getByRole("button", { name: "Actions for E2E renamed user", exact: true }),
   ).toHaveCount(0);

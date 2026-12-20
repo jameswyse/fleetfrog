@@ -7,6 +7,7 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ProjectIconStore } from "../catalogue/projectIconStore.ts";
+import { HistoryIngest } from "../history/ingest.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { T3CodeUpdates } from "../t3Code/t3CodeUpdates.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -19,6 +20,7 @@ const isActionUpdate = Schema.is(ActionUpdate);
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
+    const history = yield* HistoryIngest;
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const checkouts = yield* CheckoutStore;
@@ -80,6 +82,9 @@ export const AgentHandlers = AgentRpcs.toLayer(
 
           return yield* feed.invalidate;
         }),
+      HistorySource: (payload) => CurrentMachine.use(({ id }) => history.source(id, payload)),
+      HistoryPosition: (payload) => CurrentMachine.use(({ id }) => history.position(id, payload)),
+      HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
         CurrentMachine.use(({ id }) => sessions.advertise({ machineId: id, capabilities })),

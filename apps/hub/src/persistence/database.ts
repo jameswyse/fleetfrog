@@ -13,8 +13,11 @@ export const Migrations = Layer.effectDiscard(migrate({ loader: Migrator.fromRec
 
 export const databaseUrl = Config.Redacted("FLEETFROG_DATABASE_URL");
 
+const maxMessageSize = 128 * 1024 * 1024;
+
 const hubClient = PgClient.layerConfig({
   url: databaseUrl,
+  maxMessageSize: Config.succeed(maxMessageSize),
   acquireTimeout: Config.succeed("5 seconds"),
 }).pipe(
   Layer.tap((context) =>
@@ -38,6 +41,7 @@ export const DisposableClient = Layer.unwrap(
       url,
       startupParameters: { search_path: `${schema}, public` },
       maxConnections: 4,
+      maxMessageSize,
     });
 
     return Layer.effectDiscard(

@@ -54,6 +54,39 @@ pub fn resolve(base: &str, target: &str) -> String {
     }
 }
 
+pub fn resolve_existing(target: &str) -> std::io::Result<String> {
+    let mut missing: Vec<String> = Vec::new();
+    let mut existing = target.to_string();
+
+    loop {
+        match std::fs::canonicalize(&existing) {
+            Ok(resolved) => {
+                let mut path = resolved.to_string_lossy().into_owned();
+
+                for part in missing.iter().rev() {
+                    path = join(&path, part);
+                }
+
+                return Ok(path);
+            }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && dirname(&existing) != existing
+                    && std::fs::symlink_metadata(existing.trim_end_matches('/'))
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                let part = basename(&existing);
+                if part == ".." {
+                    return Err(error);
+                }
+                missing.push(part);
+                existing = dirname(&existing);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// Collapses `.`, `..` and repeated slashes, keeping a trailing slash, as `path.normalize` does.
 pub fn normalize(path: &str) -> String {
     if path.is_empty() {

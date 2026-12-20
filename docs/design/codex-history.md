@@ -1,0 +1,104 @@
+# Import and search synthetic Codex history
+
+Use a fresh v1 test installation with Projects enabled, a paired test machine and a linked checkout. Keep the machine's home, agent config and Codex files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
+
+Run these Bash commands from the checkout root. Set `trial` to the absolute path of the private directory, `FLEETFROG_HUB_URL` to the hub origin and `project` to the selected project ID. Keep the cookie file and grant JSON at `$trial/cookies` and `$trial/reader`.
+
+## Approve a folder
+
+```sh
+umask 077
+export ALCHEMY_TELEMETRY_DISABLED=1
+export FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/reader")"
+projects() {
+  pnpm exec node apps/hub/src/projects/cli.ts "$@"
+}
+history_request() {
+  curl -fsS -b "$trial/cookies" --json @- "$FLEETFROG_HUB_URL/rpc/history"
+}
+projects read --project-id "$project" | jq '.links[].copies[] | {machineId,path}'
+```
+
+Set `machine` and `folder` to the exact machine ID and absolute checkout path from the same copy. Approve only the folder you intend to import. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. A missing link can cause `Denied`. A missing conflict can put a nested session in the wrong project. Keep the links stable during import.
+
+Approve one checkout at a time. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. If two projects link to the exact same folder, resolve the conflict before the hub can approve that folder.
+
+The agent checks both recorded paths and where they resolve on disk today. It holds a session locally if a link is broken or the path goes up through a folder that no longer exists. It cannot reconstruct an earlier link target or a checkout the machine never reported.
+
+If the response goes missing, repeat the request to recover the active source ID. Stop the source and approve it again after any link change. A changed set of conflicting paths returns HTTP 409 until you stop the old source.
+
+```sh
+source_id="$(jq -n --arg project "$project" --arg machine "$machine" --arg folder "$folder" \
+  '{_tag:"Approve",$project,$machine,$folder}' | history_request | jq -er .source)"
+jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
+```
+
+The reader now has access to history across this owner's projects. Check `historyRead` in the [grant list](projects-prototype.md#hand-orchard-to-a-fresh-client) to see which clients can read conversations. Use a separate grant for each client. Other Projects grants keep their existing access.
+
+## Preview and import on the paired machine
+
+Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
+
+```sh
+test -n "${trial:?Set trial to the private directory}"
+export FLEETFROG_INSTANCE=dev HOME="$trial/machine" FLEETFROG_CONFIG_DIR="$trial/config"
+export CODEX_HOME="$trial/codex"
+mkdir -p "$CODEX_HOME/sessions" "$CODEX_HOME/archived_sessions"
+jq -c --arg folder "$folder" 'if .payload.cwd then .payload.cwd=$folder else . end' \
+  apps/agent-rs/tests/fixtures/codex.jsonl > "$CODEX_HOME/sessions/example.jsonl"
+gzip -c "$CODEX_HOME/sessions/example.jsonl" > "$CODEX_HOME/archived_sessions/copy.jsonl.gz"
+apps/agent-rs/dist/fleetfrog history preview "$source_id"
+apps/agent-rs/dist/fleetfrog history import "$source_id"
+```
+
+Check the destination, account, project, folder and exclusions. Expect one active session and one duplicate. The preview sends only the source ID for lookup. Type `import` to upload the matching history once. Filtering can miss secrets. A normal agent run leaves collection off.
+
+If interrupted, run the import command again. The agent checks the stored prefix before resuming. Keep original files for any sessions held because of conflicting copies, mixed project folders or unreadable data. The agent holds sessions with a source line over 64 MiB. The hub also limits each filtered event to 64 MiB.
+
+## Read the history offline
+
+Stop the foreground test agent with Ctrl+C. Leave the hub running. In the original shell, search for a literal path and open the matching session.
+
+```sh
+projects history-search --text 'Result_50%/end.ts' > "$trial/hits"
+session="$(jq -er --arg project "$project" '.hits[] | select(.project==$project) | .session' "$trial/hits" | head -1)"
+projects history-session --session "$session"
+```
+
+Check the failing call, its output and the correction. Expect 80 input and 40 output tokens. Use the returned `before` value with `--before` for more hits or `from` with `--from` for more events. A null value ends the results.
+
+## Stop access or erase a session
+
+Stop imports while keeping the history, then remove history access from the reader.
+
+```sh
+jq -n --arg source "$source_id" '{_tag:"Stop",$source}' | history_request
+jq '{_tag:"Permit",grant:.id,read:false}' "$trial/reader" | history_request
+```
+
+To erase the synthetic session permanently, verify its ID first. Purging blocks reimport of that ID across all this owner's sources. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
+
+```sh
+jq -n --arg session "$session" '{_tag:"Purge",$session}' | history_request
+```
+
+## Restore a backup without reopening deleted sessions
+
+Keep the restored installation offline. Connect `psql` to the disposable restored database as the hub role. Check the host and database before running any script. Quarantine clears dashboard sessions and client grants, stops sources and blocks history access.
+
+```sh
+psql -X -f apps/hub/sql/quarantine.sql
+```
+
+Compare the listed users and machines with a trusted record newer than the backup. Reconcile removed machines and accounts before reopening access. Deleting a user also deletes their imported history. Record account removals outside the backup and apply them to the restore before reconciling sessions.
+
+Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Exclude a missing owner only after confirming the account was created after the snapshot or its removal has already been applied. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
+
+If the backup predates history, apply migration 0003 offline and run quarantine again. Keep the installation isolated if the trusted record is missing or incomplete.
+
+```sh
+purges="$(jq -ce 'if type == "array" then . else error("Expected purge receipts") end' "$trial/purges.json")" &&
+  psql -X -v purged_sessions="$purges" -f apps/hub/sql/reconcile-history.sql
+```
+
+The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before allowing clients back in. If the records disagree, keep the hub offline and rerun quarantine. Once all checks pass, start the hub and issue fresh grants and source approvals.

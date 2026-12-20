@@ -12,6 +12,7 @@ import {
 } from "effect";
 import { CliError, Command, Flag } from "effect/cli";
 
+import { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import { ProjectCommand, projectClient } from "@fleetfrog/protocol/projects";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -121,10 +122,12 @@ const retryWithCommandId = import.meta.main
 
 const purpose = Link.fields.purpose.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
 
-const read = (client: Client) =>
-  client.read.pipe(
-    Effect.mapError((error) => ({ reason: error.reason, message: messages[error.reason] })),
-  );
+const readError = Effect.mapError(({ reason }: { reason: keyof typeof messages }) => ({
+  reason,
+  message: messages[reason],
+}));
+
+const read = (client: Client) => client.read.pipe(readError);
 
 export const operations = [
   operation(
@@ -193,7 +196,22 @@ export const operations = [
 ];
 
 if (import.meta.main) {
-  const commands = operations.map(({ name, description, schema, run }) => {
+  const history = [
+    operation(
+      "history-search",
+      "Find literal text in permitted Codex sessions. Use --before for the next page.",
+      Schema.Struct(Struct.omit(HistoryRead.cases.Search.fields, ["_tag"])),
+      (client, args) => client.searchHistory(args).pipe(readError),
+    ),
+    operation(
+      "history-session",
+      "Read a Codex session and its usage. Use --from for the next page.",
+      Schema.Struct(Struct.omit(HistoryRead.cases.Session.fields, ["_tag"])),
+      (client, args) => client.readSession(args).pipe(readError),
+    ),
+  ];
+
+  const commands = [...operations, ...history].map(({ name, description, schema, run }) => {
     const flags = Record.map(schema.fields, (field, key) => {
       const type = SchemaAST.toEncoded(field.ast);
 
