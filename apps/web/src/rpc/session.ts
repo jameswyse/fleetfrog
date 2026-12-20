@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { Option, Schema } from "effect";
 
+import { announceSession } from "#/features/privateProjects/projectOwner.ts";
 import { LoginFailure, Session } from "@fleetfrog/protocol/dashboard/auth";
 import { actionTiers } from "@fleetfrog/protocol/domain/action";
 import { mayRun } from "@fleetfrog/protocol/domain/user";
@@ -111,7 +112,11 @@ export async function refreshSession(): Promise<SessionState> {
     setState(
       Option.match(session, {
         onNone: withoutAnswer,
-        onSome: (known) => ({ _tag: "Known", session: known }),
+        onSome: (known) => {
+          announceSession(known._tag === "SignedIn" ? known.user.id : null);
+
+          return { _tag: "Known", session: known };
+        },
       }),
     );
   } catch {
@@ -165,6 +170,7 @@ export async function signIn(credentials: {
     const response = await post("/auth/login", credentials);
 
     if (response.ok) {
+      announceSession(null);
       const session = await readSession(response);
 
       if (Option.isSome(session)) {
@@ -203,6 +209,11 @@ export async function signIn(credentials: {
 export async function signInWithTailscale(): Promise<Outcome> {
   try {
     const response = await fetch("/auth/tailscale", { method: "POST" });
+
+    if (response.ok) {
+      announceSession(null);
+    }
+
     const session = response.ok ? await readSession(response) : Option.none();
 
     if (Option.isSome(session)) {
@@ -223,7 +234,12 @@ export async function signInWithTailscale(): Promise<Outcome> {
 
 export async function signOut(): Promise<void> {
   // oxlint-disable-next-line wyse/no-swallowed-errors -- The sign-in page loads afresh whether or not the hub answers.
-  await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+  const response = await fetch("/auth/logout", { method: "POST" }).catch(() => undefined);
+
+  if (response?.ok) {
+    announceSession(null);
+  }
+
   window.location.assign("/login");
 }
 

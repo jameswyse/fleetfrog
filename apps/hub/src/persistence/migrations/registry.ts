@@ -14,6 +14,7 @@ import { tailscaleSignIn } from "./0013_tailscale_sign_in.ts";
 import { preferences } from "./0014_preferences.ts";
 import { projectLayouts } from "./0015_project_layouts.ts";
 import { cleanupSettings } from "./0016_cleanup_settings.ts";
+import { projects } from "./0017_projects.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -32,4 +33,5 @@ export const migrations = {
   "0014_preferences": preferences,
   "0015_project_layouts": projectLayouts,
   "0016_cleanup_settings": cleanupSettings,
+  "0017_projects": projects,
 };

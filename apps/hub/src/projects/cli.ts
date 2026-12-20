@@ -1,0 +1,221 @@
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import {
+  Config,
+  Console,
+  Effect,
+  Record,
+  Redacted,
+  Schema,
+  SchemaAST,
+  String,
+  Struct,
+} from "effect";
+import { CliError, Command, Flag } from "effect/cli";
+
+import { ProjectCommand, projectClient } from "@fleetfrog/protocol/projects";
+
+import packageJson from "../../package.json" with { type: "json" };
+
+const invalid = {
+  reason: "Invalid",
+  message: "Check the arguments against the command or tool description.",
+};
+
+const configuration = {
+  reason: "Configuration",
+  message:
+    "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
+};
+
+const messages = {
+  Denied: "Access denied. Check the grant and its permissions.",
+  Conflict: "Check the latest revision. Reuse a command ID only with its original input.",
+  Invalid: invalid.message,
+  Unavailable:
+    "Could not confirm the result. Check the hub and retry with the same arguments and IDs.",
+};
+
+const connection = Effect.gen(function* () {
+  const url = yield* Config.URL("FLEETFROG_HUB_URL");
+  const token = yield* Config.Redacted("FLEETFROG_PROJECTS_TOKEN");
+
+  if (
+    !["https:", "http:"].includes(url.protocol) ||
+    url.href !== `${url.origin}/` ||
+    !Redacted.value(token).trim()
+  ) {
+    return yield* Effect.fail(configuration);
+  }
+
+  return projectClient({ url: url.origin, token });
+}).pipe(Effect.mapError(() => configuration));
+
+type Client = ReturnType<typeof projectClient>;
+
+const execute = Effect.fnUntraced(function* (client: Client, command: ProjectCommand) {
+  const ids = {
+    projectId: command.projectId,
+    commandId: command.commandId,
+    ...(command._tag === "Link" && { linkId: command.linkId }),
+  };
+
+  if (import.meta.main && command._tag === "Create") {
+    yield* Console.error(JSON.stringify(ids));
+  }
+
+  const send = client.execute(command);
+  const first = yield* Effect.result(send);
+
+  if (first._tag === "Success") {
+    return first.success;
+  }
+
+  const { reason } = first.failure;
+
+  if (reason !== "Unavailable") {
+    return yield* Effect.fail({ reason, message: messages[reason] });
+  }
+
+  return yield* send.pipe(
+    Effect.mapError((retry) => ({
+      reason: retry.reason,
+      outcome: "Unknown",
+      ...ids,
+      message:
+        retry.reason === "Denied"
+          ? "Retry denied. Ask the owner to check whether the first change was saved."
+          : messages[retry.reason],
+    })),
+  );
+});
+
+function operation<A>(
+  name: string,
+  description: string,
+  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
+  handle: (client: Client, input: A) => Effect.Effect<unknown, typeof invalid>,
+) {
+  const run = Effect.fnUntraced(function* (args: unknown) {
+    const input = yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
+      args,
+    ).pipe(Effect.mapError(() => invalid));
+
+    return yield* handle(yield* connection, input);
+  });
+
+  return { name, description, schema, run };
+}
+
+const { Create, Link, Rename, Correct, Unlink } = ProjectCommand.cases;
+
+const generatedId = Create.fields.commandId.pipe(
+  Schema.withDecodingDefaultKey(Effect.sync(() => crypto.randomUUID())),
+);
+
+const createId = import.meta.main ? generatedId : Create.fields.commandId;
+const command = { projectId: Create.fields.projectId, commandId: generatedId };
+const purpose = Link.fields.purpose.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
+
+const read = (client: Client) =>
+  client.read.pipe(
+    Effect.mapError((error) => ({ reason: error.reason, message: messages[error.reason] })),
+  );
+
+export const operations = [
+  operation(
+    "list",
+    "List repository keys and projects. Supply a name to find all exact matches.",
+    Schema.Struct({ name: Schema.optionalKey(Create.fields.name) }),
+    (client, { name }) =>
+      read(client).pipe(
+        Effect.map(({ projects, repositories }) => ({
+          projects: projects
+            .filter((project) => name === undefined || project.name === name)
+            .map(Struct.omit(["links"])),
+          repositories,
+        })),
+      ),
+  ),
+  operation(
+    "read",
+    "Show a project, its links and known copies.",
+    Schema.Struct({ projectId: command.projectId }),
+    (client, { projectId }) =>
+      read(client).pipe(
+        Effect.flatMap(({ projects }) => {
+          const project = projects.find((item) => item.projectId === projectId);
+
+          return project
+            ? Effect.succeed(project)
+            : Effect.fail({ reason: "Denied", message: messages.Denied });
+        }),
+      ),
+  ),
+  operation(
+    "create",
+    import.meta.main
+      ? "Create a project by name. Keep the IDs printed before sending for retries."
+      : "Create a project by name. Generate fresh lowercase UUIDs for projectId and commandId. Reuse both IDs and the same name on retry.",
+    Schema.Struct({ projectId: createId, commandId: createId, name: Create.fields.name }),
+    (client, input) => execute(client, { _tag: "Create", ...input }),
+  ),
+  operation(
+    "rename",
+    "Rename a project at the given project revision.",
+    Schema.Struct({ ...command, name: Rename.fields.name, revision: Rename.fields.revision }),
+    (client, input) => execute(client, { _tag: "Rename", ...input }),
+  ),
+  operation(
+    "link",
+    "Link a repository by key. Existing links keep their purpose.",
+    Schema.Struct({ ...command, linkId: generatedId, key: Link.fields.key, purpose }),
+    (client, input) => execute(client, { _tag: "Link", ...input }),
+  ),
+  operation(
+    "correct",
+    "Set a link's repository key and purpose at the given link revision.",
+    Schema.Struct({ ...Struct.omit(Correct.fields, ["_tag"]), commandId: generatedId }),
+    (client, input) => execute(client, { _tag: "Correct", ...input }),
+  ),
+  operation(
+    "unlink",
+    "Remove a link at the given link revision. Files stay in place.",
+    Schema.Struct({ ...Struct.omit(Unlink.fields, ["_tag"]), commandId: generatedId }),
+    (client, input) => execute(client, { _tag: "Unlink", ...input }),
+  ),
+];
+
+if (import.meta.main) {
+  const commands = operations.map(({ name, description, schema, run }) => {
+    const flags = Record.map(schema.fields, (field, key) => {
+      const type = SchemaAST.toEncoded(field.ast);
+
+      const flag: Flag.Flag<unknown> = SchemaAST.isNumber(type)
+        ? Flag.Int(String.kebabCase(key))
+        : Flag.String(String.kebabCase(key));
+
+      return SchemaAST.isOptional(type)
+        ? Flag.withDefault(flag, undefined)
+        : Flag.withDescription(flag, "Required.");
+    });
+
+    return Command.make(name, flags, (args) =>
+      run(Record.filter(args, (value) => value !== undefined)).pipe(
+        Effect.flatMap((result) => Console.log(JSON.stringify(result, null, 2))),
+      ),
+    ).pipe(Command.withDescription(description));
+  });
+
+  Command.make("projects").pipe(
+    Command.withDescription(
+      "Manage FleetFrog projects. Set FLEETFROG_HUB_URL and FLEETFROG_PROJECTS_TOKEN.",
+    ),
+    Command.withSubcommands(commands),
+    Command.run({ version: packageJson.version, renderErrors: false }),
+    Effect.tapError((error) =>
+      Console.error(JSON.stringify(CliError.isCliError(error) ? invalid : error)),
+    ),
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain({ disableErrorReporting: true }),
+  );
+}

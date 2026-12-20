@@ -420,6 +420,10 @@ const changeMethods = HttpRouter.add(
 
     switch (change._tag) {
       case "TurnOff": {
+        if (auth.requiresSignIn) {
+          return refuse("This hub stores private projects. Keep sign-in on.");
+        }
+
         const turnedOff = yield* auth
           .modify((latest) =>
             stillAuthorised(latest)

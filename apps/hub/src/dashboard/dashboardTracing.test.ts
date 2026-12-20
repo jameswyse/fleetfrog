@@ -1,8 +1,4 @@
-import { createServer } from "node:http";
-
-import { NodeHttpServer } from "@effect/platform-node";
 import { ConfigProvider, DateTime, Effect, Layer, Schema, Tracer } from "effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcTest } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
@@ -18,6 +14,7 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 import { DashboardTracing } from "./dashboardTracing.ts";
+import { traceReceiver } from "./traceReceiver.testSupport.ts";
 
 const dashboard = Layer.merge(DashboardHandlers, DashboardAuthenticationLive).pipe(
   Layer.provideMerge(HubServices),
@@ -73,35 +70,11 @@ function tracingWith(env: Record<string, string>) {
   );
 }
 
-const receiver = Effect.gen(function* () {
-  const server = yield* NodeHttpServer.make(createServer, { host: "127.0.0.1", port: 0 });
-  const bodies: string[] = [];
-
-  yield* server.serve(
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      bodies.push(yield* request.text);
-
-      return HttpServerResponse.empty();
-    }),
-  );
-
-  assert(server.address._tag !== "UnixPathAddress");
-  const port = String(server.address.port);
-
-  const tracing = tracingWith({
-    FLEETFROG_TRACE_PORT: port,
-    OTEL_RESOURCE_ATTRIBUTES: "tool=private-result",
-  });
-
-  return { bodies, port, tracing };
-});
-
 test(
   "links both rename outcomes to the RPC client without exporting private data",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { bodies, tracing } = yield* receiver;
+      const { bodies, tracing } = yield* traceReceiver;
       const traceId = "1234567890abcdef1234567890abcdef";
       yield* rename.pipe(
         Effect.withParentSpan(Tracer.externalSpan({ traceId, spanId: "1234567890abcdef" })),
@@ -150,7 +123,7 @@ test(
   "drops malformed parent IDs and exception text even when the error contains private input",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { bodies, tracing } = yield* receiver;
+      const { bodies, tracing } = yield* traceReceiver;
       yield* Effect.die(new Error("private-input")).pipe(
         Effect.withSpan("RenameMachine", {
           kind: "server",
@@ -170,7 +143,7 @@ test(
   "keeps trace export off unless the hub operator opts in",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { bodies, port } = yield* receiver;
+      const { bodies, port } = yield* traceReceiver;
       yield* rename.pipe(
         Effect.provide(tracingWith({ OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${port}` })),
       );
