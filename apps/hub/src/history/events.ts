@@ -40,6 +40,8 @@ function minimumAfter(
   };
 }
 
+export const usageVersion = "1";
+
 export function reconcileUsage(observations: readonly Usage[]) {
   let reported = false;
   let minimum = minimumCounts(zero);

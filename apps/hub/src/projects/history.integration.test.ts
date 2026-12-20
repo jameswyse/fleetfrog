@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -593,6 +593,7 @@ test(
       const page = yield* reader.client.readSession({ session: key.session });
       assert.equal(page.from, 50);
       const more = yield* reader.client.readSession({ session: key.session, from: 50 });
+      assert.match(yield* reader.client.historyUsage(), [{ ...counts, unresolved: 1 }]);
       assert.equal(more.from, null);
       assert.deepEqual(
         more.events.map((e) => e.ordinal),
@@ -676,6 +677,8 @@ test(
 
       assert(resumed._tag === "Position");
       const read = { session: key.session };
+      const totals = reader.client.historyUsage();
+      assert.match(yield* totals, [{ unknown: 1, input: null, incomplete: 1 }]);
       assert.equal((yield* reader.client.readSession(read)).session.incomplete, true);
       assert.match((yield* reader.client.searchHistory({ text: "revision two" })).hits, [
         { incomplete: true },
@@ -689,6 +692,7 @@ test(
         "Position",
       );
       assert.equal((yield* reader.client.readSession(read)).session.incomplete, false);
+      assert.match(yield* totals, [{ ...counts, unknown: 0, incomplete: 0 }]);
     }),
   ),
 );
@@ -853,15 +857,16 @@ test(
       const original = yield* history.source(machineId, { source: key.source });
       assert(original && "owner" in original);
 
-      const copy = (cwd: string, prompt: string) => [
+      const copy = (cwd: string, prompt: string, event: string) => [
         line({ ...common, kind: "session", body: cwd }),
         line({ ...common, kind: "user", body: prompt }),
+        event,
         "unfinished",
       ];
 
-      const start = { ...key, position, target: 3, pieces: copy(folder, "Which pump?") };
+      const start = { ...key, position, target: 4, pieces: copy(folder, "Which pump?", usage) };
       const otherFolder = folder + "/tools";
-      const second = { ...start, source, pieces: copy(otherFolder, "Which lid?") };
+      const second = { ...start, source, pieces: copy(otherFolder, "Which lid?", correction) };
 
       assert.equal((yield* history.append(machineId, start))._tag, "Position");
       assert.equal((yield* history.append(machineId, second))._tag, "Position");
@@ -872,11 +877,15 @@ test(
         { session: key.session, folder: otherFolder, preview: "Which lid?" },
       ]);
       const read = { session: key.session };
-      assert.equal((yield* reader.client.readSession(read)).events.length, 2);
+      assert.equal((yield* reader.client.readSession(read)).events.length, 3);
+      assert.match(yield* reader.client.historyUsage(), [{ ...counts, unknown: 0 }]);
+      const secondUsage = otherGrant.client.historyUsage();
+      assert.match(yield* secondUsage, [{ project, input: null, unknown: 1 }]);
       yield* users.remove(original.owner);
       assert.equal((yield* Effect.flip(reader.client.readSession(read))).reason, "Denied");
       assert.equal(yield* history.source(machineId, { source: key.source }), null);
-      assert.equal((yield* otherGrant.client.readSession(read)).events.length, 2);
+      assert.equal((yield* otherGrant.client.readSession(read)).events.length, 3);
+      assert.match(yield* secondUsage, [{ project, input: null, unknown: 1 }]);
 
       const retained = yield* SqlClient.SqlClient.use(
         (sql) => sql`
@@ -906,7 +915,10 @@ test(
 
       const first = yield* history.append(machineId, start);
       assert(first._tag === "Position");
+      const totals = reader.client.historyUsage();
+      assert.match(yield* totals, [{ incomplete: 0, input: null }]);
       assert.deepEqual(yield* history.append(machineId, { ...start, target: 65 }), first);
+      assert.match(yield* totals, [{ incomplete: 1, input: null }]);
       const read = { session: key.session };
       assert.equal((yield* reader.client.readSession(read)).session.incomplete, true);
       const latest = { ...read, window: "latest" } as const;
@@ -924,6 +936,7 @@ test(
         "Position",
       );
       assert.equal((yield* reader.client.readSession(read)).session.incomplete, false);
+      assert.match(yield* totals, [{ incomplete: 0, input: null }]);
       const page = yield* reader.client.readSession(latest);
       assert.equal(page.events[0]?.ordinal, 45);
       assert.match(page.events.at(-1), {
@@ -932,6 +945,78 @@ test(
         event: { kind: "assistant", body: "Corrected to revision two." },
       });
       assert.equal(page.from, null);
+    }),
+  ),
+);
+
+test(
+  "a usage read during import cannot replace later totals or double count a repeated request",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, reader, key, position, project, database } = yield* setup;
+
+      const charge = line({
+        ...common,
+        kind: "usage",
+        last: counts,
+        total: counts,
+        request: "first",
+      });
+
+      const second = line({
+        ...common,
+        kind: "usage",
+        last: { input: 12, output: 3, cached: 0, reasoning: 1 },
+        total: null,
+        request: "second",
+      });
+
+      const total = { input: 52, output: 23, cached: 12, reasoning: 5 };
+      const totals = reader.client.historyUsage({ project });
+      const start = { ...key, position, target: 130 };
+
+      const first = yield* history.append(machineId, {
+        ...start,
+        pieces: [header, charge, ...Array.from({ length: 62 }, () => correction)],
+      });
+
+      assert(first._tag === "Position");
+      const replied = yield* Deferred.make<void>();
+
+      const [, busy] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`select 1 from history_sessions where session=${key.session} for update`,
+          totals.pipe(Effect.tap(() => Deferred.succeed(replied, undefined))),
+          Effect.gen(function* () {
+            assert(yield* Deferred.isDone(replied));
+          }),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.match(busy, [{ ...counts, incomplete: 1 }]);
+      assert.match(yield* totals, [{ ...counts, incomplete: 1 }]);
+
+      const next = yield* history.append(machineId, {
+        ...start,
+        position: first.position,
+        pieces: Array.from({ length: 64 }, () => correction),
+      });
+
+      assert(next._tag === "Position");
+      const last = { ...start, position: next.position, pieces: [charge, second] };
+
+      const [, during] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`lock table history_sessions in share mode`,
+          totals,
+          history.append(machineId, last),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.match(during, [{ ...counts, incomplete: 1 }]);
+      assert.match(yield* totals, [{ ...total, incomplete: 0, unresolved: 0 }]);
+      assert.equal((yield* history.append(machineId, last))._tag, "Position");
+      assert.match(yield* totals, [{ ...total, incomplete: 0, unresolved: 0 }]);
     }),
   ),
 );
@@ -1079,7 +1164,7 @@ test(
       const high = { ...counts, input: Number.MAX_SAFE_INTEGER, cached: Number.MAX_SAFE_INTEGER };
       const large = line({ ...common, kind: "usage", last: null, total: high, request: null });
 
-      for (const observation of [large, usage]) {
+      for (const observation of [large, large, usage]) {
         const session = SessionId.make(randomUUID());
         assert.equal(
           (yield* history.append(machineId, {
@@ -1124,7 +1209,7 @@ test(
       assert.equal(summary.length, 2);
       assert.match(
         summary.find((row) => row.project === project),
-        { sessions: 2, input: null, cached: null, output: 40, reasoning: 8 },
+        { sessions: 3, input: null, cached: null, output: 60, reasoning: 12 },
       );
       assert.match(
         summary.find((row) => row.project === second),

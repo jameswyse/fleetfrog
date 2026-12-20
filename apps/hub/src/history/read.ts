@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -8,11 +8,10 @@ import {
   Usage,
   eventsPerWindow,
   windowSize,
-  ProjectUsage,
-  SessionId,
 } from "@fleetfrog/protocol/domain/history";
 
 import { reconcileUsage } from "./events.ts";
+import { projectUsage } from "./projectUsage.ts";
 
 import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -25,85 +24,6 @@ const decodePage = Schema.decodeUnknownEffect(SessionPage.fields.events);
 const decodeUsage = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Usage) })),
 );
-
-const decodeObservation = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    project: ProjectUsage.fields.project,
-    session: SessionId,
-    incomplete: Schema.Boolean,
-    details: Schema.NullOr(Schema.fromJsonString(Usage)),
-  }),
-);
-
-function addKnown(left: number | null, right: number | null) {
-  if (left === null) {
-    return null;
-  }
-
-  const sum = left + (right ?? 0);
-
-  return Number.isSafeInteger(sum) ? sum : null;
-}
-
-const projectUsage = Effect.fnUntraced(function* (owner: UserId, projectId?: string) {
-  const sql = yield* SqlClient.SqlClient;
-  const projects = new Map<string, ProjectUsage>();
-
-  yield* sql`select s.project,s.session,s.events<s.target as incomplete,e.details
-    from history_sessions s left join history_events e
-      on e.owner=s.owner and e.session=s.session and e.kind='usage'
-    where s.owner=${owner} and not s.purged ${projectId ? sql`and s.project=${projectId}` : sql``}
-    order by s.session,e.ordinal`.stream.pipe(
-    Stream.mapEffect((row) => decodeObservation(row)),
-    Stream.groupAdjacentBy((row) => row.session),
-    Stream.runForEach(([, rows]) =>
-      Effect.sync(() => {
-        const { project, incomplete } = rows[0];
-
-        const { usage, reported } = reconcileUsage(
-          rows.flatMap((row) => (row.details ? [row.details] : [])),
-        );
-
-        const prior = projects.get(project) ?? {
-          sessions: 0,
-          incomplete: 0,
-          unknown: 0,
-          unknownCached: 0,
-          unknownReasoning: 0,
-          input: 0,
-          output: 0,
-          cached: 0,
-          reasoning: 0,
-          unresolved: 0,
-        };
-
-        projects.set(project, {
-          project,
-          sessions: prior.sessions + 1,
-          incomplete: prior.incomplete + Number(incomplete),
-          unknown: prior.unknown + Number(!reported),
-          unknownCached: prior.unknownCached + Number(!reported || usage.cached === null),
-          unknownReasoning: prior.unknownReasoning + Number(!reported || usage.reasoning === null),
-          input: addKnown(prior.input, usage.input),
-          output: addKnown(prior.output, usage.output),
-          cached: addKnown(prior.cached, usage.cached),
-          reasoning: addKnown(prior.reasoning, usage.reasoning),
-          unresolved: prior.unresolved + usage.unresolved,
-        });
-      }),
-    ),
-  );
-
-  const totals = Array.from(projects.values(), (row) => ({
-    ...row,
-    input: row.unknown === row.sessions ? null : row.input,
-    output: row.unknown === row.sessions ? null : row.output,
-    cached: row.unknownCached === row.sessions ? null : row.cached,
-    reasoning: row.unknownReasoning === row.sessions ? null : row.reasoning,
-  }));
-
-  return yield* Schema.decodeUnknownEffect(Schema.Array(ProjectUsage))(totals);
-});
 
 const sessionsPerPage = 20;
 

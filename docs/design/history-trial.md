@@ -90,3 +90,21 @@ The earlier trials timed direct database searches on different hardware and retu
 A separate Linux run used the v1 Rust importer, Postgres 17 and the in-process Projects service. The larger of two eligible synthetic files was 67,105,186 bytes. Preview identified an archived duplicate and held a path alias for review. One upload was interrupted and the next lost a reply. The retry completed, and a further replay sent only 1,120 bytes including connection setup. Each session still counted 80 input and 40 output tokens.
 
 Two concurrent readers fetched every page of the larger session. The digest of the ordered events and usage matched the first complete read in both cases. Both finished in 3,440 ms. The hub's peak resident memory up to that point was 881,092 KiB, about 860 MiB. This is the peak for the process, including import and earlier reads. The trial did not establish a safe limit on concurrent readers.
+
+## Project token counts
+
+On 20/12/2026, a signed-in client requested usage from the Linux hub over HTTP. The hub used Postgres 17 and the in-process Projects service. Each run started with a fresh database and the same synthetic workload. One owner had 9,000 sessions in one project and 1,000 in another. Each session held a header, a prompt and 26 usage events with distinct request IDs within the session.
+
+| Request                                     | Recalculate every session | Reuse saved counts |
+| ------------------------------------------- | ------------------------: | -----------------: |
+| First read of both projects                 |                  3,646 ms |           2,457 ms |
+| Smaller project after the first read        |                    546 ms |              29 ms |
+| After one new event in each of 100 sessions |                  3,116 ms |             188 ms |
+| After a change to import progress alone     |                  3,110 ms |             140 ms |
+| After deleting one session                  |                  3,292 ms |             134 ms |
+
+These are individual requests on a disposable database in memory. They include permission checks and saving newly calculated counts. Three more reads of the unchanged projects took 127, 112 and 150 ms with saved counts. The driver checked the totals and incomplete session counts after each change. The figures exclude importing the files and rendering the dashboard.
+
+A separate run counted 10,050 sessions in the first response and saved 10,000 summaries. The next read returned the same totals and saved the remaining 50. While a writer held a session lock, the hub calculated that session's counts and saved them on a later read.
+
+A fresh Postgres database restored 50 summaries from a backup. Quarantine blocked access to usage. Reapplying one later deletion receipt twice left 49 summaries and an empty deletion marker. The owner's counts matched the live database after deletion. The old session and client grant stayed revoked.
