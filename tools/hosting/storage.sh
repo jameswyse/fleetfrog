@@ -7,6 +7,7 @@ fail() {
 }
 
 source tools/hosting/postgres.sh
+source tools/hosting/services.sh
 
 state=${FLEETFROG_STATE:?Set FLEETFROG_STATE to a private installation directory}
 [[ $state = /* && $(realpath -m "$state")/ != "$PWD/"* ]] || fail "Choose an absolute state path outside the checkout."
@@ -27,11 +28,15 @@ fresh_installation() {
   printf '%s\n' "$manager" > "$state/manager"
 }
 
-check_installation() {
+check_manager() {
   [[ -d $state && -O $state && $(stat -c %a "$state") == 700 ]] ||
     fail "Check the installation directory and set its permissions to 700."
   [[ -s $state/manager && $(cat "$state/manager") == "$manager" ]] ||
     fail "Select the manager recorded for this installation."
+}
+
+check_installation() {
+  check_manager
   check_database
   if [[ -e $state/quarantined ]]; then
     echo "Restored data is quarantined. Keep the hub and runner offline until access and deletions are reconciled."
@@ -75,16 +80,14 @@ backup_storage() {
 }
 
 restore_storage() {
-  local loaded image
+  local image
   [[ -s $backup/checksums ]] || fail "Select a complete backup."
   checksums | cmp -s "$backup/checksums" - || fail "The backup is incomplete or damaged."
   versions | cmp -s "$backup/versions" - || fail "Use the original checkout and lockfile."
   fresh_installation
   touch "$state/quarantined"
   tar -C "$state" -xf "$backup/installation.tar"
-  loaded=$(docker image load -i "$backup/postgres.tar")
-  image=${loaded#Loaded image ID: }
-  [[ $image =~ ^sha256:[a-f0-9]{64}$ ]] || fail "Docker did not load a single Postgres image."
+  image=$(load_image "$backup/postgres.tar")
   docker run --rm -i --network none -v fleetfrog-hub:/data "$image" \
     tar -C /data -xf - < "$backup/identity.tar"
   restore_database "$image" "$backup/database.dump"
@@ -92,6 +95,7 @@ restore_storage() {
 }
 
 case ${1:-} in
+  manager) check_manager ;;
   backup)
     backup_directory "$@"
     backup_storage

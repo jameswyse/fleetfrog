@@ -1,37 +1,34 @@
-# Test Projects recovery on one runner
+# Test Projects and agent recovery
 
-The current hub needs Postgres for sign-in. To repeat the SQLite drill, check out commit af27f14.
+Run this drill on a disposable Linux machine with Docker 29, Buildx, Bash, GNU coreutils, OpenSSL, Rust and the repository's pnpm. It needs permission to run privileged Docker containers. It starts three single-node Swarms inside network-disabled containers, never on the outer daemon. It uses synthetic data and stops the daemons on exit.
 
-Use this drill to check that a project, its command receipt and a grant revocation survive a runner crash and a restore. It creates a synthetic owner and project on two disposable Docker daemons. It publishes no ports and stops both daemons on exit. For an installation with real data, follow the [storage runbook](../hosting.md) and keep restored data offline for access review.
+For a real installation, follow the [single-host runbook](../hosting.md). Keep real sign-in files, pairings and history out of the drill.
 
-## Run the drill
+## Run from the checkout root
 
-Use a Linux test machine with Docker 29, Buildx, Bash, GNU coreutils, OpenSSL and the repository's pnpm. The drill needs permission to run privileged Docker containers. Run from the checkout root with the default local Docker daemon. Swarm starts only inside network-disabled containers.
+Use the default local Docker daemon. Keep the work directory outside Git and private. It holds the test credentials, both agent pairings and the backup. Discard it after the test.
 
 ```sh
 set -eu
 umask 077
-export ALCHEMY_TELEMETRY_DISABLED=1
+export ALCHEMY_TELEMETRY_DISABLED=1 FLEETFROG_INSTANCE=dev
 unset DOCKER_HOST DOCKER_CONTEXT
 work=$(mktemp -d)
 pnpm install --frozen-lockfile
+pnpm --filter @fleetfrog/agent-rs build
 pnpm exec docker pull postgres:17
 pnpm exec docker pull node:26.13.1-trixie-slim
 pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
-  --output "type=docker,dest=$work/hub.tar" -t fleetfrog-hub:projects .
+  --output "type=docker,dest=$work/hub.tar" -t fleetfrog-hub:v1 .
 pnpm exec bash tools/projects-cluster/recovery.sh "$work/drill" "$work/hub.tar"
 ```
 
-The [script](../../tools/projects-cluster/recovery.sh) loads the hub image into each manager and deploys it by image ID. The [stack](../../apps/hub/src/projects/alchemy.run.ts) uses the retained hub volume and private network. The runner connects as `fleetfrog_runner` to its own schema in Postgres 17.
-
-Keep the work directory private. Alchemy 2.0.0-beta.88 can include credentials in deployment errors. The script disables telemetry before starting the CLI, discards its console output and redirects both log directories to `/dev/null`. Never share the local state or enable shell tracing. Discard the work directory after the test.
-
 ## Check the result
 
-The [probe](../../tools/projects-cluster/probe.mjs) sets up password sign-in before enabling Projects. It creates Orchard through a grant, revokes the grant and retries the same command as the owner. The drill repeats setup on the same manager, skipping owner creation on the second pass. It checks that the service IDs, agent TLS certificate and gateway token stay the same. Expect the following message three times, after repeated setup, after Swarm replaces the killed runner and after restore.
+The [drill](../../tools/projects-cluster/recovery.sh) calls the same installer as the operator. It sets up one owner, creates Orchard through an edit grant and revokes that grant. Repeating setup must keep the same service IDs, TLS certificate and gateway token. The runner must refuse to start without its gateway token.
 
-> The original command preserved the current project. The revoked grant cannot read or retry.
+The [Projects probe](../../tools/projects-cluster/probe.mjs) compares the project with the checksum taken immediately after creation. After repeated setup, a Docker manager restart, forced runner replacement, an image upgrade and restore, the owner's original command must return its revision 1 receipt. A revoked client must receive HTTP 403 for both a read and a retry. The upgrade changes the hub image label to exercise image replacement with the same application version.
 
-The owner must recover revision 1 and the original receipt. The revoked client must receive HTTP 403 for both operations. Each time, the script compares the project name, revision and links with the checksum recorded just after creation. It also checks each service's network and published ports, the runner's database connections and ownership of tables in its schema.
+The [machine probe](../../tools/projects-cluster/machines.mjs) pairs two Rust agents using disposable homes and the dev instance. After the backup, the source revokes a second grant and removes one machine. The restore moves the images from Docker's classic store to containerd with both machines still in the snapshot. Starting before review and approving an unknown machine must both fail.
 
-The drill stops both applications before backing up. It transfers the prototype hub's SQLite files separately so the synthetic owner can sign in. The test reuses that owner's session only inside the isolated drill. The [v1 storage backup](../hosting.md#back-up-stopped-applications) excludes SQLite. This drill cannot establish whether a backup taken before a revocation is safe to reopen.
+After review, look for the message confirming that the retained agent reconnected and the removed agent, old session and revoked grants were refused. The drill reaches the dashboard from inside the private manager and checks the certificate on the agent listener. No ports reach the outer host. A separate restore proves that an explicit `[]` removes every pairing.

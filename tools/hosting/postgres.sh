@@ -3,7 +3,7 @@ postgres_task() {
 }
 
 admin() {
-  docker exec -i "$(postgres_task)" psql -X -v ON_ERROR_STOP=1 -U postgres -d fleetfrog "$@"
+  docker exec "$(postgres_task)" psql -X -v ON_ERROR_STOP=1 -U postgres -d fleetfrog "$@"
 }
 
 check_database() {

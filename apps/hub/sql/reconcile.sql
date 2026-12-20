@@ -7,10 +7,10 @@ create temporary table retained (
 insert into retained select json_array_elements_text(:'retained_machine_ids'::json);
 do $$
 begin
-  if not exists (select from retained) or exists (
+  if exists (
     select id from retained except select id from hub.machines
   ) then
-    raise exception 'Supply a non-empty list of machine IDs from the restored hub.';
+    raise exception 'Supply only machine IDs from the restored hub.';
   end if;
 end
 $$;

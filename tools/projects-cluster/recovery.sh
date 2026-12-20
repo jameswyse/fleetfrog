@@ -1,59 +1,50 @@
 set -euo pipefail
 source tools/hosting/test-managers.sh
+source tools/hosting/services.sh
 
 archive=${2:?Supply the hub image archive}
-[[ -s $archive ]] || fail "Build the hub image archive first."
+[[ -s $archive && -x apps/agent-rs/dist/fleetfrog ]] || fail "Build the hub image and Rust agent first."
 
-load_images() {
-  (unset DOCKER_HOST; docker save node:26.13.1-trixie-slim) | docker load
-  docker load -i "$archive"
-  FLEETFROG_IMAGE=$(docker image inspect fleetfrog-hub:projects --format '{{.Id}}')
-  export FLEETFROG_IMAGE
+host() {
+  bash tools/hosting/host.sh "$@"
 }
-
-service_name() {
-  docker service ls --filter label=alchemy::stack=FleetFrogProjects --filter label=alchemy::stage=test --filter "label=alchemy::id=$1" --format '{{.Name}}'
-}
-
-task_id() {
-  docker ps -q --filter "label=com.docker.swarm.service.name=$(service_name "$1")"
-}
-
-deploy() (
-  local password deadline
-  bash tools/hosting/storage.sh check
-  export ALCHEMY_DIR="$FLEETFROG_STATE/alchemy" ALCHEMY_HOME="$FLEETFROG_STATE/home"
-  unset ALCHEMY_LOG_FD DOCKER_BIN BUILDX_BUILDER
-  mkdir -p "$ALCHEMY_DIR" "$ALCHEMY_HOME"
-  for log in "$ALCHEMY_DIR/log" "$ALCHEMY_HOME/logs"; do
-    [[ -L $log ]] || ln -s /dev/null "$log"
-    [[ $(readlink "$log") == /dev/null ]] || fail "Use a fresh private Alchemy directory."
-  done
-  password=$(cat "$FLEETFROG_STATE/runner")
-  export CLUSTER_DATABASE_URL="postgresql://fleetfrog_runner:$password@postgres:5432/fleetfrog"
-  pnpm --dir apps/hub exec alchemy deploy src/projects/alchemy.run.ts --stage test --no-input --yes "$@" >/dev/null 2>&1 ||
-    fail "Alchemy deployment failed. Check the private manager, images and service status."
-  deadline=$((SECONDS + 60))
-  until docker exec "$(task_id Hub)" node --input-type=module -e '
-    const response = await fetch("http://127.0.0.1:7420/auth/session", { signal: AbortSignal.timeout(2000) });
-    if (!response.ok) process.exit(1);
-  ' >/dev/null 2>&1; do
-    (( SECONDS < deadline )) || fail "The hub did not answer on port 7420. Check the hub task."
-    sleep 1
-  done
-)
 
 probe() {
   docker exec -i "$(task_id Hub)" node --input-type=module -e "$(cat tools/projects-cluster/probe.mjs)" "$1"
 }
 
-setup() {
-  if [[ ! -e $FLEETFROG_STATE ]]; then
-    bash tools/hosting/storage.sh prepare
-    FLEETFROG_BOOTSTRAP=true deploy --exclude RunnerPool
-    probe setup </dev/null > "$work/password"
+machines() {
+  docker exec -i "$(task_id Hub)" node --input-type=module -e "$(cat tools/projects-cluster/machines.mjs)" "$1" < "$work/client"
+}
+
+copy_agent() {
+  docker exec -i "$(task_id Hub)" sh -ec 'umask 077; cat > /tmp/fleetfrog; chmod 700 /tmp/fleetfrog' < apps/agent-rs/dist/fleetfrog
+}
+
+run_agent() {
+  docker exec -d "$(task_id Hub)" sh -ec '
+    cd "/tmp/$1"
+    exec env -i PATH="$PATH" HOME="$PWD" FLEETFROG_INSTANCE=dev FLEETFROG_CONFIG_DIR="$PWD" /tmp/fleetfrog run > connection 2>&1
+  ' sh "$1"
+}
+
+check_agents() {
+  local seen deadline expected=2
+  if [[ $1 == restored ]]; then expected=1; fi
+  seen=$(admin -Atc 'SELECT max(last_seen_at) FROM hub.machines')
+  run_agent retained
+  run_agent removed
+  deadline=$((SECONDS + 45))
+  until [[ $(admin -Atc "SELECT min(last_seen_at) FROM hub.machines HAVING count(last_seen_at)=$expected") > "$seen" ]]; do
+    (( SECONDS < deadline )) || fail "Paired agents did not reconnect."
+    sleep 1
+  done
+  if [[ $1 == restored ]]; then
+    until docker exec "$(task_id Hub)" grep -q 'no longer recognises this machine' /tmp/removed/connection; do
+      (( SECONDS < deadline )) || fail "The removed machine did not receive a refusal."
+      sleep 1
+    done
   fi
-  FLEETFROG_BOOTSTRAP=false deploy
 }
 
 identity() {
@@ -77,13 +68,29 @@ verify() {
 }
 
 new_manager source false
-(unset DOCKER_HOST; docker save postgres:17) | docker load
-load_images
-setup
-probe write < "$work/password" > "$work/client"
+(unset DOCKER_HOST; docker save postgres:17 node:26.13.1-trixie-slim) | docker load
+docker load -i "$archive"
+pnpm exec node --input-type=module -e "$(cat tools/projects-cluster/probe.mjs)" owner > "$work/owner"
+host install < "$work/owner"
+probe write < "$work/owner" > "$work/client"
 probe checkpoint < "$work/client" > "$work/project.sha256"
 identity > "$work/identity"
-setup
+gateway="$FLEETFROG_STATE/alchemy/state/FleetFrogProjects/v1/RunnerGatewayToken.json"
+mv "$gateway" "$work/gateway"
+if host install </dev/null; then fail "Installation accepted a missing runner credential."; fi
+mv "$work/gateway" "$gateway"
+host install < /dev/null
+identity | cmp "$work/identity" -
+verify
+
+(unset DOCKER_HOST; docker restart --timeout 90 "${managers[0]}" >/dev/null)
+deadline=$((SECONDS + 120))
+until [[ $(docker service ls --format '{{.Replicas}}' 2>/dev/null) == $'1/1\n1/1\n1/1' ]] &&
+  docker exec "$(task_id Hub)" node -e 'fetch("http://127.0.0.1:7420/auth/session").then(r => process.exit(r.ok ? 0 : 1))' >/dev/null 2>&1; do
+  (( SECONDS < deadline )) || fail "Services did not return after the private manager restarted."
+  sleep 1
+done
+host check
 identity | cmp "$work/identity" -
 verify
 
@@ -101,20 +108,66 @@ until [[ -n $(task_id RunnerPool) && $(task_id RunnerPool) != "$runner" ]]; do
   sleep 1
 done
 verify
-docker service scale --detach=false "$(service_name Hub)=0" "$(service_name RunnerPool)=0" >/dev/null
-deadline=$((SECONDS + 90))
-while [[ -n $(task_id Hub) || -n $(task_id RunnerPool) ]]; do
-  (( SECONDS < deadline )) || fail "The hub and runner did not stop."
-  sleep 1
-done
-bash tools/hosting/storage.sh backup "$work/backup"
-docker run --rm --network none -v fleetfrog-hub:/data:ro postgres:17 \
-  sh -ec 'cd /data && tar -cf - fleetfrog.db*' > "$work/prototype.tar"
-
-new_manager restored false
-load_images
-bash tools/hosting/storage.sh restore "$work/backup"
-docker run --rm -i --network none -v fleetfrog-hub:/data "$(docker inspect "$(postgres_task)" --format '{{.Image}}')" \
-  tar -C /data -xf - < "$work/prototype.tar"
-FLEETFROG_BOOTSTRAP=false deploy --force
+copy_agent
+machines pair > "$work/retained"
+check_agents source
+docker exec "$(task_id Hub)" tar -C /tmp -cf - retained/agent.json removed/agent.json > "$work/pairings"
+if host upgrade; then fail "Upgrade proceeded without a stopped backup."; fi
+host backup "$work/backup"
+printf 'FROM fleetfrog-hub:v1\nLABEL drill=upgrade\n' | docker build --network none -t fleetfrog-hub:v1 - > "$work/build" 2>&1
+host upgrade
+[[ $(docker inspect "$(task_id Hub)" --format '{{.Config.Labels.drill}}') == upgrade ]]
+identity | cmp "$work/identity" -
 verify
+probe revoke < "$work/client"
+docker exec -i "$(task_id Hub)" tar -C /tmp -xf - < "$work/pairings"
+machines remove
+[[ $(admin -Atc 'SELECT count(*) FROM hub.machines') == 1 ]]
+mv "$FLEETFROG_STATE/runner" "$work/missing-runner"
+host stop
+mv "$work/missing-runner" "$FLEETFROG_STATE/runner"
+[[ $(docker service ls --format '{{.Name}} {{.Replicas}}' | grep -v ' 0/0$') == 'postgres 1/1' ]]
+
+new_manager restored true
+host restore "$work/backup"
+if host start; then fail "The restored applications started before approval."; fi
+[[ $(docker service ls --format '{{.Name}}') == postgres ]]
+[[ $(admin -Atc 'SELECT count(*) FROM hub.machines') == 2 ]]
+[[ $(admin -Atc 'SELECT count(*) FROM hub.project_grants') == 0 ]]
+[[ $(stat -c %a "$FLEETFROG_STATE/access") == 600 ]]
+echo '["00000000-0000-0000-0000-000000000000"]' > "$work/unknown"
+if host approve "$work/unknown"; then fail "An unknown machine passed review."; fi
+[[ $(admin -Atc 'SELECT count(*) FROM hub.machines') == 2 ]]
+host approve "$work/retained"
+if host publish; then fail "Publication bypassed private startup."; fi
+host start
+probe recover < "$work/client" > "$work/recovered"
+mv "$work/recovered" "$work/client"
+verify
+copy_agent
+docker exec -i "$(task_id Hub)" tar -C /tmp -xf - < "$work/pairings"
+check_agents restored
+echo "The retained agent reconnected. The removed agent, old owner session and revoked grants were refused."
+
+host publish
+host check
+[[ $(docker service inspect "$(service_name Hub)" --format '{{range .Endpoint.Ports}}{{.PublishedPort}} {{end}}' | xargs -n1 | sort) == $'17420\n17421' ]]
+for service in postgres "$(service_name RunnerPool)"; do
+  [[ $(docker service inspect "$service" --format '{{len .Endpoint.Ports}}') == 0 ]]
+done
+(
+  unset DOCKER_HOST
+  docker exec "${managers[1]}" wget -T 5 -qO - http://192.0.2.7:17420/auth/session | grep -q SignedOut
+  docker exec "${managers[1]}" openssl s_client -connect 192.0.2.7:17421 </dev/null 2>/dev/null |
+    openssl x509 -outform DER | sha256sum | cut -d' ' -f1 > "$work/served"
+)
+docker exec "$(task_id Hub)" cat /data/agent-tls/certificate.pem | openssl x509 -outform DER | sha256sum | cut -d' ' -f1 | cmp "$work/served" -
+echo "The private node reached the signed-out dashboard and the agent TLS listener."
+host stop
+
+new_manager unpaired false
+host restore "$work/backup"
+echo '[]' > "$work/empty"
+host approve "$work/empty"
+[[ $(admin -Atc 'SELECT count(*) FROM hub.machines') == 0 ]]
+echo "An explicit empty inventory removed every restored pairing."
