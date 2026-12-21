@@ -1,6 +1,5 @@
 import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { Tier } from "@fleetfrog/protocol/domain/action";
-import { agentOutdated } from "@fleetfrog/protocol/domain/actionAvailability";
 
 import { shortProcessorName } from "./systemFormat.ts";
 
@@ -57,10 +56,6 @@ function capitalised(text: string) {
 export function ActionsText({ machine }: { readonly machine: Machine }) {
   if (machine.connection._tag === "Offline") {
     return <>Known when the machine is online</>;
-  }
-
-  if (agentOutdated(machine.connection.capabilities)) {
-    return <>The agent needs updating</>;
   }
 
   if (!machine.connection.capabilities.policyReadable) {

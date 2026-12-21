@@ -113,7 +113,7 @@ impl Scanner {
         // A listing that failed isn't an empty trash, which would clear what the hub holds.
         let items = tokio::task::spawn_blocking(move || store::list_trash(&trash))
             .await
-            .map_err(|error| format!("Couldn't list the trash: {error}"))?;
+            .map_err(|error| format!("Couldn't list the trash: {error}"))??;
 
         self.report(ScanReport::Trash { items }).await
     }
@@ -261,10 +261,11 @@ impl Scanner {
         let found = discover_checkouts(roots, archive_folder).await;
 
         // Actions can find the checkouts at once, while their status is still being read.
-        self.state.lock().unwrap().locations = found.clone();
+        self.state.lock().unwrap().locations = found.locations.clone();
         self.first_walk.send_replace(true);
+        found.complete?;
 
-        let checkouts = self.read_all(&found, github_maximum_age).await;
+        let checkouts = self.read_all(&found.locations, github_maximum_age).await;
         let mut reported_roots = roots.to_vec();
 
         reported_roots.extend(archive_folder.map(String::from));
@@ -280,10 +281,8 @@ impl Scanner {
             completed_at: Utc::now(),
         })
         .await?;
-        self.report_trash().await?;
         self.state.lock().unwrap().sent = keys;
-
-        Ok(())
+        self.report_trash().await
     }
 
     /// Rereads known checkouts and reports only those that changed or disappeared. Archived
@@ -392,7 +391,7 @@ impl Scanner {
                 let folders = self.folders.lock().unwrap().clone();
                 let archive = archive_path(folders.archive_folder.as_deref(), &folders.roots);
 
-                repository_checkouts(main, archive.as_deref()).await
+                repository_checkouts(main, archive.as_deref()).await?
             }
         };
         let removed_paths: Vec<String> = {

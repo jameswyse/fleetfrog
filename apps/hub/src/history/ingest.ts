@@ -314,7 +314,7 @@ export class HistoryIngest extends Context.Service<
               return yield* new InvalidSource();
             }
 
-            const { source, version } = input.value;
+            const { source } = input.value;
 
             const approval = sourceFor(machine, source).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
@@ -322,7 +322,7 @@ export class HistoryIngest extends Context.Service<
 
             const grant = yield* approval;
 
-            if (!grant || (grant.tool !== "codex" && version !== 3)) {
+            if (!grant) {
               return null;
             }
 

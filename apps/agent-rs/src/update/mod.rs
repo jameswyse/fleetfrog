@@ -21,7 +21,7 @@ use url::Url;
 use crate::audit::{self, AuditEntry};
 use crate::config::AgentConfig;
 use crate::http::{self, GetError};
-use crate::hub::rpc::{HubClient, RpcError};
+use crate::hub::rpc::HubClient;
 use crate::machine::AGENT_VERSION;
 use crate::process::run_tool;
 use crate::protocol::AgentRequest;
@@ -269,8 +269,6 @@ pub async fn install(version: &str) -> Result<PathBuf, String> {
 
 pub enum TargetError {
     Unreachable(String),
-    /// The hub predates updates, so it can't name a version.
-    HubTooOld,
     MachineRemoved,
     Failed(String),
 }
@@ -298,10 +296,6 @@ pub async fn target_version(config: &AgentConfig) -> Result<String, TargetError>
                 "The hub answered without a release version: {value}"
             ))
         }),
-        // Effect's RPC server answers a request it doesn't know with this defect.
-        Err(RpcError::Defect(message)) if message.starts_with("Unknown request tag") => {
-            Err(TargetError::HubTooOld)
-        }
         Err(error) if error.is_tagged("Unauthorised") => Err(TargetError::MachineRemoved),
         Err(error) => Err(TargetError::Failed(error.to_string())),
     }
