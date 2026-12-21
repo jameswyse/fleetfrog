@@ -303,8 +303,10 @@ test(
   ),
 );
 
+// oxlint-disable-next-line wyse/no-test-timeout-overrides -- Two CLI calls and a fresh MCP server took 12.9 seconds on four CPUs.
 test(
   "CLI references reach a fresh MCP client and require the observed revision and a current edit grant",
+  { timeout: 15_000 },
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, signIn, post } = yield* installation;
@@ -427,8 +429,10 @@ test(
   ),
 );
 
+// oxlint-disable-next-line wyse/no-test-timeout-overrides -- Starting the CLI then MCP pushed this test past five seconds in CI.
 test(
   "CLI and live MCP lookups share only the chosen project's folder even on a shared machine",
+  { timeout: 7_000 },
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, signIn, post, machineId, scan } = yield* installationWithMachine;
