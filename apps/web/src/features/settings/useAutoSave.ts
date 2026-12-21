@@ -13,22 +13,18 @@ export const SaveState = UiSchema.TaggedEnum({
 });
 export type SaveState = typeof SaveState.Type;
 
-export function save<A, R>(request: Effect.Effect<A, string | HubRequestError, R>) {
-  return request.pipe(
-    Effect.match({
-      onSuccess: () => SaveState.Saved(),
-      onFailure: (error) => {
-        if (Predicate.isString(error)) {
-          return SaveState.Failed({ message: "Not saved. " + error });
-        }
+export function saveFailure(error: string | HubRequestError) {
+  if (Predicate.isString(error)) {
+    return SaveState.Failed({ message: "Not saved. " + error });
+  }
 
-        return SaveState.Failed({
-          message:
-            error._tag === "HubRequestUnconfirmed" ? error.message : "Not saved. " + error.message,
-        });
-      },
-    }),
-  );
+  return SaveState.Failed({
+    message: error._tag === "HubRequestUnconfirmed" ? error.message : "Not saved. " + error.message,
+  });
+}
+
+export function save<A, R>(request: Effect.Effect<A, string | HubRequestError, R>) {
+  return request.pipe(Effect.match({ onSuccess: () => SaveState.Saved(), onFailure: saveFailure }));
 }
 
 export function SaveStatus<M>(h: Html.H<M>, { state }: { state: SaveState }) {

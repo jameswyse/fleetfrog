@@ -58,6 +58,24 @@ export class HubRequestUnconfirmed extends Schema.TaggedError<
 
 export type HubRequestError = HubRequestFailed | HubRequestUnconfirmed;
 
+export function requestError(cause: Cause.Cause<DashboardError | string>): HubRequestError {
+  const error = Cause.findError(cause);
+
+  if (Result.isFailure(error)) {
+    return new HubRequestUnconfirmed();
+  }
+
+  const failure = error.success;
+
+  if (Predicate.isString(failure)) {
+    return new HubRequestFailed({ message: failure });
+  }
+
+  return failure._tag === "RpcClientError" || failure._tag === "StorageUnavailable"
+    ? new HubRequestUnconfirmed()
+    : new HubRequestFailed({ message: describeCause(Cause.fail(failure)) });
+}
+
 type Write<A> = (client: DashboardClient) => Effect.Effect<A, DashboardError | string>;
 
 export function makeHubClient(
@@ -73,27 +91,7 @@ export function makeHubClient(
   );
 
   function run<A>(client: DashboardClient, call: Write<A>) {
-    return call(client).pipe(
-      Effect.catchCause((cause) => {
-        const error = Cause.findError(cause);
-
-        if (Result.isFailure(error)) {
-          return Effect.fail(new HubRequestUnconfirmed());
-        }
-
-        const failure = error.success;
-
-        if (Predicate.isString(failure)) {
-          return Effect.fail(new HubRequestFailed({ message: failure }));
-        }
-
-        return Effect.fail(
-          failure._tag === "RpcClientError" || failure._tag === "StorageUnavailable"
-            ? new HubRequestUnconfirmed()
-            : new HubRequestFailed({ message: describeCause(Cause.fail(failure)) }),
-        );
-      }),
-    );
+    return call(client).pipe(Effect.catchCause((cause) => Effect.fail(requestError(cause))));
   }
 
   const request = Effect.fn("Hub.request")(function* <A>(

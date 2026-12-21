@@ -6,7 +6,10 @@ import { Html } from "effect/ui/html";
 import { formatAge, speakAge, formatRelative } from "./formatRelativeTime.ts";
 
 const absolute = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-class Now extends Query.StreamService<Now>()("web/Now", { args: {}, success: Schema.Number }) {
+export class Now extends Query.StreamService<Now>()("web/Now", {
+  args: {},
+  success: Schema.Number,
+}) {
   static readonly layer = this.toLayer(() =>
     Stream.fromEffect(Clock.currentTimeMillis).pipe(Stream.repeat(Schedule.spaced("15 seconds"))),
   );

@@ -13,6 +13,7 @@ import {
   CurrentLayout,
   RepositoryLayoutService,
 } from "./features/projects/RepositoryLayoutService.ts";
+import { pollingLayer } from "./features/settings/scanning/Polling.ts";
 import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
 import { CurrentSession, SessionService } from "./rpc/SessionService.ts";
 
@@ -26,6 +27,7 @@ const services = Layer.merge(PreferencesService.layer, RepositoryLayoutService.l
 );
 
 const dashboard = Layer.mergeAll(
+  pollingLayer,
   CurrentSession.layer,
   LiveFleet.layer,
   LiveRuns.layer,

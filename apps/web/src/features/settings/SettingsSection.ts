@@ -1,7 +1,7 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-export function SettingsSection<M, R>(
+export function SettingsSection<M, R = never>(
   h: Html.H<M>,
   {
     title,
@@ -23,7 +23,7 @@ export function SettingsSection<M, R>(
   );
 }
 
-export function SettingsRow<M, R>(
+export function SettingsRow<M, R = never>(
   h: Html.H<M>,
   {
     title,
@@ -57,7 +57,7 @@ export function SettingsRow<M, R>(
     );
 }
 
-export function SidePanel<M, R>(
+export function SidePanel<M, R = never>(
   h: Html.H<M>,
   { title, children }: { title: string; children: View.Children<M, R> },
 ) {
@@ -67,7 +67,7 @@ export function SidePanel<M, R>(
   );
 }
 
-export function SideDetail<M, R>(
+export function SideDetail<M, R = never>(
   h: Html.H<M>,
   { term, children }: { term: string; children: View.Children<M, R> },
 ) {
