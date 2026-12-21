@@ -6,17 +6,25 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { FleetSettings } from "./FleetSettings.ts";
+import { FleetPage } from "./FleetPage.ts";
 import { offline, machine, fleet, live, unconfirmedHub, unconfirmed } from "./testFleet.ts";
 
+test("pairing is available before the hub reports its machines", () => {
+  const scene = HtmlScene.start(FleetPage, { route: AppRoute.Fleet() });
+  assert.equal(
+    scene.get(HtmlLocator.role("link", { name: "Pair a machine" })).attrs?.href,
+    "/fleet/pair",
+  );
+});
+
 test("the row links to the paired machine even before its first connection", () => {
-  const scene = HtmlScene.start(FleetSettings, { route: AppRoute.Fleet() }).loaded(
+  const scene = HtmlScene.start(FleetPage, { route: AppRoute.Fleet() }).loaded(
     "fleet",
     live({ ...fleet, machines: [offline] }),
   );
 
   assert(scene.query(HtmlLocator.role("link", { name: "studio" })));
-  assert(scene.query(Locator.attr("href", "/settings/fleet/" + offline.id)));
+  assert(scene.query(Locator.attr("href", "/fleet/" + offline.id)));
   assert(scene.query(Locator.text("Never connected")));
 });
 
@@ -26,10 +34,24 @@ test(
     Effect.gen(function* () {
       const state = yield* SubscriptionRef.make(live({ ...fleet, machines: [] }));
       yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(FleetSettings, { route: AppRoute.Fleet() });
+        const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet() });
         const link = HtmlLocator.role("link", { name: "studio" });
         yield* play.expect(link).toBeAbsent();
-        yield* SubscriptionRef.set(state, live(fleet));
+        yield* SubscriptionRef.set(
+          state,
+          live({
+            ...fleet,
+            machines: [
+              machine,
+              {
+                ...offline,
+                customName: "Laptop",
+                connection: { _tag: "Offline", lastSeenAt: machine.pairedAt },
+              },
+            ],
+          }),
+        );
+        yield* play.expect(HtmlLocator.role("link", { name: "Laptop" })).toExist();
         yield* play.expect(link).toExist();
         yield* play.click(HtmlLocator.role("button", { name: /Update 1 agent/ }));
         assert(play.root.query(Locator.text(unconfirmed)));

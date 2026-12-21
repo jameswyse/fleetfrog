@@ -5,10 +5,10 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
 import { SaveStatus } from "../SaveState.ts";
-import { waitingForHub } from "../settingsFleet.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { Name, CurrentPolling, IntervalsState, SavePolling } from "./Polling.ts";
 

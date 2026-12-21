@@ -1,7 +1,7 @@
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { Tier } from "@fleetfrog/protocol/domain/action";
 
-import { shortProcessorName } from "../settings/fleet/systemFormat.ts";
+import { shortProcessorName } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -11,7 +11,10 @@ export function ConnectionText<M>(h: Html.H<M>, { machine }: { readonly machine:
   const { connection } = machine;
 
   if (connection._tag === "Online") {
-    return h.span.children("Online since ", RelativeTime(h, { props: { at: connection.since } }));
+    return h.span.children(
+      "Online since ",
+      RelativeTime(h, { key: machine.id, props: { at: connection.since } }),
+    );
   }
 
   if (connection.lastSeenAt === null) {
@@ -20,7 +23,7 @@ export function ConnectionText<M>(h: Html.H<M>, { machine }: { readonly machine:
 
   return h.span.children(
     "Offline, last seen ",
-    RelativeTime(h, { props: { at: connection.lastSeenAt } }),
+    RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
   );
 }
 

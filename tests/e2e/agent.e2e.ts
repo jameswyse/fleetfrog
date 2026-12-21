@@ -66,7 +66,7 @@ test("[agent] find a machine's configuration without changing it", async ({
 }) => {
   await app.open("/");
   await agent.act(
-    "Open Settings, then Fleet, then E2E machine's settings. Inspect its configuration and leave it unchanged.",
+    "Open Fleet, then E2E machine's settings. Inspect its configuration and leave it unchanged.",
   );
   await expect(screen.getByRole("textbox", { name: "Display name", exact: true })).toHaveValue(
     "E2E machine",

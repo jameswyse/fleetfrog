@@ -6,14 +6,14 @@ import { Html } from "effect/ui/html";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 
+import { SideDetail, SidePanel } from "../settings/SettingsSection.ts";
 import {
   describeDisk,
   describeProcessorCount,
   formatMemory,
   formatMemoryInUse,
   shortProcessorName,
-} from "../settings/fleet/systemFormat.ts";
-import { SideDetail, SidePanel } from "../settings/SettingsSection.ts";
+} from "./systemFormat.ts";
 import { LoadPills, UsageBar } from "./SystemMeters.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -140,7 +140,6 @@ export function SystemPanel<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
             : LoadPills(h, {
                 loadAverage: usage.loadAverage,
                 cores: system.cpu.cores,
-                labels: "Labelled",
               }),
         ],
       }),

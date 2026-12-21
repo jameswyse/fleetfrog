@@ -95,7 +95,7 @@ export const AppShell = Html.component({
             "aria-current": path === href || path.startsWith(href + "/") ? "page" : undefined,
           })
           .class(
-            "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink",
+            "flex items-center gap-1.5 rounded-md px-2 py-1.5 sm:px-3 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink",
           )
           .children(
             label,
@@ -139,16 +139,17 @@ export const AppShell = Html.component({
                     .class("flex flex-wrap gap-1")
                     .children(
                       user && link(AppRoute.Projects.href(), "Projects"),
+                      admin &&
+                        link(
+                          AppRoute.Fleet.href(),
+                          "Fleet",
+                          fleet !== null && agentsBehindHub(fleet) > 0,
+                        ),
                       link(AppRoute.Repositories.href(), "Repos"),
                       user && link(AppRoute.History.href(), "History"),
                       admin && link(AppRoute.Cleanup.href(), "Cleanup"),
                       link(AppRoute.Activity.href(), "Activity"),
-                      admin &&
-                        link(
-                          AppRoute.Settings.href(),
-                          "Settings",
-                          fleet !== null && agentsBehindHub(fleet) > 0,
-                        ),
+                      admin && link(AppRoute.Settings.href(), "Settings"),
                     ),
                 ),
               h.div.class("ms-auto flex flex-wrap items-center gap-x-4 gap-y-2").children(

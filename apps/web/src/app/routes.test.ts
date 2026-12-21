@@ -31,16 +31,22 @@ test("a signed-in owner can manage groups without administration access", () => 
     assert.equal(redirectFor(parse(path), "Open"), "/");
   }
 
-  for (const path of ["/settings/authentication/users", "/settings/fleet/pair", "/cleanup/trash"]) {
+  for (const path of [
+    "/settings/authentication/users",
+    "/fleet",
+    "/fleet/pair",
+    "/fleet/f5e72945-9dfe-4537-9617-cd0af1b41e7c",
+    "/cleanup/trash",
+  ]) {
     assert.equal(redirectFor(parse(path), "user"), "/");
     assert.equal(redirectFor(parse(path), "admin"), null);
   }
 });
 
 test("the pairing form takes precedence over a machine detail route", () => {
-  assert.equal(parse("/settings/fleet/pair")._tag, "Pair");
+  assert.equal(parse("/fleet/pair")._tag, "Pair");
   const machineId = "f5e72945-9dfe-4537-9617-cd0af1b41e7c";
-  assert.deepEqual(parse("/settings/fleet/" + machineId).params, { machineId });
+  assert.deepEqual(parse("/fleet/" + machineId).params, { machineId });
 });
 
 test("repository links preserve numeric and quoted search text", () => {

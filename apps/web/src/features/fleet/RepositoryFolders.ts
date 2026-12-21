@@ -142,11 +142,11 @@ function row(
 
   return h.li
     .key(path)
-    .class("flex min-h-11 items-center gap-3 px-3 py-1.5 text-sm")
+    .class("flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm")
     .children(
       Icon(h, Folder, "size-4 text-ink-muted"),
       h.span
-        .class("min-w-0 flex-1")
+        .class("min-w-0 grow basis-36")
         .children(
           h.span.attr("title", path).class("block truncate font-mono text-[13px]").children(path),
           creation?._tag === "Failed" &&

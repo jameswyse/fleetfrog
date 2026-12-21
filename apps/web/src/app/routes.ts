@@ -59,9 +59,9 @@ export const AppRoute = Route.union({
   Oidc: Route.make("/settings/authentication/oidc", {
     search: { enable: Schema.optionalKey(Schema.Boolean) },
   }),
-  Fleet: Route.make("/settings/fleet"),
-  Pair: Route.make("/settings/fleet/pair"),
-  Machine: Route.make("/settings/fleet/:machineId", { params: { machineId: MachineId } }),
+  Fleet: Route.make("/fleet"),
+  Pair: Route.make("/fleet/pair"),
+  Machine: Route.make("/fleet/:machineId", { params: { machineId: MachineId } }),
   NotFound: Route.make("/*"),
 });
 export type AppRoute = typeof AppRoute.Type;
