@@ -6,6 +6,10 @@ import type { Role } from "@fleetfrog/protocol/domain/user";
 
 const adminPath = /^\/(settings|fleet|cleanup)(\/|$)/u;
 
+export function startPage(access: Role | "Open") {
+  return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
+}
+
 export function redirectFor(
   route: AppRoute,
   access: Role | "SignedOut" | "Open" | "Unreachable",
@@ -21,7 +25,7 @@ export function redirectFor(
       : AppRoute.Login.href({ search: { redirect: AppRoute.print(route) + hash } });
   }
 
-  const start = access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
+  const start = startPage(access);
 
   if (route._tag === "Home") {
     return start;

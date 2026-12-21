@@ -153,6 +153,23 @@ test(
 );
 
 test(
+  "the logo opens the first page in the navigation without a redirect",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, session } = yield* dashboard(AppRoute.Account());
+      const navigation = HtmlLocator.role("navigation", { name: "Main" });
+      const logo = HtmlLocator.role("link", { name: "FleetFrog" });
+      yield* SubscriptionRef.set(session, signedIn("admin"));
+      yield* play.expect(navigation).toHaveText(/^Fleet/);
+      yield* play.expect(logo).toHaveAttribute("href", "/fleet");
+      yield* SubscriptionRef.set(session, signedIn("user"));
+      yield* play.expect(HtmlLocator.role("link", { name: /^Fleet\b/ })).toBeAbsent();
+      assert.equal(play.root.get(logo).attrs?.href, "/repos");
+    }),
+  ),
+);
+
+test(
   "losing admin access closes pairing and removes Fleet from navigation",
   testEffect(() =>
     Effect.gen(function* () {
