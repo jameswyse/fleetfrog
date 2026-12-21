@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine;
-use serde_json::{Value, json};
+use serde_json::Value;
 use url::Url;
 
 use crate::audit::{self, AuditEntry};
@@ -12,6 +12,7 @@ use crate::config::{AgentConfig, ConfigUnavailable, ensure_config_writable, save
 use crate::http::open_stream;
 use crate::hub::{hub_endpoint, post_json, tls};
 use crate::machine::{read_machine_info, suggest_discovery_roots};
+use crate::protocol::AgentRequest;
 
 pub enum PairError {
     Refused(String),
@@ -82,6 +83,38 @@ async fn fetch_pinned_certificate(url: &Url, fingerprint: &str) -> Result<String
     }
 }
 
+pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
+    if exit.get("_tag").and_then(Value::as_str) != Some("Success") {
+        let causes = exit
+            .get("cause")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let invalid = causes.iter().any(|cause| {
+            cause.pointer("/error/_tag").and_then(Value::as_str) == Some("InvalidPairingCode")
+        });
+
+        return Err(if invalid {
+            PairError::InvalidPairingCode
+        } else {
+            PairError::HubUnreachable(format!("The hub couldn't pair this machine: {exit}"))
+        });
+    }
+
+    let text = |key: &str| {
+        exit.pointer(&format!("/value/{key}"))
+            .and_then(Value::as_str)
+            .map(String::from)
+    };
+    let (Some(machine_id), Some(token)) = (text("machineId"), text("token")) else {
+        return Err(PairError::HubUnreachable(
+            "The hub's answer has no credentials".into(),
+        ));
+    };
+
+    Ok((machine_id, token))
+}
+
 /// Redeems a pairing string with the hub and saves the resulting credentials. Returns the
 /// machine's id.
 pub async fn pair_with_hub(pairing_string: &str, insecure: bool) -> Result<String, PairError> {
@@ -120,13 +153,12 @@ pub async fn pair_with_hub(pairing_string: &str, insecure: bool) -> Result<Strin
     ensure_config_writable().map_err(PairError::ConfigUnavailable)?;
 
     let info = read_machine_info().await;
-    let request = json!({
-        "_tag": "Request",
-        "id": 0,
-        "tag": "Pair",
-        "payload": { "code": invite.code, "info": info, "suggestedRoots": suggest_discovery_roots() },
-        "headers": [],
-    });
+    let request = AgentRequest::Pair {
+        code: invite.code,
+        info,
+        suggested_roots: suggest_discovery_roots(),
+    }
+    .message(0);
     let (status, body) = post_json(
         &hub_endpoint(&url, "pair"),
         certificate_pem.as_deref(),
@@ -151,33 +183,7 @@ pub async fn pair_with_hub(pairing_string: &str, insecure: bool) -> Result<Strin
             PairError::HubUnreachable(format!("The hub answered with status {status}"))
         })?;
 
-    if exit.get("_tag").and_then(Value::as_str) != Some("Success") {
-        let causes = exit
-            .get("cause")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let invalid = causes.iter().any(|cause| {
-            cause.pointer("/error/_tag").and_then(Value::as_str) == Some("InvalidPairingCode")
-        });
-
-        return Err(if invalid {
-            PairError::InvalidPairingCode
-        } else {
-            PairError::HubUnreachable(format!("The hub couldn't pair this machine: {exit}"))
-        });
-    }
-
-    let text = |key: &str| {
-        exit.pointer(&format!("/value/{key}"))
-            .and_then(Value::as_str)
-            .map(String::from)
-    };
-    let (Some(machine_id), Some(token)) = (text("machineId"), text("token")) else {
-        return Err(PairError::HubUnreachable(
-            "The hub's answer has no credentials".into(),
-        ));
-    };
+    let (machine_id, token) = credentials(exit)?;
 
     save_agent_config(&AgentConfig {
         agent_url: invite.agent_url.clone(),

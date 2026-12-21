@@ -327,6 +327,7 @@ pub fn succeeded(result: ActionResult) -> ActionOutcome {
     ActionOutcome::Succeeded { result }
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "_tag")]
 pub enum ActionUpdate {
@@ -340,6 +341,7 @@ pub enum ActionUpdate {
     },
 }
 
+#[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
@@ -371,6 +373,7 @@ impl RepositoryIdentity {
     }
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangedFile {
@@ -380,12 +383,14 @@ pub struct ChangedFile {
     pub unstaged: &'static str,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Capped<T> {
     pub items: Vec<T>,
     pub total: Count,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Upstream {
     pub name: String,
@@ -394,6 +399,7 @@ pub struct Upstream {
     pub gone: bool,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag")]
 pub enum Head {
@@ -425,6 +431,7 @@ pub struct Commit {
     pub committed_at: Utc,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct BranchTip {
@@ -436,6 +443,7 @@ pub struct BranchTip {
     pub local_commits: Count,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct LocalBranch {
     pub name: String,
@@ -443,6 +451,7 @@ pub struct LocalBranch {
     pub tip: Option<BranchTip>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Stash {
     pub index: Count,
@@ -450,6 +459,7 @@ pub struct Stash {
     pub sha: Option<String>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DeletedBranch {
@@ -460,6 +470,7 @@ pub struct DeletedBranch {
     pub deleted_at: Utc,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DroppedStash {
@@ -497,6 +508,7 @@ pub fn parse_deleted_ref(r#ref: &str) -> Option<(String, i64)> {
     Some((name.to_string(), millis.parse().ok()?))
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorktreeState {
     Present,
@@ -504,6 +516,7 @@ pub enum WorktreeState {
     Broken,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct LinkedWorktree {
     pub path: String,
@@ -511,6 +524,7 @@ pub struct LinkedWorktree {
     pub state: WorktreeState,
 }
 
+#[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GitStatus {
@@ -528,6 +542,7 @@ pub struct GitStatus {
     pub last_fetched_at: Option<Utc>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct MergedPullRequest {
     pub number: Count,
@@ -536,6 +551,7 @@ pub struct MergedPullRequest {
     pub sha: String,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct PullRequest {
     pub number: Count,
@@ -545,6 +561,7 @@ pub struct PullRequest {
     pub draft: bool,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct GithubState {
@@ -556,6 +573,7 @@ pub struct GithubState {
     pub checked_at: Utc,
 }
 
+#[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag")]
 pub enum CheckoutStatus {
@@ -563,6 +581,7 @@ pub enum CheckoutStatus {
     Failed { message: String },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum Worktree {
@@ -570,6 +589,7 @@ pub enum Worktree {
     Linked { main_path: String },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum Placement {
@@ -580,6 +600,7 @@ pub enum Placement {
     },
 }
 
+#[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Checkout {
@@ -618,6 +639,7 @@ pub struct TrashedCheckout {
     pub worktrees: Vec<TrashedWorktree>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SizedPath {
@@ -625,6 +647,7 @@ pub struct SizedPath {
     pub size_bytes: Count,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag")]
 pub enum RemoteCheck {
@@ -633,12 +656,14 @@ pub enum RemoteCheck {
     Unreachable { message: String },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct UnpushedBranch {
     pub name: String,
     pub commits: Count,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Inspection {
@@ -673,12 +698,14 @@ impl Inspection {
     }
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct MissingWorktree {
     pub parent_missing: bool,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInspection {
@@ -694,6 +721,7 @@ pub struct WorktreeInspection {
     pub caches: Vec<SizedPath>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "_tag")]
 pub enum InspectionResult {
@@ -704,6 +732,7 @@ pub enum InspectionResult {
 
 // Folders.
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag")]
 pub enum FolderOutcome {
@@ -712,6 +741,7 @@ pub enum FolderOutcome {
     Failed { message: String },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FolderStatus {
     Folder,
@@ -719,6 +749,7 @@ pub enum FolderStatus {
     NotFolder,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct ReportedRoot {
     pub path: String,
@@ -727,6 +758,7 @@ pub struct ReportedRoot {
 
 // Machines.
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "_tag")]
 pub enum GithubCli {
@@ -734,24 +766,28 @@ pub enum GithubCli {
     Unavailable { reason: String },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct MachineModel {
     pub name: String,
     pub detail: Option<String>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 pub struct Cpu {
     pub model: String,
     pub cores: Count,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 pub struct Versions {
     pub node: Option<String>,
     pub git: Option<String>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemInfo {
@@ -766,6 +802,7 @@ pub struct SystemInfo {
     pub versions: Versions,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Disk {
@@ -774,6 +811,7 @@ pub struct Disk {
     pub purgeable_bytes: u64,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemUsage {
@@ -783,6 +821,7 @@ pub struct SystemUsage {
     pub sampled_at: Utc,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct MachineInfo {
@@ -798,12 +837,14 @@ pub struct MachineInfo {
 
 // T3 Code.
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct T3CodeSchema {
     pub migration: i64,
     pub name: String,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag")]
 pub enum ProjectIcon {
@@ -813,6 +854,7 @@ pub enum ProjectIcon {
     Image { id: String },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeProject {
@@ -824,6 +866,7 @@ pub struct T3CodeProject {
     pub updated_at: Utc,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum T3CodeThreadState {
     Working,
@@ -831,6 +874,7 @@ pub enum T3CodeThreadState {
     Idle,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeThread {
@@ -844,6 +888,7 @@ pub struct T3CodeThread {
     pub updated_at: Utc,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum T3CodeReading {
@@ -861,6 +906,7 @@ pub enum T3CodeReading {
     },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeServer {
@@ -870,6 +916,7 @@ pub struct T3CodeServer {
     pub service_managed: bool,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeProvider {
@@ -880,6 +927,7 @@ pub struct T3CodeProvider {
     pub signed_in: bool,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct T3CodeStatus {
     pub database: String,
@@ -888,6 +936,7 @@ pub struct T3CodeStatus {
     pub providers: Vec<T3CodeProvider>,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectIconFile {
@@ -898,6 +947,7 @@ pub struct ProjectIconFile {
 
 // Hub commands and reports.
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSchedule {
@@ -906,6 +956,7 @@ pub struct AgentSchedule {
     pub github_seconds: u64,
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeAgentSettings {
@@ -913,6 +964,7 @@ pub struct T3CodeAgentSettings {
     pub project_icons: bool,
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Configuration {
@@ -924,6 +976,7 @@ pub struct Configuration {
     pub t3_code: Option<T3CodeAgentSettings>,
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Debug)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum HubCommand {
@@ -955,6 +1008,7 @@ pub enum HubCommand {
     },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag")]
 pub enum T3CodeUpdateOutcome {
@@ -962,6 +1016,7 @@ pub enum T3CodeUpdateOutcome {
     Failed { message: String },
 }
 
+#[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum ScanReport {
@@ -1168,6 +1223,7 @@ pub enum HistoryTool {
     ClaudeCode,
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HistorySource {
@@ -1186,6 +1242,7 @@ pub struct HistoryPosition {
     pub chain: String,
 }
 
+#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize)]
 #[serde(tag = "_tag")]
 pub enum HistoryReply {
@@ -1194,3 +1251,84 @@ pub enum HistoryReply {
     Denied,
     Unavailable,
 }
+
+#[derive(Serialize)]
+#[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
+#[serde(tag = "tag", content = "payload", rename_all_fields = "camelCase")]
+pub enum AgentRequest {
+    Pair {
+        code: String,
+        info: MachineInfo,
+        suggested_roots: Vec<String>,
+    },
+    Connect {
+        info: MachineInfo,
+        capabilities: AgentCapabilities,
+    },
+    Report {
+        report: ScanReport,
+    },
+    Advertise {
+        capabilities: AgentCapabilities,
+    },
+    ReportAction {
+        run_id: String,
+        update: ActionUpdate,
+    },
+    ReportFolder {
+        request_id: String,
+        outcome: FolderOutcome,
+    },
+    ReportUsage {
+        usage: SystemUsage,
+    },
+    ReportInspection {
+        request_id: String,
+        result: InspectionResult,
+    },
+    HistorySource {
+        source: String,
+        version: u8,
+    },
+    HistoryPosition(HistoryKey),
+    HistoryBatch {
+        #[serde(flatten)]
+        key: HistoryKey,
+        target: usize,
+        position: HistoryPosition,
+        pieces: Vec<String>,
+    },
+    Heartbeat(()),
+    TargetVersion(()),
+    ReportUpdateFailure {
+        version: String,
+        message: String,
+    },
+    ReportT3CodeUpdate {
+        version: String,
+        outcome: T3CodeUpdateOutcome,
+    },
+}
+
+#[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(Deserialize))]
+pub struct HistoryKey {
+    pub version: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<HistoryTool>,
+    pub source: String,
+    pub session: String,
+}
+
+impl AgentRequest {
+    pub fn message(self, id: u64) -> serde_json::Value {
+        let mut message = serde_json::json!(self);
+        message["_tag"] = "Request".into();
+        message["id"] = id.into();
+        message["headers"] = serde_json::json!([]);
+        message
+    }
+}
+
+#[cfg(test)]
+mod wire_fixtures;

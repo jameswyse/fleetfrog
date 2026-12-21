@@ -1,7 +1,6 @@
 use std::io;
 
 use ring::digest::{Context, SHA256};
-use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::{
@@ -9,7 +8,7 @@ use super::{
     request,
 };
 use crate::hub::rpc::HubClient;
-use crate::protocol::{HistoryPosition, HistoryReply, HistoryTool};
+use crate::protocol::{AgentRequest, HistoryKey, HistoryPosition, HistoryReply, HistoryTool};
 
 const PIECE_BYTES: usize = 4096;
 const BATCH_BYTES: usize = 12 * 1024;
@@ -101,10 +100,9 @@ const STOPPED: &str =
 
 async fn position(
     client: &HubClient,
-    tag: &str,
-    payload: serde_json::Value,
+    payload: AgentRequest,
 ) -> Result<Option<HistoryPosition>, &'static str> {
-    let reply = request(client, tag, payload).await.ok_or(STOPPED)?;
+    let reply = request(client, payload).await.ok_or(STOPPED)?;
     match serde_json::from_value(reply).map_err(|_| STOPPED)? {
         HistoryReply::Position { position } => Ok(Some(position)),
         HistoryReply::Held => Ok(None),
@@ -119,13 +117,18 @@ pub(super) async fn run(
 ) -> Result<(), &'static str> {
     let mut held = 0;
     for (session, file) in preview.sessions {
-        let key = match file.tool {
-            HistoryTool::Codex => json!({"version":2,"source":source,"session":session}),
-            HistoryTool::ClaudeCode => {
-                json!({"version":3,"tool":file.tool,"source":source,"session":session})
-            }
+        let (version, tool) = match file.tool {
+            HistoryTool::Codex => (2, None),
+            HistoryTool::ClaudeCode => (3, Some(file.tool)),
         };
-        let Some(resume) = position(client, "HistoryPosition", key.clone()).await? else {
+        let key = HistoryKey {
+            source: source.into(),
+            session,
+            version,
+            tool,
+        };
+        let Some(resume) = position(client, AgentRequest::HistoryPosition(key.clone())).await?
+        else {
             held += 1;
             continue;
         };
@@ -134,11 +137,13 @@ pub(super) async fn run(
         let read = tokio::task::spawn_blocking(move || batches(file, resume, sender));
         let mut rejected = false;
         while let Some(batch) = receiver.recv().await {
-            let mut payload = key.clone();
-            payload["target"] = json!(target);
-            payload["position"] = json!(batch.start);
-            payload["pieces"] = json!(batch.pieces);
-            match position(client, "HistoryBatch", payload).await? {
+            let payload = AgentRequest::HistoryBatch {
+                key: key.clone(),
+                target,
+                position: batch.start,
+                pieces: batch.pieces,
+            };
+            match position(client, payload).await? {
                 Some(end) if end == batch.end => (),
                 Some(_) => return Err(STOPPED),
                 None => {

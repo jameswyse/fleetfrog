@@ -8,7 +8,7 @@ use crate::{
     config::{AgentConfig, load_policy},
     hub::rpc::HubClient,
     paths,
-    protocol::{HistorySource, HistoryTool},
+    protocol::{AgentRequest, HistorySource, HistoryTool},
 };
 use preview::{Preview, preview};
 use std::io::{self, IsTerminal, Write};
@@ -19,18 +19,11 @@ pub enum Operation {
     Import,
 }
 
-async fn request(
-    client: &HubClient,
-    tag: &str,
-    payload: serde_json::Value,
-) -> Option<serde_json::Value> {
-    tokio::time::timeout(
-        std::time::Duration::from_secs(45),
-        client.call(tag, Some(payload)),
-    )
-    .await
-    .ok()?
-    .ok()
+async fn request(client: &HubClient, request: AgentRequest) -> Option<serde_json::Value> {
+    tokio::time::timeout(std::time::Duration::from_secs(45), client.call(request))
+        .await
+        .ok()?
+        .ok()
 }
 
 pub async fn run(
@@ -50,8 +43,7 @@ pub async fn run(
         let read_source = async || {
             let reply = request(
                 &client,
-                "HistorySource",
-                serde_json::json!({"source":source,"version":3}),
+                AgentRequest::HistorySource { source: source.into(), version: 3 },
             )
             .await
             .ok_or(UNAVAILABLE)?;

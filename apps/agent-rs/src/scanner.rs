@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream;
-use serde_json::json;
 use tokio::sync::watch;
 
 use crate::actions::archive::Folders;
@@ -16,7 +15,7 @@ use crate::git::{self, CheckoutLocation};
 use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
 use crate::protocol::{
-    Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot, ScanReport,
+    AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot, ScanReport,
     T3CodeAgentSettings, T3CodeReading,
 };
 use crate::store;
@@ -109,7 +108,7 @@ impl Scanner {
 
     async fn report(&self, report: ScanReport) -> Result<(), String> {
         self.client
-            .call("Report", Some(json!({ "report": report })))
+            .call(AgentRequest::Report { report })
             .await
             .map(|_| ())
             .map_err(|error| error.to_string())
