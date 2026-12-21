@@ -53,7 +53,7 @@ pnpm exec bash tools/hosting/host.sh check
 
 For a manager without internet access, build the images on a trusted machine of the same architecture. Transfer the Postgres, Node and hub images with `docker save` and `docker load` in place of the pull and build commands. Keep the same tags and use the same checkout and lockfile.
 
-Sign-in starts before Projects. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. The runner cannot read hub tables. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
+Setup uses the memory store while the owner enables sign-in. The private and published installations use the cluster store by default. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. The runner cannot read hub tables. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
 
 Keep `owner.json` out of backups. Confirm you can sign in with the saved password before deleting the temporary file. On a disposable manager you can [verify a synthetic installation without publishing](design/projects-cluster.md#check-a-disposable-manager-without-publishing).
 
@@ -92,6 +92,14 @@ Confirm the machine appears online in Fleet. The service uses systemd on Linux a
 
 ## Back up both applications
 
+If the backup must exclude a project's Domain log, have the owner confirm erasure before stopping the hub. The project can disappear from the dashboard while erasure is still running.
+
+1. Before deleting the project, open the dashboard in Firefox and open the [Network Monitor](https://source.firefox.dev/docs/devtools-user/network_monitor/request_list/index.html). Keep it open.
+2. Delete the project in the dashboard. Select the `POST /rpc/projects` request whose JSON body has `"_tag": "Delete"`. Check the project ID.
+3. Check the response for `"status": "Saved"`. If it says `CatchingUp` or the reply was lost, right-click that request and choose **Resend**. Check the new response. Resending preserves the project ID, command ID and revision.
+
+If the owner no longer has the request or cannot confirm `Saved`, treat the backup as potentially containing the project. Older backups and separately retained session history can still contain project details.
+
 Stop client writes first. Use the same checkout and lockfile as the installation and a fresh backup directory. The command stops both applications, keeps Postgres running for the dump and leaves the applications offline.
 
 ```sh
@@ -118,6 +126,23 @@ Repeat the [hub image step](#prepare-the-manager) from the new checkout to repla
 pnpm exec bash tools/hosting/host.sh upgrade
 pnpm exec bash tools/hosting/host.sh check
 ```
+
+### Reset a v1 trial's old Projects log
+
+The upgrade stops if it finds the old snapshot log. This version cannot migrate that log. A memory trial resets its projects when the hub restarts. For a cluster trial, keep the stopped backup and confirm that the hub and runner are both stopped. Run the following only on the dedicated trial manager after the old log warning. It **erases all projects and runner state**. The hub keeps its users, grants, machines and imported history.
+
+```sh
+pnpm exec docker service ls
+pnpm exec docker exec "$(pnpm exec docker ps -q --filter label=com.docker.swarm.service.name=postgres)" \
+  psql -X -v ON_ERROR_STOP=1 -U postgres -d fleetfrog -1 \
+  -c 'DROP SCHEMA runner CASCADE; CREATE SCHEMA runner AUTHORIZATION fleetfrog_runner;'
+pnpm exec bash tools/hosting/host.sh upgrade
+pnpm exec bash tools/hosting/host.sh check
+```
+
+Recreate projects and links with fresh IDs. Review grant selections and history approvals before publishing. Reusing a name does not reconnect earlier history or permissions. Older backups still contain the original project names, paths and account IDs.
+
+### Check the upgrade
 
 If the command reports pending project updates, it stopped before changing the installation. Run `start` from the installed checkout and keep the manager private. Wait for the last saved projects and edits to appear. Take another stopped backup in a new directory, then retry the upgrade from the new checkout.
 

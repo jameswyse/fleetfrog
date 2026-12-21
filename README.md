@@ -41,6 +41,8 @@ Admins can use everything. Users can see everything and fetch, pull, clone, swit
 
 A session lasts 30 days from the last visit.
 
+Once an owner starts a private write, including issuing a client grant, the hub records the Projects store and refuses to start with sign-in off.
+
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
 ## Add a machine

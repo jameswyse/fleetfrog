@@ -1,0 +1,32 @@
+{
+  "name": "@fleetfrog/domain",
+  "version": "0.11.4",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./Project/*": "./src/Project/*.ts",
+    "./Projects.model": "./src/Projects.model.ts",
+    "./ProjectVisible.context": "./src/ProjectVisible.context.ts"
+  },
+  "scripts": {
+    "format": "oxfmt .",
+    "format:check": "oxfmt --list-different .",
+    "lint": "oxlint .",
+    "lint:fix": "oxlint --fix .",
+    "test:invariants": "node test/verifyProject.ts",
+    "test:unit": "ubq",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@alchemy.run/domain": "2.0.0-beta.88",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@fleetfrog/testing": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "ubqtest": "catalog:"
+  }
+}

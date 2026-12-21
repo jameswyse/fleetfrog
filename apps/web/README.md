@@ -6,7 +6,7 @@ React remains the default until the last page moves. Run commands from the repos
 FLEETFROG_EFFECT_UI=1 pnpm --filter @fleetfrog/web dev --host 0.0.0.0
 ```
 
-Set `FLEETFROG_HUB_URL` to proxy another hub. Use a signed-in account on a hub with Projects enabled to visit Projects, History and project groups. For local setup see [the Projects guide](../../docs/design/projects-prototype.md). Use the memory store for development.
+Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects`, `/history` and `/settings/groups`. For local setup see [the Projects guide](../../docs/design/projects-prototype.md). Use the memory store for development.
 
 ## Replace the placeholder
 

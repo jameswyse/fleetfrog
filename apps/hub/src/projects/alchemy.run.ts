@@ -43,7 +43,7 @@ export default Alchemy.Stack(
               ]
             : [],
         environment:
-          mode === "bootstrap" ? environment : { ...environment, FLEETFROG_PROJECTS: "cluster" },
+          mode === "bootstrap" ? { ...environment, FLEETFROG_PROJECTS: "memory" } : environment,
       },
       Effect.void.pipe(Effect.provide(projects)),
     );

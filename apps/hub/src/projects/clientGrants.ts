@@ -9,6 +9,7 @@ import { ProjectError } from "@fleetfrog/protocol/projects";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { checkHistoryAccess } from "../history/manage.ts";
+import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { ProjectStore } from "./store.ts";
 
@@ -35,18 +36,33 @@ export const signedIn = Effect.fn("Projects.session")(function* (
   intent?: "write",
 ) {
   const sessions = yield* DashboardSessions;
-
-  const viewer = yield* sessions
-    .viewer(request.headers, intent)
-    .pipe(Effect.catchTag("NotSignedIn", () => Effect.fail(denied)));
-
   const expected = request.headers["x-fleetfrog-owner"];
 
-  if (viewer._tag !== "SignedIn" || (expected !== undefined && expected !== viewer.userId)) {
-    return yield* denied;
+  const owner = sessions.viewer(request.headers, intent).pipe(
+    Effect.catchTag("NotSignedIn", () => Effect.fail(denied)),
+    Effect.flatMap((viewer) =>
+      viewer._tag === "SignedIn" && (expected === undefined || expected === viewer.userId)
+        ? Effect.succeed(viewer.userId)
+        : Effect.fail(denied),
+    ),
+  );
+
+  if (intent !== "write") {
+    return yield* owner;
   }
 
-  return viewer.userId;
+  const sql = yield* SqlClient.SqlClient;
+  const { projects } = yield* HubConfig;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`lock table settings in share mode`;
+      const userId = yield* owner;
+      yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
+
+      return userId;
+    }),
+  );
 });
 
 export const authorize = Effect.fn(
@@ -54,12 +70,16 @@ export const authorize = Effect.fn(
   diagnostic("step"),
 )(function* (
   request: HttpServerRequest.HttpServerRequest,
-  scope: "projects" | "history" = "projects",
+  operation: "readProjects" | "readHistory" | "editProjects" = "readProjects",
 ) {
   const header = request.headers.authorization;
 
   if (header === undefined) {
-    return { owner: yield* signedIn(request), access: "edit" as const, projects: "all" as const };
+    return {
+      owner: yield* signedIn(request, operation === "editProjects" ? "write" : undefined),
+      access: "edit" as const,
+      projects: "all" as const,
+    };
   }
 
   if (!header.startsWith("Bearer ")) {
@@ -69,7 +89,7 @@ export const authorize = Effect.fn(
   const sql = yield* SqlClient.SqlClient;
 
   const permission =
-    scope === "history" ? sql`and history_read for share of project_grants` : sql``;
+    operation === "readHistory" ? sql`and history_read for share of project_grants` : sql``;
 
   const [grant] = yield* sql`select owner,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner

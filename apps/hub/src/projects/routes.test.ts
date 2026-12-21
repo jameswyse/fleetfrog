@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer, Stream } from "effect";
+import { Cause, DateTime, Effect, Layer, Logger, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -62,6 +62,40 @@ test(
 );
 
 test(
+  "Projects reports storage outages separately from denied access and logs only the category",
+  liveEffect(() => {
+    const logs: string[] = [];
+    const logger = Logger.layer([Logger.map(Logger.formatJson, (line) => logs.push(line))]);
+
+    return Effect.gen(function* () {
+      const { post, signIn, database, grant } = yield* installation;
+      const cookie = yield* signIn("owner");
+      yield* grant(cookie, "edit");
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.gen(function* () {
+          yield* sql`alter table project_installation rename to offline_installation`;
+          const write = yield* post("/rpc/projects/grants", cookie, { access: "edit" });
+          assert.equal(write.status, 503);
+          assert(logs.join("").includes("SqlError"));
+          assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 503);
+          assert.equal((yield* post("/rpc/projects", cookie, null)).status, 200);
+
+          yield* sql`update settings set auth_json = 'private-malformed-row'`;
+          assert.equal((yield* post("/rpc/projects", cookie, null)).status, 503);
+        }),
+      ).pipe(Effect.provide(database));
+
+      const entries = logs.join("");
+      assert(entries.includes("SchemaError"));
+      assert(!entries.includes("private-malformed-row"));
+      const token = cookie.slice(cookie.indexOf("=") + 1);
+      assert(!entries.includes(token));
+    }).pipe(Effect.provide(logger));
+  }),
+);
+
+test(
   "a dashboard session being revoked cannot issue a new client grant",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -72,6 +106,26 @@ test(
         overlapWrites(
           sql`delete from dashboard_sessions`,
           post("/rpc/projects/grants", cookie, { access: "edit" }),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply.status, 403);
+    }),
+  ),
+);
+
+test(
+  "turning off sign-in takes precedence over a grant waiting on the settings lock",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { post, signIn, database } = yield* installation;
+      const cookie = yield* signIn("owner");
+
+      const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`lock table settings, users in share row exclusive mode`,
+          post("/rpc/projects/grants", cookie, { access: "edit" }),
+          sql`delete from dashboard_sessions`,
         ),
       ).pipe(Effect.provide(database));
 
@@ -143,11 +197,12 @@ test(
 );
 
 test(
-  "a private installation refuses anonymous administration even after disabling the feature",
+  "a private installation refuses anonymous administration",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { database, post, signIn } = yield* installation;
+      const { database, post, signIn, grant } = yield* installation;
       const cookie = yield* signIn("owner");
+      yield* grant(cookie, "edit");
       assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 409);
       assert.equal((yield* post("/rpc/projects", "", null)).status, 403);
 
@@ -158,7 +213,18 @@ test(
         ),
       ).pipe(Effect.exit);
 
-      assert.equal(override._tag, "Failure");
+      assert(override._tag === "Failure");
+      assert(Cause.pretty(override.cause).includes("Remove FLEETFROG_AUTH_MODE"));
+
+      const switched = yield* Layer.build(
+        AuthSettingsStore.layer.pipe(
+          Layer.provide(database),
+          Layer.provide(testHubConfig({ projects: "cluster" })),
+        ),
+      ).pipe(Effect.exit);
+
+      assert(switched._tag === "Failure");
+      assert(Cause.pretty(switched.cause).includes("different Projects store"));
     }),
   ),
 );
@@ -201,7 +267,7 @@ test(
         "Projects.operation",
         "Projects.authorize",
         "Projects.commit",
-        "Domain.send Project.EditProject",
+        "Domain.send Project.CreateProject",
         "Projects.view",
       ]) {
         assert.contains(body, step);
