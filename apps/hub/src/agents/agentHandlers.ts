@@ -5,7 +5,7 @@ import { AgentRpcs, CurrentMachine, ScanReport } from "@fleetfrog/protocol/agent
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { HistoryIngest } from "../history/ingest.ts";
+import { HistoryIngest } from "../history/historyIngest.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { AgentSessions } from "./agentSessions.ts";

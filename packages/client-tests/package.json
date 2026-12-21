@@ -1,0 +1,26 @@
+{
+  "name": "@fleetfrog/client-tests",
+  "version": "0.11.4",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "format": "oxfmt .",
+    "format:check": "oxfmt --list-different .",
+    "lint": "oxlint .",
+    "lint:fix": "oxlint --fix .",
+    "test:unit": "node ../../tools/database/withPostgres.ts ubq",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@fleetfrog/cli": "workspace:*",
+    "@fleetfrog/hub": "workspace:*",
+    "@fleetfrog/protocol": "workspace:*",
+    "@fleetfrog/testing": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "typescript": "catalog:",
+    "ubqtest": "catalog:"
+  }
+}

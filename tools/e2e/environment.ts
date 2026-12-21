@@ -21,9 +21,9 @@ import { Effect, Predicate, Schema, Stream } from "effect";
 
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { encodePairingString } from "../../packages/protocol/src/pairing/pairingString.ts";
+import { startPostgres } from "../database/startPostgres.ts";
 import { withDashboard } from "./dashboard.ts";
 import { startGitRemote } from "./gitRemote.ts";
-import { startPostgres } from "./postgres.ts";
 import {
   createRepositories,
   fixturePaths,

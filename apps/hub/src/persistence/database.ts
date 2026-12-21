@@ -5,7 +5,7 @@ import { Config, Effect, Layer, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
 import { HubConfig } from "../hubConfig.ts";
-import { migrations } from "./migrations/registry.ts";
+import { migrations } from "./migrations/migrations.ts";
 import { logStorageFailure } from "./storageFailure.ts";
 
 export class InvalidHubSetup extends Schema.TaggedError<

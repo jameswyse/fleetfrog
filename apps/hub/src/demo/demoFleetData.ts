@@ -310,7 +310,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
           },
         ],
         changes: [
-          ".M apps/hub/src/demo/simulatedAgent.ts",
+          ".M apps/hub/src/demo/runSimulatedAgent.ts",
           ".M apps/hub/src/main.ts",
           "?? apps/hub/src/demo/demoFleetData.ts",
         ],

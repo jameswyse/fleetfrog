@@ -8,10 +8,10 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { moveSession, purgeSession } from "../../history/manage.ts";
-import { readSession } from "../../history/read.ts";
-import { listGrants } from "../../projects/clientGrants.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { listGrants } from "../../client/clientGrants.ts";
+import { moveSession, purgeSession } from "../../history/manageHistory.ts";
+import { readSession } from "../../history/readHistory.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const grant = randomUUID();

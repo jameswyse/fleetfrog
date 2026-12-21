@@ -9,7 +9,7 @@ import { Schema } from "effect";
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { inheritedEnvironment } from "../../tools/e2e/environment.ts";
 import { fixturePaths, sandboxDirectory } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot, machineSettings } from "./support.ts";
+import { fleetSnapshot, machineSettings } from "./testFleet.ts";
 
 const directory = sandboxDirectory();
 const fixtures = fixturePaths(directory);

@@ -8,7 +8,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 

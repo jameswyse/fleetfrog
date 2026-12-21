@@ -5,7 +5,7 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
 import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
-import { cleanupEntry, selectedWorkingTree, switchBranch } from "./support.ts";
+import { cleanupEntry, selectedWorkingTree, switchBranch } from "./testFleet.ts";
 
 const fixtures = fixturePaths(sandboxDirectory());
 

@@ -1,15 +1,25 @@
 import type { DiscoveryRoot, Machine, Repository } from "./fleet.ts";
 
+function stripTrailingSlashes(path: string) {
+  let end = path.length;
+
+  while (end > 0 && path[end - 1] === "/") {
+    end--;
+  }
+
+  return path.slice(0, end);
+}
+
 export function expandHome(path: string, home: string): string {
   if (path === "~") {
     return home;
   }
 
-  return path.startsWith("~/") ? `${home.replace(/\/+$/, "")}${path.slice(1)}` : path;
+  return path.startsWith("~/") ? `${stripTrailingSlashes(home)}${path.slice(1)}` : path;
 }
 
-function withoutTrailingSlashes(path: string) {
-  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+function stripTrailingSlashesExceptRoot(path: string) {
+  return path === "/" ? path : stripTrailingSlashes(path);
 }
 
 function isBelow(path: string, folder: string) {
@@ -19,13 +29,13 @@ function isBelow(path: string, folder: string) {
 }
 
 export function isWithin(path: string, folder: string): boolean {
-  const normalised = withoutTrailingSlashes(folder);
+  const normalised = stripTrailingSlashesExceptRoot(folder);
 
   return path === normalised || isBelow(path, normalised);
 }
 
 function homeRelative(path: string, home: string) {
-  const normalisedHome = withoutTrailingSlashes(home);
+  const normalisedHome = stripTrailingSlashesExceptRoot(home);
 
   return isBelow(path, normalisedHome) ? `~${path.slice(normalisedHome.length)}` : null;
 }
@@ -39,7 +49,7 @@ export function checkFolderPath(options: {
   readonly path: string;
   readonly home: string;
 }): FolderPathCheck {
-  const path = withoutTrailingSlashes(expandHome(options.path.trim(), options.home));
+  const path = stripTrailingSlashesExceptRoot(expandHome(options.path.trim(), options.home));
 
   if (!path.startsWith("/")) {
     return { _tag: "NotAbsolute" };
@@ -75,7 +85,7 @@ export function checkCloneDestination(options: {
   const { path } = folder;
 
   const root = options.roots.find((candidate) =>
-    isBelow(path, withoutTrailingSlashes(expandHome(candidate, options.home))),
+    isBelow(path, stripTrailingSlashesExceptRoot(expandHome(candidate, options.home))),
   );
 
   if (root === undefined) {
@@ -152,7 +162,7 @@ export function suggestCloneDestination(options: {
   return defaultRoot === undefined
     ? null
     : {
-        destination: `${withoutTrailingSlashes(defaultRoot.path)}/${repository.name}`,
+        destination: `${stripTrailingSlashesExceptRoot(defaultRoot.path)}/${repository.name}`,
         root: defaultRoot,
       };
 }

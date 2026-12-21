@@ -8,9 +8,9 @@ import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { listSources, listReceipts } from "../../history/manage.ts";
-import { readSession } from "../../history/read.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { listSources, listReceipts } from "../../history/manageHistory.ts";
+import { readSession } from "../../history/readHistory.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const machine = randomUUID();

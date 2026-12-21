@@ -11,8 +11,8 @@ import {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { isAvatarImage } from "../auth/avatarImage.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { isAvatarImage } from "../auth/isAvatarImage.ts";
 import { LoginThrottle } from "../auth/loginThrottle.ts";
 import { checkPassword, hashPassword } from "../auth/passwords.ts";
 import { UserStore } from "../auth/userStore.ts";

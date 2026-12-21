@@ -5,7 +5,7 @@ import * as Cluster from "@alchemy.run/effect-cluster";
 import * as Alchemy from "alchemy";
 import { Config, Effect, Layer } from "effect";
 
-import projects, { network } from "./runner.ts";
+import projectRunner, { network } from "./projectRunner.ts";
 
 export default Alchemy.Stack(
   "FleetFrogProjects",
@@ -45,7 +45,7 @@ export default Alchemy.Stack(
         environment:
           mode === "bootstrap" ? { ...environment, FLEETFROG_PROJECTS: "memory" } : environment,
       },
-      Effect.void.pipe(Effect.provide(projects)),
+      Effect.void.pipe(Effect.provide(projectRunner)),
     );
 
     return { hub: hub.name };
