@@ -215,3 +215,20 @@ test("clone keeps an edited name when its repository folder is removed and the u
     }),
   );
 });
+
+test("clone rejects a removed repository folder even if its parent now accepts the path", () => {
+  const scene = HtmlScene.start(CloneDialog, withFolder("/work/team"));
+  scene.click(mini).type(name, "copy").props(withFolder("/work")).click(clone);
+  assert.equal(scene.get(name).attrs?.["aria-invalid"], "true");
+  assert(scene.query(Locator.text("Choose a repository folder")));
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.click(HtmlLocator.role("button", { name: "Use /work" }));
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.click(clone).expectExact(
+    startBatch({
+      _tag: "Clone",
+      repositoryKey: repository.key,
+      targets: [{ machineId: other.id, destination: "/work/copy" }],
+    }),
+  );
+});

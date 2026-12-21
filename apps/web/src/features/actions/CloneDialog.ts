@@ -108,7 +108,11 @@ export const CloneDialog = Html.component({
         );
 
         const problems = targets.flatMap(({ machine, draft }) => {
-          const problem = draftProblem({ machine, draft, repositories: fleet.repositories });
+          const problem =
+            draftProblem({ machine, draft, repositories: fleet.repositories }) ??
+            (machine.discoveryRoots.some(({ path }) => path === draft.root)
+              ? null
+              : "Choose a repository folder. The previous folder is no longer listed on this machine.");
 
           return problem === null ? [] : [[machine.id, problem] as const];
         });
