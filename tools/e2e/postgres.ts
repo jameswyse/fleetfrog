@@ -8,6 +8,7 @@ export function startPostgres() {
   const password = randomBytes(32).toString("hex");
 
   const id = "fleetfrog-test-" + randomBytes(16).toString("hex");
+  const kill = () => spawnSync("docker", [...docker, "kill", id], { stdio: "ignore" });
   const close = () => execFileSync("docker", [...docker, "stop", id], { stdio: "ignore" });
 
   try {
@@ -73,9 +74,13 @@ export function startPostgres() {
       { encoding: "utf8" },
     ).trim();
 
-    return { url: `postgresql://fleetfrog_hub:${password}@127.0.0.1:${port}/postgres`, close };
+    return {
+      url: `postgresql://fleetfrog_hub:${password}@127.0.0.1:${port}/postgres`,
+      close,
+      kill,
+    };
   } catch (error) {
-    spawnSync("docker", [...docker, "stop", id], { stdio: "ignore" });
+    kill();
     throw error;
   }
 }

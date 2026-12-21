@@ -10,7 +10,7 @@ This document records the findings, the decisions made the same day, the convent
 2. The client API is Effect RPC over HTTP.
 3. The runner may write one hub-owned table of projects. A bake-off settles the design first, because it changes the boundary [v1.md](v1.md#one-database) set between the runner and the hub's schema.
 4. "Project" means only a project an owner creates. The fleet inventory's unit is a repository, with no project concept of its own. The repository grid stays.
-5. A repository no longer links to a T3 project. Its T3 icon and label and the T3 Code tab go. Every other T3 Code feature must work through an interface T3 Code supports, such as its CLI's JSON output, its MCP server or its published environment descriptor. A feature that can't is removed, and the agent stops reading T3 Code's database and private files.
+5. FleetFrog has no T3 Code integration. A repository no longer links to a T3 project, and discovery, thread indicators, busy-checkout warnings, the version reading and updates all go. The rule was that a feature must work through an interface T3 Code supports or be removed, and none of them could. T3 Code now updates itself, so FleetFrog doesn't manage its updates either.
 6. Remove React. The whole dashboard is Effect UI.
 7. Projects is always on. `FLEETFROG_PROJECTS` only selects the store: `cluster` by default, or `memory` for tests, development and the demo. Projects still need a signed-in owner.
 8. Deleting a project erases its names, folder paths and account IDs from the Domain log.
@@ -87,7 +87,7 @@ The test approach is the strongest part of the repository: 402 TypeScript tests,
 
 The agent's [T3 reader](../../apps/agent-rs/src/t3code/mod.rs) opens T3 Code's SQLite database, its `server-runtime.json` and its provider caches, and the protocol tracks T3's migration number to detect drift. Projects, threads, discovery and the busy-thread warning all rest on that reading. The agent also updates the desktop app through the T3 server's own WebSocket protocol.
 
-T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, `t3 update`, an MCP server whose address `t3 mcp url` prints, and the descriptor at `/.well-known/t3/environment`.
+T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, `t3 update`, an MCP server whose address `t3 mcp url` prints, and the descriptor at `/.well-known/t3/environment`. They don't cover what those features need. The CLI lists threads for one project at a time without a checkout path, nothing lists projects, and the MCP server needs an interactive sign-in on each machine, which an unattended agent can't do.
 
 ### 10. Compatibility with version 0
 
@@ -122,7 +122,7 @@ Each workstream is one thread in its own worktree, on a branch named `foundation
 | `verify-ci`         | Verify passes in CI, including the Projects tests that start CLI and MCP processes.                    | 8        |                                                        |
 | `no-v0`             | Nothing exists to stay compatible with version 0.                                                      | 10       | Wire types wait for `wire-fixtures` and `repositories` |
 | `client-api`        | One RPC definition serves the dashboard, CLI and MCP server, with a streamed read.                     | 3, 5     | `domain-model`                                         |
-| `t3-apis`           | The T3 Code integration uses only interfaces T3 Code supports. Features that can't are removed.        | 9        | `repositories`, `wire-fixtures`                        |
+| `t3-apis`           | The T3 Code integration is removed from the agent, protocol, hub and dashboard.                        | 9        | `repositories`, `wire-fixtures`                        |
 | `ui-actions`        | The shared action dialogs, branch controls and run progress are Effect UI.                             | 6        | `effect-ui-app`, `repositories`                        |
 | `ui-settings-fleet` | Fleet, scanning, cleanup, integration and group settings are Effect UI.                                | 6        | `effect-ui-app`, `repositories`                        |
 | `ui-access`         | Authentication, users, account and preferences are Effect UI.                                          | 6        | `effect-ui-app`                                        |
@@ -132,7 +132,6 @@ Each workstream is one thread in its own worktree, on a branch named `foundation
 | `ui-repositories`   | The repository grid is Effect UI.                                                                      | 6        | `ui-actions`                                           |
 | `ui-repository`     | The repository panel is Effect UI.                                                                     | 6        | `ui-actions`                                           |
 | `ui-cleanup`        | Cleanup, archive, trash and activity pages are Effect UI.                                              | 6        | `ui-actions`                                           |
-| `ui-t3`             | The T3 Code features that survive are Effect UI.                                                       | 6, 9     | `t3-apis`, `ui-actions`, `ui-settings-fleet`           |
 | `ui-flip`           | Effect UI is the only entry. React, TanStack Router and the old pages are deleted.                     | 6        | Every `ui-*` workstream                                |
 | `organisation`      | The remaining moves and names, including `apps/agent` and history owning its tests.                    | 7, 8     | `projection`, `cli-app`                                |
 
@@ -148,7 +147,7 @@ Workstreams run in parallel, so each owns an area and makes only compile fixes o
 - Web workstreams own `apps/web`. Until `ui-flip`, React stays the default entry and new Effect UI files sit beside the React files they replace.
 - `ui-flip` renames `features/privateProjects` to `features/projects` once the old folder is gone.
 - `no-v0` owns releases, images, the Compose files and install instructions. After `wire-fixtures` merges it removes the wire types' tolerance for older peers.
-- `t3-apis` owns the T3 Code integration in the agent, protocol and hub. Page workstreams leave T3 Code interface out, and `ui-t3` adds what survives.
+- `t3-apis` removes the T3 Code integration everywhere, including its React interface and the Integrations settings section. Page workstreams convert no T3 Code content.
 - Fleet's Effect UI components live in `features/fleet`, one per concern, so its later move changes only routes, navigation and the page container. `ui-projects` extracts Projects' list and panel layout for Fleet to reuse.
 
 ## After the foundation

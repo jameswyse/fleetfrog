@@ -41,7 +41,7 @@ The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-read
 
 ## Preview and import on the paired machine
 
-After a hub upgrade, [rebuild the trial agent](../hosting.md#pair-a-trial-agent-alongside-0x) before uploading. Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
+After a hub upgrade, [rebuild the trial agent](../../apps/agent-rs/README.md#build-and-install) before uploading. Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
 
 ```sh
 test -n "${trial:?Set trial to the private directory}"

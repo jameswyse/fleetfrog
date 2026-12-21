@@ -131,13 +131,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Pushed without a tag. The manifest job tags both platforms together once every build passes.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
           context: .
           file: apps/hub/Dockerfile
-          build-args: VITE_FLEETFROG_RELEASE_VERSION=${{ needs.version.outputs.version }}
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
@@ -155,7 +153,9 @@ jobs:
           if-no-files-found: error
 
   hub-manifest:
-    name: Hub image tags
+    name: Versioned hub image
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
     needs: [version, agent, hub-image]
     runs-on: ubuntu-24.04
     permissions:
@@ -169,14 +169,6 @@ jobs:
           path: ${{ runner.temp }}/digests
           pattern: digest-*
           merge-multiple: true
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: meta
-        with:
-          images: ${{ env.IMAGE }}
-          flavor: latest=false
-          tags: |
-            type=semver,pattern={{version}},value=v${{ needs.version.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.version.outputs.version }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -188,9 +180,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("--tag " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" $(printf "$IMAGE@sha256:%s " *)
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -223,9 +213,6 @@ jobs:
         run: |
           cp ../scripts/release/install.sh .
           sha256sum fleetfrog-* install.sh > SHA256SUMS
-      # Signs the checksums, which install.sh and the agent check before trusting them. The
-      # signature is then checked against the key in install.sh, so a wrong secret fails the
-      # release before anything is published.
       - working-directory: assets
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -251,17 +238,37 @@ jobs:
             assets/SHA256SUMS
             assets/SHA256SUMS.sig
             assets/install.sh
-      # Creating the release creates its tag, so a failed build leaves nothing to clean up.
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           node scripts/release/notes.mjs "$VERSION" > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION" assets/* \
-            --latest=false \
+            --latest \
             --target "$GITHUB_SHA" \
             --title "FleetFrog $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md"
+
+  promote:
+    name: Publish image tags and website
+    needs: [version, hub-manifest, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tag the released hub image
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          DIGEST: ${{ needs.hub-manifest.outputs.digest }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:${VERSION%.*}" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
