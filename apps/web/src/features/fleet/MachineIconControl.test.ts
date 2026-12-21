@@ -57,7 +57,7 @@ test(
 );
 
 test(
-  "a choice still waiting to save is saved after the picker closes",
+  "a choice still waiting to save is saved after the picker closes and shows when it reopens",
   testEffect(() =>
     Effect.gen(function* () {
       const { sent, write, hub } = yield* controlledHub;
@@ -68,6 +68,8 @@ test(
         yield* play.click(radio("Laptop"));
         const first = yield* Queue.take(sent);
         yield* play.click(button("Done"));
+        yield* play.click(button("Change icon"));
+        yield* play.expect(Locator.text("Saving…")).toExist();
         yield* write({ _tag: "Exit", clientId: 0, requestId: first.id, exit: Exit.void });
         yield* TestHost.settle;
 

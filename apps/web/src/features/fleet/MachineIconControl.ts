@@ -82,7 +82,11 @@ export const MachineIconControl = Html.component({
         ? undefined
         : Message.ReceivedIcon(),
     update: {
-      PressedChange: ($) => $.evolve({ open: true, saving: SaveState.Idle() }),
+      PressedChange: ($) =>
+        $.evolve({
+          open: true,
+          saving: (saving) => ($.model.pending > 0 ? saving : SaveState.Idle()),
+        }),
       ClosedPicker: ($) => $.evolve({ open: false }),
       Chose: ($, { change }) => {
         const saving = SaveState.Saving();
