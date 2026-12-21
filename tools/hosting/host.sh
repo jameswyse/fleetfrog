@@ -25,6 +25,17 @@ scale_apps() {
     fail "Swarm could not scale the hub and runner. Check their replica counts before continuing."
 }
 
+wait_for_hub() {
+  local deadline=$((SECONDS + 60))
+  until docker exec "$(task_id Hub)" node --input-type=module -e '
+    const response = await fetch("http://127.0.0.1:7420/auth/session", { signal: AbortSignal.timeout(2000) });
+    if (!response.ok) process.exit(1);
+  ' >/dev/null 2>&1; do
+    (( SECONDS < deadline )) || fail "The hub did not answer on port 7420. Check the hub task."
+    sleep 1
+  done
+}
+
 check_identity() {
   local resources="$state/alchemy/state/FleetFrogProjects/v1"
   [[ -s $resources/RunnerGatewayToken.json && -s $resources/Hub.json && -s $resources/RunnerPool.json && -s $state/alchemy/state.format.json ]] ||
@@ -36,7 +47,7 @@ check_identity() {
 }
 
 deploy() (
-  local password deadline
+  local password
   export FLEETFROG_MODE="$1"
   shift
   export FLEETFROG_IMAGE
@@ -59,14 +70,7 @@ deploy() (
   if [[ $FLEETFROG_MODE != bootstrap ]]; then
     scale_apps 1
   fi
-  deadline=$((SECONDS + 60))
-  until docker exec "$(task_id Hub)" node --input-type=module -e '
-    const response = await fetch("http://127.0.0.1:7420/auth/session", { signal: AbortSignal.timeout(2000) });
-    if (!response.ok) process.exit(1);
-  ' >/dev/null 2>&1; do
-    (( SECONDS < deadline )) || fail "The hub did not answer on port 7420. Check the hub task."
-    sleep 1
-  done
+  wait_for_hub
 )
 
 install() {
@@ -102,22 +106,6 @@ install() {
 upgrade() {
   [[ -s $state/backup && -z $(task_id Hub) && -z $(task_id RunnerPool) ]] ||
     fail "Take a stopped backup with the installed version before upgrading."
-  local pending legacy present
-  present=$(admin -Atc "SELECT to_regclass('runner.alchemy_domain_objects') IS NOT NULL") || fail "Could not check runner storage."
-  if [[ $present == t ]]; then
-    legacy=$(admin -Atc "SELECT EXISTS (
-      SELECT 1 FROM runner.alchemy_domain_objects
-      WHERE object ~ 'ProjectAggregate/[[:xdigit:]-]{36}:'
-    )") || fail "Could not check the Projects log format."
-    [[ $legacy == f ]] ||
-      fail "This trial uses the old Projects log. Reset Projects as described in docs/hosting.md before upgrading."
-    pending=$(admin -Atc "SELECT EXISTS (
-      SELECT 1 FROM runner.alchemy_domain_objects
-      WHERE object LIKE '%ProjectAggregate/%' AND key ~ '^outbox:[0-9]+$'
-    )") || fail "Could not check the runner for pending project updates."
-    [[ $pending == f ]] ||
-      fail "Project updates are pending. Start the installed version, wait for the runner and take another stopped backup before upgrading."
-  fi
   docker image inspect fleetfrog-hub:v1 --format '{{.Id}}' > "$state/next-image"
   : > "$state/installed"
   mv "$state/next-image" "$state/image"
@@ -144,18 +132,44 @@ manifest() {
   (cd "$backup" && sha256sum storage/checksums hub.tar runner.tar)
 }
 
+abandon_backup() {
+  rm -rf -- "$backup" "$state/backup" || true
+  if [[ $replicas != 0 ]]; then
+    scale_apps 1
+    wait_for_hub
+    echo "The hub and runner are running again." >&2
+  fi
+  echo "The backup failed. Nothing usable was saved to $backup." >&2
+}
+
+check_space() {
+  local size sizes available needed=$((1 << 30))
+  sizes=$(docker image inspect "$@" --format '{{.Size}}' && admin -Atc "SELECT pg_database_size('fleetfrog')")
+  for size in $sizes; do
+    needed=$((needed + size))
+  done
+  available=$(df --output=avail -B1 "$(dirname "$backup")" | tail -n 1)
+  (( available > needed )) ||
+    fail "The backup needs $(numfmt --to=iec "$needed") free and $(dirname "$backup") has $(numfmt --to=iec "$available"). Nothing was stopped."
+}
+
 backup_apps() {
-  local runner
+  local hub runner node=node:26.15.1-trixie-slim
   [[ $backup = /* && $(realpath -m "$backup")/ != "$PWD/"* ]] ||
     fail "Choose a fresh absolute backup path outside the checkout."
-  mkdir -m 700 "$backup"
+  hub=$(cat "$state/image")
   runner=$(docker service inspect "$(service_name RunnerPool)" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
+  replicas=$(docker service inspect "$(service_name Hub)" --format '{{.Spec.Mode.Replicated.Replicas}}')
+  check_space "$hub" "$runner" "$node" "$(docker inspect "$(postgres_task)" --format '{{.Image}}')"
+  mkdir -m 700 "$backup"
+  trap abandon_backup EXIT
+  docker image save "$hub" > "$backup/hub.tar"
+  docker image save "$runner" "$node" > "$backup/runner.tar"
   stop_apps
   storage backup "$backup/storage"
-  docker image save "$(cat "$state/image")" > "$backup/hub.tar"
-  docker image save "$runner" node:26.15.1-trixie-slim > "$backup/runner.tar"
   manifest > "$backup/checksums"
   cp "$backup/checksums" "$state/backup"
+  trap - EXIT
   echo "Application backup complete. Keep the source offline until you choose which installation to start."
 }
 

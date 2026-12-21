@@ -31,7 +31,7 @@ jobs:
       - run: rustup toolchain install
         working-directory: apps/agent
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
-      - run: pnpm exec shellcheck -x -s bash tools/hosting/*.sh tools/projects-cluster/recovery.sh
+      - run: pnpm exec shellcheck -x -s bash tools/hosting/*.sh tools/projects-cluster/*.sh
       - run: pnpm exec docker pull postgres:17
       - run: pnpm exec bash tools/hosting/verify-storage.sh "$RUNNER_TEMP/drill"
       - run: pnpm --filter @fleetfrog/agent build
@@ -41,3 +41,29 @@ jobs:
             -t fleetfrog-hub:v1 .
           pnpm exec docker save -o "$RUNNER_TEMP/hub.tar" fleetfrog-hub:v1
       - run: pnpm exec bash tools/projects-cluster/recovery.sh "$RUNNER_TEMP/projects" "$RUNNER_TEMP/hub.tar"
+
+  upgrade:
+    if: github.head_ref != 'v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EARLIER: ${{ github.event.pull_request.base.sha || 'v1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - run: |
+          git clone --no-checkout . "$RUNNER_TEMP/earlier"
+          git -C "$RUNNER_TEMP/earlier" checkout --detach "$(git rev-parse --verify --quiet "origin/$EARLIER" || git rev-parse "$EARLIER")"
+      - run: pnpm install --frozen-lockfile
+        working-directory: ${{ runner.temp }}/earlier
+      - run: pnpm exec docker pull postgres:17
+      - run: |
+          pnpm exec docker build -f "$RUNNER_TEMP/earlier/apps/hub/Dockerfile" -t fleetfrog-hub:v1 "$RUNNER_TEMP/earlier"
+          pnpm exec docker save -o "$RUNNER_TEMP/earlier.tar" fleetfrog-hub:v1
+      - run: |
+          pnpm exec docker build -f apps/hub/Dockerfile -t fleetfrog-hub:v1 .
+          pnpm exec docker save -o "$RUNNER_TEMP/hub.tar" fleetfrog-hub:v1
+      - run: pnpm exec bash tools/projects-cluster/upgrade.sh "$RUNNER_TEMP/upgrade" "$RUNNER_TEMP/earlier" "$RUNNER_TEMP/earlier.tar" "$RUNNER_TEMP/hub.tar"
