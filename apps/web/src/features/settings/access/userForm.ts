@@ -5,12 +5,11 @@ import { Email, minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
 
 export const decodeEmail = Schema.decodeUnknownOption(Email);
 
-export type Field = "displayName" | "email" | "password" | "confirm";
+export const Field = Schema.Literals(["displayName", "email", "password", "confirm"]);
+export type Field = typeof Field.Type;
 
-export interface FieldError {
-  readonly field: Field;
-  readonly message: string;
-}
+export const FieldError = Schema.Struct({ field: Field, message: Schema.String });
+export type FieldError = typeof FieldError.Type;
 
 const problems = {
   displayName: (values: FormData) =>
@@ -32,6 +31,18 @@ const problems = {
       : "The passwords don't match.",
 } satisfies Record<Field, (values: FormData, passwordOptional: boolean) => string | null>;
 
+export function validateFields(
+  values: FormData,
+  fields: ReadonlyArray<Field>,
+  { passwordOptional }: { readonly passwordOptional: boolean },
+) {
+  return fields.flatMap((field) => {
+    const message = problems[field](values, passwordOptional);
+
+    return message === null ? [] : [{ field, message }];
+  });
+}
+
 export function checkFields(
   form: HTMLFormElement,
   fields: ReadonlyArray<Field>,
@@ -39,11 +50,7 @@ export function checkFields(
 ): ReadonlyArray<FieldError> {
   const values = new FormData(form);
 
-  const errors = fields.flatMap((field) => {
-    const message = problems[field](values, options.passwordOptional);
-
-    return message === null ? [] : [{ field, message }];
-  });
+  const errors = validateFields(values, fields, options);
 
   const input = errors[0] === undefined ? null : form.elements.namedItem(errors[0].field);
 

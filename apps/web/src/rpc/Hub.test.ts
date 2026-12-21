@@ -28,7 +28,11 @@ const rpcConnection = Effect.gen(function* () {
 
 const pendingWrite = Effect.gen(function* () {
   const { client, connection, write, sent } = yield* rpcConnection;
-  const { request } = makeHubClient(yield* SubscriptionRef.make<DashboardClient | null>(client));
+
+  const { request } = makeHubClient(
+    yield* SubscriptionRef.make<DashboardClient | null>(client),
+    yield* Effect.scope,
+  );
 
   const writing = yield* request((rpc) =>
     rpc.UpdateCleanup({ cleanup: defaultCleanupSettings }),
@@ -66,6 +70,7 @@ test(
 
       const { request } = makeHubClient(
         yield* SubscriptionRef.make<DashboardClient | null>(client),
+        yield* Effect.scope,
       );
 
       const failure = yield* Effect.flip(
@@ -133,7 +138,10 @@ test(
   "a request without a client fails before sending",
   testEffect(() =>
     Effect.gen(function* () {
-      const { request } = makeHubClient(yield* SubscriptionRef.make<DashboardClient | null>(null));
+      const { request } = makeHubClient(
+        yield* SubscriptionRef.make<DashboardClient | null>(null),
+        yield* Effect.scope,
+      );
 
       const failure = yield* Effect.flip(
         request((rpc) => rpc.UpdateCleanup({ cleanup: defaultCleanupSettings })),
@@ -151,7 +159,7 @@ test(
     Effect.gen(function* () {
       const first = yield* rpcConnection;
       const current = yield* SubscriptionRef.make<DashboardClient | null>(first.client);
-      const { watch } = makeHubClient(current);
+      const { watch } = makeHubClient(current, yield* Effect.scope);
       const received = yield* Deferred.make<void>();
       const firstEnded = yield* Deferred.make<void>();
 
@@ -183,6 +191,49 @@ test(
       );
 
       assert.deepEqual(yield* Fiber.join(users), [[], []]);
+    }),
+  ),
+);
+
+test(
+  "a submitted write stays on its original client after navigation and a viewer change",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const original = yield* rpcConnection;
+      const replacement = yield* rpcConnection;
+      const current = yield* SubscriptionRef.make<DashboardClient | null>(original.client);
+      const hub = makeHubClient(current, yield* Effect.scope);
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      const submitted = yield* hub
+        .write((client) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(release);
+
+            return yield* client.UpdateCleanup({ cleanup: defaultCleanupSettings });
+          }),
+        )
+        .pipe(Effect.forkChild);
+
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(submitted);
+      yield* SubscriptionRef.set(current, replacement.client);
+      yield* Deferred.succeed(release, undefined);
+
+      const target = yield* Effect.raceAllFirst([
+        Deferred.await(original.sent).pipe(Effect.as("original")),
+        Deferred.await(replacement.sent).pipe(Effect.as("replacement")),
+      ]);
+
+      assert.equal(target, "original");
+      yield* original.write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: yield* Deferred.await(original.sent),
+        exit: Exit.succeed(undefined),
+      });
     }),
   ),
 );

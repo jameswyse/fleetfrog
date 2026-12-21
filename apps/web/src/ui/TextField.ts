@@ -7,14 +7,18 @@ export function TextField<M>(
   options: {
     label: string;
     name: string;
-    value: string;
-    error?: string;
-    hint?: string;
-    onUpdate: (value: string) => M;
+    error?: string | undefined;
+    hint?: string | undefined;
     element?: Html.H<M>["input"];
-  },
+  } & ({ value: string; onUpdate: (value: string) => M } | { value?: never; onUpdate?: never }),
 ) {
   const described = options.error === undefined && options.hint !== undefined;
+
+  const input = (options.element ?? h.input)
+    .attr("name", options.name)
+    .class(
+      "min-h-9 w-full rounded-md border border-line bg-canvas px-2.5 text-sm aria-invalid:border-danger",
+    );
 
   return Field(h, {
     key: options.name,
@@ -22,17 +26,13 @@ export function TextField<M>(
     view: (p) =>
       p.root(h.div.class("space-y-1.5")).children(
         p.label(h.label.class("block text-sm font-medium")).children(options.label),
-        Input(h, {
-          element: p.control(
-            (options.element ?? h.input)
-              .attr("name", options.name)
-              .class(
-                "min-h-9 w-full rounded-md border border-line bg-canvas px-2.5 text-sm aria-invalid:border-danger",
-              ),
-          ),
-          props: { value: options.value },
-          onUpdate: ({ value }) => options.onUpdate(value),
-        }),
+        options.value === undefined
+          ? p.control(input)
+          : Input(h, {
+              element: p.control(input),
+              props: { value: options.value },
+              onUpdate: ({ value }) => options.onUpdate(value),
+            }),
         described && p.description(h.p.class("text-sm text-ink-muted")).children(options.hint),
         p.error(h.p.class("text-sm text-danger"))?.children(options.error),
       ),
@@ -42,21 +42,31 @@ export function TextField<M>(
 export function Switch<M>(
   h: Html.H<M>,
   options: {
+    id?: string;
     checked: boolean;
     disabled?: boolean;
+    readOnly?: boolean;
     label: string;
     descriptionId?: string;
     onToggle: (checked: boolean) => M;
   },
 ) {
   return KitSwitch(h, {
-    props: { checked: options.checked, disabled: options.disabled ?? false },
+    props: {
+      checked: options.checked,
+      disabled: options.disabled ?? false,
+      readOnly: options.readOnly ?? false,
+    },
     onToggle: ({ checked }) => options.onToggle(checked),
     view: (p) =>
       p
         .root(
           h.button
-            .attrs({ "aria-label": options.label, "aria-describedby": options.descriptionId })
+            .attrs({
+              id: options.id,
+              "aria-label": options.label,
+              "aria-describedby": options.descriptionId,
+            })
             .class(
               "group relative inline-flex h-6 w-10 shrink-0 items-center rounded-full bg-ink-muted transition-colors hover:bg-ink disabled:cursor-not-allowed disabled:opacity-60 aria-checked:bg-accent aria-checked:hover:bg-accent-hover",
             ),

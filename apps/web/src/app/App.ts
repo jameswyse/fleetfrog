@@ -37,6 +37,10 @@ const Redirect = Html.component({
   })
   .pipe(Component.provide(ReplaceLocation.layer));
 
+function shellKey(route: AppRoute, owner: ReturnType<typeof viewer>) {
+  return route._tag === "Authentication" ? "authentication" : (owner ?? "open");
+}
+
 const location = Schema.Struct({ route: AppRoute, hash: Schema.String });
 const Message = UiSchema.TaggedEnum({ ChangedRoute: location.fields });
 
@@ -95,7 +99,7 @@ export const App = Html.component({
     }
 
     return AppShell(h, {
-      key: viewer(state) ?? "open",
+      key: shellKey(route, viewer(state)),
       props: { route, account: state._tag === "SignedIn" ? state.user : state._tag },
     });
   },
