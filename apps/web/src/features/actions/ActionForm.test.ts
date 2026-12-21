@@ -121,7 +121,10 @@ const connectedDiscard = Effect.gen(function* () {
       message._tag === "Request" ? Queue.offer(requests, message).pipe(Effect.asVoid) : Effect.void,
   }).pipe(Scope.provide(connection));
 
-  const hub = makeHubClient(yield* SubscriptionRef.make<DashboardClient | null>(client));
+  const hub = makeHubClient(
+    yield* SubscriptionRef.make<DashboardClient | null>(client),
+    yield* Effect.scope,
+  );
 
   const play = yield* HtmlPlay.make(DiscardDialog, discard).pipe(
     Effect.provide(Layer.mock(Hub, hub)),

@@ -41,7 +41,7 @@ test(
 
       const services = RepositoryLayoutService.layer.pipe(
         Layer.provide([
-          Layer.mock(Hub, makeHubClient(current)),
+          Layer.mock(Hub, makeHubClient(current, yield* Effect.scope)),
           Layer.mock(SessionService, {
             current: Effect.succeed(session),
             changes: Stream.make(session),

@@ -4,10 +4,14 @@ import {
   DateTime,
   Deferred,
   Effect,
+  Exit,
+  Fiber,
   Layer,
+  Predicate,
   Result,
   Schedule,
   Schema,
+  type Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -54,31 +58,65 @@ export class HubRequestUnconfirmed extends Schema.TaggedError<
 
 export type HubRequestError = HubRequestFailed | HubRequestUnconfirmed;
 
-export function makeHubClient(current: SubscriptionRef.SubscriptionRef<DashboardClient | null>) {
-  const request = Effect.fn("Hub.request")(function* <A, E extends DashboardError>(
-    call: (rpc: DashboardClient) => Effect.Effect<A, E>,
-  ) {
-    const rpc = yield* SubscriptionRef.get(current);
+type Write<A> = (client: DashboardClient) => Effect.Effect<A, DashboardError | string>;
 
-    if (rpc === null) {
-      return yield* new HubRequestFailed({ message: unreachable });
-    }
+export function makeHubClient(
+  current: SubscriptionRef.SubscriptionRef<DashboardClient | null>,
+  scope: Scope.Scope,
+) {
+  const connected = SubscriptionRef.get(current).pipe(
+    Effect.flatMap((client) =>
+      client === null
+        ? Effect.fail(new HubRequestFailed({ message: unreachable }))
+        : Effect.succeed(client),
+    ),
+  );
 
-    return yield* call(rpc).pipe(
+  function run<A>(client: DashboardClient, call: Write<A>) {
+    return call(client).pipe(
       Effect.catchCause((cause) => {
         const error = Cause.findError(cause);
 
-        const refused =
-          Result.isSuccess(error) &&
-          error.success._tag !== "RpcClientError" &&
-          error.success._tag !== "StorageUnavailable";
+        if (Result.isFailure(error)) {
+          return Effect.fail(new HubRequestUnconfirmed());
+        }
+
+        const failure = error.success;
+
+        if (Predicate.isString(failure)) {
+          return Effect.fail(new HubRequestFailed({ message: failure }));
+        }
 
         return Effect.fail(
-          refused
-            ? new HubRequestFailed({ message: describeCause(cause) })
-            : new HubRequestUnconfirmed(),
+          failure._tag === "RpcClientError" || failure._tag === "StorageUnavailable"
+            ? new HubRequestUnconfirmed()
+            : new HubRequestFailed({ message: describeCause(Cause.fail(failure)) }),
         );
       }),
+    );
+  }
+
+  const request = Effect.fn("Hub.request")(function* <A>(
+    call: (rpc: DashboardClient) => Effect.Effect<A, DashboardError>,
+  ) {
+    return yield* run(yield* connected, call);
+  });
+
+  const write = Effect.fn("Hub.write")(function* <A>(call: Write<A>) {
+    const client = yield* connected;
+    const writing = yield* run(client, call).pipe(Effect.forkIn(scope, { startImmediately: true }));
+
+    return yield* Fiber.join(writing).pipe(
+      Effect.onInterrupt(() =>
+        Fiber.await(writing).pipe(
+          Effect.flatMap((exit) =>
+            Exit.isSuccess(exit)
+              ? Effect.logInfo("The hub confirmed a write after the page closed.")
+              : Effect.logWarning("A write failed or went unconfirmed after the page closed."),
+          ),
+          Effect.forkIn(scope),
+        ),
+      ),
     );
   });
 
@@ -92,7 +130,7 @@ export function makeHubClient(current: SubscriptionRef.SubscriptionRef<Dashboard
     );
   }
 
-  return { request, watch };
+  return { request, write, watch };
 }
 
 const makeHub = Effect.gen(function* () {
@@ -175,7 +213,7 @@ const makeHub = Effect.gen(function* () {
   );
 
   return {
-    ...makeHubClient(client),
+    ...makeHubClient(client, yield* Effect.scope),
     fleet: SubscriptionRef.changes(state),
     runs: SubscriptionRef.changes(runs),
   };

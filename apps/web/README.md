@@ -49,9 +49,11 @@ export const RunningPage = Html.component({
 [effectMain.ts](src/effectMain.ts) mounts the app once and supplies the shared services. Declare stream queries as above. Read the latest value from `h.queries` or `$.queries`. Keep local edits in the model and name messages after what happened.
 
 - [SessionService](src/rpc/SessionService.ts) supplies `CurrentSession`, refresh, sign-in, sign-out, method changes and user updates. Use `restore: false` for sensitive components and `Schema.Redacted` throughout password handling.
-- [Hub](src/rpc/Hub.ts) supplies `LiveFleet` and `LiveRuns`. The fleet value includes connection status, the last snapshot with its receipt time, and the outdated flag. Use `hub.request(client => client.SomeRpc(input))` for one response. Handle any domain errors that need special treatment inside the callback, before the service converts remaining failures to display text.
+- [Hub](src/rpc/Hub.ts) supplies `LiveFleet` and `LiveRuns`. The fleet value includes connection status, the last snapshot with its receipt time, and the outdated flag. Use `hub.request(client => client.SomeRpc(input))` for a read that should stop when the page closes. Handle domain errors inside the callback if the page needs more than the display message.
 - [PreferencesService](src/features/preferences/PreferencesService.ts) supplies `CurrentPreferences` and accepts a patch through `change`.
 - [RepositoryLayoutService](src/features/projects/RepositoryLayoutService.ts) supplies `CurrentLayout`. Pass a pure layout update to `change`. The service reapplies pending edits when another tab saves a newer revision.
+
+For a write, use `hub.write(client => client.SomeRpc(input))`. The hub service keeps the submitted work running when the page closes and binds it to the client that received it. Put any queue wait, related RPCs and updates to shared state inside the callback so they finish together. A page command queue disappears on navigation. If the hub cannot confirm the result, show the message from `HubRequestUnconfirmed` and let the user check before retrying.
 
 For writes, capture the service in a `Command.Service` layer. Return success and failure messages, issue the command from `update`, and provide its layer on the component. Follow [SaveTheme in UserMenu.ts](src/features/shell/UserMenu.ts). Leave shared services to the entry.
 
@@ -86,7 +88,7 @@ pnpm test:e2e tests/e2e/navigation.e2e.ts tests/e2e/authentication.e2e.ts
 pnpm verify
 ```
 
-Prefix any e2e command with `FLEETFROG_EFFECT_UI=1` to select that build. The full authentication suite still needs the React administration forms for setup. Check the converted screen at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
+Prefix any e2e command with `FLEETFROG_EFFECT_UI=1` to select that build. Both entries set up the first administrator through the authentication form. Check the converted screen at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
 
 ## Run repository actions
 

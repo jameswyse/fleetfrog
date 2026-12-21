@@ -76,6 +76,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet))) {
     runs: Stream.never,
     watch: () => Stream.never.pipe(Stream.withSpan("TestHub.watch")),
     request: Effect.fn("TestHub.request")(() => Effect.fail(new HubRequestUnconfirmed())),
+    write: Effect.fn("TestHub.write")(() => Effect.fail(new HubRequestUnconfirmed())),
   });
 
   return Layer.merge(
@@ -93,7 +94,7 @@ export const controlledHub = Effect.gen(function* () {
   });
 
   const current = yield* SubscriptionRef.make<DashboardClient | null>(client);
-  const hub = Layer.mock(Hub, makeHubClient(current));
+  const hub = Layer.mock(Hub, makeHubClient(current, yield* Effect.scope));
 
   return { sent, write, hub };
 });
