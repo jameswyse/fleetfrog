@@ -663,18 +663,17 @@ export function sampleUsage(spec: DemoMachine, now: DateTime.Utc): SystemUsage {
   const wobble = (period: number) => Math.sin(minutes / period + spec.load);
   const load = (base: number) => Math.max(0.05, Math.round(base * 100) / 100);
 
+  const latestLoad = load(spec.load * (1 + 0.35 * wobble(3)));
+
   return {
+    cpuUsedShare: latestLoad / spec.cpu.cores,
     disk: {
       totalBytes: spec.disk.totalGiB * gibibyte,
       freeBytes: spec.disk.freeGiB * gibibyte,
       purgeableBytes: spec.disk.purgeableGiB * gibibyte,
     },
     memoryUsedBytes: Math.round((spec.memoryUsedGiB + wobble(7) * 1.5) * gibibyte),
-    loadAverage: [
-      load(spec.load * (1 + 0.35 * wobble(3))),
-      load(spec.load * (1 + 0.15 * wobble(11))),
-      load(spec.load),
-    ],
+    loadAverage: [latestLoad, load(spec.load * (1 + 0.15 * wobble(11))), load(spec.load)],
     sampledAt: now,
   };
 }

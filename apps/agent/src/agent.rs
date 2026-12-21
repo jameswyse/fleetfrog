@@ -17,6 +17,7 @@ use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
 };
+use crate::cpu_usage::CpuUsage;
 use crate::folders::create_repository_folder;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::log;
@@ -440,6 +441,7 @@ async fn run_session(
     config: &AgentConfig,
     stopping: &crate::process::Cancel,
     reports: &PendingReports,
+    cpu: &CpuUsage,
 ) -> SessionEnd {
     let client = match unless_stopped(stopping, HubClient::connect(config)).await {
         None => return SessionEnd::Closed,
@@ -501,12 +503,13 @@ async fn run_session(
 
     let usage = {
         let client = client.clone();
+        let cpu = cpu.clone();
 
         tokio::spawn(async move {
             loop {
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
-                        usage: read_system_usage().await,
+                        usage: read_system_usage(&cpu).await,
                     })
                     .await
                 {
@@ -617,12 +620,13 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
     }
 
     let reports = PendingReports::default();
+    let cpu = CpuUsage::default();
     let mut delay = FIRST_RETRY_DELAY;
 
     loop {
         let started = Instant::now();
 
-        match run_session(&config, &stopping, &reports).await {
+        match run_session(&config, &stopping, &reports, &cpu).await {
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
             _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },

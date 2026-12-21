@@ -2,6 +2,7 @@ mod actions;
 mod agent;
 mod audit;
 mod config;
+mod cpu_usage;
 mod discovery;
 mod folders;
 mod git;

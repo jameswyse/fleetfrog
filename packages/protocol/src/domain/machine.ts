@@ -19,6 +19,7 @@ export const GithubCli = Schema.TaggedUnion({
 export type GithubCli = typeof GithubCli.Type;
 
 const Bytes = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const Share = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
 
 export const MachineKind = Schema.Literals([
   "server",
@@ -54,6 +55,7 @@ export const SystemInfo = Schema.Struct({
 export type SystemInfo = typeof SystemInfo.Type;
 
 export const SystemUsage = Schema.Struct({
+  cpuUsedShare: Schema.NullOr(Share),
   disk: Schema.NullOr(
     Schema.Struct({
       totalBytes: Bytes,

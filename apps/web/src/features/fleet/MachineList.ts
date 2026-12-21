@@ -12,10 +12,12 @@ import {
 
 import { AgentUpdateChip } from "./AgentUpdate.ts";
 import { ConnectionStatus, describeHardware, repositoryCount } from "./MachineStatus.ts";
-import { describeDisk, formatMemory, formatMemoryInUse } from "./systemFormat.ts";
-import { LoadPills, UsageMeter } from "./SystemMeters.ts";
+import { describeUsage } from "./systemFormat.ts";
+import { normalFill, UsageMeter } from "./SystemMeters.ts";
 
 import type { Html } from "effect/ui/html";
+
+const notReported = "Not reported yet";
 
 function readings<M>(h: Html.H<M>, machine: Machine) {
   const { system } = machine.info;
@@ -25,32 +27,37 @@ function readings<M>(h: Html.H<M>, machine: Machine) {
     return null;
   }
 
-  const disk = usage.disk && usage.disk.totalBytes > 0 ? describeDisk(usage.disk) : null;
+  const { cpuUsedShare, memory, disk } = describeUsage(usage, system);
 
   return h.div.class("grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1").children(
     h.span.class("col-span-2").children("Last reported usage"),
-    h.span("Load"),
-    LoadPills(h, { loadAverage: usage.loadAverage, cores: system.cpu.cores }),
-    usage.memoryUsedBytes !== null && [
-      h.span("Memory"),
-      UsageMeter(h, {
-        usedShare: system.memoryBytes === 0 ? 0 : usage.memoryUsedBytes / system.memoryBytes,
-        description:
-          formatMemoryInUse(usage.memoryUsedBytes) + " of " + formatMemory(system.memoryBytes),
-      }),
-    ],
-    disk && [
-      h.span("Disk"),
-      UsageMeter(h, {
-        usedShare: disk.usedShare,
-        purgeableShare: disk.purgeable?.share ?? 0,
-        description:
-          disk.used +
-          " of " +
-          disk.total +
-          (disk.purgeable ? ", plus " + disk.purgeable.amount + " purgeable" : ""),
-      }),
-    ],
+    h.span("CPU"),
+    cpuUsedShare === null
+      ? h.span(notReported)
+      : UsageMeter(h, {
+          usedShare: cpuUsedShare,
+          description: "average across the whole machine",
+          fill: normalFill,
+        }),
+    h.span("Memory"),
+    memory
+      ? UsageMeter(h, {
+          usedShare: memory.usedShare,
+          description: memory.used + " of " + memory.total,
+        })
+      : h.span(notReported),
+    h.span("Disk"),
+    disk
+      ? UsageMeter(h, {
+          usedShare: disk.usedShare,
+          purgeableShare: disk.purgeable?.share ?? 0,
+          description:
+            disk.used +
+            " of " +
+            disk.total +
+            (disk.purgeable ? ", plus " + disk.purgeable.amount + " purgeable" : ""),
+        })
+      : h.span(notReported),
   );
 }
 
