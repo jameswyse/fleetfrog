@@ -42,16 +42,8 @@ export type AgentSchedule = typeof AgentSchedule.Type;
 
 export const T3CodeAgentSettings = Schema.Struct({
   discoverProjects: Schema.Boolean,
-  projectIcons: Schema.Boolean,
 });
 export type T3CodeAgentSettings = typeof T3CodeAgentSettings.Type;
-
-export const ProjectIconFile = Schema.Struct({
-  id: ReportedText,
-  mediaType: ReportedText,
-  base64: Schema.String,
-});
-export type ProjectIconFile = typeof ProjectIconFile.Type;
 
 export const HubCommand = Schema.TaggedUnion({
   Configure: {
@@ -96,7 +88,6 @@ export const ScanReport = Schema.TaggedUnion({
   },
   Trash: { items: ReportedList(TrashedCheckout) },
   T3Code: { status: T3CodeStatus },
-  ProjectIcons: { icons: ReportedList(ProjectIconFile) },
   Status: {
     changed: ReportedList(Checkout),
     removedPaths: ReportedList(ReportedText),
@@ -104,8 +95,6 @@ export const ScanReport = Schema.TaggedUnion({
   },
 });
 export type ScanReport = typeof ScanReport.Type;
-
-export const ReceivedReport = Schema.Union([ScanReport, Schema.Struct({ _tag: Schema.String })]);
 
 export const ReceivedUpdate = Schema.Union([
   ActionUpdate,
@@ -119,7 +108,7 @@ export class AgentRpcs extends RpcGroup.make(
     success: ReceivedCommand,
     stream: true,
   }),
-  Rpc.make("Report", { payload: { report: ReceivedReport } }),
+  Rpc.make("Report", { payload: { report: ScanReport } }),
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ReceivedUpdate } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),

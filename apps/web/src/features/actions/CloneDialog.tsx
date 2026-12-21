@@ -129,7 +129,7 @@ export function CloneDialog({
         >
           <p>
             Clones the default branch into a new folder. The folder must be inside one of the
-            machine's project folders.
+            machine's repository folders.
           </p>
           <fieldset className="min-w-0 space-y-3">
             <legend className="mb-2 font-medium">Machines without {repository.label}</legend>

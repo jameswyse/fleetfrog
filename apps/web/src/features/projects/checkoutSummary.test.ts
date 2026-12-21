@@ -18,7 +18,7 @@ function checkout(git: Partial<GitStatus>, github: Checkout["github"] = null) {
     identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
     originUrl: null,
     directoryName: "shop",
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     worktree: { _tag: "Main" },
     status: {
       _tag: "Read",
@@ -53,7 +53,6 @@ function repository(name: string, checkouts: ReadonlyArray<Checkout>) {
     identity: { _tag: "Remote", host: "github.com", path: `acme/${name}` },
     name,
     label: name,
-    icon: null,
     checkouts: checkouts.map((entry) => ({
       machineId: MachineId.make("5b0c7a1e-7a0e-4f3e-9d63-2f8f7a8d0a01"),
       checkout: entry,

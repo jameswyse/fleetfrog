@@ -9,12 +9,12 @@ fn failed(message: impl Into<String>) -> FolderOutcome {
     }
 }
 
-/// Creates one of this machine's project folders, or its Archive folder, when the hub asks, with
+/// Creates one of this machine's repository folders, or its Archive folder, when the hub asks, with
 /// any missing parents. The path must be one the hub has set, and neither hidden nor reached
-/// through `.` or `..`. A project folder belongs to the git tier, which covers the folders clones
+/// through `.` or `..`. A repository folder belongs to the git tier, which covers the folders clones
 /// go into, and the Archive folder to the cleanup tier, so an owner who has turned the tier off
 /// gets nothing created. Only a folder actually made is audited.
-pub fn create_project_folder(
+pub fn create_repository_folder(
     path: &str,
     roots: &[String],
     archive_folder: Option<&str>,
@@ -23,7 +23,7 @@ pub fn create_project_folder(
     let (tier, turned_off) = if roots.iter().any(|root| root == path) {
         (
             Tier::Git,
-            "Git actions are turned off on this machine, and they include creating project folders.",
+            "Git actions are turned off on this machine, and they include creating repository folders.",
         )
     } else if archive_folder == Some(path) {
         (
@@ -32,7 +32,7 @@ pub fn create_project_folder(
         )
     } else {
         return failed(format!(
-            "{path} isn't one of this machine's project folders or its Archive folder."
+            "{path} isn't one of this machine's repository folders or its Archive folder."
         ));
     };
 

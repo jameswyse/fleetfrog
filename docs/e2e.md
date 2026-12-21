@@ -49,7 +49,7 @@ Agents use sandbox configuration, discovery roots, archives, and Linux trash sto
 
 ## Coverage and new tests
 
-The suite covers project navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, local OIDC, and T3 Code discovery and busy-thread warnings. Assertions check real Git state, files, and persisted settings.
+The suite covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, local OIDC, and T3 Code discovery and busy-thread warnings. Assertions check real Git state, files, and persisted settings.
 
 Live GitHub data, Tailscale, external identity providers, and release downloads and agent self-updates are outside this suite. Keep unit tests for algorithms, schemas, migrations, policy rules, and platform-specific behaviour.
 

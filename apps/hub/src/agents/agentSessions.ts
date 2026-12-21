@@ -114,12 +114,7 @@ export class AgentSessions extends Context.Service<
             githubSeconds: settings.githubSeconds,
           },
           archiveFolder: machine.archiveFolder,
-          t3Code: t3Code.enabled
-            ? {
-                discoverProjects: t3Code.discoverProjects,
-                projectIcons: t3Code.projectAppearance,
-              }
-            : null,
+          t3Code: t3Code.enabled ? { discoverProjects: t3Code.discoverProjects } : null,
         });
       });
 

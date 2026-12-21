@@ -103,7 +103,7 @@ const stream = [
   tag("Configure", {
     ...configuration,
     archiveFolder: "/fixture/archive",
-    t3Code: { discoverProjects: true, projectIcons: false },
+    t3Code: { discoverProjects: true },
   }),
   tag("Refresh"),
   ...actions.map(run),
@@ -174,7 +174,7 @@ const full = {
   worktree: tag("Main"),
   scannedAt: at,
   originUrl: url,
-  placement: tag("Projects"),
+  placement: tag("Repositories"),
   status: tag("Read", { git: fullGit }),
   github: { ...github, mergedPullRequests: [{ number: 2, url, branch, sha }] },
 };
@@ -230,48 +230,10 @@ const server = { version, startedAt: at, port: 1234 };
 const t3 = (reading: WireFields, fields: WireFields = {}) =>
   tag("T3Code", { status: { database: "/fixture/db", reading, ...fields } });
 
-const iconColors = [
-  "gray",
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "lime",
-  "green",
-  "emerald",
-  "teal",
-  "cyan",
-  "sky",
-  "blue",
-  "indigo",
-  "violet",
-  "purple",
-  "fuchsia",
-  "pink",
-  "rose",
-];
-
-const icons = [
-  tag("Image", { id }),
-  tag("Emoji", { emoji: "x" }),
-  ...iconColors.flatMap((color) => [
-    tag("Lucide", { name: "folder", color }),
-    tag("Monogram", { text: "A", color }),
-  ]),
-];
-
-const projects = icons.map((icon, n) => ({
-  id: String(n),
-  title: "fixture",
-  path,
-  icon,
-  autoPull: false,
-  updatedAt: at,
-}));
+const projects = [{ id: "0", title: "fixture", path }];
 
 const threads = ["Working", "Waiting", "Idle"].map((state, n) => ({
   id: String(n),
-  projectId: "0",
   title: "fixture",
   path,
   worktree: false,
@@ -306,7 +268,6 @@ const Report = rpc(
       server: { ...server, serviceManaged: true },
       providers: [{ name: "fixture", version, latestVersion: null, ready: true, signedIn: false }],
     }),
-    tag("ProjectIcons", { icons: [{ id, mediaType: "image/png", base64: "AA==" }] }),
   ].map(reported),
 );
 

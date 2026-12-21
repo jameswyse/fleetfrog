@@ -10,7 +10,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
-import { ProjectLayoutStore } from "../settings/projectLayoutStore.ts";
+import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AuthRoutes } from "./authRoutes.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -27,7 +27,7 @@ const services = Layer.mergeAll(
   OidcSignIn.layer,
   ProviderIconStore.layer,
   PreferencesStore.layer,
-  ProjectLayoutStore.layer,
+  RepositoryLayoutStore.layer,
 ).pipe(
   Layer.provideMerge(UserStore.layer),
   Layer.provideMerge(AuthSettingsStore.layer),

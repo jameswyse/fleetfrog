@@ -301,8 +301,8 @@ export function describeEvent(event: HubEvent): string {
     MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
     DiscoveryRootsChanged: ({ machineName, roots }) =>
       roots.length === 0
-        ? `Removed every project folder on ${machineName}`
-        : `Set the project folders on ${machineName} to ${roots.join(", ")}`,
+        ? `Removed every repository folder on ${machineName}`
+        : `Set the repository folders on ${machineName} to ${roots.join(", ")}`,
     PollingChanged: () => "Changed the polling intervals",
     IntegrationsChanged: ({ integrations }) =>
       integrations.t3Code.enabled ? "Changed the T3 Code settings" : "Turned off T3 Code",
@@ -311,6 +311,6 @@ export function describeEvent(event: HubEvent): string {
       folder === null
         ? `Turned off archiving on ${machineName}`
         : `Set the Archive folder on ${machineName} to ${folder}`,
-    ProjectFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
+    RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
   });
 }

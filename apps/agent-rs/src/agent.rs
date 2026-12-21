@@ -17,7 +17,7 @@ use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
 };
-use crate::folders::create_project_folder;
+use crate::folders::create_repository_folder;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::log;
 use crate::machine::{read_machine_info, read_system_usage};
@@ -320,7 +320,7 @@ impl Session {
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
-                let outcome = create_project_folder(
+                let outcome = create_repository_folder(
                     &path,
                     &folders.roots,
                     folders.archive_folder.as_deref(),

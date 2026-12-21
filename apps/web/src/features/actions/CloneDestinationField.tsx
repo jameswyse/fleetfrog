@@ -34,7 +34,7 @@ export function CloneDestinationField({
         {roots.length > 1 ? (
           <span className="relative flex max-w-[60%] min-w-0 shrink-0">
             <select
-              aria-label="Project folder"
+              aria-label="Repository folder"
               aria-describedby={describedBy}
               value={value.root}
               onChange={(event) => onChange({ ...value, root: event.currentTarget.value })}

@@ -35,7 +35,7 @@ fn record(original_path: &str, worktrees: &[MovedFolder], archived_at: Utc) -> A
     }
 }
 
-/// Moves a checkout into the Archive folder, at the same path below it as it had below its project
+/// Moves a checkout into the Archive folder, at the same path below it as it had below its repository
 /// folder, and records where it came from. Its linked worktrees move too, each the same way, and
 /// Git relinks them. A place something is already at gets a number added, as `-2` and so on.
 pub async fn archive_checkout(
@@ -107,7 +107,7 @@ pub async fn archive_checkout(
     }))
 }
 
-/// The recorded path of an archived worktree, when it's a place inside a project folder. The record
+/// The recorded path of an archived worktree, when it's a place inside a repository folder. The record
 /// is a file in the checkout, so a worktree's path is checked as the main checkout's is.
 fn returnable_path(original_path: &str, home: &str, roots: &[String]) -> Option<String> {
     let paths::FolderPathCheck::Valid(path) = paths::check_folder_path(original_path, home) else {
@@ -125,7 +125,7 @@ fn returnable_path(original_path: &str, home: &str, roots: &[String]) -> Option<
         .then_some(path)
 }
 
-/// Moves an archived checkout back where it was archived from, or below the first project folder
+/// Moves an archived checkout back where it was archived from, or below the first repository folder
 /// when that place is no longer in one, with a number added when something is there now. The
 /// worktrees archived alongside it go back likewise. Every worktree is relinked, including ones
 /// that stay.
@@ -146,7 +146,7 @@ pub async fn unarchive_checkout(
 
     let original_path = match &location.placement {
         Placement::Archive { original_path, .. } => original_path.as_deref(),
-        Placement::Projects => None,
+        Placement::Repositories => None,
     };
     let Some(destination) = paths::unarchive_destination(
         &location.path,
@@ -156,7 +156,7 @@ pub async fn unarchive_checkout(
         &folders.roots,
     ) else {
         return Ok(failed(
-            "This machine has no project folders to move the checkout back into.",
+            "This machine has no repository folders to move the checkout back into.",
         ));
     };
     // A worktree moved or removed since it was archived isn't at its archived path, so it stays.

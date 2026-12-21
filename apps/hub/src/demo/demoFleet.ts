@@ -5,14 +5,14 @@ import { RpcTest } from "effect/rpc";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { ProjectGroupId } from "@fleetfrog/protocol/domain/projectLayout";
+import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { AgentAuthenticationLive } from "../agents/agentAuthentication.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
-import { ProjectLayoutStore } from "../settings/projectLayoutStore.ts";
+import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { demoLayout, demoMachines, demoRepositories } from "./demoFleetData.ts";
 import { seedHistory } from "./demoHistory.ts";
 import { liven } from "./demoLife.ts";
@@ -33,7 +33,7 @@ function repositoryKeys(world: DemoWorld, keys: ReadonlyArray<string>) {
 export const DemoFleet = Layer.effectDiscard(
   Effect.gen(function* () {
     const machines = yield* MachineStore;
-    const layouts = yield* ProjectLayoutStore;
+    const layouts = yield* RepositoryLayoutStore;
     const { targetVersion } = yield* AgentUpdates;
     const now = yield* DateTime.now;
     const world = buildWorld({ machines: demoMachines, repositories: demoRepositories, now });
@@ -48,7 +48,7 @@ export const DemoFleet = Layer.effectDiscard(
           groupByOwner: false,
           pinned: repositoryKeys(world, demoLayout.pinned),
           groups: demoLayout.groups.map((group) => ({
-            id: ProjectGroupId.make(group.id),
+            id: RepositoryGroupId.make(group.id),
             name: group.name,
             repositories: repositoryKeys(world, group.repositories),
           })),
@@ -70,7 +70,7 @@ export const DemoFleet = Layer.effectDiscard(
         id: machineId,
         tokenHash,
         info: machineInfo(machine.spec, now, targetVersion),
-        discoveryRoots: [machine.spec.roots.projects, machine.spec.roots.work],
+        discoveryRoots: [machine.spec.roots.repositories, machine.spec.roots.work],
         pairedAt: DateTime.subtract(now, { days: machine.spec.pairedDaysAgo }),
       });
       yield* machines
