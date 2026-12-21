@@ -18,7 +18,7 @@ data
 
 !**/.env.example
 
-apps/agent-rs
+apps/agent
 
 # The website is served by Cloudflare Pages, not the hub.
 apps/site

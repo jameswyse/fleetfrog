@@ -7,7 +7,7 @@ on:
       - "tools/hosting/**"
       - "tools/projects-cluster/**"
       - "apps/hub/**"
-      - "apps/agent-rs/**"
+      - "apps/agent/**"
       - "packages/domain/**"
       - "packages/protocol/**"
       - "pnpm-lock.yaml"
@@ -29,12 +29,12 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-        working-directory: apps/agent-rs
+        working-directory: apps/agent
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
       - run: pnpm exec shellcheck -x -s bash tools/hosting/*.sh tools/projects-cluster/recovery.sh
       - run: pnpm exec docker pull postgres:17
       - run: pnpm exec bash tools/hosting/verify-storage.sh "$RUNNER_TEMP/drill"
-      - run: pnpm --filter @fleetfrog/agent-rs build
+      - run: pnpm --filter @fleetfrog/agent build
       - run: pnpm exec docker pull node:26.13.1-trixie-slim
       - run: |
           pnpm exec docker build -f apps/hub/Dockerfile \

@@ -80,7 +80,7 @@ Alchemy has a ten-minute limit per deployment including the runner build. Swarm 
 
 Sign in as the owner and open **Settings › Fleet › Pair a machine**. On the machine you want to add, use the account that owns the checkouts. Install Git, curl and OpenSSH, then run the install command from the dashboard. It pins the installer and binary to the hub release. Add `~/.local/bin` to your `PATH` if needed.
 
-For a source build, skip the download. [Build the agent](../apps/agent-rs/README.md#build-and-install) from the hub's revision and use `apps/agent-rs/dist/fleetfrog` in place of `fleetfrog`.
+For a source build, skip the download. [Build the agent](../apps/agent/README.md#build-and-install) from the hub's revision and use `apps/agent/dist/fleetfrog` in place of `fleetfrog`.
 
 Choose **Create pairing code**. Run the displayed `fleetfrog pair` command on that machine within ten minutes. It checks the hub's certificate against the fingerprint in the code. Check the hub address and machine ID, then start the service.
 

@@ -1,5 +1,5 @@
 ---
-"@fleetfrog/agent-rs": patch
+"@fleetfrog/agent": patch
 "@fleetfrog/hub": patch
 "@fleetfrog/protocol": patch
 ---

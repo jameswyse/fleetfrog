@@ -1,7 +1,7 @@
 ---
 "@fleetfrog/web": minor
 "@fleetfrog/hub": minor
-"@fleetfrog/agent-rs": minor
+"@fleetfrog/agent": minor
 "@fleetfrog/protocol": minor
 ---
 

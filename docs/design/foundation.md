@@ -74,7 +74,7 @@ In the Effect UI pages, `Projects` is one component of 1,777 lines with a 28-fie
 - `apps/hub/src/projects` holds the Domain model, the store, the routes for projects, history, grants and the directory, the CLI, the MCP server, the Alchemy stack and history's 2,425-line integration test.
 - Two naming generations sit side by side. `machineStore.ts` names its main export. `model.ts`, `store.ts`, `active.ts`, `manage.ts` and `read.ts` don't. Test support is named three ways.
 - The protocol package's root `projects.ts` mixes schemas, an error, helpers and the HTTP client.
-- `apps/agent-rs` keeps its suffix now that Rust is the only agent. Hub unit tests and the demo start Postgres through `tools/e2e/withPostgres.ts`.
+- The agent directory keeps its language suffix now that Rust is the only agent. Hub unit tests and the demo start Postgres through `tools/e2e/withPostgres.ts`.
 
 ### 8. Gaps in the tests
 
@@ -88,7 +88,7 @@ The test approach is the strongest part of the repository: 402 TypeScript tests,
 
 ### 9. The T3 Code integration reads private state
 
-The agent's [T3 reader](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/agent-rs/src/t3code/mod.rs) opens T3 Code's SQLite database, its `server-runtime.json` and its provider caches, and the protocol tracks T3's migration number to detect drift. Projects, threads, discovery and the busy-thread warning all rest on that reading. The agent also updates the desktop app through the T3 server's own WebSocket protocol.
+In the [reviewed `apps` directory](https://github.com/jameswyse/fleetfrog/tree/139fee5b199914b918a37258dba82b714c1b345b/apps), the Rust agent's T3 reader in `src/t3code/mod.rs` opens T3 Code's SQLite database, its `server-runtime.json` and its provider caches, and the protocol tracks T3's migration number to detect drift. Projects, threads, discovery and the busy-thread warning all rest on that reading. The agent also updates the desktop app through the T3 server's own WebSocket protocol.
 
 T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, `t3 update`, an MCP server whose address `t3 mcp url` prints, and the descriptor at `/.well-known/t3/environment`. They don't cover what those features need. The CLI lists threads for one project at a time without a checkout path, nothing lists projects, and the MCP server needs an interactive sign-in on each machine, which an unattended agent can't do.
 

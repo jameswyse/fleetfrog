@@ -12,17 +12,17 @@ Building needs a Rust toolchain (`rustup` installs one) as well as pnpm. pnpm re
 
 ```sh
 pnpm install
-pnpm --filter @fleetfrog/agent-rs build
+pnpm --filter @fleetfrog/agent build
 ```
 
-Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_INSTANCE` setting for every command. For a new machine, [pair the agent](../../docs/hosting.md#pair-a-machine) using `apps/agent-rs/dist/fleetfrog` in place of `fleetfrog`. Check the pairing and start the service.
+Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_INSTANCE` setting for every command. For a new machine, [pair the agent](../../docs/hosting.md#pair-a-machine) using `apps/agent/dist/fleetfrog` in place of `fleetfrog`. Check the pairing and start the service.
 
 ```sh
-apps/agent-rs/dist/fleetfrog status
-apps/agent-rs/dist/fleetfrog service install
+apps/agent/dist/fleetfrog status
+apps/agent/dist/fleetfrog service install
 ```
 
-Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent-rs/dist/fleetfrog service install` again to restart it.
+Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent/dist/fleetfrog service install` again to restart it.
 
 ## Develop
 

@@ -83,11 +83,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
       - run: rustup toolchain install && rustup target add ${{ matrix.target }}
-        working-directory: apps/agent-rs
+        working-directory: apps/agent
       # pnpm install vendors the crates Cargo builds from.
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       # Marks the binary as a release build, which can update itself to a later release.
-      - working-directory: apps/agent-rs
+      - working-directory: apps/agent
         env:
           FLEETFROG_RELEASE: "1"
         run: |
@@ -97,7 +97,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.asset }}
-          path: apps/agent-rs/${{ matrix.asset }}
+          path: apps/agent/${{ matrix.asset }}
           if-no-files-found: error
 
   cli:

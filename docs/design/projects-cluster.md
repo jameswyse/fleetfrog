@@ -15,7 +15,7 @@ export ALCHEMY_TELEMETRY_DISABLED=1 FLEETFROG_INSTANCE=dev
 unset DOCKER_HOST DOCKER_CONTEXT
 work=$(mktemp -d)
 pnpm install --frozen-lockfile
-pnpm --filter @fleetfrog/agent-rs build
+pnpm --filter @fleetfrog/agent build
 pnpm exec docker pull postgres:17
 pnpm exec docker pull node:26.13.1-trixie-slim
 pnpm exec docker build -f apps/hub/Dockerfile -t fleetfrog-hub:v1 .
