@@ -97,7 +97,7 @@ export class SaveProvider extends Command.Service<SaveProvider>()("web/SaveProvi
 
       return ({ settings, enable, signInOn }) =>
         hub
-          .request((client) =>
+          .write((client) =>
             client.SetOidcSettings({
               settings: {
                 ...settings,

@@ -89,7 +89,7 @@ test(
           TestHost.layer(),
           Layer.mock(SessionService, {}),
           Layer.mock(Hub, {
-            request: () => Effect.fail(new HubRequestFailed({ message: "Try again." })),
+            write: () => Effect.fail(new HubRequestFailed({ message: "Try again." })),
           }),
         ),
       ),

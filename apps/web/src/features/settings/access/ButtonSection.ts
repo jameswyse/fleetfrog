@@ -30,20 +30,22 @@ class SaveIcon extends Command.Service<SaveIcon>()("web/SaveIcon", {
       (hub) =>
         ({ file }) =>
           save(
-            Effect.gen(function* () {
-              if (file !== null && file.size > maximumIconBytes) {
-                return yield* Effect.fail("Choose an image under 256 KB.");
-              }
+            hub.write((client) =>
+              Effect.gen(function* () {
+                if (file !== null && file.size > maximumIconBytes) {
+                  return yield* Effect.fail("Choose an image under 256 KB.");
+                }
 
-              const icon =
-                file === null
-                  ? null
-                  : yield* HtmlFiles.readAsBytes(file).pipe(
-                      Effect.mapError(() => "Couldn't read that image. Try again."),
-                    );
+                const icon =
+                  file === null
+                    ? null
+                    : yield* HtmlFiles.readAsBytes(file).pipe(
+                        Effect.mapError(() => "Couldn't read that image. Try again."),
+                      );
 
-              return yield* hub.request((client) => client.SetProviderIcon({ icon }));
-            }),
+                return yield* client.SetProviderIcon({ icon });
+              }),
+            ),
           ),
     ),
   );

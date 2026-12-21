@@ -38,6 +38,53 @@ test("a user stream failure is distinct from an empty user list", () => {
 });
 
 test(
+  "Add user follows password requirements while the dialog is open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, hub, write } = yield* testDashboard;
+
+      const play = yield* HtmlPlay.make(UsersSettings, { route: AppRoute.Users() }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            TestHost.layer(),
+            Layer.mock(Hub, hub),
+            Layer.mock(SessionService, {}),
+            CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
+          ),
+        ),
+      );
+
+      const first = yield* Queue.take(requests);
+      const auth = first.tag === "WatchAuthSettings" ? first : yield* Queue.take(requests);
+
+      const update = (settings: { passwords: boolean; overridden: boolean }) =>
+        write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: auth.id,
+          values: [
+            {
+              ...defaultAuthSettings,
+              ...settings,
+              tailscaleAvailable: false,
+              icon: null,
+            },
+          ],
+        });
+
+      yield* update({ passwords: false, overridden: false });
+      yield* play.click(HtmlLocator.role("button", { name: "Add user" }));
+      yield* play.expect(Locator.text("Password (optional)")).toHaveCount(1);
+      yield* update({ passwords: true, overridden: false });
+      yield* play.expect(Locator.text("Password (optional)")).toBeAbsent();
+      assert(play.root.query(HtmlLocator.label("Password")));
+      yield* update({ passwords: true, overridden: true });
+      yield* play.expect(Locator.text("Password (optional)")).toHaveCount(1);
+    }),
+  ),
+);
+
+test(
   "Users retries a storage error and still receives sign-in settings on the original subscription",
   testEffect(() =>
     Effect.gen(function* () {
@@ -144,8 +191,7 @@ test(
   "Users subscribes again when the old RPC client closes before its replacement arrives",
   testEffect(() =>
     Effect.gen(function* () {
-      const connection = yield* Scope.fork(yield* Effect.scope);
-      const first = yield* testDashboard.pipe(Scope.provide(connection));
+      const first = yield* testDashboard;
       const second = yield* testDashboard;
 
       const services = Layer.mergeAll(
@@ -168,7 +214,7 @@ test(
         values: [[]],
       });
       yield* play.expect(Locator.text("No users yet.", { exact: false })).toHaveCount(1);
-      yield* Scope.close(connection, Exit.void);
+      yield* Scope.close(first.connection, Exit.void);
       yield* SubscriptionRef.set(first.current, null);
       yield* SubscriptionRef.set(first.current, second.client);
       yield* TestClock.adjust("2 seconds");
@@ -186,8 +232,7 @@ test(
   "losing the hub reply during deletion leaves the dialog open and cancellable",
   testEffect(() =>
     Effect.gen(function* () {
-      const connection = yield* Scope.fork(yield* Effect.scope);
-      const { hub, requests } = yield* testDashboard.pipe(Scope.provide(connection));
+      const { hub, requests, connection } = yield* testDashboard;
 
       const play = yield* HtmlPlay.make(UserDialog, {
         action: { _tag: "Delete", user: admin },

@@ -82,12 +82,21 @@ export const UsersSettings = Html.component({
           ? list.value.find((user) => user.id === selected.user.id)
           : undefined;
 
-      const action =
-        selected?._tag === "Edit" && editedUser && settings
-          ? { ...selected, user: editedUser, roleFromGroup }
-          : selected;
+      const addUser = {
+        _tag: "Add",
+        passwordsOn: settings !== null && settings.passwords && !settings.overridden,
+      } as const;
 
-      const unavailable = selected?._tag === "Edit" && (!editedUser || !settings);
+      const action =
+        selected?._tag === "Add"
+          ? addUser
+          : selected?._tag === "Edit" && editedUser && settings
+            ? { ...selected, user: editedUser, roleFromGroup }
+            : selected;
+
+      const unavailable =
+        (selected?._tag === "Add" && !settings) ||
+        (selected?._tag === "Edit" && (!editedUser || !settings));
 
       const request = (next: typeof UserAction.Type) => Message.RequestedAction({ action: next });
       const muted = "py-16 text-center text-sm text-ink-muted";
@@ -97,7 +106,7 @@ export const UsersSettings = Html.component({
         parents: [{ label: "Authentication", href: AppRoute.Authentication.href() }],
         action: Button(h, {
           tone: "primary",
-          onPress: request({ _tag: "Add", passwordsOn: signedIn?.methods.passwords ?? false }),
+          onPress: request(addUser),
         })
           .ref(add)
           .children(Icon(h, Plus), "Add user"),

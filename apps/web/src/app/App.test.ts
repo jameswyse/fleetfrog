@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
@@ -40,7 +40,11 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
 
   const services = Layer.mergeAll(
     Router.memory({ routes: AppRoute, url: AppRoute.print(route) }),
-    Layer.mock(SessionService, {}),
+    Layer.mock(SessionService, {
+      current: SubscriptionRef.get(session),
+      replaceUser: (user) =>
+        SubscriptionRef.update(session, (s) => (s._tag === "SignedIn" ? { ...s, user } : s)),
+    }),
     Layer.mock(PreferencesService, {}),
     Layer.mock(RepositoryLayoutService, {}),
     Layer.mock(Hub, hub),
@@ -51,9 +55,8 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
     CurrentLayout.toLayer(() => Stream.never),
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
-  const play = yield* HtmlPlay.make(App, { route, hash: "" }).pipe(
-    Effect.provide(yield* Layer.build(services)),
-  );
+  const context = yield* Layer.build(services);
+  const play = yield* HtmlPlay.make(App, { route, hash: "" }).pipe(Effect.provide(context));
 
   if (route._tag === "Authentication") {
     const auth = yield* Queue.take(requests);
@@ -67,7 +70,7 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
     });
   }
 
-  return { play, session };
+  return { play, session, requests, write, router: Context.get(context, Router.Router) };
 });
 
 const passwords = HtmlLocator.role("switch", { name: "Email and password" });
@@ -115,6 +118,34 @@ test(
       yield* play.expect(setup).toBeAbsent();
       yield* play.expect(passwords).toBeAbsent();
       assert(play.root.query(HtmlLocator.role("heading", { name: "Repos" })));
+    }),
+  ),
+);
+
+test(
+  "a name submitted on blur reaches the account after navigation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, session, requests, write, router } = yield* dashboard(AppRoute.Account());
+      yield* SubscriptionRef.set(session, signedIn("admin"));
+      const name = HtmlLocator.role("textbox", { name: "Name" });
+      yield* play.expect(name).toHaveCount(1);
+      yield* play.focus(name);
+      yield* play.type(name, "Edited name");
+      yield* play.blur(name);
+      const request = yield* Queue.take(requests);
+      assert.equal(request.tag, "UpdateProfile");
+      yield* router.navigate(AppRoute.Settings.href());
+      yield* play.expect(name).toBeAbsent();
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.succeed({ ...admin, displayName: "Edited name" }),
+      });
+      yield* router.navigate(AppRoute.Account.href());
+      yield* play.expect(name).toHaveCount(1);
+      assert.equal(HtmlLocator.value(play.root.get(name)), "Edited name");
     }),
   ),
 );

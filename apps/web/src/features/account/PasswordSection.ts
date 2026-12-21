@@ -46,7 +46,7 @@ class ChangePassword extends Command.Service<ChangePassword>()("web/ChangePasswo
       (hub) =>
         ({ current, next }) =>
           hub
-            .request((client) =>
+            .write((client) =>
               client.ChangePassword({
                 currentPassword: Redacted.value(current),
                 newPassword: Redacted.value(next),

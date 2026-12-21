@@ -44,29 +44,29 @@ class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
 
       return ({ change }) =>
         save(
-          Effect.gen(function* () {
-            if (change._tag === "Name") {
-              return yield* hub.request((client) =>
-                client.UpdateProfile({ displayName: change.displayName }),
-              );
-            }
+          hub.write((client) =>
+            Effect.gen(function* () {
+              if (change._tag === "Name") {
+                return yield* client.UpdateProfile({ displayName: change.displayName });
+              }
 
-            const { file } = change;
+              const { file } = change;
 
-            const avatar =
-              file === null
-                ? null
-                : yield* Effect.tryPromise({
-                    try: () => resizeAvatar(file),
-                    catch: () => unreadable,
-                  });
+              const avatar =
+                file === null
+                  ? null
+                  : yield* Effect.tryPromise({
+                      try: () => resizeAvatar(file),
+                      catch: () => unreadable,
+                    });
 
-            if (file !== null && avatar === null) {
-              return yield* Effect.fail(unreadable);
-            }
+              if (file !== null && avatar === null) {
+                return yield* Effect.fail(unreadable);
+              }
 
-            return yield* hub.request((client) => client.SetAvatar({ avatar }));
-          }).pipe(Effect.flatMap(session.replaceUser)),
+              return yield* client.SetAvatar({ avatar });
+            }).pipe(Effect.flatMap(session.replaceUser)),
+          ),
         );
     }),
   );

@@ -43,21 +43,23 @@ const makePreferences = Effect.gen(function* () {
 
     const owner = viewer(current);
 
-    return yield* Effect.gen(function* () {
-      if (owner === null || viewer(yield* session.current) !== owner) {
-        return yield* Effect.fail("You switched accounts before this change was saved.");
-      }
+    return yield* hub.write((client) =>
+      Effect.gen(function* () {
+        if (owner === null || viewer(yield* session.current) !== owner) {
+          return yield* Effect.fail("You switched accounts before this change was saved.");
+        }
 
-      const previous = yield* SubscriptionRef.get(state);
-      const next = { ...previous, ...patch };
-      yield* show(next);
-      yield* hub
-        .request((client) => client.SetPreferences({ preferences: next }))
-        .pipe(Effect.onError(() => show(previous)));
-      saveCopy(next);
+        const previous = yield* SubscriptionRef.get(state);
+        const next = { ...previous, ...patch };
+        yield* show(next);
+        yield* client
+          .SetPreferences({ preferences: next })
+          .pipe(Effect.onError(() => show(previous)));
+        saveCopy(next);
 
-      return undefined;
-    }).pipe(lock.withPermits(1));
+        return undefined;
+      }).pipe(lock.withPermits(1)),
+    );
   });
 
   return { change, changes: SubscriptionRef.changes(state), current: SubscriptionRef.get(state) };

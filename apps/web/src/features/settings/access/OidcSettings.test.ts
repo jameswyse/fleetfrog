@@ -89,7 +89,7 @@ test(
           TestHost.layer(),
           Router.memory({ routes: AppRoute }),
           Layer.mock(Hub, {
-            request: () => Effect.fail(new HubRequestFailed({ message: "Provider unreachable" })),
+            write: () => Effect.fail(new HubRequestFailed({ message: "Provider unreachable" })),
           }),
           Layer.mock(SessionService, {}),
         ),

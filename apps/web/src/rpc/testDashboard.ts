@@ -1,4 +1,4 @@
-import { DateTime, Effect, Queue, SubscriptionRef } from "effect";
+import { DateTime, Effect, Queue, Scope, SubscriptionRef } from "effect";
 import { RpcClient, type RpcGroup, type RpcMessage } from "effect/rpc";
 
 import { makeHubClient } from "#/rpc/Hub.ts";
@@ -12,14 +12,23 @@ type Request = RpcMessage.Request<RpcGroup.Rpcs<typeof DashboardRpcs>>;
 export const testDashboard = Effect.gen(function* () {
   const requests = yield* Queue.unbounded<Request>();
 
+  const connection = yield* Scope.fork(yield* Effect.scope);
+
   const { client, write } = yield* RpcClient.makeNoSerialization(DashboardRpcs, {
     onFromClient: ({ message }) =>
       message._tag === "Request" ? Queue.offer(requests, message).pipe(Effect.asVoid) : Effect.void,
-  });
+  }).pipe(Scope.provide(connection));
 
   const current = yield* SubscriptionRef.make<DashboardClient | null>(client);
 
-  return { requests, client, write, current, hub: makeHubClient(current) };
+  return {
+    requests,
+    client,
+    write,
+    current,
+    connection,
+    hub: makeHubClient(current, yield* Effect.scope),
+  };
 });
 
 export const admin: User = {

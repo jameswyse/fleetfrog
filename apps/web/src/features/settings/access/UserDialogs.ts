@@ -64,7 +64,7 @@ export class SaveUser extends Command.Service<SaveUser>()("web/SaveUser", {
           EnablePasswords: (input) => session.changeMethods(input),
           Create: ({ displayName, email, role, password }) =>
             hub
-              .request((client) =>
+              .write((client) =>
                 client.CreateUser({
                   displayName,
                   email,
@@ -74,12 +74,12 @@ export class SaveUser extends Command.Service<SaveUser>()("web/SaveUser", {
               )
               .pipe(Effect.asVoid),
           Update: ({ userId, displayName, email, role }) =>
-            hub.request((client) => client.UpdateUser({ userId, displayName, email, role })),
+            hub.write((client) => client.UpdateUser({ userId, displayName, email, role })),
           SetPassword: ({ userId, password }) =>
-            hub.request((client) =>
+            hub.write((client) =>
               client.SetUserPassword({ userId, password: Redacted.value(password) }),
             ),
-          Delete: ({ userId }) => hub.request((client) => client.DeleteUser({ userId })),
+          Delete: ({ userId }) => hub.write((client) => client.DeleteUser({ userId })),
         });
 
         return request.pipe(

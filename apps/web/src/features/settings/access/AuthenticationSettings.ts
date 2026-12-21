@@ -50,7 +50,7 @@ class SaveGravatar extends Command.Service<SaveGravatar>()("web/SaveGravatar", {
   success: SaveState,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(Hub, (hub) => (input) => save(hub.request((client) => client.SetGravatar(input)))),
+    Effect.map(Hub, (hub) => (input) => save(hub.write((client) => client.SetGravatar(input)))),
   );
 }
 

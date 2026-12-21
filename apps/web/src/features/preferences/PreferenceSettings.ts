@@ -24,7 +24,6 @@ const Message = UiSchema.TaggedEnum({
 
 class SavePreference extends Command.Service<SavePreference>()("web/SavePreference", {
   args: { patch: Patch },
-  mode: "queue",
   success: SaveState,
 }) {
   static readonly layer = this.toLayer(
