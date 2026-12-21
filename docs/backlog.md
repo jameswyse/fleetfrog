@@ -24,6 +24,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Git actions
 
+- **Late batch failures.** A refusal that arrives after its dialog closes has nowhere to appear. Give people a way to see those failures without having to keep the dialog open.
 - **Automatic pull.** Pull the default branch periodically only when the working tree is clean.
 - **Scheduled fetching.** An opt-in setting. Phase 2 leaves it out because it runs network operations with the user's credentials without being asked.
 - **Fast-forwarding other branches.** Pull updates only checked-out branches. Branches not checked out anywhere could be fast-forwarded too.
