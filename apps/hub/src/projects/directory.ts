@@ -19,7 +19,6 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const conflict = new ProjectError({ reason: "Conflict" });
 const denied = new ProjectError({ reason: "Denied" });
-const unavailable = new ProjectError({ reason: "Unavailable" });
 
 export const readDirectory = Effect.fn("Directory.read")(function* (
   owner: UserId,
@@ -134,24 +133,24 @@ const changeDirectory = Effect.fn("Directory.change")(function* (
   return yield* Schema.decodeUnknownEffect(DirectoryReceipt)(updated);
 });
 
-export const forgetAppearance = Effect.fn("Directory.remove")(
-  function* (owner: UserId, projectId: string) {
-    const sql = yield* SqlClient.SqlClient;
-    yield* sql.withTransaction(
-      Effect.gen(function* () {
-        yield* sql`select id from users where id=${owner} for no key update`;
+export const forgetAppearance = Effect.fn("Directory.remove")(function* (
+  owner: UserId,
+  projectId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`select id from users where id=${owner} for no key update`;
 
-        const [removed] =
-          yield* sql`delete from project_appearance where owner=${owner} and project_id=${projectId} returning owner`;
+      const [removed] =
+        yield* sql`delete from project_appearance where owner=${owner} and project_id=${projectId} returning owner`;
 
-        if (removed) {
-          yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}`;
-        }
-      }),
-    );
-  },
-  Effect.catchTag("SqlError", () => Effect.fail(unavailable)),
-);
+      if (removed) {
+        yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}`;
+      }
+    }),
+  );
+});
 
 export const manageDirectory = Effect.fnUntraced(
   function* (
@@ -194,6 +193,6 @@ export const manageDirectory = Effect.fnUntraced(
 
     return receipt;
   },
-  Effect.catchTag(["SqlError", "SchemaError"], () => Effect.fail(unavailable)),
+
   Effect.withTracerEnabled(false),
 );

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Cause, DateTime, Effect, Layer, Stream } from "effect";
+import { Cause, DateTime, Effect, Layer, Logger, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -59,6 +59,35 @@ test(
       assert.deepEqual(response.headers.getSetCookie(), []);
     }),
   ),
+);
+
+test(
+  "Projects reports storage outages separately from denied access and logs only the category",
+  liveEffect(() => {
+    const logs: string[] = [];
+    const logger = Logger.layer([Logger.map(Logger.formatJson, (line) => logs.push(line))]);
+
+    return Effect.gen(function* () {
+      const { post, signIn, database } = yield* installation;
+      const cookie = yield* signIn("owner");
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.gen(function* () {
+          yield* sql`alter table project_installation rename to offline_installation`;
+          const write = yield* post("/rpc/projects/grants", cookie, { access: "edit" });
+          yield* sql`update settings set auth_json = 'private-malformed-row'`;
+          const read = yield* post("/rpc/projects", cookie, null);
+          assert.deepEqual([write.status, read.status], [503, 503]);
+        }),
+      ).pipe(Effect.provide(database));
+
+      const entries = logs.join("");
+      assert(entries.includes("SqlError"));
+      assert(entries.includes("SchemaError"));
+      assert(!entries.includes("private-malformed-row"));
+      assert(!entries.includes(cookie));
+    }).pipe(Effect.provide(logger));
+  }),
 );
 
 test(

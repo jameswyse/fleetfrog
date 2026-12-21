@@ -21,6 +21,7 @@ import { ProjectVisible } from "@fleetfrog/domain/ProjectVisible.context";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
 import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { clusterLayer } from "./cluster.ts";
 
 import type { CommandIdReused } from "@alchemy.run/domain";
@@ -157,7 +158,10 @@ export const domainStore = Layer.effect(ProjectStore)(
         Effect.timeout("5 seconds"),
         Effect.mapError(() => unavailable),
       ),
-      execute: Effect.fn("Projects.commit")(function* (owner, edit) {
+      execute: Effect.fn(
+        "Projects.commit",
+        diagnostic("commit"),
+      )(function* (owner, edit) {
         const { projectId, commandId } = edit;
 
         const send = records.send(commandFor(owner, edit), { commandId });
@@ -196,7 +200,7 @@ export const domainStore = Layer.effect(ProjectStore)(
           }
         }).pipe(
           Effect.timeout("2 seconds"),
-          Effect.withSpan("Projects.view"),
+          Effect.withSpan("Projects.view", diagnostic("step")),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterrupts(cause),
             () => Effect.fail(unavailable),

@@ -10,6 +10,7 @@ import { ProjectError } from "@fleetfrog/protocol/projects";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { checkHistoryAccess } from "../history/manage.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { ProjectStore } from "./store.ts";
 
 import type { HttpServerRequest } from "effect/http";
@@ -38,7 +39,7 @@ export const signedIn = Effect.fn("Projects.session")(function* (
   const expected = request.headers["x-fleetfrog-owner"];
 
   const owner = sessions.viewer(request.headers, intent).pipe(
-    Effect.mapError(() => denied),
+    Effect.catchTag("NotSignedIn", () => Effect.fail(denied)),
     Effect.flatMap((viewer) =>
       viewer._tag === "SignedIn" && (expected === undefined || expected === viewer.userId)
         ? Effect.succeed(viewer.userId)
@@ -53,20 +54,21 @@ export const signedIn = Effect.fn("Projects.session")(function* (
   const sql = yield* SqlClient.SqlClient;
   const { projects } = yield* HubConfig;
 
-  return yield* sql
-    .withTransaction(
-      Effect.gen(function* () {
-        yield* sql`lock table settings in share mode`;
-        const userId = yield* owner;
-        yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`lock table settings in share mode`;
+      const userId = yield* owner;
+      yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
 
-        return userId;
-      }),
-    )
-    .pipe(Effect.catchTag("SqlError", Effect.die));
+      return userId;
+    }),
+  );
 });
 
-export const authorize = Effect.fn("Projects.authorize")(function* (
+export const authorize = Effect.fn(
+  "Projects.authorize",
+  diagnostic("step"),
+)(function* (
   request: HttpServerRequest.HttpServerRequest,
   operation: "readProjects" | "readHistory" | "editProjects" = "readProjects",
 ) {
@@ -91,10 +93,7 @@ export const authorize = Effect.fn("Projects.authorize")(function* (
 
   const [grant] = yield* sql`select owner,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
-       where token_hash=${hash(header.slice(7))} ${permission}`.pipe(
-    Effect.flatMap(decodeGrant),
-    Effect.orDie,
-  );
+       where token_hash=${hash(header.slice(7))} ${permission}`.pipe(Effect.flatMap(decodeGrant));
 
   if (!grant) {
     return yield* denied;
@@ -232,8 +231,6 @@ export const manageGrants = Effect.fnUntraced(
       }),
     );
   },
-  Effect.catchTag(["SqlError", "SchemaError"], () =>
-    Effect.fail(new ProjectError({ reason: "Unavailable" })),
-  ),
+
   Effect.withTracerEnabled(false),
 );

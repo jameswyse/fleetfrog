@@ -1,16 +1,36 @@
 import { NodeHttpClient } from "@effect/platform-node";
-import { Config, ConfigProvider, Effect, Layer, Option, Schema, Tracer } from "effect";
+import { Config, ConfigProvider, Context, Effect, Layer, Option, Schema, Tracer } from "effect";
 import { HttpClient } from "effect/http";
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
 
-import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
+import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
 
-const renameSteps = new Set([
-  "DashboardSessions.viewer",
-  "MachineStore.find",
-  "MachineStore.rename",
-  "ActivityFeed.recordEvent",
-]);
+import type { Rpc } from "effect/rpc";
+
+type Diagnostic = "step" | "commit" | "rename" | "renameStep" | "history" | "historyRequest";
+
+const DiagnosticSpan = Context.Reference<Diagnostic | null>("fleetfrog/DiagnosticSpan", {
+  defaultValue: () => null,
+});
+
+export function diagnostic(kind: Diagnostic) {
+  return { annotations: Context.make(DiagnosticSpan, kind) };
+}
+
+export function traceRequest(rpc: Rpc.AnyWithProps, parent: Tracer.ExternalSpan | undefined) {
+  const trace = Context.get(rpc.annotations, RequestTrace);
+
+  return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    trace === null
+      ? effect
+      : effect.pipe(
+          Effect.withSpan(rpc._tag, {
+            ...diagnostic(trace === "history" ? "historyRequest" : "rename"),
+            kind: "server",
+            parent,
+          }),
+        );
+}
 
 const validParent = Schema.is(
   Schema.Struct({
@@ -19,48 +39,41 @@ const validParent = Schema.is(
   }),
 );
 
-const projectSteps = new Set([
-  "Projects.operation",
-  "Projects.authorize",
-  "Projects.commit",
-  ...Project.definition.commands.map(({ tag }) => "Domain.send Project." + tag),
-  "Projects.view",
-]);
-
-const historyRequests = new Set(["HistorySource", "HistoryPosition", "HistoryBatch"]);
-
-const historySteps = new Set([
-  "History.source",
-  "History.position",
-  "History.append",
-  "History.transaction",
-  "History.request",
-]);
-
 function traceHub(otlp: Tracer.Tracer) {
   return Tracer.make({
     span(options) {
-      const parent = Option.getOrUndefined(options.parent);
+      const kind = Context.get(options.annotations, DiagnosticSpan);
+      let parent = Option.getOrUndefined(options.parent);
 
-      const request =
-        options.kind === "server" &&
-        (options.name === "RenameMachine" || historyRequests.has(options.name));
+      if (kind === "renameStep") {
+        while (
+          parent?._tag === "Span" &&
+          Context.get(parent.annotations, DiagnosticSpan) === null
+        ) {
+          parent = Option.getOrUndefined(parent.parent);
+        }
+      }
 
-      const step =
-        parent?._tag === "Span" &&
-        parent.kind === "server" &&
-        parent.name === "RenameMachine" &&
-        renameSteps.has(options.name);
+      const parentKind = parent && Context.get(parent.annotations, DiagnosticSpan);
+      const decision = parentKind === "commit" && options.kind === "client";
 
-      if (!request && !step && !projectSteps.has(options.name) && !historySteps.has(options.name)) {
+      if (!decision && (kind === null || (kind === "renameStep" && parentKind !== "rename"))) {
         return new Tracer.NativeSpan(options);
       }
 
-      return otlp.span({
+      const span = otlp.span({
         ...options,
         links: [],
-        parent: Option.filter(options.parent, validParent),
+        parent: Option.filter(Option.fromUndefinedOr(parent), validParent),
       });
+
+      if (decision) {
+        span.attribute("fleetfrog.diagnostic", "decision");
+      } else if (kind === "historyRequest" || kind === "history") {
+        span.attribute("fleetfrog.diagnostic", kind);
+      }
+
+      return span;
     },
   });
 }
@@ -68,23 +81,40 @@ function traceHub(otlp: Tracer.Tracer) {
 const reads = new Set(["Sessions", "Session", "Search", "Usage"]);
 const outcomes = new Set(["Denied", "Held", "Invalid", "Conflict", "Unavailable"]);
 
-function diagnosticName({ name, attributes }: OtlpTracer.ScopeSpan["spans"][number]) {
-  if (!historySteps.has(name) && !historyRequests.has(name)) {
-    return name;
+function optedIn(span: OtlpTracer.ScopeSpan["spans"][number]) {
+  return (
+    !span.attributes.some(
+      ({ key, value }) => key === "fleetfrog.diagnostic" && value.stringValue === "decision",
+    ) || span.attributes.some(({ key }) => key === "domain.aggregate" || key === "domain.decision")
+  );
+}
+
+function diagnosticFields({
+  name,
+  attributes,
+  parentSpanId: parent,
+}: OtlpTracer.ScopeSpan["spans"][number]) {
+  const kind = attributes.find(({ key }) => key === "fleetfrog.diagnostic")?.value.stringValue;
+  const parentSpanId = kind === "historyRequest" ? undefined : parent;
+
+  if (kind !== "history" && kind !== "historyRequest") {
+    return { name, parentSpanId };
   }
 
   const read = attributes.find(({ key }) => key === "history.read")?.value.stringValue;
 
-  const operation =
-    name === "History.request" && read && reads.has(read) ? `History.${read}` : name;
+  const operation = read && reads.has(read) ? `History.${read}` : name;
 
   if (attributes.some(({ key, value }) => key === "effect.fiber.interrupted" && value.boolValue)) {
-    return `${operation}.Interrupted`;
+    return { name: `${operation}.Interrupted`, parentSpanId };
   }
 
   const outcome = attributes.find(({ key }) => key === "fleetfrog.outcome")?.value.stringValue;
 
-  return outcome && outcomes.has(outcome) ? `${operation}.${outcome}` : operation;
+  return {
+    name: outcome && outcomes.has(outcome) ? `${operation}.${outcome}` : operation,
+    parentSpanId,
+  };
 }
 
 function withoutPrivateData(data: OtlpTracer.TraceData): OtlpTracer.TraceData {
@@ -93,14 +123,10 @@ function withoutPrivateData(data: OtlpTracer.TraceData): OtlpTracer.TraceData {
       resource,
       scopeSpans: scopeSpans.map(({ scope, spans }) => ({
         scope,
-        spans: spans.map((span) => ({
+        spans: spans.filter(optedIn).map((span) => ({
           traceId: span.traceId,
           spanId: span.spanId,
-          parentSpanId:
-            historyRequests.has(span.name) || span.name === "History.request"
-              ? undefined
-              : span.parentSpanId,
-          name: diagnosticName(span),
+          ...diagnosticFields(span),
           kind: span.kind,
           startTimeUnixNano: span.startTimeUnixNano,
           endTimeUnixNano: span.endTimeUnixNano,
