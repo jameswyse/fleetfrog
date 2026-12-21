@@ -36,6 +36,33 @@ export type HubState = typeof HubState.Type;
 const initial: HubState = { status: "Connecting", snapshot: null, outdated: false };
 const empty: RunsSnapshot = { active: [], activeBatches: [], latest: [] };
 
+const unconfirmed =
+  "The hub didn't confirm the request. It may have applied the change. Check before you try again.";
+
+export function makeRequest(current: Effect.Effect<DashboardClient | null>) {
+  return Effect.fn("Hub.request")(function* <A, E extends DashboardError>(
+    call: (rpc: DashboardClient) => Effect.Effect<A, E>,
+  ) {
+    const rpc = yield* current;
+
+    if (rpc === null) {
+      return yield* Effect.fail(unreachable);
+    }
+
+    return yield* call(rpc).pipe(
+      Effect.catchCause((cause) => {
+        const disconnected =
+          Cause.hasInterruptsOnly(cause) ||
+          cause.reasons.some(
+            (reason) => Cause.isFailReason(reason) && reason.error._tag === "RpcClientError",
+          );
+
+        return Effect.fail(disconnected ? unconfirmed : describeCause(cause));
+      }),
+    );
+  });
+}
+
 const makeHub = Effect.gen(function* () {
   const session = yield* SessionService;
   const state = yield* SubscriptionRef.make(initial);
@@ -112,24 +139,8 @@ const makeHub = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const request = Effect.fn("Hub.request")(function* <A, E extends DashboardError>(
-    call: (rpc: DashboardClient) => Effect.Effect<A, E>,
-  ) {
-    const rpc = yield* Ref.get(client);
-
-    if (rpc === null) {
-      return yield* Effect.fail(unreachable);
-    }
-
-    return yield* call(rpc).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.fail(describeCause(cause)),
-      ),
-    );
-  });
-
   return {
-    request,
+    request: makeRequest(Ref.get(client)),
     fleet: SubscriptionRef.changes(state),
     runs: SubscriptionRef.changes(runs),
   };
