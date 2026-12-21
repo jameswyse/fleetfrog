@@ -11,8 +11,8 @@ import {
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { repository } from "../actions/testActionTargets.ts";
-import { RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
+import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
 const otherGroup = {
   id: RepositoryGroupId.make("aaaaaaaa-0000-4000-8000-000000000001"),

@@ -5,8 +5,8 @@ import { HostIcon, Icon } from "#/ui/Icon.ts";
 
 import { RunActivity } from "../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn, latestCloneFor } from "../actions/runLookup.ts";
-import { cellFor } from "../projects/cellSummary.ts";
 import { CellContent } from "./CellContent.ts";
+import { cellFor } from "./cellSummary.ts";
 import { cellRef, dragType, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 

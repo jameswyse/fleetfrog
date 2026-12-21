@@ -23,7 +23,7 @@ import type {
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { MergeProof } from "../../branches/branchTidying.ts";
-import type { WorkingTree, WorkingTreeProblem } from "../../projects/workingTrees.ts";
+import type { WorkingTree, WorkingTreeProblem } from "../workingTrees.ts";
 
 const stateWords = {
   ".": "",

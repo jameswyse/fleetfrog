@@ -1,16 +1,16 @@
-# Convert a dashboard page to Effect UI
+# FleetFrog dashboard
 
-React remains the default until the last page moves. Run commands from the repository root. With a hub listening on port 7420, start Vite with the temporary switch.
+The dashboard runs as one Effect UI app. With a hub listening on port 7420, start Vite from the repository root.
 
 ```sh
-FLEETFROG_EFFECT_UI=1 pnpm --filter @fleetfrog/web dev --host 0.0.0.0
+pnpm --filter @fleetfrog/web dev --host 0.0.0.0
 ```
 
 Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects`, `/history` and `/settings/groups`. For local setup see [the Projects guide](../../docs/design/projects-prototype.md). Use the memory store for development.
 
-## Replace the placeholder
+## Work on a page
 
-1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Replace its export and keep the React `.tsx` file. Put the page's components, commands and tests alongside it. Fleet lives in `features/fleet` even while its links are under Settings.
+1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Put the page's components, commands and tests alongside it. The fleet inventory lives in `features/repositories` and owner-created projects in `features/projects`. Fleet lives in `features/fleet` even while its links are under Settings.
 2. Declare the component's props with a one-route subset. The shell supplies the route, document title, sidebar and access checks. [redirectFor.ts](src/app/redirectFor.ts) handles redirects, including the signed-in exception for project groups. The hub enforces permissions.
 3. Read search values from props. Build links with `AppRoute.Running.href({ search })` and issue `Router.patchSearch` for in-place edits. The path is the component key, so editing the search keeps the page mounted. Use `rel="external"` for same-origin links that must load a document, such as sign-in through a provider.
 
@@ -52,7 +52,7 @@ export const RunningPage = Html.component({
 - [Hub](src/rpc/Hub.ts) supplies `LiveFleet` and `LiveRuns`. The fleet value includes connection status, the last snapshot with its receipt time, and the outdated flag. Use `hub.request(client => client.SomeRpc(input))` for a read that should stop when the page closes. Handle domain errors inside the callback if the page needs more than the display message.
 - [OwnerClient](src/rpc/OwnerClient.ts) supplies Projects and History. Read it in a query or command layer and pass the signed-in owner to `request`, `watch` or `write`. Keep every step of a submitted change inside the `write` callback so navigation can stop the page without cancelling the change. A read-only test can provide `Layer.mock(OwnerClient, { watch: () => Stream.make(snapshot) })`. To test a write, build `Layer.effect(OwnerClient, makeOwnerClient(() => Effect.succeed(connection)))` with a fake connection in the outer test scope. Then closing the page leaves the service running, as it does in the dashboard.
 - [PreferencesService](src/features/preferences/PreferencesService.ts) supplies `CurrentPreferences` and accepts a patch through `change`.
-- [RepositoryLayoutService](src/features/projects/RepositoryLayoutService.ts) supplies `CurrentLayout`. Pass a pure layout update to `change`. The service reapplies pending edits when another tab saves a newer revision.
+- [RepositoryLayoutService](src/features/repositories/RepositoryLayoutService.ts) supplies `CurrentLayout`. Pass a pure layout update to `change`. The service reapplies pending edits when another tab saves a newer revision.
 
 For a write, use `hub.write(client => client.SomeRpc(input))`. The hub service keeps the submitted work running when the page closes and binds it to the client that received it. Put any queue wait, related RPCs and updates to shared state inside the callback so they finish together. A page command queue disappears on navigation. If the hub cannot confirm the result, show the message from `HubRequestUnconfirmed` and let the user check before retrying.
 
@@ -83,13 +83,13 @@ Read `pnpm --filter @fleetfrog/web exec ubq guide` before adding tests. Use a St
 
 ```sh
 pnpm --filter @fleetfrog/web test:unit src/app/routes.test.ts
-FLEETFROG_EFFECT_UI=1 pnpm --filter @fleetfrog/web build
-FLEETFROG_EFFECT_UI=1 pnpm test:e2e tests/e2e/navigation.e2e.ts --grep 'all dashboard sections'
+pnpm --filter @fleetfrog/web build
+FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic
 pnpm test:e2e tests/e2e/navigation.e2e.ts tests/e2e/authentication.e2e.ts
 pnpm verify
 ```
 
-Prefix any e2e command with `FLEETFROG_EFFECT_UI=1` to select that build. Both entries set up the first administrator through the authentication form. Check the converted screen at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
+Check the page at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
 
 ## Run repository actions
 
@@ -137,17 +137,17 @@ export const RepositoryPull = Html.component({
 
 Mount `RepositoryPull` with the repository key. Pass the following `props` and handle both events unless the table says otherwise. Use [actionAvailability.ts](src/features/actions/actionAvailability.ts) and the viewer's permissions to decide which actions to offer.
 
-| Component                      | Props                                                                                                                                                                                                               |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CloneDialog`                  | `fleet`, `repository`                                                                                                                                                                                               |
-| `PullDialog`                   | `fleet`, `scope` for all, a machine, a repository or a group of repositories                                                                                                                                        |
-| `StashDialog`, `DiscardDialog` | `repository`, `machine`, `checkout`, `git` from the checkout's read status                                                                                                                                          |
-| `SwitchBranchDialog`           | `machine`, `checkout`, `branch`, `changedFiles` from `git.changed.total`, `discardUnavailable` from `hiddenTrashReason`                                                                                             |
-| `TidyBranchesDialog`           | The stash props plus `ignoredBranches`. Omit `initiallyChosen` for merged branches excluding the default, or pass an array of branch names for an explicit selection.                                               |
-| `ArchiveDialog`                | `repository`, `machine`, `receivedAt`, main `checkout`, `fromWorktree` as the linked path or `null`. Keep the machine and its snapshot timestamp live for folder changes.                                           |
-| `TrashCheckoutDialog`          | `label`, `machine`, `checkout`                                                                                                                                                                                      |
-| `RemoveWorktreeDialog`         | `machine`, `mainPath`, `worktree` as a path, `discardUnavailable` from `hiddenTrashReason`                                                                                                                          |
-| `CleanUpWorktreesDialog`       | `machine`, selected `worktrees`, live `finished` from `finishedWorktrees`. Handle only `Closed`. Unlike React, it keeps the submitted count and flags unknown results after an interruption or unconfirmed request. |
+| Component                      | Props                                                                                                                                                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CloneDialog`                  | `fleet`, `repository`                                                                                                                                                                                 |
+| `PullDialog`                   | `fleet`, `scope` for all, a machine, a repository or a group of repositories                                                                                                                          |
+| `StashDialog`, `DiscardDialog` | `repository`, `machine`, `checkout`, `git` from the checkout's read status                                                                                                                            |
+| `SwitchBranchDialog`           | `machine`, `checkout`, `branch`, `changedFiles` from `git.changed.total`, `discardUnavailable` from `hiddenTrashReason`                                                                               |
+| `TidyBranchesDialog`           | The stash props plus `ignoredBranches`. Omit `initiallyChosen` for merged branches excluding the default, or pass an array of branch names for an explicit selection.                                 |
+| `ArchiveDialog`                | `repository`, `machine`, `receivedAt`, main `checkout`, `fromWorktree` as the linked path or `null`. Keep the machine and its snapshot timestamp live for folder changes.                             |
+| `TrashCheckoutDialog`          | `label`, `machine`, `checkout`                                                                                                                                                                        |
+| `RemoveWorktreeDialog`         | `machine`, `mainPath`, `worktree` as a path, `discardUnavailable` from `hiddenTrashReason`                                                                                                            |
+| `CleanUpWorktreesDialog`       | `machine`, selected `worktrees`, live `finished` from `finishedWorktrees`. Handle only `Closed`. It keeps the submitted count and flags unknown results after an interruption or unconfirmed request. |
 
 When `hiddenTrashReason(repository, machine, checkout)` returns a reason, omit both Tidy branches and the Delete button for each branch. The agent reports deleted branches only through the main checkout, so the Trash can't show them if FleetFrog lists only a linked worktree.
 

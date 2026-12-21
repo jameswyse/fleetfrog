@@ -12,7 +12,7 @@ import {
 import {
   CurrentLayout,
   RepositoryLayoutService,
-} from "#/features/projects/RepositoryLayoutService.ts";
+} from "#/features/repositories/RepositoryLayoutService.ts";
 import { CurrentPolling, SavePolling } from "#/features/settings/scanning/Polling.ts";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";

@@ -7,7 +7,7 @@ import { plural } from "#/ui/plural.ts";
 
 import { pullSkipReason } from "../../actions/actionAvailability.ts";
 import { activeRunFor } from "../../actions/runLookup.ts";
-import { workingTreesOf } from "../../projects/workingTrees.ts";
+import { workingTreesOf } from "../workingTrees.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -15,7 +15,7 @@ import type { Html } from "effect/ui/html";
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import type { CloneOutline, WorkingTree, WorkingTreeProblem } from "../../projects/workingTrees.ts";
+import type { CloneOutline, WorkingTree, WorkingTreeProblem } from "../workingTrees.ts";
 
 function problemText(problem: WorkingTreeProblem) {
   switch (problem._tag) {

@@ -6,7 +6,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { projectName } from "../privateProjects/projectLabels.ts";
+import { projectName } from "../projects/projectLabels.ts";
 import { HistoryFailure, historyFailure } from "./historyFailure.ts";
 import { accessSummary } from "./management.ts";
 import { action, panel, primary } from "./reader.ts";

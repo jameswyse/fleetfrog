@@ -1,7 +1,17 @@
 import { test } from "@e2e-dev/web";
-import { expect } from "e2e";
+import { expect, type Screen } from "e2e";
 
 import { openCheckout } from "./support.ts";
+
+async function showFilters(screen: Screen) {
+  const filters = screen.getByRole("region", { name: "Filters", exact: true });
+  await expect(filters).toBeVisible();
+  const show = filters.getByRole("button", { name: "Show", exact: true });
+
+  if (await show.isVisible()) {
+    await show.click();
+  }
+}
 
 test("[deterministic] action history opens details and filters by repository and outcome", async ({
   app,
@@ -13,6 +23,7 @@ test("[deterministic] action history opens details and filters by repository and
   await screen.getByRole("link", { name: "View in Activity", exact: true }).click();
   await expect(screen.getByRole("dialog")).toContainText("dirty-project");
   await screen.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await showFilters(screen);
   await screen.getByRole("checkbox", { name: "dirty-project", exact: true }).press("Space");
   await expect(screen.getByRole("table")).toContainText("dirty-project");
   await screen.getByRole("checkbox", { name: "Failed", exact: true }).press("Space");
@@ -30,6 +41,7 @@ test("[deterministic] activity repository search and machine filter persist in U
   browser,
 }) => {
   await app.open("/activity");
+  await showFilters(screen);
   await screen
     .getByRole("searchbox", { name: "Find a repository", exact: true })
     .fill("dirty-project");
@@ -37,6 +49,7 @@ test("[deterministic] activity repository search and machine filter persist in U
   await expect(screen.getByRole("checkbox", { name: "clean-project", exact: true })).toHaveCount(0);
   await screen.getByRole("checkbox", { name: "E2E machine", exact: true }).press("Space");
   await browser.reload();
+  await showFilters(screen);
   await expect(screen.getByRole("checkbox", { name: "E2E machine", exact: true })).toBeChecked();
 });
 

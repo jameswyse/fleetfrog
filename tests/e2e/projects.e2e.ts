@@ -1,6 +1,6 @@
 import { expect } from "e2e";
 
-import { button, createProject, linkRepository, testOwner } from "./testOwner.ts";
+import { button, createProject, linkRepository, showProjectList, testOwner } from "./testOwner.ts";
 
 testOwner(
   "[deterministic] Projects links an inventory repository and shows both machines' copies",
@@ -48,6 +48,7 @@ testOwner(
     await expect(screen.getByText("Changes saved.", { exact: true })).toBeVisible();
     await browser.reload();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await showProjectList(screen);
     await expect(button(screen, "Orchard")).toBeVisible();
     await button(screen, "Garden").click();
     await expect(button(screen, "Orchard")).toBeHidden();
@@ -117,6 +118,7 @@ testOwner(
     await browser.goto(projects);
     await createProject(screen, "Orchard");
     await observer.activate();
+    await showProjectList(screen);
     await expect(button(screen, "Orchard")).toBeVisible();
     await editor.activate();
     await button(screen, "Edit project").click();
@@ -134,5 +136,41 @@ testOwner(
     await observer.activate();
     await expect(empty).toBeVisible();
     expect(watches).toBe(2);
+  },
+);
+
+testOwner(
+  "[deterministic] switching accounts in another tab hides private projects and reloads the same URL",
+  async ({ fleet, browser, screen }) => {
+    const projects = `${fleet.url}/projects#content`;
+    await browser.goto(projects);
+    await createProject(screen, "Orchard");
+    const other = await browser.newTab();
+    await browser.goto(`${fleet.url}/settings/authentication/users`);
+    await button(screen, "Add user").click();
+    const dialog = screen.getByRole("dialog", { name: "Add a user" });
+    const email = "second@e2e.example.test";
+    const password = crypto.randomUUID();
+    await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Second owner");
+    await dialog.getByRole("textbox", { name: "Email", exact: true }).fill(email);
+    await dialog.getByLabel("Password", { exact: true }).fill(password);
+    await dialog.getByRole("button", { name: "Add user", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await button(screen, "Account menu for E2E owner").click();
+    await button(screen, "Sign out").click();
+    await screen.getByRole("textbox", { name: "Email", exact: true }).fill(email);
+    await screen.getByLabel("Password", { exact: true }).fill(password);
+    await button(screen, "Sign in").click();
+    await expect(button(screen, "Account menu for Second owner")).toBeVisible();
+    await other.close();
+
+    await expect(screen.getByRole("alert")).toContainText("Your session changed");
+    await expect(screen.getByRole("heading", { name: "Orchard" })).toBeHidden();
+    await button(screen, "Reload dashboard").press("Enter");
+    await expect(screen.getByRole("heading", { name: "Create your first project" })).toBeVisible();
+    expect(await browser.url()).toBe(projects);
+    await createProject(screen, "Garden");
+    await browser.reload();
+    await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();
   },
 );

@@ -14,8 +14,8 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { cellFor, openPullRequests } from "../../projects/cellSummary.ts";
 import { Glyph, problemTones, problemWords } from "../CellContent.ts";
+import { cellFor, openPullRequests } from "../cellSummary.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { PanelSection } from "./PanelSection.ts";
 import { ShortList } from "./ShortList.ts";
@@ -25,7 +25,7 @@ import type { Html } from "effect/ui/html";
 
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-import type { CellSummary } from "../../projects/cellSummary.ts";
+import type { CellSummary } from "../cellSummary.ts";
 import type { RepositorySelection } from "../RepositorySelection.ts";
 
 interface FleetCell {

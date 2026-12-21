@@ -7,6 +7,11 @@ import { sandboxDirectory } from "./tools/e2e/repositories.ts";
 
 import type { E2EConfig } from "e2e";
 
+const viewport =
+  process.env.FLEETFROG_E2E_NARROW === "1"
+    ? { width: 390, height: 844 }
+    : { width: 1440, height: 1000 };
+
 const url = process.env.FLEETFROG_E2E_URL;
 
 if (url === undefined) {
@@ -36,7 +41,7 @@ export default {
   targets: [
     {
       name: "chromium",
-      engine: web({ browser: "chromium", viewport: { width: 1440, height: 1000 } }),
+      engine: web({ browser: "chromium", viewport }),
       app: { url, identity: "fleetfrog-local-sandbox" },
     },
   ],

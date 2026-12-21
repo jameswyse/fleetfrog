@@ -23,10 +23,7 @@ export function worktreeReview(
       worktree,
       check: cleanUpCheck({
         worktree,
-        inspection:
-          result === undefined
-            ? { _tag: "Checking" }
-            : worktreeInspectionFrom({ _tag: "Success", value: result }),
+        inspection: result === undefined ? { _tag: "Checking" } : worktreeInspectionFrom(result),
         finished: finished.some(
           ({ path, branch, sha }) =>
             path === worktree.path && branch === worktree.branch && sha === worktree.sha,
