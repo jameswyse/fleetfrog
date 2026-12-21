@@ -83,14 +83,16 @@ const makeLayout = Effect.gen(function* () {
       const { layout: base, revision: expected } = confirmed;
       const layout = edit.update(base);
 
-      const result = yield* hub.request((client) =>
-        client.SetRepositoryLayout({ layout, revision: expected }).pipe(
-          Effect.map(({ revision }) => ({ saved: { layout, revision }, conflict: false })),
-          Effect.catchTag("RepositoryLayoutChanged", ({ current }) =>
-            Effect.succeed({ saved: current, conflict: true }),
+      const result = yield* hub
+        .request((client) =>
+          client.SetRepositoryLayout({ layout, revision: expected }).pipe(
+            Effect.map(({ revision }) => ({ saved: { layout, revision }, conflict: false })),
+            Effect.catchTag("RepositoryLayoutChanged", ({ current }) =>
+              Effect.succeed({ saved: current, conflict: true }),
+            ),
           ),
-        ),
-      );
+        )
+        .pipe(Effect.mapError((error) => error.message));
 
       if (!pending.has(edit)) {
         return yield* Effect.fail(switched);

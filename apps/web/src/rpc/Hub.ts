@@ -5,7 +5,7 @@ import {
   Deferred,
   Effect,
   Layer,
-  Ref,
+  Result,
   Schedule,
   Schema,
   Stream,
@@ -36,15 +36,77 @@ export type HubState = typeof HubState.Type;
 const initial: HubState = { status: "Connecting", snapshot: null, outdated: false };
 const empty: RunsSnapshot = { active: [], activeBatches: [], latest: [] };
 
+export class HubRequestFailed extends Schema.TaggedError<
+  HubRequestFailed,
+  { readonly brand: unique symbol }
+>()("HubRequestFailed", {
+  message: Schema.String,
+}) {}
+
+export class HubRequestUnconfirmed extends Schema.TaggedError<
+  HubRequestUnconfirmed,
+  { readonly brand: unique symbol }
+>()("HubRequestUnconfirmed", {}) {
+  override get message() {
+    return "The hub didn't confirm the request. It may have applied your change. Reload and check the result before you try again.";
+  }
+}
+
+export type HubRequestError = HubRequestFailed | HubRequestUnconfirmed;
+
+export function makeHubClient(current: SubscriptionRef.SubscriptionRef<DashboardClient | null>) {
+  const request = Effect.fn("Hub.request")(function* <A, E extends DashboardError>(
+    call: (rpc: DashboardClient) => Effect.Effect<A, E>,
+  ) {
+    const rpc = yield* SubscriptionRef.get(current);
+
+    if (rpc === null) {
+      return yield* new HubRequestFailed({ message: unreachable });
+    }
+
+    return yield* call(rpc).pipe(
+      Effect.catchCause((cause) => {
+        const error = Cause.findError(cause);
+
+        const refused =
+          Result.isSuccess(error) &&
+          error.success._tag !== "RpcClientError" &&
+          error.success._tag !== "StorageUnavailable";
+
+        return Effect.fail(
+          refused
+            ? new HubRequestFailed({ message: describeCause(cause) })
+            : new HubRequestUnconfirmed(),
+        );
+      }),
+    );
+  });
+
+  function watch<A>(open: (rpc: DashboardClient) => Stream.Stream<A>) {
+    return SubscriptionRef.changes(current).pipe(
+      Stream.switchMap((rpc) =>
+        rpc === null
+          ? Stream.empty
+          : open(rpc).pipe(Stream.catchCauseIf(Cause.hasInterruptsOnly, () => Stream.empty)),
+      ),
+    );
+  }
+
+  return { request, watch };
+}
+
 const makeHub = Effect.gen(function* () {
   const session = yield* SessionService;
   const state = yield* SubscriptionRef.make(initial);
   const runs = yield* SubscriptionRef.make(empty);
-  const client = yield* Ref.make<DashboardClient | null>(null);
+  const client = yield* SubscriptionRef.make<DashboardClient | null>(null);
 
   const connect = Effect.gen(function* () {
-    const { connected, dropped } = yield* dashboardSocket;
-    yield* Ref.set(client, connected);
+    const { connected, opened, dropped } = yield* dashboardSocket;
+    yield* Deferred.await(opened).pipe(
+      Effect.andThen(SubscriptionRef.set(client, connected)),
+      Effect.forkScoped,
+    );
     yield* Effect.raceAllFirst([
       connected.WatchFleet().pipe(
         Stream.runForEach((fleet) =>
@@ -76,7 +138,7 @@ const makeHub = Effect.gen(function* () {
     ),
     Effect.ensuring(
       Effect.gen(function* () {
-        yield* Ref.set(client, null);
+        yield* SubscriptionRef.set(client, null);
         yield* SubscriptionRef.update(state, (s) => ({ ...s, status: "Reconnecting" as const }));
       }),
     ),
@@ -112,24 +174,8 @@ const makeHub = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const request = Effect.fn("Hub.request")(function* <A, E extends DashboardError>(
-    call: (rpc: DashboardClient) => Effect.Effect<A, E>,
-  ) {
-    const rpc = yield* Ref.get(client);
-
-    if (rpc === null) {
-      return yield* Effect.fail(unreachable);
-    }
-
-    return yield* call(rpc).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.fail(describeCause(cause)),
-      ),
-    );
-  });
-
   return {
-    request,
+    ...makeHubClient(client),
     fleet: SubscriptionRef.changes(state),
     runs: SubscriptionRef.changes(runs),
   };
