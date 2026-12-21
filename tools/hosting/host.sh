@@ -134,24 +134,37 @@ manifest() {
 
 abandon_backup() {
   rm -rf -- "$backup" || true
-  echo "The backup failed. Nothing usable was saved to $backup." >&2
-  if [[ -n $running ]]; then
+  if [[ $replicas != 0 ]]; then
     scale_apps 1
     wait_for_hub
     echo "The hub and runner are running again." >&2
   fi
+  echo "The backup failed. Nothing usable was saved to $backup." >&2
+}
+
+check_space() {
+  local size sizes available needed=$((1 << 30))
+  sizes=$(docker image inspect "$@" --format '{{.Size}}' && admin -Atc "SELECT pg_database_size('fleetfrog')")
+  for size in $sizes; do
+    needed=$((needed + size))
+  done
+  available=$(df --output=avail -B1 "$(dirname "$backup")" | tail -n 1)
+  (( available > needed )) ||
+    fail "The backup needs $(numfmt --to=iec "$needed") free and $(dirname "$backup") has $(numfmt --to=iec "$available"). Nothing was stopped."
 }
 
 backup_apps() {
-  local runner
+  local hub runner node=node:26.13.1-trixie-slim
   [[ $backup = /* && $(realpath -m "$backup")/ != "$PWD/"* ]] ||
     fail "Choose a fresh absolute backup path outside the checkout."
-  running=$(task_id Hub)
+  hub=$(cat "$state/image")
+  runner=$(docker service inspect "$(service_name RunnerPool)" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
+  replicas=$(docker service inspect "$(service_name Hub)" --format '{{.Spec.Mode.Replicated.Replicas}}')
+  check_space "$hub" "$runner" "$node" "$(docker inspect "$(postgres_task)" --format '{{.Image}}')"
   mkdir -m 700 "$backup"
   trap abandon_backup EXIT
-  runner=$(docker service inspect "$(service_name RunnerPool)" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
-  docker image save "$(cat "$state/image")" > "$backup/hub.tar"
-  docker image save "$runner" node:26.13.1-trixie-slim > "$backup/runner.tar"
+  docker image save "$hub" > "$backup/hub.tar"
+  docker image save "$runner" "$node" > "$backup/runner.tar"
   stop_apps
   storage backup "$backup/storage"
   manifest > "$backup/checksums"

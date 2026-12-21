@@ -138,10 +138,11 @@ SELECT owner, session, 0, 'session', 'Orchard recovery ' || machine,
 FROM saved"
 docker exec "$(task_id Hub)" tar -C /tmp -cf - retained/agent.json removed/agent.json > "$work/pairings"
 if host upgrade; then fail "Upgrade proceeded without a stopped backup."; fi
+hub=$(task_id Hub)
 stray=$(docker run -d --network none postgres:17 sleep infinity)
 if host backup "$work/failed"; then fail "The backup ignored another running container."; fi
 docker rm -f "$stray" >/dev/null
-[[ ! -e $work/failed ]]
+[[ ! -e $work/failed && $(task_id Hub) != "$hub" ]]
 verify
 host backup "$work/backup"
 printf 'FROM fleetfrog-hub:v1\nLABEL drill=upgrade\n' | docker build --network none -t fleetfrog-hub:v1 - > "$work/build" 2>&1

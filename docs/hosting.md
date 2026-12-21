@@ -101,7 +101,7 @@ If the backup must exclude a project's Domain log, have the owner confirm erasur
 
 If the owner no longer has the request or cannot confirm `Saved`, treat the backup as potentially containing the project. Older backups and separately retained session history can still contain project details.
 
-Stop client writes first. Use the same checkout and lockfile as the installation and a fresh backup directory. The command saves the hub and runner images first, then stops both applications, keeps Postgres running for the dump and leaves the applications offline. If any step fails, it removes the incomplete backup and starts the applications again if they were running.
+Stop client writes first. Use the same checkout and lockfile as the installation and a fresh backup directory. The command checks for free space before it touches anything. It saves the hub and runner images first, then stops both applications, keeps Postgres running for the dump and leaves the applications offline. If any step fails, it removes the incomplete backup and starts the applications again if they were running.
 
 ```sh
 pnpm exec bash tools/hosting/host.sh backup "$PRIVATE/backup"
