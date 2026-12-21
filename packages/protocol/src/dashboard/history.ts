@@ -12,7 +12,7 @@ const changes = {
     machine: MachineId,
     folder: Schema.NonEmptyString,
     repository: Schema.NonEmptyString,
-    tool: Schema.optionalKey(HistoryTool),
+    tool: HistoryTool,
   },
   Stop: { source: SourceId },
   Move: { session: SessionId, from: id, project: id },

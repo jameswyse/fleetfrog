@@ -2,11 +2,9 @@ import { Array, Predicate, Schema, SchemaAST } from "effect";
 import { Rpc } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
-import { ActionUpdate } from "../domain/action.ts";
-import { RunId } from "../domain/activity.ts";
 import { PairingRpcs } from "../pairing/rpcs.ts";
 import { HistoryBatch, HistoryKey, HistorySourceRequest } from "./history.ts";
-import { AgentRpcs, HubCommand, ScanReport } from "./rpcs.ts";
+import { AgentRpcs, HubCommand } from "./rpcs.ts";
 import { wireMessages } from "./testWireMessages.ts";
 
 const Examples = Schema.Struct({
@@ -23,8 +21,6 @@ const fixtures = Schema.decodeUnknownSync(Schema.Record(Schema.String, Examples)
 const rpcs = [...PairingRpcs.requests, ...AgentRpcs.requests];
 
 const payloads = new Map<string, Schema.Codec<unknown, unknown>>([
-  ["Report", Schema.Struct({ report: ScanReport })],
-  ["ReportAction", Schema.Struct({ runId: RunId, update: ActionUpdate })],
   ["HistorySource", HistorySourceRequest],
   ["HistoryPosition", HistoryKey],
   ["HistoryBatch", HistoryBatch],
@@ -62,12 +58,7 @@ function checkVariants(
       const nullable = ast.types.length === 2 && ast.types.some(SchemaAST.isNull);
 
       for (const member of ast.types) {
-        if (
-          SchemaAST.isNever(member) ||
-          (field.endsWith(".info.agentRuntime") &&
-            SchemaAST.isLiteral(member) &&
-            member.literal === "node")
-        ) {
+        if (SchemaAST.isNever(member)) {
           continue;
         }
 
@@ -141,14 +132,100 @@ for (const [tag, rpc] of rpcs) {
 
     if ("success" in rpc.successSchema) {
       assert(examples.stream);
-      checkMessages(
-        `${tag} stream`,
-        rpc.successSchema.success,
-        examples.stream,
-        tag === "Connect" ? HubCommand : rpc.successSchema.success,
-      );
+      checkMessages(`${tag} stream`, rpc.successSchema.success, examples.stream);
     } else {
       assert.equal(examples.stream, undefined);
     }
   });
 }
+
+function requireFields(
+  schema: Schema.Codec<unknown, unknown>,
+  messages: readonly Schema.Json[],
+  keys: readonly string[],
+) {
+  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema));
+  const checked = new Set<string>();
+
+  for (const message of messages) {
+    const copy = structuredClone(message);
+
+    function visit(value: unknown) {
+      if (Array.isArray(value)) {
+        value.forEach(visit);
+      } else if (Predicate.isObject(value)) {
+        for (const [key, field] of Object.entries(value)) {
+          if (keys.includes(key)) {
+            Reflect.deleteProperty(value, key);
+            assert.throws(() => decode(copy), Schema.SchemaError, key);
+            value[key] = field;
+            checked.add(key);
+          }
+
+          visit(field);
+        }
+      }
+    }
+
+    visit(copy);
+  }
+
+  assert.deepEqual([...checked].toSorted(), keys.toSorted());
+}
+
+test("commands require explicit targets and permissions", () => {
+  const commands = fixtures.Connect?.stream;
+  assert(commands);
+  requireFields(HubCommand, commands, [
+    "archiveFolder",
+    "worktree",
+    "stashChanges",
+    "discardChanges",
+    "discardUniqueWork",
+  ]);
+});
+
+test("the hub rejects incomplete machine, scan and action reports", () => {
+  for (const [tag, keys] of [
+    [
+      "Connect",
+      ["capabilities", "updatesItself", "agentRuntime", "system", "model", "kind", "hypervisor"],
+    ],
+    ["ReportUsage", ["purgeableBytes", "memoryUsedBytes"]],
+    [
+      "Report",
+      [
+        "roots",
+        "originUrl",
+        "placement",
+        "operation",
+        "defaultBranch",
+        "deletedBranches",
+        "droppedStashes",
+        "worktrees",
+        "tip",
+        "sha",
+        "mergedPullRequests",
+      ],
+    ],
+    [
+      "ReportAction",
+      [
+        "stashedFiles",
+        "discardedFiles",
+        "savedCommits",
+        "deletedIgnored",
+        "skipped",
+        "worktrees",
+        "missing",
+        "path",
+        "branch",
+      ],
+    ],
+  ] as const) {
+    const rpc = AgentRpcs.requests.get(tag);
+    const examples = fixtures[tag];
+    assert(rpc && examples);
+    requireFields(rpc.payloadSchema, examples.payload, keys);
+  }
+});

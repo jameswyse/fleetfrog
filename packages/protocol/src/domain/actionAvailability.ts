@@ -1,11 +1,7 @@
-import { ActionKind, ActionOutcome, SkipReason, actionTiers } from "./action.ts";
+import { ActionOutcome, SkipReason, actionTiers } from "./action.ts";
 
-import type { AgentCapabilities, Tier } from "./action.ts";
+import type { ActionKind, Tier } from "./action.ts";
 import type { Machine } from "./fleet.ts";
-
-export function agentOutdated(capabilities: AgentCapabilities): boolean {
-  return ActionKind.literals.some((kind) => !capabilities.actions.includes(kind));
-}
 
 export function actionBlocker(
   machine: Machine,
@@ -17,10 +13,6 @@ export function actionBlocker(
   }
 
   const { capabilities } = machine.connection;
-
-  if (!capabilities.actions.includes(kind)) {
-    return ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.AgentOutdated.make({}) });
-  }
 
   return capabilities.allowedTiers.includes(tier)
     ? null
