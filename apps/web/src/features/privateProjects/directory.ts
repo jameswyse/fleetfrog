@@ -416,6 +416,22 @@ export function sidebar(h: Html.H<Message>, model: Model, snapshot: ProjectSnaps
               );
           }),
         ),
+        h.details
+          .class("px-3 text-xs text-ink-muted")
+          .children(
+            h.summary.class("cursor-pointer py-2 font-medium").children("Project updates"),
+            h.label
+              .class("flex min-h-9 items-center gap-2")
+              .children(
+                h.input
+                  .attr("type", "checkbox")
+                  .checked(model.slower)
+                  .disabled(blocked)
+                  .on("change", Message.ToggledRefresh()),
+                "Refresh every minute",
+              ),
+            h.p.children("Otherwise, projects update every 2 seconds."),
+          ),
       ),
     );
 }

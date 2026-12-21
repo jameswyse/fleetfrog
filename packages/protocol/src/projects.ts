@@ -79,6 +79,7 @@ export type ProjectReference = typeof ProjectReference.Type;
 export const ProjectCommand = Schema.TaggedUnion({
   Create: { ...command, name: Name },
   Rename: { ...command, name: Name, revision: Revision },
+  Delete: { ...command, revision: Revision },
   AddReference: { ...command, ...reference },
   EditReference: { ...command, ...reference, revision: Revision },
   RemoveReference: { ...command, linkId: Id, revision: Revision },

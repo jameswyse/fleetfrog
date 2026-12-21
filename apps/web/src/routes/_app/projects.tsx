@@ -35,7 +35,7 @@ function ProjectsRoute() {
   return owner === null ? null : (
     <>
       <title>Projects · FleetFrog</title>
-      <div key={owner} ref={mount} />
+      <div className="flex flex-1 flex-col" key={owner} ref={mount} />
     </>
   );
 }

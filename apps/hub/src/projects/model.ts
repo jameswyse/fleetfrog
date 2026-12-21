@@ -17,9 +17,13 @@ export class ProjectChanged extends Domain.Event("ProjectChanged", {
   owner: UserId,
   project: SavedProject,
 }) {}
+class ProjectDeleted extends Domain.Event("ProjectDeleted", {
+  owner: UserId,
+  projectId: Project.fields.projectId,
+}) {}
 export class EditProject extends Domain.Command("EditProject", {
   input: { owner: UserId, edit: ProjectCommand },
-  events: [ProjectChanged],
+  events: [ProjectChanged, ProjectDeleted],
   rejects: [EditConflict],
 }) {}
 
@@ -31,7 +35,13 @@ export function pathLinkId(edit: ProjectCommand) {
     : undefined;
 }
 
-function decide(current: SavedProject | null, { owner, edit }: EditProject) {
+const State = Schema.Union([Schema.Null, SavedProject, Schema.Literal("deleted")]);
+
+function decide(current: typeof State.Type, { owner, edit }: EditProject) {
+  if (current === "deleted") {
+    return edit._tag === "Create" ? [] : new EditConflict();
+  }
+
   const version = (current?.revision ?? 0) + 1;
   const save = (project: SavedProject) => [new ProjectChanged({ owner, project })];
 
@@ -51,6 +61,12 @@ function decide(current: SavedProject | null, { owner, edit }: EditProject) {
 
   if (current === null) {
     return new EditConflict();
+  }
+
+  if (edit._tag === "Delete") {
+    return current.revision === edit.revision
+      ? [new ProjectDeleted({ owner, projectId: edit.projectId })]
+      : new EditConflict();
   }
 
   const next = {
@@ -147,22 +163,23 @@ export const projectKey = (owner: UserId, projectId: string) => `${owner}:${proj
 
 export class ProjectRecord extends Domain.Aggregate("Project", {
   id: Schema.String,
-  state: Schema.NullOr(SavedProject),
+  state: State,
   initial: null,
   commands: [EditProject],
   keyOf: ({ owner, edit }) => projectKey(owner, edit.projectId),
   decide: { EditProject: decide },
-  evolve: { ProjectChanged: (_, event) => event.project },
+  evolve: { ProjectChanged: (_, event) => event.project, ProjectDeleted: () => "deleted" as const },
 }) {}
 
 export class OwnerProjects extends Domain.View("OwnerProjects", {
   version: 1,
   from: [ProjectRecord],
   key: UserId,
-  keyOf: { ProjectChanged: ({ event }) => event.owner },
+  keyOf: { ProjectChanged: ({ event }) => event.owner, ProjectDeleted: ({ event }) => event.owner },
   state: Schema.Array(SavedProject),
   initial: [],
   evolve: {
+    ProjectDeleted: (projects, { projectId }) => projects.filter((p) => p.projectId !== projectId),
     ProjectChanged: (projects, { project }) => [
       ...projects.filter((p) => p.projectId !== project.projectId),
       project,

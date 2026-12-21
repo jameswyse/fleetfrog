@@ -117,7 +117,7 @@ pnpm exec node apps/hub/src/projects/cli.ts link --project-id "$project" \
 pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
 ```
 
-Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. Choose Refresh every minute to slow the updates while reading. The unrelated repository stays in Inventory.
+Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. In the sidebar, open Project updates and select Refresh every minute to slow the updates while reading. The unrelated repository stays in Inventory.
 
 ### Find a project by folder
 

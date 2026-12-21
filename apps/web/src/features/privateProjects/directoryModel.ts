@@ -23,6 +23,7 @@ export const Page = UiSchema.TaggedEnum({
   Browse: {},
   Create: {},
   Import: {},
+  Delete: { revision: ProjectReceipt.fields.revision },
   Rename: { revision: ProjectReceipt.fields.revision },
   LinkMany: {},
   Repository: { linkId: Schema.String, revision: ProjectReceipt.fields.revision },
@@ -81,7 +82,7 @@ export const Message = UiSchema.TaggedEnum({
   Cancel: {},
   LinkSelected: {},
   Submit: { command: ProjectCommand },
-  Committed: { receipt: ProjectReceipt, created: Schema.Boolean },
+  Committed: { receipt: ProjectReceipt },
   Failed: { command: ProjectCommand, error: ProjectError },
 });
 export type Message = typeof Message.Type;

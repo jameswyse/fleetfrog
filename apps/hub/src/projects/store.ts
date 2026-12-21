@@ -58,7 +58,9 @@ export const domainStore = Layer.effect(ProjectStore)(
       list,
       exists: Effect.fn("Projects.exists")(
         function* (owner, projectId) {
-          return (yield* records.get(projectKey(owner, projectId))) !== null;
+          const current = yield* records.get(projectKey(owner, projectId));
+
+          return current !== null && current !== "deleted";
         },
         Effect.timeout("5 seconds"),
         Effect.mapError(() => unavailable),
@@ -76,7 +78,9 @@ export const domainStore = Layer.effect(ProjectStore)(
             Effect.fnUntraced(function* ({ projectId, revision }) {
               const current = yield* records.get(projectKey(owner, projectId));
 
-              return yield* current?.revision === revision ? Effect.void : Effect.fail(unavailable);
+              return yield* current !== "deleted" && current?.revision === revision
+                ? Effect.void
+                : Effect.fail(unavailable);
             }),
             { concurrency: 4, discard: true },
           );
@@ -94,7 +98,7 @@ export const domainStore = Layer.effect(ProjectStore)(
         if (pathId) {
           const current = yield* records.get(projectKey(owner, projectId));
 
-          if (!current) {
+          if (!current || current === "deleted") {
             return yield* conflict;
           }
 

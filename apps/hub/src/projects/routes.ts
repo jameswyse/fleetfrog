@@ -170,8 +170,17 @@ const operations = post(
       onExcessProperty: "error",
     }).pipe(Effect.mapError(() => invalid));
 
-    const { owner, access } = yield* authorize(request);
     const store = yield* ProjectStore;
+
+    if (input?._tag === "Delete") {
+      if (request.headers.authorization !== undefined) {
+        return yield* denied;
+      }
+
+      return yield* store.execute(yield* signedIn(request, "write"), input);
+    }
+
+    const { owner, access } = yield* authorize(request);
 
     if (input !== null) {
       if (access !== "edit") {

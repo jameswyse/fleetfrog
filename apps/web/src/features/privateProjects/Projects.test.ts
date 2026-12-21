@@ -377,7 +377,7 @@ test("an interrupted inventory import keeps the created project selected", () =>
     status: "CatchingUp",
   } as const;
 
-  scene.resolve(save, Message.Committed({ receipt, created: true }));
+  scene.resolve(save, Message.Committed({ receipt })).resolve(HtmlCommand.Focus, { found: true });
   assert.equal(scene.pending.length, 0);
   scene.loaded("projects", {
     ...snapshot,
@@ -397,7 +397,6 @@ test("an interrupted inventory import keeps the created project selected", () =>
     save,
     Message.Committed({
       receipt: { ...receipt, commandId: first.commandId, status: "Saved", revision: 2 },
-      created: false,
     }),
   );
   const second = pendingChange(scene);
@@ -452,7 +451,6 @@ test("linking an existing project checks keys and sends only the selected reposi
     save,
     Message.Committed({
       receipt: { projectId: other, commandId: first.commandId, revision: 2, status: "Saved" },
-      created: false,
     }),
   );
   assert.match(pendingChange(scene), {
@@ -460,4 +458,207 @@ test("linking an existing project checks keys and sends only the selected reposi
     projectId: other,
     key: "remote:example.test/app",
   });
+});
+
+test("the first project starts with either action and no directory to search", () => {
+  const scene = HtmlScene.start(Projects, { owner: "tester" });
+  const directory = HtmlLocator.role("navigation", { name: "Project directory" });
+  assert.equal(scene.query(Locator.tag("aside")), undefined);
+  scene
+    .loaded("projects", { ...snapshot, projects: [] })
+    .resolve(HtmlCommand.Focus, { found: true });
+  assert.equal(scene.query(directory), undefined);
+  scene
+    .click("Create project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Cancel")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Import from inventory");
+  assert(scene.query(HtmlLocator.role("heading", { name: "Import from inventory" })));
+});
+
+test("deleting the last project waits for the directory to catch up", () => {
+  const one = { ...snapshot, projects: snapshot.projects.slice(0, 1) };
+
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", one)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Edit project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Delete project")
+    .resolve(HtmlCommand.Focus, { found: true });
+
+  assert.equal(scene.pending.length, 0);
+  scene.click(HtmlLocator.role("button", { name: "Delete project" }));
+  const command = pendingChange(scene);
+  assert(command._tag === "Delete");
+  assert.equal(command.projectId, other);
+  assert.equal(command.revision, 1);
+  scene.resolve(
+    save,
+    Message.Committed({
+      receipt: {
+        commandId: command.commandId,
+        projectId: other,
+        revision: 2,
+        status: "CatchingUp",
+      },
+    }),
+  );
+  assert.equal(scene.query(HtmlLocator.role("button", { name: "Create project" })), undefined);
+  scene
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("projects", { ...snapshot, projects: [] })
+    .resolve(HtmlCommand.Focus, { found: true });
+  assert.equal(scene.query(Locator.tag("aside")), undefined);
+  scene.click("Create project");
+  assert(scene.query(HtmlLocator.role("textbox", { name: "Project name" })));
+});
+
+test("deleting a project elsewhere releases the view waiting for a rename", () => {
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Edit project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(HtmlLocator.role("button", { name: "Rename project" }))
+    .resolve(HtmlCommand.Focus, { found: true })
+    .type(HtmlLocator.role("textbox", { name: "Project name" }), "Greenhouse")
+    .click("Save name");
+
+  const command = pendingChange(scene);
+  scene
+    .resolve(
+      save,
+      Message.Committed({
+        receipt: { projectId: other, commandId: command.commandId, revision: 2, status: "Saved" },
+      }),
+    )
+    .loaded("projects", { ...snapshot, projects: [] });
+  assert(scene.query(HtmlLocator.role("button", { name: "Create project" })));
+});
+
+test("a rejected deletion must be reopened before submitting again", () => {
+  const submit = HtmlLocator.role("button", { name: "Delete project" });
+
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Edit project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(submit)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(submit);
+
+  const command = pendingChange(scene);
+  scene.resolve(save, Message.Failed({ command, error: new ProjectError({ reason: "Conflict" }) }));
+  assert.equal(scene.query(submit), undefined);
+  assert(scene.query(Locator.text("Cancel and review")));
+});
+
+test("cancelling creation after the original project disappeared selects a remaining project", () => {
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(HtmlLocator.role("button", { name: "Create or import project" }))
+    .click("Create project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("projects", { ...snapshot, projects: snapshot.projects.slice(1) })
+    .click("Cancel");
+
+  assert(scene.query(HtmlLocator.role("heading", { name: "Orchard" })));
+});
+
+test("first creation focuses the project when it appears", () => {
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", { ...snapshot, projects: [] })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Create project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .type(HtmlLocator.role("textbox", { name: "Project name" }), "Greenhouse")
+    .click(HtmlLocator.role("button", { name: "Create project" }));
+
+  const { commandId, projectId: createdId } = pendingChange(scene);
+  scene
+    .resolve(
+      save,
+      Message.Committed({
+        receipt: { projectId: createdId, commandId, revision: 1, status: "Saved" },
+      }),
+    )
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("projects", {
+      ...snapshot,
+      projects: [
+        { projectId: createdId, name: "Greenhouse", revision: 1, links: [], references: [] },
+      ],
+    });
+  assert(scene.query(HtmlLocator.role("heading", { name: "Greenhouse" })));
+  scene.resolve(HtmlCommand.Focus, { found: true });
+});
+
+test("stopping an import while reconnecting prevents the first repository link", () => {
+  const data = {
+    ...snapshot,
+    projects: [],
+    repositories: [{ key: "remote:example.test/garden/app", label: "Garden app" }],
+  };
+
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", data)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Import from inventory")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden")
+    .click(HtmlLocator.role("checkbox", { name: /Garden app/ }))
+    .click("Import project");
+
+  const command = pendingChange(scene);
+
+  const receipt = {
+    commandId: command.commandId,
+    projectId: command.projectId,
+    revision: 1,
+    status: "Saved",
+  } as const;
+
+  scene
+    .resolve(save, Message.Committed({ receipt }))
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("projects", null)
+    .click("Stop import")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("projects", {
+      ...data,
+      projects: [
+        { projectId: command.projectId, name: "Garden", revision: 1, links: [], references: [] },
+      ],
+    });
+  assert.equal(scene.pending.length, 0);
+  assert(scene.query(HtmlLocator.role("heading", { name: "Garden" })));
+});
+
+test("a missing delete reply offers retry until the hub confirms the conflict", () => {
+  const submit = HtmlLocator.role("button", { name: "Delete project" });
+
+  const scene = HtmlScene.start(Projects, { owner: "tester" })
+    .loaded("projects", snapshot)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Edit project")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(submit)
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click(submit);
+
+  const command = pendingChange(scene);
+  scene
+    .resolve(save, Message.Failed({ command, error: new ProjectError({ reason: "Unavailable" }) }))
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("projects", {
+      ...snapshot,
+      projects: snapshot.projects.map((p) => ({ ...p, revision: 2 })),
+    });
+  assert.equal(scene.query(HtmlLocator.role("alert")), undefined);
+  scene.click(HtmlLocator.role("button", { name: "Retry" }));
+  assert.deepEqual(pendingChange(scene), command);
 });

@@ -318,3 +318,28 @@ test("the runner reads repository-only Orchard state, events and owner views", (
   const view = Schema.decodeUnknownSync(Schema.toCodecJson(state));
   assert.deepEqual(view([old]), [expected]);
 });
+
+test(
+  "deletion requires the current revision and retires the project ID across retries",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ProjectStore;
+      yield* store.execute(owner, create);
+      const stale = { _tag: "Delete", projectId, revision: 1, commandId: randomUUID() } as const;
+      const linked = yield* store.execute(owner, backend);
+      assert.equal((yield* Effect.flip(store.execute(owner, stale))).reason, "Conflict");
+      const remove = { ...stale, revision: linked.revision, commandId: randomUUID() };
+      const receipt = yield* store.execute(owner, remove);
+      assert.deepEqual(yield* store.execute(owner, remove), receipt);
+      assert.equal(yield* store.exists(owner, projectId), false);
+      yield* store.execute(owner, { ...create, commandId: randomUUID() });
+      assert.deepEqual(yield* store.list(owner), []);
+      const late = { ...backend, commandId: randomUUID(), linkId: randomUUID() };
+      assert.equal((yield* Effect.flip(store.execute(owner, late))).reason, "Conflict");
+    }).pipe(
+      Effect.provide(
+        domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(InMemory.InMemory)),
+      ),
+    ),
+  ),
+);

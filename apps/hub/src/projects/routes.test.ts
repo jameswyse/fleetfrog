@@ -330,3 +330,28 @@ test(
     }),
   ),
 );
+
+test(
+  "only the signed-in owner can delete a project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, post, signIn } = yield* installation;
+      const cookie = yield* signIn("owner");
+      const { client } = yield* grant(cookie, "edit");
+      const projectId = randomUUID();
+
+      const { revision } = yield* client.execute({
+        _tag: "Create",
+        projectId,
+        commandId: randomUUID(),
+        name: "Orchard",
+      });
+
+      const remove = { _tag: "Delete", projectId, commandId: randomUUID(), revision } as const;
+      assert.equal((yield* Effect.flip(client.execute(remove))).reason, "Denied");
+      assert.equal((yield* post("/rpc/projects", yield* signIn("other"), remove)).status, 409);
+      assert.equal((yield* post("/rpc/projects", cookie, remove)).status, 200);
+      assert.deepEqual((yield* client.read).projects, []);
+    }),
+  ),
+);
