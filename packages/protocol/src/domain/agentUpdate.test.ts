@@ -21,10 +21,8 @@ describe("canUpdateAgent", () => {
     connection: Connection.cases.Online.make({
       since: DateTime.makeUnsafe("2026-09-28T00:00:00Z"),
       capabilities: {
-        actions: [],
         allowedTiers: ["update"],
         policyReadable: true,
-        createsFolders: true,
         updatesItself: true,
         ...capabilities,
       },

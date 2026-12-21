@@ -19,7 +19,7 @@ const stored = JSON.stringify({
 });
 
 const upgrade = upgradedTestDatabase(
-  "0011_preferences",
+  "0012_preferences",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at,preferences_json)

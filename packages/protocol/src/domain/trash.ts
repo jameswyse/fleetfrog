@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import { Commit, Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
@@ -17,9 +17,7 @@ export const TrashedCheckout = Schema.Struct({
   lastCommit: Schema.NullOr(Commit),
   trashedAt: Schema.DateTimeUtc,
   sizeBytes: Count,
-  worktrees: ReportedList(
-    Schema.Struct({ originalPath: ReportedText, trashedPath: ReportedText }),
-  ).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+  worktrees: ReportedList(Schema.Struct({ originalPath: ReportedText, trashedPath: ReportedText })),
 });
 export type TrashedCheckout = typeof TrashedCheckout.Type;
 

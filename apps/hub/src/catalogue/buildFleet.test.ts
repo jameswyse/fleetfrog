@@ -76,10 +76,8 @@ describe("buildFleet", () => {
             since: pairedAt,
             sessionId: "session",
             capabilities: {
-              actions: ["Fetch"],
               allowedTiers: ["git"],
               policyReadable: true,
-              createsFolders: true,
               updatesItself: false,
             },
           },

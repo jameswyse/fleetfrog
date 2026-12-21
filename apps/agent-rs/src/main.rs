@@ -479,11 +479,6 @@ fn update_command(arguments: &[String]) -> ExitCode {
         Err(update::TargetError::Unreachable(message)) => {
             return report_failure(&format!("Could not reach the hub: {message}"));
         }
-        Err(update::TargetError::HubTooOld) => {
-            return report_failure(
-                "The hub is too old to say which version its agents should run. Update the hub first.",
-            );
-        }
         Err(update::TargetError::MachineRemoved) => {
             return report_failure(
                 "The hub no longer recognises this machine. Pair it again from the dashboard.",

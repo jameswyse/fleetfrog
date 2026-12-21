@@ -18,10 +18,8 @@ const TestUpdates = AgentUpdates.layer.pipe(Layer.provideMerge(TestAgentSessions
 
 const capabilities = (updatesItself: boolean) =>
   ({
-    actions: [],
     allowedTiers: ["update"],
     policyReadable: true,
-    createsFolders: true,
     updatesItself,
   }) satisfies AgentCapabilities;
 

@@ -1,4 +1,4 @@
-import { Effect, Schema, SchemaGetter } from "effect";
+import { Schema } from "effect";
 
 import { Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
@@ -32,8 +32,8 @@ export const ActionRequest = Schema.TaggedUnion({
   Switch: {
     path: Schema.String,
     branch: RefName,
-    stashChanges: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
-    discardChanges: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
+    stashChanges: Schema.Boolean,
+    discardChanges: Schema.Boolean,
   },
   Stash: { path: Schema.String },
   Discard: { path: Schema.String },
@@ -45,7 +45,7 @@ export const ActionRequest = Schema.TaggedUnion({
     path: Schema.String,
     worktree: Schema.String,
     fingerprint: Schema.String,
-    discardChanges: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
+    discardChanges: Schema.Boolean,
   },
   DropStashes: {
     path: Schema.String,
@@ -59,9 +59,7 @@ export const ActionRequest = Schema.TaggedUnion({
   Delete: {
     path: Schema.String,
     fingerprint: Schema.String,
-    discardUniqueWork: Schema.Boolean.pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
-    ),
+    discardUniqueWork: Schema.Boolean,
   },
   Restore: { target: TrashTarget },
   Purge: { target: TrashTarget },
@@ -127,39 +125,12 @@ export const TargetedRequest = Schema.Union([
 ]);
 export type TargetedRequest = typeof TargetedRequest.Type;
 
-export function knownNames<const Names extends ReadonlyArray<string>>(
-  names: Schema.Literals<Names>,
-) {
-  const isKnown = Schema.is(names);
-
-  return Schema.Array(Schema.String).pipe(
-    Schema.decodeTo(Schema.Array(names), {
-      decode: SchemaGetter.transform((values) => values.filter(isKnown)),
-      encode: SchemaGetter.transform((values) => values),
-    }),
-  );
-}
-
 export const AgentCapabilities = Schema.Struct({
-  actions: knownNames(ActionKind),
-  allowedTiers: knownNames(Tier),
+  allowedTiers: Schema.Array(Tier),
   policyReadable: Schema.Boolean,
-  createsFolders: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
-  updatesItself: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
+  updatesItself: Schema.Boolean,
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
-
-export const AdvertisedCapabilities = AgentCapabilities.pipe(
-  Schema.withDecodingDefaultTypeKey(
-    Effect.succeed({
-      actions: [],
-      allowedTiers: [],
-      policyReadable: true,
-      createsFolders: false,
-      updatesItself: false,
-    }),
-  ),
-);
 
 export const SkipReason = Schema.TaggedUnion({
   Detached: {},
@@ -203,47 +174,39 @@ export const ActionResult = Schema.TaggedUnion({
   Cloned: {},
   Switched: {
     branch: ReportedText,
-    stashedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    savedCommits: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    discardedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+    stashedFiles: Count,
+    savedCommits: Count,
+    discardedFiles: Count,
   },
   Stashed: { files: Count },
   Discarded: { files: Count },
   BranchesDeleted: {
     branches: Count,
-    skipped: ReportedList(Schema.Struct({ branch: ReportedText, reason: SkipReason })).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-    ),
+    skipped: ReportedList(Schema.Struct({ branch: ReportedText, reason: SkipReason })),
   },
   Archived: {
     path: ReportedText,
-    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-    ),
+    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })),
   },
   Unarchived: {
     path: ReportedText,
-    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-    ),
+    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })),
   },
   WorktreeRemoved: {
-    stashedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    discardedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    savedCommits: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    deletedIgnored: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+    stashedFiles: Count,
+    discardedFiles: Count,
+    savedCommits: Count,
+    deletedIgnored: Count,
   },
   StashesDropped: {
     stashes: Count,
-    missing: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+    missing: Count,
   },
   Trashed: { freedBytes: Count },
   Deleted: {},
   Restored: {
-    path: Schema.NullOr(ReportedText).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
-    branch: Schema.NullOr(ReportedText).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
+    path: Schema.NullOr(ReportedText),
+    branch: Schema.NullOr(ReportedText),
   },
   Purged: {},
 });

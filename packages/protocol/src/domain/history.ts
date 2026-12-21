@@ -119,7 +119,7 @@ export type HistoryRead = typeof HistoryRead.Type;
 
 const Hit = Schema.Struct({
   id: cursor,
-  tool: Schema.optionalKey(HistoryTool),
+  tool: HistoryTool,
   project: projectId,
   session: SessionId,
   ordinal: Count,
@@ -130,7 +130,7 @@ const Hit = Schema.Struct({
 });
 
 const Session = Schema.Struct({
-  tool: Schema.optionalKey(HistoryTool),
+  tool: HistoryTool,
   project: projectId,
   source: Schema.String,
   machine: Schema.String,
@@ -163,9 +163,9 @@ export const ExecutorCallId = Schema.String.check(
 export const SessionPage = Schema.Struct({
   session: Schema.Struct({
     ...Session.fields,
-    importProject: Schema.optionalKey(projectId),
-    requiredProjects: Schema.optionalKey(Schema.NonEmptyArray(projectId)),
-    nativeSession: Schema.optionalKey(NativeSessionId),
+    importProject: projectId,
+    requiredProjects: Schema.NonEmptyArray(projectId),
+    nativeSession: NativeSessionId,
   }),
   reported: Schema.Boolean,
   events: Schema.Array(
@@ -194,7 +194,7 @@ export type ModelUsage = typeof ModelUsage.Type;
 export const ProjectUsage = Schema.Struct({
   ...SessionPage.fields.usage.fields,
   ...tokenTotals,
-  byModel: Schema.optionalKey(Schema.Array(ModelUsage)),
+  byModel: Schema.Array(ModelUsage),
   project: projectId,
   sessions: Count,
   unknown: Count,
