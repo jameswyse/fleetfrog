@@ -15,6 +15,8 @@ import { Query } from "effect/ui";
 import { LoginFailure, Session } from "@fleetfrog/protocol/dashboard/auth";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { storageUnavailable } from "./dashboardClient.ts";
+
 import type { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
@@ -61,6 +63,12 @@ export const channelFor = Effect.fn("channelFor")(function* (name: string) {
 const unreachable = "Can't reach the hub. Check that it's running, then try again.";
 const rejected = "The hub didn't sign you in. Try again.";
 const decode = HttpClientResponse.schemaBodyJson(Schema.toCodecJson(Session));
+
+type SessionChange =
+  | Exclude<MethodChange, { _tag: "EnablePasswords" }>
+  | (Omit<Extract<MethodChange, { _tag: "EnablePasswords" }>, "password"> & {
+      password: Redacted.Redacted;
+    });
 
 const makeSession = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
@@ -166,6 +174,10 @@ const makeSession = Effect.gen(function* () {
       );
     }
 
+    if (response.status === 503) {
+      return yield* Effect.fail(storageUnavailable);
+    }
+
     if (response.status === 400) {
       return yield* Effect.fail("Enter your email address and password.");
     }
@@ -185,7 +197,7 @@ const makeSession = Effect.gen(function* () {
           Effect.mapError(() => unreachable),
           Effect.flatMap(Effect.fail),
         )
-      : Effect.fail(message);
+      : Effect.fail(response.status === 503 ? storageUnavailable : message);
 
   const signInWithTailscale = post("/auth/tailscale").pipe(
     Effect.flatMap((response) =>
@@ -195,15 +207,29 @@ const makeSession = Effect.gen(function* () {
     ),
   );
 
-  const changeMethods = Effect.fn("Session.changeMethods")(function* (change: MethodChange) {
-    const response = yield* post("/auth/methods", change);
+  const changeMethods = Effect.fn("Session.changeMethods")(function* (change: SessionChange) {
+    const check = "Reload and check the sign-in methods before you try again.";
+    const unconfirmed = "The hub didn't confirm the change. " + check;
+
+    const response = yield* post(
+      "/auth/methods",
+      change._tag === "EnablePasswords"
+        ? { ...change, password: Redacted.value(change.password) }
+        : change,
+    ).pipe(Effect.mapError(() => unconfirmed));
+
+    if (response.status >= 500) {
+      return yield* Effect.fail(
+        response.status === 503 ? "The hub couldn't access its data. " + check : unconfirmed,
+      );
+    }
 
     if (response.status < 200 || response.status >= 300) {
       return yield* providerError(response, "The hub didn't accept that change. Try again.");
     }
 
     return yield* decode(response).pipe(
-      Effect.mapError(() => rejected),
+      Effect.mapError(() => unconfirmed),
       Effect.flatMap(set),
     );
   });

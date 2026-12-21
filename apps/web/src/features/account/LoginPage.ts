@@ -1,15 +1,14 @@
 import { Effect, Redacted, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { LogIn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
-import { Icon } from "#/ui/Icon.ts";
 import { FrogMark, TailscaleMark } from "#/ui/Logo.ts";
 import { SignInMethods, localPath } from "@fleetfrog/protocol/dashboard/auth";
 
+import { providerClass, ProviderButtonContent } from "./ProviderButton.ts";
 import { signInFailureMessage } from "./signInFailures.ts";
 
 const secret = Schema.Redacted(Schema.String);
@@ -48,9 +47,6 @@ const emailRef = Html.ref("Email", "input");
 
 const inputClass =
   "min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-base sm:text-sm aria-invalid:border-danger";
-
-const providerClass =
-  "inline-flex min-h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink shadow-[0_1px_2px_oklch(0_0_0/0.05)] hover:bg-surface-raised";
 
 const Model = Schema.Struct({
   error: Schema.String,
@@ -212,14 +208,7 @@ export const LoginPage = Html.component({
                         "/auth/oidc/start?" + new URLSearchParams({ redirect }).toString(),
                       )
                       .class(providerClass)
-                      .children(
-                        provider.icon === null
-                          ? Icon(h, LogIn, "text-ink-muted")
-                          : h.img
-                              .attrs({ src: "/auth/provider-icon/" + provider.icon, alt: "" })
-                              .class("size-5 object-contain"),
-                        "Sign in with " + provider.name,
-                      ),
+                      .children(ProviderButtonContent(h, provider)),
                   (identity || provider) &&
                     passwords &&
                     h.p

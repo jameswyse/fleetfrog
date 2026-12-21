@@ -1,0 +1,105 @@
+import { Effect, Layer, Redacted, Stream } from "effect";
+import { HtmlCommand } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
+import { SessionService } from "#/rpc/SessionService.ts";
+import { admin } from "#/rpc/testDashboard.ts";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { maximumPasswordLength } from "@fleetfrog/protocol/domain/user";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { PreferenceSettings } from "../preferences/PreferenceSettings.ts";
+import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
+import { PasswordSection } from "./PasswordSection.ts";
+import { ProfileSection } from "./ProfileSection.ts";
+
+const profile = { email: "ada@example.test" };
+
+test("a password longer than the hub allows is rejected before saving", () => {
+  const next = Redacted.make(
+    crypto.randomUUID().padEnd(maximumPasswordLength + 1, crypto.randomUUID()),
+  );
+
+  const story = Story.start(PasswordSection, profile).send({
+    _tag: "Submitted",
+    current: Redacted.make(crypto.randomUUID()),
+    next,
+    confirm: next,
+  });
+
+  assert.equal(story.model.invalid, "new");
+  story.expectExact(HtmlCommand.Focus);
+});
+
+test("submitting the empty password form identifies the new password field", () => {
+  const scene = HtmlScene.start(PasswordSection, profile)
+    .submit(HtmlLocator.label("Current password"))
+    .resolve(HtmlCommand.Focus, { found: true });
+
+  assert.equal(
+    scene.get(Locator.attr("aria-invalid", "true")),
+    scene.get(HtmlLocator.label("New password")),
+  );
+});
+
+test(
+  "a failed preference change leaves the saved setting in place and explains how to retry",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(PreferenceSettings, {
+        title: "Appearance",
+        projects: false,
+      });
+
+      const toggle = HtmlLocator.role("switch", { name: "Blur emails and usernames" });
+      yield* play.click(toggle);
+      assert(play.root.query(Locator.text("Not saved. Offline. Try again.")));
+      assert.equal(HtmlLocator.checked(play.root.get(toggle)), false);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          TestHost.layer(),
+          CurrentPreferences.toLayer(() =>
+            Stream.make({ ...defaultPreferences, blurPersonal: false }),
+          ),
+          Layer.mock(PreferencesService, { change: () => Effect.fail("Offline. Try again.") }),
+        ),
+      ),
+    ),
+  ),
+);
+
+test(
+  "a refused profile name reverts to the saved name",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(ProfileSection, { user: admin });
+      const name = HtmlLocator.role("textbox", { name: "Name" });
+      yield* play.focus(name);
+      yield* play.type(name, "Ada Lovelace");
+      yield* play.blur(name);
+      assert(play.root.query(Locator.text("Not saved. Try again.")));
+      assert.equal(HtmlLocator.value(play.root.get(name)), admin.displayName);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          TestHost.layer(),
+          Layer.mock(SessionService, {}),
+          Layer.mock(Hub, {
+            write: () => Effect.fail(new HubRequestFailed({ message: "Try again." })),
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
+test("a pending name save keeps the field focusable but prevents a lost correction", () => {
+  const name = HtmlLocator.role("textbox", { name: "Name" });
+  const scene = HtmlScene.start(ProfileSection, { user: admin }).type(name, "Beth").blur(name);
+  assert.equal(scene.get(name).attrs?.disabled, undefined);
+  assert.notEqual(scene.get(name).attrs?.readonly, undefined);
+});
