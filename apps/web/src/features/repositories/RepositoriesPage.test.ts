@@ -66,11 +66,30 @@ test("clearing search or filters replaces just that search parameter, closing dr
     scroll: false,
   });
   const closed = start().send({ _tag: "Closed" });
-  assert.deepEqual(closed.pending[1]?.command.args, {
+  assert.deepEqual(closed.pending[0]?.command.args, {
     route,
     patch: { repo: undefined, machine: undefined, path: undefined, tab: undefined },
     history: "push",
     scroll: false,
+  });
+});
+
+test("returning from a full-screen checkout restores the previous cell on history navigation", () => {
+  const grid = AppRoute.Repositories({ search: { q: "shop" } });
+
+  const scene = HtmlScene.start(RepositoriesPage, { route: grid })
+    .loaded("hub", live)
+    .loaded("layout", defaultRepositoryLayout)
+    .loaded("session", { ...session, _tag: "Open" })
+    .mediaQuery("(width < 64rem)", true)
+    .props({ route: AppRoute.Repositories({ search: { repo: repository.key } }) })
+    .props({ route })
+    .expectMount(EscapeSelection({}));
+
+  assert.equal(scene.pending.length, 0);
+  scene.props({ route: grid });
+  assert.deepEqual(scene.pending[0]?.command.args, {
+    selection: { repository: repository.key, machine: machine.id },
   });
 });
 

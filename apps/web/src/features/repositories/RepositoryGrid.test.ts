@@ -170,6 +170,24 @@ test("an empty group can be populated from its row and pinned repositories stay 
   assert(scene.query(button(/^Pinned/)));
 });
 
+test("a focused pin follows its row across sections and falls back to the grid if collapsed", () => {
+  const pin = button("Pin shop");
+  const scene = HtmlScene.start(RepositoryGrid, props).keepPending("runs");
+  const pinned = { ...layout, pinned: [repository.key] };
+
+  scene.focus(pin).props({ ...props, layout: pinned });
+  assert.match(scene.pending[0]?.command.args, { ref: { key: /shop/ } });
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.blur(pin).props(props);
+  assert.equal(scene.pending.length, 0);
+  scene.fire(pin, "focus", { focusVisible: false }).props({ ...props, layout: pinned });
+  assert.equal(scene.pending.length, 0);
+  scene.props(props).fire(pin, "focus", { focusVisible: false }).keydown(pin, " ");
+  scene.props({ ...props, layout: { ...pinned, collapsed: ["pinned"] } });
+  assert.equal(scene.query(pin), undefined);
+  assert.match(scene.pending[0]?.command.args, { ref: { key: /Repositories/ } });
+});
+
 const mountGrid = Effect.fnUntraced(function* (initial: Component.Props<typeof RepositoryGrid>) {
   const { service, requests, write } = yield* testLayoutDashboard(initial.layout);
 

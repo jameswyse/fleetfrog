@@ -7,7 +7,7 @@ import { RunActivity } from "../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn, latestCloneFor } from "../actions/runLookup.ts";
 import { cellFor } from "../projects/cellSummary.ts";
 import { CellContent } from "./CellContent.ts";
-import { cellRef, dragType, focusRing, GridMessage as Message } from "./gridMessages.ts";
+import { cellRef, dragType, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 
 import type { View } from "effect/ui";
@@ -170,6 +170,12 @@ export function RepositoryRow<R>(
                     ),
                 ),
               h.button
+                .ref(pinButton.at(repository.key))
+                .on("focus", ({ focusVisible }) =>
+                  Message.ChangedPinFocus({ key: focusVisible ? repository.key : null }),
+                )
+                .on("keydown", Message.ChangedPinFocus({ key: repository.key }))
+                .on("blur", Message.ChangedPinFocus({ key: null }))
                 .attrs({
                   type: "button",
                   "aria-label": `Pin ${repository.label}`,

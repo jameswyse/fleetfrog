@@ -34,6 +34,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseTab: { tab: CellTab },
   ChosePath: { path: Schema.String },
   Closed: {},
+  ClearedSelection: { selection: RepositorySelection },
   ChangedViewport: { narrow: Schema.Boolean },
 });
 
@@ -83,26 +84,27 @@ class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
 }
 
 class RestoreGridFocus extends Command.Service<RestoreGridFocus>()("web/RestoreGridFocus", {
-  args: {},
+  args: { selection: RepositorySelection },
 }) {
-  static readonly layer = this.toLayer(() =>
+  static readonly layer = this.toLayer(({ selection }) =>
     Effect.sync(() => {
-      const page = document.querySelector<HTMLElement>("[data-repository-open]");
+      const active = document.activeElement;
 
-      if (
-        page &&
-        (page.dataset.repositoryOpen === "fullscreen" ||
-          document.activeElement?.closest("#" + repositoryPanelId))
-      ) {
-        page.removeAttribute("data-repository-open");
-
+      if (active === document.body || active?.closest("#" + repositoryPanelId)) {
         const target =
-          findGridCell("current") ?? page.querySelector<HTMLInputElement>('input[type="search"]');
+          findGridCell(selection) ??
+          document.querySelector<HTMLInputElement>('[data-fills-viewport] input[type="search"]');
 
         target?.focus();
       }
     }),
   );
+}
+
+function selectedCell({ search }: Extract<AppRoute, { _tag: "Repositories" }>) {
+  return search.repo === undefined
+    ? null
+    : { repository: search.repo, machine: search.machine ?? null };
 }
 
 export const RepositoriesPage = Html.component({
@@ -119,6 +121,13 @@ export const RepositoriesPage = Html.component({
 })
   .make({
     init: () => ({ narrow: false }),
+    onPropsChange: ({ route }, previous) => {
+      const selection = selectedCell(previous.route);
+
+      return selection !== null && route.search.repo === undefined
+        ? Message.ClearedSelection({ selection })
+        : undefined;
+    },
     subscriptions: () => [
       HtmlSubscription.onMediaQuery("(width < 64rem)", (narrow) =>
         Message.ChangedViewport({ narrow }),
@@ -169,8 +178,10 @@ export const RepositoriesPage = Html.component({
             Command.asNoop,
           ),
         ),
+      ClearedSelection: ($, { selection }) =>
+        $.run(RestoreGridFocus.make({ selection }).pipe(Command.asNoop)),
       Closed: ($) =>
-        $.run(RestoreGridFocus.make().pipe(Command.asNoop)).run(
+        $.run(
           Router.patchSearch(
             AppRoute,
             $.props.route,
@@ -229,10 +240,7 @@ export const RepositoriesPage = Html.component({
 
       const { search } = h.props.route;
 
-      const selection =
-        search.repo === undefined
-          ? null
-          : { repository: search.repo, machine: search.machine ?? null };
+      const selection = selectedCell(h.props.route);
 
       const props = {
         fleet,

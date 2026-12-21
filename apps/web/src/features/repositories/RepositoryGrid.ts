@@ -4,6 +4,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { LiveRuns } from "#/rpc/Hub.ts";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { groupSectionId, visibleRows } from "../projects/projectLayout.ts";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
@@ -13,6 +14,7 @@ import {
   cellRef,
   choose,
   groupHeading,
+  pinButton,
   GridDialog,
   dragType,
   GridMessage as Message,
@@ -45,6 +47,7 @@ export const RepositoryGrid = Html.component({
     dragged: Schema.NullOr(Dragged),
     over: Schema.NullOr(Schema.String),
     dialog: Schema.NullOr(GridDialog),
+    focusedPin: Schema.NullOr(RepositoryKey),
     error: Schema.NullOr(Schema.String),
   }),
   message: Message,
@@ -70,7 +73,11 @@ export const RepositoryGrid = Html.component({
   },
 })
   .make({
-    init: () => ({ ...idle, dialog: null, error: null }),
+    init: () => ({ ...idle, dialog: null, error: null, focusedPin: null }),
+    onPropsChange: (next, prev) =>
+      next.layout.pinned === prev.layout.pinned
+        ? undefined
+        : Message.ChangedPins({ previous: prev.layout.pinned }),
     update: {
       Selected: ($, { selection }) => $.emit(Events.Selected({ selection, history: "push" })),
       Navigated: ($, { selection }) => {
@@ -87,6 +94,20 @@ export const RepositoryGrid = Html.component({
       StartedDrag: ($, { dragged }) => $.evolve({ dragged, over: null }),
       EnteredSection: ($, { id }) => $.evolve({ over: id }),
       EndedDrag: ($) => $.evolve(idle),
+      ChangedPinFocus: ($, { key }) => $.evolve({ focusedPin: key }),
+      ChangedPins: ($, { previous }) => {
+        const key = $.model.focusedPin;
+
+        if (key === null || previous.includes(key) === $.props.layout.pinned.includes(key)) {
+          return $.model;
+        }
+
+        const { arrangement } = gridLayout($.props, null);
+
+        return visibleRows(arrangement).some((row) => row.key === key)
+          ? $.run(HtmlCommand.focus(pinButton.at(key), () => Component.noop))
+          : $.evolve({ focusedPin: null }).run(focusGrid);
+      },
       ChangedLayout: ($, { edit }) =>
         $.evolve({ ...idle, error: null }).run(
           EditGrid.make({ edit }).pipe(

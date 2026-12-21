@@ -210,9 +210,11 @@ test(
         assert.equal(yield* Queue.size(requests), 0);
         assert.deepEqual(play.root.emitted, []);
 
-        yield* play.type(destination(docs.key), "notes");
+        yield* play.type(destination(docs.key), "n");
         yield* play.expect(error).toBeAbsent();
-        yield* play.expect(Locator.text("/work/notes")).toExist();
+        yield* play.expect(destination(docs.key)).toBeFocused();
+        yield* play.type(destination(docs.key), "notes");
+        assert.equal(HtmlLocator.value(play.root.get(destination(docs.key))), "notes");
 
         yield* play.click(HtmlLocator.role("button", { name: "Clone 2 repositories" }));
 

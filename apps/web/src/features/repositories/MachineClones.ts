@@ -170,7 +170,11 @@ export const MachineClones = Html.component({
                   const problem = problems.get(key);
                   const inputId = `destination-${key}`;
 
-                  const open = checked && (model.editing.includes(key) || problem !== undefined);
+                  const open =
+                    checked &&
+                    (model.editing.includes(key) ||
+                      model.edits[key] !== undefined ||
+                      problem !== undefined);
 
                   if (row._tag === "Unclonable") {
                     return h.li

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroup } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { Dragged, GridEdit } from "./gridLayout.ts";
@@ -22,20 +23,20 @@ export const GridMessage = UiSchema.TaggedEnum({
   EnteredSection: { id: Schema.NullOr(Schema.String) },
   EndedDrag: {},
   ChangedLayout: { edit: GridEdit },
+  ChangedPinFocus: { key: Schema.NullOr(RepositoryKey) },
+  ChangedPins: { previous: Schema.Array(RepositoryKey) },
   Failed: { error: Schema.String },
   OpenedDialog: { dialog: GridDialog },
   ClosedDialog: {},
 });
 
-export function findGridCell(selection: RepositorySelection | "current") {
-  const selector =
-    selection === "current"
-      ? 'button[data-selection][aria-current="true"]'
-      : `button[data-selection="${CSS.escape(selectionKey(selection))}"]`;
-
-  return document.querySelector<HTMLButtonElement>(selector);
+export function findGridCell(selection: RepositorySelection) {
+  return document.querySelector<HTMLButtonElement>(
+    `button[data-selection="${CSS.escape(selectionKey(selection))}"]`,
+  );
 }
 
+export const pinButton = Html.ref("Pin repository", "button");
 const cell = Html.ref("Repository cell", "button");
 export const cellRef = (selection: RepositorySelection) => cell.at(selectionKey(selection));
 export const groupHeading = Html.ref("Group heading", "button");
