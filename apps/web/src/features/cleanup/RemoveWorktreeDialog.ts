@@ -16,7 +16,7 @@ import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { StashPopInstructions } from "../actions/StashPopInstructions.ts";
 import { InspectCheckout } from "./InspectCheckout.ts";
 import { InspectionForm } from "./InspectionForm.ts";
-import { worktreeInspectionFrom } from "./worktreeInspection.ts";
+import { nestedRepositoryWarning, worktreeInspectionFrom } from "./worktreeInspection.ts";
 
 import type { AsyncResult } from "effect/reactivity";
 
@@ -152,7 +152,8 @@ function review(
 ) {
   const state = model.result === null ? null : worktreeInspectionFrom(model.result);
 
-  const inspection = state?._tag === "Ready" ? state.inspection : null;
+  const nested = state?._tag === "Ready" ? state.inspection.nestedRepository : null;
+  const inspection = state?._tag === "Ready" && nested === null ? state.inspection : null;
   const option = discardOption(session, props.machine);
 
   const discardChanges =
@@ -165,7 +166,12 @@ function review(
     option,
     discardChanges,
     disabled: discardChanges && !option.allowed,
-    failure: state?._tag === "Failed" ? `Couldn't check the worktree: ${state.message}` : null,
+    failure:
+      nested !== null
+        ? nestedRepositoryWarning(nested)
+        : state?._tag === "Failed"
+          ? `Couldn't check the worktree: ${state.message}`
+          : null,
   };
 }
 

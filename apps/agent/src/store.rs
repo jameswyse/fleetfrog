@@ -144,7 +144,7 @@ pub fn default_trash_directory() -> String {
 
 /// The folder holding one trashed checkout: its record, the checkout itself, and any linked
 /// worktrees trashed with it.
-fn item_directory(trash: &str, id: &str) -> String {
+pub fn item_directory(trash: &str, id: &str) -> String {
     paths::join(trash, id)
 }
 

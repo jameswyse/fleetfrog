@@ -74,7 +74,7 @@ pub enum Fetch {
 
 /// The ignored files and folders, each folder once rather than everything inside it, split into
 /// caches and anything else.
-pub async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
+async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
     let output = run_git(
         path,
         &[
@@ -101,13 +101,9 @@ fn digest(parts: &[&str]) -> String {
     sha256_hex(parts.join("\0").as_bytes())
 }
 
-/// A digest of what the checkout holds: HEAD, every ref other than remote-tracking branches, each
-/// changed or untracked path, and each ignored entry, caches included, so a cache that appears
-/// after the inspection isn't deleted unseen. Remote-tracking branches are left out, so fetching
-/// doesn't change it.
-pub async fn fingerprint_checkout(
+async fn git_fingerprint(
     location: &CheckoutLocation,
-    ignored: &IgnoredEntries,
+    worktrees: &[crate::protocol::LinkedWorktree],
 ) -> Result<String, CommandFailed> {
     let path = location.path.as_str();
     let (head, refs, status) = tokio::join!(
@@ -130,18 +126,16 @@ pub async fn fingerprint_checkout(
     let commit = run_git(path, &["rev-parse", "--verify", "--quiet", "HEAD"])
         .await
         .unwrap_or_default();
-    let mut parts = vec![
-        head.as_str(),
-        commit.as_str(),
-        refs.as_str(),
-        status.as_str(),
-    ];
-
-    parts.extend(ignored.other.iter().map(String::as_str));
-    parts.push("");
-    parts.extend(ignored.caches.iter().map(String::as_str));
-
-    Ok(digest(&parts))
+    let registrations = run_git(path, &["worktree", "list", "--porcelain"]).await?;
+    let links = serde_json::to_string(worktrees).expect("worktrees encode as JSON");
+    Ok(digest(&[
+        &head,
+        &commit,
+        &registrations,
+        &links,
+        &refs,
+        &status,
+    ]))
 }
 
 /// Fetches every remote so the inspection compares against what they have now.
@@ -286,6 +280,108 @@ fn capped(mut items: Vec<SizedPath>) -> Capped<SizedPath> {
     Capped { items, total }
 }
 
+pub async fn repository_paths(path: &str) -> Result<Vec<String>, CommandFailed> {
+    let markers = crate::process::run_tool(
+        "find",
+        path,
+        &[
+            ".", "-iname", ".git", "-prune", "-print0", "-o", "-name", "HEAD", "-type", "f",
+            "-print0",
+        ],
+    )
+    .await?;
+    Ok(markers
+        .split_terminator('\0')
+        .filter_map(|marker| {
+            let folder = paths::join(path, &paths::dirname(marker));
+            if marker.ends_with("/HEAD") {
+                let root = std::path::Path::new(&folder);
+                if !root.join("objects").is_dir() || !root.join("refs").is_dir() {
+                    return None;
+                }
+            }
+            Some(folder)
+        })
+        .collect())
+}
+
+pub async fn nested_repository(path: &str) -> Result<Option<String>, CommandFailed> {
+    Ok(repository_paths(path)
+        .await?
+        .into_iter()
+        .find(|root| root != path))
+}
+
+async fn checkout_repositories(
+    path: &str,
+    worktrees: &[crate::protocol::LinkedWorktree],
+) -> Result<Vec<String>, CommandFailed> {
+    let mut nested = repository_paths(path).await?;
+    nested.retain(|root| root != path);
+    for tree in worktrees
+        .iter()
+        .filter(|tree| tree.state == WorktreeState::Present)
+    {
+        if !nested.is_empty() {
+            break;
+        }
+        if let Some(inner) = nested_repository(&tree.path).await? {
+            nested.push(inner);
+        }
+    }
+    Ok(nested)
+}
+
+pub fn nested_repository_problem(path: &str) -> String {
+    format!(
+        "This folder contains a nested repository at {path}. Move the repository out before deleting the folder or emptying the trash."
+    )
+}
+
+pub struct CheckoutContents {
+    pub fingerprint: String,
+    pub ignored: IgnoredEntries,
+    pub deletion_problem: Option<String>,
+}
+
+pub async fn checkout_contents(
+    location: &CheckoutLocation,
+    worktrees: &[crate::protocol::LinkedWorktree],
+) -> Result<CheckoutContents, CommandFailed> {
+    git::check_broken_worktrees(&location.path, worktrees)?;
+    let git = git_fingerprint(location, worktrees).await?;
+    let mut ignored = read_ignored(&location.path).await?;
+    let deletion_problem = match checkout_repositories(&location.path, worktrees).await {
+        Ok(nested) => {
+            ignored.caches.retain(|cache| {
+                let folder = paths::resolve(&location.path, cache);
+                if nested.iter().any(|root| paths::is_within(root, &folder)) {
+                    ignored.other.push(cache.clone());
+                    return false;
+                }
+                true
+            });
+            nested.first().map(|path| nested_repository_problem(path))
+        }
+        Err(error) => {
+            ignored.other.append(&mut ignored.caches);
+            Some(format!(
+                "You can move this checkout to the trash. Before deleting it, check folder permissions and try again. FleetFrog couldn't check every folder for nested repositories. {}",
+                error.message
+            ))
+        }
+    };
+    let mut parts = vec![git.as_str()];
+    parts.extend(ignored.other.iter().map(String::as_str));
+    parts.push("");
+    parts.extend(ignored.caches.iter().map(String::as_str));
+    Ok(CheckoutContents {
+        fingerprint: digest(&parts),
+        ignored,
+        deletion_problem,
+    })
+}
+
 /// Finds what deleting the checkout would lose. It fetches every remote first, when allowed, so
 /// commits count as safe only if a remote has them now.
 ///
@@ -317,7 +413,11 @@ pub async fn inspect_checkout(
     } else {
         0
     };
-    let ignored = read_ignored(&location.path).await?;
+    let CheckoutContents {
+        fingerprint,
+        ignored,
+        deletion_problem,
+    } = checkout_contents(location, &status.worktrees).await?;
     let parent = paths::dirname(&location.path);
     let name = [paths::basename(&location.path)];
     let (total, cache_sizes, other_sizes) = tokio::join!(
@@ -326,15 +426,8 @@ pub async fn inspect_checkout(
         disk_usage(&location.path, &ignored.other)
     );
     let other = sized(&ignored.other, &other_sizes);
-    let linked_worktrees = match location.worktree {
-        crate::protocol::Worktree::Main => {
-            git::count_linked_worktrees(&location.path, &location.common_directory).await?
-        }
-        crate::protocol::Worktree::Linked { .. } => 0,
-    };
-
     Ok(Inspection {
-        fingerprint: fingerprint_checkout(location, &ignored).await?,
+        fingerprint,
         size_bytes: total.first().copied().unwrap_or(0),
         remote,
         unpushed_branches: status
@@ -359,7 +452,9 @@ pub async fn inspect_checkout(
         untracked_files: status.untracked.total,
         ignored: capped(other),
         caches: sized(&ignored.caches, &cache_sizes),
-        linked_worktrees,
+        linked_worktrees: git::count_linked_worktrees(&status.worktrees, WorktreeState::Present),
+        broken_worktrees: git::count_linked_worktrees(&status.worktrees, WorktreeState::Broken),
+        deletion_problem,
     })
 }
 
@@ -392,20 +487,14 @@ fn count_status(listing: &str) -> (Count, Count) {
     (changed, untracked)
 }
 
-/// Reads what removing the linked worktree at `worktree` would do, or returns None when the main
-/// checkout at `path` no longer lists it. A worktree whose link to the repository broke, such as
-/// after the main checkout moved, is repaired first so Git can read it.
 pub async fn inspect_worktree(
     path: &str,
     common_directory: &str,
     worktree: &str,
     stop: &Cancel,
 ) -> Result<Option<WorktreeInspection>, GitError> {
-    let Some(found) = git::read_linked_worktrees(path, common_directory)
-        .await?
-        .into_iter()
-        .find(|listed| listed.path == worktree)
-    else {
+    let trees = git::read_linked_worktrees(path, common_directory).await?;
+    let Some(found) = trees.iter().find(|listed| listed.path == worktree) else {
         return Ok(None);
     };
     let Some(record) = git::list_worktrees(path)
@@ -449,6 +538,7 @@ pub async fn inspect_worktree(
             changed_files: 0,
             untracked_files: 0,
             unreachable_commits,
+            nested_repository: None,
             ignored: Capped {
                 items: Vec::new(),
                 total: 0,
@@ -458,14 +548,22 @@ pub async fn inspect_worktree(
     }
 
     if found.state == WorktreeState::Broken {
-        if let Ok(current) = run_git(
+        if git::git_file_target(worktree).is_none() {
+            return Err(GitError::Failed(
+                "Git no longer recognises this worktree. Check its .git file before removing it."
+                    .into(),
+            ));
+        }
+        let current = run_git(
             worktree,
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         )
-        .await
-            && current.trim_end() != common_directory
-        {
+        .await.map_err(|_| GitError::Failed("Git couldn't verify which repository owns this worktree. Check its .git file and repair the link from the owning repository first.".into()))?;
+        if current.trim_end() != common_directory {
             return Err(GitError::Failed("This worktree path now belongs to another repository. Refresh the fleet before removing it.".into()));
+        }
+        if git::count_linked_worktrees(&trees, WorktreeState::Broken) > 1 {
+            return Err(GitError::Failed("Git would also repair other broken worktrees. Check their ownership and repair the links manually.".into()));
         }
         run_git_action(
             GitAction::quiet(path, &["worktree", "repair", worktree]),
@@ -518,6 +616,14 @@ pub async fn inspect_worktree(
         changed_files,
         untracked_files,
         unreachable_commits,
+        nested_repository: match trees.iter().find(|tree| {
+            tree.state == WorktreeState::Broken
+                && tree.path != worktree
+                && paths::is_within(&tree.path, worktree)
+        }) {
+            Some(broken) => Some(broken.path.clone()),
+            None => nested_repository(worktree).await?,
+        },
         ignored: capped(other),
         caches: sized(&ignored.caches, &cache_sizes),
     }))

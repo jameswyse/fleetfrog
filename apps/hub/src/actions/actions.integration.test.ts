@@ -244,6 +244,7 @@ test(
         changedFiles: 0,
         untrackedFiles: 0,
         unreachableCommits: 0,
+        nestedRepository: null,
         caches: [],
         ignored: { items: [], total: 0 },
       };

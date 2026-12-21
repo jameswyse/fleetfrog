@@ -1,0 +1,8 @@
+---
+"@fleetfrog/agent": patch
+"@fleetfrog/hub": patch
+"@fleetfrog/protocol": patch
+"@fleetfrog/web": patch
+---
+
+Cleanup identifies nested repositories and refuses to delete them. Moving or deleting a checkout leaves broken worktrees in place. The agent checks for changes to the stash list before dropping a stash.

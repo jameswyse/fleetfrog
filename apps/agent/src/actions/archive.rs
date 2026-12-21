@@ -35,9 +35,6 @@ fn record(original_path: &str, worktrees: &[MovedFolder], archived_at: Utc) -> A
     }
 }
 
-/// Moves a checkout into the Archive folder, at the same path below it as it had below its repository
-/// folder, and records where it came from. Its linked worktrees move too, each the same way, and
-/// Git relinks them. A place something is already at gets a number added, as `-2` and so on.
 pub async fn archive_checkout(
     location: &CheckoutLocation,
     folders: &Folders,
@@ -98,12 +95,15 @@ pub async fn archive_checkout(
     // The record travelled with the checkout. It now lists only the worktrees that moved.
     let _ = store::write_archive_record(
         &paths::join(&archived, ".git"),
-        &record(&location.path, &moved, archived_at),
+        &record(&location.path, &moved.worktrees, archived_at),
     );
 
+    if let Some(problem) = moved.problem {
+        return Ok(problem);
+    }
     Ok(succeeded(ActionResult::Archived {
         path: archived,
-        worktrees: moved,
+        worktrees: moved.worktrees,
     }))
 }
 
@@ -125,10 +125,6 @@ fn returnable_path(original_path: &str, home: &str, roots: &[String]) -> Option<
         .then_some(path)
 }
 
-/// Moves an archived checkout back where it was archived from, or below the first repository folder
-/// when that place is no longer in one, with a number added when something is there now. The
-/// worktrees archived alongside it go back likewise. Every worktree is relinked, including ones
-/// that stay.
 pub async fn unarchive_checkout(
     location: &CheckoutLocation,
     folders: &Folders,
@@ -188,8 +184,11 @@ pub async fn unarchive_checkout(
 
     store::remove_archive_record(&paths::join(&unarchived, ".git"));
 
+    if let Some(problem) = moved.problem {
+        return Ok(problem);
+    }
     Ok(succeeded(ActionResult::Unarchived {
         path: unarchived,
-        worktrees: moved,
+        worktrees: moved.worktrees,
     }))
 }

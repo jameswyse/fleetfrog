@@ -143,3 +143,14 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test("a nested repository blocks removal even when the worktree is locked", () => {
+  const nestedRepository = "/shop/topic/vendor/inner";
+  const scene = HtmlScene.start(RemoveWorktreeDialog, props).loaded("session", session);
+  scene.resolve(InspectCheckout, {
+    _tag: "WorktreeInspected",
+    inspection: { ...inspected, locked: "", nestedRepository },
+  });
+  assert(scene.query(Locator.text(nestedRepository)));
+  assert.equal(scene.query(remove), undefined);
+});

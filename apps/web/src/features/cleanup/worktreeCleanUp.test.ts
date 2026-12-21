@@ -25,6 +25,7 @@ const clean: WorktreeInspection = {
   changedFiles: 0,
   untrackedFiles: 0,
   unreachableCommits: 0,
+  nestedRepository: null,
   ignored: { items: [], total: 0 },
   caches: [],
 };
@@ -81,4 +82,17 @@ describe("cleanUpLosses", () => {
     assert.contains(losses, "node_modules");
     assert.notContains(losses, "config/");
   });
+});
+
+test("Clean up keeps a finished worktree and identifies the nested repository", () => {
+  const nestedRepository = "/shop/topic/vendor/inner";
+
+  const check = cleanUpCheck({
+    worktree: header,
+    inspection: ready({ nestedRepository }),
+    finished: true,
+  });
+
+  assert(check._tag === "Kept");
+  assert(check.reason.includes(nestedRepository));
 });

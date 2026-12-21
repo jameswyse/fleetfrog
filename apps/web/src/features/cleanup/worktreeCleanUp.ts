@@ -1,11 +1,11 @@
 import { folderName } from "#/ui/folderName.ts";
 import { plural } from "#/ui/plural.ts";
 
+import { nestedRepositoryWarning, type WorktreeInspectionState } from "./worktreeInspection.ts";
+
 import type { TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { WorktreeInspection } from "@fleetfrog/protocol/domain/trash";
-
-import type { WorktreeInspectionState } from "./worktreeInspection.ts";
 
 export interface FinishedWorktree {
   readonly mainPath: string;
@@ -44,6 +44,13 @@ export function cleanUpCheck(options: {
   }
 
   const { branch, changedFiles, untrackedFiles, locked, missing } = inspection.inspection;
+
+  if (inspection.inspection.nestedRepository !== null) {
+    return {
+      _tag: "Kept",
+      reason: nestedRepositoryWarning(inspection.inspection.nestedRepository),
+    };
+  }
 
   if (branch !== worktree.branch) {
     return {

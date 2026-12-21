@@ -177,6 +177,7 @@ for (const returned of ["/requested", "/different"]) {
               changedFiles: 0,
               untrackedFiles: 0,
               unreachableCommits: 0,
+              nestedRepository: null,
               sha: null,
               caches: [],
               ignored: { items: [], total: 0 },

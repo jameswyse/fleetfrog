@@ -351,6 +351,8 @@ const inspection = {
   submodules: 0,
   stashes: 0,
   linkedWorktrees: 1,
+  brokenWorktrees: 0,
+  deletionProblem: null,
 };
 
 const inspectionCases = [
@@ -367,6 +369,7 @@ const worktreeInspection = {
   locked: "fixture lock",
   missing: null,
   unreachableCommits: 1,
+  nestedRepository: null,
 };
 
 const source = id;
@@ -446,6 +449,7 @@ export const wireMessages = {
           changedFiles: 0,
           untrackedFiles: 0,
           unreachableCommits: 0,
+          nestedRepository: null,
           ignored: capped(),
           caches: [],
         },

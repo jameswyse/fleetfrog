@@ -331,7 +331,7 @@ pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
     Some(std::path::Path::new(worktree).join(target))
 }
 
-fn links_back(worktree: &str, common_directory: &str) -> bool {
+pub fn links_back(worktree: &str, common_directory: &str) -> bool {
     let Some(target) = git_file_target(worktree) else {
         return false;
     };
@@ -359,7 +359,7 @@ pub async fn read_linked_worktrees(
         .into_iter()
         .skip(1)
         .map(|record| {
-            let state = if record.prunable {
+            let state = if record.prunable && matches!(std::fs::symlink_metadata(&record.path), Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
                 WorktreeState::Missing
             } else if links_back(&record.path, common_directory) {
                 WorktreeState::Present
@@ -376,16 +376,33 @@ pub async fn read_linked_worktrees(
         .collect())
 }
 
-/// Linked worktrees whose folders still exist, which moving the clone would break.
-pub async fn count_linked_worktrees(
-    path: &str,
-    common_directory: &str,
-) -> Result<Count, CommandFailed> {
-    Ok(read_linked_worktrees(path, common_directory)
-        .await?
+pub fn check_broken_worktrees(path: &str, trees: &[LinkedWorktree]) -> Result<(), CommandFailed> {
+    for broken in trees
         .iter()
-        .filter(|worktree| worktree.state != WorktreeState::Missing)
-        .count() as Count)
+        .filter(|tree| tree.state == WorktreeState::Broken)
+    {
+        if let Some(folder) = std::iter::once(path)
+            .chain(
+                trees
+                    .iter()
+                    .filter(|tree| tree.state == WorktreeState::Present)
+                    .map(|tree| tree.path.as_str()),
+            )
+            .find(|folder| paths::is_within(&broken.path, folder))
+        {
+            return Err(CommandFailed {
+                message: format!(
+                    "The broken worktree at {} is inside {folder}. Check which repository owns it and repair its link first.",
+                    broken.path
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+pub fn count_linked_worktrees(worktrees: &[LinkedWorktree], state: WorktreeState) -> Count {
+    worktrees.iter().filter(|tree| tree.state == state).count() as Count
 }
 
 fn capped<T>(mut items: Vec<T>) -> Capped<T> {

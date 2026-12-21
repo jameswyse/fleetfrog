@@ -102,7 +102,7 @@ function details(
   model: typeof Model.Type,
 ) {
   const lines = uniqueWork(inspection);
-  const { linkedWorktrees: worktrees, caches } = inspection;
+  const { linkedWorktrees: worktrees, brokenWorktrees, deletionProblem, caches } = inspection;
   const safe = safeToDelete(inspection);
   const cacheBytes = caches.reduce((total, { sizeBytes }) => total + sizeBytes, 0);
   const deleting = model.permanently;
@@ -110,7 +110,9 @@ function details(
 
   return [
     lines.length === 0
-      ? h.p
+      ? safe &&
+        deletionProblem === null &&
+        h.p
           .class(
             "flex items-start gap-2 rounded-md border border-clean/30 bg-clean/10 px-3 py-2 text-clean",
           )
@@ -138,63 +140,72 @@ function details(
       h.p(
         `Its ${plural(worktrees, "linked worktree")} ${worktrees === 1 ? "goes" : "go"} to the trash with it, and ${worktrees === 1 ? "comes" : "come"} back with it.`,
       ),
-    h.fieldset.class("min-w-0 space-y-3").children(
-      h.legend.class("sr-only").children("Options"),
-      caches.length > 0 &&
-        h.label.class("flex items-start gap-2.5").children(
-          h.input
-            .attr("type", "checkbox")
-            .checked(model.removeCaches || deleting)
-            .disabled(deleting)
-            .on("change", ({ checked }) => Message.CheckedCaches({ checked }))
-            .class(checkbox),
-          h.span(
-            `Delete caches and dependencies now, freeing ${formatBytes(cacheBytes)}`,
-            h.span.class("block text-xs text-ink-muted").children(
-              caches
-                .slice(0, 5)
-                .map(({ path }) => path)
-                .join(", "),
-              caches.length > 5 && ` and ${caches.length - 5} more`,
-              ". Tools rebuild them when needed.",
-            ),
-          ),
-        ),
-      h.label.class("flex items-start gap-2.5").children(
-        h.input
-          .attr("type", "checkbox")
-          .checked(deleting)
-          .on("change", ({ checked }) => Message.CheckedPermanent({ checked }))
-          .class(checkbox),
-        h.span(
-          "Skip the trash and delete it permanently",
-          h.span
-            .class("block text-xs text-ink-muted")
-            .children(
-              safe ? "It can be cloned again from its remote." : "It can't be restored afterwards.",
-            ),
-        ),
-      ),
-      deleting &&
-        !safe &&
-        h.p
-          .class(
-            "flex items-start gap-2 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-danger",
-          )
-          .children(
-            Icon(h, TriangleAlert, "mt-0.5 size-6"),
+    brokenWorktrees > 0 &&
+      h.p(`FleetFrog leaves ${plural(brokenWorktrees, "broken worktree")} in place.`),
+    deleting &&
+      brokenWorktrees > 0 &&
+      h.p("Deleting this checkout also deletes its Git records for broken worktrees."),
+    (deletionProblem === null || caches.length > 0) &&
+      h.fieldset.class("min-w-0 space-y-3").children(
+        h.legend.class("sr-only").children("Options"),
+        caches.length > 0 &&
+          h.label.class("flex items-start gap-2.5").children(
+            h.input
+              .attr("type", "checkbox")
+              .checked(model.removeCaches || deleting)
+              .disabled(deleting)
+              .on("change", ({ checked }) => Message.CheckedCaches({ checked }))
+              .class(checkbox),
             h.span(
-              [
-                !nothingUnique(inspection) &&
-                  `What only ${machine} has, listed above, is lost for good.`,
-                worktrees > 0 &&
-                  `Its ${plural(worktrees, "linked worktree")} ${worktrees === 1 ? "is" : "are"} deleted too, without being checked for work of ${worktrees === 1 ? "its" : "their"} own.`,
-              ]
-                .filter(Boolean)
-                .join(" "),
+              `Delete caches and dependencies now, freeing ${formatBytes(cacheBytes)}`,
+              h.span.class("block text-xs text-ink-muted").children(
+                caches
+                  .slice(0, 5)
+                  .map(({ path }) => path)
+                  .join(", "),
+                caches.length > 5 && ` and ${caches.length - 5} more`,
+                ". Tools rebuild them when needed.",
+              ),
             ),
           ),
-    ),
+        deletionProblem === null &&
+          h.label.class("flex items-start gap-2.5").children(
+            h.input
+              .attr("type", "checkbox")
+              .checked(deleting)
+              .on("change", ({ checked }) => Message.CheckedPermanent({ checked }))
+              .class(checkbox),
+            h.span(
+              "Skip the trash and delete it permanently",
+              h.span
+                .class("block text-xs text-ink-muted")
+                .children(
+                  safe
+                    ? "It can be cloned again from its remote."
+                    : "It can't be restored afterwards.",
+                ),
+            ),
+          ),
+        deleting &&
+          !safe &&
+          h.p
+            .class(
+              "flex items-start gap-2 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-danger",
+            )
+            .children(
+              Icon(h, TriangleAlert, "mt-0.5 size-6"),
+              h.span(
+                [
+                  !nothingUnique(inspection) &&
+                    `What only ${machine} has, listed above, is lost for good.`,
+                  worktrees > 0 &&
+                    `Its ${plural(worktrees, "linked worktree")} ${worktrees === 1 ? "is" : "are"} deleted too, without being checked for work of ${worktrees === 1 ? "its" : "their"} own.`,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              ),
+            ),
+      ),
   ];
 }
 
@@ -227,7 +238,12 @@ export const TrashCheckoutDialog = Html.component({
           return $.model;
         }
 
-        const { fingerprint } = result.inspection;
+        const { fingerprint, deletionProblem } = result.inspection;
+
+        if (permanently && deletionProblem !== null) {
+          return $.model;
+        }
+
         const path = $.props.checkout.path;
 
         return $.evolve({ pending: true, error: null }).run(
@@ -243,7 +259,12 @@ export const TrashCheckoutDialog = Html.component({
                       fingerprint,
                       discardUniqueWork: !safeToDelete(result.inspection),
                     }
-                  : { _tag: "Trash", path, fingerprint, removeCaches },
+                  : {
+                      _tag: "Trash",
+                      path,
+                      fingerprint,
+                      removeCaches: removeCaches && result.inspection.caches.length > 0,
+                    },
               },
             ],
           }),
@@ -268,6 +289,7 @@ export const TrashCheckoutDialog = Html.component({
         onSubmit: Message.Submitted(),
         path: checkout.path,
         checking: `Checking what only ${name} has. It fetches from the remotes first, so this can take a moment.`,
+        notice: result?._tag === "Inspected" ? result.inspection.deletionProblem : null,
         details: result?._tag === "Inspected" ? details(h, name, result.inspection, model) : null,
         failure:
           result === null || result._tag === "Inspected"

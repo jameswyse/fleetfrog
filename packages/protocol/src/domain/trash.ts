@@ -46,6 +46,8 @@ export const Inspection = Schema.Struct({
   ignored: Schema.Struct({ items: ReportedList(SizedPath), total: Count }),
   caches: ReportedList(SizedPath),
   linkedWorktrees: Count,
+  brokenWorktrees: Count,
+  deletionProblem: Schema.NullOr(ReportedText),
 });
 export type Inspection = typeof Inspection.Type;
 
@@ -59,6 +61,7 @@ export const WorktreeInspection = Schema.Struct({
   changedFiles: Count,
   untrackedFiles: Count,
   unreachableCommits: Count,
+  nestedRepository: Schema.NullOr(ReportedText),
   ignored: Schema.Struct({ items: ReportedList(SizedPath), total: Count }),
   caches: ReportedList(SizedPath),
 });

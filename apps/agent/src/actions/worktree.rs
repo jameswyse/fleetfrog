@@ -46,6 +46,12 @@ pub async fn remove_worktree(
         return Ok(skipped(SkipReason::NoSuchWorktree));
     };
 
+    if let Some(nested) = &inspection.nested_repository {
+        return Ok(crate::protocol::failed(
+            crate::inspect::nested_repository_problem(nested),
+        ));
+    }
+
     if inspection.fingerprint != fingerprint {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
@@ -103,6 +109,16 @@ pub async fn remove_worktree(
             }));
         }
         return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    if inspection.missing.is_none() {
+        if let Some(nested) = crate::inspect::nested_repository(worktree).await? {
+            return Ok(crate::protocol::failed(
+                crate::inspect::nested_repository_problem(&nested),
+            ));
+        }
+        if !crate::git::links_back(worktree, &repository.common_directory) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
     }
     let mut args = vec!["worktree", "remove"];
 
