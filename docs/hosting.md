@@ -64,6 +64,7 @@ If the installer rejects the owner file or a missing hub image before creating t
 Reserve TCP ports 17420 and 17421 on the node. Swarm host publishing binds all interfaces. Restrict access at the network boundary before publishing.
 
 - Serve the dashboard through a trusted HTTPS reverse proxy. Allow only the proxy to reach HTTP port 17420. Preserve the browser's `Host` header including any nonstandard port, set `X-Forwarded-Proto: https` for secure cookies and forward WebSocket upgrades. A rewritten host can cause HTTP 403 when signing in.
+- Forward streaming responses on `/client` immediately. Disable response buffering and allow idle connections to stay open between project changes. A timeout forces the dashboard to reconnect.
 - Route TCP 17421 on the same dashboard hostname directly to the hub. The pairing command uses that hostname. If the proxy runs elsewhere, forward this port without terminating TLS. Agents pin the hub certificate at pairing. Keep the hostname and port stable across recovery.
 
 ```sh
@@ -95,8 +96,8 @@ Confirm the machine appears online in Fleet. The service uses systemd on Linux a
 If the backup must exclude a project's Domain log, have the owner confirm erasure before stopping the hub. The project can disappear from the dashboard while erasure is still running.
 
 1. Before deleting the project, open the dashboard in Firefox and open the [Network Monitor](https://source.firefox.dev/docs/devtools-user/network_monitor/request_list/index.html). Keep it open.
-2. Delete the project in the dashboard. Select the `POST /rpc/projects` request whose JSON body has `"_tag": "Delete"`. Check the project ID.
-3. Check the response for `"status": "Saved"`. If it says `CatchingUp` or the reply was lost, right-click that request and choose **Resend**. Check the new response. Resending preserves the project ID, command ID and revision.
+2. Delete the project in the dashboard. Select the `POST /client/` request with `"tag":"Delete"`. Check `payload.projectId`.
+3. Check `exit.value.status` in the response for `Saved`. If it says `CatchingUp` or the reply was lost, right-click that request and choose **Resend**. Check the new response. Resending preserves the project ID, command ID and revision.
 
 If the owner no longer has the request or cannot confirm `Saved`, treat the backup as potentially containing the project. Older backups and separately retained session history can still contain project details.
 
@@ -154,7 +155,7 @@ If you are recovering a backup, leave both ports blocked and return to the recov
 
 Before enabling history for a limited reader, check any sessions moved more than once before migration 0007. Earlier hubs kept only the original and current projects. A reader with both can see the session even if it lacks an intermediate project.
 
-Existing clients keep their project and history permissions. Review them under **History**, **Sources and access**. Use `{"_tag":"List"}` at `POST /rpc/projects/grants` for scripts.
+Existing clients keep their project and history permissions. Review them under **History**, **Sources and access**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
 
 After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
 

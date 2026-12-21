@@ -14,14 +14,16 @@ projects() {
   pnpm exec node apps/hub/src/projects/cli.ts "$@"
 }
 history_request() {
-  curl -fsS -b "$trial/cookies" --json @- "$FLEETFROG_HUB_URL/rpc/history"
+  jq -c '{_tag:"Request",id:"1",headers:[],tag:._tag,payload:del(._tag)}' |
+    curl -fsS -b "$trial/cookies" -H 'Content-Type: application/x-ndjson' --data-binary @- "$FLEETFROG_HUB_URL/client" |
+    jq -e 'if .exit._tag == "Success" then .exit.value else error(.exit.cause[0].error._tag // "RPC failed") end'
 }
 projects read --project-id "$project" | jq '.links[] | .key as $repository | .copies[] | {$repository,machineId,path}'
 ```
 
-Set `repository`, `machine` and `folder` to the repository key, machine ID and absolute checkout path from one copy. Check the machine's latest scan before approving it. Sessions match by folder, so they can include work from an earlier repository at that path. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `Unavailable`. Retry after the edit appears. Keep the links stable during import.
+Set `repository`, `machine` and `folder` to the repository key, machine ID and absolute checkout path from one copy. Check the machine's latest scan before approving it. Sessions match by folder, so they can include work from an earlier repository at that path. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `ProjectsUnavailable`. Retry after the edit appears. Keep the links stable during import.
 
-Approve one tool and checkout at a time. A request without a tool approves Codex. Approving or stopping one tool leaves the other unchanged. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
+Approve one tool and checkout at a time. Specify `codex` or `claude-code` in every approval. Approving or stopping one tool leaves the other unchanged. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
 
 The paired agent receives possible exclusions from the owner's projects on that machine so it can check where aliases lead. It excludes nested manual folders even within the same project. If it cannot check a path, repair the link or permissions and try again. Removing a reference leaves its saved exclusion in place until you stop the source. After confirmation the agent checks the exclusions and the previewed sessions again. If either changed, run the import again to review the new preview. An upload already underway keeps the exclusions you confirmed.
 
@@ -29,11 +31,11 @@ The hub checks the latest reported repository copies before preview and again be
 
 The agent checks both recorded paths and where they resolve on disk today. It holds a session locally if a link is broken or the path goes up through a folder that no longer exists. It cannot reconstruct an earlier link target or a checkout the machine never reported.
 
-If the response goes missing, repeat the request to recover the active source ID. Stop the source and approve it again after any link change. If the scan no longer matches your selection, the hub returns HTTP 403. Check the repository in Projects before trying again. Approving a replacement repository or a changed set of exclusions returns HTTP 409 until you stop the old source.
+If the response goes missing, repeat the request to recover the active source ID. Stop the source and approve it again after any link change. If the scan no longer matches your selection, the hub returns `Denied`. Check the repository in Projects before trying again. Approving a replacement repository or a changed set of exclusions returns `Conflict` until you stop the old source.
 
 ```sh
 source_id="$(jq -n --arg project "$project" --arg machine "$machine" --arg folder "$folder" \
-  --arg repository "$repository" '{_tag:"Approve",$project,$machine,$folder,$repository}' | history_request | jq -er .source)"
+  --arg repository "$repository" '{_tag:"Approve",tool:"codex",$project,$machine,$folder,$repository}' | history_request | jq -er .source)"
 jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
 ```
 

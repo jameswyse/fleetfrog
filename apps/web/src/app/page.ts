@@ -24,12 +24,7 @@ const Projects = Component.lazy("Projects", () =>
   import("#/features/privateProjects/Projects.ts").then((module) => module.Projects),
 );
 
-export function page<M>(
-  h: Html.H<M>,
-  current: AppRoute,
-  owner: string | null,
-  preferences: { slower: boolean },
-) {
+export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null) {
   const key = AppRoute.printPath(current);
 
   const projects = () =>
@@ -47,7 +42,7 @@ export function page<M>(
                     : "Loading Projects…",
                 ),
             key,
-            props: { owner, groups: current._tag === "Groups", slower: preferences.slower },
+            props: { owner, groups: current._tag === "Groups" },
           }),
         );
 

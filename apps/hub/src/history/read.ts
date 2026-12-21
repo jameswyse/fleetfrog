@@ -142,12 +142,11 @@ interface HistoryReader {
   readonly projects: ProjectSelection;
 }
 
-export const readHistory = Effect.fnUntraced(function* (
+const visibleHistory = Effect.fnUntraced(function* (
   { owner, projects }: HistoryReader,
-  input: HistoryRead,
+  project?: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const project = "project" in input ? input.project : undefined;
 
   if (project && projects !== "all" && !projects.includes(project)) {
     return null;
@@ -157,28 +156,63 @@ export const readHistory = Effect.fnUntraced(function* (
     ${projects === "all" ? sql`` : sql`and s.required_projects <@ ${projects}::text[]`}
     ${project ? sql`and s.project=${project}` : sql``}`;
 
-  if (input._tag === "Sessions") {
-    return yield* listSessions(visible, input);
+  return visible;
+});
+
+export const readSessions = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  input: Extract<HistoryRead, { _tag: "Sessions" }>,
+) {
+  const visible = yield* visibleHistory(reader, input.project);
+
+  return visible ? yield* listSessions(visible, input) : null;
+});
+
+export const readUsage = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  input: Extract<HistoryRead, { _tag: "Usage" }>,
+) {
+  const visible = yield* visibleHistory(reader, input.project);
+
+  return visible ? yield* projectUsage(visible) : null;
+});
+
+export const searchHistory = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  input: Extract<HistoryRead, { _tag: "Search" }>,
+) {
+  const visible = yield* visibleHistory(reader, input.project);
+
+  if (!visible) {
+    return null;
   }
 
-  if (input._tag === "Usage") {
-    return yield* projectUsage(visible);
-  }
+  const sql = yield* SqlClient.SqlClient;
+  const needle = input.text;
+  const literal = "%" + needle.replace(/[\\%_]/g, "\\$&") + "%";
+  const before = input.before ? sql`and e.id<${input.before}::bigint` : sql``;
 
-  if (input._tag === "Search") {
-    const needle = input.text;
-    const literal = "%" + needle.replace(/[\\%_]/g, "\\$&") + "%";
-    const before = input.before ? sql`and e.id<${input.before}::bigint` : sql``;
-
-    const hits =
-      yield* sql`select e.id::text,s.project,s.tool,e.session,e.ordinal,e.kind,strpos(e.body,${needle})-1 as "offset",
+  const hits =
+    yield* sql`select e.id::text,s.project,s.tool,e.session,e.ordinal,e.kind,strpos(e.body,${needle})-1 as "offset",
      substring(e.body from greatest(1,strpos(e.body,${needle})-80) for length(${needle}::text)+160) as snippet,
      s.events<s.target as incomplete
      from history_events e join retained_history_sessions s using(owner,session)
      where ${visible} ${before} and e.body like ${literal}
      order by e.id desc limit 51`.pipe(Effect.flatMap(decodeHits));
 
-    return { hits: hits.slice(0, 50), before: hits.length > 50 ? hits[49]?.id : null };
+  return { hits: hits.slice(0, 50), before: hits.length > 50 ? (hits[49]?.id ?? null) : null };
+});
+
+export const readSession = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  input: Extract<HistoryRead, { _tag: "Session" }>,
+) {
+  const { owner } = reader;
+  const sql = yield* SqlClient.SqlClient;
+  const visible = yield* visibleHistory(reader);
+
+  if (!visible) {
+    return null;
   }
 
   const [session] =

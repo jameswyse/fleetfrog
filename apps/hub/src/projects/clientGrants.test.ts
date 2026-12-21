@@ -1,30 +1,28 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Redacted, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
-import { projectClient } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { installation, installationWithMachine } from "./installation.testSupport.ts";
-
-const endpoint = "/rpc/projects/grants";
+import { execute, installation, installationWithMachine } from "./installation.testSupport.ts";
 
 test(
   "one live reader sees only its selected projects, copies and machines until the owner changes access",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn, grant, post, url, scan, machineId } = yield* installationWithMachine;
+      const { signIn, grant, rpc, url, scan, machineId } = yield* installationWithMachine;
       const owner = yield* signIn("owner");
       const { client } = yield* grant(owner, "edit");
       const project = randomUUID();
       const other = randomUUID();
 
       const create = (projectId: string, name: string) =>
-        client.execute({
+        execute(client, {
           _tag: "Create",
           commandId: randomUUID(),
           projectId,
@@ -34,21 +32,24 @@ test(
       yield* create(project, "Orchard");
       yield* scan("personal");
       const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [project] };
-      const result = yield* post(endpoint, owner, issue);
-      assert.equal(result.status, 200);
+      const result = yield* rpc(owner, issue);
+      assert.equal(result.outcome, "Success");
       assert.equal(result.headers.get("cache-control"), "no-store");
 
-      const { id, token } = yield* Schema.decodeUnknownEffect(IssuedGrant)(
-        yield* Effect.promise(() => result.json()),
-      );
+      const { id, token } = yield* Schema.decodeUnknownEffect(IssuedGrant)(result.value);
 
       assert.equal(id, issue.id);
-      assert.equal((yield* post(endpoint, owner, issue)).status, 409);
-      const reader = projectClient({ url, token });
+      assert.equal((yield* rpc(owner, issue)).outcome, "Conflict");
+
+      const reader = yield* makeClient({
+        url,
+        headers: { authorization: "Bearer " + Redacted.value(token) },
+      });
+
       yield* create(other, "Personal");
 
       const link = (projectId: string, purpose: string) =>
-        client.execute({
+        execute(client, {
           _tag: "Link",
           commandId: randomUUID(),
           projectId,
@@ -58,26 +59,26 @@ test(
         });
 
       yield* link(other, "Private purpose");
-      const onlyOrchard = yield* reader.read;
+      const onlyOrchard = yield* reader("ReadProjects", {});
       assert.match(onlyOrchard, {
         projects: [{ name: "Orchard" }],
         machines: [],
         repositories: [],
       });
-      assert.equal((yield* Effect.flip(reader.historyUsage())).reason, "Denied");
+      assert.equal((yield* Effect.flip(reader("Usage", {})))._tag, "Denied");
       assert.equal(
         (yield* Effect.flip(
-          reader.execute({
+          execute(reader, {
             _tag: "Create",
             commandId: randomUUID(),
             projectId: randomUUID(),
             name: "Extra",
           }),
-        )).reason,
+        ))._tag,
         "Denied",
       );
       yield* link(project, "API");
-      const shared = yield* reader.read;
+      const shared = yield* reader("ReadProjects", {});
       assert.match(shared, {
         projects: [{ projectId: project, links: [{ purpose: "API", copies: [{ machineId }] }] }],
         machines: [{ machineId }],
@@ -85,7 +86,7 @@ test(
       });
       assert.notContains(JSON.stringify(shared), "Private purpose");
       yield* scan("personal", "Archive");
-      assert.match(yield* reader.read, {
+      assert.match(yield* reader("ReadProjects", {}), {
         projects: [{ projectId: project, links: [{ copies: [{ archived: true, machineId }] }] }],
         repositories: [{ key: "remote:example.test/personal", label: "personal" }],
       });
@@ -99,25 +100,42 @@ test(
         historyRead: false,
       };
 
-      assert.equal((yield* post(endpoint, owner, update)).status, 200);
-      assert.match(yield* reader.read, { projects: [{ projectId: other }] });
-      assert.equal(
-        (yield* post(endpoint, owner, { ...update, projects: "all", historyRead: true })).status,
-        409,
+      const deliveries = yield* reader("WatchProjects", {}).pipe(
+        Stream.take(2),
+        Stream.zipWithIndex,
+        Stream.mapEffect(
+          Effect.fnUntraced(function* ([snapshot, index]) {
+            assert.equal(snapshot.directory, null);
+
+            if (index === 0) {
+              assert.equal((yield* rpc(owner, update)).outcome, "Success");
+            }
+
+            return snapshot.projects.map((item) => item.projectId);
+          }),
+        ),
+        Stream.runCollect,
       );
-      assert.equal((yield* Effect.flip(reader.historyUsage())).reason, "Denied");
-      assert.match(yield* reader.read, { projects: [{ projectId: other }] });
-      assert.equal((yield* post(endpoint, owner, { revoke: id })).status, 200);
-      assert.equal((yield* Effect.flip(reader.read)).reason, "Denied");
+
+      assert.deepEqual(deliveries, [[project], [other]]);
+      assert.match(yield* reader("ReadProjects", {}), { projects: [{ projectId: other }] });
+      assert.equal(
+        (yield* rpc(owner, { ...update, projects: "all", historyRead: true })).outcome,
+        "Conflict",
+      );
+      assert.equal((yield* Effect.flip(reader("Usage", {})))._tag, "Denied");
+      assert.match(yield* reader("ReadProjects", {}), { projects: [{ projectId: other }] });
+      assert.equal((yield* rpc(owner, { _tag: "Revoke", revision: 2, id })).outcome, "Success");
+      assert.equal((yield* Effect.flip(reader("ReadProjects", {})))._tag, "Denied");
     }),
   ),
 );
 
 test(
-  "only the owner can issue or widen a named reader and an old dashboard cannot enable its history",
+  "only the owner can issue or widen a named reader and Permit cannot enable its history",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn, grant, post, url } = yield* installation;
+      const { signIn, grant, rpc } = yield* installation;
       const owner = yield* signIn("owner");
       const other = yield* signIn("other");
       const editor = yield* grant(owner, "edit");
@@ -130,7 +148,7 @@ test(
         name: "Garden",
       } as const;
 
-      yield* editor.client.execute(create);
+      yield* execute(editor.client, create);
 
       const issue = {
         _tag: "IssueReader",
@@ -139,8 +157,8 @@ test(
         projects: [projectId],
       };
 
-      const list = { _tag: "List" };
-      const send = (body: unknown) => post(endpoint, owner, body);
+      const list = { _tag: "ListGrants" };
+      const send = (body: unknown) => rpc(owner, body);
 
       for (const invalid of [
         { ...issue, id: undefined },
@@ -152,34 +170,26 @@ test(
         { ...issue, label: "   " },
         { ...issue, access: "edit" },
         { ...issue, historyRead: true },
-        { access: "read", projects: [] },
+        { _tag: "IssueGrant", access: "read", projects: [] },
       ]) {
-        assert.equal((yield* send(invalid)).status, 400);
+        assert.equal((yield* send(invalid)).outcome, "Defect");
       }
 
-      assert.equal((yield* post(endpoint, other, issue)).status, 403);
-      assert.equal((yield* post(endpoint, owner, issue, randomUUID())).status, 403);
+      assert.equal((yield* rpc(other, issue)).outcome, "Denied");
+      assert.equal((yield* rpc(owner, issue, randomUUID())).outcome, "Denied");
 
-      const mixed = yield* Effect.promise((signal) =>
-        fetch(url + endpoint, {
-          method: "POST",
-          signal,
-          headers: {
-            cookie: owner,
-            authorization: "Bearer " + editor.env.FLEETFROG_PROJECTS_TOKEN,
-            "content-type": "application/json",
-          },
-          body: JSON.stringify(issue),
-        }),
+      const mixed = yield* rpc(
+        owner,
+        issue,
+        undefined,
+        "Bearer " + editor.env.FLEETFROG_PROJECTS_TOKEN,
       );
 
-      assert.equal(mixed.status, 403);
+      assert.equal(mixed.outcome, "Denied");
       const issued = yield* send({ ...issue, projects: "all" });
-      assert.equal(issued.status, 200);
+      assert.equal(issued.outcome, "Success");
 
-      const { id } = yield* Schema.decodeUnknownEffect(IssuedGrant)(
-        yield* Effect.promise(() => issued.json()),
-      );
+      const { id } = yield* Schema.decodeUnknownEffect(IssuedGrant)(issued.value);
 
       const edit = {
         _tag: "Update",
@@ -190,16 +200,16 @@ test(
         historyRead: false,
       };
 
-      assert.equal((yield* post(endpoint, other, edit)).status, 409);
+      assert.equal((yield* rpc(other, edit)).outcome, "Conflict");
       const separate = { ...issue, projects: "all", label: "Other reader" };
-      assert.equal((yield* post(endpoint, other, separate)).status, 200);
-      assert.equal((yield* send({ ...edit, id: editor.id })).status, 400);
-      assert.equal((yield* send(edit)).status, 200);
+      assert.equal((yield* rpc(other, separate)).outcome, "Success");
+      assert.equal((yield* send({ ...edit, id: editor.id })).outcome, "InvalidSelection");
+      assert.equal((yield* send(edit)).outcome, "Success");
       const permit = { _tag: "Permit", grant: id, read: true };
-      assert.equal((yield* post("/rpc/history", owner, permit)).status, 403);
-      assert.equal((yield* send({ list: true })).status, 409);
+      assert.equal((yield* rpc(owner, permit)).outcome, "Denied");
+
       const listed = yield* send(list);
-      assert.equal(listed.status, 200);
+      assert.equal(listed.outcome, "Success");
 
       const expected = [
         {
@@ -221,16 +231,16 @@ test(
       ];
 
       assert.deepEqual(
-        yield* Effect.promise(() => listed.json()),
+        listed.value,
         expected.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
       );
       const revoke = { _tag: "Revoke", id, revision: 1 };
-      assert.equal((yield* send(revoke)).status, 409);
-      assert.equal((yield* send({ ...revoke, revision: 2 })).status, 200);
+      assert.equal((yield* send(revoke)).outcome, "Conflict");
+      assert.equal((yield* send({ ...revoke, revision: 2 })).outcome, "Success");
       const remaining = yield* send(list);
-      assert.deepEqual(yield* Effect.promise(() => remaining.json()), [expected[0]]);
-      const independent = yield* post(endpoint, other, list);
-      assert.match(yield* Effect.promise(() => independent.json()), [
+      assert.deepEqual(remaining.value, [expected[0]]);
+      const independent = yield* rpc(other, list);
+      assert.match(independent.value, [
         { id, label: separate.label, projects: "all", revision: 1, historyRead: false },
       ]);
     }),
@@ -241,7 +251,7 @@ test(
   "a waiting edit cannot overwrite another change or grant history in quarantine",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn, grant, post, database } = yield* installation;
+      const { signIn, grant, rpc, database } = yield* installation;
       const owner = yield* signIn("owner");
       const { id, client } = yield* grant(owner, "read");
 
@@ -255,7 +265,7 @@ test(
       };
 
       const send = (revision: number, historyRead: boolean) =>
-        post(endpoint, owner, { ...change, revision, historyRead });
+        rpc(owner, { ...change, revision, historyRead });
 
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -265,21 +275,21 @@ test(
           send(1, true),
         );
 
-        assert.equal(stale.status, 409);
-        assert.equal((yield* Effect.flip(client.historyUsage())).reason, "Denied");
+        assert.equal(stale.outcome, "Conflict");
+        assert.equal((yield* Effect.flip(client("Usage", {})))._tag, "Denied");
         yield* sql`update history_access set quarantined=true`;
-        assert.equal((yield* send(2, true)).status, 403);
-        assert.equal((yield* send(2, false)).status, 200);
+        assert.equal((yield* send(2, true)).outcome, "Denied");
+        assert.equal((yield* send(2, false)).outcome, "Success");
         yield* sql`update history_access set quarantined=false`;
-        assert.equal((yield* send(3, true)).status, 200);
-        assert.deepEqual(yield* client.historyUsage(), []);
+        assert.equal((yield* send(3, true)).outcome, "Success");
+        assert.deepEqual(yield* client("Usage", {}), []);
 
         const [, denied] = yield* overlapWrites(
           sql`update project_grants set history_read=false,revision=revision+1 where id=${id}`,
-          Effect.flip(client.historyUsage()),
+          Effect.flip(client("Usage", {})),
         );
 
-        assert.equal(denied.reason, "Denied");
+        assert.equal(denied._tag, "Denied");
       }).pipe(Effect.provide(database));
     }),
   ),

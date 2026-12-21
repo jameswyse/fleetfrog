@@ -1,7 +1,22 @@
 import { hash } from "node:crypto";
 
 import { InMemory } from "@alchemy.run/domain/InMemory";
-import { Cause, Context, Effect, Layer, Option, Schedule, Struct } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Predicate,
+  RcMap,
+  Schedule,
+  Stream,
+  Struct,
+  SubscriptionRef,
+} from "effect";
+import { ClusterError } from "effect/cluster";
+import { RpcClientError } from "effect/rpc";
 
 import { AddReference } from "@fleetfrog/domain/Project/AddReference.command";
 import { CorrectRepository } from "@fleetfrog/domain/Project/CorrectRepository.command";
@@ -18,7 +33,7 @@ import { RenameProject } from "@fleetfrog/domain/Project/RenameProject.command";
 import { UnlinkRepository } from "@fleetfrog/domain/Project/UnlinkRepository.command";
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 import { ProjectVisible } from "@fleetfrog/domain/ProjectVisible.context";
-import { ProjectError } from "@fleetfrog/protocol/projects";
+import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
@@ -29,6 +44,7 @@ import type { CommandIdReused } from "@alchemy.run/domain";
 import type { DuplicateLink } from "@fleetfrog/domain/Project/DuplicateLink.rejection";
 import type { LinkMissing } from "@fleetfrog/domain/Project/LinkMissing.rejection";
 import type { ProjectMissing } from "@fleetfrog/domain/Project/ProjectMissing.rejection";
+import type { ProjectNotVisible } from "@fleetfrog/domain/Project/ProjectNotVisible.rejection";
 import type { RevisionConflict } from "@fleetfrog/domain/Project/RevisionConflict.rejection";
 import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -36,8 +52,9 @@ import type { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/project
 
 const ownerKey = (owner: UserId) => hash("sha256", owner);
 export type EditFailure =
-  | ProjectError
+  | ProjectsUnavailable
   | CommandIdReused
+  | ProjectNotVisible
   | ProjectMissing
   | LinkMissing
   | DuplicateLink
@@ -91,9 +108,15 @@ function commandFor(user: UserId, edit: ProjectCommand) {
 export class ProjectStore extends Context.Service<
   ProjectStore,
   {
-    readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
-    readonly exists: (owner: UserId, projectId: string) => Effect.Effect<boolean, ProjectError>;
-    readonly forHistory: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectError>;
+    readonly watch: (owner: UserId) => Stream.Stream<readonly SavedProject[], ProjectsUnavailable>;
+    readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectsUnavailable>;
+    readonly exists: (
+      owner: UserId,
+      projectId: string,
+    ) => Effect.Effect<boolean, ProjectsUnavailable>;
+    readonly forHistory: (
+      owner: UserId,
+    ) => Effect.Effect<readonly SavedProject[], ProjectsUnavailable>;
     readonly execute: (
       owner: UserId,
       edit: ProjectCommand,
@@ -101,7 +124,16 @@ export class ProjectStore extends Context.Service<
   }
 >()("fleetfrog/ProjectStore") {}
 
-const unavailable = new ProjectError({ reason: "Unavailable" });
+const unavailable = new ProjectsUnavailable();
+
+const runnerFailure = (defect: unknown) =>
+  (defect instanceof RpcClientError.RpcClientError && defect.reason._tag !== "RpcClientDefect") ||
+  ClusterError.RunnerUnavailable.is(defect) ||
+  ClusterError.EntityNotAssignedToRunner.is(defect) ||
+  ClusterError.MailboxFull.is(defect) ||
+  defect instanceof ClusterError.PersistenceError
+    ? Effect.fail(unavailable)
+    : Effect.die(defect);
 
 export const domainStore = Layer.effect(ProjectStore)(
   Effect.gen(function* () {
@@ -119,11 +151,114 @@ export const domainStore = Layer.effect(ProjectStore)(
 
         return Option.getOrElse(projects, () => []);
       },
+      Effect.catchDefect(runnerFailure),
       Effect.retry({ schedule: Schedule.exponential("25 millis"), times: 6 }),
     );
 
+    type PendingRevision = number | symbol;
+    const pendingProjects = new Map<UserId, Map<string, PendingRevision>>();
+
+    function projected(owner: UserId, projectId: string, revision: PendingRevision) {
+      const ids = pendingProjects.get(owner);
+
+      if (ids?.get(projectId) !== revision) {
+        return;
+      }
+
+      ids.delete(projectId);
+
+      if (!ids.size) {
+        pendingProjects.delete(owner);
+      }
+    }
+
+    const reconcile = Effect.fnUntraced(function* (
+      owner: UserId,
+      projectId: string,
+      projects: readonly SavedProject[],
+    ) {
+      const current = yield* records.get(projectKey(ownerKey(owner), projectId)).pipe(
+        Effect.catchDefect(runnerFailure),
+        Effect.interruptible,
+        Effect.timeout("3 seconds"),
+        Effect.mapError(() => unavailable),
+      );
+
+      const other = projects.filter((item) => item.projectId !== projectId);
+
+      return current && current !== "deleted" ? [...other, current] : other;
+    });
+
+    const feeds = yield* RcMap.make({
+      lookup: Effect.fnUntraced(
+        function* (owner: UserId) {
+          const pending = Array.from(pendingProjects.get(owner) ?? []);
+          let projects = yield* list(owner);
+
+          for (const [id, revision] of pending) {
+            const before = projects.find((project) => project.projectId === id);
+            projects = yield* reconcile(owner, id, projects);
+
+            if (
+              before?.revision === projects.find((project) => project.projectId === id)?.revision
+            ) {
+              projected(owner, id, revision);
+            }
+          }
+
+          return yield* SubscriptionRef.make<readonly SavedProject[] | null>(projects);
+        },
+        Effect.timeout("5 seconds"),
+        Effect.mapError(() => unavailable),
+      ),
+    });
+
+    const refresh = Effect.fnUntraced(function* (
+      owner: UserId,
+      projectId: string,
+      revision?: number,
+    ) {
+      const revisions = pendingProjects.get(owner) ?? new Map<string, PendingRevision>();
+      const previous = revisions.get(projectId) ?? 0;
+
+      const latest =
+        revision === undefined || Predicate.isSymbol(previous)
+          ? Symbol("unconfirmed")
+          : Math.max(previous, revision);
+
+      pendingProjects.set(owner, revisions.set(projectId, latest));
+
+      const active = yield* RcMap.getOption(feeds, owner).pipe(
+        Effect.option,
+        Effect.map(Option.flatten),
+      );
+
+      if (Option.isSome(active)) {
+        yield* SubscriptionRef.updateEffect(active.value, (projects) =>
+          projects
+            ? reconcile(owner, projectId, projects).pipe(
+                Effect.option,
+                Effect.map(Option.getOrNull),
+              )
+            : Effect.succeed(null),
+        );
+      }
+    }, Effect.scoped);
+
     return ProjectStore.of({
       list,
+      watch: (owner) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const feed = yield* RcMap.get(feeds, owner);
+
+            return SubscriptionRef.changes(feed).pipe(
+              Stream.mapEffect((projects) =>
+                projects ? Effect.succeed(projects) : Effect.fail(unavailable),
+              ),
+            );
+          }),
+        ).pipe(Stream.withSpan("Projects.watch")),
       exists: Effect.fn("Projects.exists")(
         function* (owner, projectId) {
           const current = yield* records.get(projectKey(ownerKey(owner), projectId));
@@ -168,18 +303,30 @@ export const domainStore = Layer.effect(ProjectStore)(
 
         const receipt = yield* send.pipe(
           Effect.provideService(ProjectVisible, false),
-          Effect.catchTag("ProjectNotVisible", () =>
+          Effect.catchTag("ProjectNotVisible", (pending) =>
             Effect.gen(function* () {
-              if (!(yield* list(owner)).some((item) => item.projectId === projectId)) {
-                return yield* unavailable;
+              if (
+                !(yield* view.history).complete ||
+                !(yield* list(owner)).some((item) => item.projectId === projectId)
+              ) {
+                return yield* Effect.fail(pending);
               }
 
-              return yield* send.pipe(
-                Effect.provideService(ProjectVisible, true),
-                Effect.catchTag("ProjectNotVisible", () => Effect.fail(unavailable)),
-              );
+              return yield* send.pipe(Effect.provideService(ProjectVisible, true));
             }),
           ),
+          Effect.onExit((exit) => {
+            if (Exit.isSuccess(exit)) {
+              return exit.value.events.length > 0 || edit._tag === "Delete"
+                ? refresh(owner, projectId, exit.value.version)
+                : Effect.void;
+            }
+
+            return Cause.hasInterrupts(exit.cause) || Cause.hasDies(exit.cause)
+              ? refresh(owner, projectId)
+              : Effect.void;
+          }),
+          Effect.catchDefect(runnerFailure),
         );
 
         const saved = { projectId, commandId, revision: receipt.version };
@@ -190,6 +337,8 @@ export const domainStore = Layer.effect(ProjectStore)(
 
         const status = yield* Effect.gen(function* () {
           yield* view.get(ownerKey(owner), { atLeast: receipt, timeout: "2 seconds" });
+
+          projected(owner, projectId, receipt.version);
 
           if (edit._tag === "Delete") {
             yield* records.rewritten({

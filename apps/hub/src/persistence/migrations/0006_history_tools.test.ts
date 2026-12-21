@@ -8,8 +8,8 @@ import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { manageHistory } from "../../history/manage.ts";
-import { readHistory } from "../../history/read.ts";
+import { listSources, listReceipts } from "../../history/manage.ts";
+import { readSession } from "../../history/read.ts";
 import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
 
 const owner = UserId.make(randomUUID());
@@ -51,7 +51,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       assert.match(
-        yield* manageHistory(owner, { _tag: "Sources" }),
+        yield* listSources(owner),
         any.arrayWith(
           {
             id: source,
@@ -65,7 +65,7 @@ test(
           { id: missing, active: false, repository: null },
         ),
       );
-      assert.match(yield* readHistory({ owner, projects: "all" }, { _tag: "Session", session }), {
+      assert.match(yield* readSession({ owner, projects: "all" }, { _tag: "Session", session }), {
         session: {
           project: assigned,
           importProject: project,
@@ -77,9 +77,7 @@ test(
         },
         events: [{ event: { body: "/pond" } }],
       });
-      assert.deepEqual(yield* manageHistory(owner, { _tag: "Receipts" }), [
-        { owner, session: deleted },
-      ]);
+      assert.deepEqual(yield* listReceipts(owner), [{ owner, session: deleted }]);
     }).pipe(Effect.provide(upgrade)),
   ),
 );

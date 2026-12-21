@@ -8,7 +8,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { readHistory } from "../../history/read.ts";
+import { readSession } from "../../history/read.ts";
 import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
 
 const owner = UserId.make(randomUUID());
@@ -35,7 +35,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const read = readHistory({ owner, projects: "all" }, { _tag: "Session", session });
+      const read = readSession({ owner, projects: "all" }, { _tag: "Session", session });
       const original = yield* read;
       assert.match(original, {
         session: { project, importProject: project, source, machine: "workshop", incomplete: true },

@@ -53,5 +53,5 @@ export const DirectoryChange = Schema.TaggedUnion({
   SetAppearance: appearance,
 });
 export type DirectoryChange = typeof DirectoryChange.Type;
-export const DirectoryRead = Schema.Struct({ since: Schema.NullOr(revision) });
+
 export const DirectoryReceipt = Schema.Struct({ revision });

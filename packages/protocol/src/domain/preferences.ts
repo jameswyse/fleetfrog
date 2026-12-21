@@ -6,7 +6,6 @@ export type ColorScheme = typeof ColorScheme.Type;
 export const Preferences = Schema.Struct({
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
-  slowProjectUpdates: Schema.optionalKey(Schema.Boolean),
 });
 export type Preferences = typeof Preferences.Type;
 

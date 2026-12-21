@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { readHistory } from "../../history/read.ts";
+import { readUsage } from "../../history/read.ts";
 import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
 
 const owner = UserId.make(randomUUID());
@@ -37,7 +37,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const totals = readHistory({ owner, projects: "all" }, { _tag: "Usage" });
+      const totals = readUsage({ owner, projects: "all" }, { _tag: "Usage" });
 
       const expected = [
         {

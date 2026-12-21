@@ -5,12 +5,7 @@ import { Command, Component, Query } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
-import {
-  ProjectCommand,
-  ProjectError,
-  projectClient,
-  referencePatterns,
-} from "@fleetfrog/protocol/projects";
+import { ProjectCommand, referencePatterns } from "@fleetfrog/protocol/projects";
 
 import { History } from "../history/History.ts";
 import { serviceTarget } from "./destinations.ts";
@@ -30,10 +25,10 @@ import {
 } from "./directoryModel.ts";
 import { directoryForm, groupSettings, groupPicker, groupLabel, contextActions } from "./groups.ts";
 import { badge, readIcon, iconPicker } from "./iconPicker.ts";
+import { ProjectError, asOwner, watchProjects } from "./ownerClient.ts";
 import { projectName, visibleSpaces } from "./projectLabels.ts";
 import { type Draft, saveReference, jiraTarget } from "./referenceDraft.ts";
 
-import type { ProjectDirectory } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type {
   Project,
   ProjectReference,
@@ -42,27 +37,17 @@ import type {
 } from "@fleetfrog/protocol/projects";
 
 class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
-  args: { owner: Schema.String, slower: Schema.Boolean, visit: Schema.Int },
+  args: { owner: Schema.String, visit: Schema.Int },
   success: Schema.NullOr(Snapshot),
   error: ProjectError,
   idleTimeToLive: 0,
 }) {
-  static readonly layer = this.toLayer(({ owner, slower }) => {
-    const client = projectClient({ owner });
-
-    return client.watch(slower ? "1 minute" : "2 seconds").pipe(
-      Stream.mapAccumEffect(
-        () => null as ProjectDirectory | null,
-        (previous, snapshot) =>
-          Effect.gen(function* () {
-            const directory = (yield* client.directory(previous?.revision ?? null)) ?? previous;
-
-            if (!directory) {
-              return yield* new ProjectError({ reason: "Unavailable" });
-            }
-
-            return [directory, [{ ...snapshot, directory }]] as const;
-          }),
+  static readonly layer = this.toLayer(({ owner }) => {
+    return watchProjects(owner).pipe(
+      Stream.mapEffect(({ directory, ...snapshot }) =>
+        directory
+          ? Effect.succeed({ ...snapshot, directory })
+          : Effect.fail(new ProjectError({ reason: "Denied" })),
       ),
       Stream.catchIf(
         (error) => error.reason === "Unavailable",
@@ -86,14 +71,16 @@ export const save = Command.make(
   "Projects/save",
   { args: { owner: Schema.String, command: ProjectCommand } },
   ({ owner, command }) =>
-    projectClient({ owner })
-      .execute(command)
-      .pipe(
-        Effect.match({
-          onSuccess: (receipt) => Message.Committed({ receipt }),
-          onFailure: (error) => Message.Failed({ command, error }),
-        }),
-      ),
+    asOwner(owner, (client) => {
+      const { _tag, ...payload } = command;
+
+      return client(_tag, payload);
+    }).pipe(
+      Effect.match({
+        onSuccess: (receipt) => Message.Committed({ receipt }),
+        onFailure: (error) => Message.Failed({ command, error }),
+      }),
+    ),
 );
 
 const copyPath = Command.make("Projects/copy", { args: { path: Schema.String } }, ({ path }) =>
@@ -109,14 +96,16 @@ export const arrange = Command.make(
   "Projects/arrange",
   { args: { owner: Schema.String, change: DirectoryChange } },
   ({ owner, change }) =>
-    projectClient({ owner })
-      .arrange(change)
-      .pipe(
-        Effect.match({
-          onSuccess: Message.SavedDirectory,
-          onFailure: (error) => Message.FailedDirectory({ error }),
-        }),
-      ),
+    asOwner(owner, (client) => {
+      const { _tag, ...payload } = change;
+
+      return client(_tag, payload);
+    }).pipe(
+      Effect.match({
+        onSuccess: Message.SavedDirectory,
+        onFailure: (error) => Message.FailedDirectory({ error }),
+      }),
+    ),
 );
 
 const closed = {
@@ -1071,8 +1060,10 @@ function view(
             Applying: () => (creating ? loading(h, "Creating project…") : null),
             Saving: () =>
               creating ? loading(h, "Creating project…") : details ? null : "Saving changes…",
-            Unknown: () =>
-              "The hub didn't confirm the change. Retry before leaving this page to check whether it was saved.",
+            Retryable: ({ reason }) =>
+              reason === "ProjectNotVisible"
+                ? "The project list is catching up. Retry in a moment."
+                : "The hub didn't confirm the change. Retry before leaving this page to check whether it was saved.",
             Waiting: () =>
               creating && snapshot
                 ? loading(h, "Opening project…")
@@ -1087,7 +1078,7 @@ function view(
             Invalid: () => "The hub refused the change. Check the fields and try again.",
           }),
       ),
-    edit._tag === "Unknown" &&
+    edit._tag === "Retryable" &&
       snapshot !== null &&
       h.button
         .class(action)
@@ -1240,7 +1231,6 @@ export const Projects = Html.component({
   name: "Projects",
   props: Schema.Struct({
     owner: Schema.String,
-    slower: Schema.optionalKey(Schema.Boolean),
     groups: Schema.optionalKey(Schema.Boolean),
   }),
   model: Model,
@@ -1255,11 +1245,6 @@ export const Projects = Html.component({
           : {
               owner: props.owner,
               visit: model.visit,
-              slower:
-                props.slower === true &&
-                model.edit._tag !== "Arranged" &&
-                model.edit._tag !== "Waiting" &&
-                model.edit._tag !== "Conflict",
             },
       onChange: () => Message.Received(),
     },
@@ -1431,7 +1416,7 @@ export const Projects = Html.component({
           projectId &&
           !selected &&
           edit._tag !== "Saving" &&
-          edit._tag !== "Unknown" &&
+          edit._tag !== "Retryable" &&
           edit._tag !== "Applying"
         ) {
           return $.evolve(afterRemoval(snapshot)).run(focusProject);
@@ -1663,7 +1648,7 @@ export const Projects = Html.component({
         if (
           snapshotOf($.queries.projects) === null ||
           (locked($.model) &&
-            !(edit._tag === "Unknown" && command.commandId === edit.command.commandId))
+            !(edit._tag === "Retryable" && command.commandId === edit.command.commandId))
         ) {
           return $.model;
         }
@@ -1726,8 +1711,11 @@ export const Projects = Html.component({
         }
 
         switch (error.reason) {
+          case "ProjectNotVisible":
           case "Unavailable":
-            return $.evolve({ edit: Edit.Unknown({ command }) }).run(focusStatus);
+            return $.evolve({ edit: Edit.Retryable({ command, reason: error.reason }) }).run(
+              focusStatus,
+            );
           case "Denied":
             return { ...initial, edit: Edit.Denied({ saved: null }) };
           case "Conflict":

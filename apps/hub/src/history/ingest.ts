@@ -329,7 +329,7 @@ export class HistoryIngest extends Context.Service<
             const projects = yield* store.forHistory(grant.owner);
 
             const conflicts = sourceExclusions(
-              snapshot(projects, yield* feed.current, "all"),
+              snapshot(projects, yield* feed.fresh, "all"),
               machine,
               grant,
             );
@@ -368,8 +368,8 @@ export class HistoryIngest extends Context.Service<
           Effect.catchTag(["SqlError", "SchemaError"], (error) =>
             logStorageFailure(error).pipe(Effect.andThen(unavailableSource("Unavailable"))),
           ),
-          Effect.catchTag("ProjectError", (error) =>
-            Effect.logError("History source lookup failed", error.reason).pipe(
+          Effect.catchTag("ProjectsUnavailable", (error) =>
+            Effect.logError("History source lookup failed", error._tag).pipe(
               Effect.andThen(unavailableSource("Unavailable")),
             ),
           ),

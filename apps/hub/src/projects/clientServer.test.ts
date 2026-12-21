@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Cause, DateTime, Effect, Layer, Logger, Stream } from "effect";
+import { Cause, DateTime, Deferred, Effect, Fiber, Layer, Logger, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -10,13 +10,13 @@ import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { traceReceiver } from "../traceReceiver.testSupport.ts";
-import { installation, installationWithMachine } from "./installation.testSupport.ts";
+import { execute, installation, installationWithMachine } from "./installation.testSupport.ts";
 
 test(
   "a stale browser cannot read or save using another owner's cookie",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { post, signIn } = yield* installation;
+      const { rpc, signIn } = yield* installation;
       const cookie = yield* signIn("other");
       const expected = randomUUID();
 
@@ -27,18 +27,18 @@ test(
         name: "Orchard",
       };
 
-      for (const body of [null, edit]) {
-        assert.equal((yield* post("/rpc/projects", cookie, body, expected)).status, 403);
+      for (const body of [{ _tag: "ReadProjects" }, edit]) {
+        assert.equal((yield* rpc(cookie, body, expected)).outcome, "Denied");
       }
 
       assert.equal(
-        (yield* post("/rpc/projects/grants", cookie, { access: "edit" }, expected)).status,
-        403,
+        (yield* rpc(cookie, { _tag: "IssueGrant", access: "edit" }, expected)).outcome,
+        "Denied",
       );
 
       for (const _tag of ["Sessions", "Usage", "Receipts", "PurgeCount"]) {
-        assert.equal((yield* post("/rpc/history", cookie, { _tag })).status, 200);
-        assert.equal((yield* post("/rpc/history", cookie, { _tag }, expected)).status, 403);
+        assert.equal((yield* rpc(cookie, { _tag })).outcome, "Success");
+        assert.equal((yield* rpc(cookie, { _tag }, expected)).outcome, "Denied");
       }
     }),
   ),
@@ -68,21 +68,24 @@ test(
     const logger = Logger.layer([Logger.map(Logger.formatJson, (line) => logs.push(line))]);
 
     return Effect.gen(function* () {
-      const { post, signIn, database, grant } = yield* installation;
+      const { rpc, post: authPost, signIn, database, grant } = yield* installation;
       const cookie = yield* signIn("owner");
       yield* grant(cookie, "edit");
 
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
           yield* sql`alter table project_installation rename to offline_installation`;
-          const write = yield* post("/rpc/projects/grants", cookie, { access: "edit" });
-          assert.equal(write.status, 503);
+          const write = yield* rpc(cookie, { _tag: "IssueGrant", access: "edit" });
+          assert.equal(write.outcome, "StorageUnavailable");
           assert(logs.join("").includes("SqlError"));
-          assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 503);
-          assert.equal((yield* post("/rpc/projects", cookie, null)).status, 200);
+          assert.equal((yield* authPost("/auth/methods", cookie, { _tag: "TurnOff" })).status, 503);
+          assert.equal((yield* rpc(cookie, { _tag: "ReadProjects" })).outcome, "Success");
 
           yield* sql`update settings set auth_json = 'private-malformed-row'`;
-          assert.equal((yield* post("/rpc/projects", cookie, null)).status, 503);
+          assert.equal(
+            (yield* rpc(cookie, { _tag: "ReadProjects" })).outcome,
+            "StorageUnavailable",
+          );
         }),
       ).pipe(Effect.provide(database));
 
@@ -99,17 +102,17 @@ test(
   "a dashboard session being revoked cannot issue a new client grant",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { post, signIn, database } = yield* installation;
+      const { rpc, signIn, database } = yield* installation;
       const cookie = yield* signIn("owner");
 
       const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
         overlapWrites(
           sql`delete from dashboard_sessions`,
-          post("/rpc/projects/grants", cookie, { access: "edit" }),
+          rpc(cookie, { _tag: "IssueGrant", access: "edit" }),
         ),
       ).pipe(Effect.provide(database));
 
-      assert.equal(reply.status, 403);
+      assert.equal(reply.outcome, "Denied");
     }),
   ),
 );
@@ -118,18 +121,18 @@ test(
   "turning off sign-in takes precedence over a grant waiting on the settings lock",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { post, signIn, database } = yield* installation;
+      const { rpc, signIn, database } = yield* installation;
       const cookie = yield* signIn("owner");
 
       const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
         overlapWrites(
           sql`lock table settings, users in share row exclusive mode`,
-          post("/rpc/projects/grants", cookie, { access: "edit" }),
+          rpc(cookie, { _tag: "IssueGrant", access: "edit" }),
           sql`delete from dashboard_sessions`,
         ),
       ).pipe(Effect.provide(database));
 
-      assert.equal(reply.status, 403);
+      assert.equal(reply.outcome, "Denied");
     }),
   ),
 );
@@ -138,17 +141,58 @@ test(
   "owners can recover grant IDs without tokens and ambiguous requests never issue access",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { post, signIn, grant } = yield* installation;
-      const path = "/rpc/projects/grants";
+      const { rpc, signIn, grant } = yield* installation;
+
       const cookie = yield* signIn("owner");
       const { id } = yield* grant(cookie, "read");
       yield* grant(yield* signIn("other"), "edit");
-      assert.equal((yield* post(path, cookie, { access: "edit", revoke: id })).status, 400);
-      assert.equal((yield* post(path, cookie, { revoke: id.toUpperCase() })).status, 400);
-      const response = yield* post(path, cookie, { list: true });
-      assert.deepEqual(yield* Effect.promise(() => response.json()), [
-        { id, access: "read", historyRead: false },
+      assert.equal(
+        (yield* rpc(cookie, { _tag: "IssueGrant", access: "edit", revoke: id })).outcome,
+        "Defect",
+      );
+      assert.equal(
+        (yield* rpc(cookie, { _tag: "Revoke", revision: 1, id: id.toUpperCase() })).outcome,
+        "Defect",
+      );
+      const response = yield* rpc(cookie, { _tag: "ListGrants" });
+      assert.deepEqual(response.value, [
+        { id, access: "read", historyRead: false, label: null, revision: 1, projects: "all" },
       ]);
+    }),
+  ),
+);
+
+test(
+  "an edit waiting behind a revocation must recheck its grant before submission",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, rpc, signIn, database } = yield* installation;
+      const cookie = yield* signIn("owner");
+      const { id, client } = yield* grant(cookie, "edit");
+      const start = yield* Deferred.make<void>();
+
+      const pending = yield* Deferred.await(start).pipe(
+        Effect.andThen(
+          client("Create", { commandId: randomUUID(), projectId: randomUUID(), name: "Garden" }),
+        ),
+        Effect.flip,
+        Effect.forkScoped,
+      );
+
+      const [, response] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`select id from project_grants where id=${id} for update`,
+          rpc(cookie, { _tag: "Revoke", id, revision: 1 }),
+          Deferred.succeed(start, undefined).pipe(
+            Effect.andThen(Fiber.await(pending)),
+            Effect.timeoutOption("300 millis"),
+          ),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(response.outcome, "Success");
+      assert.equal((yield* Fiber.join(pending))._tag, "Denied");
+      assert.match((yield* rpc(cookie, { _tag: "ReadProjects" })).value, { projects: [] });
     }),
   ),
 );
@@ -157,7 +201,7 @@ test(
   "revoking a grant stops a live reader and denies a saved reply before replay",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, post, signIn } = yield* installation;
+      const { grant, rpc, signIn } = yield* installation;
       const cookie = yield* signIn("owner");
       const { id, client } = yield* grant(cookie, "edit");
       const other = yield* grant(yield* signIn("other"), "edit");
@@ -170,28 +214,48 @@ test(
         name: "Orchard",
       } as const;
 
-      assert.equal((yield* Effect.flip(reader.client.execute(edit))).reason, "Denied");
-      const receipt = yield* client.execute(edit);
-      assert.deepEqual(yield* client.execute(edit), receipt);
-      assert.deepEqual((yield* other.client.read).projects, []);
-      assert.equal((yield* reader.client.read).projects[0]?.name, "Orchard");
+      assert.equal((yield* Effect.flip(execute(reader.client, edit)))._tag, "Denied");
+      const receipt = yield* execute(client, edit);
+      assert.deepEqual(yield* execute(client, edit), receipt);
+
+      const stale = {
+        projectId: edit.projectId,
+        commandId: randomUUID(),
+        revision: 2,
+        name: "New name",
+      };
+
+      const conflict = yield* Effect.flip(client("Rename", stale));
+      assert.deepEqual(conflict, { _tag: "RevisionConflict", expected: 2, actual: 1 });
+      const refused = yield* Effect.flip(reader.client("Rename", stale));
+      assert.equal(refused._tag, "Denied");
+      assert(!("actual" in refused));
+      assert.deepEqual(yield* Effect.flip(other.client("Rename", stale)), {
+        _tag: "ProjectMissing",
+        projectId: edit.projectId,
+      });
+      assert.deepEqual((yield* other.client("ReadProjects", {})).projects, []);
+      assert.equal((yield* reader.client("ReadProjects", {})).projects[0]?.name, "Orchard");
       let deliveries = 0;
 
-      const failure = yield* client.watch().pipe(
+      const failure = yield* client("WatchProjects", {}).pipe(
         Stream.take(2),
         Stream.runForEach(() =>
           Effect.gen(function* () {
             deliveries++;
-            assert.equal((yield* post("/rpc/projects/grants", cookie, { revoke: id })).status, 200);
+            assert.equal(
+              (yield* rpc(cookie, { _tag: "Revoke", revision: 1, id })).outcome,
+              "Success",
+            );
           }),
         ),
         Effect.flip,
       );
 
-      assert.equal(failure.reason, "Denied");
+      assert.equal(failure._tag, "Denied");
       assert.equal(deliveries, 1);
-      assert.equal((yield* Effect.flip(client.execute(edit))).reason, "Denied");
-      assert.equal((yield* reader.client.read).projects.length, 1);
+      assert.equal((yield* Effect.flip(execute(client, edit)))._tag, "Denied");
+      assert.equal((yield* reader.client("ReadProjects", {})).projects.length, 1);
     }),
   ),
 );
@@ -200,11 +264,11 @@ test(
   "a private installation refuses anonymous administration",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { database, post, signIn, grant } = yield* installation;
+      const { database, rpc, post: authPost, signIn, grant } = yield* installation;
       const cookie = yield* signIn("owner");
       yield* grant(cookie, "edit");
-      assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 409);
-      assert.equal((yield* post("/rpc/projects", "", null)).status, 403);
+      assert.equal((yield* authPost("/auth/methods", cookie, { _tag: "TurnOff" })).status, 409);
+      assert.equal((yield* rpc("", { _tag: "ReadProjects" })).outcome, "Denied");
 
       const override = yield* Layer.build(
         AuthSettingsStore.layer.pipe(
@@ -236,7 +300,7 @@ test(
       const { tracing, bodies } = yield* traceReceiver;
 
       const traceId = yield* Effect.gen(function* () {
-        const { grant, signIn, post } = yield* installation;
+        const { grant, signIn, rpc } = yield* installation;
         const cookie = yield* signIn("private-owner");
         const { client } = yield* grant(cookie, "edit");
 
@@ -247,14 +311,14 @@ test(
           name: "private-prompt",
         } as const;
 
-        yield* client.execute(edit);
+        yield* execute(client, edit);
         assert.equal(
-          (yield* post("/rpc/projects", cookie, { name: "private-malformed" })).status,
-          400,
+          (yield* rpc(cookie, { _tag: "Create", name: "private-malformed" })).outcome,
+          "Defect",
         );
         assert.equal(
-          (yield* Effect.flip(client.execute({ ...edit, name: "private-result" }))).reason,
-          "Conflict",
+          (yield* Effect.flip(execute(client, { ...edit, name: "private-result" })))._tag,
+          "CommandIdReused",
         );
 
         return (yield* Effect.currentSpan).traceId;
@@ -285,10 +349,10 @@ test(
       const { signIn, grant, machineId, now, scan } = yield* installationWithMachine;
       const { client } = yield* grant(yield* signIn("owner"), "edit");
       yield* scan("member portal\u2028api");
-      assert.deepEqual((yield* client.read).projects, []);
+      assert.deepEqual((yield* client("ReadProjects", {})).projects, []);
       const projectId = randomUUID();
       const linkId = randomUUID();
-      yield* client.execute({
+      yield* execute(client, {
         _tag: "Create",
         name: "Orchard",
         projectId,
@@ -302,8 +366,12 @@ test(
         purpose: "API",
       };
 
-      yield* client.execute({ ...link, _tag: "Link", commandId: randomUUID() });
-      const read = client.read.pipe(Effect.map((snapshot) => snapshot.projects[0]?.links[0]));
+      yield* execute(client, { ...link, _tag: "Link", commandId: randomUUID() });
+
+      const read = client("ReadProjects", {}).pipe(
+        Effect.map((snapshot) => snapshot.projects[0]?.links[0]),
+      );
+
       const saved = yield* read;
       assert(saved);
       assert.match(saved.copies, [
@@ -318,7 +386,7 @@ test(
       assert.match((yield* read)?.copies, [{ archived: true, path: "/private-path/backend" }]);
       yield* scan("renamed");
       assert.deepEqual(yield* read, { ...saved, copies: [] });
-      yield* client.execute({
+      yield* execute(client, {
         ...link,
         _tag: "Correct",
         revision: saved.revision,
@@ -334,11 +402,11 @@ test(
   "project reads keep ambiguous references and environments distinct without accepting credentials",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, signIn, post } = yield* installation;
+      const { grant, signIn, rpc } = yield* installation;
       const cookie = yield* signIn("owner");
       const { client } = yield* grant(cookie, "edit");
       const projectId = randomUUID();
-      yield* client.execute({
+      yield* execute(client, {
         _tag: "Create",
         name: "Orchard",
         projectId,
@@ -362,14 +430,14 @@ test(
         { _tag: "Folder", machineId: randomUUID(), path: "/work/../other" },
         { _tag: "AwsAccount", accountId: "123" },
       ]) {
-        const response = yield* post("/rpc/projects", cookie, {
+        const response = yield* rpc(cookie, {
           ...add,
           commandId: randomUUID(),
           linkId: randomUUID(),
           target,
         });
 
-        assert.equal(response.status, 400);
+        assert.equal(response.outcome, "Defect");
       }
 
       const entries = [
@@ -379,10 +447,10 @@ test(
       ];
 
       for (const entry of entries) {
-        yield* client.execute({ ...entry, linkId: randomUUID(), commandId: randomUUID() });
+        yield* execute(client, { ...entry, linkId: randomUUID(), commandId: randomUUID() });
       }
 
-      const [project] = (yield* client.read).projects;
+      const [project] = (yield* client("ReadProjects", {})).projects;
       assert(project);
       assert.deepEqual(
         project.references.map(({ environment, target }) => [environment, target]),
@@ -401,12 +469,12 @@ test(
   "only the signed-in owner can delete a project",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, post, signIn } = yield* installation;
+      const { grant, rpc, signIn } = yield* installation;
       const cookie = yield* signIn("owner");
       const { client } = yield* grant(cookie, "edit");
       const projectId = randomUUID();
 
-      const { revision } = yield* client.execute({
+      const { revision } = yield* execute(client, {
         _tag: "Create",
         projectId,
         commandId: randomUUID(),
@@ -414,10 +482,10 @@ test(
       });
 
       const remove = { _tag: "Delete", projectId, commandId: randomUUID(), revision } as const;
-      assert.equal((yield* Effect.flip(client.execute(remove))).reason, "Denied");
-      assert.equal((yield* post("/rpc/projects", yield* signIn("other"), remove)).status, 409);
-      assert.equal((yield* post("/rpc/projects", cookie, remove)).status, 200);
-      assert.deepEqual((yield* client.read).projects, []);
+      assert.equal((yield* Effect.flip(execute(client, remove)))._tag, "Denied");
+      assert.equal((yield* rpc(yield* signIn("other"), remove)).outcome, "ProjectMissing");
+      assert.equal((yield* rpc(cookie, remove)).outcome, "Success");
+      assert.deepEqual((yield* client("ReadProjects", {})).projects, []);
     }),
   ),
 );

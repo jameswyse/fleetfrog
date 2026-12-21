@@ -25,7 +25,7 @@ test(
   "existing accounts start without any group or icon overrides",
   liveEffect(() =>
     Effect.gen(function* () {
-      assert.deepEqual(yield* readDirectory(owner, null), {
+      assert.deepEqual(yield* readDirectory(owner), {
         revision: 0,
         groups: [],
         appearances: [],

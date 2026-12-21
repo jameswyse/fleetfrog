@@ -90,3 +90,48 @@ testOwner(
     await expect(saved).toBeVisible();
   },
 );
+
+testOwner(
+  "[deterministic] Projects follows creates, renames and deletions in another tab on one connection",
+  async ({ fleet, browser, screen }) => {
+    const projects = `${fleet.url}/projects`;
+    const [observer] = browser.tabs();
+
+    if (!observer) {
+      throw new Error("The signed-in tab closed.");
+    }
+
+    let watches = 0;
+    await browser.route(/\/client\/?$/, async (route) => {
+      if (route.request.postData?.includes('"tag":"WatchProjects"')) {
+        watches++;
+      }
+
+      await route.continue();
+    });
+    await browser.goto(projects);
+    const empty = screen.getByRole("heading", { name: "Create your first project" });
+    await expect(empty).toBeVisible();
+    const editor = await browser.newTab();
+    await browser.goto(projects);
+    await createProject(screen, "Orchard");
+    await observer.activate();
+    await expect(button(screen, "Orchard")).toBeVisible();
+    await editor.activate();
+    await button(screen, "Edit project").click();
+    await screen.getByRole("textbox", { name: "Project name" }).fill("Garden");
+    await button(screen, "Save changes").click();
+    await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();
+    await observer.activate();
+    await expect(button(screen, "Garden")).toBeVisible();
+    await editor.activate();
+    await button(screen, "Edit project").click();
+    await button(screen, "Delete project").click();
+    await expect(screen.getByRole("heading", { name: "Delete project?" })).toBeVisible();
+    await button(screen, "Delete project").click();
+    await expect(empty).toBeVisible();
+    await observer.activate();
+    await expect(empty).toBeVisible();
+    expect(watches).toBe(2);
+  },
+);

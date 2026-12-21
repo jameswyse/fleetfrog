@@ -15,8 +15,7 @@ const listeners = new Set<() => void>();
 function show(next: Preferences) {
   if (
     next.colorScheme === preferences.colorScheme &&
-    next.blurPersonal === preferences.blurPersonal &&
-    next.slowProjectUpdates === preferences.slowProjectUpdates
+    next.blurPersonal === preferences.blurPersonal
   ) {
     return;
   }
@@ -56,10 +55,6 @@ export function startPreferences(): void {
       show(saved);
     }
   });
-}
-
-export function shouldRefreshSlowly() {
-  return preferences.slowProjectUpdates === true;
 }
 
 export function usePreferences(): Preferences {

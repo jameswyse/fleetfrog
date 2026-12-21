@@ -1,106 +1,24 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
-import { UserId } from "@fleetfrog/protocol/domain/user";
-import { ProjectError } from "@fleetfrog/protocol/projects";
+import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import { Conflict, Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
-import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { checkHistoryAccess } from "../history/manage.ts";
-import { HubConfig } from "../hubConfig.ts";
-import { diagnostic } from "../hubTracing.ts";
 import { ProjectStore } from "./store.ts";
 
-import type { HttpServerRequest } from "effect/http";
+import type { GrantChange, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-import type { GrantRequest } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { Owner } from "./clientAuthentication.ts";
 
-const conflict = new ProjectError({ reason: "Conflict" });
-
-const decodeGrant = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({ owner: UserId, access: ClientGrant.fields.access, projects: ProjectSelection }),
-  ),
-);
-
+const conflict = new Conflict();
+const denied = new Denied();
 const decodeClients = Schema.decodeUnknownEffect(Schema.Array(ClientGrant));
 
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
-const denied = new ProjectError({ reason: "Denied" });
-const invalid = new ProjectError({ reason: "Invalid" });
-
-export const signedIn = Effect.fn("Projects.session")(function* (
-  request: HttpServerRequest.HttpServerRequest,
-  intent?: "write",
-) {
-  const sessions = yield* DashboardSessions;
-  const expected = request.headers["x-fleetfrog-owner"];
-
-  const owner = sessions.viewer(request.headers, intent).pipe(
-    Effect.catchTag("NotSignedIn", () => Effect.fail(denied)),
-    Effect.flatMap((viewer) =>
-      viewer._tag === "SignedIn" && (expected === undefined || expected === viewer.userId)
-        ? Effect.succeed(viewer.userId)
-        : Effect.fail(denied),
-    ),
-  );
-
-  if (intent !== "write") {
-    return yield* owner;
-  }
-
-  const sql = yield* SqlClient.SqlClient;
-  const { projects } = yield* HubConfig;
-
-  return yield* sql.withTransaction(
-    Effect.gen(function* () {
-      yield* sql`lock table settings in share mode`;
-      const userId = yield* owner;
-      yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
-
-      return userId;
-    }),
-  );
-});
-
-export const authorize = Effect.fn(
-  "Projects.authorize",
-  diagnostic("step"),
-)(function* (
-  request: HttpServerRequest.HttpServerRequest,
-  operation: "readProjects" | "readHistory" | "editProjects" = "readProjects",
-) {
-  const header = request.headers.authorization;
-
-  if (header === undefined) {
-    return {
-      owner: yield* signedIn(request, operation === "editProjects" ? "write" : undefined),
-      access: "edit" as const,
-      projects: "all" as const,
-    };
-  }
-
-  if (!header.startsWith("Bearer ")) {
-    return yield* denied;
-  }
-
-  const sql = yield* SqlClient.SqlClient;
-
-  const permission =
-    operation === "readHistory" ? sql`and history_read for share of project_grants` : sql``;
-
-  const [grant] = yield* sql`select owner,access,
-      coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
-       where token_hash=${hash(header.slice(7))} ${permission}`.pipe(Effect.flatMap(decodeGrant));
-
-  if (!grant) {
-    return yield* denied;
-  }
-
-  return grant;
-});
+export const hashGrant = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -112,125 +30,109 @@ export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: strin
   );
 });
 
-type SelectionChange = Extract<GrantRequest, { projects: ProjectSelection }>;
-
-const validateSelection = Effect.fnUntraced(function* (owner: UserId, change: SelectionChange) {
-  let existing: ReadonlySet<string> | undefined;
-
-  if (change._tag === "Update") {
-    const [grant] = yield* listGrants(owner, change.id);
-
-    if (!grant || grant.revision !== change.revision) {
-      return yield* conflict;
-    }
-
-    if (grant.access === "edit" && change.projects !== "all") {
-      return yield* invalid;
-    }
-
-    if (grant.projects !== "all") {
-      existing = new Set(grant.projects);
-    }
+const validateSelection = Effect.fnUntraced(function* (
+  owner: UserId,
+  projects: ProjectSelection,
+  previous?: ProjectSelection,
+) {
+  if (projects === "all") {
+    return null;
   }
 
-  if (change.projects === "all") {
-    return yield* Effect.void;
-  }
-
+  const existing = new Set(previous === "all" ? [] : previous);
   const store = yield* ProjectStore;
-
-  return yield* Effect.forEach(
-    change.projects.filter((id) => !existing?.has(id)),
+  yield* Effect.forEach(
+    projects.filter((id) => !existing.has(id)),
     (id) => store.exists(owner, id).pipe(Effect.filterOrFail(Boolean, () => denied)),
     { concurrency: 4, discard: true },
   );
+
+  return projects.toSorted();
 });
 
-export const manageGrants = Effect.fnUntraced(
-  function* (request: HttpServerRequest.HttpServerRequest, change: GrantRequest) {
-    if (request.headers.authorization !== undefined) {
-      return yield* denied;
-    }
+export const issueGrant = Effect.fnUntraced(function* (
+  { owner, write }: Owner,
+  { id, label, access, projects }: Pick<ClientGrant, "id" | "label" | "access" | "projects">,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const selected = yield* validateSelection(owner, projects);
+  const token = randomBytes(32).toString("base64url");
 
-    const sql = yield* SqlClient.SqlClient;
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* write;
 
-    if ("list" in change || ("_tag" in change && change._tag === "List")) {
-      const clients = yield* listGrants(yield* signedIn(request));
+      const [created] =
+        yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids)
+          values (${id},${owner},${hashGrant(token)},${access},${label},${selected}::text[])
+          on conflict (owner, id) do nothing returning id`;
 
-      if ("list" in change) {
-        if (clients.some((client) => client.label !== null)) {
-          return yield* conflict;
-        }
-
-        return clients.map(({ id, access, historyRead }) => ({ id, access, historyRead }));
+      if (!created) {
+        return yield* conflict;
       }
 
-      return clients;
-    }
+      return { id, token: Redacted.make(token) };
+    }),
+  );
+});
 
-    const owner = yield* signedIn(request);
+export const revokeGrant = Effect.fnUntraced(function* (
+  { owner, write }: Owner,
+  { id, revision }: Extract<GrantChange, { _tag: "Revoke" }>,
+) {
+  const sql = yield* SqlClient.SqlClient;
 
-    if ("projects" in change) {
-      yield* validateSelection(owner, change);
-    }
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* write;
 
-    return yield* sql.withTransaction(
-      Effect.gen(function* () {
-        if ((yield* signedIn(request, "write")) !== owner) {
-          return yield* denied;
-        }
+      const [removed] =
+        yield* sql`delete from project_grants where owner=${owner} and id=${id} and revision=${revision} returning id`;
 
-        if ("revoke" in change || ("_tag" in change && change._tag === "Revoke")) {
-          const id = "revoke" in change ? change.revoke : change.id;
+      if (!removed) {
+        return yield* conflict;
+      }
 
-          const [removed] = yield* sql`delete from project_grants where owner=${owner} and id=${id}
-            ${"revision" in change ? sql`and revision=${change.revision}` : sql``} returning id`;
+      return { id };
+    }),
+  );
+});
 
-          if (!removed && "revision" in change) {
-            return yield* conflict;
-          }
+export const updateGrant = Effect.fnUntraced(function* (
+  { owner, write }: Owner,
+  change: Extract<GrantChange, { _tag: "Update" }>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [grant] = yield* listGrants(owner, change.id);
 
-          return { id };
-        }
+  if (!grant || grant.revision !== change.revision) {
+    return yield* conflict;
+  }
 
-        const selected =
-          "projects" in change && change.projects !== "all" ? change.projects.toSorted() : null;
+  if (grant.access === "edit" && change.projects !== "all") {
+    return yield* new InvalidSelection();
+  }
 
-        if ("_tag" in change && change._tag === "Update") {
-          if (change.historyRead) {
-            yield* checkHistoryAccess();
-          }
+  const selected = yield* validateSelection(owner, change.projects, grant.projects);
 
-          const [updated] = yield* sql`update project_grants
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* write;
+
+      if (change.historyRead) {
+        yield* checkHistoryAccess();
+      }
+
+      const [updated] = yield* sql`update project_grants
         set label=${change.label},project_ids=${selected}::text[],history_read=${change.historyRead},revision=revision+1
         where owner=${owner} and id=${change.id} and revision=${change.revision}
         returning id`;
 
-          if (!updated) {
-            return yield* conflict;
-          }
+      if (!updated) {
+        return yield* conflict;
+      }
 
-          return { id: change.id };
-        }
-
-        const id = "id" in change ? change.id : randomUUID();
-        const token = randomBytes(32).toString("base64url");
-        const access = "access" in change ? change.access : "read";
-        const label = "label" in change ? change.label : null;
-
-        const [created] =
-          yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids)
-          values (${id},${owner},${hash(token)},${access},${label},${selected}::text[])
-          on conflict (owner, id) do nothing returning id`;
-
-        if (!created) {
-          return yield* conflict;
-        }
-
-        return { id, token };
-      }),
-    );
-  },
-
-  Effect.withTracerEnabled(false),
-);
+      return { id: change.id };
+    }),
+  );
+});

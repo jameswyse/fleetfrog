@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import * as InMemory from "@alchemy.run/domain/InMemory";
 import { RunWait } from "@alchemy.run/domain/Platform";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Stream } from "effect";
+import { ClusterError, RunnerAddress } from "effect/cluster";
 import { assert, test } from "ubqtest";
 
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
@@ -27,6 +28,70 @@ const backend = {
   key: "remote:example.test/orchard/backend",
   purpose: "Backend",
 } as const;
+
+test(
+  "a subscriber sees consecutive saved revisions even when the runner has no live transport",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(OwnerProjects, {
+          ...view,
+          history: Effect.succeed({ complete: true }),
+          watch: () => Stream.never,
+        }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+
+      const names = yield* store.watch(owner).pipe(
+        Stream.take(3),
+        Stream.mapEffect(
+          Effect.fnUntraced(function* (projects) {
+            if (!projects.length) {
+              yield* store.execute(owner, create);
+              yield* store.execute(owner, {
+                _tag: "Rename",
+                commandId: randomUUID(),
+                projectId,
+                revision: 1,
+                name: "Garden",
+              });
+            }
+
+            return projects.map((project) => project.name);
+          }),
+        ),
+        Stream.runCollect,
+        Effect.timeout("3 seconds"),
+      );
+
+      assert.deepEqual(names, [[], ["Orchard"], ["Garden"]]);
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+test(
+  "a runner outage fails the initial subscription with a retryable error",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
+
+      const offline = new ClusterError.RunnerUnavailable({
+        address: new RunnerAddress.RunnerAddress({ host: "runner", port: 10000 }),
+      });
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(OwnerProjects, { ...view, history: Effect.die(offline) }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+      const error = yield* store.watch(owner).pipe(Stream.runHead, Effect.flip);
+      assert.equal(error._tag, "ProjectsUnavailable");
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
 
 test(
   "independent links survive simultaneous edits and a lost reply",
@@ -127,7 +192,7 @@ test(
       assert.equal(receipt.status, "CatchingUp");
       assert.equal(receipt.revision, 1);
       const pending = yield* Effect.flip(store.execute(owner, backend));
-      assert.match(pending, { reason: "Unavailable" });
+      assert.match(pending, { _tag: "ProjectNotVisible", projectId });
       yield* platform.control.drain;
 
       const first = yield* store
@@ -135,7 +200,10 @@ test(
         .pipe(Effect.provideService(RunWait, () => Effect.die("offline")));
 
       assert.equal(first.status, "CatchingUp");
-      assert.equal((yield* Effect.flip(store.forHistory(owner))).reason, "Unavailable");
+      assert.equal((yield* store.execute(owner, create)).revision, 1);
+      const reopened = yield* store.watch(owner).pipe(Stream.take(1), Stream.runCollect);
+      assert.equal(reopened[0]?.[0]?.links[0]?.key, backend.key);
+      assert.equal((yield* Effect.flip(store.forHistory(owner)))._tag, "ProjectsUnavailable");
       assert(yield* store.exists(owner, projectId));
       assert.equal(yield* store.exists(UserId.make(randomUUID()), projectId), false);
       yield* platform.control.drain;

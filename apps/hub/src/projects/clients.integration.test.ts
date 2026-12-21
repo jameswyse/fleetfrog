@@ -1,5 +1,5 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
-import { Context, Effect, Layer, Redacted, Schema, Struct, Tracer } from "effect";
+import { Context, Effect, Layer, Schema, Struct, Tracer } from "effect";
 import {
   HttpClient,
   HttpRouter,
@@ -10,24 +10,38 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
-import { ProjectCommand, ProjectReceipt, projectClient } from "@fleetfrog/protocol/projects";
+import { clientPath, makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { connect, installation, installationWithMachine } from "./installation.testSupport.ts";
+import {
+  execute,
+  connect,
+  installation,
+  installationWithMachine,
+} from "./installation.testSupport.ts";
 
 import type { Headers } from "effect/http";
+
+const reply = (requestId: number, exit: unknown) =>
+  HttpServerResponse.text(JSON.stringify({ _tag: "Exit", requestId, exit }) + "\n", {
+    contentType: "application/x-ndjson",
+  });
+
+const success = (requestId: number, value: unknown) => reply(requestId, { _tag: "Success", value });
 
 const serve = Effect.fnUntraced(function* (
   respond: (
     body: ProjectCommand | null,
     headers: Headers.Headers,
+    id: number,
   ) => HttpServerResponse.HttpServerResponse,
 ) {
   const token = crypto.randomUUID();
 
   const route = HttpRouter.add(
     "POST",
-    "/rpc/projects",
+    clientPath,
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
 
@@ -35,11 +49,22 @@ const serve = Effect.fnUntraced(function* (
         return HttpServerResponse.empty({ status: 403 });
       }
 
-      const body = yield* HttpServerRequest.schemaBodyJson(Schema.NullOr(ProjectCommand)).pipe(
-        Effect.orDie,
-      );
+      const { id, tag, payload } = yield* HttpServerRequest.schemaBodyJson(
+        Schema.Struct({
+          id: Schema.Number,
+          tag: Schema.String,
+          payload: Schema.Record(Schema.String, Schema.Unknown),
+        }),
+      ).pipe(Effect.orDie);
 
-      return respond(body, request.headers);
+      const body =
+        tag === "ReadProjects"
+          ? null
+          : yield* Schema.decodeUnknownEffect(ProjectCommand)({ ...payload, _tag: tag }).pipe(
+              Effect.orDie,
+            );
+
+      return respond(body, request.headers, id);
     }),
   );
 
@@ -63,21 +88,22 @@ test(
     Effect.gen(function* () {
       const received: string[][] = [];
 
-      const env = yield* serve((_, headers) => {
+      const env = yield* serve((_, headers, id) => {
         received.push(
           Object.keys(headers)
             .filter((key) => key === "traceparent" || key === "b3")
             .toSorted(),
         );
 
-        return HttpServerResponse.jsonUnsafe({ projects: [], machines: [], repositories: [] });
+        return success(id, { projects: [], machines: [], repositories: [] });
       });
 
-      const { read } = projectClient({
+      const client = yield* makeClient({
         url: env.FLEETFROG_HUB_URL,
-        token: Redacted.make(env.FLEETFROG_PROJECTS_TOKEN),
+        headers: { authorization: "Bearer " + env.FLEETFROG_PROJECTS_TOKEN },
       });
 
+      const read = client("ReadProjects", {});
       yield* read.pipe(Effect.withTracerEnabled(false));
       yield* read.pipe(Effect.provideService(Tracer.DisablePropagation, true));
       yield* read.pipe(Effect.provideService(HttpClient.TracerPropagationEnabled, false));
@@ -93,7 +119,7 @@ test(
     Effect.gen(function* () {
       const requests: ProjectCommand[] = [];
 
-      const env = yield* serve((command) => {
+      const env = yield* serve((command, _, id) => {
         if (!command) {
           return HttpServerResponse.empty({ status: 400 });
         }
@@ -104,7 +130,7 @@ test(
           return HttpServerResponse.empty();
         }
 
-        return HttpServerResponse.jsonUnsafe({
+        return success(id, {
           projectId: command.projectId,
           commandId: command.commandId,
           revision: 1,
@@ -141,7 +167,7 @@ test(
   "a running MCP client reads linked copies and respects revocation without disclosing private data",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, post, signIn, scan, machineId } = yield* installationWithMachine;
+      const { grant, rpc, signIn, scan, machineId } = yield* installationWithMachine;
       const cookie = yield* signIn("owner");
       const { env, id, client } = yield* grant(cookie, "edit");
       yield* scan("backend");
@@ -157,7 +183,7 @@ test(
       });
 
       assert.match(created.structuredContent, { revision: 1 });
-      yield* client.execute({
+      yield* execute(client, {
         _tag: "Link",
         projectId,
         commandId: crypto.randomUUID(),
@@ -205,7 +231,7 @@ test(
         matches: [{ projectId, links: [{ copies: [{ archived: true }] }] }],
       });
 
-      assert.equal((yield* post("/rpc/projects/grants", cookie, { revoke: id })).status, 200);
+      assert.equal((yield* rpc(cookie, { _tag: "Revoke", revision: 1, id })).outcome, "Success");
       const refused = yield* lookup;
       assert(refused.isError);
       assert.contains(JSON.stringify(refused), "Denied");
@@ -235,7 +261,7 @@ test(
       const { grant, signIn } = yield* installation;
       const { env, client } = yield* grant(yield* signIn("owner"), "edit");
       const projectId = crypto.randomUUID();
-      yield* client.execute({
+      yield* execute(client, {
         _tag: "Create",
         projectId,
         commandId: crypto.randomUUID(),
@@ -255,7 +281,7 @@ test(
       const link = mcp.callTool({ tool, arguments: input });
       const { structuredContent: receipt } = yield* link;
       assert.match(receipt, { status: "Saved", commandId, revision: 2 });
-      yield* client.execute({
+      yield* execute(client, {
         _tag: "Unlink",
         projectId,
         commandId: crypto.randomUUID(),
@@ -263,7 +289,7 @@ test(
         revision: 2,
       });
       assert.deepEqual((yield* link).structuredContent, receipt);
-      assert.deepEqual((yield* client.read).projects[0]?.links, []);
+      assert.deepEqual((yield* client("ReadProjects", {})).projects[0]?.links, []);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -276,8 +302,10 @@ test(
       const commandId = crypto.randomUUID();
       let calls = 0;
 
-      const env = yield* serve(() =>
-        ++calls === 1 ? HttpServerResponse.empty() : HttpServerResponse.empty({ status: 403 }),
+      const env = yield* serve((_, __, id) =>
+        ++calls === 1
+          ? HttpServerResponse.empty()
+          : reply(id, { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "Denied" } }] }),
       );
 
       const mcp = yield* connect(env);
@@ -306,7 +334,7 @@ test(
   { timeout: 15_000 },
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, signIn, post } = yield* installation;
+      const { grant, signIn, rpc } = yield* installation;
       const owner = yield* signIn("owner");
       const { client, env, id } = yield* grant(owner, "edit");
       const reader = yield* grant(owner, "read");
@@ -323,7 +351,7 @@ test(
       );
 
       assert.match(JSON.parse(created), { revision: 1 });
-      assert.deepEqual((yield* client.read).projects[0]?.references, []);
+      assert.deepEqual((yield* client("ReadProjects", {})).projects[0]?.references, []);
 
       const reference = {
         linkId,
@@ -370,7 +398,7 @@ test(
         purpose: "Replace",
       } as const;
 
-      assert.equal((yield* client.execute(duplicate)).status, "Unchanged");
+      assert.equal((yield* execute(client, duplicate)).status, "Unchanged");
       const mcp = yield* connect(env);
       const tools = yield* mcp.listTools();
 
@@ -394,7 +422,7 @@ test(
       };
 
       assert.equal(
-        (yield* Effect.flip(reader.client.execute({ _tag: "EditReference", ...edit }))).reason,
+        (yield* Effect.flip(execute(reader.client, { _tag: "EditReference", ...edit })))._tag,
         "Denied",
       );
       const update = call("edit-reference", edit);
@@ -404,7 +432,9 @@ test(
       assert.contains(JSON.stringify(yield* call("edit-reference", stale)), "Conflict");
       const remove = { projectId, linkId, revision: 2, commandId: crypto.randomUUID() };
       assert.contains(JSON.stringify(yield* call("remove-reference", remove)), "Conflict");
-      assert.match((yield* reader.client.read).projects[0]?.references, [{ label: "Test API" }]);
+      assert.match((yield* reader.client("ReadProjects", {})).projects[0]?.references, [
+        { label: "Test API" },
+      ]);
       assert.match(
         (yield* call("remove-reference", {
           ...remove,
@@ -419,8 +449,8 @@ test(
           .structuredContent,
         { status: "Unchanged" },
       );
-      assert.deepEqual((yield* reader.client.read).projects[0]?.references, []);
-      yield* post("/rpc/projects/grants", owner, { revoke: id });
+      assert.deepEqual((yield* reader.client("ReadProjects", {})).projects[0]?.references, []);
+      yield* rpc(owner, { _tag: "Revoke", revision: 1, id });
       assert.contains(JSON.stringify(yield* update), "Denied");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
@@ -432,15 +462,15 @@ test(
   { timeout: 7_000 },
   liveEffect(() =>
     Effect.gen(function* () {
-      const { grant, signIn, post, machineId, scan } = yield* installationWithMachine;
+      const { grant, signIn, rpc, machineId, scan } = yield* installationWithMachine;
       const owner = yield* signIn("owner");
       const { client } = yield* grant(owner, "edit");
       yield* scan("unlinked");
 
       const create = Effect.fnUntraced(function* (name: string) {
         const projectId = crypto.randomUUID();
-        yield* client.execute({ _tag: "Create", commandId: crypto.randomUUID(), projectId, name });
-        yield* client.execute({
+        yield* execute(client, { _tag: "Create", commandId: crypto.randomUUID(), projectId, name });
+        yield* execute(client, {
           _tag: "AddReference",
           projectId,
           commandId: crypto.randomUUID(),
@@ -482,7 +512,7 @@ test(
         matches: [{ projectId: orchard, folders: [{ label: "Orchard" }] }],
       });
 
-      const saved = yield* post("/rpc/projects/grants", owner, {
+      const saved = yield* rpc(owner, {
         _tag: "Update",
         id,
         label: "Personal only",
@@ -491,11 +521,11 @@ test(
         revision: 1,
       });
 
-      assert.equal(saved.status, 200);
+      assert.equal(saved.outcome, "Success");
       assert.match((yield* locate).structuredContent, {
         matches: [{ projectId: privateId, folders: [{ label: "Personal" }] }],
       });
-      assert.equal((yield* post("/rpc/projects/grants", owner, { revoke: id })).status, 200);
+      assert.equal((yield* rpc(owner, { _tag: "Revoke", revision: 2, id })).outcome, "Success");
       assert((yield* locate).isError);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

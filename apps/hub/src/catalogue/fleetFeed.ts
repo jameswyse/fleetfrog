@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, PubSub, Stream, SubscriptionRef } from "effect";
+import { Cache, Context, Duration, Effect, Exit, Layer, Stream, SubscriptionRef } from "effect";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
@@ -18,6 +18,7 @@ export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
+    readonly fresh: Effect.Effect<Fleet, StorageError>;
     readonly current: Effect.Effect<Fleet, StorageError>;
     readonly watch: Stream.Stream<Fleet, StorageError>;
   }
@@ -30,9 +31,8 @@ export class FleetFeed extends Context.Service<
       const agentUpdates = yield* AgentUpdates;
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
-      const invalidations = yield* PubSub.sliding<void>(1);
 
-      const current = Effect.all({
+      const fresh = Effect.all({
         machines: machines.all,
         checkouts: checkouts.all,
         online: sessions.online,
@@ -42,19 +42,36 @@ export class FleetFeed extends Context.Service<
         cleanup: SubscriptionRef.get(cleanup.settings),
       }).pipe(Effect.map(buildFleet));
 
+      const cache = yield* Cache.makeWith(() => fresh, {
+        capacity: 1,
+        timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+      });
+
+      const current = Cache.get(cache, undefined);
+      const invalidations = yield* SubscriptionRef.make(0);
+
+      const invalidate = Cache.invalidate(cache, undefined).pipe(
+        Effect.andThen(SubscriptionRef.update(invalidations, (n) => n + 1)),
+      );
+
+      yield* Stream.mergeAll(
+        [
+          sessions.changes.pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Stream.runForEach(() => invalidate),
+        Effect.forkScoped,
+      );
+
       return {
-        invalidate: PubSub.publish(invalidations, undefined).pipe(Effect.asVoid),
+        fresh,
         current,
-        watch: Stream.mergeAll(
-          [
-            Stream.fromPubSub(invalidations),
-            sessions.changes.pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
-          ],
-          { concurrency: "unbounded" },
-        ).pipe(
+        invalidate,
+        watch: SubscriptionRef.changes(invalidations).pipe(
           Stream.debounce(settleTime),
           Stream.mapEffect(() => current),
         ),
