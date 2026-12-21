@@ -1,6 +1,5 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import {
-  BlocksIcon,
   FolderTreeIcon,
   BrushCleaningIcon,
   CircleFadingArrowUpIcon,
@@ -9,7 +8,6 @@ import {
   PlusIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
-  TriangleAlertIcon,
   UsersIcon,
 } from "lucide-react";
 
@@ -24,12 +22,8 @@ import {
   sidebarSubmenuClass,
   sidebarSubmenuItemClass,
 } from "#/ui/SidebarLayout.tsx";
-import { T3CodeLogo } from "#/ui/T3CodeLogo.tsx";
 import { agentBehindHub, agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { outdatedT3Code } from "@fleetfrog/protocol/domain/t3CodeUpdate";
-
-import { t3CodeNeedsAttention } from "./integrations/t3CodeHealth.ts";
 
 import type { ReactNode } from "react";
 
@@ -97,33 +91,6 @@ function MachineLinks() {
   );
 }
 
-function IntegrationLinks() {
-  const hub = useHub();
-  const fleet = knownFleet(hub);
-  const attention = fleet !== null && t3CodeNeedsAttention(fleet);
-  const outdated = fleet === null ? 0 : outdatedT3Code(fleet);
-
-  return (
-    <ul className={sidebarSubmenuClass}>
-      <li className={sidebarSubmenuItemClass}>
-        <Link to="/settings/integrations/t3-code" className={sidebarLinkClass}>
-          <T3CodeLogo />
-          <span className="min-w-0 flex-1 truncate">T3 Code</span>
-          {attention && (
-            <>
-              <TriangleAlertIcon aria-hidden="true" className="text-danger" />
-              <span className="sr-only">, needs attention</span>
-            </>
-          )}
-          {!attention && outdated > 0 && (
-            <UpdateAvailableIcon label={`${plural(outdated, "T3 Code update")} available`} />
-          )}
-        </Link>
-      </li>
-    </ul>
-  );
-}
-
 export function SettingsLayout({ children }: { readonly children?: ReactNode }) {
   const owner = projectOwner(useSession());
 
@@ -175,17 +142,6 @@ export function SettingsLayout({ children }: { readonly children?: ReactNode }) 
                   </Link>
                 </li>
               </ul>
-            </li>
-            <li>
-              <Link
-                to="/settings/integrations"
-                activeOptions={{ exact: true }}
-                className={sidebarLinkClass}
-              >
-                <BlocksIcon />
-                Integrations
-              </Link>
-              <IntegrationLinks />
             </li>
             <li>
               <FleetLink />

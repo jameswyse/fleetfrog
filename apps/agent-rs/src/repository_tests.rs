@@ -26,7 +26,7 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     )
     .unwrap();
 
-    let found = crate::discovery::discover_checkouts(&[root], Some(&archive), &[]).await;
+    let found = crate::discovery::discover_checkouts(&[root], Some(&archive)).await;
     let prefix = home.path("");
     let mut paths: Vec<_> = found
         .iter()

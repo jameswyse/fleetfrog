@@ -3,8 +3,6 @@ import { Dialog } from "#/ui/Dialog.tsx";
 import { plural } from "#/ui/plural.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { busyThreads } from "../t3Code/t3CodeLookup.ts";
-import { BusyThreadsNotice } from "../t3Code/T3CodeNotices.tsx";
 import { DiscardWarning } from "./ChangesChoice.tsx";
 import { useStartBatch } from "./useStartBatch.ts";
 
@@ -56,11 +54,6 @@ export function DiscardDialog({
             <li className="text-ink-muted">and {files - paths.length} more</li>
           )}
         </ul>
-        <BusyThreadsNotice
-          threads={busyThreads(machine, [checkout.path])}
-          where="in this checkout"
-          consequence="Discarding throws away the changes it's making while it works."
-        />
         <DiscardWarning />
         <p role="status" className="text-danger">
           {failure}

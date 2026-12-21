@@ -11,7 +11,6 @@ import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { T3CodeUpdateRow } from "../integrations/T3CodeUpdate.tsx";
 import { SettingsRow, SettingsSection, SideDetail, SidePanel } from "../SettingsSection.tsx";
 import { SaveStatus, useAutoSave } from "../useAutoSave.tsx";
 import { AgentUpdateRow } from "./AgentUpdate.tsx";
@@ -24,7 +23,6 @@ import { MachineKindPicker } from "./MachineKindPicker.tsx";
 import { ActionsText, ConnectionStatus, repositoryCount } from "./MachineStatus.tsx";
 import { ProjectFolders } from "./ProjectFolders.tsx";
 import { SystemPanel } from "./SystemPanel.tsx";
-import { T3CodePanel } from "./T3CodePanel.tsx";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -273,7 +271,6 @@ function ActionsSection({ fleet, machine }: { readonly fleet: Fleet; readonly ma
   return (
     <SettingsSection title="Actions">
       <AgentUpdateRow fleet={fleet} machine={machine} />
-      <T3CodeUpdateRow fleet={fleet} machine={machine} />
       <SettingsRow
         title="Rescan"
         description="Search the repository folders and read every checkout again now."
@@ -362,7 +359,6 @@ export function MachineSettings() {
       aside={
         <>
           <StatusPanel fleet={fleet} machine={machine} />
-          <T3CodePanel fleet={fleet} machine={machine} />
           <SystemPanel machine={machine} />
         </>
       }

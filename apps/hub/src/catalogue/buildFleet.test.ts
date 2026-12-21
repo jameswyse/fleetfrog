@@ -4,14 +4,11 @@ import { assert, describe, test } from "ubqtest";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
-import { defaultIntegrationSettings } from "@fleetfrog/protocol/domain/t3Code";
-import { unknownT3CodeReleases } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 
 import { buildFleet } from "./buildFleet.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import type { IntegrationSettings, T3CodeProject } from "@fleetfrog/protocol/domain/t3Code";
 
 import type { MachineRecord } from "../machines/machineStore.ts";
 
@@ -39,7 +36,6 @@ function machine(id: MachineId, hostname: string) {
     usage: null,
     archiveFolder: null,
     trash: [],
-    t3Code: null,
     pairedAt,
     lastSeenAt: null,
     lastDiscoveryAt: null,
@@ -73,8 +69,6 @@ describe("buildFleet", () => {
       ],
       hubVersion: "0.1.0",
       updates: new Map(),
-      t3CodeUpdates: new Map(),
-      t3CodeReleases: unknownT3CodeReleases,
       online: new Map([
         [
           laptop,
@@ -87,15 +81,12 @@ describe("buildFleet", () => {
               policyReadable: true,
               createsFolders: true,
               updatesItself: false,
-              updatesT3Code: false,
-              updatesT3CodeApp: false,
             },
           },
         ],
       ]),
       polling: defaultPollingSettings,
       cleanup: defaultCleanupSettings,
-      integrations: defaultIntegrationSettings,
     });
 
     assert.equal(fleet.repositories.length, 1);
@@ -116,12 +107,9 @@ describe("buildFleet", () => {
       checkouts: [],
       hubVersion: "0.1.0",
       updates: new Map(),
-      t3CodeUpdates: new Map(),
-      t3CodeReleases: unknownT3CodeReleases,
       online: new Map(),
       polling: defaultPollingSettings,
       cleanup: defaultCleanupSettings,
-      integrations: defaultIntegrationSettings,
     });
 
     assert.deepEqual(fleet.machines[0]?.discoveryRoots, [
@@ -144,12 +132,9 @@ describe("buildFleet", () => {
       ],
       hubVersion: "0.1.0",
       updates: new Map(),
-      t3CodeUpdates: new Map(),
-      t3CodeReleases: unknownT3CodeReleases,
       online: new Map(),
       polling: defaultPollingSettings,
       cleanup: defaultCleanupSettings,
-      integrations: defaultIntegrationSettings,
     });
 
     assert.deepEqual(
@@ -200,12 +185,9 @@ describe("buildFleet", () => {
       ],
       hubVersion: "0.1.0",
       updates: new Map(),
-      t3CodeUpdates: new Map(),
-      t3CodeReleases: unknownT3CodeReleases,
       online: new Map(),
       polling: defaultPollingSettings,
       cleanup: defaultCleanupSettings,
-      integrations: defaultIntegrationSettings,
     });
 
     assert.deepEqual(
@@ -220,88 +202,5 @@ describe("buildFleet", () => {
         ["site", "site"],
       ],
     );
-  });
-
-  describe("with T3 Code", () => {
-    const shop: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/shop" };
-    const site: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/site" };
-    const blog: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/blog" };
-
-    const withProjects = (
-      id: MachineId,
-      hostname: string,
-      projects: ReadonlyArray<T3CodeProject>,
-    ) =>
-      ({
-        ...machine(id, hostname),
-        t3Code: {
-          database: "/home/dev/.t3/userdata/state.sqlite",
-          reading: {
-            _tag: "Read",
-            schema: { migration: 54, name: "ProjectionThreadsAutoSettleDisabledAt" },
-            projects,
-            threads: [],
-            threadCount: 0,
-            unreadRecords: 0,
-          },
-          server: null,
-          providers: [],
-        },
-      }) satisfies MachineRecord;
-
-    const build = (integrations: IntegrationSettings) =>
-      buildFleet({
-        machines: [
-          withProjects(laptop, "laptop", [
-            { id: "shop", title: "Storefront", path: "/home/dev/shop" },
-            { id: "site", title: "Blog", path: "/home/dev/site" },
-          ]),
-          withProjects(desktop, "desktop", [
-            { id: "shop", title: "Shop", path: "/home/dev/code/shop" },
-          ]),
-        ],
-        checkouts: [
-          { machineId: laptop, checkout: checkout("/home/dev/shop", shop) },
-          { machineId: desktop, checkout: checkout("/home/dev/code/shop", shop) },
-          { machineId: laptop, checkout: checkout("/home/dev/site", site) },
-          { machineId: laptop, checkout: checkout("/home/dev/blog", blog) },
-        ],
-        hubVersion: "0.1.0",
-        updates: new Map(),
-        t3CodeUpdates: new Map(),
-        t3CodeReleases: unknownT3CodeReleases,
-        online: new Map(),
-        polling: defaultPollingSettings,
-        cleanup: defaultCleanupSettings,
-        integrations,
-      });
-
-    test("hides machine readings while it's off", () => {
-      const fleet = build({
-        t3Code: { enabled: false, discoverProjects: true },
-      });
-
-      assert.deepEqual(
-        fleet.repositories.map(({ label }) => label),
-        ["blog", "shop", "site"],
-      );
-      assert.deepEqual(
-        fleet.machines.map(({ t3Code }) => t3Code),
-        [null, null],
-      );
-    });
-
-    test("keeps repository names and sort order when T3 Code reports titles", () => {
-      const fleet = build(defaultIntegrationSettings);
-
-      assert.deepEqual(
-        fleet.repositories.map(({ label }) => label),
-        ["blog", "shop", "site"],
-      );
-      assert.equal(
-        fleet.machines.every(({ t3Code }) => t3Code !== null),
-        true,
-      );
-    });
   });
 });

@@ -26,14 +26,9 @@ type FinishedRun = Pick<ActionRun, "request" | "state">;
 export function cleanUpCheck(options: {
   readonly worktree: FinishedWorktree;
   readonly inspection: WorktreeInspectionState;
-  readonly busy: boolean;
   readonly finished: boolean;
 }): CleanUpCheck {
   const { worktree, inspection } = options;
-
-  if (options.busy) {
-    return { _tag: "Kept", reason: "T3 Code is working in it now." };
-  }
 
   if (!options.finished) {
     return {

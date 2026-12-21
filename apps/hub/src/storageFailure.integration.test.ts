@@ -214,13 +214,6 @@ test(
         { version: "private-version", message: "private-installer" },
         auth,
       );
-      yield* agent.ReportT3CodeUpdate(
-        {
-          version: "private-version",
-          outcome: { _tag: "Failed", message: "private-message" },
-        },
-        auth,
-      );
       assert(logs.some((line) => line.includes("WARN")));
       assert(!logs.join("").includes("private-"));
     }).pipe(Effect.provide([services, logger]));
@@ -281,8 +274,6 @@ test(
           policyReadable: true,
           createsFolders: true,
           updatesItself: false,
-          updatesT3Code: false,
-          updatesT3CodeApp: false,
         },
       });
 

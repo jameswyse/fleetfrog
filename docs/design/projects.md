@@ -6,13 +6,13 @@ A project is something you want to come back to by name. The practical test is w
 
 ## Start with an empty project list
 
-Keep FleetFrog's existing repository grid and personal groups available as an inventory. Pairing machines, scanning folders and connecting T3 leave the project list empty. Repositories outside projects can stay that way indefinitely. There is no inbox of suggestions to clear.
+Keep FleetFrog's existing repository grid and personal groups available as an inventory. Pairing machines and scanning folders leave the project list empty. Repositories outside projects can stay that way indefinitely. There is no inbox of suggestions to clear.
 
 Imagine building a membership platform called Orchard. Create the project with just its name. FleetFrog gives it a stable ID so its history survives a rename, a repository move or a change of tools. You can add a design brief before writing any code.
 
 ### Adding Orchard while fixing a bug
 
-Imagine starting in the member portal. Ask an agent to create Orchard with the current repository and the backend, or select both from the inventory yourself. Only those two repositories join Orchard. Their parent folder, neighbouring repositories, T3 settings, instructions and old conversations stay out of the project.
+Imagine starting in the member portal. Ask an agent to create Orchard with the current repository and the backend, or select both from the inventory yourself. Only those two repositories join Orchard. Their parent folder, neighbouring repositories, instructions and old conversations stay out of the project.
 
 FleetFrog can now show the known checkouts of those two repositories side by side, grouped by repository identity across machines. In this example, the desktop has two backend checkouts and the build VM has one under a different path. Pick the copy you normally work in on the desktop. Keep the other one for release testing. The path on the build VM can stay exactly where it is.
 
@@ -24,9 +24,9 @@ At this point a fresh agent on either machine can find the two repositories, the
 
 Someone who likes their current setup could give their agent this instruction.
 
-> Use my T3 projects on the desktop as the starting point. Create a FleetFrog project for each one, match the repositories across my machines and leave anything ambiguous alone. Keep the projects I've already organised.
+> Use my project folders on the desktop as the starting point. Create a FleetFrog project for each one, match the repositories across my machines and leave anything ambiguous alone. Keep the projects I've already organised.
 
-The agent reads the permitted inventory and the chosen source, compares them with saved projects, then creates projects and links through the same operations the dashboard uses. The CLI and MCP tools need to support finding, reading, creating and editing projects, linking and unlinking resources, and listing known checkouts. The agent can read T3 or another source through tools it already has. FleetFrog needs no importer for each source.
+The agent reads the permitted inventory and the chosen source, compares them with saved projects, then creates projects and links through the same operations the dashboard uses. The CLI and MCP tools need to support finding, reading, creating and editing projects, linking and unlinking resources, and listing known checkouts. The agent can read the source through tools it already has. FleetFrog needs no importer for each source.
 
 Someone else might ask to see proposed groupings first, or ask for help with a single project. A request to create the projects directly should work without a confirmation for every repository.
 
@@ -36,7 +36,7 @@ If the agent runs again, it should recognise existing links, skip duplicates and
 
 Let the owner state a preference only where it matters. For instance, the backend belongs on the desktop and the build VM, while the laptop only needs the portal. A missing checkout matters on a machine where you asked for it. Other machines can stay blank.
 
-On request, compare those preferences with the latest inventory. Show the exact checkout, uncommitted changes, unpushed work and tool-managed worktrees before proposing a move or archive. Keep, move, clone and archive decisions belong to individual checkouts. Saving or removing a project link never changes files, syncs instructions or rewrites T3 settings.
+On request, compare those preferences with the latest inventory. Show the exact checkout, uncommitted changes, unpushed work and tool-managed worktrees before proposing a move or archive. Keep, move, clone and archive decisions belong to individual checkouts. Saving or removing a project link never changes files, syncs instructions or rewrites editor settings.
 
 ## What belongs to Orchard
 
@@ -55,7 +55,7 @@ Imagine reviewing Orchard from your laptop. One agent started in the dashboard o
 
 Record a command's working directory separately from the file it changed. An agent can edit a file by absolute path without changing directories. Show a remote tool's execution machine separately when available. A one-off command elsewhere need not change the session's starting folder, and neither changes Orchard membership.
 
-FleetFrog's [current T3 reader](https://github.com/jameswyse/fleetfrog/blob/6c28dfa79118158a75f6cb37d9cbe478d6b988d2/apps/agent-rs/src/t3code/mod.rs#L863-L887) reports a thread's worktree path or falls back to its project folder. Label that as the configured location. Show actual activity with its source and time only when the tool reports it. If a machine stops reporting, keep the last observation dated. If all we know is a parent directory containing nine checkouts, leave the repository unknown.
+Show actual activity with its source and time only when the tool reports it. If a machine stops reporting, keep the last observation dated. If all we know is a parent directory containing nine checkouts, leave the repository unknown.
 
 ## When a part grows into a project
 
@@ -117,7 +117,7 @@ Keep new project context private to the owner and their permitted clients by def
 
 ## First useful test
 
-Start with two machines whose folders and T3 projects disagree. Create Orchard with two repositories and one Jira reference. Check that the owner can find every known checkout of those repositories, choose a preferred copy on one machine and leave unrelated repositories alone. Pair another machine and confirm the saved project still has exactly two repositories. Confirm that no files or T3 settings have changed.
+Start with two machines with different folder layouts. Create Orchard with two repositories and one Jira reference. Check that the owner can find every known checkout of those repositories, choose a preferred copy on one machine and leave unrelated repositories alone. Pair another machine and confirm the saved project still has exactly two repositories. Confirm that no files or editor settings have changed.
 
 In a separate example, ask an agent to populate the projects from a trusted layout. Rename a project in FleetFrog and repeat the request. The new name should survive and the second run should create no duplicates.
 

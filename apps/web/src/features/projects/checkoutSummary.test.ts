@@ -156,7 +156,7 @@ describe("repositoryMatches", () => {
     assert.equal(repositoryMatches({ repository: clean, filter: "all", query: "api" }), false);
   });
 
-  test("matches a repository shown under T3 Code's name by its own name too", () => {
+  test("matches a repository by its displayed label and its own name too", () => {
     const renamed = { ...clean, label: "Storefront" };
 
     assert.equal(repositoryMatches({ repository: renamed, filter: "all", query: "store" }), true);
