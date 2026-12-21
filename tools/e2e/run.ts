@@ -51,6 +51,10 @@ try {
 
     await once(runner, "exit");
     process.exitCode = runner.exitCode ?? 1;
+
+    if (runner.exitCode === 130) {
+      controller.abort("SIGINT");
+    }
   }
 } catch (error) {
   if (!controller.signal.aborted) {
