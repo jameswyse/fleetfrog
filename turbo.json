@@ -10,6 +10,7 @@
   "noUpdateNotifier": true,
   "tasks": {
     "build": {
+      "env": ["FLEETFROG_EFFECT_UI"],
       "dependsOn": ["^transit", "typegen"],
       "inputs": [
         "$TURBO_DEFAULT$",
