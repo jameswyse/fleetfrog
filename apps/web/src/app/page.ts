@@ -14,8 +14,6 @@ import { AuthenticationSettings } from "#/features/settings/access/Authenticatio
 import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
 import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
 import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
-import { IntegrationsSettings } from "#/features/settings/integrations/IntegrationsSettings.ts";
-import { T3CodeSettings } from "#/features/settings/integrations/T3CodeSettings.ts";
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 
 import { AppRoute } from "./routes.ts";
@@ -65,8 +63,6 @@ export function page<M>(
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
     Users: (route) => UsersSettings(h, { key, props: { route } }),
     Oidc: (route) => OidcSettings(h, { key, props: { route } }),
-    Integrations: (route) => IntegrationsSettings(h, { key, props: { route } }),
-    T3Code: (route) => T3CodeSettings(h, { key, props: { route } }),
     Fleet: (route) => FleetSettings(h, { key, props: { route } }),
     Machine: (route) => MachineSettings(h, { key, props: { route } }),
     Pair: (route) => PairMachine(h, { key, props: { route } }),

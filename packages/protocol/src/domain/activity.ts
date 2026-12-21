@@ -14,7 +14,6 @@ import { Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 import { PollingSettings } from "./polling.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
-import { IntegrationSettings } from "./t3Code.ts";
 import { UserId } from "./user.ts";
 
 import type { Tier } from "./action.ts";
@@ -185,7 +184,7 @@ export const HubEvent = Schema.TaggedUnion({
     roots: Schema.Array(Schema.String),
   },
   PollingChanged: { polling: PollingSettings },
-  IntegrationsChanged: { integrations: IntegrationSettings },
+  IntegrationsChanged: {},
   CleanupChanged: { cleanup: CleanupSettings },
   ArchiveFolderChanged: {
     machineId: MachineId,

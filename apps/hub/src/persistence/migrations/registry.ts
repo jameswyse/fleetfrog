@@ -7,6 +7,7 @@ import { historyTools } from "./0006_history_tools.ts";
 import { clientProjects } from "./0007_client_projects.ts";
 import { projectDirectory } from "./0008_project_directory.ts";
 import { repositories } from "./0009_repositories.ts";
+import { removeIntegrations } from "./0010_remove_integrations.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -18,4 +19,5 @@ export const migrations = {
   "0007_client_projects": clientProjects,
   "0008_project_directory": projectDirectory,
   "0009_repositories": repositories,
+  "0010_remove_integrations": removeIntegrations,
 };

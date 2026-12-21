@@ -28,7 +28,6 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/rpc": { target: hubUrl, ws: true },
-      "/project-icons": { target: hubUrl },
       "/auth": { target: hubUrl },
       "/avatars": { target: hubUrl },
     },

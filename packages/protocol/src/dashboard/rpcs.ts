@@ -20,7 +20,6 @@ import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
-import { IntegrationSettings } from "../domain/t3Code.ts";
 import { InspectionResult } from "../domain/trash.ts";
 import {
   AuthSettingsView,
@@ -164,11 +163,6 @@ export class AgentNotUpdatable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("AgentNotUpdatable", { machineId: MachineId }) {}
 
-export class T3CodeNotUpdatable extends Schema.TaggedError<
-  T3CodeNotUpdatable,
-  { readonly brand: unique symbol }
->()("T3CodeNotUpdatable", { machineId: MachineId }) {}
-
 export class BatchNotFound extends Schema.TaggedError<
   BatchNotFound,
   { readonly brand: unique symbol }
@@ -236,17 +230,12 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     error: Schema.Union([MachineNotFound, AgentNotUpdatable]),
   }),
-  Rpc.make("UpdateT3Code", {
-    payload: { machineId: MachineId },
-    error: Schema.Union([MachineNotFound, T3CodeNotUpdatable]),
-  }),
   Rpc.make("InspectCheckout", {
     payload: { machineId: MachineId, path: Schema.String, worktree: Schema.NullOr(Schema.String) },
     success: InspectionResult,
     error: MachineNotFound,
   }),
   Rpc.make("UpdatePolling", { payload: { polling: PollingSettings } }),
-  Rpc.make("UpdateIntegrations", { payload: { integrations: IntegrationSettings } }),
   Rpc.make("UpdateCleanup", { payload: { cleanup: CleanupSettings } }),
   Rpc.make("SetArchiveFolder", {
     payload: { machineId: MachineId, folder: Schema.NullOr(Schema.NonEmptyString) },

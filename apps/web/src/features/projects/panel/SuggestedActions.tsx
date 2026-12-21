@@ -8,7 +8,6 @@ import { plural } from "#/ui/plural.ts";
 import { pullSkipReason } from "../../actions/actionAvailability.ts";
 import { activeRunFor } from "../../actions/runLookup.ts";
 import { useStartBatch } from "../../actions/useStartBatch.ts";
-import { busyThreads } from "../../t3Code/t3CodeLookup.ts";
 import { workingTreesOf } from "../workingTrees.ts";
 
 import type { ReactNode } from "react";
@@ -103,8 +102,7 @@ export function SuggestedActions({
       upstream === null ||
       upstream.gone ||
       upstream.behind === 0 ||
-      pullSkipReason(machine, checkout) !== null ||
-      busyThreads(machine, [checkout.path]).length > 0
+      pullSkipReason(machine, checkout) !== null
       ? []
       : [{ tree, checkout, behind: upstream.behind }];
   });

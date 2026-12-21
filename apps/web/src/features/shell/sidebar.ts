@@ -1,6 +1,5 @@
 import {
   Archive,
-  Blocks,
   BrushCleaning,
   CircleFadingArrowUp,
   CirclePlay,
@@ -141,14 +140,6 @@ export function sidebar<M>(
         link("sub", AppRoute.Users.href(), "Users", Icon(h, Users)),
         link("sub", AppRoute.Oidc.href(), "OpenID Connect", Icon(h, ShieldCheck)),
       ],
-    ),
-    link(
-      "top",
-      AppRoute.Integrations.href(),
-      "Integrations",
-      Icon(h, Blocks),
-      [],
-      [link("sub", AppRoute.T3Code.href(), "T3 Code", Icon(h, Blocks))],
     ),
     link(
       "top",

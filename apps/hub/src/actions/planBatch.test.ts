@@ -5,8 +5,6 @@ import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { defaultIntegrationSettings } from "@fleetfrog/protocol/domain/t3Code";
-import { unknownT3CodeReleases } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -27,8 +25,6 @@ const everything: AgentCapabilities = {
   policyReadable: true,
   createsFolders: true,
   updatesItself: false,
-  updatesT3Code: false,
-  updatesT3CodeApp: false,
 };
 
 function machine(id: string, connection: { readonly capabilities: AgentCapabilities } | "offline") {
@@ -58,9 +54,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     archiveFolder: null,
     archiveFolderStatus: null,
     trash: [],
-    t3Code: null,
     update: null,
-    t3CodeUpdate: null,
   } satisfies Machine;
 }
 
@@ -74,8 +68,6 @@ const outdated = machine("cccccccc-0000-4000-8000-000000000000", {
     policyReadable: true,
     createsFolders: true,
     updatesItself: false,
-    updatesT3Code: false,
-    updatesT3CodeApp: false,
   },
 });
 
@@ -86,8 +78,6 @@ const locked = machine("dddddddd-0000-4000-8000-000000000000", {
     policyReadable: true,
     createsFolders: true,
     updatesItself: false,
-    updatesT3Code: false,
-    updatesT3CodeApp: false,
   },
 });
 
@@ -116,7 +106,6 @@ const shopKey = RepositoryKey.make("remote:github.com/acme/shop");
 function fleetWith(checkouts: Repository["checkouts"]) {
   return {
     hubVersion: "0.0.0",
-    t3CodeReleases: unknownT3CodeReleases,
     machines: [online, offline, outdated, locked],
     repositories: [
       {
@@ -130,7 +119,6 @@ function fleetWith(checkouts: Repository["checkouts"]) {
     archive: [],
     polling: defaultPollingSettings,
     cleanup: defaultCleanupSettings,
-    integrations: defaultIntegrationSettings,
   } satisfies Fleet;
 }
 
