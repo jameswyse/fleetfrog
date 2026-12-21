@@ -63,7 +63,7 @@ jobs:
           include-hidden-files: true
           path: |
             .e2e/runs/*/summary.md
-            .e2e/runs/*/results/*/trace.md
+            .e2e/runs/*/results/**
             /tmp/fleetfrog-e2e-*/hub.log
             /tmp/fleetfrog-e2e-*/agent.log
             /tmp/fleetfrog-e2e-*/second-agent.log
