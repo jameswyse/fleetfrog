@@ -2,13 +2,13 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { ProviderIcon } from "@fleetfrog/protocol/domain/user";
 
 import { providerClass, ProviderButtonContent } from "../../account/ProviderButton.ts";
+import { saveFailure, SaveState, SaveStatus } from "../SaveState.ts";
 import { SettingsSection } from "../SettingsSection.ts";
-import { save, SaveState, SaveStatus } from "../useAutoSave.ts";
 
 const maximumIconBytes = 256 * 1024;
 const IconFile = Schema.NullOr(Schema.instanceOf(File));
@@ -25,29 +25,36 @@ class SaveIcon extends Command.Service<SaveIcon>()("web/SaveIcon", {
   success: SaveState,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) =>
-        ({ file }) =>
-          save(
-            hub.write((client) =>
-              Effect.gen(function* () {
-                if (file !== null && file.size > maximumIconBytes) {
-                  return yield* Effect.fail("Choose an image under 256 KB.");
-                }
+    Effect.map(Hub, (hub) => ({ file }) => {
+      if (file !== null && file.size > maximumIconBytes) {
+        return Effect.succeed(
+          SaveState.Failed({ message: "Not saved. Choose an image under 256 KB." }),
+        );
+      }
 
-                const icon =
-                  file === null
-                    ? null
-                    : yield* HtmlFiles.readAsBytes(file).pipe(
-                        Effect.mapError(() => "Couldn't read that image. Try again."),
-                      );
+      return hub
+        .write((client) =>
+          Effect.gen(function* () {
+            const icon =
+              file === null
+                ? null
+                : yield* HtmlFiles.readAsBytes(file).pipe(
+                    Effect.mapError((error) => new WriteRejected(error)),
+                  );
 
-                return yield* client.SetProviderIcon({ icon });
-              }),
-            ),
-          ),
-    ),
+            return yield* client.SetProviderIcon({ icon });
+          }),
+        )
+        .pipe(
+          Effect.match({
+            onSuccess: () => SaveState.Saved(),
+            onFailure: (error) =>
+              error._tag === "WriteRejected"
+                ? SaveState.Failed({ message: "Not saved. Couldn't read that image. Try again." })
+                : saveFailure(error),
+          }),
+        );
+    }),
   );
 }
 

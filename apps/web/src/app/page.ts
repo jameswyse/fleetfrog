@@ -24,8 +24,8 @@ const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
 );
 
-export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null) {
-  const key = AppRoute.printPath(current);
+export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, revision: number) {
+  const key = `${revision}:${AppRoute.printPath(current)}`;
 
   const projects = () =>
     owner === null

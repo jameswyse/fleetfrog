@@ -107,6 +107,22 @@ test(
   ),
 );
 test(
+  "switching from a signed-in admin to open access clears password setup",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, session } = yield* dashboard(AppRoute.Authentication());
+      yield* SubscriptionRef.set(session, signedIn("admin"));
+      yield* play.expect(HtmlLocator.role("button", { name: "Account menu for Ada" })).toExist();
+      yield* play.click(passwords);
+      yield* play.expect(setup).toExist();
+      yield* SubscriptionRef.set(session, { ...open, _tag: "Open" });
+      yield* play.expect(HtmlLocator.role("button", { name: "Account menu for Ada" })).toBeAbsent();
+      assert.equal(play.root.query(setup), undefined);
+    }),
+  ),
+);
+
+test(
   "a viewer change on Users discards the previous viewer's open form",
   testEffect(() =>
     Effect.gen(function* () {

@@ -12,8 +12,8 @@ import { Machine, type FolderStatus } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { listEntry } from "../settings/listEntry.ts";
+import { SaveState } from "../settings/SaveState.ts";
 import { afterReport, latest } from "../settings/submittedValues.ts";
-import { SaveState } from "../settings/useAutoSave.ts";
 import {
   canCreate,
   saveFolder,

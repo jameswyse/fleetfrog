@@ -24,6 +24,7 @@ import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { LayoutError, layoutFailure } from "./gridLayout.ts";
 import { moveToGroup, setPinned } from "./layoutChanges.ts";
 import { groupOf } from "./repositoryLayout.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
@@ -40,7 +41,7 @@ const Change = Schema.TaggedUnion({
 class PlaceRepository extends Command.Service<PlaceRepository>()("web/PlaceRepository", {
   args: { key: RepositoryKey, change: Change },
   success: Schema.Void,
-  error: Schema.String,
+  error: LayoutError,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -114,7 +115,7 @@ export const RepositoryActionMenu = Html.component({
         $.evolve({ error: null, placementError: null }).run(
           PlaceRepository.make({ key: $.props.repository.key, change }).pipe(
             Command.match({
-              onFailure: (error) => Message.FailedPlacement({ error }),
+              onFailure: (error) => Message.FailedPlacement({ error: layoutFailure(error) }),
               onSuccess: () => Message.ChangedOpen({ open: false }),
             }),
           ),

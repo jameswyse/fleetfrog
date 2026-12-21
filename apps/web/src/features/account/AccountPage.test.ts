@@ -65,7 +65,9 @@ test(
           CurrentPreferences.toLayer(() =>
             Stream.make({ ...defaultPreferences, blurPersonal: false }),
           ),
-          Layer.mock(PreferencesService, { change: () => Effect.fail("Offline. Try again.") }),
+          Layer.mock(PreferencesService, {
+            change: () => Effect.fail(new HubRequestFailed({ message: "Offline. Try again." })),
+          }),
         ),
       ),
     ),

@@ -15,16 +15,19 @@ import { Query } from "effect/ui";
 import { LoginFailure, Session } from "@fleetfrog/protocol/dashboard/auth";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { storageUnavailable } from "./dashboardClient.ts";
+import { runWrite } from "./runWrite.ts";
 
 import type { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
+const Owner = Schema.NullOr(Schema.Union([UserId, Schema.Literal("open")]));
+const checking = Schema.optionalKey(Schema.Struct({ previous: UserId, expected: Owner }));
+
 export const SessionState = Schema.Union([
   Session,
-  Schema.TaggedStruct("Loading", {}),
-  Schema.TaggedStruct("Unreachable", {}),
-  Schema.TaggedStruct("AccountChanged", {}),
+  Schema.TaggedStruct("Loading", { checking }),
+  Schema.TaggedStruct("Unreachable", { checking }),
+  Schema.TaggedStruct("AccountChanged", { owner: Schema.NullOr(UserId) }),
 ]);
 export type SessionState = typeof SessionState.Type;
 
@@ -35,7 +38,7 @@ export function viewer(state: SessionState) {
     case "Open":
       return "open";
     case "Unreachable":
-      return "unreachable";
+      return state.checking === undefined ? "unreachable" : null;
     case "Loading":
     case "AccountChanged":
     case "SignedOut":
@@ -60,8 +63,25 @@ export const channelFor = Effect.fn("channelFor")(function* (name: string) {
   );
 });
 
-const unreachable = "Can't reach the hub. Check that it's running, then try again.";
-const rejected = "The hub didn't sign you in. Try again.";
+class SessionFailure extends Schema.TaggedError<SessionFailure>()("SessionFailure", {
+  cause: Schema.optionalKey(Schema.Redacted(Schema.Unknown)),
+  reason: Schema.Literals([
+    "Unreachable",
+    "Rejected",
+    "StorageUnavailable",
+    "MissingCredentials",
+    "PasswordsOff",
+    "Unconfirmed",
+    "StorageUnconfirmed",
+  ]),
+}) {}
+
+class SessionConflict extends Schema.TaggedError<SessionConflict>()("SessionConflict", {
+  message: Schema.String,
+}) {}
+
+export type SessionError = SessionFailure | SessionConflict | LoginFailure;
+
 const decode = HttpClientResponse.schemaBodyJson(Schema.toCodecJson(Session));
 
 type SessionChange =
@@ -75,174 +95,272 @@ const makeSession = Effect.gen(function* () {
   const state = yield* SubscriptionRef.make<SessionState>({ _tag: "Loading" });
   const channel = yield* channelFor("fleetfrog.session");
 
-  function announce(owner: UserId | null) {
+  const Notice = Schema.Struct({
+    owner: Owner,
+    source: Schema.Literals(["Refresh", "Submission"]),
+  });
+
+  function announce(notice: typeof Notice.Type) {
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel messages only reach this origin.
-    channel?.postMessage(owner);
+    channel?.postMessage(notice);
   }
 
   const lock = yield* Semaphore.make(1);
 
-  const set = (session: Session) =>
-    SubscriptionRef.update(state, (current) =>
-      current._tag === "AccountChanged" ? current : session,
-    );
+  const set = Effect.fnUntraced(function* (
+    session: Session,
+    previous: SessionState,
+    source: typeof Notice.Type.source,
+  ) {
+    const owner =
+      session._tag === "SignedIn" ? session.user.id : session._tag === "Open" ? "open" : null;
 
-  const refresh = client.get("/auth/session").pipe(
-    Effect.flatMap(HttpClientResponse.filterStatusOk),
-    Effect.flatMap(decode),
-    Effect.matchEffect({
-      onSuccess: (session) =>
-        Effect.gen(function* () {
-          yield* set(session);
-          announce(session._tag === "SignedIn" ? session.user.id : null);
-        }),
-      onFailure: () =>
-        SubscriptionRef.update(state, (current) =>
-          current._tag === "Loading" ? { _tag: "Unreachable" as const } : current,
-        ),
+    const changed = yield* SubscriptionRef.modify(state, (current) => {
+      if (current._tag === "AccountChanged") {
+        return source === "Submission" &&
+          session._tag === "SignedIn" &&
+          current.owner === session.user.id
+          ? [true, session]
+          : [false, current];
+      }
+
+      const pending = current._tag === "Loading" || current._tag === "Unreachable";
+      const prior = pending ? current.checking?.previous : viewer(current);
+
+      if (source === "Submission") {
+        if (pending) {
+          return current.checking?.expected === owner && owner !== prior
+            ? [true, session]
+            : [false, current];
+        }
+
+        return viewer(previous) === prior ? [owner !== prior, session] : [false, current];
+      }
+
+      if (previous !== current) {
+        return [false, current];
+      }
+
+      if (prior && prior !== "open" && session._tag === "SignedIn" && prior !== session.user.id) {
+        return [true, { _tag: "AccountChanged" as const, owner: session.user.id }];
+      }
+
+      return [prior !== owner, session];
+    });
+
+    if (changed) {
+      announce({ owner, source });
+    }
+  });
+
+  const refresh = Effect.gen(function* () {
+    const previous = yield* SubscriptionRef.get(state);
+    yield* client.get("/auth/session").pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(decode),
+      Effect.matchEffect({
+        onSuccess: (session) => set(session, previous, "Refresh"),
+        onFailure: () =>
+          SubscriptionRef.update(state, (current) =>
+            current === previous && current._tag === "Loading"
+              ? { ...current, _tag: "Unreachable" as const }
+              : current,
+          ),
+      }),
+    );
+  }).pipe(lock.withPermits(1));
+
+  const discover = refresh.pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced("2 seconds"),
+      while: () =>
+        SubscriptionRef.get(state).pipe(Effect.map((current) => current._tag === "Unreachable")),
     }),
-    lock.withPermits(1),
   );
+
+  const scope = yield* Effect.scope;
 
   if (channel !== null) {
     yield* Stream.fromEventListener<MessageEvent<unknown>>(channel, "message").pipe(
       Stream.runForEach(({ data }) =>
-        SubscriptionRef.update(state, (current) =>
-          Schema.is(Schema.NullOr(UserId))(data) &&
-          current._tag === "SignedIn" &&
-          current.user.id !== data
-            ? { _tag: "AccountChanged" as const }
-            : current,
-        ),
+        Effect.gen(function* () {
+          if (!Schema.is(Notice)(data)) {
+            return;
+          }
+
+          const reload = yield* SubscriptionRef.modify(state, (current) => {
+            if (current._tag === "Loading" || current._tag === "Unreachable") {
+              return [
+                true,
+                current.checking === undefined
+                  ? { _tag: "Loading" as const }
+                  : {
+                      _tag: "Loading" as const,
+                      checking: { ...current.checking, expected: data.owner },
+                    },
+              ];
+            }
+
+            if (current._tag === "AccountChanged" && current.owner !== data.owner) {
+              return [false, { _tag: "AccountChanged" as const, owner: null }];
+            }
+
+            if (current._tag !== "SignedIn" || current.user.id === data.owner) {
+              return [false, current];
+            }
+
+            if (data.source === "Submission" && data.owner !== "open") {
+              return [false, { _tag: "AccountChanged" as const, owner: data.owner }];
+            }
+
+            return [
+              true,
+              {
+                _tag: "Loading" as const,
+                checking: { previous: current.user.id, expected: data.owner },
+              },
+            ];
+          });
+
+          if (reload) {
+            yield* Effect.forkIn(discover, scope);
+          }
+        }),
       ),
       Effect.forkScoped,
     );
   }
 
-  const renewal = Schedule.forever.pipe(
-    Schedule.addDelay(() =>
-      SubscriptionRef.get(state).pipe(
-        Effect.map((current) => (current._tag === "Unreachable" ? "2 seconds" : "6 hours")),
-      ),
-    ),
-  );
+  yield* discover.pipe(Effect.repeat(Schedule.spaced("6 hours")), Effect.forkScoped);
 
-  yield* refresh.pipe(Effect.repeat(renewal), Effect.forkScoped);
+  const write = <A, E>(operation: Effect.Effect<A, E>) => runWrite(scope, operation);
 
-  const post = (path: string, body?: MethodChange | { email: string; password: string }) => {
+  const post = Effect.fnUntraced(function* (
+    path: string,
+    body?: MethodChange | { email: string; password: string },
+  ) {
+    const previous = yield* SubscriptionRef.get(state);
     const request = HttpClientRequest.post(path);
 
-    return client
+    const response = yield* client
       .execute(body === undefined ? request : HttpClientRequest.bodyJsonUnsafe(request, body))
-      .pipe(Effect.mapError(() => unreachable));
-  };
+      .pipe(
+        Effect.mapError(
+          (cause) => new SessionFailure({ reason: "Unreachable", cause: Redacted.make(cause) }),
+        ),
+      );
 
-  const signedIn = (response: HttpClientResponse.HttpClientResponse) => {
-    announce(null);
+    return { response, previous };
+  });
 
-    return decode(response).pipe(
-      Effect.mapError(() => rejected),
-      Effect.flatMap(set),
+  const applySubmission = (
+    previous: SessionState,
+    response: HttpClientResponse.HttpClientResponse,
+    reason: "Rejected" | "Unconfirmed",
+  ) =>
+    decode(response).pipe(
+      Effect.tapError(() => refresh),
+      Effect.mapError((cause) => new SessionFailure({ reason, cause: Redacted.make(cause) })),
+      Effect.flatMap((session) => set(session, previous, "Submission")),
     );
-  };
 
   const signIn = Effect.fn("Session.signIn")(function* (
     email: string,
     password: Redacted.Redacted,
   ) {
-    const response = yield* post("/auth/login", { email, password: Redacted.value(password) });
+    const { response, previous } = yield* post("/auth/login", {
+      email,
+      password: Redacted.value(password),
+    });
 
     if (response.status >= 200 && response.status < 300) {
-      return yield* signedIn(response);
+      return yield* applySubmission(previous, response, "Rejected");
     }
 
     if (response.status === 401 || response.status === 429) {
       const failure = yield* HttpClientResponse.schemaBodyJson(LoginFailure)(response).pipe(
-        Effect.mapError(() => rejected),
+        Effect.mapError(
+          (cause) => new SessionFailure({ reason: "Rejected", cause: Redacted.make(cause) }),
+        ),
       );
 
-      if (failure._tag === "InvalidCredentials") {
-        return yield* Effect.fail("That email and password don't match an account.");
-      }
-
-      const seconds = failure.retryAfterSeconds;
-
-      return yield* Effect.fail(
-        seconds < 90
-          ? `Too many attempts. Try again in ${seconds} seconds.`
-          : `Too many attempts. Try again in ${Math.ceil(seconds / 60)} minutes.`,
-      );
+      return yield* Effect.fail(failure);
     }
 
     if (response.status === 503) {
-      return yield* Effect.fail(storageUnavailable);
+      return yield* new SessionFailure({ reason: "StorageUnavailable" });
     }
 
     if (response.status === 400) {
-      return yield* Effect.fail("Enter your email address and password.");
+      return yield* new SessionFailure({ reason: "MissingCredentials" });
     }
 
     if (response.status === 409) {
       yield* refresh;
 
-      return yield* Effect.fail("Password sign-in is off. Reload the page.");
+      return yield* new SessionFailure({ reason: "PasswordsOff" });
     }
 
-    return yield* Effect.fail(rejected);
-  });
+    return yield* new SessionFailure({ reason: "Rejected" });
+  }, write);
 
-  const providerError = (response: HttpClientResponse.HttpClientResponse, message: string) =>
+  const providerError = (response: HttpClientResponse.HttpClientResponse) =>
     response.status === 409
       ? response.text.pipe(
-          Effect.mapError(() => unreachable),
-          Effect.flatMap(Effect.fail),
+          Effect.mapError(
+            (cause) => new SessionFailure({ reason: "Unreachable", cause: Redacted.make(cause) }),
+          ),
+          Effect.flatMap((message) => Effect.fail(new SessionConflict({ message }))),
         )
-      : Effect.fail(response.status === 503 ? storageUnavailable : message);
+      : Effect.fail(
+          new SessionFailure({
+            reason: response.status === 503 ? "StorageUnavailable" : "Rejected",
+          }),
+        );
 
   const signInWithTailscale = post("/auth/tailscale").pipe(
-    Effect.flatMap((response) =>
+    Effect.flatMap(({ response, previous }) =>
       response.status >= 200 && response.status < 300
-        ? signedIn(response)
-        : providerError(response, rejected),
+        ? applySubmission(previous, response, "Rejected")
+        : providerError(response),
     ),
+    write,
   );
 
   const changeMethods = Effect.fn("Session.changeMethods")(function* (change: SessionChange) {
-    const check = "Reload and check the sign-in methods before you try again.";
-    const unconfirmed = "The hub didn't confirm the change. " + check;
+    const unconfirmed = (cause: unknown) =>
+      new SessionFailure({ reason: "Unconfirmed", cause: Redacted.make(cause) });
 
-    const response = yield* post(
+    const { response, previous } = yield* post(
       "/auth/methods",
       change._tag === "EnablePasswords"
         ? { ...change, password: Redacted.value(change.password) }
         : change,
-    ).pipe(Effect.mapError(() => unconfirmed));
+    ).pipe(Effect.mapError(unconfirmed));
 
     if (response.status >= 500) {
-      return yield* Effect.fail(
-        response.status === 503 ? "The hub couldn't access its data. " + check : unconfirmed,
-      );
+      return yield* new SessionFailure({
+        reason: response.status === 503 ? "StorageUnconfirmed" : "Unconfirmed",
+      });
     }
 
     if (response.status < 200 || response.status >= 300) {
-      return yield* providerError(response, "The hub didn't accept that change. Try again.");
+      return yield* providerError(response);
     }
 
-    return yield* decode(response).pipe(
-      Effect.mapError(() => unconfirmed),
-      Effect.flatMap(set),
-    );
-  });
+    return yield* applySubmission(previous, response, "Unconfirmed");
+  }, write);
 
   const signOut = client.post("/auth/logout").pipe(
     Effect.timeout("15 seconds"),
     Effect.flatMap(HttpClientResponse.filterStatus((status) => status === 204)),
     Effect.andThen(
       Effect.sync(() => {
-        announce(null);
+        announce({ owner: null, source: "Submission" });
         window.location.assign("/login");
       }),
     ),
+    write,
   );
 
   return {

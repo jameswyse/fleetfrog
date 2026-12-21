@@ -1,8 +1,9 @@
-import { Array, Effect, Predicate, Option, Redacted, Schema } from "effect";
+import { Array, Effect, Option, Redacted, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ChevronDown } from "lucide";
 
+import { sessionFailure } from "#/features/account/signInFailures.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
@@ -85,7 +86,12 @@ export class SaveUser extends Command.Service<SaveUser>()("web/SaveUser", {
         return request.pipe(
           Effect.match({
             onFailure: (error) =>
-              Message.Failed({ message: Predicate.isString(error) ? error : error.message }),
+              Message.Failed({
+                message:
+                  error._tag === "HubRequestFailed" || error._tag === "HubRequestUnconfirmed"
+                    ? error.message
+                    : sessionFailure(error, "changeMethods"),
+              }),
             onSuccess: () => Message.Saved(),
           }),
         );

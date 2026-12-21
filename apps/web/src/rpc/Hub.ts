@@ -6,6 +6,7 @@ import {
   Effect,
   Layer,
   Predicate,
+  Data,
   Result,
   Schedule,
   Schema,
@@ -27,6 +28,14 @@ import {
 import { dashboardSocket, isSchemaMismatch } from "./dashboardSocket.ts";
 import { runWrite } from "./runWrite.ts";
 import { SessionService, viewer } from "./SessionService.ts";
+
+const Failed = Schema.TaggedStruct("Failed", { message: Schema.String, retrying: Schema.Boolean });
+
+export const watchResult = <A extends Schema.Top>(value: A) =>
+  Schema.Union([Failed, Schema.TaggedStruct("Ready", { value })]);
+
+const feedFailure = (error: DashboardError, retrying: boolean) =>
+  Stream.make(Failed.make({ retrying, message: describeCause(Cause.fail(error)) }));
 
 const Snapshot = Schema.Struct({ fleet: Fleet, receivedAt: Schema.DateTimeUtc });
 
@@ -57,7 +66,17 @@ export class HubRequestUnconfirmed extends Schema.TaggedError<
 
 export type HubRequestError = HubRequestFailed | HubRequestUnconfirmed;
 
-export function requestError(cause: Cause.Cause<DashboardError | string>): HubRequestError {
+export class WriteRejected<const Reason> extends Data.TaggedError("WriteRejected")<{
+  readonly reason: Reason;
+}> {
+  constructor(reason: Reason) {
+    super({ reason });
+  }
+}
+
+type WriteError = DashboardError | WriteRejected<unknown>;
+
+export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
   const error = Cause.findError(cause);
 
   if (Result.isFailure(error)) {
@@ -66,16 +85,16 @@ export function requestError(cause: Cause.Cause<DashboardError | string>): HubRe
 
   const failure = error.success;
 
-  if (Predicate.isString(failure)) {
-    return new HubRequestFailed({ message: failure });
+  if (Predicate.isTagged(failure, "WriteRejected")) {
+    return failure;
   }
 
   return failure._tag === "RpcClientError" || failure._tag === "StorageUnavailable"
     ? new HubRequestUnconfirmed()
-    : new HubRequestFailed({ message: describeCause(Cause.fail(failure)) });
+    : new HubRequestFailed({ message: describeCause(Cause.fail<DashboardError>(failure)) });
 }
 
-type Write<A> = (client: DashboardClient) => Effect.Effect<A, DashboardError | string>;
+type Write<A, E> = (client: DashboardClient) => Effect.Effect<A, E>;
 
 export function makeHubClient(
   current: SubscriptionRef.SubscriptionRef<DashboardClient | null>,
@@ -89,7 +108,7 @@ export function makeHubClient(
     ),
   );
 
-  function run<A>(client: DashboardClient, call: Write<A>) {
+  function run<A, E extends WriteError>(client: DashboardClient, call: Write<A, E>) {
     return call(client).pipe(Effect.catchCause((cause) => Effect.fail(requestError(cause))));
   }
 
@@ -99,19 +118,34 @@ export function makeHubClient(
     return yield* run(yield* connected, call);
   });
 
-  const write = Effect.fn("Hub.write")(function* <A>(call: Write<A>) {
+  const write = Effect.fn("Hub.write")(function* <A, E extends WriteError>(call: Write<A, E>) {
     const client = yield* connected;
 
     return yield* runWrite(scope, run(client, call));
   });
 
-  function watch<A>(open: (rpc: DashboardClient) => Stream.Stream<A>) {
+  function watch<A>(open: (rpc: DashboardClient) => Stream.Stream<A, DashboardError>) {
     return SubscriptionRef.changes(current).pipe(
-      Stream.switchMap((rpc) =>
-        rpc === null
-          ? Stream.empty
-          : open(rpc).pipe(Stream.catchCauseIf(Cause.hasInterruptsOnly, () => Stream.empty)),
-      ),
+      Stream.switchMap((rpc) => {
+        if (rpc === null) {
+          return Stream.empty;
+        }
+
+        return Stream.suspend(() => open(rpc)).pipe(
+          Stream.map((value) => ({ _tag: "Ready" as const, value })),
+          Stream.catchIf(
+            (error) =>
+              error._tag === "StorageUnavailable" ||
+              (error._tag === "RpcClientError" && error.reason._tag !== "SocketCloseError"),
+            (error) => feedFailure(error, true),
+          ),
+          Stream.repeat(Schedule.spaced("2 seconds")),
+          Stream.catch((error) =>
+            error._tag === "RpcClientError" ? Stream.empty : feedFailure(error, false),
+          ),
+          Stream.catchCauseIf(Cause.hasInterruptsOnly, () => Stream.empty),
+        );
+      }),
     );
   }
 

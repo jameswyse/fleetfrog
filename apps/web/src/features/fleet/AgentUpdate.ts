@@ -81,18 +81,17 @@ export class UpdateAgents extends Command.Service<UpdateAgents>()("web/UpdateAge
                   return yield* Effect.fail(uncertain);
                 }
 
-                if (failures.length === 0) {
-                  return yield* Effect.void;
-                }
-
-                return yield* Effect.fail(
-                  `Couldn't start ${plural(failures.length, "update", "updates")}. Open the machine to try again.`,
-                );
+                return failures.length;
               }),
             )
             .pipe(
               Effect.match({
-                onSuccess: () => UpdateAllAgentsMessage.SucceededUpdateAgents(),
+                onSuccess: (count) =>
+                  count === 0
+                    ? UpdateAllAgentsMessage.SucceededUpdateAgents()
+                    : UpdateAllAgentsMessage.FailedUpdateAgents({
+                        message: `Couldn't start ${plural(count, "update", "updates")}. Open the machine to try again.`,
+                      }),
                 onFailure: ({ message }) => UpdateAllAgentsMessage.FailedUpdateAgents({ message }),
               }),
             ),

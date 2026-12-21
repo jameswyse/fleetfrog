@@ -1,6 +1,9 @@
 import { Schema } from "effect";
 
+import { storageUnavailable } from "#/rpc/dashboardClient.ts";
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
+
+import type { SessionError } from "#/rpc/SessionService.ts";
 
 const copy = {
   ProviderOff: "Signing in through a provider is off. Sign in another way.",
@@ -26,4 +29,43 @@ const isSignInFailure = Schema.is(SignInFailure);
 
 export function signInFailureMessage(failure: string | undefined): string | null {
   return failure !== undefined && isSignInFailure(failure) ? copy[failure] : null;
+}
+
+export function sessionFailure(error: SessionError, action: "login" | "changeMethods") {
+  switch (error._tag) {
+    case "InvalidCredentials":
+      return "That email and password don't match an account.";
+
+    case "TooManyAttempts": {
+      const seconds = error.retryAfterSeconds;
+
+      return seconds < 90
+        ? `Too many attempts. Try again in ${seconds} seconds.`
+        : `Too many attempts. Try again in ${Math.ceil(seconds / 60)} minutes.`;
+    }
+
+    case "SessionConflict":
+      return error.message;
+    case "SessionFailure":
+      return {
+        Unreachable: "Can't reach the hub. Check that it's running, then try again.",
+        Rejected:
+          action === "login"
+            ? "The hub didn't sign you in. Try again."
+            : "The hub didn't accept that change. Try again.",
+        StorageUnavailable: storageUnavailable,
+        MissingCredentials: "Enter your email address and password.",
+        PasswordsOff: "Password sign-in is off. Reload the page.",
+        Unconfirmed:
+          "The hub didn't confirm the change. Reload and check the sign-in methods before you try again.",
+        StorageUnconfirmed:
+          "The hub couldn't access its data. Reload and check the sign-in methods before you try again.",
+      }[error.reason];
+
+    default: {
+      const _exhaustive: never = error;
+
+      return _exhaustive;
+    }
+  }
 }

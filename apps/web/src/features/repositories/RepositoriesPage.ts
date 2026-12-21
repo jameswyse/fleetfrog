@@ -1,11 +1,12 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { pageEscape } from "#/ui/pageEscape.ts";
 
 import { findGridCell } from "./gridMessages.ts";
 import { CellTab } from "./panel/CellPanel.ts";
@@ -38,24 +39,10 @@ const Message = UiSchema.TaggedEnum({
   ChangedViewport: { narrow: Schema.Boolean },
 });
 
-export const EscapeSelection = Mount.makeStream(
+export const EscapeSelection = pageEscape(
   "EscapeSelection",
-  { args: {} },
-  (page: HTMLElement) =>
-    Stream.fromEventListener<KeyboardEvent>(window, "keydown").pipe(
-      Stream.filter(
-        (event) =>
-          event.key === "Escape" &&
-          !event.defaultPrevented &&
-          !event.isComposing &&
-          // oxlint-disable-next-line typescript/no-deprecated -- Safari can end composition with 229 after isComposing clears.
-          event.keyCode !== 229 &&
-          event.target instanceof Node &&
-          (page.contains(event.target) ||
-            (page.dataset.repositoryOpen === "fullscreen" && event.target === document.body)),
-      ),
-      Stream.map(() => Message.Closed()),
-    ),
+  Message.Closed(),
+  (page) => page.dataset.repositoryOpen === "fullscreen",
 );
 
 class ScrollToCell extends Command.Service<ScrollToCell>()("web/ScrollToCell", {

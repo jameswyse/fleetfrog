@@ -15,7 +15,7 @@ import {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { EditGrid, type GridEdit } from "./gridLayout.ts";
+import { EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 
 const triggerClass =
@@ -61,7 +61,7 @@ function changeView(edit: typeof GridEdit.Type) {
   return EditGrid.make({ edit }).pipe(
     Command.match({
       onSuccess: () => Component.noop,
-      onFailure: (error) => Message.FailedChangeViewLayout({ error }),
+      onFailure: (error) => Message.FailedChangeViewLayout({ error: layoutFailure(error) }),
     }),
   );
 }

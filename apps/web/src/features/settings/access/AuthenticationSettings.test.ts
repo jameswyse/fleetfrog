@@ -1,14 +1,19 @@
-import { Effect, Layer, Redacted, Stream, Queue } from "effect";
+import { Context, Schema, Deferred, Effect, Fiber, Layer, Redacted, Stream, Queue } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { sessionFailure } from "#/features/account/signInFailures.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
-import { testDashboard } from "#/rpc/testDashboard.ts";
-import { defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
+import { admin, testDashboard } from "#/rpc/testDashboard.ts";
+import { Session } from "@fleetfrog/protocol/dashboard/auth";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { defaultAuthSettings, UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthenticationSettings } from "./AuthenticationSettings.ts";
@@ -37,7 +42,7 @@ test("cancelling a method change clears the pending confirmation", () => {
 test("a failed authentication query offers no sign-in changes", () => {
   const scene = HtmlScene.start(AuthenticationSettings, {
     route: AppRoute.Authentication(),
-  }).loaded("auth", { _tag: "Failed", message: "Try again." });
+  }).loaded("auth", { _tag: "Failed", retrying: true, message: "Try again." });
 
   assert(scene.query(HtmlLocator.role("alert")));
   assert.equal(scene.query(Locator.text("Sign-in methods")), undefined);
@@ -57,8 +62,8 @@ test(
         session.signIn("ada@example.test", Redacted.make(crypto.randomUUID())),
       );
 
-      assert(error.includes("access its data"));
-      assert(error.includes("Try again"));
+      assert(sessionFailure(error, "login").includes("access its data"));
+      assert(sessionFailure(error, "login").includes("Try again"));
       const { hub, requests, write } = yield* testDashboard;
 
       const page = yield* HtmlPlay.make(AuthenticationSettings, {
@@ -152,6 +157,222 @@ test(
           yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
         }
       }
+    }),
+  ),
+);
+
+const encodeSession = Schema.encodeSync(Schema.toCodecJson(Session));
+
+const signedIn = Session.cases.SignedIn.make({
+  user: admin,
+  preferences: defaultPreferences,
+  repositoryLayout: unsavedRepositoryLayout,
+  methods: { passwords: true, provider: null, tailscale: null },
+});
+
+const tailnet = Session.cases.SignedIn.make({
+  ...signedIn,
+  methods: { ...signedIn.methods, tailscale: { identity: null } },
+  user: { ...admin, id: UserId.make(crypto.randomUUID()), linkedToTailscale: true },
+});
+
+const tab = Effect.fnUntraced(function* (client: HttpClient.HttpClient) {
+  const layer = SessionService.layer.pipe(
+    Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
+  );
+
+  const session = Context.get(yield* Layer.build(layer), SessionService);
+  yield* session.changes.pipe(
+    Stream.filter((current) => current._tag === "SignedIn"),
+    Stream.runHead,
+  );
+
+  return session;
+});
+
+test(
+  "a new sign-in hides the old account through a late settings reply and a failed lookup",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const replies = yield* Queue.unbounded<Response>();
+      const sent = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+
+      const client = HttpClient.make((request) =>
+        Effect.gen(function* () {
+          if (request.method === "POST") {
+            yield* Deferred.succeed(sent, undefined);
+            yield* Deferred.await(release);
+
+            return HttpClientResponse.fromWeb(request, Response.json(encodeSession(signedIn)));
+          }
+
+          return HttpClientResponse.fromWeb(request, yield* Queue.take(replies));
+        }),
+      ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+      const before = Session.cases.SignedIn.make({ ...signedIn, methods: tailnet.methods });
+      const after = Session.cases.SignedIn.make({ ...signedIn, user: tailnet.user });
+      yield* Queue.offer(replies, Response.json(encodeSession(before)));
+      const original = yield* tab(client);
+
+      const saving = yield* original
+        .changeMethods({ _tag: "DisableTailscale" })
+        .pipe(Effect.forkChild);
+
+      yield* Deferred.await(sent);
+      yield* Queue.offer(replies, Response.json(encodeSession(after)));
+      yield* tab(client);
+      yield* original.changes.pipe(
+        Stream.filter((state) => state._tag === "Loading"),
+        Stream.runHead,
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(saving);
+      assert.equal((yield* original.current)._tag, "Loading");
+      yield* Queue.offer(replies, new Response(null, { status: 503 }));
+      yield* original.changes.pipe(
+        Stream.filter((state) => state._tag === "Unreachable"),
+        Stream.runHead,
+      );
+      yield* original.replaceUser({ ...admin, displayName: "Changed" });
+      assert.equal((yield* original.current)._tag, "Unreachable");
+      yield* Queue.offer(replies, Response.json(encodeSession(after)));
+      yield* TestClock.adjust("2 seconds");
+      yield* original.changes.pipe(
+        Stream.filter((state) => state._tag !== "Unreachable"),
+        Stream.runHead,
+      );
+      assert.equal((yield* original.current)._tag, "AccountChanged");
+    }),
+  ),
+);
+
+test(
+  "a cookie change observed before the reply still lets the submitting tab switch accounts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sent = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let current = signedIn;
+
+      const client = HttpClient.make((request) =>
+        Effect.gen(function* () {
+          if (request.method === "POST") {
+            current = tailnet;
+            yield* Deferred.succeed(sent, undefined);
+            yield* Deferred.await(release);
+          }
+
+          return HttpClientResponse.fromWeb(request, Response.json(encodeSession(current)));
+        }),
+      ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+      const active = yield* tab(client);
+
+      const submission = yield* active
+        .changeMethods({ _tag: "EnableTailscale" })
+        .pipe(Effect.forkChild);
+
+      yield* Deferred.await(sent);
+      yield* tab(client);
+      yield* active.changes.pipe(
+        Stream.filter((state) => state._tag === "AccountChanged"),
+        Stream.runHead,
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(submission);
+      assert.deepEqual(yield* active.current, tailnet);
+    }),
+  ),
+);
+
+test(
+  "turning on Tailscale switches the submitting tab and clears the previous account in other tabs",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sent = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      let delay = false;
+
+      const client = HttpClient.make((request) =>
+        Effect.gen(function* () {
+          if (delay && request.method === "GET") {
+            yield* Deferred.succeed(sent, undefined);
+            yield* Deferred.await(release);
+          }
+
+          return HttpClientResponse.fromWeb(
+            request,
+            Response.json(encodeSession(request.method === "GET" ? signedIn : tailnet)),
+          );
+        }),
+      ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+      const sibling = yield* tab(client);
+      const active = yield* tab(client);
+      delay = true;
+      const refresh = yield* active.refresh.pipe(Effect.forkChild);
+      yield* Deferred.await(sent);
+      yield* active.changeMethods({ _tag: "EnableTailscale" });
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(refresh);
+      assert.deepEqual(yield* active.current, tailnet);
+      yield* sibling.changes.pipe(
+        Stream.filter((current) => current._tag === "AccountChanged"),
+        Stream.runHead,
+      );
+      assert.equal((yield* sibling.current)._tag, "AccountChanged");
+    }),
+  ),
+);
+
+test(
+  "a confirmed sign-in method change updates the session after navigating away",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sent = yield* Deferred.make<void>();
+      const confirmed = yield* Deferred.make<void>();
+
+      const client = HttpClient.make((request) =>
+        request.method === "GET"
+          ? Effect.succeed(
+              HttpClientResponse.fromWeb(request, Response.json(encodeSession(signedIn))),
+            )
+          : Deferred.succeed(sent, undefined).pipe(
+              Effect.andThen(Deferred.await(confirmed)),
+              Effect.as(
+                HttpClientResponse.fromWeb(
+                  request,
+                  Response.json({
+                    _tag: "Open",
+                    preferences: defaultPreferences,
+                    repositoryLayout: unsavedRepositoryLayout,
+                  }),
+                ),
+              ),
+            ),
+      ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+      yield* Effect.gen(function* () {
+        const session = yield* SessionService;
+        yield* session.changes.pipe(
+          Stream.filter((current) => current._tag === "SignedIn"),
+          Stream.runHead,
+        );
+        const page = yield* session.changeMethods({ _tag: "TurnOff" }).pipe(Effect.forkChild);
+        yield* Deferred.await(sent);
+        yield* Fiber.interrupt(page);
+        yield* Deferred.succeed(confirmed, undefined);
+        yield* session.changes.pipe(
+          Stream.filter((current) => current._tag === "Open"),
+          Stream.runHead,
+        );
+        assert.equal((yield* session.current)._tag, "Open");
+      }).pipe(
+        Effect.provide(SessionService.layer),
+        Effect.provideService(HttpClient.HttpClient, client),
+      );
     }),
   ),
 );

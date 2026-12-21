@@ -137,7 +137,7 @@ test("History distinguishes an empty history, no matches and an unavailable hist
   assert(scene.query(Locator.text("Loading…")));
   scene.loaded("page", { _tag: "Ready", value: { entries: [], hasMore: false } });
   assert(scene.query(Locator.text("No activity yet")));
-  scene.loaded("page", { _tag: "Failed", message: "Try again." });
+  scene.loaded("page", { _tag: "Failed", retrying: true, message: "Try again." });
   assert(scene.query(Locator.text("Try again.")));
 
   const filtered = HtmlScene.start(HistoryPage, { route: history }).loaded("page", {

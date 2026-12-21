@@ -4,7 +4,7 @@ import { HtmlScene, HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { Hub, LiveRuns } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { BatchId, RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -120,7 +120,7 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
   assert.deepEqual(scene.pending[0]?.command.args, {
     edit: { _tag: "Collapse", id: "group:" + group.id, collapsed: false },
   });
-  scene.fail(EditGrid, "Check your connection");
+  scene.fail(EditGrid, new HubRequestFailed({ message: "Check your connection" }));
   assert(scene.query(Locator.text("Check your connection")));
   scene.props({ ...props, layout: grouped, query: "SHOP" });
   scene.expect(work).toBeDisabled();

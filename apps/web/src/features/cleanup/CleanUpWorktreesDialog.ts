@@ -140,7 +140,10 @@ export const CleanUpWorktreesDialog = Html.component({
           ? snapshot.value
           : null;
 
-      const running = batchId !== null && finished === null && snapshot?._tag !== "Failed";
+      const retrying = snapshot?._tag === "Failed" && snapshot.retrying;
+
+      const running =
+        batchId !== null && finished === null && (snapshot?._tag !== "Failed" || retrying);
 
       const uncertain =
         model.uncertain || (finished !== null && finished.batch.counts.Interrupted > 0);
@@ -180,9 +183,12 @@ export const CleanUpWorktreesDialog = Html.component({
                     .class("flex items-center gap-2")
                     .children(
                       Spinner(h),
-                      `Removing ${plural(attempted, "worktree")}… You can close this dialog and check Activity later.`,
+                      retrying
+                        ? "Can't check progress. Retrying… You can close this dialog and check Activity later."
+                        : `Removing ${plural(attempted, "worktree")}… You can close this dialog and check Activity later.`,
                     ),
                 snapshot?._tag === "Failed" &&
+                  !retrying &&
                   h.p(
                     `FleetFrog stopped hearing about this clean-up. ${snapshot.message} Check Activity for details.`,
                   ),

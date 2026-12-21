@@ -4,15 +4,15 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { signInFailureMessage } from "#/features/account/signInFailures.ts";
+import { sessionFailure, signInFailureMessage } from "#/features/account/signInFailures.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
+import { save, SaveState, SaveStatus } from "../SaveState.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
-import { save, SaveState, SaveStatus } from "../useAutoSave.ts";
 import { LiveAuth } from "./liveAccess.ts";
 import { Method, MethodDialog } from "./MethodDialog.ts";
 import { UserDialog } from "./UserDialogs.ts";
@@ -38,7 +38,8 @@ class EnableProvider extends Command.Service<EnableProvider>()("web/EnableProvid
       (session) => () =>
         session.changeMethods({ _tag: "EnableProvider" }).pipe(
           Effect.match({
-            onFailure: (message) => SaveState.Failed({ message }),
+            onFailure: (error) =>
+              SaveState.Failed({ message: sessionFailure(error, "changeMethods") }),
             onSuccess: () => SaveState.Saved(),
           }),
         ),

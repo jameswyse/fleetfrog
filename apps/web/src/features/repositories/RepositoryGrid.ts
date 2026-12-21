@@ -8,7 +8,14 @@ import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
 import { FleetActions } from "./FleetActions.ts";
-import { Dragged, dropEdit, EditGrid, gridLayout, GridOptions } from "./gridLayout.ts";
+import {
+  Dragged,
+  dropEdit,
+  EditGrid,
+  layoutFailure,
+  gridLayout,
+  GridOptions,
+} from "./gridLayout.ts";
 import {
   cellRef,
   choose,
@@ -113,7 +120,7 @@ export const RepositoryGrid = Html.component({
           EditGrid.make({ edit }).pipe(
             Command.match({
               onSuccess: () => Component.noop,
-              onFailure: (error) => Message.Failed({ error }),
+              onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
             }),
           ),
         ),

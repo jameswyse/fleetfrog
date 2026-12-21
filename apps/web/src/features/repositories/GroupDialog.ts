@@ -4,6 +4,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Search } from "lucide";
 
+import { WriteRejected } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { gitHost } from "#/ui/gitHost.ts";
@@ -17,27 +18,24 @@ import {
   RepositoryGroupId,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
+import { LayoutError, layoutFailure } from "./gridLayout.ts";
 import { editGroup } from "./layoutChanges.ts";
 import { groupOf } from "./repositoryLayout.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
 import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-function duplicateName(name: string) {
-  return `You already have a group called ${name}.`;
-}
-
 function nameProblem(name: string, id: RepositoryGroupId, layout: RepositoryLayout) {
   const trimmed = name.trim();
 
   if (trimmed === "") {
-    return "Enter a name for the group.";
+    return new WriteRejected("EmptyName");
   }
 
   return layout.groups.some(
     (group) => group.id !== id && group.name.toLowerCase() === trimmed.toLowerCase(),
   )
-    ? duplicateName(trimmed)
+    ? new WriteRejected("DuplicateName")
     : null;
 }
 
@@ -61,7 +59,7 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
   Submitted: {},
   Saved: {},
-  Failed: { error: Schema.String },
+  Failed: { error: LayoutError },
 });
 
 const Events = UiSchema.TaggedEnum({ Closed: {} });
@@ -90,7 +88,7 @@ class SaveGroup extends Command.Service<SaveGroup>()("web/SaveGroup", {
       return service
         .change((current) => {
           if (!creating && !current.groups.some((group) => group.id === id)) {
-            return "This group no longer exists.";
+            return new WriteRejected("MissingGroup");
           }
 
           return nameProblem(name, id, current) ?? editGroup(current, edit);
@@ -143,9 +141,13 @@ export const GroupDialog = Html.component({
       Closed: ($) => $.emit(Events.Closed()),
       Saved: ($) => $.emit(Events.Closed()),
       Failed: ($, { error }) => {
-        const problem = duplicateName($.model.name.trim());
+        const message = layoutFailure(error);
 
-        const failure = error.toLowerCase() === problem.toLowerCase() ? { problem } : { error };
+        const failure =
+          error._tag === "WriteRejected" &&
+          (error.reason === "DuplicateName" || error.reason === "EmptyName")
+            ? { problem: message }
+            : { error: message };
 
         return $.evolve({ ...failure, saving: false }).run(
           HtmlCommand.focus(nameRef, () => Component.noop),
@@ -173,7 +175,9 @@ export const GroupDialog = Html.component({
                 creating: $.props.name === null,
               }),
             )
-          : $.evolve({ problem }).run(HtmlCommand.focus(nameRef, () => Component.noop));
+          : $.evolve({ problem: layoutFailure(problem) }).run(
+              HtmlCommand.focus(nameRef, () => Component.noop),
+            );
       },
     },
     view: (h, { name, query, members, problem, error, saving }) => {

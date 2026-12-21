@@ -9,9 +9,9 @@ import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Fleet, Machine, machineKind } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId, MachineKind } from "@fleetfrog/protocol/domain/machine";
 
+import { save, SaveState, SaveStatus } from "../settings/SaveState.ts";
 import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
 import { afterReport, latest } from "../settings/submittedValues.ts";
-import { save, SaveState, SaveStatus } from "../settings/useAutoSave.ts";
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
 

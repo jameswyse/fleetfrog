@@ -2,14 +2,14 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
 import { Button } from "#/ui/Button.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
+import { saveFailure, SaveStatus, SaveState } from "../settings/SaveState.ts";
 import { SettingsSection, SettingsRow } from "../settings/SettingsSection.ts";
-import { save, SaveStatus, SaveState } from "../settings/useAutoSave.ts";
 import { resizeAvatar } from "./resizeAvatar.ts";
 
 const PictureFile = Schema.NullOr(Schema.instanceOf(File));
@@ -30,7 +30,6 @@ const Message = UiSchema.TaggedEnum({
 
 const picker = Html.ref("Avatar", "input");
 const nameInput = Html.ref("ProfileName", "input");
-const unreadable = "That file isn't an image this browser can read.";
 
 class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
   args: { change: Change },
@@ -43,8 +42,8 @@ class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
       const session = yield* SessionService;
 
       return ({ change }) =>
-        save(
-          hub.write((client) =>
+        hub
+          .write((client) =>
             Effect.gen(function* () {
               if (change._tag === "Name") {
                 return yield* client.UpdateProfile({ displayName: change.displayName });
@@ -57,17 +56,27 @@ class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
                   ? null
                   : yield* Effect.tryPromise({
                       try: () => resizeAvatar(file),
-                      catch: () => unreadable,
+                      catch: () => new WriteRejected("UnreadableAvatar"),
                     });
 
               if (file !== null && avatar === null) {
-                return yield* Effect.fail(unreadable);
+                return yield* new WriteRejected("UnreadableAvatar");
               }
 
               return yield* client.SetAvatar({ avatar });
             }).pipe(Effect.flatMap(session.replaceUser)),
-          ),
-        );
+          )
+          .pipe(
+            Effect.match({
+              onSuccess: () => SaveState.Saved(),
+              onFailure: (error) =>
+                error._tag === "WriteRejected"
+                  ? SaveState.Failed({
+                      message: "Not saved. That file isn't an image this browser can read.",
+                    })
+                  : saveFailure(error),
+            }),
+          );
     }),
   );
 }

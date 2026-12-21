@@ -1,13 +1,26 @@
-import { Cause, Deferred, Effect, Exit, Fiber, Scope, Stream, SubscriptionRef } from "effect";
+import {
+  Cause,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Queue,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { RpcClient, RpcClientError, type RpcMessage } from "effect/rpc";
 import { Socket } from "effect/socket";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
+import { machine } from "#/features/actions/testActionTargets.ts";
 import { DashboardRpcs, Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { makeHubClient } from "./Hub.ts";
+import { testDashboard } from "./testDashboard.ts";
 
 import type { DashboardClient } from "./dashboardClient.ts";
 
@@ -28,14 +41,14 @@ const rpcConnection = Effect.gen(function* () {
 const pendingWrite = Effect.gen(function* () {
   const { client, connection, write, sent } = yield* rpcConnection;
 
-  const { request } = makeHubClient(
+  const hub = makeHubClient(
     yield* SubscriptionRef.make<DashboardClient | null>(client),
     yield* Effect.scope,
   );
 
-  const writing = yield* request((rpc) =>
-    rpc.UpdateCleanup({ change: { branch: "release", ignored: true } }),
-  ).pipe(Effect.result, Effect.forkChild);
+  const writing = yield* hub
+    .write((rpc) => rpc.UpdateCleanup({ change: { branch: "release", ignored: true } }))
+    .pipe(Effect.result, Effect.forkChild);
 
   const requestId = yield* Deferred.await(sent);
 
@@ -67,13 +80,13 @@ test(
         onFromClient: () => Effect.fail(closed),
       });
 
-      const { request } = makeHubClient(
+      const hub = makeHubClient(
         yield* SubscriptionRef.make<DashboardClient | null>(client),
         yield* Effect.scope,
       );
 
       const failure = yield* Effect.flip(
-        request((rpc) => rpc.UpdateCleanup({ change: { branch: "release", ignored: true } })),
+        hub.write((rpc) => rpc.UpdateCleanup({ change: { branch: "release", ignored: true } })),
       );
 
       assert.equal(failure._tag, "HubRequestUnconfirmed");
@@ -85,13 +98,22 @@ test(
 );
 
 test(
-  "cancelling a request delivers no result to the caller",
+  "closing a page interrupts its pending checkout inspection",
   testEffect(() =>
     Effect.gen(function* () {
-      const { writing } = yield* pendingWrite;
-      yield* Fiber.interrupt(writing);
-      const exit = yield* Fiber.await(writing);
+      const { hub, requests, interrupts } = yield* testDashboard;
+
+      const reading = yield* hub
+        .request((rpc) =>
+          rpc.InspectCheckout({ machineId: machine.id, path: "/work/app", worktree: null }),
+        )
+        .pipe(Effect.forkChild);
+
+      const request = yield* Queue.take(requests);
+      yield* Fiber.interrupt(reading);
+      const exit = yield* Fiber.await(reading);
       assert(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
+      assert.equal(yield* Queue.take(interrupts), request.id);
     }),
   ),
 );
@@ -134,16 +156,16 @@ test(
 );
 
 test(
-  "a request without a client fails before sending",
+  "a write without a client fails before sending",
   testEffect(() =>
     Effect.gen(function* () {
-      const { request } = makeHubClient(
+      const hub = makeHubClient(
         yield* SubscriptionRef.make<DashboardClient | null>(null),
         yield* Effect.scope,
       );
 
       const failure = yield* Effect.flip(
-        request((rpc) => rpc.UpdateCleanup({ change: { branch: "release", ignored: true } })),
+        hub.write((rpc) => rpc.UpdateCleanup({ change: { branch: "release", ignored: true } })),
       );
 
       assert.equal(failure._tag, "HubRequestFailed");
@@ -163,10 +185,7 @@ test(
       const firstEnded = yield* Deferred.make<void>();
 
       const users = yield* watch((rpc) =>
-        rpc.WatchUsers().pipe(
-          Stream.catch(() => Stream.empty),
-          Stream.ensuring(Deferred.succeed(firstEnded, undefined)),
-        ),
+        rpc.WatchUsers().pipe(Stream.ensuring(Deferred.succeed(firstEnded, undefined))),
       ).pipe(
         Stream.tap(() => Deferred.succeed(received, undefined)),
         Stream.take(2),
@@ -189,7 +208,10 @@ test(
         Effect.forkChild,
       );
 
-      assert.deepEqual(yield* Fiber.join(users), [[], []]);
+      assert.deepEqual(yield* Fiber.join(users), [
+        { _tag: "Ready", value: [] },
+        { _tag: "Ready", value: [] },
+      ]);
     }),
   ),
 );
@@ -233,6 +255,36 @@ test(
         requestId: yield* Deferred.await(original.sent),
         exit: Exit.succeed(undefined),
       });
+    }),
+  ),
+);
+
+test(
+  "a permission refusal stops the feed until the connection changes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, requests, write, current } = yield* testDashboard;
+      const replacement = yield* testDashboard;
+
+      const reading = yield* hub
+        .watch((client) => client.WatchUsers())
+        .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
+
+      const first = yield* Queue.take(requests);
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: first.id,
+        exit: Exit.fail(new Forbidden()),
+      });
+      yield* TestClock.adjust("4 seconds");
+      assert.equal(yield* Queue.size(requests), 0);
+      yield* SubscriptionRef.set(current, replacement.client);
+      const retry = yield* Queue.take(replacement.requests);
+      yield* replacement.write({ _tag: "Chunk", clientId: 0, requestId: retry.id, values: [[]] });
+      const [failure, recovered] = yield* Fiber.join(reading);
+      assert(failure?._tag === "Failed" && !failure.retrying);
+      assert.deepEqual(recovered, { _tag: "Ready", value: [] });
     }),
   ),
 );

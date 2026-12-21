@@ -33,10 +33,10 @@ const signedIn = {
   },
 };
 
-function sessions(logout: () => Effect.Effect<void>) {
+function sessions(logout: () => Effect.Effect<void>, read = () => signedIn) {
   const client = HttpClient.make((request, url) => {
     if (url.pathname === "/auth/session") {
-      return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(signedIn)));
+      return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(read())));
     }
 
     assert.equal(request.method, "POST");
@@ -61,6 +61,28 @@ const currentUser = Effect.gen(function* () {
 
   return current;
 });
+
+test(
+  "a session refresh that discovers a different account requires a reload",
+  testEffect(() => {
+    let current = signedIn;
+
+    return Effect.gen(function* () {
+      const session = yield* SessionService;
+      yield* currentUser;
+      current = { ...signedIn, user: { ...signedIn.user, id: crypto.randomUUID() } };
+      yield* session.refresh;
+      assert.equal((yield* session.current)._tag, "AccountChanged");
+    }).pipe(
+      Effect.provide(
+        sessions(
+          () => Effect.void,
+          () => current,
+        ),
+      ),
+    );
+  }),
+);
 
 test(
   "a 503 on sign-out leaves the current session in place and reports the failure",

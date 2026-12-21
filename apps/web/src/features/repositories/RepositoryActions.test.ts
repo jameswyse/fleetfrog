@@ -1,10 +1,10 @@
-import { Deferred, Effect, Predicate, Exit, Layer, Queue, Scope, Stream } from "effect";
+import { Deferred, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
-import { Hub, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
+import { Hub, HubRequestUnconfirmed, WriteRejected } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
@@ -43,7 +43,7 @@ function layer(changes: RepositoryLayout[], hub?: Pick<Hub["Service"], "request"
       change: (update) =>
         Effect.sync(() => {
           const updated = update(layout);
-          assert(!Predicate.isString(updated));
+          assert(!(updated instanceof WriteRejected));
           changes.push(updated);
         }),
     }),
@@ -140,7 +140,7 @@ test(
   "the menu waits for a group move before allowing another write and displays its failure",
   testEffect(() =>
     Effect.gen(function* () {
-      const decision = yield* Deferred.make<void, string>();
+      const decision = yield* Deferred.make<void, HubRequestUnconfirmed>();
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(RepositoryActions, props);
         yield* play.click(trigger);
@@ -161,7 +161,7 @@ test(
           return [attrs?.disabled, attrs?.["aria-disabled"]];
         });
 
-        yield* Deferred.fail(decision, error.message);
+        yield* Deferred.fail(decision, error);
         assert.equal(cloneDisabled, "");
         assert.deepEqual(
           disabled,
