@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { Array, Cause, Context, Effect, Layer, Schema, Semaphore } from "effect";
+import { Array, Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -15,6 +15,8 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { diagnostic } from "../hubTracing.ts";
+import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { ActiveProjects } from "../projects/active.ts";
 import { snapshot } from "../projects/snapshot.ts";
 import { sourceExclusions } from "./manage.ts";
@@ -24,6 +26,13 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const denied = HistoryReply.cases.Denied.make({});
 const held = HistoryReply.cases.Held.make({});
+
+const decodeSourceRequest = Schema.decodeUnknownOption(HistorySourceRequest);
+
+class InvalidSource extends Schema.TaggedError<InvalidSource, { readonly brand: unique symbol }>()(
+  "InvalidSource",
+  {},
+) {}
 const unavailable = HistoryReply.cases.Unavailable.make({});
 const empty = { pieces: 0, chain: "" };
 const position = (value: HistoryPosition) => HistoryReply.cases.Position.make({ position: value });
@@ -255,7 +264,10 @@ export class HistoryIngest extends Context.Service<
       const permits = yield* Semaphore.make(2);
 
       const handler = (schema: typeof HistoryKey | typeof HistoryBatch): Receive =>
-        Effect.fn(schema === HistoryKey ? "History.position" : "History.append")(
+        Effect.fn(
+          schema === HistoryKey ? "History.position" : "History.append",
+          diagnostic("history"),
+        )(
           function* (machine, payload) {
             if (store === null) {
               return denied;
@@ -283,33 +295,34 @@ export class HistoryIngest extends Context.Service<
               sql.withTransaction,
               Effect.provideService(SqlClient.SqlClient, sql),
               Effect.withTracerEnabled(false),
-              Effect.withSpan("History.transaction"),
+              Effect.withSpan("History.transaction", diagnostic("history")),
               permits.withPermits(1),
             );
           },
           Effect.catchTags({
             Denied: () => Effect.succeed(denied),
             Held: () => Effect.succeed(held),
-            SqlError: () => Effect.succeed(unavailable),
-            SchemaError: () => Effect.succeed(unavailable),
           }),
-          Effect.catchCauseIf(
-            (cause) => !Cause.hasInterrupts(cause),
-            () => Effect.succeed(unavailable),
+          Effect.catchTag(["SqlError", "SchemaError"], (error) =>
+            logStorageFailure(error).pipe(Effect.as(unavailable)),
           ),
           Effect.tap(recordOutcome),
         );
 
       return HistoryIngest.of({
-        source: Effect.fn("History.source")(
+        source: Effect.fn("History.source", diagnostic("history"))(
           function* (machine, payload) {
             if (store === null) {
               return null;
             }
 
-            const { source, version } = yield* Schema.decodeUnknownEffect(HistorySourceRequest)(
-              payload,
-            ).pipe(Effect.mapError(() => "Invalid" as const));
+            const input = decodeSourceRequest(payload);
+
+            if (Option.isNone(input)) {
+              return yield* new InvalidSource();
+            }
+
+            const { source, version } = input.value;
 
             const approval = sourceFor(machine, source).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
@@ -359,12 +372,14 @@ export class HistoryIngest extends Context.Service<
           },
           Effect.withTracerEnabled(false),
           Effect.tap(recordOutcome),
-          Effect.catch((error) =>
-            unavailableSource(error === "Invalid" ? "Invalid" : "Unavailable"),
+          Effect.catchTag("InvalidSource", () => unavailableSource("Invalid")),
+          Effect.catchTag(["SqlError", "SchemaError"], (error) =>
+            logStorageFailure(error).pipe(Effect.andThen(unavailableSource("Unavailable"))),
           ),
-          Effect.catchCauseIf(
-            (cause) => !Cause.hasInterrupts(cause),
-            () => unavailableSource("Unavailable"),
+          Effect.catchTag("ProjectError", (error) =>
+            Effect.logError("History source lookup failed", error.reason).pipe(
+              Effect.andThen(unavailableSource("Unavailable")),
+            ),
           ),
         ),
         position: handler(HistoryKey),

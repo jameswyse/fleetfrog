@@ -4,6 +4,7 @@ import { Cause, Context, Effect, Layer, Option, Schedule } from "effect";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
 import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
 import {
   EditProject,
   Handlers,
@@ -90,7 +91,10 @@ export const domainStore = Layer.effect(ProjectStore)(
         Effect.timeout("5 seconds"),
         Effect.mapError(() => unavailable),
       ),
-      execute: Effect.fn("Projects.commit")(function* (owner, edit) {
+      execute: Effect.fn(
+        "Projects.commit",
+        diagnostic("commit"),
+      )(function* (owner, edit) {
         const { projectId, commandId } = edit;
 
         const pathId = pathLinkId(edit);
@@ -125,7 +129,7 @@ export const domainStore = Layer.effect(ProjectStore)(
 
         const status = yield* view.get(owner, { atLeast: receipt, timeout: "2 seconds" }).pipe(
           Effect.timeout("2 seconds"),
-          Effect.withSpan("Projects.view"),
+          Effect.withSpan("Projects.view", diagnostic("step")),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterrupts(cause),
             () => Effect.fail(unavailable),

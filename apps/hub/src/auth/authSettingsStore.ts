@@ -1,13 +1,15 @@
 import { Context, Effect, Layer, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
-import { SqlClient, SqlError } from "effect/sql";
+import { SqlClient } from "effect/sql";
 
 import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { AuthSettings, defaultAuthSettings, isSignInOn } from "@fleetfrog/protocol/domain/user";
 
 import { HubConfig } from "../hubConfig.ts";
-import { JsonColumn } from "../persistence/database.ts";
+import { InvalidHubSetup, JsonColumn } from "../persistence/database.ts";
 
 import type { AuthSettingsView, SignInSwitches } from "@fleetfrog/protocol/domain/user";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 const AuthJson = JsonColumn(AuthSettings);
 const encodeAuth = Schema.encodeSync(AuthJson);
@@ -21,17 +23,19 @@ export class AuthSettingsStore extends Context.Service<
   AuthSettingsStore,
   {
     readonly settings: SubscriptionRef.SubscriptionRef<AuthSettings>;
-    readonly current: Effect.Effect<AuthSettings>;
-    readonly methods: Effect.Effect<SignInSwitches>;
+    readonly current: Effect.Effect<AuthSettings, StorageError>;
+    readonly methods: Effect.Effect<SignInSwitches, StorageError>;
     readonly overridden: boolean;
     readonly requiresSignIn: boolean;
     readonly modifyEffect: <A, R, E = never>(
       change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
-    ) => Effect.Effect<A, E, R>;
+    ) => Effect.Effect<A, E | StorageError, R>;
     readonly modify: <A>(
       change: (current: AuthSettings) => readonly [A, AuthSettings],
-    ) => Effect.Effect<A>;
-    readonly update: (change: (current: AuthSettings) => AuthSettings) => Effect.Effect<void>;
+    ) => Effect.Effect<A, StorageError>;
+    readonly update: (
+      change: (current: AuthSettings) => AuthSettings,
+    ) => Effect.Effect<void, StorageError>;
     readonly watch: Stream.Stream<Omit<AuthSettingsView, "icon">>;
   }
 >()("fleetfrog/AuthSettingsStore") {
@@ -43,7 +47,6 @@ export class AuthSettingsStore extends Context.Service<
       const current = sql`select auth_json from settings where id = 1`.pipe(
         Effect.flatMap(decodeRows),
         Effect.map(([stored]) => stored?.auth_json ?? defaultAuthSettings),
-        Effect.orDie,
       );
 
       const settings = yield* SubscriptionRef.make(yield* current);
@@ -52,7 +55,6 @@ export class AuthSettingsStore extends Context.Service<
         Effect.flatMap(
           Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ storage: Schema.String }))),
         ),
-        Effect.orDie,
       );
 
       const requiresSignIn = projects !== null || installation !== undefined;
@@ -61,18 +63,18 @@ export class AuthSettingsStore extends Context.Service<
         requiresSignIn &&
         (authModeOverride !== null || !isSignInOn(yield* SubscriptionRef.get(settings)))
       ) {
-        return yield* Effect.die(
-          new Error("Enable sign-in before starting Projects. Remove FLEETFROG_AUTH_MODE."),
-        );
+        return yield* new InvalidHubSetup({
+          message: "Enable sign-in before starting Projects. Remove FLEETFROG_AUTH_MODE.",
+        });
       }
 
       if (projects !== null) {
         if (installation === undefined) {
-          yield* sql`insert into project_installation (id,storage) values (1,${projects})`.pipe(
-            Effect.orDie,
-          );
+          yield* sql`insert into project_installation (id,storage) values (1,${projects})`;
         } else if (installation.storage !== projects) {
-          return yield* Effect.die(new Error("This hub already uses a different Projects store."));
+          return yield* new InvalidHubSetup({
+            message: "This hub already uses a different Projects store.",
+          });
         }
       }
 
@@ -81,7 +83,7 @@ export class AuthSettingsStore extends Context.Service<
           id: 1,
           polling_json: encodePolling(defaultPollingSettings),
           auth_json: encodeAuth(auth),
-        })} on conflict (id) do update set auth_json = excluded.auth_json`.pipe(Effect.orDie);
+        })} on conflict (id) do update set auth_json = excluded.auth_json`;
 
       const modifyEffect = <A, R, E>(
         change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
@@ -99,7 +101,7 @@ export class AuthSettingsStore extends Context.Service<
             yield* save(next);
 
             return [result, Option.some(next)] as const;
-          }).pipe(sql.withTransaction, Effect.catchIf(SqlError.isSqlError, Effect.die)),
+          }).pipe(sql.withTransaction),
         ).pipe(Effect.uninterruptible, Effect.withSpan("AuthSettingsStore.modify"));
 
       const modify = <A>(change: (current: AuthSettings) => readonly [A, AuthSettings]) =>

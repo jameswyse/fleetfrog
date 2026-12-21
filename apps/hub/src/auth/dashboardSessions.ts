@@ -7,10 +7,13 @@ import { SqlClient } from "effect/sql";
 import { NotSignedIn } from "@fleetfrog/protocol/dashboard/rpcs";
 import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
 
+import { diagnostic } from "../hubTracing.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { UserStore } from "./userStore.ts";
 
 import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 export const sessionCookie = "fleetfrog_session";
 export const sessionCookieLifetime = Duration.days(400);
@@ -38,16 +41,19 @@ export class DashboardSessions extends Context.Service<
     readonly viewer: (
       headers: Headers.Headers,
       intent?: "write",
-    ) => Effect.Effect<Viewer, NotSignedIn>;
-    readonly start: (userId: UserId) => Effect.Effect<string>;
-    readonly extend: (sessionHash: string) => Effect.Effect<void>;
-    readonly end: (sessionHash: string) => Effect.Effect<void>;
+    ) => Effect.Effect<Viewer, StorageError | NotSignedIn>;
+    readonly optionalViewer: (
+      headers: Headers.Headers,
+    ) => Effect.Effect<Option.Option<Viewer>, StorageError>;
+    readonly start: (userId: UserId) => Effect.Effect<string, StorageError>;
+    readonly extend: (sessionHash: string) => Effect.Effect<void, StorageError>;
+    readonly end: (sessionHash: string) => Effect.Effect<void, StorageError>;
     readonly endForUser: (
       userId: UserId,
       options?: { readonly except: string },
-    ) => Effect.Effect<void>;
-    readonly endAll: Effect.Effect<void>;
-    readonly endOthers: (sessionHash: string) => Effect.Effect<void>;
+    ) => Effect.Effect<void, StorageError>;
+    readonly endAll: Effect.Effect<void, StorageError>;
+    readonly endOthers: (sessionHash: string) => Effect.Effect<void, StorageError>;
     readonly connect: <A, E, R>(
       viewer: Viewer,
       socket: Effect.Effect<A, E, R>,
@@ -74,46 +80,54 @@ export class DashboardSessions extends Context.Service<
           ),
         );
 
-      yield* sql`delete from dashboard_sessions where expires_at < ${DateTime.formatIso(yield* DateTime.now)}`.pipe(
-        Effect.orDie,
-      );
+      yield* sql`delete from dashboard_sessions where expires_at < ${DateTime.formatIso(yield* DateTime.now)}`;
 
-      return {
-        viewer: Effect.fn("DashboardSessions.viewer")(function* (headers, intent) {
-          if (!isSignInOn(yield* auth.methods)) {
-            return { _tag: "Anyone" } as const;
-          }
+      const resolveViewer: DashboardSessions["Service"]["viewer"] = Effect.fn(
+        "DashboardSessions.viewer",
+        diagnostic("renameStep"),
+      )(function* (headers, intent) {
+        if (!isSignInOn(yield* auth.methods)) {
+          return { _tag: "Anyone" } as const;
+        }
 
-          const token = Headers.get(headers, "cookie").pipe(
-            Option.flatMap((header) =>
-              Option.fromUndefinedOr(Cookies.parseHeader(header)[sessionCookie]),
-            ),
-          );
+        const token = Headers.get(headers, "cookie").pipe(
+          Option.flatMap((header) =>
+            Option.fromUndefinedOr(Cookies.parseHeader(header)[sessionCookie]),
+          ),
+        );
 
-          if (Option.isNone(token)) {
-            return yield* new NotSignedIn();
-          }
+        if (Option.isNone(token)) {
+          return yield* new NotSignedIn();
+        }
 
-          const sessionHash = hashSessionToken(token.value);
+        const sessionHash = hashSessionToken(token.value);
 
-          const [session] = yield* sql`
+        const [session] = yield* sql`
               select user_id, role, expires_at
               from users join dashboard_sessions on users.id = dashboard_sessions.user_id
               where token_hash = ${sessionHash}
               ${intent === "write" ? sql`for key share of users, dashboard_sessions` : sql``}
-            `.pipe(Effect.flatMap(decodeRows), Effect.orDie);
+            `.pipe(Effect.flatMap(decodeRows));
 
-          if (session === undefined || (yield* DateTime.isPast(session.expires_at))) {
-            return yield* new NotSignedIn();
-          }
+        if (session === undefined || (yield* DateTime.isPast(session.expires_at))) {
+          return yield* new NotSignedIn();
+        }
 
-          return {
-            _tag: "SignedIn",
-            userId: session.user_id,
-            role: session.role,
-            sessionHash,
-          } as const;
-        }),
+        return {
+          _tag: "SignedIn",
+          userId: session.user_id,
+          role: session.role,
+          sessionHash,
+        } as const;
+      });
+
+      return {
+        viewer: resolveViewer,
+        optionalViewer: (headers) =>
+          resolveViewer(headers).pipe(
+            Effect.asSome,
+            Effect.catchTag("NotSignedIn", () => Effect.succeedNone),
+          ),
         start: Effect.fn("DashboardSessions.start")(function* (userId) {
           const token = randomBytes(32).toString("base64url");
 
@@ -122,7 +136,7 @@ export class DashboardSessions extends Context.Service<
             user_id: userId,
             created_at: DateTime.formatIso(yield* DateTime.now),
             expires_at: yield* expiry,
-          })}`.pipe(Effect.orDie);
+          })}`;
           yield* users.recordSignIn(userId);
 
           return token;
@@ -135,13 +149,11 @@ export class DashboardSessions extends Context.Service<
                   sql`update dashboard_sessions set expires_at = ${expiresAt} where token_hash = ${sessionHash}`,
               ),
             ),
-          Effect.orDie,
           Effect.asVoid,
         ),
         end: Effect.fn("DashboardSessions.end")(
           (sessionHash) =>
             sql`delete from dashboard_sessions where token_hash = ${sessionHash}`.pipe(
-              Effect.orDie,
               Effect.andThen(close((connection) => connection.sessionHash === sessionHash)),
             ),
           Effect.uninterruptible,
@@ -151,7 +163,6 @@ export class DashboardSessions extends Context.Service<
             delete from dashboard_sessions
             where user_id = ${userId} and token_hash != ${options?.except ?? ""}
           `.pipe(
-            Effect.orDie,
             Effect.andThen(
               sql.afterCommit(
                 close(
@@ -163,12 +174,10 @@ export class DashboardSessions extends Context.Service<
           ),
         ),
         endAll: sql`delete from dashboard_sessions`.pipe(
-          Effect.orDie,
           Effect.andThen(sql.afterCommit(close(() => true))),
         ),
         endOthers: Effect.fn("DashboardSessions.endOthers")((sessionHash) =>
           sql`delete from dashboard_sessions where token_hash != ${sessionHash}`.pipe(
-            Effect.orDie,
             Effect.andThen(
               sql.afterCommit(close((connection) => connection.sessionHash !== sessionHash)),
             ),

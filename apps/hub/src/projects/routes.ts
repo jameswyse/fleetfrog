@@ -1,4 +1,4 @@
-import { Cause, Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 
@@ -12,6 +12,12 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { approveSource, checkHistoryAccess, manageHistory } from "../history/manage.ts";
 import { readHistory } from "../history/read.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
+import { diagnostic } from "../hubTracing.ts";
+import {
+  logStorageFailure,
+  redactTransactionDefects,
+  type StorageError,
+} from "../persistence/storageFailure.ts";
 import { ActiveProjects } from "./active.ts";
 import { authorize, manageGrants, signedIn } from "./clientGrants.ts";
 import { forgetAppearance, manageDirectory } from "./directory.ts";
@@ -19,12 +25,16 @@ import { snapshot } from "./snapshot.ts";
 import { ProjectStore } from "./store.ts";
 
 const denied = new ProjectError({ reason: "Denied" });
+const unavailable = new ProjectError({ reason: "Unavailable" });
 const invalid = new ProjectError({ reason: "Invalid" });
 
 function post<A, R>(
   path: `/${string}`,
   operation: string,
-  handler: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<A, ProjectError, R>,
+  trace: ReturnType<typeof diagnostic> | undefined,
+  handler: (
+    request: HttpServerRequest.HttpServerRequest,
+  ) => Effect.Effect<A, ProjectError | StorageError, R>,
 ) {
   return HttpRouter.add(
     "POST",
@@ -43,8 +53,12 @@ function post<A, R>(
 
       return HttpServerResponse.jsonUnsafe(result, { headers: { "cache-control": "no-store" } });
     }).pipe(
+      redactTransactionDefects,
+      Effect.catchTag(["SqlError", "SchemaError"], (error) =>
+        logStorageFailure(error).pipe(Effect.andThen(Effect.fail(unavailable))),
+      ),
       Effect.tapError((error) => Effect.annotateCurrentSpan("fleetfrog.outcome", error.reason)),
-      Effect.withSpan(operation),
+      Effect.withSpan(operation, trace),
       Effect.catch(({ reason }) =>
         Effect.succeed(
           HttpServerResponse.empty({
@@ -59,6 +73,7 @@ function post<A, R>(
 const grants = post(
   "/rpc/projects/grants",
   "Projects.grant",
+  undefined,
   Effect.fnUntraced(function* (request) {
     const change = yield* HttpServerRequest.schemaBodyJson(GrantRequest, {
       onExcessProperty: "error",
@@ -68,11 +83,10 @@ const grants = post(
   }),
 );
 
-const unavailable = new ProjectError({ reason: "Unavailable" });
-
 const history = post(
   "/rpc/history",
   "History.request",
+  diagnostic("historyRequest"),
   Effect.fnUntraced(
     function* (request) {
       if (
@@ -122,44 +136,39 @@ const history = post(
             })
           : null;
 
-      return yield* sql
-        .withTransaction(
-          Effect.gen(function* () {
-            const reader = Schema.is(HistoryChange)(input)
-              ? { owner: yield* signedIn(request, "write"), projects: "all" as const }
-              : yield* authorize(request, "history");
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const reader = Schema.is(HistoryChange)(input)
+            ? { owner: yield* signedIn(request, "write"), projects: "all" as const }
+            : yield* authorize(request, "history");
 
-            const { owner } = reader;
+          const { owner } = reader;
 
-            yield* checkHistoryAccess();
+          yield* checkHistoryAccess();
 
-            if (input._tag === "Approve" || input._tag === "Move") {
-              if (prepared?.owner !== owner) {
-                return yield* denied;
-              }
-
-              return yield* prepared.operation;
+          if (input._tag === "Approve" || input._tag === "Move") {
+            if (prepared?.owner !== owner) {
+              return yield* denied;
             }
 
-            if (read) {
-              const result = yield* readHistory(reader, input);
+            return yield* prepared.operation;
+          }
 
-              if (!result) {
-                return yield* denied;
-              }
+          if (read) {
+            const result = yield* readHistory(reader, input);
 
-              return result;
+            if (!result) {
+              return yield* denied;
             }
 
-            return yield* manageHistory(owner, input);
-          }),
-        )
-        .pipe(Effect.catchTag(["SqlError", "SchemaError"], () => Effect.fail(unavailable)));
+            return result;
+          }
+
+          return yield* manageHistory(owner, input);
+        }),
+      );
     },
-    Effect.catchCauseIf(
-      (cause) => !Cause.hasInterrupts(cause) && Cause.hasDies(cause),
-      () => Effect.fail(unavailable),
-    ),
+
     Effect.withTracerEnabled(false),
   ),
 );
@@ -167,6 +176,7 @@ const history = post(
 const directory = post(
   "/rpc/projects/directory",
   "Projects.directory",
+  undefined,
   Effect.fnUntraced(function* (request) {
     const input = yield* HttpServerRequest.schemaBodyJson(
       Schema.Union([DirectoryRead, DirectoryChange]),
@@ -180,6 +190,7 @@ const directory = post(
 const operations = post(
   "/rpc/projects",
   "Projects.operation",
+  diagnostic("step"),
   Effect.fnUntraced(function* (request) {
     const input = yield* HttpServerRequest.schemaBodyJson(Schema.NullOr(ProjectCommand), {
       onExcessProperty: "error",

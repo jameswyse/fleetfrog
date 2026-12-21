@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, SubscriptionRef } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
@@ -38,7 +38,7 @@ export class InspectionRequests extends Context.Service<
 
       return {
         inspect: Effect.fn("InspectionRequests.inspect")(function* ({ machineId, path, worktree }) {
-          const agent = (yield* SubscriptionRef.get(sessions.online)).get(machineId);
+          const agent = (yield* sessions.online).get(machineId);
 
           if (agent === undefined) {
             return failed("The machine is offline.");

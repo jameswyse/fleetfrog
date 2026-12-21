@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { Headers, HttpRouter, HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -67,7 +67,7 @@ test(
         );
 
       yield* sql`alter table settings add constraint reject_auth check (auth_json is null)`;
-      assert(Exit.isFailure(yield* Effect.exit(setup())));
+      assert.equal((yield* setup()).status, 503);
       assert(Option.isNone(yield* users.findByEmail(email)));
       yield* sql`alter table settings drop constraint reject_auth`;
       assert.equal((yield* setup()).status, 200);
@@ -104,7 +104,7 @@ test(
 
       yield* sql`create function reject_delete() returns trigger language plpgsql as $$ begin raise exception 'unavailable'; end $$`;
       yield* sql`create trigger reject_delete before delete on dashboard_sessions for each statement execute function reject_delete()`;
-      assert(Exit.isFailure(yield* Effect.exit(disable())));
+      assert.equal((yield* disable()).status, 503);
       assert((yield* auth.methods).provider);
       yield* sql`drop trigger reject_delete on dashboard_sessions`;
       assert.equal((yield* disable()).status, 200);

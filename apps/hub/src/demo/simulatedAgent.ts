@@ -87,7 +87,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   const send = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     RpcClient.withHeaders(effect, headers).pipe(
-      Effect.catchCause((cause) => Effect.logWarning("A demo agent couldn't reach the hub", cause)),
+      Effect.catch(() => Effect.logWarning("A demo agent couldn't reach the hub")),
     );
 
   const report = (scan: ScanReport) => send(client.Report({ report: scan }));

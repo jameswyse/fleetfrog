@@ -1,10 +1,11 @@
-import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { defaultIntegrationSettings, IntegrationSettings } from "@fleetfrog/protocol/domain/t3Code";
 
 import { JsonColumn } from "../persistence/database.ts";
+import { storedSettings, type StoredSettings } from "./storedSettings.ts";
 
 const IntegrationsJson = JsonColumn(IntegrationSettings);
 const encodeIntegrations = Schema.encodeSync(IntegrationsJson);
@@ -16,10 +17,7 @@ const decodeRows = Schema.decodeUnknownEffect(
 
 export class IntegrationsStore extends Context.Service<
   IntegrationsStore,
-  {
-    readonly settings: SubscriptionRef.SubscriptionRef<IntegrationSettings>;
-    readonly update: (integrations: IntegrationSettings) => Effect.Effect<void>;
-  }
+  StoredSettings<IntegrationSettings>
 >()("fleetfrog/IntegrationsStore") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
@@ -27,30 +25,17 @@ export class IntegrationsStore extends Context.Service<
 
       const [stored] = yield* sql`select integrations_json from settings where id = 1`.pipe(
         Effect.flatMap(decodeRows),
-        Effect.orDie,
       );
 
-      const settings = yield* SubscriptionRef.make(
+      return yield* storedSettings(
         stored?.integrations_json ?? defaultIntegrationSettings,
+        (integrations) =>
+          sql`insert into settings ${sql.insert({
+            id: 1,
+            polling_json: encodePolling(defaultPollingSettings),
+            integrations_json: encodeIntegrations(integrations),
+          })} on conflict (id) do update set integrations_json = excluded.integrations_json`,
       );
-
-      return {
-        settings,
-        update: Effect.fn("IntegrationsStore.update")(
-          (integrations) =>
-            SubscriptionRef.updateEffect(settings, () =>
-              sql`insert into settings ${sql.insert({
-                id: 1,
-                polling_json: encodePolling(defaultPollingSettings),
-                integrations_json: encodeIntegrations(integrations),
-              })} on conflict (id) do update set integrations_json = excluded.integrations_json`.pipe(
-                Effect.orDie,
-                Effect.as(integrations),
-              ),
-            ),
-          Effect.uninterruptible,
-        ),
-      };
     }),
   );
 }
