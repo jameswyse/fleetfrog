@@ -7,6 +7,11 @@ import { UserId } from "../domain/user.ts";
 const Id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 export { SourceId };
 
+export const HistorySourceRequest = Schema.Struct({
+  source: SourceId,
+  version: Schema.optionalKey(Schema.Literal(3)),
+});
+
 export const HistorySource = Schema.Struct({
   owner: UserId,
   tool: HistoryTool,
