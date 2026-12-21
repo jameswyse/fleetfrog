@@ -9,15 +9,11 @@ import { isSignedOut, useRole, useSession } from "#/rpc/session.ts";
 import { Logo } from "#/ui/Logo.tsx";
 import { Spinner } from "#/ui/Spinner.tsx";
 import { agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
-import { outdatedT3Code } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { t3CodeNeedsAttention } from "../settings/integrations/t3CodeHealth.ts";
 import { HubStatus } from "./HubStatus.tsx";
 import { OutdatedNotice } from "./OutdatedNotice.tsx";
 import { UserMenu } from "./UserMenu.tsx";
-
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 const navigation = [
   { to: "/cleanup", label: "Cleanup", adminOnly: true },
@@ -48,19 +44,6 @@ function RunningIndicator() {
       </span>
     </Link>
   );
-}
-
-const settingsNotices = {
-  Problem: { dot: "bg-danger", label: "needs attention" },
-  Update: { dot: "bg-changes", label: "updates available" },
-} as const;
-
-function settingsNoticeOf(fleet: Fleet) {
-  if (t3CodeNeedsAttention(fleet)) {
-    return settingsNotices.Problem;
-  }
-
-  return agentsBehindHub(fleet) > 0 || outdatedT3Code(fleet) > 0 ? settingsNotices.Update : null;
 }
 
 export function AppShell() {
@@ -94,7 +77,7 @@ export function AppShell() {
   const signedOut = isSignedOut(session);
   const hub = useHub();
   const fleet = knownFleet(hub);
-  const settingsNotice = fleet === null ? null : settingsNoticeOf(fleet);
+  const updatesAvailable = fleet !== null && agentsBehindHub(fleet) > 0;
 
   useEffect(() => {
     if (signedOut) {
@@ -153,13 +136,13 @@ export function AppShell() {
                           className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink"
                         >
                           {label}
-                          {to === "/settings" && settingsNotice !== null && (
+                          {to === "/settings" && updatesAvailable && (
                             <>
                               <span
                                 aria-hidden="true"
-                                className={`size-1.5 rounded-full ${settingsNotice.dot}`}
+                                className="size-1.5 rounded-full bg-changes"
                               />
-                              <span className="sr-only">, {settingsNotice.label}</span>
+                              <span className="sr-only">, agent updates available</span>
                             </>
                           )}
                         </Link>

@@ -14,8 +14,6 @@ import { MachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
-import { T3CodeStatus } from "../domain/t3Code.ts";
-import { T3CodeUpdateOutcome } from "../domain/t3CodeUpdate.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { HistoryReply, HistorySource } from "./history.ts";
 
@@ -42,19 +40,11 @@ export const AgentSchedule = Schema.Struct({
 });
 export type AgentSchedule = typeof AgentSchedule.Type;
 
-export const T3CodeAgentSettings = Schema.Struct({
-  discoverProjects: Schema.Boolean,
-});
-export type T3CodeAgentSettings = typeof T3CodeAgentSettings.Type;
-
 export const HubCommand = Schema.TaggedUnion({
   Configure: {
     discoveryRoots: Schema.Array(Schema.String),
     schedule: AgentSchedule,
     archiveFolder: Schema.NullOr(Schema.String).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
-    t3Code: Schema.NullOr(T3CodeAgentSettings).pipe(
       Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
     ),
   },
@@ -70,7 +60,6 @@ export const HubCommand = Schema.TaggedUnion({
     ),
   },
   Update: { version: Schema.String },
-  UpdateT3Code: { version: Schema.String },
 });
 export type HubCommand = typeof HubCommand.Type;
 
@@ -89,7 +78,6 @@ export const ScanReport = Schema.TaggedUnion({
     completedAt: Schema.DateTimeUtc,
   },
   Trash: { items: ReportedList(TrashedCheckout) },
-  T3Code: { status: T3CodeStatus },
   Status: {
     changed: ReportedList(Checkout),
     removedPaths: ReportedList(ReportedText),
@@ -134,9 +122,6 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("TargetVersion", { success: Schema.Struct({ version: Schema.String }) }),
   Rpc.make("ReportUpdateFailure", {
     payload: { version: ReportedText, message: ReportedText },
-  }),
-  Rpc.make("ReportT3CodeUpdate", {
-    payload: { version: ReportedText, outcome: T3CodeUpdateOutcome },
   }),
 ).middleware(AgentAuthentication) {}
 

@@ -92,13 +92,10 @@ function removal(worktree: FinishedWorktree) {
 
 describe("cleanUpCheck", () => {
   test("removes a clean worktree still on its finished branch", () => {
-    assert.deepEqual(
-      cleanUpCheck({ worktree: header, inspection: ready({}), busy: false, finished: true }),
-      {
-        _tag: "Removable",
-        inspection: clean,
-      },
-    );
+    assert.deepEqual(cleanUpCheck({ worktree: header, inspection: ready({}), finished: true }), {
+      _tag: "Removable",
+      inspection: clean,
+    });
   });
 
   test("keeps a worktree that moved to another branch, gained changes, is locked or lost its disk", () => {
@@ -113,7 +110,6 @@ describe("cleanUpCheck", () => {
         cleanUpCheck({
           worktree: header,
           inspection: ready(changes),
-          busy: false,
           finished: true,
         })._tag,
     );
@@ -121,13 +117,11 @@ describe("cleanUpCheck", () => {
     assert.deepEqual(kept, ["Kept", "Kept", "Kept", "Kept", "Kept"]);
   });
 
-  test("keeps a worktree that T3 Code started working in or that stopped being finished after the dialog opened", () => {
-    const kept = [
-      { busy: true, finished: true },
-      { busy: false, finished: false },
-    ].map((state) => cleanUpCheck({ worktree: header, inspection: ready({}), ...state })._tag);
-
-    assert.deepEqual(kept, ["Kept", "Kept"]);
+  test("keeps a worktree that stopped being finished after the dialog opened", () => {
+    assert.equal(
+      cleanUpCheck({ worktree: header, inspection: ready({}), finished: false })._tag,
+      "Kept",
+    );
   });
 });
 

@@ -23,7 +23,6 @@ import { HistoryIngest } from "../history/ingest.ts";
 import { StoredServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
-import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { ProjectRoutes } from "./routes.ts";
 
@@ -50,18 +49,8 @@ export const installation = Effect.gen(function* () {
   yield* AuthSettingsStore.use((auth) =>
     auth.update((settings) => ({ ...settings, passwords: true })),
   ).pipe(
-    Effect.andThen(
-      IntegrationsStore.use((store) =>
-        store.update({
-          t3Code: { enabled: false, discoverProjects: false },
-        }),
-      ),
-    ),
     Effect.provide(
-      Layer.merge(AuthSettingsStore.layer, IntegrationsStore.layer).pipe(
-        Layer.provide(database),
-        Layer.provide(testHubConfig()),
-      ),
+      AuthSettingsStore.layer.pipe(Layer.provide(database), Layer.provide(testHubConfig())),
     ),
   );
 
