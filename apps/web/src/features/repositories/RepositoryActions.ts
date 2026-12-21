@@ -50,20 +50,18 @@ class PlaceRepository extends Command.Service<PlaceRepository>()("web/PlaceRepos
       RepositoryLayoutService,
       (service) =>
         ({ key, change }) =>
-          service
-            .change((layout) =>
-              change._tag === "Pin"
-                ? setPinned(layout, key, change.pinned)
-                : moveToGroup(layout, key, change.groupId),
-            )
-            .pipe(Effect.uninterruptible),
+          service.change((layout) =>
+            change._tag === "Pin"
+              ? setPinned(layout, key, change.pinned)
+              : moveToGroup(layout, key, change.groupId),
+          ),
     ),
   );
 }
 
 const Dialog = Schema.TaggedUnion({
-  Pull: Target.fields,
-  Clone: Target.fields,
+  Pull: { key: RepositoryKey },
+  Clone: { key: RepositoryKey },
   Group: { id: RepositoryGroupId },
 });
 
@@ -158,14 +156,14 @@ export const RepositoryActions = Html.component({
                   h,
                   ArrowDownToLine,
                   "Pull on every machine",
-                  Message.Opened({ dialog: { _tag: "Pull", fleet, repository } }),
+                  Message.Opened({ dialog: { _tag: "Pull", key: repository.key } }),
                   { busy, disabled: !canPull(fleet, scope) },
                 ),
                 MenuItem(
                   h,
                   FolderDown,
                   "Clone to another machine",
-                  Message.Opened({ dialog: { _tag: "Clone", fleet, repository } }),
+                  Message.Opened({ dialog: { _tag: "Clone", key: repository.key } }),
                   { busy, disabled: !canClone },
                 ),
                 h.div.class("my-1 border-t border-line"),
@@ -213,18 +211,17 @@ export const RepositoryActions = Html.component({
               ],
         }),
         dialog?._tag === "Pull" &&
+          dialog.key === repository.key &&
           PullDialog(h, {
             key: "pull",
-            props: {
-              fleet: dialog.fleet,
-              scope: { _tag: "Repository", repositoryKey: dialog.repository.key },
-            },
+            props: { fleet, scope },
             onEmit,
           }),
         dialog?._tag === "Clone" &&
+          dialog.key === repository.key &&
           CloneDialog(h, {
             key: "clone",
-            props: { fleet: dialog.fleet, repository: dialog.repository },
+            props: h.props,
             onEmit,
           }),
         dialog?._tag === "Group" &&

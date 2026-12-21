@@ -57,6 +57,15 @@ function destinations({ fleet, repository }: typeof Props.Type) {
     });
 }
 
+function selectedDestinations(
+  candidates: ReturnType<typeof destinations>,
+  chosen: ReadonlyArray<MachineId>,
+) {
+  return candidates.filter(
+    ({ machine, blocked }) => blocked === null && chosen.includes(machine.id),
+  );
+}
+
 export const CloneDialog = Html.component({
   name: "CloneDialog",
   props: Props,
@@ -89,9 +98,9 @@ export const CloneDialog = Html.component({
 
         const { fleet, repository } = $.props;
 
-        const targets = destinations($.props)
-          .filter(({ machine, blocked }) => blocked === null && $.model.chosen.includes(machine.id))
-          .map(({ machine, draft }) => ({ machine, draft: $.model.drafts[machine.id] ?? draft }));
+        const targets = selectedDestinations(destinations($.props), $.model.chosen).map(
+          ({ machine, draft }) => ({ machine, draft: $.model.drafts[machine.id] ?? draft }),
+        );
 
         const problems = targets.flatMap(({ machine, draft }) => {
           const problem = draftProblem({ machine, draft, repositories: fleet.repositories });
@@ -126,7 +135,7 @@ export const CloneDialog = Html.component({
     view: (h, model) => {
       const { repository } = h.props;
       const candidates = destinations(h.props);
-      const count = model.chosen.length;
+      const count = selectedDestinations(candidates, model.chosen).length;
 
       return ActionForm(h, {
         ...model,

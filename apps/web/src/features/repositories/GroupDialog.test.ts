@@ -1,9 +1,10 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Predicate, Exit, Layer, Queue, Stream } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
   defaultRepositoryLayout,
@@ -14,7 +15,10 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { repository } from "../actions/testActionTargets.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+import { testLayoutDashboard } from "../projects/testLayoutDashboard.ts";
 import { GroupDialog } from "./GroupDialog.ts";
+
+import type { Component } from "effect/ui";
 
 const other = {
   id: RepositoryGroupId.make("aaaaaaaa-0000-4000-8000-000000000001"),
@@ -86,7 +90,13 @@ test(
           Layer.mock(RepositoryLayoutService, {
             change: (update) =>
               Effect.suspend(() => {
-                changes.push(update(layout));
+                const updated = update(layout);
+
+                if (Predicate.isString(updated)) {
+                  return Effect.fail(updated);
+                }
+
+                changes.push(updated);
 
                 return changes.length === 1 ? Effect.fail("Check your connection") : Effect.void;
               }),
@@ -131,7 +141,9 @@ test(
             current: Effect.succeed(current),
             change: (update) =>
               Effect.sync(() => {
-                changes.push(update(current));
+                const updated = update(current);
+                assert(!Predicate.isString(updated));
+                changes.push(updated);
               }),
           }),
         ).pipe(Layer.provideMerge(TestHost.layer())),
@@ -163,7 +175,13 @@ test(
           Layer.mock(RepositoryLayoutService, {
             change: (update) =>
               Effect.suspend(() => {
-                changes.push(update(changes.at(-1) ?? layout));
+                const updated = update(changes.at(-1) ?? layout);
+
+                if (Predicate.isString(updated)) {
+                  return Effect.fail(updated);
+                }
+
+                changes.push(updated);
 
                 return changes.length === 1 ? Effect.fail("Check the result") : Effect.void;
               }),
@@ -174,39 +192,73 @@ test(
   }),
 );
 
+const connectedEditor = Effect.fn("connectedEditor")(function* (
+  opening: Component.Props<typeof GroupDialog>,
+  initial: RepositoryLayout = defaultRepositoryLayout,
+) {
+  const { service, requests, write } = yield* testLayoutDashboard(initial);
+
+  const play = yield* HtmlPlay.make(GroupDialog, opening).pipe(
+    Effect.provide(
+      CurrentLayout.layer.pipe(Layer.provideMerge(Layer.succeed(RepositoryLayoutService, service))),
+    ),
+  );
+
+  const conflict = Effect.fn("conflict")(function* (latest: RepositoryLayout) {
+    const request = yield* Queue.take(requests);
+    yield* write({
+      _tag: "Exit",
+      clientId: 0,
+      requestId: request.id,
+      exit: Exit.fail(new RepositoryLayoutChanged({ current: { layout: latest, revision: 1 } })),
+    });
+  });
+
+  return { play, service, requests, conflict };
+});
+
+test(
+  "a group name taken in another tab during save keeps the editor open without a duplicate write",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, service, requests, conflict } = yield* connectedEditor(props);
+      yield* play.type(name, "tools");
+      yield* play.click(create);
+      yield* play.type(name, "Tools");
+      yield* conflict(layout);
+      yield* play.expect(Locator.text("already have a group")).toExist();
+      assert.equal(play.root.get(name).attrs?.["aria-invalid"], "true");
+      assert.deepEqual(play.root.emitted, []);
+      assert.deepEqual(yield* service.current, layout);
+      assert.equal(yield* Queue.size(requests), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 test(
   "saving after a concurrent deletion leaves the moved repository in its new group",
-  testEffect(() => {
-    const moved = { ...other, id: props.id, name: "Work" };
-    const latest = { ...layout, groups: [moved] };
-    const changes: RepositoryLayout[] = [];
+  testEffect(() =>
+    Effect.gen(function* () {
+      const moved = { ...other, id: props.id, name: "Work" };
+      const latest = { ...layout, groups: [moved] };
 
-    return Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(GroupDialog, {
-        ...props,
-        id: other.id,
-        name: other.name,
-        initialMembers: other.repositories,
-      });
+      const { play, service, requests, conflict } = yield* connectedEditor(
+        {
+          ...props,
+          id: other.id,
+          name: other.name,
+          initialMembers: other.repositories,
+        },
+        layout,
+      );
 
       yield* play.type(name, "Team");
       yield* play.click(HtmlLocator.role("button", { name: "Save" }));
-      assert.deepEqual(changes.at(-1), latest);
-      assert.deepEqual(play.root.emitted, []);
+      yield* conflict(latest);
       yield* play.expect(Locator.text("no longer exists")).toExist();
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          CurrentLayout.toLayer(() => Stream.make(layout).pipe(Stream.concat(Stream.never))),
-          Layer.mock(RepositoryLayoutService, {
-            current: Effect.succeed(latest),
-            change: (update) =>
-              Effect.sync(() => {
-                changes.push(update(latest));
-              }),
-          }),
-        ).pipe(Layer.provideMerge(TestHost.layer())),
-      ),
-    );
-  }),
+      assert.deepEqual(play.root.emitted, []);
+      assert.deepEqual(yield* service.current, latest);
+      assert.equal(yield* Queue.size(requests), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
 );

@@ -21,20 +21,23 @@ import { editGroup } from "../projects/layoutChanges.ts";
 import { groupOf } from "../projects/projectLayout.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
 
-import type {
-  RepositoryGroup,
-  RepositoryLayout,
-} from "@fleetfrog/protocol/domain/repositoryLayout";
+import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-function nameProblem(name: string, others: ReadonlyArray<RepositoryGroup>) {
+function duplicateName(name: string) {
+  return `You already have a group called ${name}.`;
+}
+
+function nameProblem(name: string, id: RepositoryGroupId, layout: RepositoryLayout) {
   const trimmed = name.trim();
 
   if (trimmed === "") {
     return "Enter a name for the group.";
   }
 
-  return others.some((group) => group.name.toLowerCase() === trimmed.toLowerCase())
-    ? `You already have a group called ${trimmed}.`
+  return layout.groups.some(
+    (group) => group.id !== id && group.name.toLowerCase() === trimmed.toLowerCase(),
+  )
+    ? duplicateName(trimmed)
     : null;
 }
 
@@ -84,25 +87,19 @@ class SaveGroup extends Command.Service<SaveGroup>()("web/SaveGroup", {
         removed: touched.filter((key) => !members.includes(key)),
       };
 
-      const exists = (layout: RepositoryLayout) => layout.groups.some((group) => group.id === id);
-
       return service
-        .change((current) => (creating || exists(current) ? editGroup(current, edit) : current))
+        .change((current) => {
+          if (!creating && !current.groups.some((group) => group.id === id)) {
+            return "This group no longer exists.";
+          }
+
+          return nameProblem(name, id, current) ?? editGroup(current, edit);
+        })
         .pipe(
-          Effect.andThen(() =>
-            creating
-              ? Effect.void
-              : service.current.pipe(
-                  Effect.flatMap((current) =>
-                    exists(current) ? Effect.void : Effect.fail("This group no longer exists."),
-                  ),
-                ),
-          ),
           Effect.match({
             onSuccess: () => Message.Saved(),
             onFailure: (error) => Message.Failed({ error }),
           }),
-          Effect.uninterruptible,
         );
     }),
   );
@@ -145,7 +142,15 @@ export const GroupDialog = Html.component({
         }),
       Closed: ($) => $.emit(Events.Closed()),
       Saved: ($) => $.emit(Events.Closed()),
-      Failed: ($, { error }) => $.evolve({ error, saving: false }),
+      Failed: ($, { error }) => {
+        const problem = duplicateName($.model.name.trim());
+
+        return error.toLowerCase() === problem.toLowerCase()
+          ? $.evolve({ problem, saving: false }).run(
+              HtmlCommand.focus(nameRef, () => Component.noop),
+            )
+          : $.evolve({ error, saving: false });
+      },
       Submitted: ($) => {
         const { layout } = $.queries;
 
@@ -156,10 +161,7 @@ export const GroupDialog = Html.component({
         const { id } = $.props;
         const { name, members, touched } = $.model;
 
-        const problem = nameProblem(
-          name,
-          layout.value.groups.filter((group) => group.id !== id),
-        );
+        const problem = nameProblem(name, id, layout.value);
 
         return problem === null
           ? $.evolve({ saving: true, error: null }).run(

@@ -10,7 +10,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ActionEvents } from "./ActionForm.ts";
 import { CloneDialog } from "./CloneDialog.ts";
 import { StartBatch, startBatch } from "./StartBatch.ts";
-import { fleet, machine, repository } from "./testActionTargets.ts";
+import { checkout, fleet, machine, repository } from "./testActionTargets.ts";
 
 const clone = HtmlLocator.role("button", { name: "Clone" });
 
@@ -81,14 +81,14 @@ test("clone validates the chosen machine and focuses its invalid folder, then re
   scene.click(clone).resolve(StartBatch, batchId).emitted(ActionEvents.Started({ batchId }));
 });
 
-test("clone keeps destinations separate and submits only the chosen machines", () => {
-  const laptop = {
-    ...machine,
-    id: MachineId.make("cccccccc-0000-4000-8000-000000000000"),
-    customName: "laptop",
-    discoveryRoots: [{ path: "/code", status: "Folder" }],
-  } as const;
+const laptop = {
+  ...machine,
+  id: MachineId.make("cccccccc-0000-4000-8000-000000000000"),
+  customName: "laptop",
+  discoveryRoots: [{ path: "/code", status: "Folder" }],
+} as const;
 
+test("clone keeps destinations separate and submits only the chosen machines", () => {
   const scene = HtmlScene.start(CloneDialog, {
     fleet: { ...fleet, machines: [machine, other, laptop] },
     repository,
@@ -112,6 +112,63 @@ test("clone keeps destinations separate and submits only the chosen machines", (
           { machineId: other.id, destination: "/work/first" },
           { machineId: laptop.id, destination: "/code/second" },
         ],
+      }),
+    );
+});
+
+test("clone counts and submits only the destinations still available after a scan", () => {
+  const machines = [machine, other, laptop];
+  const scene = HtmlScene.start(CloneDialog, { fleet: { ...fleet, machines }, repository });
+  scene
+    .click(mini)
+    .type(name, "copy")
+    .click(HtmlLocator.role("checkbox", { name: "laptop" }));
+  const multiple = HtmlLocator.role("button", { name: "Clone to 2 machines" });
+  assert(scene.query(multiple));
+
+  const scanned = {
+    ...repository,
+    checkouts: [...repository.checkouts, { machineId: laptop.id, checkout }],
+  };
+
+  scene.props({ fleet: { ...fleet, machines, repositories: [scanned] }, repository: scanned });
+  assert.equal(scene.query(multiple), undefined);
+  scene.click(clone).expectExact(
+    startBatch({
+      _tag: "Clone",
+      repositoryKey: repository.key,
+      targets: [{ machineId: other.id, destination: "/work/copy" }],
+    }),
+  );
+});
+
+test("an offline machine keeps its destination editable but stays out of the clone batch", () => {
+  const scene = HtmlScene.start(CloneDialog, {
+    fleet: { ...fleet, machines: [machine, other, laptop] },
+    repository,
+  });
+
+  scene
+    .click(mini)
+    .type(name, "copy")
+    .click(HtmlLocator.role("checkbox", { name: "laptop" }));
+  scene.props({
+    fleet: {
+      ...fleet,
+      machines: [machine, { ...other, connection: { _tag: "Offline", lastSeenAt: null } }, laptop],
+    },
+    repository,
+  });
+  const folder = HtmlLocator.role("textbox", { name: "New folder inside /work" });
+  assert.equal(HtmlLocator.value(scene.get(folder)), "copy");
+  scene
+    .type(folder, "draft")
+    .click(clone)
+    .expectExact(
+      startBatch({
+        _tag: "Clone",
+        repositoryKey: repository.key,
+        targets: [{ machineId: laptop.id, destination: "/code/shop" }],
       }),
     );
 });

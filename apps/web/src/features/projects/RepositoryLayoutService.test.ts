@@ -1,55 +1,17 @@
-import { Context, Effect, Exit, Fiber, Layer, Queue, Stream, SubscriptionRef } from "effect";
-import { RpcClient, type RpcGroup, type RpcMessage } from "effect/rpc";
+import { Effect, Exit, Fiber, Queue, Stream, SubscriptionRef } from "effect";
 import { assert, test } from "ubqtest";
 
-import { Hub, makeHubClient } from "#/rpc/Hub.ts";
-import { SessionService, type SessionState } from "#/rpc/SessionService.ts";
-import { DashboardRpcs, RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
-import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
-import {
-  defaultRepositoryLayout,
-  unsavedRepositoryLayout,
-} from "@fleetfrog/protocol/domain/repositoryLayout";
+import { RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
+import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
-
-import type { DashboardClient } from "#/rpc/dashboardClient.ts";
-
-type Request = RpcMessage.Request<RpcGroup.Rpcs<typeof DashboardRpcs>>;
-
-const session: SessionState = {
-  _tag: "Open",
-  preferences: defaultPreferences,
-  repositoryLayout: unsavedRepositoryLayout,
-};
+import { testLayoutDashboard } from "./testLayoutDashboard.ts";
 
 test(
   "a layout edit preserves a newer sort order saved in another tab",
   testEffect(() =>
     Effect.gen(function* () {
-      const requests = yield* Queue.unbounded<Request>();
-
-      const { client, write } = yield* RpcClient.makeNoSerialization(DashboardRpcs, {
-        onFromClient: ({ message }) =>
-          message._tag === "Request"
-            ? Queue.offer(requests, message).pipe(Effect.asVoid)
-            : Effect.void,
-      });
-
-      const current = yield* SubscriptionRef.make<DashboardClient | null>(client);
-
-      const services = RepositoryLayoutService.layer.pipe(
-        Layer.provide([
-          Layer.mock(Hub, makeHubClient(current, yield* Effect.scope)),
-          Layer.mock(SessionService, {
-            current: Effect.succeed(session),
-            changes: Stream.make(session),
-          }),
-        ]),
-      );
-
-      const service = Context.get(yield* Layer.build(services), RepositoryLayoutService);
+      const { service, requests, write } = yield* testLayoutDashboard();
 
       const saving = yield* service
         .change((layout) => ({ ...layout, groupByOwner: true }))
@@ -74,6 +36,52 @@ test(
       });
       yield* Fiber.join(saving);
       assert.deepEqual(yield* service.current, expected);
+    }),
+  ),
+);
+
+test(
+  "a queued layout save survives navigation and reaches the original hub after the preceding save",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests, write, current } = yield* testLayoutDashboard();
+
+      const saving = yield* service
+        .change((layout) => ({ ...layout, sort: "updated" }))
+        .pipe(Effect.forkChild);
+
+      const first = yield* Queue.take(requests);
+
+      const page = yield* service
+        .change((layout) => ({ ...layout, groupByOwner: true }))
+        .pipe(Effect.forkChild);
+
+      yield* service.changes.pipe(
+        Stream.filter((layout) => layout.groupByOwner),
+        Stream.runHead,
+      );
+      yield* Fiber.interrupt(page);
+      assert.equal((yield* service.current).groupByOwner, true);
+      yield* SubscriptionRef.set(current, null);
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: first.id,
+        exit: Exit.succeed({ revision: 1 }),
+      });
+      yield* Fiber.join(saving);
+      const next = yield* Queue.take(requests);
+      assert.deepEqual(next.payload, {
+        layout: { ...defaultRepositoryLayout, sort: "updated", groupByOwner: true },
+        revision: 1,
+      });
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: next.id,
+        exit: Exit.succeed({ revision: 2 }),
+      });
     }),
   ),
 );
