@@ -15,6 +15,8 @@ async function post(path, body, headers = {}, status = 200) {
   return response;
 }
 
+class ProjectsUnavailable extends Error {}
+
 let rpcId = 0;
 
 async function rpc(tag, payload, headers, expectedError) {
@@ -77,9 +79,13 @@ async function rpc(tag, payload, headers, expectedError) {
         "ProjectNotVisible",
       ].find((name) => name === reason);
 
-      assert.fail(
-        `${tag} failed after ${Math.round(performance.now() - started)} ms (${category ?? "unknown failure"})`,
-      );
+      const failure = `${tag} failed after ${Math.round(performance.now() - started)} ms (${category ?? "unknown failure"})`;
+
+      if (exit._tag === "Failure" && cause.length === 1 && category === "ProjectsUnavailable") {
+        throw new ProjectsUnavailable(failure);
+      }
+
+      assert.fail(failure);
     }
 
     return exit.value;
@@ -139,6 +145,22 @@ if (phase === "owner") {
       headers,
       expectedError,
     );
+  }
+
+  async function replay(command, cookie) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await create(command, { cookie });
+      } catch (error) {
+        if (!(error instanceof ProjectsUnavailable) || attempt === 6) {
+          throw error;
+        }
+
+        const delay = 2 ** attempt;
+        process.stderr.write(`${error.message}. Retrying the original command in ${delay} s.\n`);
+        await new Promise((resolve) => setTimeout(resolve, delay * 1000));
+      }
+    }
   }
 
   function sessionText(name) {
@@ -228,7 +250,7 @@ if (phase === "owner") {
     await rpc("ReadProjects", {}, revoked, "Denied");
     await create(command, revoked, "Denied");
     const before = await readProject(cookie, command.projectId);
-    const receipt = await create(command, { cookie });
+    const receipt = await replay(command, cookie);
     assert.equal(receipt.revision, 1);
     assert.notEqual(receipt.status, "Unchanged", "Recovery lost the original receipt");
     const after = await readProject(cookie, command.projectId);
