@@ -60,7 +60,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: ${{ runner.temp }}/earlier
       - run: pnpm exec docker pull postgres:17
-      - run: pnpm exec docker pull node:26.13.1-trixie-slim
       - run: |
           pnpm exec docker build -f "$RUNNER_TEMP/earlier/apps/hub/Dockerfile" -t fleetfrog-hub:v1 "$RUNNER_TEMP/earlier"
           pnpm exec docker save -o "$RUNNER_TEMP/earlier.tar" fleetfrog-hub:v1

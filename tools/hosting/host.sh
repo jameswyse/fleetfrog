@@ -133,7 +133,7 @@ manifest() {
 }
 
 abandon_backup() {
-  rm -rf -- "$backup" || true
+  rm -rf -- "$backup" "$state/backup" || true
   if [[ $replicas != 0 ]]; then
     scale_apps 1
     wait_for_hub
