@@ -45,6 +45,7 @@ testOwner(
     await leaf.press("Space");
     await button(screen, "Save changes").click();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await expect(screen.getByText("Changes saved.", { exact: true })).toBeVisible();
     await browser.reload();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
     await expect(button(screen, "Orchard")).toBeVisible();
