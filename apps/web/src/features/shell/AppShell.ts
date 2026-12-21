@@ -129,7 +129,7 @@ export const AppShell = Html.component({
             )
             .children(
               h.a
-                .attr("href", AppRoute.Repositories.href())
+                .attr("href", AppRoute.Home.href())
                 .class("flex items-center rounded-md")
                 .children(Logo(h, "h-7 w-auto")),
               h.nav
@@ -138,13 +138,13 @@ export const AppShell = Html.component({
                   h.ul
                     .class("flex flex-wrap gap-1")
                     .children(
-                      user && link(AppRoute.Projects.href(), "Projects"),
                       admin &&
                         link(
                           AppRoute.Fleet.href(),
                           "Fleet",
                           fleet !== null && agentsBehindHub(fleet) > 0,
                         ),
+                      user && link(AppRoute.Projects.href(), "Projects"),
                       link(AppRoute.Repositories.href(), "Repos"),
                       user && link(AppRoute.History.href(), "History"),
                       admin && link(AppRoute.Cleanup.href(), "Cleanup"),

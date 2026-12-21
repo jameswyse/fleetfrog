@@ -21,22 +21,30 @@ export function redirectFor(
       : AppRoute.Login.href({ search: { redirect: AppRoute.print(route) + hash } });
   }
 
+  const start = access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
+
+  if (route._tag === "Home") {
+    return start;
+  }
+
   if (route._tag === "Login") {
     const href = localPath(route.search.redirect);
 
     return AppRoute.parse(href).pipe((option) =>
-      option._tag === "Some" && option.value._tag !== "Login" ? href : AppRoute.Repositories.href(),
+      option._tag === "None" || option.value._tag === "Login" || option.value._tag === "Home"
+        ? start
+        : href,
     );
   }
 
   if (route._tag === "Groups" || route._tag === "History" || route._tag === "Projects") {
-    return access === "admin" || access === "user" ? null : AppRoute.Repositories.href();
+    return access === "admin" || access === "user" ? null : start;
   }
 
   const path = AppRoute.printPath(route);
 
   if (access === "user" && adminPath.test(path)) {
-    return AppRoute.Repositories.href();
+    return start;
   }
 
   if (route._tag === "Settings") {

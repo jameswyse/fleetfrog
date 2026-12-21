@@ -41,7 +41,7 @@ test("[deterministic] appearance settings persist after reload", async ({
 });
 
 test("[deterministic] quick theme menu links to appearance", async ({ app, screen }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "Preferences", exact: true }).click();
   await screen.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(screen.getByRole("button", { name: "Dark", exact: true })).toHaveAttribute(
@@ -98,7 +98,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
     await browser.reload();
     await expect(name).toHaveValue("Renamed E2E machine");
     await expect(screen.getByRole("button", { name: "Icon: Laptop", exact: true })).toBeVisible();
-    await app.open("/");
+    await app.open("/repos");
     await expect(
       screen.getByRole("columnheader").filter({ hasText: "Renamed E2E machine" }),
     ).toBeVisible();
