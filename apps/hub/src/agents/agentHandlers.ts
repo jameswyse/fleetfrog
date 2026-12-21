@@ -14,7 +14,6 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 
-const isScanReport = Schema.is(ScanReport);
 const isActionUpdate = Schema.is(ActionUpdate);
 
 export const AgentHandlers = AgentRpcs.toLayer(
@@ -48,10 +47,6 @@ export const AgentHandlers = AgentRpcs.toLayer(
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;
 
-          if (!isScanReport(report)) {
-            return yield* Effect.logWarning(`Ignored a report this hub can't read: ${report._tag}`);
-          }
-
           yield* ScanReport.match(report, {
             Discovery: ({ checkouts: inventory, roots, completedAt }) =>
               checkouts
@@ -67,7 +62,6 @@ export const AgentHandlers = AgentRpcs.toLayer(
               machines
                 .recordT3Code({ machineId: id, status })
                 .pipe(Effect.andThen(t3CodeUpdates.reported({ machineId: id, status }))),
-            ProjectIcons: () => Effect.void,
             Status: ({ changed, removedPaths, completedAt }) =>
               checkouts
                 .apply({ machineId: id, changed, removedPaths })

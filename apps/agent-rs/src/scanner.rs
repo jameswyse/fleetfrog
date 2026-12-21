@@ -153,7 +153,7 @@ impl Scanner {
         let git = git::read_git_status(location).await;
         // Archived checkouts don't need GitHub's view, which costs a request per repository.
         let github = match (&self.github, &git) {
-            (Some(reader), Ok(status)) if location.placement == Placement::Projects => {
+            (Some(reader), Ok(status)) if location.placement == Placement::Repositories => {
                 let branches = github::local_branch_names(status);
 
                 reader.read(location, &branches, github_maximum_age).await
@@ -344,7 +344,7 @@ impl Scanner {
             removed.into_iter().map(|location| location.path).collect();
         let active: Vec<CheckoutLocation> = present
             .iter()
-            .filter(|location| location.placement == Placement::Projects)
+            .filter(|location| location.placement == Placement::Repositories)
             .cloned()
             .collect();
         let checkouts = self.read_all(&active, github_maximum_age).await;

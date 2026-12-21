@@ -96,7 +96,7 @@ pub fn place_location(mut location: CheckoutLocation, archive: Option<&str>) -> 
     if archive.is_some_and(|archive| paths::is_within(&location.path, archive)) {
         location.placement = store::archived_placement(&location);
     } else {
-        location.placement = Placement::Projects;
+        location.placement = Placement::Repositories;
     }
 
     location

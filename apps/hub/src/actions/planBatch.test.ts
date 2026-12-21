@@ -104,7 +104,7 @@ function checkout(
       options.linked === true
         ? { _tag: "Linked", mainPath: "/home/dev/Projects/shop" }
         : { _tag: "Main" },
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     status: { _tag: "Failed", message: "" },
     github: null,
     scannedAt: now,

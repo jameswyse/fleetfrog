@@ -125,7 +125,7 @@ export const seedHistory = Effect.fn("seedHistory")(function* (options: {
     machine.repositories
       .filter(
         (repository) =>
-          repository.remote.originUrl !== null && repository.placement._tag === "Projects",
+          repository.remote.originUrl !== null && repository.placement._tag === "Repositories",
       )
       .map(
         (repository) =>

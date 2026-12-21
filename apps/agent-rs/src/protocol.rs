@@ -573,7 +573,7 @@ pub enum Worktree {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum Placement {
-    Projects,
+    Repositories,
     Archive {
         original_path: Option<String>,
         archived_at: Option<Utc>,
@@ -805,24 +805,11 @@ pub struct T3CodeSchema {
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "_tag")]
-#[allow(dead_code, reason = "Retained for compatibility with older agents")]
-pub enum ProjectIcon {
-    Lucide { name: String, color: String },
-    Emoji { emoji: String },
-    Monogram { text: String, color: String },
-    Image { id: String },
-}
-
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeProject {
     pub id: String,
     pub title: String,
     pub path: String,
-    pub icon: Option<ProjectIcon>,
-    pub auto_pull: bool,
-    pub updated_at: Utc,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -836,7 +823,6 @@ pub enum T3CodeThreadState {
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeThread {
     pub id: String,
-    pub project_id: String,
     pub title: String,
     pub path: String,
     pub worktree: bool,
@@ -889,14 +875,6 @@ pub struct T3CodeStatus {
     pub providers: Vec<T3CodeProvider>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectIconFile {
-    pub id: String,
-    pub media_type: &'static str,
-    pub base64: String,
-}
-
 // Hub commands and reports.
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -911,7 +889,6 @@ pub struct AgentSchedule {
 #[serde(rename_all = "camelCase")]
 pub struct T3CodeAgentSettings {
     pub discover_projects: bool,
-    pub project_icons: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -976,10 +953,6 @@ pub enum ScanReport {
     },
     T3Code {
         status: T3CodeStatus,
-    },
-    #[allow(dead_code, reason = "Retained for compatibility with older agents")]
-    ProjectIcons {
-        icons: Vec<ProjectIconFile>,
     },
     Status {
         changed: Vec<Checkout>,
@@ -1102,7 +1075,7 @@ mod tests {
             "_tag": "Configure",
             "discoveryRoots": ["~/Projects"],
             "schedule": {"statusSeconds": 30, "discoverySeconds": 1800, "githubSeconds": 900},
-            "t3Code": {"discoverProjects": true, "projectIcons": false}
+            "t3Code": {"discoverProjects": true}
         }))
         .unwrap();
 
@@ -1113,7 +1086,6 @@ mod tests {
                     configuration.t3_code,
                     Some(T3CodeAgentSettings {
                         discover_projects: true,
-                        project_icons: false
                     })
                 );
             }

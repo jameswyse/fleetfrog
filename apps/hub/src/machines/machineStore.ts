@@ -257,19 +257,8 @@ export class MachineStore extends Context.Service<
           Effect.asVoid,
         ),
         recordT3Code: Effect.fn("MachineStore.recordT3Code")(
-          ({ machineId, status }) => {
-            const { reading } = status;
-
-            const stored =
-              reading._tag === "Read"
-                ? {
-                    ...reading,
-                    projects: reading.projects.map((project) => ({ ...project, icon: null })),
-                  }
-                : reading;
-
-            return sql`update machines set t3code_json = ${encodeT3Code({ ...status, reading: stored })} where id = ${machineId}`;
-          },
+          ({ machineId, status }) =>
+            sql`update machines set t3code_json = ${encodeT3Code(status)} where id = ${machineId}`,
           Effect.orDie,
           Effect.asVoid,
         ),

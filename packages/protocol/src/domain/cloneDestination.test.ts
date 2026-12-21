@@ -56,7 +56,7 @@ function checkout(path: string, worktree: Checkout["worktree"] = { _tag: "Main" 
     originUrl: "git@github.com:acme/shop.git",
     directoryName: "shop",
     worktree,
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     status: { _tag: "Failed", message: "" },
     github: null,
     scannedAt: now,

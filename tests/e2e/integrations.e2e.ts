@@ -93,14 +93,8 @@ test("[deterministic] T3 Code discovers a real checkout outside the configured r
 
   try {
     database
-      .prepare("INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL, 0, ?, NULL)")
-      .run(
-        "e2e-outside",
-        "E2E external project",
-        checkout,
-        JSON.stringify({ kind: "lucide", name: "sparkles", color: "amber" }),
-        new Date().toISOString(),
-      );
+      .prepare("INSERT INTO projection_projects VALUES (?, ?, ?, NULL)")
+      .run("e2e-outside", "E2E external project", checkout);
   } finally {
     database.close();
   }

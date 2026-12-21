@@ -56,7 +56,7 @@ function repository(
           identity,
           originUrl: null,
           directoryName: label,
-          placement: { _tag: "Projects" },
+          placement: { _tag: "Repositories" },
           worktree: { _tag: "Main" },
           status: {
             _tag: "Read",

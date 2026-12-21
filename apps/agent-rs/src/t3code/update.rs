@@ -179,7 +179,6 @@ mod tests {
                 .enumerate()
                 .map(|(index, state)| T3CodeThread {
                     id: index.to_string(),
-                    project_id: "project".into(),
                     title: "Thread".into(),
                     path: "/p".into(),
                     worktree: false,

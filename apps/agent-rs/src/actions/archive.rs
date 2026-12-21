@@ -146,7 +146,7 @@ pub async fn unarchive_checkout(
 
     let original_path = match &location.placement {
         Placement::Archive { original_path, .. } => original_path.as_deref(),
-        Placement::Projects => None,
+        Placement::Repositories => None,
     };
     let Some(destination) = paths::unarchive_destination(
         &location.path,

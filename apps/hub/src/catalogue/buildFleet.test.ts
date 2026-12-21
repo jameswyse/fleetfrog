@@ -54,7 +54,7 @@ function checkout(path: string, identity: RepositoryIdentity) {
     originUrl: null,
     directoryName: path.split("/").at(-1) ?? path,
     worktree: { _tag: "Main" },
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     status: { _tag: "Failed", message: "not read in this test" },
     github: null,
     scannedAt: pairedAt,
@@ -217,20 +217,6 @@ describe("buildFleet", () => {
     const site: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/site" };
     const blog: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/blog" };
 
-    const project = (options: {
-      readonly title: string;
-      readonly path: string;
-      readonly updatedAt: string;
-      readonly icon?: T3CodeProject["icon"];
-    }) => ({
-      id: options.title,
-      title: options.title,
-      path: options.path,
-      icon: options.icon ?? null,
-      autoPull: false,
-      updatedAt: DateTime.makeUnsafe(options.updatedAt),
-    });
-
     const withProjects = (
       id: MachineId,
       hostname: string,
@@ -257,20 +243,11 @@ describe("buildFleet", () => {
       buildFleet({
         machines: [
           withProjects(laptop, "laptop", [
-            project({
-              title: "Storefront",
-              path: "/home/dev/shop",
-              updatedAt: "2026-09-03T00:00:00Z",
-              icon: { _tag: "Lucide", name: "store", color: "amber" },
-            }),
-            project({ title: "Blog", path: "/home/dev/site", updatedAt: "2026-09-01T00:00:00Z" }),
+            { id: "shop", title: "Storefront", path: "/home/dev/shop" },
+            { id: "site", title: "Blog", path: "/home/dev/site" },
           ]),
           withProjects(desktop, "desktop", [
-            project({
-              title: "Shop",
-              path: "/home/dev/code/shop",
-              updatedAt: "2026-09-02T00:00:00Z",
-            }),
+            { id: "shop", title: "Shop", path: "/home/dev/code/shop" },
           ]),
         ],
         checkouts: [
@@ -304,7 +281,7 @@ describe("buildFleet", () => {
       );
     });
 
-    test("keeps repository names and sort order when T3 Code reports titles and icons", () => {
+    test("keeps repository names and sort order when T3 Code reports titles", () => {
       const fleet = build(defaultIntegrationSettings);
 
       assert.deepEqual(

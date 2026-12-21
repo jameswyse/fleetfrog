@@ -807,7 +807,7 @@ export function planAction(options: {
               tree.path = to;
             }
 
-            repository.placement = Placement.cases.Projects.make({});
+            repository.placement = Placement.cases.Repositories.make({});
           },
         },
       );

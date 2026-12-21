@@ -19,43 +19,10 @@ export function schemaDrift(schema: T3CodeSchema): "Current" | "Newer" | "Older"
   return schema.migration > supportedT3CodeSchema.migration ? "Newer" : "Older";
 }
 
-export const ProjectIconColor = Schema.Literals([
-  "gray",
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "lime",
-  "green",
-  "emerald",
-  "teal",
-  "cyan",
-  "sky",
-  "blue",
-  "indigo",
-  "violet",
-  "purple",
-  "fuchsia",
-  "pink",
-  "rose",
-]);
-export type ProjectIconColor = typeof ProjectIconColor.Type;
-
-export const ProjectIcon = Schema.TaggedUnion({
-  Lucide: { name: ReportedText, color: ProjectIconColor },
-  Emoji: { emoji: ReportedText },
-  Monogram: { text: ReportedText, color: ProjectIconColor },
-  Image: { id: ReportedText },
-});
-export type ProjectIcon = typeof ProjectIcon.Type;
-
 export const T3CodeProject = Schema.Struct({
   id: ReportedText,
   title: ReportedText,
   path: ReportedText,
-  icon: Schema.NullOr(ProjectIcon),
-  autoPull: Schema.Boolean,
-  updatedAt: Schema.DateTimeUtc,
 });
 export type T3CodeProject = typeof T3CodeProject.Type;
 
@@ -64,7 +31,6 @@ export type T3CodeThreadState = typeof T3CodeThreadState.Type;
 
 export const T3CodeThread = Schema.Struct({
   id: ReportedText,
-  projectId: ReportedText,
   title: ReportedText,
   path: ReportedText,
   worktree: Schema.Boolean,

@@ -18,7 +18,7 @@ function checkout(git: Partial<GitStatus>, github: Checkout["github"] = null) {
     identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
     originUrl: null,
     directoryName: "shop",
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     worktree: { _tag: "Main" },
     status: {
       _tag: "Read",

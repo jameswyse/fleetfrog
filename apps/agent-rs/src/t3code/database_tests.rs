@@ -11,11 +11,11 @@ fn database(file: &str, folder: &str) -> Connection {
         create table effect_sql_migrations (migration_id integer primary key, name text);
         insert into effect_sql_migrations values (54, 'ProjectionThreadsAutoSettleDisabledAt');
         create table projection_projects (project_id text primary key, title text, workspace_root text,
-            project_icon_json text, favicon_path text, auto_pull integer, updated_at text, deleted_at text);
+            deleted_at text);
     ").unwrap();
     db.execute(
         "insert into projection_projects values
-        ('shop','Shop',?1,null,null,1,'2020-01-01T00:00:00.000Z',null)",
+        ('shop','Shop',?1,null)",
         [folder],
     )
     .unwrap();
@@ -65,8 +65,7 @@ async fn reads_sessions_and_reports_missing_columns() {
         ),
         ("/trees/run", true, Working)
     );
-    assert!(projects[0].auto_pull);
-    assert_eq!(projects[0].icon, None);
+    assert_eq!(projects[0].path, shop);
 
     db.execute_batch("alter table projection_threads drop column worktree_path")
         .unwrap();

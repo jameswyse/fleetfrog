@@ -287,7 +287,7 @@ function createRepository(
 
   const placement =
     spec.archivedDaysAgo === undefined || machine.archive === null
-      ? Placement.cases.Projects.make({})
+      ? Placement.cases.Repositories.make({})
       : Placement.cases.Archive.make({
           originalPath: repositoryPath,
           archivedAt: DateTime.subtract(now, { days: spec.archivedDaysAgo }),
@@ -402,7 +402,7 @@ export function emptyRepository(options: {
     deletedBranches: [],
     droppedStashes: [],
     lastFetchedAt: remote.originUrl === null ? null : now,
-    placement: Placement.cases.Projects.make({}),
+    placement: Placement.cases.Repositories.make({}),
     main: {
       path,
       head: remote.spec.defaultBranch,
@@ -665,7 +665,7 @@ function t3ProjectsOf(machine: SimMachine) {
   return machine.repositories.flatMap((repository) => {
     const { t3Title } = repository.remote.spec;
 
-    return t3Title === null || repository.placement._tag !== "Projects"
+    return t3Title === null || repository.placement._tag !== "Repositories"
       ? []
       : [{ repository, t3Title, main: repository.main }];
   });
@@ -682,20 +682,12 @@ export function renderT3Code(machine: SimMachine, now: DateTime.Utc): T3CodeStat
     id: uuidFrom(spec.key, "project", repository.remote.spec.key),
     title: t3Title,
     path: main.path,
-    icon: null,
-    autoPull: false,
-    updatedAt: minutesBefore(now, 60 + (Number.parseInt(digest(main.path).slice(0, 3), 16) % 600)),
   }));
-
-  const projectIds = new Map(
-    t3ProjectsOf(machine).map(({ repository }, index) => [repository, projects[index]?.id ?? ""]),
-  );
 
   const threads = machine.repositories.flatMap((repository) =>
     treesOf(repository).flatMap((tree) =>
       tree.threads.map((thread) => ({
         id: thread.id,
-        projectId: projectIds.get(repository) ?? uuidFrom(spec.key, "project", tree.path),
         title: thread.title,
         path: tree.path,
         worktree: tree !== repository.main,

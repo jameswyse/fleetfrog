@@ -152,7 +152,7 @@ export function buildFleet(sources: {
   const labels = labelsFor(groupRepositories(sources.checkouts, new Map()));
 
   const repositories = groupRepositories(
-    sources.checkouts.filter(({ checkout }) => checkout.placement._tag === "Projects"),
+    sources.checkouts.filter(({ checkout }) => checkout.placement._tag === "Repositories"),
     labels,
   );
 

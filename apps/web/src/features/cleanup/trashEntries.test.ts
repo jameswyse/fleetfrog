@@ -99,7 +99,7 @@ const fleet: Fleet = {
             originUrl: null,
             directoryName: "shop",
             worktree: { _tag: "Main" },
-            placement: { _tag: "Projects" },
+            placement: { _tag: "Repositories" },
             status: { _tag: "Read", git },
             github: null,
             scannedAt: at("2026-09-04T00:00:00Z"),

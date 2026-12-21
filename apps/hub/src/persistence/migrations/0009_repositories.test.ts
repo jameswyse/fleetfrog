@@ -14,6 +14,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../../activity/activityStore.ts";
+import { CheckoutStore } from "../../catalogue/checkoutStore.ts";
 import { MachineStore } from "../../machines/machineStore.ts";
 import { IntegrationsStore } from "../../settings/integrationsStore.ts";
 import { RepositoryLayoutStore } from "../../settings/repositoryLayoutStore.ts";
@@ -59,6 +60,16 @@ const project = {
   updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
 } as const;
 
+const thread = {
+  id: "thread",
+  title: "Fix app",
+  path: project.path,
+  worktree: false,
+  state: "Working",
+  archived: false,
+  updatedAt: project.updatedAt,
+} as const;
+
 const status = {
   database: "/studio/state.sqlite",
   server: null,
@@ -67,8 +78,8 @@ const status = {
     _tag: "Read",
     schema: { migration: 98, name: "ActiveShellIndexIndexes" },
     projects: [project],
-    threads: [],
-    threadCount: 0,
+    threads: [{ ...thread, projectId: project.id }],
+    threadCount: 1,
     unreadRecords: 0,
   },
 } as const;
@@ -89,6 +100,21 @@ const upgrade = upgradedTestDatabase(
 
     yield* sql`insert into machines(id,token_hash,info_json,discovery_roots_json,paired_at,t3code_json)
       values (${folder.machineId},'hash',${JSON.stringify(info)},'[]','2026-01-01T00:00:00.000Z',${JSON.stringify(status)})`;
+
+    const checkout = {
+      path: project.path,
+      identity: { _tag: "Remote", host: "github.com", path: "acme/app" },
+      originUrl: null,
+      directoryName: "app",
+      worktree: { _tag: "Main" },
+      placement: { _tag: "Projects" },
+      status: { _tag: "Failed", message: "Projects" },
+      github: null,
+      scannedAt: project.updatedAt,
+    };
+
+    yield* sql`insert into checkouts(machine_id,path,checkout_json)
+      values (${folder.machineId},${checkout.path},${JSON.stringify(checkout)})`;
     yield* sql`insert into users(id,email,display_name,role,created_at,project_layout_json,project_layout_revision)
       values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z',${JSON.stringify(layout)},7)`;
     yield* sql`insert into settings(id,polling_json,integrations_json,open_project_layout_json,open_project_layout_revision)
@@ -102,6 +128,7 @@ const upgrade = upgradedTestDatabase(
 );
 
 const stores = Layer.mergeAll(
+  CheckoutStore.layer,
   MachineStore.layer,
   RepositoryLayoutStore.layer,
   ActivityStore.layer,
@@ -146,26 +173,36 @@ test(
 );
 
 test(
-  "keeps T3 project paths and titles without icons on upgrade and later reports from older agents",
+  "keeps checkouts and busy threads while dropping T3 presentation data",
   liveEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
       const machineId = folder.machineId;
 
-      const expected = {
+      const checkouts = yield* CheckoutStore;
+      const [entry] = yield* checkouts.all;
+      assert(entry);
+      assert.equal(entry.checkout.placement._tag, "Repositories");
+      assert.deepEqual(entry.checkout.status, { _tag: "Failed", message: "Projects" });
+
+      const reading = (yield* machines.find(machineId)).t3Code?.reading;
+      assert(reading?._tag === "Read");
+      const projects = [{ id: project.id, title: project.title, path: project.path }];
+      assert.deepEqual(reading.projects, projects);
+      assert.deepEqual(reading.threads, [thread]);
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const [stored] =
+        yield* sql`select t3code_json::json as status from machines where id = ${machineId}`;
+
+      assert.deepEqual(stored?.status, {
         ...status,
-        reading: { ...status.reading, projects: [{ ...project, icon: null }] },
-      };
-
-      assert.deepEqual((yield* machines.find(machineId)).t3Code, expected);
-
-      yield* machines.recordT3Code({
-        machineId,
-        status: { ...status, database: "/new/state.sqlite" },
-      });
-      assert.deepEqual((yield* machines.find(machineId)).t3Code, {
-        ...expected,
-        database: "/new/state.sqlite",
+        reading: {
+          ...status.reading,
+          projects,
+          threads: [{ ...thread, updatedAt: DateTime.formatIso(thread.updatedAt) }],
+        },
       });
     }).pipe(Effect.provide(stores)),
   ),

@@ -45,14 +45,7 @@ const REQUIRED_COLUMNS: Columns = &[
     ("effect_sql_migrations", &["migration_id", "name"]),
     (
         "projection_projects",
-        &[
-            "project_id",
-            "title",
-            "workspace_root",
-            "auto_pull",
-            "updated_at",
-            "deleted_at",
-        ],
+        &["project_id", "title", "workspace_root", "deleted_at"],
     ),
 ];
 
@@ -135,8 +128,6 @@ struct ProjectRow {
     project_id: String,
     title: String,
     workspace_root: String,
-    auto_pull: i64,
-    updated_at: Utc,
 }
 
 struct ThreadRow {
@@ -190,8 +181,6 @@ fn decode_project(row: &Row) -> Option<ProjectRow> {
         project_id: row.text(0)?,
         title: row.text(1)?,
         workspace_root: row.text(2)?,
-        auto_pull: row.integer(3)?,
-        updated_at: row.time(4)?,
     })
 }
 
@@ -369,7 +358,7 @@ fn read_rows(file: &str) -> Result<Rows, Unreadable> {
     };
     let projects = query(
         &database,
-        "select project_id, title, workspace_root, auto_pull, updated_at
+        "select project_id, title, workspace_root
         from projection_projects where deleted_at is null",
     )
     .map_err(failed)?;
@@ -610,10 +599,7 @@ pub async fn read_t3code(database: &str) -> T3CodeStatus {
         projects.push(T3CodeProject {
             id: row.project_id.clone(),
             title: row.title.clone(),
-            icon: None,
             path: folder,
-            auto_pull: row.auto_pull != 0,
-            updated_at: row.updated_at,
         });
     }
 
@@ -631,7 +617,6 @@ pub async fn read_t3code(database: &str) -> T3CodeStatus {
 
             Some(T3CodeThread {
                 id: row.thread_id.clone(),
-                project_id: row.project_id.clone(),
                 title: row.title.clone(),
                 path: match &row.worktree_path {
                     None => folder.to_string(),
