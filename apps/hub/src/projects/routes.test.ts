@@ -68,24 +68,29 @@ test(
     const logger = Logger.layer([Logger.map(Logger.formatJson, (line) => logs.push(line))]);
 
     return Effect.gen(function* () {
-      const { post, signIn, database } = yield* installation;
+      const { post, signIn, database, grant } = yield* installation;
       const cookie = yield* signIn("owner");
+      yield* grant(cookie, "edit");
 
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
           yield* sql`alter table project_installation rename to offline_installation`;
           const write = yield* post("/rpc/projects/grants", cookie, { access: "edit" });
+          assert.equal(write.status, 503);
+          assert(logs.join("").includes("SqlError"));
+          assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 503);
+          assert.equal((yield* post("/rpc/projects", cookie, null)).status, 200);
+
           yield* sql`update settings set auth_json = 'private-malformed-row'`;
-          const read = yield* post("/rpc/projects", cookie, null);
-          assert.deepEqual([write.status, read.status], [503, 503]);
+          assert.equal((yield* post("/rpc/projects", cookie, null)).status, 503);
         }),
       ).pipe(Effect.provide(database));
 
       const entries = logs.join("");
-      assert(entries.includes("SqlError"));
       assert(entries.includes("SchemaError"));
       assert(!entries.includes("private-malformed-row"));
-      assert(!entries.includes(cookie));
+      const token = cookie.slice(cookie.indexOf("=") + 1);
+      assert(!entries.includes(token));
     }).pipe(Effect.provide(logger));
   }),
 );
