@@ -7,8 +7,8 @@ use crate::inspect::{Fetch, checkout_contents, inspect_checkout};
 use crate::paths;
 use crate::process::{GitAction, GitError, disk_usage, run_git_action};
 use crate::protocol::{
-    ActionOutcome, ActionResult, Head, SkipReason, TrashedCheckout, TrashedWorktree, WorktreeState,
-    failed, skipped, succeeded,
+    ActionOutcome, ActionResult, Head, LinkedWorktree, SkipReason, TrashedCheckout,
+    TrashedWorktree, WorktreeState, failed, skipped, succeeded,
 };
 use crate::store;
 use crate::time::Utc;
@@ -271,16 +271,25 @@ pub async fn delete_checkout(
 
 fn worktree_problem(
     item: &TrashedCheckout,
-    checkout: &str,
+    worktrees: &[LinkedWorktree],
     restoring: bool,
 ) -> Option<ActionOutcome> {
-    let common = paths::join(checkout, ".git");
     for tree in &item.worktrees {
-        if git::links_back(&tree.trashed_path, &common) {
+        let registered = worktrees
+            .iter()
+            .find(|entry| entry.path == tree.trashed_path);
+        if registered.is_some_and(|entry| entry.state == WorktreeState::Present) {
             continue;
         }
-        if !super::moves::exists(&tree.trashed_path) {
-            if restoring && git::links_back(&tree.original_path, &common) {
+        if std::fs::symlink_metadata(&tree.trashed_path)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            let original = worktrees
+                .iter()
+                .find(|entry| entry.path == tree.original_path);
+            if registered.is_none()
+                && original.is_none_or(|entry| restoring && entry.state == WorktreeState::Present)
+            {
                 continue;
             }
             return Some(failed(format!(
@@ -305,9 +314,6 @@ pub async fn restore_checkout(
         return Ok(skipped(SkipReason::NotInTrash));
     };
     let trashed = store::item_checkout_path(trash, id);
-    if let Some(problem) = worktree_problem(&item, &trashed, true) {
-        return Ok(problem);
-    }
     let planned = match plan_checkout_move(
         &trashed,
         &paths::join(&trashed, ".git"),
@@ -325,6 +331,9 @@ pub async fn restore_checkout(
         Ok(planned) => planned,
         Err(refused) => return Ok(refused),
     };
+    if let Some(problem) = worktree_problem(&item, &planned.worktrees, true) {
+        return Ok(problem);
+    }
 
     let moved = match perform_checkout_move(&planned, context).await {
         Err(outcome) => return Ok(outcome),
@@ -333,6 +342,14 @@ pub async fn restore_checkout(
     store::forget_trash_item(trash, id);
     if let Some(problem) = moved.problem {
         return Ok(problem);
+    }
+    if planned.main.to != item.original_path
+        && let Some(tree) = crate::inspect::unavailable_worktree(&planned.worktrees)
+    {
+        return Ok(failed(format!(
+            "Restored the checkout to {}. The worktree at {} may still point to {}. Check which checkout owns it before repairing the Git link.",
+            planned.main.to, tree.path, item.original_path
+        )));
     }
 
     Ok(succeeded(ActionResult::Restored {
@@ -357,7 +374,7 @@ pub async fn purge_checkout(
     let common = paths::join(&checkout, ".git");
     let worktrees = git::read_linked_worktrees(&checkout, &common).await?;
     git::check_broken_worktrees(&checkout, &worktrees)?;
-    if let Some(problem) = worktree_problem(&item, &checkout, false) {
+    if let Some(problem) = worktree_problem(&item, &worktrees, false) {
         return Ok(problem);
     }
     if let Some(message) = crate::inspect::unavailable_worktree_problem(&worktrees) {

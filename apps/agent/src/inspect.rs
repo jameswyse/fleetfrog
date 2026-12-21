@@ -338,14 +338,20 @@ pub fn nested_repository_problem(path: &str) -> String {
     )
 }
 
-pub fn unavailable_worktree_problem(
+pub fn unavailable_worktree(
     worktrees: &[crate::protocol::LinkedWorktree],
-) -> Option<String> {
-    let tree = worktrees.iter().find(|tree| {
+) -> Option<&crate::protocol::LinkedWorktree> {
+    worktrees.iter().find(|tree| {
         tree.state != WorktreeState::Present
             && !std::path::Path::new(&tree.path).join(".git").is_dir()
             && !git::git_file_target(&tree.path).is_some_and(|target| target.is_dir())
-    })?;
+    })
+}
+
+pub fn unavailable_worktree_problem(
+    worktrees: &[crate::protocol::LinkedWorktree],
+) -> Option<String> {
+    let tree = unavailable_worktree(worktrees)?;
     Some(format!(
         "The worktree at {} may still need this checkout's Git data. Reconnect its drive or check its Git registration before deleting the checkout or emptying the trash.",
         tree.path

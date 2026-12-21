@@ -5,7 +5,8 @@ use crate::git::{self, CheckoutLocation};
 use crate::paths;
 use crate::process::GitError;
 use crate::protocol::{
-    ActionOutcome, MovedFolder, SkipReason, Worktree, WorktreeState, failed, skipped,
+    ActionOutcome, LinkedWorktree, MovedFolder, SkipReason, Worktree, WorktreeState, failed,
+    skipped,
 };
 
 use super::Context;
@@ -60,6 +61,7 @@ fn move_folder(moved: &MovedFolder) -> MoveResult {
 pub struct CheckoutMove {
     pub main: MovedFolder,
     pub separate: Vec<MovedFolder>,
+    pub worktrees: Vec<LinkedWorktree>,
     links: Vec<WorktreeLink>,
 }
 
@@ -271,6 +273,7 @@ pub async fn plan_checkout_move(
         },
         links,
         separate,
+        worktrees: linked,
     }))
 }
 

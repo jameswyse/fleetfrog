@@ -1927,6 +1927,87 @@ async fn offline_worktrees_keep_their_git_data_on_permanent_deletion_and_purge()
 }
 
 #[tokio::test]
+async fn a_numbered_restore_reports_a_worktree_that_still_points_to_the_original_path() {
+    use crate::actions::{Context, trash};
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    git(&main.path, &["worktree", "lock", &linked.path]).await;
+    fs::rename(&linked.path, home.path("offline")).unwrap();
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+        .await
+        .unwrap();
+    let trash = home.path("trash");
+    trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+        .await
+        .unwrap();
+    let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+    fs::rename(home.path("offline"), &linked.path).unwrap();
+    fs::create_dir(&main.path).unwrap();
+    let before = fs::read(home.path("linked/.git")).unwrap();
+    let result = trash::restore_checkout(&trash, &item.id, &context)
+        .await
+        .unwrap();
+    let restored = home.path("main-2");
+    assert_eq!(git(&restored, &["branch", "--show-current"]).await, "main");
+    assert_eq!(fs::read(home.path("linked/.git")).unwrap(), before);
+    assert!(crate::git::locate_checkout(&linked.path).await.is_none());
+    assert!(
+        matches!(&result, crate::protocol::ActionOutcome::Failed { message }
+            if message.contains(&linked.path) && message.contains(&restored)),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn trash_distinguishes_a_disconnected_worktree_from_one_removed_by_git() {
+    use crate::actions::{Context, trash};
+    for restore in [true, false] {
+        let home = Sandbox::new();
+        let (main, _) = worktree_pair(&home).await;
+        let context = Context {
+            cancel: &Cancel::new(),
+            output: &crate::output::ActionOutput::new(),
+        };
+        let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+            .await
+            .unwrap();
+        let trash = home.path("trash");
+        trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+            .await
+            .unwrap();
+        let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+        let checkout = crate::store::item_checkout_path(&trash, &item.id);
+        let path = &item.worktrees[0].trashed_path;
+        let action = async || {
+            if restore {
+                trash::restore_checkout(&trash, &item.id, &context).await
+            } else {
+                trash::purge_checkout(&trash, &item.id, &context).await
+            }
+            .unwrap()
+        };
+        fs::rename(path, home.path("offline")).unwrap();
+        assert!(matches!(
+            action().await,
+            crate::protocol::ActionOutcome::Failed { .. }
+        ));
+        fs::rename(home.path("offline"), path).unwrap();
+        git(&checkout, &["worktree", "remove", path]).await;
+        let result = action().await;
+        assert!(
+            matches!(result, crate::protocol::ActionOutcome::Succeeded { .. }),
+            "{result:?}"
+        );
+        assert_eq!(std::path::Path::new(&main.path).exists(), restore);
+        assert!(crate::store::list_trash(&trash).unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
     use crate::actions::{Context, trash};
     let home = Sandbox::new();
