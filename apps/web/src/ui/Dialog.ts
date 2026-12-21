@@ -47,7 +47,7 @@ export function Dialog<M, R>(
 
   return KitDialog(h, {
     key: options.key,
-    props: { open: options.open },
+    props: { open: options.open, disablePointerDismissal: true },
     onEmit: {
       RequestedOpen: () => undefined,
       RequestedClose: () => (options.dismissible === false ? undefined : options.onClose),
