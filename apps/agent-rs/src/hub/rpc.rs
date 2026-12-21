@@ -19,6 +19,7 @@ use url::Url;
 
 use crate::config::AgentConfig;
 use crate::process::Cancel;
+use crate::protocol::AgentRequest;
 
 use super::{hub_endpoint, tls};
 use crate::http::open_stream;
@@ -101,7 +102,7 @@ pub struct HubClient {
 }
 
 /// How a response's exit reads: its value, or why it failed.
-fn read_exit(exit: &Value) -> Result<Value, RpcError> {
+pub(crate) fn read_exit(exit: &Value) -> Result<Value, RpcError> {
     if exit.get("_tag").and_then(Value::as_str) == Some("Success") {
         return Ok(exit.get("value").cloned().unwrap_or(Value::Null));
     }
@@ -367,12 +368,7 @@ impl HubClient {
         self
     }
 
-    fn send_request(
-        &self,
-        tag: &str,
-        payload: Option<Value>,
-        pending: Pending,
-    ) -> Result<(), RpcError> {
+    fn send_request(&self, request: AgentRequest, pending: Pending) -> Result<(), RpcError> {
         let mut state = self.state.lock().unwrap();
 
         if state.closed {
@@ -380,14 +376,7 @@ impl HubClient {
         }
 
         let id = state.next_id;
-        // Effect's JSON codec writes a request without a payload as null.
-        let mut request = json!({
-            "_tag": "Request",
-            "id": id,
-            "tag": tag,
-            "payload": payload.unwrap_or(Value::Null),
-            "headers": [],
-        });
+        let mut request = request.message(id);
 
         if let Some(parent) = &self.trace_parent {
             request["traceId"] = json!(parent.trace_id);
@@ -403,22 +392,21 @@ impl HubClient {
     }
 
     /// Sends a request and waits for its result.
-    pub async fn call(&self, tag: &str, payload: Option<Value>) -> Result<Value, RpcError> {
+    pub async fn call(&self, request: AgentRequest) -> Result<Value, RpcError> {
         let (reply, result) = oneshot::channel();
 
-        self.send_request(tag, payload, Pending::Call(reply))?;
+        self.send_request(request, Pending::Call(reply))?;
         result.await.unwrap_or(Err(RpcError::Disconnected))
     }
 
     /// Sends a streaming request, whose values and end arrive on the returned channel.
     pub fn stream(
         &self,
-        tag: &str,
-        payload: Value,
+        request: AgentRequest,
     ) -> Result<mpsc::UnboundedReceiver<StreamItem>, RpcError> {
         let (items, received) = mpsc::unbounded_channel();
 
-        self.send_request(tag, Some(payload), Pending::Stream(items))?;
+        self.send_request(request, Pending::Stream(items))?;
 
         Ok(received)
     }

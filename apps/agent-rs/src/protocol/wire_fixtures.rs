@@ -1,0 +1,241 @@
+use super::*;
+use crate::hub::rpc::read_exit;
+use crate::machine::{MachineKind, platform};
+use crate::pairing::{PairError, credentials};
+use crate::update::release_version;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::process::Command;
+use std::sync::LazyLock;
+
+#[derive(Deserialize)]
+struct Examples {
+    payload: Vec<Value>,
+    success: Vec<Value>,
+    error: Vec<Value>,
+    #[serde(default)]
+    stream: Vec<Value>,
+}
+
+static MESSAGES: LazyLock<BTreeMap<String, Examples>> = LazyLock::new(|| {
+    let output = Command::new("pnpm")
+        .args([
+            "--silent",
+            "--dir",
+            "../../packages/protocol",
+            "wire:messages",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+});
+
+#[test]
+fn agent_requests_match_the_hub_payloads() {
+    static REQUESTS: LazyLock<Vec<Value>> = LazyLock::new(|| {
+        MESSAGES
+            .iter()
+            .flat_map(|(tag, examples)| {
+                examples
+                    .payload
+                    .iter()
+                    .map(move |payload| json!({"tag":tag, "payload":payload}))
+            })
+            .collect()
+    });
+    for request in REQUESTS.iter() {
+        let decoded = AgentRequest::deserialize(request)
+            .unwrap_or_else(|error| panic!("{}: {error}", request["tag"]));
+        assert_eq!(
+            decoded.message(7),
+            json!({
+                "_tag":"Request", "id":7, "headers":[], "tag":request["tag"], "payload":request["payload"]
+            })
+        );
+    }
+}
+
+#[test]
+fn commands_keep_their_fields() {
+    for value in &MESSAGES["Connect"].stream {
+        let command: HubCommand = serde_json::from_value(value.clone()).unwrap();
+        if let HubCommand::RunAction { request, .. } = &command {
+            assert!(request.is_valid());
+        }
+        assert_eq!(json!(command), *value);
+    }
+}
+
+#[test]
+fn hub_replies_match_the_agent_decoders() {
+    for (tag, examples) in MESSAGES.iter() {
+        for error in &examples.error {
+            let exit = json!({"_tag":"Failure","cause":[{"_tag":"Fail","error":error}]});
+            if tag == "Pair" {
+                assert!(matches!(
+                    credentials(&exit),
+                    Err(PairError::InvalidPairingCode)
+                ));
+            } else {
+                assert!(read_exit(&exit).unwrap_err().is_tagged("Unauthorised"));
+            }
+        }
+        for reply in &examples.success {
+            let exit = json!({"_tag":"Success","value":reply});
+            if tag != "Pair" {
+                assert_eq!(read_exit(&exit).unwrap(), *reply, "{tag}");
+            }
+            match tag.as_str() {
+                "Pair" => {
+                    let Ok((machine_id, token)) = credentials(&exit) else {
+                        panic!("missing pairing credentials")
+                    };
+                    assert_eq!(json!({"machineId":machine_id,"token":token}), *reply);
+                }
+                "TargetVersion" => {
+                    assert_eq!(json!({"version":release_version(reply).unwrap()}), *reply)
+                }
+                "HistorySource" if reply.is_null() || reply["_tag"] == "Unavailable" => {
+                    assert!(serde_json::from_value::<HistorySource>(reply.clone()).is_err());
+                }
+                "HistorySource" => {
+                    assert_eq!(json!(HistorySource::deserialize(reply).unwrap()), *reply)
+                }
+                "HistoryPosition" | "HistoryBatch" => {
+                    assert_eq!(json!(HistoryReply::deserialize(reply).unwrap()), *reply)
+                }
+                _ => assert!(reply.is_null(), "{tag}"),
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Variants(&'static [&'static str]);
+
+impl std::fmt::Display for Variants {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self.0)
+    }
+}
+
+impl std::error::Error for Variants {}
+
+impl serde::de::Error for Variants {
+    fn custom<T: std::fmt::Display>(message: T) -> Self {
+        panic!("expected an unknown variant, got {message}")
+    }
+    fn unknown_variant(_: &str, expected: &'static [&'static str]) -> Self {
+        Self(expected)
+    }
+}
+
+fn variants<T: Deserialize<'static>>(key: &str) -> &'static [&'static str] {
+    use serde::de::value::{MapDeserializer, StrDeserializer};
+    let result = if key.is_empty() {
+        T::deserialize(StrDeserializer::<Variants>::new(""))
+    } else {
+        T::deserialize(MapDeserializer::<_, Variants>::new([(key, "")].into_iter()))
+    };
+    result.err().expect("empty variant name").0
+}
+
+fn strings_at<'a>(messages: &'a [Value], path: &str) -> BTreeSet<&'a str> {
+    let mut values: Vec<_> = messages.iter().collect();
+    for key in path.split('.') {
+        values = values
+            .into_iter()
+            .filter_map(|value| value.get(key))
+            .flat_map(|field| match field {
+                Value::Array(items) => items.as_slice(),
+                _ => std::slice::from_ref(field),
+            })
+            .collect();
+    }
+    values.into_iter().filter_map(Value::as_str).collect()
+}
+
+fn covered<T: Deserialize<'static>>(messages: &[Value], path: &str) {
+    let key = if path.ends_with("_tag") { "_tag" } else { "" };
+    assert_eq!(
+        strings_at(messages, path),
+        variants::<T>(key).iter().copied().collect(),
+        "{} at {path}",
+        std::any::type_name::<T>()
+    );
+}
+
+#[test]
+fn rust_variants_have_examples() {
+    assert_eq!(
+        MESSAGES.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+        variants::<AgentRequest>("tag").iter().copied().collect()
+    );
+    let commands = &MESSAGES["Connect"].stream;
+    covered::<HubCommand>(commands, "_tag");
+    covered::<ActionRequest>(commands, "request._tag");
+    covered::<TrashTarget>(commands, "request.target._tag");
+    let kinds: BTreeSet<_> = variants::<MachineKind>("")
+        .iter()
+        .map(|name| {
+            serde_json::from_value::<MachineKind>(json!(name))
+                .unwrap()
+                .into_str()
+        })
+        .collect();
+    for tag in ["Pair", "Connect"] {
+        let payload = &MESSAGES[tag].payload;
+        covered::<GithubCli>(payload, "info.githubCli._tag");
+        assert_eq!(strings_at(payload, "info.system.kind"), kinds, "{tag}");
+        assert!(strings_at(payload, "info.platform").contains(platform()));
+    }
+    let connect = &MESSAGES["Connect"].payload;
+    covered::<Tier>(connect, "capabilities.allowedTiers");
+    assert_eq!(
+        strings_at(connect, "capabilities.actions"),
+        ACTION_KINDS.into_iter().collect()
+    );
+
+    let reports = &MESSAGES["Report"].payload;
+    covered::<ScanReport>(reports, "report._tag");
+    covered::<FolderStatus>(reports, "report.roots.status");
+    covered::<RepositoryIdentity>(reports, "report.checkouts.identity._tag");
+    covered::<Worktree>(reports, "report.checkouts.worktree._tag");
+    covered::<Placement>(reports, "report.checkouts.placement._tag");
+    covered::<CheckoutStatus>(reports, "report.checkouts.status._tag");
+    covered::<Head>(reports, "report.checkouts.status.git.head._tag");
+    covered::<Operation>(reports, "report.checkouts.status.git.operation");
+    covered::<WorktreeState>(reports, "report.checkouts.status.git.worktrees.state");
+    covered::<T3CodeReading>(reports, "report.status.reading._tag");
+    covered::<T3CodeThreadState>(reports, "report.status.reading.threads.state");
+    let actions = &MESSAGES["ReportAction"].payload;
+    covered::<ActionUpdate>(actions, "update._tag");
+    covered::<ActionOutcome>(actions, "update.outcome._tag");
+    covered::<ActionResult>(actions, "update.outcome.result._tag");
+    covered::<SkipReason>(actions, "update.outcome.reason._tag");
+    covered::<FolderOutcome>(&MESSAGES["ReportFolder"].payload, "outcome._tag");
+    let inspections = &MESSAGES["ReportInspection"].payload;
+    covered::<InspectionResult>(inspections, "result._tag");
+    covered::<RemoteCheck>(inspections, "result.inspection.remote._tag");
+    covered::<T3CodeUpdateOutcome>(&MESSAGES["ReportT3CodeUpdate"].payload, "outcome._tag");
+    covered::<HistoryTool>(&MESSAGES["HistorySource"].success, "tool");
+    covered::<HistoryReply>(&MESSAGES["HistoryBatch"].success, "_tag");
+}
+
+#[test]
+fn git_status_reports_the_wire_file_states() {
+    let reports = &MESSAGES["Report"].payload;
+    let states = strings_at(reports, "report.checkouts.status.git.changed.items.staged");
+    assert_eq!(states, crate::git::parse::FILE_STATES.into_iter().collect());
+    for state in states {
+        let parsed = crate::git::parse::parse_status(&format!(
+            "1 {state}. N... 100644 100644 100644 a b file\0"
+        ));
+        assert_eq!(parsed.changed.items[0].staged, state);
+    }
+}

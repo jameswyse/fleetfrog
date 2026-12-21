@@ -11,7 +11,6 @@ use std::time::Duration;
 use std::panic::AssertUnwindSafe;
 
 use futures_util::FutureExt;
-use serde_json::json;
 use tokio::sync::Semaphore;
 
 use crate::audit::{self, AuditEntry};
@@ -23,8 +22,8 @@ use crate::output::ActionOutput;
 use crate::paths::{self, DestinationCheck};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{
-    ActionOutcome, ActionRequest, ActionResult, ActionUpdate, BranchAtCommit, InspectionResult,
-    Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed, skipped,
+    ActionOutcome, ActionRequest, ActionResult, ActionUpdate, AgentRequest, BranchAtCommit,
+    InspectionResult, Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed, skipped,
 };
 use crate::scanner::Scanner;
 
@@ -214,10 +213,10 @@ impl ActionRunner {
         if let Err(error) = self
             .0
             .client
-            .call(
-                "ReportAction",
-                Some(json!({ "runId": run_id, "update": update })),
-            )
+            .call(AgentRequest::ReportAction {
+                run_id: run_id.into(),
+                update,
+            })
             .await
         {
             crate::log::warning("Could not report an action", error);
