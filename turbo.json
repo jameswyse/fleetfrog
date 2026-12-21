@@ -10,7 +10,7 @@
   "noUpdateNotifier": true,
   "tasks": {
     "build": {
-      "env": ["VITE_FLEETFROG_PROJECTS", "VITE_FLEETFROG_RELEASE_VERSION"],
+      "env": ["FLEETFROG_EFFECT_UI", "VITE_FLEETFROG_PROJECTS", "VITE_FLEETFROG_RELEASE_VERSION"],
       "dependsOn": ["^transit", "typegen"],
       "inputs": [
         "$TURBO_DEFAULT$",

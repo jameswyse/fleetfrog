@@ -1,0 +1,54 @@
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Router } from "effect/ui";
+import { BrowserHost, BrowserRouter } from "effect/ui/html";
+
+import { App } from "./app/App.ts";
+import { AppRoute } from "./app/routes.ts";
+import {
+  CurrentPreferences,
+  PreferencesService,
+} from "./features/preferences/PreferencesService.ts";
+import {
+  CurrentLayout,
+  RepositoryLayoutService,
+} from "./features/projects/RepositoryLayoutService.ts";
+import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
+import { CurrentSession, SessionService } from "./rpc/SessionService.ts";
+
+import "./styles.css";
+
+const session = SessionService.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const hub = Hub.layer.pipe(Layer.provideMerge(session));
+
+const services = Layer.merge(PreferencesService.layer, RepositoryLayoutService.layer).pipe(
+  Layer.provideMerge(hub),
+);
+
+const dashboard = Layer.mergeAll(
+  CurrentSession.layer,
+  LiveFleet.layer,
+  LiveRuns.layer,
+  CurrentPreferences.layer,
+  CurrentLayout.layer,
+).pipe(Layer.provideMerge(services));
+
+const root = document.getElementById("root");
+
+if (root === null) {
+  throw new Error("The page is missing its #root element.");
+}
+
+const initialLocation = Effect.gen(function* () {
+  const router = yield* Router.Router;
+  const route = yield* Router.currentRoute(AppRoute);
+
+  return { route, hash: router.location().hash };
+});
+
+BrowserHost.mount(App, initialLocation, root).pipe(
+  Layer.provide([BrowserRouter.layer({ routes: AppRoute }), dashboard]),
+  Layer.launch,
+  Effect.withTracerEnabled(false),
+  Effect.runFork,
+);

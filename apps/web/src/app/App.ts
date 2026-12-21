@@ -1,0 +1,102 @@
+import { Effect, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Head, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { LoginPage } from "#/features/account/LoginPage.ts";
+import { AppShell } from "#/features/shell/AppShell.ts";
+import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
+
+import { redirectFor } from "./redirectFor.ts";
+import { AppRoute, titles } from "./routes.ts";
+
+class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
+  args: { href: Schema.String },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Router.Router,
+      (router) =>
+        ({ href }) =>
+          router.navigate(href, { replace: true }).pipe(Effect.asVoid),
+    ),
+  );
+}
+
+const Redirect = Html.component({
+  name: "Redirect",
+  props: Schema.Struct({ href: Schema.String }),
+  model: Schema.Null,
+  message: Schema.Never,
+  restore: false,
+})
+  .make({
+    init: ($) => $.set(null).run(ReplaceLocation.make($.props).pipe(Command.asNoop)),
+    update: () => null,
+    view: (h) => h.div(),
+  })
+  .pipe(Component.provide(ReplaceLocation.layer));
+
+const location = Schema.Struct({ route: AppRoute, hash: Schema.String });
+const Message = UiSchema.TaggedEnum({ ChangedRoute: location.fields });
+
+export const App = Html.component({
+  name: "App",
+  props: location,
+  model: location,
+  message: Message,
+  restore: false,
+  queries: { session: { query: CurrentSession, args: () => ({}) } },
+}).make({
+  init: ($) => $.props,
+  update: { ChangedRoute: (_, { route, hash }) => ({ route, hash }) },
+  subscriptions: ({ model }) => [
+    Router.subscription(AppRoute, model.route, (route, { hash }) =>
+      Message.ChangedRoute({ route, hash }),
+    ),
+  ],
+  head: ({ model }) => [Head.title(titles[model.route._tag] + " · FleetFrog")],
+  view: (h, { route, hash }) => {
+    const current = h.queries.session;
+
+    if (!AsyncResult.isSuccess(current) || current.value._tag === "Loading") {
+      return h.div();
+    }
+
+    const state = current.value;
+
+    if (state._tag === "AccountChanged") {
+      return h.main.class("mx-auto max-w-lg space-y-4 p-8").children(
+        h.h1
+          .class("text-lg font-semibold")
+          .children(h.span.attr("role", "alert").children("Your session changed in another tab")),
+        h.p(
+          "Reload to use the current account. If you lost a reply, check whether your change was saved in the original account.",
+        ),
+        h.a
+          .attrs({ href: AppRoute.print(route), rel: "external" })
+          .class(
+            "inline-flex min-h-9 items-center rounded-md bg-accent px-3 font-medium text-accent-ink",
+          )
+          .children("Reload dashboard"),
+      );
+    }
+
+    const href = redirectFor(route, state._tag === "SignedIn" ? state.user.role : state._tag, hash);
+
+    if (href !== null) {
+      return Redirect(h, { key: href, props: { href } });
+    }
+
+    if (state._tag === "SignedOut") {
+      return route._tag === "Login"
+        ? LoginPage(h, { props: { route, methods: state.methods } })
+        : h.div();
+    }
+
+    return AppShell(h, {
+      key: viewer(state) ?? "open",
+      props: { route, account: state._tag === "SignedIn" ? state.user : state._tag },
+    });
+  },
+});

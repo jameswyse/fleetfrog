@@ -1,0 +1,72 @@
+import { Field, Input, Switch as KitSwitch } from "effect/ui/kit";
+
+import type { Html } from "effect/ui/html";
+
+export function TextField<M>(
+  h: Html.H<M>,
+  options: {
+    label: string;
+    name: string;
+    value: string;
+    error?: string;
+    hint?: string;
+    onUpdate: (value: string) => M;
+    element?: Html.H<M>["input"];
+  },
+) {
+  return Field(h, {
+    key: options.name,
+    props: { invalid: options.error !== undefined },
+    view: (p) =>
+      p.root(h.div.class("space-y-1.5")).children(
+        p.label(h.label.class("block text-sm font-medium")).children(options.label),
+        Input(h, {
+          element: p.control(
+            (options.element ?? h.input)
+              .attr("name", options.name)
+              .class(
+                "min-h-9 w-full rounded-md border border-line bg-canvas px-2.5 text-sm aria-invalid:border-danger",
+              ),
+          ),
+          props: { value: options.value },
+          onUpdate: ({ value }) => options.onUpdate(value),
+        }),
+        options.error === undefined &&
+          options.hint !== undefined &&
+          p.description(h.p.class("text-sm text-ink-muted")).children(options.hint),
+        p.error(h.p.class("text-sm text-danger"))?.children(options.error),
+      ),
+  });
+}
+
+export function Switch<M>(
+  h: Html.H<M>,
+  options: {
+    checked: boolean;
+    disabled?: boolean;
+    label: string;
+    descriptionId?: string;
+    onToggle: (checked: boolean) => M;
+  },
+) {
+  return KitSwitch(h, {
+    props: { checked: options.checked, disabled: options.disabled ?? false },
+    onToggle: ({ checked }) => options.onToggle(checked),
+    view: (p) =>
+      p
+        .root(
+          h.button
+            .attrs({ "aria-label": options.label, "aria-describedby": options.descriptionId })
+            .class(
+              "group relative inline-flex h-6 w-10 shrink-0 items-center rounded-full bg-ink-muted transition-colors hover:bg-ink disabled:cursor-not-allowed disabled:opacity-60 aria-checked:bg-accent aria-checked:hover:bg-accent-hover",
+            ),
+        )
+        .children(
+          p.thumb(
+            h.span.class(
+              "ms-1 size-4 rounded-full bg-surface transition-transform group-aria-checked:translate-x-4 group-aria-checked:bg-accent-ink motion-reduce:transition-none rtl:group-aria-checked:-translate-x-4",
+            ),
+          ),
+        ),
+  });
+}

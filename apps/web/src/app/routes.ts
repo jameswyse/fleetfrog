@@ -1,0 +1,96 @@
+import { Option, Predicate, Schema, SchemaGetter } from "effect";
+import { Route } from "effect/ui";
+
+import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
+import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+
+const activity = {
+  machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
+  repositories: Schema.optionalKey(Schema.fromJsonString(Schema.Array(RepositoryKey))),
+  outcomes: Schema.optionalKey(Schema.fromJsonString(Schema.Array(OutcomeKind))),
+  batch: Schema.optionalKey(BatchId),
+};
+
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+const searchText = Schema.String.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((text) => {
+      const parsed = parseJson(text);
+
+      return Option.isSome(parsed) && Predicate.isString(parsed.value) ? parsed.value : text;
+    }),
+    encode: SchemaGetter.transform((text) =>
+      Option.isSome(parseJson(text)) ? JSON.stringify(text) : text,
+    ),
+  }),
+);
+
+const failure = Schema.optionalKey(Schema.String);
+
+export const AppRoute = Route.union({
+  Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
+  Repositories: Route.make("/", {
+    search: {
+      filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync"])),
+      q: Schema.optionalKey(searchText),
+      repo: Schema.optionalKey(RepositoryKey),
+      machine: Schema.optionalKey(MachineId),
+      path: Schema.optionalKey(Schema.String),
+      tab: Schema.optionalKey(Schema.Literals(["t3-code", "about"])),
+    },
+  }),
+  Projects: Route.make("/projects"),
+  History: Route.make("/history"),
+  Account: Route.make("/account"),
+  Activity: Route.make("/activity", { search: activity }),
+  Running: Route.make("/activity/running", { search: activity }),
+  Cleanup: Route.make("/cleanup"),
+  Archive: Route.make("/cleanup/archive"),
+  Trash: Route.make("/cleanup/trash"),
+  Settings: Route.make("/settings"),
+  Groups: Route.make("/settings/groups"),
+  Scanning: Route.make("/settings/scanning"),
+  CleanupSettings: Route.make("/settings/cleanup"),
+  Authentication: Route.make("/settings/authentication", { search: { failure } }),
+  Users: Route.make("/settings/authentication/users"),
+  Oidc: Route.make("/settings/authentication/oidc", {
+    search: { enable: Schema.optionalKey(Schema.Boolean) },
+  }),
+  Integrations: Route.make("/settings/integrations"),
+  T3Code: Route.make("/settings/integrations/t3-code"),
+  Fleet: Route.make("/settings/fleet"),
+  Pair: Route.make("/settings/fleet/pair"),
+  Machine: Route.make("/settings/fleet/:machineId", { params: { machineId: MachineId } }),
+  NotFound: Route.make("/*"),
+});
+export type AppRoute = typeof AppRoute.Type;
+
+export const titles = {
+  Repositories: "Projects",
+  Account: "Appearance",
+  Activity: "History",
+  Running: "Running",
+  Archive: "Archive",
+  Trash: "Trash",
+  Scanning: "Scanning",
+  CleanupSettings: "Cleanup",
+  Authentication: "Authentication",
+  Users: "Users",
+  Oidc: "OpenID Connect",
+  Integrations: "Integrations",
+  T3Code: "T3 Code",
+  Fleet: "Fleet",
+  Machine: "Machine settings",
+  Pair: "Pair a machine",
+
+  Login: "Sign in",
+  History: "History",
+  Projects: "Projects",
+  Groups: "Project groups",
+  Settings: "Settings",
+  Cleanup: "Cleanup",
+  NotFound: "Page not found",
+} satisfies Record<AppRoute["_tag"], string>;
