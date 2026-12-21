@@ -15,6 +15,7 @@ export function isSchemaMismatch(cause: Cause.Cause<unknown>) {
 }
 
 export const dashboardSocket = Effect.gen(function* () {
+  const opened = yield* Deferred.make<void>();
   const dropped = yield* Deferred.make<void>();
   const url = new URL("/rpc", window.location.href);
 
@@ -27,7 +28,7 @@ export const dashboardSocket = Effect.gen(function* () {
         Socket.layerWebSocketConstructorGlobal,
         RpcSerialization.layerJson,
         Layer.succeed(RpcClient.ConnectionHooks)({
-          onConnect: Effect.void,
+          onConnect: Deferred.succeed(opened, undefined).pipe(Effect.asVoid),
           onDisconnect: Deferred.succeed(dropped, undefined).pipe(Effect.asVoid),
         }),
       ]),
@@ -36,5 +37,5 @@ export const dashboardSocket = Effect.gen(function* () {
 
   const connected = yield* RpcClient.make(DashboardRpcs).pipe(Effect.provideContext(context));
 
-  return { connected, dropped };
+  return { connected, opened, dropped };
 });

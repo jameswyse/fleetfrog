@@ -1,9 +1,8 @@
-import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { RpcClient, type RpcGroup, type RpcMessage } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
-import { describeCause } from "#/rpc/dashboardClient.ts";
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, makeHubClient } from "#/rpc/Hub.ts";
 import { SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { DashboardRpcs, RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
@@ -14,6 +13,8 @@ import {
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
+
+import type { DashboardClient } from "#/rpc/dashboardClient.ts";
 
 type Request = RpcMessage.Request<RpcGroup.Rpcs<typeof DashboardRpcs>>;
 
@@ -36,12 +37,11 @@ test(
             : Effect.void,
       });
 
+      const current = yield* SubscriptionRef.make<DashboardClient | null>(client);
+
       const services = RepositoryLayoutService.layer.pipe(
         Layer.provide([
-          Layer.mock(Hub, {
-            request: (call) =>
-              call(client).pipe(Effect.catchCause((cause) => Effect.fail(describeCause(cause)))),
-          }),
+          Layer.mock(Hub, makeHubClient(current)),
           Layer.mock(SessionService, {
             current: Effect.succeed(session),
             changes: Stream.make(session),
