@@ -19,7 +19,7 @@ import { callbackUrl, OidcSignIn } from "../auth/oidcSignIn.ts";
 import { fetchProviderIcon, iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { HubConfig } from "../hubConfig.ts";
-import { rpcStorage } from "../persistence/storageFailure.ts";
+import { logStorageFailure, rpcStorage } from "../persistence/storageFailure.ts";
 
 const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
 
@@ -140,7 +140,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
           );
 
           if ((yield* SubscriptionRef.get(buttonIcon.current))?.source !== "uploaded") {
-            yield* useProviderIcon(settings.issuerUrl);
+            yield* useProviderIcon(settings.issuerUrl).pipe(Effect.catch(logStorageFailure));
           }
 
           return { turnedOff };

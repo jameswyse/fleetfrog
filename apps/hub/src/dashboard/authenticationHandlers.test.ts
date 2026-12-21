@@ -145,3 +145,28 @@ test(
     }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
   ),
 );
+
+test(
+  "an automatic icon refresh failure still confirms the provider was turned off",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { auth, client, oidc, headers } = yield* setup;
+      const sql = yield* SqlClient.SqlClient;
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      yield* ProviderIconStore.use((icons) => icons.replace(null));
+      yield* sql`alter table provider_icon rename to unavailable_icon`;
+
+      const saved = yield* client.SetOidcSettings(
+        { settings: { ...oidc, issuerUrl: "http://127.0.0.1:1" } },
+        { headers },
+      );
+
+      assert.equal(saved.turnedOff, true);
+      assert.equal((yield* auth.methods).provider, false);
+      assert.equal(
+        (yield* Effect.flip(client.SetProviderIcon({ icon: null }, { headers })))._tag,
+        "StorageUnavailable",
+      );
+    }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
+  ),
+);
