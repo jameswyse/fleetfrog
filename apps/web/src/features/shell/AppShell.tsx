@@ -87,10 +87,7 @@ export function AppShell() {
     return () => channel.removeEventListener("message", noticeAccountChange);
   }, [owner]);
 
-  const links =
-    owner === null
-      ? [{ ...repos, label: "Projects" }, ...navigation]
-      : [projects, repos, history, ...navigation];
+  const links = owner === null ? [repos, ...navigation] : [projects, repos, history, ...navigation];
 
   const role = useRole();
   const router = useRouter();

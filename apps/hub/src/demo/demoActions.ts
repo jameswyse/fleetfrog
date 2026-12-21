@@ -790,7 +790,7 @@ export function planAction(options: {
       const destination =
         repository.placement._tag === "Archive" && repository.placement.originalPath !== null
           ? repository.placement.originalPath
-          : `${machine.spec.roots.projects}/${basename(path)}`;
+          : `${machine.spec.roots.repositories}/${basename(path)}`;
 
       if (pathTaken(machine, destination)) {
         return skip(SkipReason.cases.DestinationTaken.make({ path: destination }));

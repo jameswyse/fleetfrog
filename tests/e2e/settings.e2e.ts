@@ -114,13 +114,13 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
   }
 });
 
-test("[deterministic] add, create, reorder and remove a project folder", async ({
+test("[deterministic] add, create, reorder and remove a repository folder", async ({
   app,
   screen,
 }) => {
   await machineSettings(app, screen);
   const folder = path.join(directory, "added-projects");
-  const input = screen.getByRole("textbox", { name: "New project folder" });
+  const input = screen.getByRole("textbox", { name: "New repository folder" });
   await input.fill("relative-folder");
   await screen.getByRole("button", { name: "Add", exact: true }).click();
   await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -185,30 +185,25 @@ test("[deterministic] T3 Code switches save and dependent options follow enablem
 }) => {
   await app.open("/settings/integrations/t3-code");
   const read = screen.getByRole("switch", { name: "Read T3 Code", exact: true });
-  const appearance = screen.getByRole("switch", { name: "Project names and icons", exact: true });
 
   const discovery = screen.getByRole("switch", {
-    name: "Find projects outside project folders",
+    name: "Find repositories through T3 Code",
     exact: true,
   });
 
-  await expect(appearance).toBeDisabled();
   await expect(discovery).toBeDisabled();
   await read.click();
-  await expect(appearance).toBeEnabled();
-  await appearance.click();
   await discovery.click();
   await expect
     .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-    .toEqual({ enabled: true, projectAppearance: true, discoverProjects: true });
+    .toEqual({ enabled: true, discoverProjects: true });
   await browser.reload();
   await expect(discovery).toBeChecked();
   await discovery.click();
-  await appearance.click();
   await read.click();
   await expect
     .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-    .toEqual({ enabled: false, projectAppearance: false, discoverProjects: false });
+    .toEqual({ enabled: false, discoverProjects: false });
 });
 
 test("[deterministic] pairing codes rotate, pair a temporary agent and remove its machine", async ({

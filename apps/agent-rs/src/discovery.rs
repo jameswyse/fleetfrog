@@ -1,4 +1,4 @@
-//! Finding the checkouts under the discovery roots, the other project folders and the Archive
+//! Finding the checkouts under the discovery roots, the T3 Code paths and the Archive
 //! folder.
 
 use std::collections::HashSet;
@@ -21,7 +21,7 @@ pub fn root_path(root: &str) -> String {
 }
 
 /// Directories under `root` that contain a `.git` entry, without descending into repositories or
-/// into `skipped`, such as an Archive folder inside a project folder.
+/// into `skipped`, such as an Archive folder inside a repository folder.
 fn find_repository_directories(root: &str, skipped: Option<&str>) -> Vec<String> {
     let mut found = Vec::new();
     let mut pending = vec![(root.to_string(), 0)];
@@ -83,7 +83,7 @@ async fn linked_worktree_paths(directory: &str) -> Vec<String> {
 }
 
 /// The Archive folder as a path on this machine, or None when none is set or it can't be one here
-/// because it holds a project folder.
+/// because it holds a repository folder.
 pub fn archive_path(archive_folder: Option<&str>, roots: &[String]) -> Option<String> {
     match paths::check_archive_folder(archive_folder?, &paths::home(), roots) {
         paths::ArchiveFolderCheck::Valid(path) => Some(path),
@@ -142,13 +142,13 @@ pub async fn repository_checkouts(main: &str, archive: Option<&str>) -> Vec<Chec
     locate_all(std::iter::once(main.to_string()).chain(worktrees), archive).await
 }
 
-/// Finds every checkout under the discovery roots, at the other project folders and in the Archive
+/// Finds every checkout under the discovery roots, at the T3 Code paths and in the Archive
 /// folder, plus the linked worktrees of each, wherever they live. The Archive folder is left out of
 /// the discovery roots it's in.
 pub async fn discover_checkouts(
     roots: &[String],
     archive_folder: Option<&str>,
-    project_folders: &[String],
+    t3_project_paths: &[String],
 ) -> Vec<CheckoutLocation> {
     let archive = archive_path(archive_folder, roots);
     let mut directories = Vec::new();
@@ -157,7 +157,7 @@ pub async fn discover_checkouts(
         directories.extend(find_in_background(root_path(root), archive.clone()).await);
     }
 
-    directories.extend(project_folders.iter().cloned());
+    directories.extend(t3_project_paths.iter().cloned());
 
     let archived = match &archive {
         None => Vec::new(),

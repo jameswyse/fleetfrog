@@ -6,7 +6,6 @@ import { useRuns } from "#/rpc/hubConnection.ts";
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon } from "#/ui/HostIcon.tsx";
 import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
-import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { RunActivity } from "../actions/RunActivity.tsx";
@@ -20,7 +19,7 @@ import { dropRepository, placeGroup, setCollapsed, setPinned } from "./layoutCha
 import { MachineActions } from "./MachineActions.tsx";
 import { MissingCellContent } from "./MissingCell.tsx";
 import { sectionTitle, visibleRows } from "./projectLayout.ts";
-import { changeProjectLayout, useProjectLayout } from "./projectLayoutStore.ts";
+import { changeRepositoryLayout, useRepositoryLayout } from "./projectLayoutStore.ts";
 import { RepositoryActions } from "./RepositoryActions.tsx";
 import { SectionActions } from "./SectionActions.tsx";
 
@@ -29,8 +28,11 @@ import type { DragEvent, KeyboardEvent } from "react";
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
-import type { ProjectGroupId, ProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import type {
+  RepositoryGroupId,
+  RepositoryLayout,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import type { ArrangedSection, Arrangement, ProjectSection } from "./projectLayout.ts";
 
@@ -205,7 +207,7 @@ function MatrixCell({
 
 type Dragged =
   | { readonly _tag: "Repository"; readonly repository: Repository }
-  | { readonly _tag: "Group"; readonly groupId: ProjectGroupId };
+  | { readonly _tag: "Group"; readonly groupId: RepositoryGroupId };
 
 type DropState = "Idle" | "Available" | "Over";
 
@@ -217,7 +219,7 @@ interface Drag {
   readonly hover: (sectionId: string | null) => void;
 }
 
-function dropChange(dragged: Dragged | null, arranged: ArrangedSection, layout: ProjectLayout) {
+function dropChange(dragged: Dragged | null, arranged: ArrangedSection, layout: RepositoryLayout) {
   if (dragged === null) {
     return null;
   }
@@ -225,7 +227,7 @@ function dropChange(dragged: Dragged | null, arranged: ArrangedSection, layout: 
   if (dragged._tag === "Repository") {
     return dropRepository(layout, dragged.repository, arranged) === null
       ? null
-      : (current: ProjectLayout) =>
+      : (current: RepositoryLayout) =>
           dropRepository(current, dragged.repository, arranged) ?? current;
   }
 
@@ -238,7 +240,7 @@ function dropChange(dragged: Dragged | null, arranged: ArrangedSection, layout: 
   const ids = layout.groups.map(({ id }) => id);
   const side = ids.indexOf(dragged.groupId) < ids.indexOf(section.group.id) ? "After" : "Before";
 
-  return (current: ProjectLayout) =>
+  return (current: RepositoryLayout) =>
     placeGroup(current, dragged.groupId, { side, targetId: section.group.id });
 }
 
@@ -337,7 +339,7 @@ function SectionHeader({
             }}
             onDragEnd={drag.end}
             onClick={() => {
-              void changeProjectLayout((layout) => setCollapsed(layout, id, !collapsed));
+              void changeRepositoryLayout((layout) => setCollapsed(layout, id, !collapsed));
             }}
             className={`flex min-w-0 items-center gap-2 rounded-md px-2 py-1 enabled:hover:bg-surface-raised ${focusRing}`}
           >
@@ -406,7 +408,7 @@ function EmptyGroupRow({
 }
 
 function PinToggle({ repository }: { readonly repository: Repository }) {
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const pinned = layout.pinned.includes(repository.key);
 
   return (
@@ -416,7 +418,7 @@ function PinToggle({ repository }: { readonly repository: Repository }) {
       aria-pressed={pinned}
       title={pinned ? "Unpin" : "Pin to top"}
       onClick={() => {
-        void changeProjectLayout((previous) => setPinned(previous, repository.key, !pinned));
+        void changeRepositoryLayout((previous) => setPinned(previous, repository.key, !pinned));
       }}
       className="grid size-8 shrink-0 place-items-center rounded-md text-ink-muted opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:bg-surface-raised hover:text-ink focus-visible:opacity-100 pointer-coarse:opacity-100"
     >
@@ -474,25 +476,10 @@ function RepositoryRow({
             title={identity}
             className={`group flex min-w-0 flex-1 items-center gap-2 self-stretch px-4 py-2 text-start aria-[current=true]:text-accent-text ${rowSelected ? "outline-hidden" : focusRing}`}
           >
-            {repository.icon === null ? (
-              <>
-                <HostIcon host={host} className="text-ink-muted" />
-                <span className={shrinkableName}>
-                  <span className="truncate group-hover:underline">{repository.label}</span>
-                </span>
-              </>
-            ) : (
-              <span className="grid min-w-0 grid-cols-[1rem_minmax(0,max-content)] items-center gap-x-2 gap-y-0.5">
-                <ProjectIcon icon={repository.icon} />
-                <span className="truncate group-hover:underline">{repository.label}</span>
-                <HostIcon host={host} className="size-3 justify-self-center text-ink-muted" />
-                <span className="truncate text-xs font-normal text-ink-muted">
-                  {repository.identity._tag === "Remote"
-                    ? repository.identity.path
-                    : repository.name}
-                </span>
-              </span>
-            )}
+            <HostIcon host={host} className="text-ink-muted" />
+            <span className={shrinkableName}>
+              <span className="truncate group-hover:underline">{repository.label}</span>
+            </span>
           </button>
           <PinToggle repository={repository} />
           <RepositoryActions fleet={fleet} repository={repository} />
@@ -538,7 +525,7 @@ function SectionBody({
   readonly drag: Drag;
 }) {
   const bodyId = useId();
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const { id, section, repositories, collapsed } = arranged;
   const change = dropChange(drag.dragged, arranged, layout);
   let dropState: DropState = "Idle";
@@ -577,7 +564,7 @@ function SectionBody({
         event.preventDefault();
 
         if (change !== null) {
-          void changeProjectLayout(change);
+          void changeRepositoryLayout(change);
         }
 
         drag.end();

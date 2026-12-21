@@ -806,6 +806,7 @@ pub struct T3CodeSchema {
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "_tag")]
+#[allow(dead_code, reason = "Retained for compatibility with older agents")]
 pub enum ProjectIcon {
     Lucide { name: String, color: String },
     Emoji { emoji: String },
@@ -976,6 +977,7 @@ pub enum ScanReport {
     T3Code {
         status: T3CodeStatus,
     },
+    #[allow(dead_code, reason = "Retained for compatibility with older agents")]
     ProjectIcons {
         icons: Vec<ProjectIconFile>,
     },

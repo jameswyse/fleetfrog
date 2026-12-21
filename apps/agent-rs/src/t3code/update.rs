@@ -7,7 +7,7 @@ use crate::process::{ProgramFailed, run_program};
 use crate::protocol::{T3CodeReading, T3CodeThreadState, Tier};
 use crate::t3code::app_update::update_app;
 use crate::t3code::{
-    Favicons, RunningServer, database_path, home_path, read_t3code, running_server, server_pid,
+    RunningServer, database_path, home_path, read_t3code, running_server, server_pid,
 };
 
 const UPDATER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -42,12 +42,7 @@ fn updater(server: &RunningServer) -> Result<Updater, String> {
 }
 
 async fn read_idle() -> Result<(), String> {
-    idle(
-        &read_t3code(&database_path(), false, &mut Favicons::new())
-            .await
-            .status
-            .reading,
-    )
+    idle(&read_t3code(&database_path()).await.reading)
 }
 
 fn idle(reading: &T3CodeReading) -> Result<(), String> {

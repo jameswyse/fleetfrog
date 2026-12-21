@@ -289,22 +289,9 @@ describe("buildFleet", () => {
         integrations,
       });
 
-    test("names each repository after its most recently changed project, keeping names apart", () => {
-      const fleet = build(defaultIntegrationSettings);
-
-      assert.deepEqual(
-        fleet.repositories.map(({ label, icon }) => [label, icon]),
-        [
-          ["blog", null],
-          ["Blog (site)", null],
-          ["Storefront", { _tag: "Lucide", name: "store", color: "amber" }],
-        ],
-      );
-    });
-
-    test("leaves names, icons and machines' readings alone while it's off", () => {
+    test("hides machine readings while it's off", () => {
       const fleet = build({
-        t3Code: { enabled: false, projectAppearance: true, discoverProjects: true },
+        t3Code: { enabled: false, discoverProjects: true },
       });
 
       assert.deepEqual(
@@ -317,10 +304,8 @@ describe("buildFleet", () => {
       );
     });
 
-    test("keeps repository names while project names and icons are turned off", () => {
-      const fleet = build({
-        t3Code: { enabled: true, projectAppearance: false, discoverProjects: true },
-      });
+    test("keeps repository names and sort order when T3 Code reports titles and icons", () => {
+      const fleet = build(defaultIntegrationSettings);
 
       assert.deepEqual(
         fleet.repositories.map(({ label }) => label),

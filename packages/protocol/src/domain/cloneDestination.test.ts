@@ -81,7 +81,6 @@ function repositoryAt(...checkouts: ReadonlyArray<Checkout>) {
     identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
     name: "shop",
     label: "shop",
-    icon: null,
     checkouts: checkouts.map((entry) => ({ machineId: studio.id, checkout: entry })),
   } satisfies Repository;
 }
@@ -192,7 +191,7 @@ describe("checkCloneDestination", () => {
 });
 
 describe("checkFolderPath", () => {
-  test("expands a project folder against home, spaces and all, and refuses hidden ones", () => {
+  test("expands a repository folder against home, spaces and all, and refuses hidden ones", () => {
     assert.deepEqual(checkFolderPath({ path: " ~/Other Projects/ ", home: "/Users/sam" }), {
       _tag: "Valid",
       path: "/Users/sam/Other Projects",

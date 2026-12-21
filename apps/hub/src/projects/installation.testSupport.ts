@@ -54,7 +54,7 @@ export const installation = Effect.gen(function* () {
     Effect.andThen(
       IntegrationsStore.use((store) =>
         store.update({
-          t3Code: { enabled: false, projectAppearance: false, discoverProjects: false },
+          t3Code: { enabled: false, discoverProjects: false },
         }),
       ),
     ),

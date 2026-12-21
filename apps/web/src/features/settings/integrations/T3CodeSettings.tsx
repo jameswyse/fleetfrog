@@ -5,7 +5,6 @@ import { InfoIcon, TriangleAlertIcon } from "lucide-react";
 
 import { knownFleet, requestHub, useHub } from "#/rpc/hubConnection.ts";
 import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
-import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
 import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { SidebarPage } from "#/ui/SidebarLayout.tsx";
 import { Switch } from "#/ui/Switch.tsx";
@@ -66,21 +65,7 @@ function SettingsSwitches({ saved }: { readonly saved: Settings }) {
         }
       />
       <SettingsRow
-        title="Project names and icons"
-        description="Show each repository under T3 Code's name and icon for it. Searching still finds the repository's own name."
-        htmlFor="t3code-appearance"
-        control={
-          <Switch
-            id="t3code-appearance"
-            aria-describedby="t3code-appearance-description"
-            checked={settings.projectAppearance}
-            disabled={!settings.enabled}
-            onChange={(projectAppearance) => void change({ projectAppearance })}
-          />
-        }
-      />
-      <SettingsRow
-        title="Find projects outside project folders"
+        title="Find repositories through T3 Code"
         description="Also show repositories that T3 Code has as projects, wherever they are on the machine."
         htmlFor="t3code-discovery"
         control={
@@ -159,16 +144,11 @@ function UnmatchedSection({ fleet }: { readonly fleet: Fleet }) {
   }
 
   return (
-    <SettingsSection title="Projects without a repository">
+    <SettingsSection title="T3 Code projects without a repository">
       {unmatched.map(({ machine, project }) => (
         <SettingsRow
           key={`${machine.id}:${project.id}`}
-          title={
-            <span className="flex items-center gap-2">
-              {project.icon !== null && <ProjectIcon icon={project.icon} />}
-              {project.title}
-            </span>
-          }
+          title={project.title}
           description={
             <>
               <span className="font-mono text-xs break-all">{project.path}</span> on{" "}

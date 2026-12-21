@@ -71,7 +71,7 @@ pub fn archived_placement(location: &CheckoutLocation) -> Placement {
 }
 
 /// Where this machine keeps trashed checkouts: application data in the home directory, which is
-/// normally on the same disk as the projects, so moving a checkout there is a rename.
+/// normally on the same disk as the repositories, so moving a checkout there is a rename.
 pub fn default_trash_directory() -> String {
     if cfg!(target_os = "macos") {
         paths::join(

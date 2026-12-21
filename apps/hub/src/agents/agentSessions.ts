@@ -117,7 +117,7 @@ export class AgentSessions extends Context.Service<
           t3Code: t3Code.enabled
             ? {
                 discoverProjects: t3Code.discoverProjects,
-                projectIcons: t3Code.projectAppearance,
+                projectIcons: false,
               }
             : null,
         });

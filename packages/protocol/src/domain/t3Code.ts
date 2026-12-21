@@ -116,7 +116,6 @@ export type T3CodeStatus = typeof T3CodeStatus.Type;
 
 export const T3CodeSettings = Schema.Struct({
   enabled: Schema.Boolean,
-  projectAppearance: Schema.Boolean,
   discoverProjects: Schema.Boolean,
 });
 export type T3CodeSettings = typeof T3CodeSettings.Type;
@@ -125,5 +124,5 @@ export const IntegrationSettings = Schema.Struct({ t3Code: T3CodeSettings });
 export type IntegrationSettings = typeof IntegrationSettings.Type;
 
 export const defaultIntegrationSettings: IntegrationSettings = {
-  t3Code: { enabled: true, projectAppearance: true, discoverProjects: true },
+  t3Code: { enabled: true, discoverProjects: true },
 };

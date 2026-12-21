@@ -31,10 +31,9 @@ function machineName(machine: SimMachine) {
 function repositoryName(repository: SimRepository) {
   const { spec, identity } = repository.remote;
 
-  return (
-    spec.project?.title ??
-    (identity._tag === "Remote" ? (identity.path.split("/").at(-1) ?? spec.folder) : spec.folder)
-  );
+  return identity._tag === "Remote"
+    ? (identity.path.split("/").at(-1) ?? spec.folder)
+    : spec.folder;
 }
 
 function pathOf(repository: SimRepository) {

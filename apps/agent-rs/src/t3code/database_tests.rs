@@ -1,8 +1,8 @@
 use rusqlite::Connection;
 use std::fs;
 
-use super::{Favicons, T3CodeRead, read_t3code};
-use crate::protocol::{ProjectIcon, T3CodeReading, T3CodeThreadState::*};
+use super::read_t3code;
+use crate::protocol::{T3CodeReading, T3CodeThreadState::*};
 use crate::test_support::Sandbox;
 
 fn database(file: &str, folder: &str) -> Connection {
@@ -22,20 +22,15 @@ fn database(file: &str, folder: &str) -> Connection {
     db
 }
 
-async fn read(file: &str) -> T3CodeRead {
-    read_t3code(file, true, &mut Favicons::new()).await
-}
-
 #[tokio::test]
-async fn reads_sessions_and_icons_and_reports_missing_columns() {
+async fn reads_sessions_and_reports_missing_columns() {
     let home = Sandbox::new();
     let file = home.path("userdata/state.sqlite");
     fs::create_dir(home.path("userdata")).unwrap();
-    assert_eq!(read(&file).await.status.reading, T3CodeReading::NotFound);
+    assert_eq!(read_t3code(&file).await.reading, T3CodeReading::NotFound);
     assert!(!std::path::Path::new(&file).exists());
     let shop = home.path("shop");
     fs::create_dir(&shop).unwrap();
-    fs::write(home.path("shop/favicon.svg"), "<svg/>").unwrap();
     let db = database(&file, &shop);
     db.execute_batch("
         create table projection_threads (thread_id text primary key, project_id text, title text,
@@ -48,14 +43,14 @@ async fn reads_sessions_and_icons_and_reports_missing_columns() {
             ('old','shop','Old',null,null,null,'2020-01-01T00:00:00.000Z',0,0);
         insert into projection_thread_sessions values ('ask','running',null),('run','idle','turn');
     ").unwrap();
-    let result = read(&file).await;
+    let result = read_t3code(&file).await;
     let T3CodeReading::Read {
         projects,
         threads,
         thread_count,
         unread_records,
         ..
-    } = result.status.reading
+    } = result.reading
     else {
         panic!()
     };
@@ -71,27 +66,11 @@ async fn reads_sessions_and_icons_and_reports_missing_columns() {
         ("/trees/run", true, Working)
     );
     assert!(projects[0].auto_pull);
-    assert_eq!(result.icons.len(), 1);
-    let icon = &result.icons[0];
-    assert_eq!(icon.base64, "PHN2Zy8+");
-    assert_eq!(icon.media_type, "image/svg+xml");
-    assert_eq!(
-        projects[0].icon,
-        Some(ProjectIcon::Image {
-            id: icon.id.clone()
-        })
-    );
-    fs::write(home.path("outside.svg"), "outside").unwrap();
-    std::os::unix::fs::symlink(home.path("outside.svg"), home.path("shop/link.svg")).unwrap();
-    db.execute_batch("update projection_projects set favicon_path='link.svg'")
-        .unwrap();
-    let linked = read(&file).await;
-    assert!(matches!(linked.status.reading, T3CodeReading::Read { .. }));
-    assert!(linked.icons.is_empty());
+    assert_eq!(projects[0].icon, None);
 
     db.execute_batch("alter table projection_threads drop column worktree_path")
         .unwrap();
-    let T3CodeReading::Unreadable { message, schema } = read(&file).await.status.reading else {
+    let T3CodeReading::Unreadable { message, schema } = read_t3code(&file).await.reading else {
         panic!()
     };
     assert!(message.contains("projection_threads.worktree_path"));
@@ -127,7 +106,7 @@ async fn reads_v2_runs_and_pending_requests_and_skips_malformed_threads() {
         thread_count,
         unread_records,
         ..
-    } = read(&file).await.status.reading
+    } = read_t3code(&file).await.reading
     else {
         panic!()
     };

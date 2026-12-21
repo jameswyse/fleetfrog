@@ -90,7 +90,6 @@ const fleet: Fleet = {
       identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
       name: "shop",
       label: "shop",
-      icon: null,
       checkouts: [
         {
           machineId: machine.id,
