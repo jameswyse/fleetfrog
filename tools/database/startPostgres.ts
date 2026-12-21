@@ -3,7 +3,15 @@ import { randomBytes } from "node:crypto";
 
 import { localDockerArgs } from "./localDockerArgs.ts";
 
-export function startPostgres() {
+export function startPostgres(mode: "app" | "tests" = "app") {
+  const testSetup =
+    mode === "tests"
+      ? `
+    alter role fleetfrog_hub createdb;
+    create database fleetfrog_template owner fleetfrog_hub template postgres;
+  `
+      : "";
+
   const docker = localDockerArgs();
   const password = randomBytes(32).toString("hex");
 
@@ -58,6 +66,7 @@ export function startPostgres() {
         create schema hub authorization fleetfrog_hub;
         alter role fleetfrog_hub set search_path = hub, public;
         grant create on database postgres to fleetfrog_hub;
+        ${testSetup}
       `,
       },
     );

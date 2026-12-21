@@ -4,7 +4,8 @@ import path from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import {
   cleanupEntry,
   fleetSnapshot,
@@ -16,7 +17,7 @@ import {
 
 import type { App, Screen } from "e2e";
 
-const fixtures = fixturePaths(sandboxDirectory());
+const fixtures = fixturePaths(fleetDirectory());
 
 async function trashPayload(originalPath: string) {
   const item = (await fleetSnapshot()).machines
@@ -27,8 +28,8 @@ async function trashPayload(originalPath: string) {
     throw new Error(`No trash entry for ${originalPath}`);
   }
 
-  const directory = path.join(sandboxDirectory(), "agent-data/fleetfrog/trash", item.id);
-  expect(existsSync(path.join(directory, "checkout"))).toBe(true);
+  const directory = path.join(fleetDirectory(), "agent-data/fleetfrog/trash", item.id);
+  await expect.poll(() => existsSync(path.join(directory, "checkout"))).toBe(true);
 
   return directory;
 }
@@ -59,11 +60,13 @@ test("[deterministic] stash tracked and untracked files, drop to trash and resto
     .getByRole("dialog")
     .getByRole("button", { name: "Stash 2 files", exact: true })
     .click();
+  await expect.poll(() => workingTreeChanges(fixtures.stash)).toBe("");
   await expect
-    .poll(() => git(fixtures.stash, "--no-optional-locks", "status", "--porcelain"))
-    .toBe("");
-  expect(git(fixtures.stash, "show", "stash@{0}:README.md")).toBe("Tracked stash changes");
-  expect(git(fixtures.stash, "show", "stash@{0}^3:notes.txt")).toBe("Untracked stash changes");
+    .poll(() => git(fixtures.stash, "show", "stash@{0}:README.md"))
+    .toBe("Tracked stash changes");
+  await expect
+    .poll(() => git(fixtures.stash, "show", "stash@{0}^3:notes.txt"))
+    .toBe("Untracked stash changes");
   const sha = git(fixtures.stash, "rev-parse", "stash@{0}");
   await screen.getByRole("button", { name: /Drop stash 0,/ }).click();
   await screen
@@ -76,7 +79,7 @@ test("[deterministic] stash tracked and untracked files, drop to trash and resto
   await expect(entry).toBeVisible();
   await entry.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(entry).toBeHidden();
-  expect(git(fixtures.stash, "rev-parse", "stash@{0}")).toBe(sha);
+  await expect.poll(() => git(fixtures.stash, "rev-parse", "stash@{0}")).toBe(sha);
 });
 
 test("[deterministic] discard changes moves them to the trash and restores them as a stash", async ({
@@ -91,22 +94,26 @@ test("[deterministic] discard changes moves them to the trash and restores them 
   await expect(dialog).toContainText("1 changed file and 1 untracked file");
   await expect(dialog).toContainText("Cleanup → Trash");
   await dialog.getByRole("button", { name: "Discard 2 files", exact: true }).click();
+  await expect.poll(() => workingTreeChanges(fixtures.discard)).toBe("");
   await expect
-    .poll(() => git(fixtures.discard, "--no-optional-locks", "status", "--porcelain"))
-    .toBe("");
-  expect(readFileSync(path.join(fixtures.discard, "README.md"), "utf8")).toBe("discard-project\n");
-  expect(existsSync(path.join(fixtures.discard, "notes.txt"))).toBe(false);
-  expect(readFileSync(path.join(fixtures.discard, "ignored.txt"), "utf8")).toBe(
-    "Ignored content to keep\n",
-  );
+    .poll(() => readFileSync(path.join(fixtures.discard, "README.md"), "utf8"))
+    .toBe("discard-project\n");
+  await expect.poll(() => existsSync(path.join(fixtures.discard, "notes.txt"))).toBe(false);
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.discard, "ignored.txt"), "utf8"))
+    .toBe("Ignored content to keep\n");
   await app.open("/cleanup/trash");
   const entry = screen.getByRole("listitem").filter({ hasText: "Stash in discard-project" });
   await expect(entry).toBeVisible();
-  expect(git(fixtures.discard, "stash", "list")).toBe("");
+  await expect.poll(() => git(fixtures.discard, "stash", "list")).toBe("");
   await entry.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(entry).toBeHidden();
-  expect(git(fixtures.discard, "show", "stash@{0}:README.md")).toBe("Tracked changes to discard");
-  expect(git(fixtures.discard, "show", "stash@{0}^3:notes.txt")).toBe("Untracked notes to discard");
+  await expect
+    .poll(() => git(fixtures.discard, "show", "stash@{0}:README.md"))
+    .toBe("Tracked changes to discard");
+  await expect
+    .poll(() => git(fixtures.discard, "show", "stash@{0}^3:notes.txt"))
+    .toBe("Untracked notes to discard");
 });
 
 test("[deterministic] tidy branches leaves out ignored branches and restores local-only commits", async ({
@@ -133,8 +140,10 @@ test("[deterministic] tidy branches leaves out ignored branches and restores loc
   const entry = screen.getByRole("listitem").filter({ hasText: "Branch in branches-project" });
   await entry.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(entry).toBeHidden();
-  expect(git(fixtures.branches, "rev-parse", "local-only")).toBe(sha);
-  expect(git(fixtures.branches, "show", "local-only:local.txt")).toBe("Keep this branch commit");
+  await expect.poll(() => git(fixtures.branches, "rev-parse", "local-only")).toBe(sha);
+  await expect
+    .poll(() => git(fixtures.branches, "show", "local-only:local.txt"))
+    .toBe("Keep this branch commit");
 });
 
 test("[deterministic] move checkout to trash, cancel purge and restore all content", async ({
@@ -151,13 +160,13 @@ test("[deterministic] move checkout to trash, cancel purge and restore all conte
   await expect(entry).toBeVisible();
   await entry.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(entry).toBeHidden();
-  expect(git(fixtures.trash, "rev-parse", "HEAD")).toBe(sha);
-  expect(readFileSync(path.join(fixtures.trash, "notes.txt"), "utf8")).toBe(
-    "Restore these notes\n",
-  );
-  expect(readFileSync(path.join(fixtures.trash, "ignored.txt"), "utf8")).toBe(
-    "Restore ignored content\n",
-  );
+  await expect.poll(() => git(fixtures.trash, "rev-parse", "HEAD")).toBe(sha);
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.trash, "notes.txt"), "utf8"))
+    .toBe("Restore these notes\n");
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.trash, "ignored.txt"), "utf8"))
+    .toBe("Restore ignored content\n");
 });
 
 test("[deterministic] permanently delete one sandbox trash entry", async ({ app, screen }) => {
@@ -239,13 +248,15 @@ test("[deterministic] worktree removal stashes changes and preserves its branch"
   await expect(dialog.getByRole("radio", { name: /Stash them/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Remove worktree", exact: true }).click();
   await expect.poll(() => existsSync(fixtures.removableWorktree)).toBe(false);
-  expect(git(fixtures.removeWorktree, "branch", "--list", "feature/e2e")).toContain("feature/e2e");
-  expect(git(fixtures.removeWorktree, "show", "stash@{0}:README.md")).toBe(
-    "Keep removed worktree changes",
-  );
-  expect(git(fixtures.removeWorktree, "worktree", "list", "--porcelain")).not.toContain(
-    fixtures.removableWorktree,
-  );
+  await expect
+    .poll(() => git(fixtures.removeWorktree, "branch", "--list", "feature/e2e"))
+    .toContain("feature/e2e");
+  await expect
+    .poll(() => git(fixtures.removeWorktree, "show", "stash@{0}:README.md"))
+    .toBe("Keep removed worktree changes");
+  await expect
+    .poll(() => git(fixtures.removeWorktree, "worktree", "list", "--porcelain"))
+    .not.toContain(fixtures.removableWorktree);
 });
 
 test("[deterministic] an archived checkout can be trashed, restored and unarchived", async ({
@@ -274,6 +285,5 @@ test("[deterministic] an archived checkout can be trashed, restored and unarchiv
   await app.open("/cleanup/archive");
   await archivedEntry.getByRole("button", { name: "Unarchive", exact: true }).click();
   await expect(archivedEntry).toBeHidden();
-  await expect.poll(() => existsSync(fixtures.archiveTrash)).toBe(true);
-  expect(git(fixtures.archiveTrash, "branch", "--show-current")).toBe("main");
+  await expect.poll(() => git(fixtures.archiveTrash, "branch", "--show-current")).toBe("main");
 });

@@ -8,10 +8,11 @@ import { Schema } from "effect";
 
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { agentBinary, inheritedEnvironment } from "../../tools/e2e/environment.ts";
-import { fixturePaths, sandboxDirectory } from "../../tools/e2e/repositories.ts";
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths } from "../../tools/e2e/repositories.ts";
 import { fleetSnapshot, machineSettings } from "./testFleet.ts";
 
-const directory = sandboxDirectory();
+const directory = fleetDirectory();
 const fixtures = fixturePaths(directory);
 
 test("[deterministic] appearance settings persist after reload", async ({

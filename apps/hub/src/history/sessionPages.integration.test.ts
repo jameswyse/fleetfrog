@@ -42,7 +42,7 @@ const hideNewerSession = Effect.fnUntraced(function* (hub: Effect.Success<typeof
 
 const datedSessions = Effect.gen(function* () {
   const hub = yield* setup;
-  const { history, machineId, project, key, position, owner, reader, rpc, signIn } = hub;
+  const { history, machineId, project, key, position, owner, reader, rpc } = hub;
 
   const latest = "2026-09-12T01:23:45.678Z";
   const start = line({ ...common, at: latest, kind: "session", body: folder });
@@ -59,24 +59,26 @@ const datedSessions = Effect.gen(function* () {
     body: folder,
   });
 
-  const ids = Array.from({ length: 21 }, () => SessionId.make(randomUUID()));
+  const appendSessions = (count: number, piece: string) =>
+    Effect.forEach(
+      Array.from({ length: count }, () => SessionId.make(randomUUID())),
+      (id) =>
+        Effect.gen(function* () {
+          assert.equal((yield* append(id, piece))._tag, "Position");
 
-  for (const id of ids) {
-    assert.equal((yield* append(id, sameDay))._tag, "Position");
-  }
+          return id;
+        }),
+      { concurrency: 2 },
+    );
 
-  const undated = Array.from({ length: 20 }, () => SessionId.make(randomUUID()));
+  const ids = yield* appendSessions(21, sameDay);
+  const undated = yield* appendSessions(20, header);
   const partial = SessionId.make(randomUUID());
-
-  for (const id of undated) {
-    assert.equal((yield* append(id, header))._tag, "Position");
-  }
 
   assert.equal((yield* append(partial, header.slice(0, 8)))._tag, "Position");
   yield* hideNewerSession(hub);
-  const list = { _tag: "Sessions", project };
 
-  return { reader, project, key, latest, ids, undated, partial, owner, rpc, signIn, list };
+  return { reader, project, key, latest, ids, undated, partial, owner, rpc };
 });
 
 test(
@@ -129,7 +131,18 @@ test(
   "session lists hide projects outside the owner's account",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { owner, rpc, signIn, list } = yield* datedSessions;
+      const { owner, rpc, signIn, project, history, machineId, key, position } = yield* setup;
+
+      const result = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 1,
+        pieces: [header],
+      });
+
+      assert.equal(result._tag, "Position");
+      const list = { _tag: "Sessions", project };
+      assert.match((yield* rpc(owner, list)).value, { sessions: [{ session: key.session }] });
 
       const other = yield* signIn("other");
 

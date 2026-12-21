@@ -4,10 +4,11 @@ import path from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import { cleanupEntry, selectedWorkingTree, switchBranch } from "./testFleet.ts";
 
-const fixtures = fixturePaths(sandboxDirectory());
+const fixtures = fixturePaths(fleetDirectory());
 
 test("[deterministic] search and changes filters show the matching repositories", async ({
   app,
@@ -38,7 +39,7 @@ test("[deterministic] switch a clean checkout through the dashboard", async ({ a
   await switchBranch(screen, "feature/e2e");
   await expect(selectedWorkingTree(screen, "feature/e2e")).toBeVisible();
   await expect.poll(() => git(fixtures.clean, "branch", "--show-current")).toBe("feature/e2e");
-  expect(git(fixtures.clean, "status", "--porcelain")).toBe("");
+  await expect.poll(() => workingTreeChanges(fixtures.clean)).toBe("");
 });
 
 test("[deterministic] switching a dirty checkout preserves the changes in a stash", async ({
@@ -60,10 +61,10 @@ test("[deterministic] switching a dirty checkout preserves the changes in a stas
   await expect
     .poll(() => git(fixtures.dirtySwitch, "branch", "--show-current"))
     .toBe("feature/e2e");
-  expect(git(fixtures.dirtySwitch, "show", "stash@{0}:README.md")).toBe(
-    "Uncommitted fixture changes",
-  );
-  expect(git(fixtures.dirtySwitch, "status", "--porcelain")).toBe("");
+  await expect
+    .poll(() => git(fixtures.dirtySwitch, "show", "stash@{0}:README.md"))
+    .toBe("Uncommitted fixture changes");
+  await expect.poll(() => workingTreeChanges(fixtures.dirtySwitch)).toBe("");
 });
 
 test("[deterministic] switching can discard the changes into the trash instead", async ({
@@ -85,11 +86,13 @@ test("[deterministic] switching can discard the changes into the trash instead",
   await expect
     .poll(() => git(fixtures.discardSwitch, "branch", "--show-current"))
     .toBe("feature/e2e");
-  expect(git(fixtures.discardSwitch, "stash", "list")).toBe("");
-  expect(git(fixtures.discardSwitch, "status", "--porcelain")).toBe("");
-  expect(
-    git(fixtures.discardSwitch, "for-each-ref", "--format=%(refname)", "refs/fleetfrog/stashes"),
-  ).toMatch(/^refs\/fleetfrog\/stashes\//);
+  await expect.poll(() => git(fixtures.discardSwitch, "stash", "list")).toBe("");
+  await expect.poll(() => workingTreeChanges(fixtures.discardSwitch)).toBe("");
+  await expect
+    .poll(() =>
+      git(fixtures.discardSwitch, "for-each-ref", "--format=%(refname)", "refs/fleetfrog/stashes"),
+    )
+    .toMatch(/^refs\/fleetfrog\/stashes\//);
 });
 
 test("[deterministic] pull fast-forwards from a local bare remote", async ({ app, screen }) => {
@@ -108,9 +111,9 @@ test("[deterministic] pull fast-forwards from a local bare remote", async ({ app
   await expect
     .poll(() => readFileSync(path.join(fixtures.pull, "README.md"), "utf8"))
     .toBe("Pulled from the local remote\n");
-  expect(git(fixtures.pull, "rev-parse", "HEAD")).toBe(
-    git(fixtures.pull, "rev-parse", "origin/main"),
-  );
+  await expect
+    .poll(() => git(fixtures.pull, "rev-parse", "HEAD"))
+    .toBe(git(fixtures.pull, "rev-parse", "origin/main"));
 });
 
 test("[deterministic] archive and unarchive preserve files and repair linked worktrees", async ({
@@ -136,27 +139,32 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
   const archivedWorktree = path.join(fixtures.archive, "archive-worktree");
 
   await expect.poll(() => existsSync(fixtures.archiveProject)).toBe(false);
-  expect(readFileSync(path.join(archived, "notes.txt"), "utf8")).toBe(
-    "Keep these untracked notes\n",
-  );
-  expect(readFileSync(path.join(archived, "ignored.txt"), "utf8")).toBe("Keep this ignored file\n");
-  expect(git(archivedWorktree, "branch", "--show-current")).toBe("feature/e2e");
-  expect(git(archived, "worktree", "list", "--porcelain")).toContain(archivedWorktree);
+  await expect
+    .poll(() => readFileSync(path.join(archived, "notes.txt"), "utf8"))
+    .toBe("Keep these untracked notes\n");
+  await expect
+    .poll(() => readFileSync(path.join(archived, "ignored.txt"), "utf8"))
+    .toBe("Keep this ignored file\n");
+  await expect.poll(() => git(archivedWorktree, "branch", "--show-current")).toBe("feature/e2e");
+  await expect
+    .poll(() => git(archived, "worktree", "list", "--porcelain"))
+    .toContain(archivedWorktree);
 
   await entry.getByRole("button", { name: "Unarchive", exact: true }).click();
   await expect(entry).toBeHidden();
-  await expect.poll(() => existsSync(fixtures.archiveProject)).toBe(true);
-  expect(readFileSync(path.join(fixtures.archiveProject, "notes.txt"), "utf8")).toBe(
-    "Keep these untracked notes\n",
-  );
-  expect(readFileSync(path.join(fixtures.worktree, "worktree-notes.txt"), "utf8")).toBe(
-    "Keep worktree notes\n",
-  );
-  expect(git(fixtures.worktree, "branch", "--show-current")).toBe("feature/e2e");
-  expect(git(fixtures.archiveProject, "worktree", "list", "--porcelain")).toContain(
-    fixtures.worktree,
-  );
-  expect(existsSync(path.join(fixtures.archiveProject, ".git/fleetfrog-archive.json"))).toBe(false);
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.archiveProject, "notes.txt"), "utf8"))
+    .toBe("Keep these untracked notes\n");
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.worktree, "worktree-notes.txt"), "utf8"))
+    .toBe("Keep worktree notes\n");
+  await expect.poll(() => git(fixtures.worktree, "branch", "--show-current")).toBe("feature/e2e");
+  await expect
+    .poll(() => git(fixtures.archiveProject, "worktree", "list", "--porcelain"))
+    .toContain(fixtures.worktree);
+  await expect
+    .poll(() => existsSync(path.join(fixtures.archiveProject, ".git/fleetfrog-archive.json")))
+    .toBe(false);
 
   await app.open("/");
   await expect(screen.getByRole("row", { name: /^archive-project / })).toBeVisible();
