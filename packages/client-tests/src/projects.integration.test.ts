@@ -10,17 +10,12 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
+import { execute, installation, installationWithMachine } from "@fleetfrog/hub/testInstallation";
 import { clientPath, makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import {
-  execute,
-  cliPath,
-  connect,
-  installation,
-  installationWithMachine,
-} from "./installation.testSupport.ts";
+import { cliPath, connect } from "./testCli.ts";
 
 import type { Headers } from "effect/http";
 

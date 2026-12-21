@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-import { localDockerArgs } from "../e2e/localDocker.ts";
+import { localDockerArgs } from "../database/localDockerArgs.ts";
 
 const docker = localDockerArgs();
 

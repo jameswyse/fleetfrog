@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
-import { localDockerArgs } from "./localDocker.ts";
+import { localDockerArgs } from "./localDockerArgs.ts";
 
 export function startPostgres() {
   const docker = localDockerArgs();

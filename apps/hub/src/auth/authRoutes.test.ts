@@ -18,7 +18,7 @@ import { DashboardSessions } from "./dashboardSessions.ts";
 import { LoginThrottle } from "./loginThrottle.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
 import { hashPassword, PasswordCost } from "./passwords.ts";
-import { ProviderIconStore } from "./providerIcon.ts";
+import { ProviderIconStore } from "./providerIconStore.ts";
 import { UserStore } from "./userStore.ts";
 
 const services = Layer.mergeAll(

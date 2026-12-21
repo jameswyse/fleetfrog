@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-import { startPostgres } from "./postgres.ts";
+import { startPostgres } from "./startPostgres.ts";
 
 const [command, ...args] = process.argv.slice(2);
 

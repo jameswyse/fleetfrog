@@ -2,7 +2,7 @@
   "extends": ["//"],
   "tasks": {
     "test:unit": {
-      "dependsOn": ["$TURBO_EXTENDS$", "@fleetfrog/cli#build"]
+      "dependsOn": ["$TURBO_EXTENDS$", "^build"]
     }
   }
 }

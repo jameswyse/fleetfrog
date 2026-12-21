@@ -10,7 +10,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { ActivityStore } from "../../activity/activityStore.ts";
 import { CheckoutStore } from "../../catalogue/checkoutStore.ts";
 import { MachineStore } from "../../machines/machineStore.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const machine = MachineId.make(randomUUID());
 const at = "2026-01-01T00:00:00.000Z";

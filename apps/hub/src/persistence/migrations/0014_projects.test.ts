@@ -14,11 +14,11 @@ import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { readDirectory } from "../../projects/directory.ts";
-import { domainStore, ProjectStore } from "../../projects/store.ts";
+import { readDirectory } from "../../projects/projectDirectory.ts";
+import { domainStore, ProjectStore } from "../../projects/projectStore.ts";
 import { testLostCommit } from "../../projects/testLostCommit.ts";
 import { testHubConfig } from "../../testHubConfig.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const live = randomUUID();

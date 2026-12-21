@@ -7,12 +7,12 @@ import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryReceipt, ProjectDirectory } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
 import { selectedProjectsExist } from "./projectAccess.ts";
-import { ProjectStore } from "./store.ts";
+import { ProjectStore } from "./projectStore.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-import type { Owner } from "./clientAuthentication.ts";
+import type { Owner } from "../client/clientAuthentication.ts";
 
 const conflict = new Conflict();
 

@@ -14,10 +14,10 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
-import { domainStore, ProjectStore } from "./store.ts";
+import { domainStore, ProjectStore } from "./projectStore.ts";
 import { testLostCommit } from "./testLostCommit.ts";
 
-import type { Owner } from "./clientAuthentication.ts";
+import type { Owner } from "../client/clientAuthentication.ts";
 
 const runnerUnavailable = new ClusterError.RunnerUnavailable({
   address: new RunnerAddress.RunnerAddress({ host: "runner", port: 10000 }),

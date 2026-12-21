@@ -6,7 +6,7 @@ import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PollingStore } from "../../settings/pollingStore.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const polling = PollingStore.use(({ settings }) => SubscriptionRef.get(settings));
 

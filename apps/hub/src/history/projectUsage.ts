@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { ProjectUsage, SessionId, SessionPage, Usage } from "@fleetfrog/protocol/domain/history";
 
-import { reconcileUsage, usageVersion } from "./events.ts";
+import { reconcileUsage, usageVersion } from "./reconcileUsage.ts";
 
 import type { Statement } from "effect/sql";
 

@@ -9,7 +9,7 @@ import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { execute, installation, installationWithMachine } from "./installation.testSupport.ts";
+import { execute, installation, installationWithMachine } from "./testInstallation.ts";
 
 test(
   "one live reader sees only its selected projects, copies and machines until the owner changes access",

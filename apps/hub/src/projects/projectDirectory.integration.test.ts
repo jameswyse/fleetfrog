@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { installation } from "./installation.testSupport.ts";
+import { installation } from "../client/testInstallation.ts";
 
 const directory = Effect.fnUntraced(function* (url: string, cookie: string) {
   const client = yield* makeClient({ url, headers: { cookie } });

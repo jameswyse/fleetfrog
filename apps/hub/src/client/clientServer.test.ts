@@ -28,16 +28,16 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { sessionCookie } from "../auth/dashboardSessions.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
+import { domainStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
-import { traceReceiver } from "../traceReceiver.testSupport.ts";
+import { traceReceiver } from "../testTraceReceiver.ts";
 import {
   execute,
   installation,
   installationWithMachine,
   installationWithStore,
   machineInstallation,
-} from "./installation.testSupport.ts";
-import { domainStore } from "./store.ts";
+} from "./testInstallation.ts";
 
 test(
   "a stale browser cannot read or save using another owner's cookie",

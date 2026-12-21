@@ -18,9 +18,9 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { historyProjects } from "../projects/projectAccess.ts";
-import { snapshot } from "../projects/snapshot.ts";
-import { ProjectStore } from "../projects/store.ts";
-import { sourceExclusions } from "./manage.ts";
+import { projectSnapshot } from "../projects/projectSnapshot.ts";
+import { ProjectStore } from "../projects/projectStore.ts";
+import { sourceExclusions } from "./manageHistory.ts";
 
 import type { SourceId } from "@fleetfrog/protocol/agent/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -343,7 +343,7 @@ export class HistoryIngest extends Context.Service<
                 );
 
                 const conflicts = sourceExclusions(
-                  snapshot(projects, fleet, "all"),
+                  projectSnapshot(projects, fleet, "all"),
                   machine,
                   current,
                 );

@@ -2,7 +2,7 @@ import { createPrivateKey, X509Certificate } from "node:crypto";
 
 import { assert, describe, test } from "ubqtest";
 
-import { createSelfSignedCertificate } from "./selfSignedCertificate.ts";
+import { createSelfSignedCertificate } from "./createSelfSignedCertificate.ts";
 
 describe("createSelfSignedCertificate", () => {
   test("produces a certificate Node parses, that verifies with its own key and matches the private key", () => {

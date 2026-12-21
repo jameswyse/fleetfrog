@@ -8,8 +8,8 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { readSession } from "../../history/read.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { readSession } from "../../history/readHistory.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const project = randomUUID();

@@ -1,6 +1,6 @@
 import { assert, test } from "ubqtest";
 
-import { reconcileUsage } from "./events.ts";
+import { reconcileUsage } from "./reconcileUsage.ts";
 
 import type { Usage } from "@fleetfrog/protocol/domain/history";
 

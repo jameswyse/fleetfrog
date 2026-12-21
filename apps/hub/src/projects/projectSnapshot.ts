@@ -7,7 +7,7 @@ import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrant
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-export function snapshot(
+export function projectSnapshot(
   saved: readonly SavedProject[],
   fleet: Fleet,
   selection: ProjectSelection,

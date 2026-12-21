@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
-import { Context, DateTime, Effect, FileSystem, Layer, Redacted, Schema, Scope } from "effect";
-import { McpClient, McpProtocol } from "effect/ai";
+import { Context, DateTime, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
-import { ChildProcess } from "effect/process";
 import { assert } from "ubqtest";
 
 import { makeClient, clientPath, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -19,31 +17,16 @@ import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
-import { HistoryIngest } from "../history/ingest.ts";
+import { HistoryIngest } from "../history/historyIngest.ts";
 import { StoredServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { ClientServer } from "./clientServer.ts";
-import { configuredStore } from "./store.ts";
 
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
-
-export const cliPath = "../cli/dist/fleetfrog-cli.mjs";
-
-export const connect = Effect.fnUntraced(function* (env: Record<string, string>) {
-  const transportScope = yield* Scope.fork(yield* Scope.Scope, "parallel");
-
-  const transport = yield* McpClient.stdio({
-    command: ChildProcess.make(process.execPath, [cliPath, "mcp"], { env }),
-    protocol: McpProtocol.v2025_11_25,
-  }).pipe(Scope.provide(transportScope));
-
-  return yield* McpClient.make({ name: "test", version: "1" }).pipe(
-    Effect.provideService(McpClient.Transport, transport),
-  );
-});
 
 export function execute(client: Client, { _tag, ...payload }: ProjectCommand) {
   return client(_tag, payload);

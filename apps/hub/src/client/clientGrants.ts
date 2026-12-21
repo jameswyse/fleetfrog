@@ -6,9 +6,9 @@ import { SqlClient } from "effect/sql";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { Conflict, Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
-import { checkHistoryAccess } from "../history/manage.ts";
-import { selectedProjectsExist } from "./projectAccess.ts";
-import { ProjectStore } from "./store.ts";
+import { checkHistoryAccess } from "../history/manageHistory.ts";
+import { selectedProjectsExist } from "../projects/projectAccess.ts";
+import { ProjectStore } from "../projects/projectStore.ts";
 
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { UserId } from "@fleetfrog/protocol/domain/user";

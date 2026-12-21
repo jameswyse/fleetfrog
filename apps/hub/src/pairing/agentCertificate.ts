@@ -5,7 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { Context, DateTime, Effect, FileSystem, Layer } from "effect";
 
 import { HubConfig } from "../hubConfig.ts";
-import { createSelfSignedCertificate } from "./selfSignedCertificate.ts";
+import { createSelfSignedCertificate } from "./createSelfSignedCertificate.ts";
 
 const validityYears = 20;
 

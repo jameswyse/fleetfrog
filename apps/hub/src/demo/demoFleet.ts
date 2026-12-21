@@ -14,10 +14,10 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { demoLayout, demoMachines, demoRepositories } from "./demoFleetData.ts";
-import { seedHistory } from "./demoHistory.ts";
-import { liven } from "./demoLife.ts";
 import { buildWorld, machineInfo } from "./demoWorld.ts";
-import { runSimulatedAgent } from "./simulatedAgent.ts";
+import { liven } from "./liven.ts";
+import { runSimulatedAgent } from "./runSimulatedAgent.ts";
+import { seedHistory } from "./seedHistory.ts";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
 import type { DemoWorld } from "./demoWorld.ts";

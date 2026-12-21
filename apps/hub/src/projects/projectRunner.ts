@@ -24,9 +24,9 @@ const pool = ClusterDocker.SwarmPool("Runner", {
   ].join("\n"),
 }).pipe(Layer.provide(database));
 
-const projects = Projects.layer(Handlers).pipe(
+const projectRunner = Projects.layer(Handlers).pipe(
   Layer.provide(DomainCluster.layerEntities({ retention: { receipts: "forever" } })),
   Layer.provide(Cluster.layerObjectHost("ProjectsHost", { main: import.meta.url, pool })),
 );
 
-export default projects;
+export default projectRunner;

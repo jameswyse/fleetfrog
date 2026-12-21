@@ -26,17 +26,17 @@ import {
   purgeCount,
   purgeSession,
   stopSource,
-} from "../history/manage.ts";
-import { readSession, readSessions, readUsage, searchHistory } from "../history/read.ts";
-import { isCrossOrigin } from "../http/sameOrigin.ts";
+} from "../history/manageHistory.ts";
+import { readSession, readSessions, readUsage, searchHistory } from "../history/readHistory.ts";
+import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { historyProjects, selectedProjectsExist } from "../projects/projectAccess.ts";
+import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
+import { projectSnapshot } from "../projects/projectSnapshot.ts";
+import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { ClientAuthenticationLive, requireOwner } from "./clientAuthentication.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
-import { manageDirectory, readDirectory } from "./directory.ts";
-import { historyProjects, selectedProjectsExist } from "./projectAccess.ts";
-import { snapshot } from "./snapshot.ts";
-import { ProjectStore, type EditFailure } from "./store.ts";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -156,7 +156,7 @@ const handlers = ClientRpcs.toLayer(
           const saved = yield* store.list(caller.owner);
           const fleet = yield* feed.current;
 
-          return snapshot(saved, fleet, yield* caller.projects);
+          return projectSnapshot(saved, fleet, yield* caller.projects);
         }).pipe(rpcStorage),
       WatchProjects: () =>
         Stream.unwrap(
@@ -174,7 +174,7 @@ const handlers = ClientRpcs.toLayer(
                 Effect.fnUntraced(function* ([saved, fleet]) {
                   const directory = caller._tag === "Owner" ? yield* readDirectory(owner) : null;
 
-                  return { ...snapshot(saved, fleet, yield* caller.projects), directory };
+                  return { ...projectSnapshot(saved, fleet, yield* caller.projects), directory };
                 }),
               ),
               Stream.changesWith(equivalent),
@@ -253,7 +253,7 @@ const handlers = ClientRpcs.toLayer(
 
           return yield* manage((owner) =>
             Effect.gen(function* () {
-              const projects = snapshot(yield* historyProjects(owner), fleet, "all");
+              const projects = projectSnapshot(yield* historyProjects(owner), fleet, "all");
 
               return yield* approveSource(owner, { ...input, _tag: "Approve" }, projects);
             }),

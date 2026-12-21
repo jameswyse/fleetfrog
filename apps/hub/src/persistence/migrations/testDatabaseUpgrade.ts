@@ -2,7 +2,7 @@ import { Effect, Layer } from "effect";
 import { Migrator } from "effect/sql";
 
 import { DisposableClient, migrate } from "../database.ts";
-import { migrations } from "./registry.ts";
+import { migrations } from "./migrations.ts";
 
 import type { SqlClient } from "effect/sql";
 

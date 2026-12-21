@@ -20,7 +20,7 @@ import { HubServices } from "./hubServices.ts";
 import { diagnostic, HubTracing } from "./hubTracing.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { testHubConfig } from "./testHubConfig.ts";
-import { readSpans, traceReceiver } from "./traceReceiver.testSupport.ts";
+import { readSpans, traceReceiver } from "./testTraceReceiver.ts";
 
 const dashboard = Layer.merge(DashboardHandlers, DashboardAuthenticationLive).pipe(
   Layer.provideMerge(HubServices),

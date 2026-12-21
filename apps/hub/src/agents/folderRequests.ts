@@ -3,8 +3,8 @@ import { Context, Duration, Effect, Layer } from "effect";
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { FolderOutcome } from "@fleetfrog/protocol/domain/fleet";
 
-import { makeAgentQueries } from "./agentQueries.ts";
 import { AgentSessions } from "./agentSessions.ts";
+import { makeAgentQueries } from "./makeAgentQueries.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 

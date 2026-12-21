@@ -7,7 +7,7 @@ import { createHostRuntimeContext } from "alchemy/Runtime/Process";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import { Config, Effect, Layer } from "effect";
 
-import projects from "./runner.ts";
+import projectRunner from "./projectRunner.ts";
 
 export const clusterLayer = Layer.unwrap(
   Effect.gen(function* () {
@@ -15,7 +15,7 @@ export const clusterLayer = Layer.unwrap(
     yield* Config.Redacted("CLUSTER_ProjectsHost_TOKEN");
     globalThis.__ALCHEMY_RUNTIME__ = true;
 
-    return projects.pipe(
+    return projectRunner.pipe(
       Layer.provide(
         Layer.succeed(RuntimeContext, createHostRuntimeContext("Docker.Service")("Hub")),
       ),

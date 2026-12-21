@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
-import { fetchProviderIcon, iconType, ProviderIconStore } from "./providerIcon.ts";
+import { fetchProviderIcon, iconType, ProviderIconStore } from "./providerIconStore.ts";
 
 import type { ProviderIconSource } from "@fleetfrog/protocol/domain/user";
 
