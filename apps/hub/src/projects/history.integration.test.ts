@@ -13,7 +13,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { readSpans, traceReceiver } from "../traceReceiver.testSupport.ts";
-import { execute, connect, installationWithMachine } from "./installation.testSupport.ts";
+import { cliPath, execute, connect, installationWithMachine } from "./installation.testSupport.ts";
 
 const folder = "/private-path/backend";
 const orchard = "remote:example.test/orchard";
@@ -423,7 +423,7 @@ test(
       const output = yield* spawner.string(
         ChildProcess.make(
           process.execPath,
-          ["src/projects/cli.ts", "history-session", "--session", key.session, "--from", "1"],
+          [cliPath, "history-session", "--session", key.session, "--from", "1"],
           { env: reader.env },
         ),
       );
@@ -436,10 +436,8 @@ test(
   ),
 );
 
-// oxlint-disable-next-line wyse/no-test-timeout-overrides -- Starting MCP then three CLI processes took this test to 6.5 seconds on four CPUs.
 test(
   "a running MCP client can follow a project into history only while the owner permits it",
-  { timeout: 8_000 },
   liveEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, project, owner, reader, key, position, rpc, permit } =
@@ -520,7 +518,7 @@ test(
 
       const cli = (...args: string[]) =>
         spawner.string(
-          ChildProcess.make(process.execPath, ["src/projects/cli.ts", ...args], {
+          ChildProcess.make(process.execPath, [cliPath, ...args], {
             env: reader.env,
           }),
         );

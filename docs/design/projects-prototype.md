@@ -60,6 +60,8 @@ In Settings, open Fleet, choose Pair a machine and create a pairing code. Run th
 
 ## Hand Orchard to a fresh client
 
+[Install fleetfrog-cli](../cli.md) from the same release or build it from this checkout.
+
 In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In Manage links, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
 
 ### Limit a reader to Orchard
@@ -78,7 +80,6 @@ Use a third Bash shell at the repository root with the same `trial` path. The fo
 
 ```sh
 umask 077
-export ALCHEMY_TELEMETRY_DISABLED=1
 export FLEETFROG_HUB_URL=http://127.0.0.1:17420
 read -r -p 'Owner email: ' email
 read -r -s -p 'Password: ' password
@@ -97,21 +98,20 @@ echo '{"_tag":"ListGrants"}' | grant
 
 The list returns each client's ID, name, revision, project selection and permissions. The dashboard shows clients created by these commands as **Unnamed client** until you name them. Match each ID against the grant file. Editors always cover all projects. To limit an editor, revoke it and connect a reader.
 
-The hub issues each token once. Use the reader token to start a stdio server from your MCP client. Set the working directory to the checkout root. Pass the hub URL and reader token through the environment and set `ALCHEMY_TELEMETRY_DISABLED=1`.
+The hub issues each token once. Use the reader token to start a stdio server from your MCP client. Pass the hub URL and reader token through the environment.
 
 ```sh
-FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/reader")" pnpm exec node apps/hub/src/projects/mcp.ts
+FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/reader")" fleetfrog-cli mcp
 ```
 
 Call `list` with `{"name":"Orchard"}`, then `read` with the selected `projectId`. Never pick a project by name alone when multiple IDs match. Check both copies. In another shell with the same `trial` path and hub URL, use the editor grant to add the second repository.
 
 ```sh
-export ALCHEMY_TELEMETRY_DISABLED=1
 export FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/editor")"
 read -r -p 'Project ID: ' project
-pnpm exec node apps/hub/src/projects/cli.ts link --project-id "$project" \
+fleetfrog-cli link --project-id "$project" \
   --key remote:example.test/orchard/dashboard --purpose Dashboard
-pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
+fleetfrog-cli read --project-id "$project"
 ```
 
 Read the project immediately through MCP. Expect two links. The dashboard receives changes as a stream while Projects is open. Open Settings › Project groups to manage groups. Select the icon beside a project name to edit its name, icon and group. Drag a project onto a group in the sidebar to move it. Deleting a group keeps its projects. The unrelated repository stays in Repos.
@@ -123,9 +123,9 @@ Use the CLI to look up `backend-release/src` on the test machine. Expect Orchard
 In the shell where you ran `link` and `read`, use the machine ID from `list` to make the same query.
 
 ```sh
-pnpm exec node apps/hub/src/projects/cli.ts list | jq '.machines'
+fleetfrog-cli list | jq '.machines'
 read -r -p 'Machine ID: ' machine
-pnpm exec node apps/hub/src/projects/cli.ts locate --machine-id "$machine" \
+fleetfrog-cli locate --machine-id "$machine" \
   --path "$trial/machine/Projects/backend-release/src"
 ```
 
@@ -142,11 +142,11 @@ In Projects, add a reference to a working folder on the test machine. Use the la
 Use the editor grant to record a Jira board. Supply just the lowercase hostname for the site. Use strings for IDs to preserve long project IDs and AWS account numbers that start with zero.
 
 ```sh
-pnpm exec node apps/hub/src/projects/cli.ts add-reference --project-id "$project" \
+fleetfrog-cli add-reference --project-id "$project" \
   --target '{"_tag":"JiraBoard","site":"orchard.example.test","boardId":"70242"}' \
   --label 'Release board' --resource Backend --environment staging \
   --purpose 'Triage deployment notes'
-pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project" | jq '.references'
+fleetfrog-cli read --project-id "$project" | jq '.references'
 ```
 
 Repeat `add-reference` for Sentry and AWS. Change the target, label and purpose each time. The CLI accepts a JSON string for `--target`. Pass the object itself as `target` to MCP.

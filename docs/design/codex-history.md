@@ -2,23 +2,19 @@
 
 Use a fresh v1 test installation with a paired test machine and a linked checkout. Keep the machine's home, agent config and both sets of session files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
 
-Run these Bash commands from the checkout root. Set `trial` to the absolute path of the private directory, `FLEETFROG_HUB_URL` to the hub origin and `project` to the selected project ID. Keep the cookie file and grant JSON at `$trial/cookies` and `$trial/reader`.
+[Install fleetfrog-cli](../cli.md). Run these Bash commands from the checkout root. Set `trial` to the absolute path of the private directory, `FLEETFROG_HUB_URL` to the hub origin and `project` to the selected project ID. Keep the cookie file and grant JSON at `$trial/cookies` and `$trial/reader`.
 
 ## Approve a folder
 
 ```sh
 umask 077
-export ALCHEMY_TELEMETRY_DISABLED=1
 export FLEETFROG_PROJECTS_TOKEN="$(jq -er .token "$trial/reader")"
-projects() {
-  pnpm exec node apps/hub/src/projects/cli.ts "$@"
-}
 history_request() {
   jq -c '{_tag:"Request",id:"1",headers:[],tag:._tag,payload:del(._tag)}' |
     curl -fsS -b "$trial/cookies" -H 'Content-Type: application/x-ndjson' --data-binary @- "$FLEETFROG_HUB_URL/client" |
     jq -e 'if .exit._tag == "Success" then .exit.value else error(.exit.cause[0].error._tag // "RPC failed") end'
 }
-projects read --project-id "$project" | jq '.links[] | .key as $repository | .copies[] | {$repository,machineId,path}'
+fleetfrog-cli read --project-id "$project" | jq '.links[] | .key as $repository | .copies[] | {$repository,machineId,path}'
 ```
 
 Set `repository`, `machine` and `folder` to the repository key, machine ID and absolute checkout path from one copy. Check the machine's latest scan before approving it. Sessions match by folder, so they can include work from an earlier repository at that path. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `ProjectsUnavailable`. Retry after the edit appears. Keep the links stable during import.
@@ -68,8 +64,8 @@ To [measure an import](references.md#trace-a-history-import), start a local rece
 Stop the foreground test agent with Ctrl+C. Leave the hub running. In the original shell, list the project's sessions and check its usage.
 
 ```sh
-projects history-sessions --project "$project"
-projects history-usage --project "$project"
+fleetfrog-cli history-sessions --project "$project"
+fleetfrog-cli history-usage --project "$project"
 ```
 
 Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the importing machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted import can appear before its first event arrives.
@@ -77,9 +73,9 @@ Find the prompt "Find the failing revision." Sessions appear in order of recorde
 To find a literal path, search within the same project and open the matching session.
 
 ```sh
-projects history-search --project "$project" --text 'Result_50%/end.ts' > "$trial/hits"
+fleetfrog-cli history-search --project "$project" --text 'Result_50%/end.ts' > "$trial/hits"
 session="$(jq -er --arg project "$project" '.hits[] | select(.project==$project) | .session' "$trial/hits" | head -1)"
-projects history-session --session "$session"
+fleetfrog-cli history-session --session "$session"
 ```
 
 Look for `call_one`. The call at ordinal 3 has `counterpart: 4`. The result at ordinal 4 points back to 3. Pass the number as `--from` in the CLI or `from` in MCP to read the other event, even when it's on a different page. A `missing` value means only one side has arrived. `ambiguous` means the ID repeats or the result came first.
@@ -114,7 +110,7 @@ Create a second project called Lantern. It doesn't need a linked checkout. Open 
 
 Choose Back to sessions or Back to matches. The session should disappear from the Orchard results. Check that Lantern now has the 80 input and 40 output tokens. Search Lantern for `Result_50%/end.ts` and open the same result. The session should still show Orchard as its original project.
 
-Run `projects history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.importProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
+Run `fleetfrog-cli history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.importProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
 
 Move the session back to Orchard. If another tab moved it or the connection dropped, check the current project before trying again. If the source is active, the agent can finish an interrupted import. Later events in this session follow the move. New sessions from that source still go to Orchard. Moving a session leaves stopped imports off.
 
@@ -151,10 +147,10 @@ Expect one active Claude Code session. Confirm the destination, tool and folder 
 In the owner's shell, search for the tool result and open the session.
 
 ```sh
-claude_session="$(projects history-search --project "$project" --text 'Mango row 42' |
+claude_session="$(fleetfrog-cli history-search --project "$project" --text 'Mango row 42' |
   jq -er '.hits[] | select(.tool == "claude-code") | .session')"
-projects history-session --session "$claude_session"
-projects history-usage --project "$project"
+fleetfrog-cli history-session --session "$claude_session"
+fleetfrog-cli history-usage --project "$project"
 ```
 
 Both examples deliberately use the same original session ID. Open the Claude Code result in History. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves, deletions and recovery. Using the original Claude Code ID here would select the Codex session.

@@ -306,6 +306,27 @@ importers:
 
   apps/agent-rs: {}
 
+  apps/cli:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.2.1(effect@4.2.1)(redis@6.4.0)
+      '@fleetfrog/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+      tsdown:
+        specifier: 'catalog:'
+        version: 0.23.7(tsrs@7.1.0-beta.tsrs6)(typescript@7.0.2)
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+
   apps/hub:
     dependencies:
       '@alchemy.run/docker':
