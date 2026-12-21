@@ -17,7 +17,7 @@ export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", 
       (hub) =>
         ({ request }) =>
           hub
-            .request((client) => client.StartBatch({ request }))
+            .write((client) => client.StartBatch({ request }))
             .pipe(
               Effect.map(({ batchId }) => batchId),
               Effect.tapError((error) =>
@@ -27,7 +27,6 @@ export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", 
                     : "The hub didn't confirm the batch.",
                 ),
               ),
-              Effect.uninterruptible,
             ),
     ),
   );

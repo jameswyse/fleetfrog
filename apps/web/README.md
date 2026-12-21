@@ -134,15 +134,19 @@ export const RepositoryPull = Html.component({
 });
 ```
 
-Mount `RepositoryPull` with the repository key. For each dialog, pass the following `props` and the same two event handlers. Use [actionAvailability.ts](src/features/actions/actionAvailability.ts) and the viewer's permissions to decide which actions to offer.
+Mount `RepositoryPull` with the repository key. Pass the following `props` and handle both events unless the table says otherwise. Use [actionAvailability.ts](src/features/actions/actionAvailability.ts) and the viewer's permissions to decide which actions to offer.
 
-| Component                      | Props                                                                                                                                                                 |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CloneDialog`                  | `fleet`, `repository`                                                                                                                                                 |
-| `PullDialog`                   | `fleet`, `scope` for all, a machine, a repository or a group of repositories                                                                                          |
-| `StashDialog`, `DiscardDialog` | `repository`, `machine`, `checkout`, `git` from the checkout's read status                                                                                            |
-| `SwitchBranchDialog`           | `machine`, `checkout`, `branch`, `changedFiles` from `git.changed.total`, `discardUnavailable` from `hiddenTrashReason`                                               |
-| `TidyBranchesDialog`           | The stash props plus `ignoredBranches`. Omit `initiallyChosen` for merged branches excluding the default, or pass an array of branch names for an explicit selection. |
+| Component                      | Props                                                                                                                                                                                                               |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CloneDialog`                  | `fleet`, `repository`                                                                                                                                                                                               |
+| `PullDialog`                   | `fleet`, `scope` for all, a machine, a repository or a group of repositories                                                                                                                                        |
+| `StashDialog`, `DiscardDialog` | `repository`, `machine`, `checkout`, `git` from the checkout's read status                                                                                                                                          |
+| `SwitchBranchDialog`           | `machine`, `checkout`, `branch`, `changedFiles` from `git.changed.total`, `discardUnavailable` from `hiddenTrashReason`                                                                                             |
+| `TidyBranchesDialog`           | The stash props plus `ignoredBranches`. Omit `initiallyChosen` for merged branches excluding the default, or pass an array of branch names for an explicit selection.                                               |
+| `ArchiveDialog`                | `repository`, `machine`, `receivedAt`, main `checkout`, `fromWorktree` as the linked path or `null`. Keep the machine and its snapshot timestamp live for folder changes.                                           |
+| `TrashCheckoutDialog`          | `label`, `machine`, `checkout`                                                                                                                                                                                      |
+| `RemoveWorktreeDialog`         | `machine`, `mainPath`, `worktree` as a path, `discardUnavailable` from `hiddenTrashReason`                                                                                                                          |
+| `CleanUpWorktreesDialog`       | `machine`, selected `worktrees`, live `finished` from `finishedWorktrees`. Handle only `Closed`. Unlike React, it keeps the submitted count and flags unknown results after an interruption or unconfirmed request. |
 
 When `hiddenTrashReason(repository, machine, checkout)` returns a reason, omit both Tidy branches and the Delete button for each branch. The agent reports deleted branches only through the main checkout, so the Trash can't show them if FleetFrog lists only a linked worktree.
 

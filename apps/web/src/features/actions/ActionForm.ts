@@ -30,11 +30,11 @@ export const submission = {
 
 export const ready = { pending: false, error: null };
 
-export function ActionForm<M>(
+export function ActionForm<M, R>(
   h: Html.H<M>,
   options: {
     title: string;
-    body: View.Children<M, never>;
+    body: View.Children<M, R>;
     label: string | null;
     tone?: "primary" | "danger";
     pending: boolean;

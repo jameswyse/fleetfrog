@@ -1,10 +1,12 @@
-import { DateTime, Deferred, Effect, Exit, Layer, Stream } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
-import { Hub, type HubRequestError, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { testDashboard } from "#/rpc/testDashboard.ts";
+import { NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -42,13 +44,10 @@ const activeRun: ActionRun = {
 
 const refusal = new HubRequestFailed({ message: "Try again" });
 
-function layer(
-  runs: RunsSnapshot,
-  response: Effect.Effect<never, HubRequestError> = Effect.fail(refusal),
-) {
+function layer(runs: RunsSnapshot, hub = Layer.mock(Hub, { write: () => Effect.fail(refusal) })) {
   return Layer.mergeAll(
     LiveRuns.toLayer(() => Stream.make(runs).pipe(Stream.concat(Stream.never))),
-    Layer.mock(Hub, { request: () => response }),
+    hub,
     CurrentSession.toLayer(() => Stream.never),
   ).pipe(Layer.provideMerge(TestHost.layer()));
 }
@@ -233,31 +232,29 @@ test(
   "closing a pending switch leaves the confirmed write running until the hub responds",
   testEffect(() =>
     Effect.gen(function* () {
-      const reply = yield* Deferred.make<never, HubRequestError>();
-      const result = yield* Deferred.make<Exit.Exit<never, HubRequestError>>();
+      const { hub, requests, write, interrupts } = yield* testDashboard;
       const git: GitStatus = { ...mainGit, changed: { items: [], total: 1 } };
 
       const play = yield* HtmlPlay.make(SwitchBranchMenu, {
         ...props,
         git,
         checkout: checkoutWith(git),
-      }).pipe(
-        Effect.provide(
-          layer(
-            noRuns,
-            Deferred.await(reply).pipe(Effect.onExit((exit) => Deferred.succeed(result, exit))),
-          ),
-        ),
-      );
+      }).pipe(Effect.provide(layer(noRuns, Layer.mock(Hub, hub))));
 
       yield* play.click(trigger);
       yield* play.click(localBranch);
       yield* play.click(HtmlLocator.role("button", { name: "Stash and switch" }));
       yield* play.expect(HtmlLocator.role("button", { name: "Starting…" })).toBeDisabled();
+      const sent = yield* Queue.take(requests);
+      assert.equal(sent.tag, "StartBatch");
       yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-      yield* Deferred.fail(reply, refusal);
-      const exit = yield* Deferred.await(result);
-      assert.deepEqual(exit, Exit.fail(refusal));
+      assert.notContains(yield* Queue.clear(interrupts), sent.id);
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: sent.id,
+        exit: Exit.fail(new NothingToRun({})),
+      });
       yield* play.expect(trigger).toBeFocused();
       assert.deepEqual(play.root.emitted, []);
     }),
