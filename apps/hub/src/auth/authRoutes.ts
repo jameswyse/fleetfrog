@@ -514,27 +514,30 @@ const changeMethods = HttpRouter.add(
 
     switch (change._tag) {
       case "TurnOff": {
-        if (auth.requiresSignIn) {
-          return refuse("This hub stores private projects. Keep sign-in on.");
-        }
-
-        const turnedOff = yield* auth.modifyEffect((latest) =>
+        const refusal = yield* auth.modifyEffect((latest) =>
           Effect.gen(function* () {
             if (!(yield* stillAuthorised)) {
-              return [false, latest] as const;
+              return [forbidden, latest] as const;
+            }
+
+            if (yield* auth.requiresSignIn) {
+              return [
+                refuse("This hub stores private projects. Keep sign-in on."),
+                latest,
+              ] as const;
             }
 
             yield* sessions.endAll;
 
             return [
-              true,
+              null,
               { ...latest, passwords: false, provider: false, tailscale: false },
             ] as const;
           }),
         );
 
-        if (!turnedOff) {
-          return forbidden;
+        if (refusal !== null) {
+          return refusal;
         }
 
         return yield* HttpServerResponse.expireCookie(

@@ -146,12 +146,17 @@ test(
       const { env, id, client } = yield* grant(cookie, "edit");
       yield* scan("backend");
       const projectId = crypto.randomUUID();
-      yield* client.execute({
-        _tag: "Create",
-        projectId,
-        commandId: crypto.randomUUID(),
-        name: "Orchard",
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
+      const create = tools.find((item) => item.name === "create");
+      assert(create);
+
+      const created = yield* mcp.callTool({
+        tool: create,
+        arguments: { name: "Orchard", projectId, commandId: crypto.randomUUID() },
       });
+
+      assert.match(created.structuredContent, { revision: 1 });
       yield* client.execute({
         _tag: "Link",
         projectId,
@@ -160,10 +165,6 @@ test(
         key: "remote:example.test/backend",
         purpose: "API",
       });
-      const mcp = yield* connect(env);
-      const tools = yield* mcp.listTools();
-      const create = tools.find((item) => item.name === "create");
-      assert(create);
       const missing = yield* mcp.callTool({ tool: create, arguments: { name: "Orchard" } });
       assert(missing.isError);
       const tool = tools.find((item) => item.name === "read");
@@ -309,12 +310,17 @@ test(
       const reader = yield* grant(owner, "read");
       const projectId = crypto.randomUUID();
       const linkId = crypto.randomUUID();
-      yield* client.execute({
-        _tag: "Create",
-        projectId,
-        name: "Orchard",
-        commandId: crypto.randomUUID(),
-      });
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const created = yield* spawner.string(
+        ChildProcess.make(
+          process.execPath,
+          ["src/projects/cli.ts", "create", "--project-id", projectId, "--name", "Orchard"],
+          { env },
+        ),
+      );
+
+      assert.match(JSON.parse(created), { revision: 1 });
       assert.deepEqual((yield* client.read).projects[0]?.references, []);
 
       const reference = {
@@ -325,8 +331,6 @@ test(
         environment: "staging",
         purpose: "Deploy",
       } as const;
-
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const receipt = yield* spawner.string(
         ChildProcess.make(

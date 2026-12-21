@@ -143,3 +143,20 @@ test(
     }).pipe(Effect.provide(TestStore)),
   ),
 );
+
+test(
+  "recovery stays available until an owner claims private storage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const auth = yield* AuthSettingsStore;
+      assert.equal(yield* auth.requiresSignIn, false);
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+
+      const resumed = yield* Layer.build(Layer.fresh(AuthSettingsStore.layer)).pipe(
+        Effect.provide(testHubConfig({ authModeOverride: "none" })),
+      );
+
+      assert.equal(Context.get(resumed, AuthSettingsStore).overridden, true);
+    }).pipe(Effect.scoped, Effect.provide(TestStore)),
+  ),
+);

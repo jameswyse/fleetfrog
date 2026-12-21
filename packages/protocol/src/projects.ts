@@ -136,9 +136,7 @@ export const Project = Schema.Struct({
   name: Name,
   revision: Revision,
   links: Schema.Array(ProjectLink),
-  references: Schema.Array(ProjectReference).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed([])),
-  ),
+  references: Schema.Array(ProjectReference),
 });
 export type Project = typeof Project.Type;
 

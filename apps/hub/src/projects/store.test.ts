@@ -2,22 +2,18 @@ import { randomUUID } from "node:crypto";
 
 import * as InMemory from "@alchemy.run/domain/InMemory";
 import { RunWait } from "@alchemy.run/domain/Platform";
-import { probe, Story } from "@alchemy.run/domain/Story";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { assert, test } from "ubqtest";
 
+import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
+import { ProjectErasure } from "@fleetfrog/domain/Project/ProjectErasure.policy";
+import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 import { UserId } from "@fleetfrog/protocol/domain/user";
-import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import {
-  EditProject,
-  Handlers,
-  OwnerProjects,
-  ProjectChanged,
-  ProjectRecord,
-  Projects,
-} from "./model.ts";
 import { domainStore, ProjectStore } from "./store.ts";
+
+import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 const owner = UserId.make(randomUUID());
 const projectId = randomUUID();
@@ -31,53 +27,6 @@ const backend = {
   key: "remote:example.test/orchard/backend",
   purpose: "Backend",
 } as const;
-
-const { then: expectEvents } = Story;
-const story = Story.make(Projects, { layer: Handlers });
-
-test(
-  "repeating an import keeps the owner's new name and purpose",
-  testEffect(() => {
-    const project = {
-      projectId,
-      name: "Orchard Labs",
-      revision: 3,
-      links: [{ linkId: backend.linkId, key: backend.key, purpose: "Membership API", revision: 2 }],
-      references: [],
-      retired: [],
-    };
-
-    return story(
-      Story.when(new EditProject({ owner, edit: create })),
-      Story.when(new EditProject({ owner, edit: { ...backend, purpose: "Membership API" } })),
-      Story.when(
-        new EditProject({
-          owner,
-          edit: {
-            _tag: "Rename",
-            projectId,
-            commandId: randomUUID(),
-            name: "Orchard Labs",
-            revision: 2,
-          },
-        }),
-      ),
-      Story.when(new EditProject({ owner, edit: create })),
-      Story.when(new EditProject({ owner, edit: backend })),
-      expectEvents(
-        ProjectRecord.ref(`${owner}:${projectId}`),
-        new ProjectChanged({
-          owner,
-          project: { ...project, name: "Orchard", revision: 1, links: [], awaitingFirstPath: true },
-        }),
-        new ProjectChanged({ owner, project: { ...project, name: "Orchard", revision: 2 } }),
-        new ProjectChanged({ owner, project }),
-      ),
-      Story.view(OwnerProjects, owner, [project]),
-      probe(({ instances }) => Effect.sync(() => assert.equal(instances.length, 1))),
-    );
-  }),
-);
 
 test(
   "independent links survive simultaneous edits and a lost reply",
@@ -156,9 +105,9 @@ test(
         store.execute(owner, { ...change, commandId: randomUUID(), purpose: "stale" }),
       );
 
-      assert.equal(refused.reason, "Conflict");
+      assert.equal(refused._tag, "RevisionConflict");
       const replay = yield* Effect.flip(store.execute(owner, { ...create, name: "Other" }));
-      assert.equal(replay.reason, "Conflict");
+      assert.equal(replay._tag, "CommandIdReused");
     }).pipe(
       Effect.provide(
         domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(InMemory.InMemory)),
@@ -178,7 +127,7 @@ test(
       assert.equal(receipt.status, "CatchingUp");
       assert.equal(receipt.revision, 1);
       const pending = yield* Effect.flip(store.execute(owner, backend));
-      assert.equal(pending.reason, "Unavailable");
+      assert.match(pending, { reason: "Unavailable" });
       yield* platform.control.drain;
 
       const first = yield* store
@@ -293,53 +242,70 @@ test(
   ),
 );
 
-test("the runner reads repository-only Orchard state, events and owner views", () => {
-  const old = {
-    projectId,
-    name: "Orchard",
-    revision: 2,
-    retired: [],
-    links: [{ key: backend.key, linkId: backend.linkId, purpose: "Backend", revision: 2 }],
-  };
+test(
+  "a delete stays pending when the project has left the list but erasure has not run",
+  liveEffect(() => {
+    const delayed = ProjectErasure.toLayer(Effect.succeed(() => Effect.void));
 
-  const expected = { ...old, references: [] };
-  const decode = Schema.decodeUnknownSync(Schema.toCodecJson(ProjectRecord.definition.state));
-  assert.deepEqual(decode(old), expected);
+    return Effect.gen(function* () {
+      const store = yield* ProjectStore;
+      const { revision } = yield* store.execute(owner, create);
 
-  const event = Schema.decodeUnknownSync(Schema.toCodecJson(ProjectChanged))({
-    _tag: "ProjectChanged",
-    owner,
-    project: old,
-  });
+      const receipt = yield* store.execute(owner, {
+        _tag: "Delete",
+        projectId,
+        revision,
+        commandId: randomUUID(),
+      });
 
-  assert.deepEqual(event.project, expected);
-  const state = OwnerProjects.definition.state;
-  assert(state);
-  const view = Schema.decodeUnknownSync(Schema.toCodecJson(state));
-  assert.deepEqual(view([old]), [expected]);
-});
+      assert.deepEqual(yield* store.list(owner), []);
+      assert.equal(receipt.status, "CatchingUp");
+    }).pipe(
+      Effect.provide(
+        domainStore.pipe(Layer.provide(Projects.layer(delayed)), Layer.provide(InMemory.InMemory)),
+      ),
+    );
+  }),
+);
 
 test(
   "deletion requires the current revision and retires the project ID across retries",
-  liveEffect(() =>
-    Effect.gen(function* () {
+  liveEffect(() => {
+    const platform = InMemory.make({ manual: true });
+
+    return Effect.gen(function* () {
       const store = yield* ProjectStore;
-      yield* store.execute(owner, create);
+
+      const commit = (edit: ProjectCommand) =>
+        store
+          .execute(owner, edit)
+          .pipe(Effect.provideService(RunWait, () => Effect.die("offline")));
+
+      yield* commit(create);
+      yield* platform.control.drain;
       const stale = { _tag: "Delete", projectId, revision: 1, commandId: randomUUID() } as const;
-      const linked = yield* store.execute(owner, backend);
-      assert.equal((yield* Effect.flip(store.execute(owner, stale))).reason, "Conflict");
+      const linked = yield* commit(backend);
+      assert.equal((yield* Effect.flip(store.execute(owner, stale)))._tag, "RevisionConflict");
       const remove = { ...stale, revision: linked.revision, commandId: randomUUID() };
-      const receipt = yield* store.execute(owner, remove);
-      assert.deepEqual(yield* store.execute(owner, remove), receipt);
+      const receipt = yield* commit(remove);
+      assert.equal(receipt.status, "CatchingUp");
+      yield* platform.control.drain;
+      assert.deepEqual(yield* store.execute(owner, remove), { ...receipt, status: "Saved" });
+      const retry = { ...remove, commandId: randomUUID() };
+      assert.equal((yield* store.execute(owner, retry)).status, "Saved");
       assert.equal(yield* store.exists(owner, projectId), false);
-      yield* store.execute(owner, { ...create, commandId: randomUUID() });
+      assert.equal((yield* Effect.flip(store.execute(owner, create)))._tag, "ProjectMissing");
+      assert.equal(
+        (yield* Effect.flip(store.execute(owner, { ...create, commandId: randomUUID() })))._tag,
+        "ProjectMissing",
+      );
       assert.deepEqual(yield* store.list(owner), []);
       const late = { ...backend, commandId: randomUUID(), linkId: randomUUID() };
-      assert.equal((yield* Effect.flip(store.execute(owner, late))).reason, "Conflict");
+      assert.equal((yield* Effect.flip(store.execute(owner, late)))._tag, "ProjectMissing");
     }).pipe(
       Effect.provide(
-        domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(InMemory.InMemory)),
+        domainStore.pipe(Layer.provide(Projects.layer(Handlers)), Layer.provide(platform.layer)),
       ),
-    ),
-  ),
+    );
+  }),
 );

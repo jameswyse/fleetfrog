@@ -23,7 +23,7 @@ export class HubConfig extends Context.Service<
     readonly dashboardSocket: string | null;
     readonly webRoot: string | null;
     readonly authModeOverride: "none" | null;
-    readonly projects: "memory" | "cluster" | null;
+    readonly projects: "memory" | "cluster";
     readonly demo: boolean;
   }
 >()("fleetfrog/HubConfig") {
@@ -46,7 +46,7 @@ export class HubConfig extends Context.Service<
         Config.withDefault(null),
       ),
       projects: Config.Literals(["memory", "cluster"], "FLEETFROG_PROJECTS").pipe(
-        Config.withDefault(null),
+        Config.withDefault("cluster" as const),
       ),
       demo: Config.Boolean("FLEETFROG_DEMO").pipe(Config.withDefault(false)),
     }),
