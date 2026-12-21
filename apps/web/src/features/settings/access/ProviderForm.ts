@@ -179,7 +179,7 @@ export const ProviderForm = Html.component({
         $.evolve({
           pending: false,
           result: turnedOff
-            ? "Saved. OpenID Connect is off. All other sessions ended. Sign in through the provider under Authentication to turn it back on."
+            ? "Saved. OpenID Connect is off. All other sessions ended. If the dashboard moved, sign in another way at the new URL. Then turn OpenID Connect back on under Authentication."
             : "Saved. The provider answered.",
           ok: true,
           ...savedFields($.model.revision),
@@ -302,7 +302,7 @@ export const ProviderForm = Html.component({
                     label: "Dashboard URL",
                     ...field("dashboardUrl"),
                     element: input.ref(refs.dashboardUrl).attr("type", "url"),
-                    hint: "Where people open FleetFrog.",
+                    hint: "Where people open FleetFrog. Before changing the hostname, check that your provider will keep the same user IDs.",
                     error: error("dashboardUrl"),
                   }),
                   h.div

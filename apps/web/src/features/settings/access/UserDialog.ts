@@ -243,7 +243,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
         .attr("id", "delete-warning")
         .class("text-sm")
         .children(
-          "This permanently deletes their projects and imported history from the hub and signs them out. Older backups may still contain their data. What they did stays in Activity.",
+          "This permanently deletes their projects and imported history from the hub and signs them out. Activity and older backups keep their records. New backups can include project data until erasure finishes. To exclude it, have the user delete each project and confirm erasure before you delete the account.",
           action.user.linkedToProvider &&
             " If they can still sign in through the provider, that creates a new account for them.",
           action.user.linkedToTailscale &&
