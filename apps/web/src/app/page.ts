@@ -48,7 +48,7 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null) {
 
   return AppRoute.match(current, {
     Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
-    Account: (route) => AccountPage(h, route, owner),
+    Account: (route) => AccountPage(h, { key, props: { route } }),
     Activity: (route) => HistoryPage(h, { key, props: { route } }),
     Running: (route) => RunningPage(h, { key, props: { route } }),
     Archive: (route) => ArchivePage(h, { key, props: { route } }),

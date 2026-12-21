@@ -7,8 +7,8 @@ import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import type { App, Screen } from "e2e";
 
 const adminEmail = "admin@e2e.example.test";
-const adminPassword = "FleetFrog test password 123";
-const changedPassword = "FleetFrog changed password 456";
+const adminPassword = crypto.randomUUID();
+const changedPassword = crypto.randomUUID();
 
 async function login(app: App, screen: Screen, email = adminEmail, password = adminPassword) {
   await app.open("/login");
@@ -26,7 +26,7 @@ beforeEach(async ({ app, screen }) => {
   await dialog.getByRole("textbox", { name: "Your email", exact: true }).fill(adminEmail);
   await dialog.getByLabel("Password", { exact: true }).fill(adminPassword);
   await dialog.getByLabel("Confirm password", { exact: true }).fill(adminPassword);
-  await dialog.getByRole("button", { name: "Turn on", exact: true }).click();
+  await dialog.getByRole("button", { name: "Turn on", exact: true }).press("Enter");
   await expect(
     screen.getByRole("button", { name: "Account menu for E2E admin", exact: true }),
   ).toBeVisible();
@@ -86,7 +86,7 @@ test("[deterministic] password sign-in rejects wrong credentials and preserves r
   await app.open("/activity/running");
   await expect(screen.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await screen.getByRole("textbox", { name: "Email", exact: true }).fill(adminEmail);
-  await screen.getByLabel("Password", { exact: true }).fill("Incorrect fixture password");
+  await screen.getByLabel("Password", { exact: true }).fill(crypto.randomUUID());
   await screen.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(screen.getByRole("alert")).toContainText(/email|password|match|incorrect/i);
   await screen.getByLabel("Password", { exact: true }).fill(adminPassword);
@@ -114,7 +114,7 @@ test("[deterministic] user management creates, edits, resets password and delete
   await dialog
     .getByRole("textbox", { name: "Email", exact: true })
     .fill("managed@e2e.example.test");
-  await dialog.getByLabel("Password", { exact: true }).fill("User fixture password 123");
+  await dialog.getByLabel("Password", { exact: true }).fill(crypto.randomUUID());
   await dialog.getByRole("button", { name: "Add user", exact: true }).click();
   await expect(dialog).toBeHidden();
   await screen.getByRole("button", { name: "Actions for E2E managed user", exact: true }).click();
@@ -131,11 +131,12 @@ test("[deterministic] user management creates, edits, resets password and delete
   await screen.getByRole("button", { name: "Actions for E2E renamed user", exact: true }).click();
   await screen.getByRole("button", { name: "Set a new password…", exact: true }).click();
   dialog = screen.getByRole("dialog");
-  await dialog.getByLabel("New password", { exact: true }).fill("Reset fixture password 456");
+  const resetPassword = crypto.randomUUID();
+  await dialog.getByLabel("New password", { exact: true }).fill(resetPassword);
   await dialog.getByRole("button", { name: "Set password", exact: true }).click();
   await expect(dialog).toBeHidden();
   await app.clearState();
-  await login(app, screen, "managed@e2e.example.test", "Reset fixture password 456");
+  await login(app, screen, "managed@e2e.example.test", resetPassword);
   await expect(
     screen.getByRole("button", { name: "Account menu for E2E renamed user", exact: true }),
   ).toBeVisible();
@@ -173,11 +174,12 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await dialog
     .getByRole("textbox", { name: "Email", exact: true })
     .fill("regular@e2e.example.test");
-  await dialog.getByLabel("Password", { exact: true }).fill("Regular fixture password 123");
+  const userPassword = crypto.randomUUID();
+  await dialog.getByLabel("Password", { exact: true }).fill(userPassword);
   await dialog.getByRole("button", { name: "Add user", exact: true }).click();
   await expect(dialog).toBeHidden();
   await app.clearState();
-  await login(app, screen, "regular@e2e.example.test", "Regular fixture password 123");
+  await login(app, screen, "regular@e2e.example.test", userPassword);
   await expect(
     screen
       .getByRole("navigation", { name: "Main", exact: true })
@@ -238,12 +240,14 @@ test("[deterministic] change password validates confirmation and accepts the new
   await app.open("/account");
   await screen.getByLabel("Current password", { exact: true }).fill(adminPassword);
   await screen.getByLabel("New password", { exact: true }).fill(changedPassword);
-  await screen.getByLabel("Confirm new password", { exact: true }).fill("Different password 999");
+  await screen.getByLabel("Confirm new password", { exact: true }).fill(crypto.randomUUID());
   await screen.getByRole("button", { name: "Change password", exact: true }).click();
   await expect(screen.getByRole("status").filter({ hasText: "don't match" })).toBeVisible();
-  await screen.getByLabel("Confirm new password", { exact: true }).fill(changedPassword);
-  await screen.getByRole("button", { name: "Change password", exact: true }).click();
+  const confirmation = screen.getByLabel("Confirm new password", { exact: true });
+  await confirmation.fill(changedPassword);
+  await confirmation.press("Enter");
   await expect(screen.getByRole("status").filter({ hasText: "Password changed" })).toBeVisible();
+  await expect(confirmation).toBeFocused();
   await app.clearState();
   await login(app, screen, adminEmail, changedPassword);
 });
@@ -252,6 +256,9 @@ test("[deterministic] turning off password sign-in requires confirmation", async
   app,
   screen,
 }) => {
+  await expect(
+    screen.getByRole("switch", { name: "Email and password", exact: true }),
+  ).toBeFocused();
   await app.open("/settings/authentication");
   await screen.getByRole("switch", { name: "Email and password", exact: true }).click();
   let dialog = screen.getByRole("dialog", { name: "Turn off sign-in?", exact: true });
@@ -285,7 +292,8 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
     await screen.getByRole("textbox", { name: "Name", exact: true }).fill("E2E provider");
     await screen.getByRole("textbox", { name: "Issuer URL", exact: true }).fill(provider.issuer);
     await screen.getByRole("textbox", { name: "Client ID", exact: true }).fill("fleetfrog-e2e");
-    await screen.getByLabel("Client secret", { exact: true }).fill("E2E provider client secret");
+    const secret = screen.getByLabel("Client secret", { exact: true });
+    await secret.fill(provider.clientSecret);
 
     await screen.getByRole("textbox", { name: "Dashboard URL", exact: true }).fill(app.baseUrl);
     await screen
@@ -294,13 +302,16 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
     await expect(
       screen.getByText(new URL("/auth/oidc/callback", app.baseUrl).href, { exact: true }),
     ).toBeVisible();
-    await screen.getByRole("button", { name: "Save", exact: true }).click();
+    await secret.press("Enter");
     await expect(
       screen.getByRole("status").filter({ hasText: "Saved. The provider answered." }),
     ).toBeVisible();
+    await expect(secret).toBeFocused();
     await app.open("/settings/authentication");
-    await screen.getByRole("switch", { name: "OpenID Connect", exact: true }).click();
-    await expect(screen.getByRole("switch", { name: "OpenID Connect", exact: true })).toBeChecked();
+    const providerSwitch = screen.getByRole("switch", { name: "OpenID Connect", exact: true });
+    await providerSwitch.press("Enter");
+    await expect(providerSwitch).toBeChecked();
+    await expect(providerSwitch).toBeFocused();
     await app.clearState();
     await app.open("/login");
     await screen.getByRole("link", { name: /E2E provider/ }).click();
