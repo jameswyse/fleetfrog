@@ -326,3 +326,45 @@ test(
     }).pipe(Effect.provide(layer)),
   ),
 );
+
+test(
+  "Archive updates the move preview until the linked worktree changes main checkout",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const selected = { ...props, path: featureCheckout.path };
+      const play = yield* HtmlPlay.make(RepositoryPanel, selected);
+      yield* play.click(button("More actions for this checkout"));
+      yield* play.click(button("Archive…"));
+      assert(play.root.query(button("Archive")));
+
+      const scan = (main: typeof featureCheckout) => {
+        const linked = {
+          ...featureCheckout,
+          worktree: { _tag: "Linked", mainPath: main.path },
+        } as const;
+
+        const checkouts = [main, linked].map((checkout) => ({ machineId: machine.id, checkout }));
+        play.root.setProps({
+          ...selected,
+          fleet: {
+            ...fleet,
+            machines: [{ ...machine, archiveFolder: "~/Archive" }],
+            repositories: [{ ...repository, checkouts }],
+          },
+        });
+      };
+
+      const worktrees = [
+        ...mainGit.worktrees,
+        { path: "/work/new", branch: "new", state: "Present" } as const,
+      ];
+
+      scan(checkoutWith({ ...mainGit, worktrees }));
+      yield* play.expect(Locator.text("/Users/dev/Archive/new")).toExist();
+
+      scan(checkoutWith(mainGit, "/work/other"));
+      yield* play.expect(button("More actions for this checkout")).toExist();
+      yield* play.expect(button("Archive")).toBeAbsent();
+    }).pipe(Effect.provide(layer)),
+  ),
+);

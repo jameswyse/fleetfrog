@@ -2,6 +2,7 @@ import { GitPullRequest, TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
 import { CheckoutActions } from "./CheckoutActions.ts";
 import { CountPill, sectionTitleClass } from "./ListSection.ts";
@@ -208,7 +209,7 @@ export function WorkingTreeDetail<M>(
           ),
       h.div.class("px-3 py-2.5").children(
         CheckoutActions(h, {
-          key: checkout.path,
+          key: JSON.stringify([machine.id, clonePath(checkout), checkout.path]),
           props: { repository, machine, checkout, receivedAt },
           onEmit: { ChosePath: ({ path }) => onShowWorkingTree(path) },
         }),
