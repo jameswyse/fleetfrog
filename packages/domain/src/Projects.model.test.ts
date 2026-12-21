@@ -4,6 +4,7 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { AdmissionRevision } from "./AdmissionRevision.context.ts";
 import { AddReference, ReferenceAdded } from "./Project/AddReference.command.ts";
 import { CorrectRepository, RepositoryCorrected } from "./Project/CorrectRepository.command.ts";
 import { CreateProject, ProjectCreated } from "./Project/CreateProject.command.ts";
@@ -21,7 +22,6 @@ import { RenameProject, ProjectRenamed } from "./Project/RenameProject.command.t
 import { RevisionConflict } from "./Project/RevisionConflict.rejection.ts";
 import { UnlinkRepository, RepositoryUnlinked } from "./Project/UnlinkRepository.command.ts";
 import { Projects, Handlers } from "./Projects.model.ts";
-import { ProjectVisible } from "./ProjectVisible.context.ts";
 
 const story = Story.make(Projects, { layer: Handlers });
 const id = { owner: "owner", projectId: "orchard" };
@@ -45,18 +45,21 @@ const account = {
   target: { _tag: "AwsAccount", accountId: "123456789012" },
 } as const;
 
-const visible = Story.provide(ProjectVisible, true);
+const admitted = (revision: number) => Story.provide(AdmissionRevision, revision);
 const { then: events } = Story;
 
 test(
   "independent additions survive retries and repeating an import preserves name and purpose",
   testEffect(() =>
     story(
-      visible,
       Story.when(new CreateProject(create)),
+      admitted(1),
       Story.when(new LinkRepository({ ...id, link }), { commandId: "add" }),
+      admitted(2),
       Story.when(new LinkRepository({ ...id, link: other })),
+      admitted(3),
       Story.when(new RenameProject({ ...id, name: "Orchard Labs", revision: 3 })),
+      admitted(4),
       Story.when(new LinkRepository({ ...id, link }), { commandId: "add" }),
       Story.when(new CreateProject(create)),
       Story.when(
@@ -81,7 +84,6 @@ test(
             ],
             references: [],
             retired: [],
-            awaitingFirstPath: false,
           },
         ]),
       ),
@@ -90,22 +92,22 @@ test(
 );
 
 test(
-  "only the first path needs a visible project",
+  "a delayed command can only add a path to its admitted revision",
   testEffect(() =>
     story(
       Story.given(ref, created),
-      Story.provide(ProjectVisible, false),
+      admitted(0),
       Story.when(new LinkRepository({ ...id, link })),
       Story.rejected(new ProjectNotVisible({ projectId: id.projectId })),
       Story.when(new AddReference({ ...id, reference })),
       Story.rejected(new ProjectNotVisible({ projectId: id.projectId })),
-      visible,
+      admitted(1),
       Story.when(new AddReference({ ...id, reference })),
       events(ref, new ReferenceAdded({ ...id, reference })),
-      Story.provide(ProjectVisible, false),
+      admitted(2),
       Story.when(new LinkRepository({ ...id, link })),
       events(ref, linked),
-      Story.state(ref, (p) => assert.match(p, { revision: 3, awaitingFirstPath: false })),
+      Story.state(ref, (p) => assert.match(p, { revision: 3 })),
     ),
   ),
 );
@@ -114,20 +116,23 @@ test(
   "only the observed revision can change or remove a repository and retired IDs stay retired",
   testEffect(() =>
     story(
-      visible,
+      admitted(0),
       Story.when(new RenameProject({ ...id, name: "New", revision: 1 })),
       Story.rejected(new ProjectMissing({ projectId: id.projectId })),
       Story.given(ref, created, linked, new RepositoryLinked({ ...id, link: other })),
+      admitted(3),
       Story.when(new CorrectRepository({ ...id, link, revision: 1 })),
       Story.rejected(new RevisionConflict({ expected: 1, actual: 2 })),
       Story.when(new CorrectRepository({ ...id, link: { ...link, key: other.key }, revision: 2 })),
       Story.rejected(new DuplicateLink({ linkId: "two" })),
       Story.when(new CorrectRepository({ ...id, link: { ...link, purpose: "New" }, revision: 2 })),
       events(ref, new RepositoryCorrected({ ...id, link: { ...link, purpose: "New" } })),
+      admitted(4),
       Story.when(new UnlinkRepository({ ...id, linkId: "one", revision: 2 })),
       Story.rejected(new RevisionConflict({ expected: 2, actual: 4 })),
       Story.when(new UnlinkRepository({ ...id, linkId: "one", revision: 4 })),
       events(ref, new RepositoryUnlinked({ ...id, linkId: "one" })),
+      admitted(5),
       Story.when(new UnlinkRepository({ ...id, linkId: "one", revision: 4 })),
       Story.rejected(new LinkMissing({ linkId: "one" })),
       Story.when(new LinkRepository({ ...id, link })),
@@ -142,7 +147,7 @@ test(
   testEffect(() =>
     story(
       Story.given(ref, created, new ReferenceAdded({ ...id, reference: account })),
-      Story.provide(ProjectVisible, false),
+      admitted(0),
       Story.when(
         new EditReference({
           ...id,
@@ -151,9 +156,10 @@ test(
         }),
       ),
       Story.rejected(new ProjectNotVisible({ projectId: id.projectId })),
-      visible,
+      admitted(2),
       Story.when(new AddReference({ ...id, reference })),
       events(ref, new ReferenceAdded({ ...id, reference })),
+      admitted(3),
       Story.when(
         new EditReference({
           ...id,
@@ -171,12 +177,17 @@ test(
   "edited references require a fresh revision to remove",
   testEffect(() =>
     story(
-      visible,
       Story.given(ref, created, new ReferenceAdded({ ...id, reference })),
+      admitted(2),
       Story.when(
         new EditReference({ ...id, reference: { ...reference, label: "API" }, revision: 2 }),
       ),
       events(ref, new ReferenceEdited({ ...id, reference: { ...reference, label: "API" } })),
+      Story.when(
+        new EditReference({ ...id, reference: { ...reference, label: "API" }, revision: 2 }),
+      ),
+      Story.rejected(new ProjectNotVisible({ projectId: id.projectId })),
+      admitted(3),
       Story.when(new RemoveReference({ ...id, linkId: "folder", revision: 2 })),
       Story.rejected(new RevisionConflict({ expected: 2, actual: 3 })),
       Story.when(new RemoveReference({ ...id, linkId: "folder", revision: 3 })),
@@ -199,6 +210,10 @@ test(
           reference: account,
         }),
       ),
+      admitted(2),
+      Story.when(new DeleteProject({ ...id, revision: 3 })),
+      Story.rejected(new ProjectNotVisible({ projectId: id.projectId })),
+      admitted(3),
       Story.when(new DeleteProject({ ...id, revision: 2 })),
       Story.rejected(new RevisionConflict({ expected: 2, actual: 3 })),
       Story.when(new DeleteProject({ ...id, revision: 3 })),

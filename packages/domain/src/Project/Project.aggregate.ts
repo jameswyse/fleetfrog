@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain";
 import { Effect, Equal, Schema } from "effect";
 
-import { ProjectVisible } from "../ProjectVisible.context.ts";
+import { AdmissionRevision } from "../AdmissionRevision.context.ts";
 import { AddReference, ReferenceAdded } from "./AddReference.command.ts";
 import { CorrectRepository, RepositoryCorrected } from "./CorrectRepository.command.ts";
 import { CreateProject, ProjectCreated } from "./CreateProject.command.ts";
@@ -66,8 +66,8 @@ function checkRevision(
   return null;
 }
 
-const requireVisible = Effect.fnUntraced(function* (project: SavedProject) {
-  if (project.awaitingFirstPath && !(yield* ProjectVisible)) {
+const requireAdmission = Effect.fnUntraced(function* (project: SavedProject) {
+  if (project.revision !== (yield* AdmissionRevision)) {
     return yield* new ProjectNotVisible({ projectId: project.projectId });
   }
 
@@ -77,7 +77,7 @@ const requireVisible = Effect.fnUntraced(function* (project: SavedProject) {
 export function evolveProject(
   project: State,
   event: Fact,
-  { seq: revision }: Domain.Aggregate.Envelope,
+  { seq: revision }: Pick<Domain.Aggregate.Envelope, "seq">,
 ): State {
   if (event._tag === "ProjectDeleted") {
     return "deleted";
@@ -91,7 +91,6 @@ export function evolveProject(
       links: [],
       references: [],
       retired: [],
-      awaitingFirstPath: true,
     };
   }
 
@@ -107,7 +106,6 @@ export function evolveProject(
     case "RepositoryLinked":
       return {
         ...next,
-        awaitingFirstPath: false,
         links: [...project.links, { ...event.link, revision }],
       };
     case "RepositoryCorrected":
@@ -126,7 +124,6 @@ export function evolveProject(
     case "ReferenceAdded":
       return {
         ...next,
-        awaitingFirstPath: project.awaitingFirstPath && event.reference.target._tag !== "Folder",
         references: [...project.references, { ...event.reference, revision }],
       };
 
@@ -135,7 +132,6 @@ export function evolveProject(
 
       return {
         ...next,
-        awaitingFirstPath: project.awaitingFirstPath && ref.target._tag !== "Folder",
         references: project.references.map((reference) =>
           reference.linkId === ref.linkId ? ref : reference,
         ),
@@ -181,24 +177,34 @@ export class Project extends Domain.Aggregate("Project", {
 
       return project === null ? [new ProjectCreated({ owner, projectId, name })] : [];
     },
-    RenameProject: (project, { owner, projectId, revision, name }) => {
+    RenameProject: Effect.fnUntraced(function* (project, { owner, projectId, revision, name }) {
       if (!project || project === "deleted") {
-        return new ProjectMissing({ projectId });
+        return yield* new ProjectMissing({ projectId });
       }
+
+      yield* requireAdmission(project);
 
       return project.revision === revision
         ? [new ProjectRenamed({ owner, projectId, name })]
-        : new RevisionConflict({ expected: revision, actual: project.revision });
-    },
-    DeleteProject: (project, { owner, projectId, revision }, { version }) => {
+        : yield* new RevisionConflict({ expected: revision, actual: project.revision });
+    }),
+    DeleteProject: Effect.fnUntraced(function* (
+      project,
+      { owner, projectId, revision },
+      { version },
+    ) {
       if (!project || project === "deleted") {
-        return version > 0 && revision === version - 1 ? [] : new ProjectMissing({ projectId });
+        return version > 0 && revision === version - 1
+          ? []
+          : yield* new ProjectMissing({ projectId });
       }
+
+      yield* requireAdmission(project);
 
       return project.revision === revision
         ? [new ProjectDeleted({ owner, projectId })]
-        : new RevisionConflict({ expected: revision, actual: project.revision });
-    },
+        : yield* new RevisionConflict({ expected: revision, actual: project.revision });
+    }),
     LinkRepository: Effect.fnUntraced(function* (project, { owner, projectId, link }) {
       if (!project || project === "deleted") {
         return yield* new ProjectMissing({ projectId });
@@ -208,20 +214,22 @@ export class Project extends Domain.Aggregate("Project", {
         return [];
       }
 
-      yield* requireVisible(project);
+      yield* requireAdmission(project);
 
       return [new RepositoryLinked({ owner, projectId, link })];
     }),
-    CorrectRepository: (project, { owner, projectId, link, revision }) => {
+    CorrectRepository: Effect.fnUntraced(function* (project, { owner, projectId, link, revision }) {
       if (!project || project === "deleted") {
-        return new ProjectMissing({ projectId });
+        return yield* new ProjectMissing({ projectId });
       }
+
+      yield* requireAdmission(project);
 
       const current = project.links.find((other) => other.linkId === link.linkId);
       const error = checkRevision(current, link.linkId, revision);
 
       if (error) {
-        return error;
+        return yield* error;
       }
 
       const duplicate = project.links.find(
@@ -229,7 +237,7 @@ export class Project extends Domain.Aggregate("Project", {
       );
 
       if (duplicate) {
-        return new DuplicateLink({ linkId: duplicate.linkId });
+        return yield* new DuplicateLink({ linkId: duplicate.linkId });
       }
 
       const corrected =
@@ -238,33 +246,48 @@ export class Project extends Domain.Aggregate("Project", {
           : link;
 
       return [new RepositoryCorrected({ owner, projectId, link: corrected })];
-    },
-    UnlinkRepository: (project, { owner, projectId, linkId, revision }) => {
+    }),
+    UnlinkRepository: Effect.fnUntraced(function* (
+      project,
+      { owner, projectId, linkId, revision },
+    ) {
       if (!project || project === "deleted") {
-        return new ProjectMissing({ projectId });
+        return yield* new ProjectMissing({ projectId });
       }
 
-      return (
-        checkRevision(
-          project.links.find((link) => link.linkId === linkId),
-          linkId,
-          revision,
-        ) ?? [new RepositoryUnlinked({ owner, projectId, linkId })]
+      yield* requireAdmission(project);
+
+      const error = checkRevision(
+        project.links.find((link) => link.linkId === linkId),
+        linkId,
+        revision,
       );
-    },
-    RemoveReference: (project, { owner, projectId, linkId, revision }) => {
-      if (!project || project === "deleted") {
-        return new ProjectMissing({ projectId });
+
+      if (error) {
+        return yield* error;
       }
 
-      return (
-        checkRevision(
-          project.references.find((link) => link.linkId === linkId),
-          linkId,
-          revision,
-        ) ?? [new ReferenceRemoved({ owner, projectId, linkId })]
+      return [new RepositoryUnlinked({ owner, projectId, linkId })];
+    }),
+    RemoveReference: Effect.fnUntraced(function* (project, { owner, projectId, linkId, revision }) {
+      if (!project || project === "deleted") {
+        return yield* new ProjectMissing({ projectId });
+      }
+
+      yield* requireAdmission(project);
+
+      const error = checkRevision(
+        project.references.find((link) => link.linkId === linkId),
+        linkId,
+        revision,
       );
-    },
+
+      if (error) {
+        return yield* error;
+      }
+
+      return [new ReferenceRemoved({ owner, projectId, linkId })];
+    }),
     AddReference: Effect.fnUntraced(function* (project, { owner, projectId, reference }) {
       if (!project || project === "deleted") {
         return yield* new ProjectMissing({ projectId });
@@ -274,9 +297,7 @@ export class Project extends Domain.Aggregate("Project", {
         return [];
       }
 
-      if (reference.target._tag === "Folder") {
-        yield* requireVisible(project);
-      }
+      yield* requireAdmission(project);
 
       return [new ReferenceAdded({ owner, projectId, reference })];
     }),
@@ -287,6 +308,8 @@ export class Project extends Domain.Aggregate("Project", {
       if (!project || project === "deleted") {
         return yield* new ProjectMissing({ projectId });
       }
+
+      yield* requireAdmission(project);
 
       const error = checkRevision(
         project.references.find((other) => other.linkId === reference.linkId),
@@ -302,10 +325,6 @@ export class Project extends Domain.Aggregate("Project", {
 
       if (duplicate) {
         return yield* new DuplicateLink({ linkId: duplicate.linkId });
-      }
-
-      if (reference.target._tag === "Folder") {
-        yield* requireVisible(project);
       }
 
       return [new ReferenceEdited({ owner, projectId, reference })];

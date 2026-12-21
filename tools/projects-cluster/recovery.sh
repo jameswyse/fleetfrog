@@ -65,6 +65,14 @@ verify() {
   [[ $(admin -Atc "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = 'fleetfrog' AND usename = 'fleetfrog_runner')
     AND EXISTS (SELECT FROM pg_tables WHERE schemaname = 'runner' AND tableowner = 'fleetfrog_runner')") == t ]] ||
     fail "Check the runner database role and schema."
+  [[ $(admin -Atc "SELECT to_regclass('hub.projects') IS NOT NULL
+    AND to_regclass('hub.history_sessions') IS NOT NULL
+    AND NOT has_schema_privilege('fleetfrog_runner','hub','USAGE,CREATE')
+    AND NOT EXISTS (
+      SELECT FROM pg_class WHERE relnamespace='hub'::regnamespace AND relkind IN ('r','p','v','m','f')
+      AND (has_table_privilege('fleetfrog_runner',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+        OR has_any_column_privilege('fleetfrog_runner',oid,'SELECT,INSERT,UPDATE,REFERENCES')))") == t ]] ||
+    fail "Check that the runner has no access to hub tables."
 }
 
 new_manager source false

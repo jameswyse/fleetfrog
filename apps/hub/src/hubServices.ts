@@ -62,7 +62,9 @@ const Requests = Layer.mergeAll(
 export const StoredServices = Requests.pipe(
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
-  Layer.provideMerge(configuredStore),
 );
 
-export const HubServices = StoredServices.pipe(Layer.provideMerge(Database));
+export const HubServices = StoredServices.pipe(
+  Layer.provideMerge(configuredStore),
+  Layer.provideMerge(Database),
+);

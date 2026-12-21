@@ -53,7 +53,7 @@ pnpm exec bash tools/hosting/host.sh check
 
 For a manager without internet access, build the images on a trusted machine of the same architecture. Transfer the Postgres, Node and hub images with `docker save` and `docker load` in place of the pull and build commands. Keep the same tags and use the same checkout and lockfile.
 
-Setup uses the memory store while the owner enables sign-in. The private and published installations use the cluster store by default. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. The runner cannot read hub tables. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
+Setup uses the memory store while the owner enables sign-in. The private and published installations use the cluster store by default. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. Only the hub writes `hub.projects`. The runner has no access to the hub schema, including history. Keep those roles separate when restoring a backup. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
 
 Keep `owner.json` out of backups. Confirm you can sign in with the saved password before deleting the temporary file. On a disposable manager you can [verify a synthetic installation without publishing](design/projects-cluster.md#check-a-disposable-manager-without-publishing).
 
@@ -146,6 +146,8 @@ Recreate projects and links with fresh IDs. Review grant selections and history 
 ### Check the upgrade
 
 If the command reports pending project updates, it stopped before changing the installation. Run `start` from the installed checkout and keep the manager private. Wait for the last saved projects and edits to appear. Take another stopped backup in a new directory, then retry the upgrade from the new checkout.
+
+On the first start after migration 0014, the hub uses the runner's list for each owner and checks every listed project against its current state. It saves the projects and marks the import complete in one transaction. Projects stays unavailable until that succeeds. If it remains unavailable, check the runner and database before publishing. An interrupted import retries automatically. A pending edit can also block access to a project and source approval for that owner. Check the hub log for the project ID and let the hub retry. Never clear a pending command by hand.
 
 Expect three services at `1/1` with no published ports. Verify the project and agent identity before publishing. If the upgrade fails after it starts, keep the manager private, stop the applications and restore the backup elsewhere. Never start older code against a database that may have migrated.
 

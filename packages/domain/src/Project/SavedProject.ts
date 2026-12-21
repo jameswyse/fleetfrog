@@ -27,6 +27,5 @@ export const SavedProject = Schema.Struct({
   links: Schema.Array(Schema.Struct({ ...Repository.fields, revision })),
   references: Schema.Array(Schema.Struct({ ...Reference.fields, revision })),
   retired: Schema.Array(Schema.String),
-  awaitingFirstPath: Schema.Boolean,
 });
 export type SavedProject = typeof SavedProject.Type;

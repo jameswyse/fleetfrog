@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain";
 import { Schema } from "effect";
 
-import { ProjectView } from "../ProjectView.middleware.ts";
+import { Admission } from "../Admission.middleware.ts";
 import { DuplicateLink } from "./DuplicateLink.rejection.ts";
 import { LinkMissing } from "./LinkMissing.rejection.ts";
 import { Address } from "./Project.id.ts";
@@ -13,7 +13,7 @@ import { Reference } from "./SavedProject.ts";
 const fields = { ...Address, reference: Reference };
 export class ReferenceEdited extends Domain.Event("ReferenceEdited", fields) {}
 export class EditReference extends Domain.Command("EditReference", {
-  middleware: [ProjectView],
+  middleware: [Admission],
   input: { ...fields, revision: Schema.Int },
   events: [ReferenceEdited],
   rejects: [ProjectMissing, LinkMissing, RevisionConflict, DuplicateLink, ProjectNotVisible],

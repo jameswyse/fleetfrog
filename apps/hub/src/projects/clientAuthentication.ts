@@ -109,12 +109,13 @@ const authenticate = Effect.fn(
   const digest = hashGrant(header.slice(7));
 
   const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
-    const permission =
-      operation === "history" ? sql`and history_read for share of project_grants` : sql``;
+    const permission = operation === "history" ? sql`and history_read ` : sql``;
 
     const [grant] = yield* sql`select owner,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
-       where token_hash=${digest} ${permission}`.pipe(Effect.flatMap(decodeGrant));
+       where token_hash=${digest} ${permission} for share of project_grants`.pipe(
+      Effect.flatMap(decodeGrant),
+    );
 
     if (!grant) {
       return yield* denied;

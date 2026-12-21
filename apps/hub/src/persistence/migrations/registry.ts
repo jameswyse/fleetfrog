@@ -11,6 +11,7 @@ import { removeIntegrations } from "./0010_remove_integrations.ts";
 import { wireFields } from "./0011_wireFields.ts";
 import { preferences } from "./0012_preferences.ts";
 import { settingsChanges } from "./0013_settingsChanges.ts";
+import { projectRows } from "./0014_projects.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -26,4 +27,5 @@ export const migrations = {
   "0011_wireFields": wireFields,
   "0012_preferences": preferences,
   "0013_settingsChanges": settingsChanges,
+  "0014_projects": projectRows,
 };
