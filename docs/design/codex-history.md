@@ -1,6 +1,6 @@
 # Import and search synthetic Codex and Claude Code history
 
-Use a fresh v1 test installation with Projects enabled, a paired test machine and a linked checkout. Keep the machine's home, agent config and both sets of session files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
+Use a fresh v1 test installation with a paired test machine and a linked checkout. Keep the machine's home, agent config and both sets of session files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
 
 Run these Bash commands from the checkout root. Set `trial` to the absolute path of the private directory, `FLEETFROG_HUB_URL` to the hub origin and `project` to the selected project ID. Keep the cookie file and grant JSON at `$trial/cookies` and `$trial/reader`.
 

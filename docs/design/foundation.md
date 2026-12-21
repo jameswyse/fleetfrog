@@ -23,7 +23,7 @@ James made decisions 1 to 6, 9 and 10. Decisions 7 and 8 are planning defaults t
 
 ### 1. Project events are snapshots, not facts
 
-The [model](../../apps/hub/src/projects/model.ts) has one `EditProject` command wrapping a nine-way union, one `ProjectChanged` event carrying the whole project and one `EditConflict` rejection with no fields. The [store](../../apps/hub/src/projects/store.ts) folds `EditConflict` and `CommandIdReused` into the same conflict. Domain's modelling guide lists all three as smells.
+The [model](https://github.com/jameswyse/fleetfrog/blob/a1e2c90/apps/hub/src/projects/model.ts) has one `EditProject` command wrapping a nine-way union, one `ProjectChanged` event carrying the whole project and one `EditConflict` rejection with no fields. The [store](https://github.com/jameswyse/fleetfrog/blob/a1e2c90/apps/hub/src/projects/store.ts) folds `EditConflict` and `CommandIdReused` into the same conflict. Domain's modelling guide lists all three as smells.
 
 The log can't answer what [v1.md](v1.md#what-belongs-in-domain) says Domain is for: what the owner asked to change and why an edit was refused. Every change to the project's shape becomes a change to an existing event, which has already needed a decoding default. Event schemas are expensive to change once installations hold data, so this comes first.
 
@@ -50,7 +50,7 @@ An unavailable database is an expected failure, and [v1.md](v1.md#what-belongs-i
 ### 5. Smaller Effect problems
 
 - The [CLI](../../apps/hub/src/projects/cli.ts) is both a library and an executable and switches on `import.meta.main` eleven times. Its errors are plain objects. The CLI and MCP server sit in hub source and aren't built or shipped.
-- `ActiveProjects` is a service whose value can be null, with dynamic imports, `store === null` branches and a build-time `VITE_FLEETFROG_PROJECTS` flag.
+- Projects was a service that could be absent, with dynamic imports, a branch for a missing store and a build-time flag.
 - Each open Projects tab polls every two seconds. Each poll authorises twice, round-trips to the runner and rebuilds the fleet from full-table reads, because `FleetFeed.current` isn't cached.
 - History ingest puts a string in the error channel.
 - Startup validation goes through `Effect.die` in [database.ts](../../apps/hub/src/persistence/database.ts) and [authSettingsStore.ts](../../apps/hub/src/auth/authSettingsStore.ts).

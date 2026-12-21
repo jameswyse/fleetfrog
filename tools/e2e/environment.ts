@@ -169,6 +169,7 @@ export async function startEnvironment(signal: AbortSignal) {
 
     const hub = start("hub", process.execPath, ["apps/hub/src/main.ts"], {
       ...environment,
+      FLEETFROG_PROJECTS: "memory",
       FLEETFROG_DATABASE_URL: database.url,
     });
 

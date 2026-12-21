@@ -1,4 +1,4 @@
-import { Context, Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { Cause, Context, Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -141,5 +141,33 @@ test(
       ).pipe(Effect.provide(AuthSettingsStore.layer, { local: true }));
       assert.equal((yield* auth.methods).passwords, true);
     }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "recovery stays available until an owner claims private storage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const auth = yield* AuthSettingsStore;
+      assert.equal(yield* auth.claimPrivateProjects, false);
+      assert.equal(yield* auth.requiresSignIn, false);
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+
+      const resumed = yield* Layer.build(Layer.fresh(AuthSettingsStore.layer)).pipe(
+        Effect.provide(testHubConfig({ authModeOverride: "none" })),
+      );
+
+      assert.equal(Context.get(resumed, AuthSettingsStore).overridden, true);
+      assert.equal(yield* auth.claimPrivateProjects, true);
+      assert.equal(yield* auth.requiresSignIn, true);
+
+      const switched = yield* Layer.build(Layer.fresh(AuthSettingsStore.layer)).pipe(
+        Effect.provide(testHubConfig({ projects: "cluster" })),
+        Effect.exit,
+      );
+
+      assert(switched._tag === "Failure");
+      assert(Cause.pretty(switched.cause).includes("different Projects store"));
+    }).pipe(Effect.scoped, Effect.provide(TestStore)),
   ),
 );

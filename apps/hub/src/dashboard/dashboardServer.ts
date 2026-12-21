@@ -19,6 +19,7 @@ import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { ProjectRoutes } from "../projects/routes.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
@@ -114,9 +115,7 @@ export const DashboardServer = Layer.unwrap(
       rpc,
       projectIcons,
       AuthRoutes,
-      config.projects === null
-        ? Layer.empty
-        : (yield* Effect.promise(() => import("../projects/routes.ts"))).ProjectRoutes,
+      ProjectRoutes,
       securityHeaders({ scriptHashes }),
       bodyLimit(maximumBodyBytes),
     );

@@ -55,7 +55,7 @@ Open `http://<hub-address>:7420`. Agents connect on port `7421` over TLS using a
 | `FLEETFROG_DASHBOARD_SOCKET` | unset         | A Unix socket the dashboard also listens on, for Tailscale Serve, which Tailscale sign-in needs.                                 |
 | `FLEETFROG_HOST`             | unset         | The address both ports listen on, such as `127.0.0.1` behind a reverse proxy on the same host. Unset listens on every interface. |
 | `FLEETFROG_DATA_DIR`         | `data`        | Where the database and certificate are stored. The image uses `/data`.                                                           |
-| `FLEETFROG_AUTH_MODE`        | unset         | Set to `none` to turn sign-in off whatever the settings say, if you're locked out.                                               |
+| `FLEETFROG_AUTH_MODE`        | unset         | Set to `none` for lockout recovery before the first private write.                                                               |
 | `FLEETFROG_DEMO`             | unset         | Set to `1` to show a simulated fleet instead of your machines. The hub keeps nothing and doesn't accept agents.                  |
 
 Compose defaults to `0.11` so updates stay on the SQLite release line. Set `FLEETFROG_VERSION` to a full version such as `0.11.4` to pin the hub to that patch.
@@ -93,7 +93,7 @@ FleetFrog won't let you lock yourself out. Turning a way of signing in off needs
 
 Admins can use everything. Users can see everything and fetch, pull, clone, switch and stash, but can't use Cleanup, cleanup actions or Settings. Activity shows who started each action and made each change.
 
-A session lasts 30 days from the last visit. Behind a reverse proxy that serves the dashboard over HTTPS, have it send `X-Forwarded-Proto: https`, so the session cookie is marked secure. If you're locked out, set `FLEETFROG_AUTH_MODE=none` and restart the hub, which keeps sign-in off until you remove it.
+A session lasts 30 days from the last visit. Behind a reverse proxy that serves the dashboard over HTTPS, have it send `X-Forwarded-Proto: https`, so the session cookie is marked secure. Before the first private write, you can recover from lockout by setting `FLEETFROG_AUTH_MODE=none` and restarting the hub. Remove the override after recovery. Once an owner starts a private write, including issuing a client grant, the hub records the Projects store and refuses to start with sign-in off.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 

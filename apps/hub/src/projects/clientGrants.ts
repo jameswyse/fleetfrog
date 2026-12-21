@@ -7,6 +7,7 @@ import { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/cli
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { checkHistoryAccess } from "../history/manage.ts";
 import { ProjectStore } from "./store.ts";
@@ -45,17 +46,25 @@ export const signedIn = Effect.fn("Projects.session")(function* (
     return yield* denied;
   }
 
+  if (intent === "write" && !(yield* AuthSettingsStore.use((auth) => auth.claimPrivateProjects))) {
+    return yield* denied;
+  }
+
   return viewer.userId;
 });
 
 export const authorize = Effect.fn("Projects.authorize")(function* (
   request: HttpServerRequest.HttpServerRequest,
-  scope: "projects" | "history" = "projects",
+  operation: "readProjects" | "readHistory" | "editProjects" = "readProjects",
 ) {
   const header = request.headers.authorization;
 
   if (header === undefined) {
-    return { owner: yield* signedIn(request), access: "edit" as const, projects: "all" as const };
+    return {
+      owner: yield* signedIn(request, operation === "editProjects" ? "write" : undefined),
+      access: "edit" as const,
+      projects: "all" as const,
+    };
   }
 
   if (!header.startsWith("Bearer ")) {
@@ -65,7 +74,7 @@ export const authorize = Effect.fn("Projects.authorize")(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const permission =
-    scope === "history" ? sql`and history_read for share of project_grants` : sql``;
+    operation === "readHistory" ? sql`and history_read for share of project_grants` : sql``;
 
   const [grant] = yield* sql`select owner,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner

@@ -15,7 +15,7 @@ async function login(app: App, screen: Screen, email = adminEmail, password = ad
   await screen.getByRole("textbox", { name: "Email", exact: true }).fill(email);
   await screen.getByLabel("Password", { exact: true }).fill(password);
   await screen.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(screen.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
 }
 
 beforeEach(async ({ app, screen }) => {
@@ -199,7 +199,7 @@ test("[deterministic] regular user can use projects but cannot open administrati
 
   for (const route of ["/settings/authentication/users", "/cleanup/trash"]) {
     await app.open(route);
-    await expect(screen.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
     expect(new URL(await browser.url()).pathname).toBe("/");
   }
 

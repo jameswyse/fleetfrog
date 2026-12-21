@@ -3,6 +3,8 @@ import { Config, ConfigProvider, Effect, Layer, Option, Schema, Tracer } from "e
 import { HttpClient } from "effect/http";
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
 
+import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
+
 const renameSteps = new Set([
   "DashboardSessions.viewer",
   "MachineStore.find",
@@ -21,7 +23,7 @@ const projectSteps = new Set([
   "Projects.operation",
   "Projects.authorize",
   "Projects.commit",
-  "Domain.send Project.EditProject",
+  ...Project.definition.commands.map(({ tag }) => "Domain.send Project." + tag),
   "Projects.view",
 ]);
 

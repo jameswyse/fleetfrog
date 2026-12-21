@@ -4,7 +4,7 @@ Use a disposable host with synthetic repositories. Keep the dashboard on loopbac
 
 Give administrator access only to people you trust with every project. An administrator can reset another account's password and sign in as that owner. Changing a password does not revoke client grants. Review the grant list after recovering an account and revoke any access you cannot account for.
 
-This walkthrough runs the Alchemy Domain model in memory. Restarting the hub loses those projects. Postgres keeps the users, grants, dashboard sessions, machine reports and imported history. Finish the [history walkthrough](codex-history.md) before restarting. For persistent projects and a restore into a second installation, use the [Cluster drill](projects-cluster.md). Once you enable Projects, the hub records the chosen store and refuses open access even if you later unset the feature flag.
+This walkthrough sets `FLEETFROG_PROJECTS=memory` for the hub's first start. `FLEETFROG_PROJECTS` defaults to `cluster`, which needs the cluster runner. Restarting the hub loses projects in memory. Postgres keeps the users, grants, dashboard sessions, machine reports and imported history. Only signed-in owners can use Projects. Finish the [history walkthrough](codex-history.md) before restarting. For persistent projects and a restore into a second installation, use the [Cluster drill](projects-cluster.md). Once the hub records a Projects store, keep sign-in on and use the same store.
 
 ## Start a private test hub
 
@@ -21,24 +21,19 @@ export FLEETFROG_HOST=127.0.0.1
 export FLEETFROG_DASHBOARD_PORT=17420 FLEETFROG_AGENT_PORT=17421
 export FLEETFROG_HUB_URL=http://127.0.0.1:17420
 export FLEETFROG_DATA_DIR="$trial/hub" FLEETFROG_WEB_ROOT="$PWD/apps/web/dist"
-unset FLEETFROG_AUTH_MODE FLEETFROG_PROJECTS FLEETFROG_DEMO FLEETFROG_AGENT_URL FLEETFROG_AGENT_TLS FLEETFROG_TRACE_PORT
+unset FLEETFROG_AUTH_MODE FLEETFROG_DEMO FLEETFROG_AGENT_URL FLEETFROG_AGENT_TLS FLEETFROG_TRACE_PORT
 pnpm install --frozen-lockfile
 pnpm --filter @fleetfrog/agent-rs build
-VITE_FLEETFROG_PROJECTS=1 pnpm --filter @fleetfrog/web build
-pnpm exec node apps/hub/src/main.ts
+pnpm --filter @fleetfrog/web build
 ```
 
-Keep the printed temporary path for the other shells. Open the dashboard at the configured origin. In Settings, open Authentication and turn on email and password. Set up a synthetic owner. Stop the hub with Ctrl+C.
-
-To trace project edits and imports, [start the local viewer](references.md#start-the-local-trace-viewer) in a separate terminal. Run `export FLEETFROG_TRACE_PORT=14318` in the hub shell. Skip this step to keep tracing off.
-
-Restart the hub in the same shell with Projects enabled.
+To trace project edits and imports, [start the local viewer](references.md#start-the-local-trace-viewer) in a separate terminal and export `FLEETFROG_TRACE_PORT=14318` in the hub shell. Skip this step to keep tracing off.
 
 ```sh
 FLEETFROG_PROJECTS=memory pnpm exec node apps/hub/src/main.ts
 ```
 
-Sign in again if asked. Projects starts empty. Repos still opens the original grid.
+Keep the printed temporary path for the other shells. Open the dashboard at the configured origin. In Settings, open Authentication and turn on email and password. Set up a synthetic owner. Projects starts empty. Repos still opens the original grid.
 
 ## Pair a disposable machine
 
@@ -183,4 +178,4 @@ Every MCP write needs a fresh lowercase UUID for `commandId`. Creating a project
 
 A Saved receipt means the owner's view reached the committed revision. Unchanged means the operation left existing data alone. CatchingUp includes the committed revision and the dashboard waits for it. An interrupted reply leaves the outcome unknown. Retry in the same mounted route, or repeat the CLI command with its original input and IDs, including `--command-id`, `--project-id` and, for a repository link or reference, `--link-id`. Reloading the page drops a pending retry. If the owner revoked access before the automatic retry, the client reports Denied and an unknown outcome. Check the original project ID from the signed-in dashboard before repeating the work.
 
-The trace test captures actual OTLP JSON on loopback and checks for private input on both accepted and failed requests. If you enabled the [local viewer](references.md#start-the-local-trace-viewer) before creating Orchard, search under `fleetfrog-hub` for `Projects.view`. This excludes dashboard refreshes. Open a result and look for `Projects.operation`, `Projects.authorize`, `Projects.commit`, `Domain.send Project.EditProject` and `Projects.view` in one trace. The last two spans measure the hub's call and wait. They do not measure database work inside the runner. Export is off by default.
+The trace test captures actual OTLP JSON on loopback and checks for private input on both accepted and failed requests. If you enabled the [local viewer](references.md#start-the-local-trace-viewer) before creating Orchard, search under `fleetfrog-hub` for `Projects.view`. This excludes dashboard refreshes. Open a result and look for `Projects.operation`, `Projects.authorize`, `Projects.commit`, `Domain.send Project.CreateProject` and `Projects.view` in one trace. The last two spans measure the hub's call and wait. They do not measure database work inside the runner. Export is off by default.

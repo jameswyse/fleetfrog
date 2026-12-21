@@ -143,11 +143,12 @@ test(
 );
 
 test(
-  "a private installation refuses anonymous administration even after disabling the feature",
+  "a private installation refuses anonymous administration",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { database, post, signIn } = yield* installation;
+      const { database, post, signIn, grant } = yield* installation;
       const cookie = yield* signIn("owner");
+      yield* grant(cookie, "edit");
       assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 409);
       assert.equal((yield* post("/rpc/projects", "", null)).status, 403);
 
@@ -201,7 +202,7 @@ test(
         "Projects.operation",
         "Projects.authorize",
         "Projects.commit",
-        "Domain.send Project.EditProject",
+        "Domain.send Project.CreateProject",
         "Projects.view",
       ]) {
         assert.contains(body, step);

@@ -15,8 +15,8 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { ActiveProjects } from "../projects/active.ts";
 import { snapshot } from "../projects/snapshot.ts";
+import { ProjectStore } from "../projects/store.ts";
 import { sourceExclusions } from "./manage.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -248,7 +248,7 @@ export class HistoryIngest extends Context.Service<
   static readonly layer = Layer.effect(
     HistoryIngest,
     Effect.gen(function* () {
-      const store = yield* ActiveProjects;
+      const store = yield* ProjectStore;
       const feed = yield* FleetFeed;
       const sql = yield* SqlClient.SqlClient;
       const permits = yield* Semaphore.make(2);
@@ -256,10 +256,6 @@ export class HistoryIngest extends Context.Service<
       const handler = (schema: typeof HistoryKey | typeof HistoryBatch): Receive =>
         Effect.fn(schema === HistoryKey ? "History.position" : "History.append")(
           function* (machine, payload) {
-            if (store === null) {
-              return denied;
-            }
-
             const key = yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
               payload,
             ).pipe(Effect.mapError(() => denied));
@@ -302,10 +298,6 @@ export class HistoryIngest extends Context.Service<
       return HistoryIngest.of({
         source: Effect.fn("History.source")(
           function* (machine, payload) {
-            if (store === null) {
-              return null;
-            }
-
             const { source, version } = yield* Schema.decodeUnknownEffect(
               Schema.Struct({ source: SourceId, version: Schema.optionalKey(Schema.Literal(3)) }),
             )(payload).pipe(Effect.mapError(() => "Invalid" as const));

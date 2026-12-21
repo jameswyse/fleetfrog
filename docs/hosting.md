@@ -20,7 +20,7 @@ export FLEETFROG_STATE="${PRIVATE:?Choose private storage}/source"
 pnpm install --frozen-lockfile
 pnpm exec docker pull postgres:17
 pnpm exec docker pull node:26.13.1-trixie-slim
-pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
+pnpm exec docker build -f apps/hub/Dockerfile \
   --load -t fleetfrog-hub:v1 .
 pnpm exec bash tools/hosting/host.sh install < "$PRIVATE/owner.json"
 pnpm exec bash tools/hosting/host.sh check
@@ -28,7 +28,7 @@ pnpm exec bash tools/hosting/host.sh check
 
 For a manager without internet access, build the images on a trusted machine of the same architecture. Transfer the Postgres, Node and hub images with `docker save` and `docker load` in place of the pull and build commands. Keep the same tags and use the same checkout and lockfile.
 
-Sign-in starts before Projects. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. The runner cannot read hub tables. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
+Setup uses the memory store while the owner enables sign-in. The private and published installations use the cluster store by default. Expect three services at `1/1` with no published ports. The hub and runner have separate roles and schemas on the internal overlay. The runner cannot read hub tables. Repeat `install` without the input file to check an existing installation. It skips owner setup and preserves credentials.
 
 Keep `owner.json` out of backups. Confirm you can sign in with the saved password before deleting the temporary file. On a disposable manager you can [verify a synthetic installation without publishing](design/projects-cluster.md#check-a-disposable-manager-without-publishing).
 
@@ -93,11 +93,28 @@ Take a stopped backup with the installed checkout. Keep that checkout for recove
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
+pnpm exec docker build -f apps/hub/Dockerfile \
   --load -t fleetfrog-hub:v1 .
 pnpm exec bash tools/hosting/host.sh upgrade
 pnpm exec bash tools/hosting/host.sh check
 ```
+
+### Reset a v1 trial's old Projects log
+
+The upgrade stops if it finds the old snapshot log. This version cannot migrate that log. A memory trial resets its projects when the hub restarts. For a cluster trial, keep the stopped backup and confirm that the hub and runner are both stopped. Run the following only on the dedicated trial manager after the old log warning. It **erases all projects and runner state**. The hub keeps its users, grants, machines and imported history.
+
+```sh
+pnpm exec docker service ls
+pnpm exec docker exec "$(pnpm exec docker ps -q --filter label=com.docker.swarm.service.name=postgres)" \
+  psql -X -v ON_ERROR_STOP=1 -U postgres -d fleetfrog -1 \
+  -c 'DROP SCHEMA runner CASCADE; CREATE SCHEMA runner AUTHORIZATION fleetfrog_runner;'
+pnpm exec bash tools/hosting/host.sh upgrade
+pnpm exec bash tools/hosting/host.sh check
+```
+
+Recreate projects and links with fresh IDs. Review grant selections and history approvals before publishing. Reusing a name does not reconnect earlier history or permissions. Older backups still contain the original project names, paths and account IDs.
+
+### Check the upgrade
 
 If the command reports pending project updates, it stopped before changing the installation. Run `start` from the installed checkout and keep the manager private. Wait for the last saved projects and edits to appear. Take another stopped backup in a new directory, then retry the upgrade from the new checkout.
 
