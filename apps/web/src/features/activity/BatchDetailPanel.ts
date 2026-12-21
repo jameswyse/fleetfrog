@@ -15,7 +15,7 @@ import {
 
 import { describeBatch, describeCounts } from "../actions/actionCopy.ts";
 import { RunStateText } from "../actions/RunStateText.ts";
-import { CancelButton } from "./CancelButton.ts";
+import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { LiveBatch } from "./liveActivity.ts";
 
 const statusOrder = {
@@ -33,33 +33,28 @@ function rank(run: ActionRun) {
   return statusOrder[run.state._tag === "Finished" ? run.state.outcome._tag : run.state._tag];
 }
 
-function runItem<M>(h: Html.H<M>, { run, output }: RunDetail) {
+function runItem<M>(h: Html.H<M>, { run, output }: RunDetail, subject: string) {
   return h.li
     .key(run.id)
     .class("border-t border-line py-3 first:border-t-0 first:pt-0")
     .children(
-      h.div.class("flex flex-wrap items-start justify-between gap-x-4 gap-y-1").children(
-        h.div
-          .class("min-w-0")
-          .children(
-            h.p
-              .class("font-medium")
-              .children(
-                run.repositoryName,
-                h.span.class("font-normal text-ink-muted").children(" on "),
-                run.machineName,
-              ),
-            h.p.class("font-mono text-[13px] break-all text-ink-muted").children(run.path),
-          ),
-        run.state._tag !== "Finished" &&
-          CancelButton(h, {
-            key: run.id,
-            props: {
-              target: { _tag: "Run", runId: run.id },
-              subject: `${run.repositoryName} on ${run.machineName}`,
-            },
-          }),
-      ),
+      h.div
+        .class("flex flex-wrap items-start justify-between gap-x-4 gap-y-1")
+        .children(
+          h.div
+            .class("min-w-0")
+            .children(
+              h.p
+                .class("font-medium")
+                .children(
+                  run.repositoryName,
+                  h.span.class("font-normal text-ink-muted").children(" on "),
+                  run.machineName,
+                ),
+              h.p.class("font-mono text-[13px] break-all text-ink-muted").children(run.path),
+            ),
+          RunCancellation(h, run, subject),
+        ),
       h.p.class("mt-1 text-sm").children(RunStateText(h, { run })),
       output.length > 0 &&
         h.details
@@ -77,27 +72,32 @@ function runItem<M>(h: Html.H<M>, { run, output }: RunDetail) {
 }
 
 function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
-  return h.div.class("space-y-4").children(
-    h.div.class("flex flex-wrap items-center justify-between gap-3 text-sm").children(
-      h.p
-        .class("text-ink-muted")
+  const actions = runs.map(({ run }) => run);
+  const labelFor = runLabels(actions);
+
+  return h.div
+    .class("space-y-4")
+    .children(
+      h.div
+        .class("flex flex-wrap items-center justify-between gap-3 text-sm")
         .children(
-          "Started ",
-          RelativeTime(h, { key: batch.id, props: { at: batch.requestedAt } }),
-          batch.requestedBy !== null && ` by ${batch.requestedBy.name}`,
-          " · ",
-          describeCounts(batch.counts),
+          h.p
+            .class("text-ink-muted")
+            .children(
+              "Started ",
+              RelativeTime(h, { key: batch.id, props: { at: batch.requestedAt } }),
+              batch.requestedBy !== null && ` by ${batch.requestedBy.name}`,
+              " · ",
+              describeCounts(batch.counts),
+            ),
+          BatchCancellation(h, batch.id, actions),
         ),
-      batch.finishedAt === null &&
-        CancelButton(h, {
-          key: batch.id,
-          props: { target: { _tag: "Batch", batchId: batch.id } },
-        }),
-    ),
-    h.ul.children(
-      runs.toSorted((a, b) => rank(a.run) - rank(b.run)).map((detail) => runItem(h, detail)),
-    ),
-  );
+      h.ul.children(
+        runs
+          .toSorted((a, b) => rank(a.run) - rank(b.run))
+          .map((detail) => runItem(h, detail, labelFor(detail.run).subject)),
+      ),
+    );
 }
 
 const Message = UiSchema.TaggedEnum({ Closed: {} });

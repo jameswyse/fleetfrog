@@ -10,7 +10,7 @@ import { SidebarPage } from "#/ui/SidebarLayout.ts";
 
 import { describeActiveRun, describeBatch } from "../actions/actionCopy.ts";
 import { BatchDetailPanel } from "./BatchDetailPanel.ts";
-import { CancelButton } from "./CancelButton.ts";
+import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
 import type { ActionBatch, ActionRun } from "@fleetfrog/protocol/domain/activity";
@@ -19,6 +19,7 @@ function runningBatch<M>(
   h: Html.H<M>,
   batch: ActionBatch,
   runs: readonly ActionRun[],
+  labelFor: ReturnType<typeof runLabels>,
   href: string,
 ) {
   const total = Object.values(batch.counts).reduce((sum, count) => sum + count, 0);
@@ -56,7 +57,7 @@ function runningBatch<M>(
               RunCountChips(h, batch.counts),
             ),
         ),
-        CancelButton(h, { key: batch.id, props: { target: { _tag: "Batch", batchId: batch.id } } }),
+        BatchCancellation(h, batch.id, runs),
       ),
       h.progress
         .attrs({
@@ -69,8 +70,10 @@ function runningBatch<M>(
           "block h-1 w-full appearance-none border-0 bg-line [&::-moz-progress-bar]:bg-sync [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-sync motion-safe:[&::-webkit-progress-value]:transition-[width]",
         ),
       h.ul.class("divide-y divide-line").children(
-        ordered.map((run) =>
-          h.li
+        ordered.map((run) => {
+          const { subject, path } = labelFor(run);
+
+          return h.li
             .key(run.id)
             .class(
               "flex min-h-11 items-center gap-x-3 gap-y-1 px-5 py-1.5 text-sm max-sm:flex-wrap",
@@ -82,26 +85,26 @@ function runningBatch<M>(
                     .attr("aria-hidden", "true")
                     .class("size-3 shrink-0 rounded-full border-2 border-line"),
               h.span
-                .class("shrink-0 font-medium max-sm:min-w-0 max-sm:flex-1 max-sm:wrap-anywhere")
+                .class(
+                  "min-w-0 max-w-1/2 font-medium wrap-anywhere max-sm:max-w-none max-sm:flex-1",
+                )
                 .children(
                   run.repositoryName,
                   h.span.class("font-normal text-ink-muted").children(" on "),
                   run.machineName,
+                  path !== null &&
+                    h.span
+                      .class("block font-mono text-xs font-normal break-all text-ink-muted")
+                      .children(path),
                 ),
               h.span
                 .class(
                   "min-w-0 flex-1 truncate text-ink-muted max-sm:order-last max-sm:basis-full max-sm:ps-6",
                 )
                 .children(describeActiveRun(run)),
-              CancelButton(h, {
-                key: run.id,
-                props: {
-                  target: { _tag: "Run", runId: run.id },
-                  subject: `${run.repositoryName} on ${run.machineName}`,
-                },
-              }),
-            ),
-        ),
+              RunCancellation(h, run, subject),
+            );
+        }),
       ),
     );
 }
@@ -124,6 +127,8 @@ export const RunningPage = Html.component({
       ? runs.value
       : { activeBatches: [], active: [] };
 
+    const labelFor = runLabels(active);
+
     return SidebarPage(h, {
       title: "Running",
       content: [
@@ -145,6 +150,7 @@ export const RunningPage = Html.component({
             h,
             batch,
             active.filter((run) => run.batchId === batch.id),
+            labelFor,
             AppRoute.Running.href({ search: { ...filters, batch: batch.id } }),
           ),
         ),

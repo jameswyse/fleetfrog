@@ -16,9 +16,16 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { checkout, fleet, machine, repository } from "../actions/testActionTargets.ts";
+import {
+  checkout,
+  featureCheckout,
+  fleet,
+  machine,
+  repository,
+} from "../actions/testActionTargets.ts";
 import { pressEscape } from "../cleanup/testCleanupDialog.ts";
 import { CancelButton } from "./CancelButton.ts";
 import { HistoryFilters } from "./HistoryFilters.ts";
@@ -80,6 +87,22 @@ test("filters keep selected repositories visible during search and clear the sea
   assert.equal(HtmlLocator.value(scene.get(field)), "");
   scene.click(button("Hide"));
   assert.equal(scene.get(button("Show")).attrs?.["aria-expanded"], "false");
+});
+
+test("History offers archived repositories and lists a shared repository key only once", () => {
+  const archived = {
+    ...repository,
+    key: RepositoryKey.make("remote:github.com/acme/store"),
+    name: "store",
+  };
+
+  const scene = HtmlScene.start(HistoryFilters, {
+    route: AppRoute.Activity({ search: { repositories: [archived.key] } }),
+    fleet: { ...fleet, archive: [archived, repository] },
+  });
+
+  assert(HtmlLocator.checked(scene.get(checkbox("store"))));
+  assert.equal(scene.all(checkbox("shop")).length, 1);
 });
 
 test(
@@ -310,6 +333,99 @@ test(
     }),
   ),
 );
+
+const openRunningBatch = Effect.fnUntraced(function* (
+  action: ActionBatch,
+  active: readonly ActionRun[],
+) {
+  const { hub, requests, write } = yield* testDashboard;
+  const route = AppRoute.Running({ search: { batch: action.id } });
+
+  const context = yield* Layer.build(
+    Layer.mergeAll(
+      Router.memory({ routes: AppRoute, url: AppRoute.print(route) }),
+      Layer.mock(Hub, hub),
+      LiveRuns.toLayer(() => Stream.make({ activeBatches: [action], active, latest: [] })),
+    ).pipe(Layer.provideMerge(TestHost.layer())),
+  );
+
+  const play = yield* HtmlPlay.make(RunningPage, { route }).pipe(Effect.provide(context));
+  const request = yield* Queue.take(requests);
+  yield* write({
+    _tag: "Chunk",
+    clientId: 0,
+    requestId: request.id,
+    values: [{ batch: action, runs: active.map((item) => ({ run: item, output: [] })) }],
+  });
+  yield* play
+    .expect(Locator.inside(HtmlLocator.role("dialog"), HtmlLocator.role("listitem")))
+    .toHaveCount(active.length);
+
+  return { play, requests };
+});
+
+test(
+  "Running and batch details distinguish pulls on two worktrees of the same repository",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const pull = {
+        ...batch,
+        kind: "Pull",
+        counts: { ...batch.counts, Succeeded: 0, Queued: 1 },
+      } as const;
+
+      const queued: ActionRun = {
+        ...run,
+        id: RunId.make("aaaaaaaa-0000-4000-8000-000000000002"),
+        path: featureCheckout.path,
+        request: { _tag: "Pull", path: featureCheckout.path },
+        state: { _tag: "Queued" },
+      };
+
+      const { play, requests } = yield* openRunningBatch(pull, [
+        { ...run, request: { _tag: "Pull", path: checkout.path } },
+        queued,
+      ]);
+
+      const cancel = button(`Cancel shop on studio at ${queued.path}`);
+      assert.equal(play.root.all(Locator.text(queued.path, { exact: true })).length, 2);
+      yield* play.expect(cancel).toHaveCount(2);
+      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), cancel));
+      assert.match(yield* Queue.take(requests), {
+        tag: "Cancel",
+        payload: { target: { _tag: "Run", runId: queued.id } },
+      });
+    }),
+  ),
+);
+
+for (const state of ["Queued", "Running"] as const) {
+  test(
+    `Running and batch details offer cancellation only before a purge starts (${state})`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const purge: ActionRun = {
+          ...run,
+          request: {
+            _tag: "Purge",
+            target: { _tag: "Checkout", id: TrashId.make("aaaaaaaa-0000-4000-8000-000000000021") },
+          },
+          state: state === "Queued" ? { _tag: "Queued" } : run.state,
+        };
+
+        const counts = { ...batch.counts, Running: 0, Succeeded: 0, [state]: 1 };
+        const { play } = yield* openRunningBatch({ ...batch, kind: "Purge", counts }, [purge]);
+        const buttons = state === "Queued" ? 2 : 0;
+        assert.equal(play.root.all(button("Cancel shop on studio")).length, buttons);
+        assert.equal(play.root.all(button("Cancel the rest")).length, buttons);
+        assert.equal(
+          play.root.all(Locator.text("Must finish")).length,
+          state === "Running" ? 2 : 0,
+        );
+      }),
+    ),
+  );
+}
 
 test("a second cancellation waits for the hub to answer the first", () => {
   const story = Story.start(CancelButton, { target: { _tag: "Run", runId: run.id } });

@@ -125,11 +125,14 @@ export const HistoryFilters = Html.component({
     const { machines = [], repositories = [], outcomes = [] } = route.search;
     const needle = query.trim().toLocaleLowerCase();
 
-    const choices = (fleet?.repositories ?? [])
+    const all = fleet ? [...fleet.archive, ...fleet.repositories] : [];
+    const names = new Map(all.map(({ key, name }) => [key, name]));
+
+    const choices = Array.from(names, ([value, label]) => ({ value, label }))
       .filter(
-        ({ key, name }) => repositories.includes(key) || name.toLocaleLowerCase().includes(needle),
+        ({ value, label }) =>
+          repositories.includes(value) || label.toLocaleLowerCase().includes(needle),
       )
-      .map(({ key, name }) => ({ value: key, label: name }))
       .toSorted((a, b) => a.label.localeCompare(b.label));
 
     return h.section

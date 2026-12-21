@@ -6,6 +6,21 @@ import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 
+import type { ActionRun, BatchId } from "@fleetfrog/protocol/domain/activity";
+
+export function runLabels(runs: readonly ActionRun[]) {
+  const name = (run: ActionRun) => `${run.repositoryName} on ${run.machineName}`;
+  const groups = Map.groupBy(runs, name);
+
+  return (run: ActionRun) => {
+    const label = name(run);
+
+    return groups.get(label)?.length === 1
+      ? { subject: label, path: null }
+      : { subject: `${label} at ${run.path}`, path: run.path };
+  };
+}
+
 const Message = UiSchema.TaggedEnum({
   RequestedCancellation: {},
   Acknowledged: {},
@@ -63,3 +78,28 @@ export const CancelButton = Html.component({
     },
   })
   .pipe(Component.provide(Cancel.layer));
+
+function canCancel({ state, request }: ActionRun) {
+  return (
+    state._tag === "Queued" ||
+    (state._tag === "Running" &&
+      (request._tag === "Fetch" || request._tag === "Pull" || request._tag === "Clone"))
+  );
+}
+
+export function RunCancellation<M>(h: Html.H<M>, run: ActionRun, subject: string) {
+  if (run.state._tag === "Finished") {
+    return null;
+  }
+
+  return canCancel(run)
+    ? CancelButton(h, { key: run.id, props: { target: { _tag: "Run", runId: run.id }, subject } })
+    : h.span.class("shrink-0 text-sm text-ink-muted").children("Must finish");
+}
+
+export function BatchCancellation<M>(h: Html.H<M>, batchId: BatchId, runs: readonly ActionRun[]) {
+  return (
+    runs.some(canCancel) &&
+    CancelButton(h, { key: batchId, props: { target: { _tag: "Batch", batchId } } })
+  );
+}
