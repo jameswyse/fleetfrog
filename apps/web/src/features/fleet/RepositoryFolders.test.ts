@@ -4,6 +4,7 @@ import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { SaveState } from "../settings/useAutoSave.ts";
+import { CreateFolder, Creation } from "./CreateFolder.ts";
 import { RepositoryFolders, SaveRoots, FolderMessage } from "./RepositoryFolders.ts";
 import { machine, unconfirmed } from "./testFleet.ts";
 
@@ -22,7 +23,7 @@ test("a rejected folder change restores the draft and the original default", () 
         machineId: machine.id,
         roots: ["~/Code", "~/New"],
         added: "~/New",
-        create: "~/New",
+        create: { path: "~/New", attempt: 1 },
       }),
     )
     .emitted(SaveState.Saving())
@@ -88,4 +89,22 @@ test("a delayed folder report cannot undo a later removal", () => {
     .resolve(HtmlCommand.Focus, { found: true })
     .expectExact(SaveRoots.make({ machineId: machine.id, roots: [], added: null, create: null }));
   assert.deepEqual(story.model.submitted.at(-1), []);
+});
+
+test("a folder that goes missing again can be recreated", () => {
+  const props = (status: "Missing" | "Folder") => ({
+    machine: { ...machine, discoveryRoots: [{ path: "~/Code", status }] },
+    receivedAt: machine.pairedAt,
+    repositoryPaths: [],
+  });
+
+  const button = HtmlLocator.role("button", { name: "Create ~/Code" });
+
+  const scene = HtmlScene.start(RepositoryFolders, props("Missing"))
+    .click(button)
+    .resolve(CreateFolder, { path: "~/Code", attempt: 1, creation: Creation.Created() })
+    .props(props("Folder"))
+    .props(props("Missing"));
+
+  assert(scene.query(button));
 });

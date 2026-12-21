@@ -1,9 +1,9 @@
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Result, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ArrowUpRight } from "lucide";
 
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, requestError } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Chip } from "#/ui/Chip.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -30,7 +30,7 @@ class UpdateAgent extends Command.Service<UpdateAgent>()("web/UpdateAgent", {
       (hub) =>
         ({ machineId }) =>
           hub
-            .request((client) => client.UpdateAgent({ machineId }))
+            .write((client) => client.UpdateAgent({ machineId }))
             .pipe(
               Effect.match({
                 onSuccess: () => AgentUpdateMessage.SucceededUpdateAgent(),
@@ -62,32 +62,40 @@ export class UpdateAgents extends Command.Service<UpdateAgents>()("web/UpdateAge
       Hub,
       (hub) =>
         ({ machineIds }) =>
-          Effect.forEach(
-            machineIds,
-            (machineId) =>
-              hub
-                .request((client) => client.UpdateAgent({ machineId }))
-                .pipe(
-                  Effect.match({
-                    onSuccess: () => null,
-                    onFailure: (error) => error,
-                  }),
-                ),
-            { concurrency: 8 },
-          ).pipe(
-            Effect.map((results) => {
-              const failures = results.filter((result) => result !== null);
-              const unconfirmed = failures.find((error) => error._tag === "HubRequestUnconfirmed");
+          hub
+            .write((client) =>
+              Effect.gen(function* () {
+                const results = yield* Effect.forEach(
+                  machineIds,
+                  (machineId) => Effect.result(client.UpdateAgent({ machineId })),
+                  { concurrency: 8 },
+                );
 
-              return failures.length === 0
-                ? UpdateAllAgentsMessage.SucceededUpdateAgents()
-                : UpdateAllAgentsMessage.FailedUpdateAgents({
-                    message:
-                      unconfirmed?.message ??
-                      `Couldn't start ${plural(failures.length, "update", "updates")}. Open the machine to try again.`,
-                  });
-            }),
-          ),
+                const failures = results.filter(Result.isFailure).map((result) => result.failure);
+
+                const uncertain = failures.find(
+                  (error) => requestError(Cause.fail(error))._tag === "HubRequestUnconfirmed",
+                );
+
+                if (uncertain) {
+                  return yield* Effect.fail(uncertain);
+                }
+
+                if (failures.length === 0) {
+                  return yield* Effect.void;
+                }
+
+                return yield* Effect.fail(
+                  `Couldn't start ${plural(failures.length, "update", "updates")}. Open the machine to try again.`,
+                );
+              }),
+            )
+            .pipe(
+              Effect.match({
+                onSuccess: () => UpdateAllAgentsMessage.SucceededUpdateAgents(),
+                onFailure: ({ message }) => UpdateAllAgentsMessage.FailedUpdateAgents({ message }),
+              }),
+            ),
     ),
   );
 }

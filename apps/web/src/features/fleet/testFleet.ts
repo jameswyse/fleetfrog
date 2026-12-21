@@ -1,16 +1,14 @@
-import { DateTime, Effect, Layer, Stream, SubscriptionRef, Queue } from "effect";
-import { RpcClient, type RpcMessage } from "effect/rpc";
+import { DateTime, Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { Router } from "effect/ui";
 import { TestHost } from "effect/ui/testing";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Hub, makeHubClient, HubRequestUnconfirmed, LiveFleet, type HubState } from "#/rpc/Hub.ts";
-import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { Hub, HubRequestUnconfirmed, LiveFleet, type HubState } from "#/rpc/Hub.ts";
+import { testDashboard } from "#/rpc/testDashboard.ts";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 
-import type { DashboardClient } from "#/rpc/dashboardClient.ts";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 const at = DateTime.makeUnsafe("2026-09-01T00:00:00Z");
@@ -86,15 +84,18 @@ export function unconfirmedHub(stream = Stream.make(live(fleet))) {
 }
 
 export const controlledHub = Effect.gen(function* () {
-  const sent = yield* Queue.unbounded<RpcMessage.RequestId>();
+  const { requests, write, hub: client } = yield* testDashboard;
+  const state = yield* SubscriptionRef.make(live(fleet));
+  const stream = SubscriptionRef.changes(state);
 
-  const { client, write } = yield* RpcClient.makeNoSerialization(DashboardRpcs, {
-    onFromClient: ({ message }) =>
-      message._tag === "Request" ? Queue.offer(sent, message.id).pipe(Effect.asVoid) : Effect.void,
-  });
+  const hub = Layer.mergeAll(
+    Layer.mock(Hub, { ...client, fleet: stream }),
+    LiveFleet.toLayer(() => stream),
+    Router.memory({
+      routes: AppRoute,
+      url: AppRoute.Machine.href({ params: { machineId: machine.id } }),
+    }),
+  );
 
-  const current = yield* SubscriptionRef.make<DashboardClient | null>(client);
-  const hub = Layer.mock(Hub, makeHubClient(current, yield* Effect.scope));
-
-  return { sent, write, hub };
+  return { sent: requests, write, hub, state };
 });

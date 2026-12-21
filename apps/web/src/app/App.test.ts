@@ -12,6 +12,7 @@ import {
   CurrentLayout,
   RepositoryLayoutService,
 } from "#/features/projects/RepositoryLayoutService.ts";
+import { CurrentPolling, SavePolling } from "#/features/settings/scanning/Polling.ts";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
@@ -50,6 +51,8 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
     Layer.mock(Hub, hub),
     CurrentSession.toLayer(() => SubscriptionRef.changes(session)),
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
+    CurrentPolling.toLayer(() => Stream.never),
+    SavePolling.toLayer(() => Effect.void),
     LiveFleet.toLayer(() => Stream.never),
     LiveRuns.toLayer(() => Stream.never),
     CurrentLayout.toLayer(() => Stream.never),

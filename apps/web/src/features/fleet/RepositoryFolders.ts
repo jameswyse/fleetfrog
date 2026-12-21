@@ -14,7 +14,14 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { listEntry } from "../settings/listEntry.ts";
 import { afterReport, latest } from "../settings/submittedValues.ts";
 import { SaveState } from "../settings/useAutoSave.ts";
-import { canCreate, saveFolder, CreateFolder, FolderCreation, Creation } from "./CreateFolder.ts";
+import {
+  canCreate,
+  saveFolder,
+  CreateFolder,
+  FolderAttempt,
+  FolderCreation,
+  Creation,
+} from "./CreateFolder.ts";
 
 interface FolderNote {
   readonly text: string;
@@ -55,7 +62,8 @@ const Model = Schema.Struct({
   problem: Schema.NullOr(Schema.String),
   submitted: Schema.Array(Paths),
   saving: Schema.Boolean,
-  creations: Schema.Record(Schema.String, Creation),
+  attempt: Schema.Int,
+  creations: Schema.Record(Schema.String, FolderCreation),
 });
 
 export const FolderMessage = UiSchema.TaggedEnum({
@@ -67,7 +75,7 @@ export const FolderMessage = UiSchema.TaggedEnum({
   FinishedSaving: {
     state: SaveState,
     added: Schema.NullOr(Schema.String),
-    creating: Schema.NullOr(Schema.String),
+    creating: Schema.NullOr(FolderAttempt),
   },
   RequestedCreation: { path: Schema.String },
   FinishedCreation: FolderCreation.fields,
@@ -78,7 +86,7 @@ export class SaveRoots extends Command.Service<SaveRoots>()("web/SaveRoots", {
     machineId: MachineId,
     roots: Paths,
     added: Schema.NullOr(Schema.String),
-    create: Schema.NullOr(Schema.String),
+    create: Schema.NullOr(FolderAttempt),
   },
   success: FolderMessage,
   stream: true,
@@ -91,7 +99,7 @@ export class SaveRoots extends Command.Service<SaveRoots>()("web/SaveRoots", {
           saveFolder(
             hub,
             machineId,
-            hub.request((client) => client.SetDiscoveryRoots({ machineId, roots })),
+            (client) => client.SetDiscoveryRoots({ machineId, roots }),
             create,
           ).pipe(
             Stream.map((result) =>
@@ -123,7 +131,7 @@ function row(
 ) {
   const status = machine.discoveryRoots.find((root) => root.path === path)?.status;
   const folder = expandHome(path, machine.info.homeDirectory);
-  const creation = model.creations[path];
+  const creation = model.creations[path]?.creation;
 
   const count = repositoryPaths.filter((checkouts) =>
     checkouts.some((checkout) => isWithin(checkout, folder)),
@@ -191,12 +199,24 @@ export const RepositoryFolders = Html.component({
   restore: false,
 })
   .make({
-    init: () => ({ draft: "", problem: null, submitted: [], saving: false, creations: {} }),
+    init: () => ({
+      draft: "",
+      attempt: 0,
+      problem: null,
+      submitted: [],
+      saving: false,
+      creations: {},
+    }),
     onPropsChange: ({ machine }, prev) =>
       FolderMessage.ReceivedRoots({ unchanged: Equal.equals(saved(machine), saved(prev.machine)) }),
     update: ($, message) => {
       const { machine } = $.props;
       const machineId = machine.id;
+      const attempt = $.model.attempt + 1;
+
+      const present = (path: string) =>
+        machine.discoveryRoots.some((root) => root.path === path && root.status === "Folder");
+
       const paths = pathsFor(machine, $.model);
 
       const update = (roots: ReadonlyArray<string>, added: string | null) => {
@@ -206,6 +226,7 @@ export const RepositoryFolders = Html.component({
 
         const change = $.evolve({
           saving: true,
+          attempt,
           submitted: [...$.model.submitted, roots],
           problem: null,
           draft: added === null ? $.model.draft : "",
@@ -216,7 +237,7 @@ export const RepositoryFolders = Html.component({
               machineId,
               roots,
               added,
-              create: canCreate(machine, "git") ? added : null,
+              create: added !== null && canCreate(machine, "git") ? { path: added, attempt } : null,
             }),
           );
 
@@ -225,14 +246,25 @@ export const RepositoryFolders = Html.component({
 
       const create = (path: string) =>
         $.evolve({
-          saving: false,
-          creations: { ...$.model.creations, [path]: Creation.Creating() },
-        }).run(Command.map(CreateFolder.make({ machineId, path }), FolderMessage.FinishedCreation));
+          attempt,
+          creations: {
+            ...$.model.creations,
+            [path]: { path, attempt, creation: Creation.Creating() },
+          },
+        }).run(
+          Command.map(
+            CreateFolder.make({ machineId, path, attempt }),
+            FolderMessage.FinishedCreation,
+          ),
+        );
 
       return FolderMessage.match(message, {
         ChangedDraft: ({ value }) => $.evolve({ draft: value, problem: null }),
         ReceivedRoots: (report) =>
           $.evolve({
+            creations: Object.fromEntries(
+              Object.entries($.model.creations).filter(([path]) => !present(path)),
+            ),
             submitted: afterReport($.model.submitted, saved(machine), {
               unchanged: report.unchanged,
               pending: $.model.saving ? 1 : 0,
@@ -264,15 +296,23 @@ export const RepositoryFolders = Html.component({
 
           return $.evolve({
             saving: false,
-            ...(creating !== null && {
-              creations: { ...$.model.creations, [creating]: Creation.Creating() },
-            }),
+            ...(creating !== null &&
+              !present(creating.path) && {
+                creations: {
+                  ...$.model.creations,
+                  [creating.path]: { ...creating, creation: Creation.Creating() },
+                },
+              }),
           }).emit(state);
         },
         RequestedCreation: ({ path }) =>
           canCreate(machine, "git") && !$.model.saving ? create(path) : $.model,
-        FinishedCreation: ({ path, creation }) =>
-          $.evolve({ creations: { ...$.model.creations, [path]: creation } }),
+        FinishedCreation: ({ path, attempt: completed, creation }) =>
+          $.model.creations[path]?.attempt === completed
+            ? $.evolve({
+                creations: { ...$.model.creations, [path]: { path, attempt: completed, creation } },
+              })
+            : $.model,
       });
     },
     view: (h, model) => {

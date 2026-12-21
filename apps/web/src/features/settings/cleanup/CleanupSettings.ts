@@ -48,10 +48,7 @@ class SaveBranches extends Command.Service<SaveBranches>()("web/SaveBranches", {
       Hub,
       (hub) =>
         ({ ignoredBranches }) =>
-          save(
-            hub.request((client) => client.UpdateCleanup({ cleanup: { ignoredBranches } })),
-          ).pipe(
-            Effect.uninterruptible,
+          save(hub.write((client) => client.UpdateCleanup({ cleanup: { ignoredBranches } }))).pipe(
             Effect.map((state) => BranchMessage.FinishedSaving({ state })),
           ),
     ),

@@ -9,7 +9,14 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { afterReport, latest } from "../settings/submittedValues.ts";
 import { SaveState } from "../settings/useAutoSave.ts";
-import { canCreate, saveFolder, CreateFolder, FolderCreation, Creation } from "./CreateFolder.ts";
+import {
+  canCreate,
+  saveFolder,
+  CreateFolder,
+  FolderAttempt,
+  FolderCreation,
+  Creation,
+} from "./CreateFolder.ts";
 
 function folderProblem(folder: string, machine: Machine) {
   const check = checkArchiveFolder({
@@ -38,7 +45,7 @@ const ArchiveMessage = UiSchema.TaggedEnum({
   PressedEnter: {},
   LeftFolder: {},
   ReceivedFolder: { unchanged: Schema.Boolean },
-  FinishedSaving: { state: SaveState, creating: Schema.NullOr(Schema.String) },
+  FinishedSaving: { state: SaveState, creating: Schema.NullOr(FolderAttempt) },
   RequestedCreation: {},
   FinishedCreation: FolderCreation.fields,
 });
@@ -47,7 +54,7 @@ class SaveArchive extends Command.Service<SaveArchive>()("web/SaveArchive", {
   args: {
     machineId: MachineId,
     folder: Schema.NullOr(Schema.String),
-    create: Schema.NullOr(Schema.String),
+    create: Schema.NullOr(FolderAttempt),
   },
   success: ArchiveMessage,
   stream: true,
@@ -60,7 +67,7 @@ class SaveArchive extends Command.Service<SaveArchive>()("web/SaveArchive", {
           saveFolder(
             hub,
             machineId,
-            hub.request((client) => client.SetArchiveFolder({ machineId, folder })),
+            (client) => client.SetArchiveFolder({ machineId, folder }),
             create,
           ),
     ),
@@ -77,12 +84,20 @@ export const ArchiveFolderField = Html.component({
     submitted: Schema.Array(Schema.String),
     problem: Schema.NullOr(Schema.String),
     saving: Schema.Boolean,
+    attempt: Schema.Int,
     creation: Schema.NullOr(FolderCreation),
   }),
   message: ArchiveMessage,
 })
   .make({
-    init: () => ({ draft: null, submitted: [], problem: null, saving: false, creation: null }),
+    init: () => ({
+      draft: null,
+      attempt: 0,
+      submitted: [],
+      problem: null,
+      saving: false,
+      creation: null,
+    }),
     onPropsChange: ({ machine }, prev) =>
       ArchiveMessage.ReceivedFolder({
         unchanged: machine.archiveFolder === prev.machine.archiveFolder,
@@ -90,16 +105,24 @@ export const ArchiveFolderField = Html.component({
     update: ($, message) => {
       const { machine } = $.props;
       const machineId = machine.id;
+      const attempt = $.model.attempt + 1;
+
+      const present = (path: string) =>
+        machine.archiveFolder === path && machine.archiveFolderStatus === "Folder";
 
       const create = (path: string) =>
-        $.evolve({ saving: false, creation: { path, creation: Creation.Creating() } }).run(
-          Command.map(CreateFolder.make({ machineId, path }), ArchiveMessage.FinishedCreation),
+        $.evolve({ attempt, creation: { path, attempt, creation: Creation.Creating() } }).run(
+          Command.map(
+            CreateFolder.make({ machineId, path, attempt }),
+            ArchiveMessage.FinishedCreation,
+          ),
         );
 
       return ArchiveMessage.match(message, {
         ChangedFolder: ({ value }) => $.evolve({ draft: value }),
         ReceivedFolder: (report) =>
           $.evolve({
+            creation: $.model.creation && present($.model.creation.path) ? null : $.model.creation,
             submitted: afterReport($.model.submitted, machine.archiveFolder ?? "", {
               unchanged: report.unchanged,
               pending: $.model.saving ? 1 : 0,
@@ -124,6 +147,7 @@ export const ArchiveFolderField = Html.component({
 
           return $.evolve({
             saving: true,
+            attempt,
             draft: null,
             submitted: [...$.model.submitted, folder ?? ""],
             problem: null,
@@ -134,14 +158,20 @@ export const ArchiveFolderField = Html.component({
               SaveArchive.make({
                 machineId,
                 folder,
-                create: canCreate(machine, "cleanup") ? folder : null,
+                create:
+                  folder !== null && canCreate(machine, "cleanup")
+                    ? { path: folder, attempt }
+                    : null,
               }),
             );
         },
         FinishedSaving: ({ state, creating }) =>
           $.evolve({
             saving: false,
-            creation: creating === null ? null : { path: creating, creation: Creation.Creating() },
+            creation:
+              creating === null || present(creating.path)
+                ? null
+                : { ...creating, creation: Creation.Creating() },
             ...(state._tag === "Failed" && {
               draft: $.model.submitted.at(-1) ?? null,
               submitted: $.model.submitted.slice(0, -1),
@@ -151,8 +181,10 @@ export const ArchiveFolderField = Html.component({
           machine.archiveFolder && canCreate(machine, "cleanup")
             ? create(machine.archiveFolder)
             : $.model,
-        FinishedCreation: ({ path, creation }) =>
-          $.model.creation?.path === path ? $.evolve({ creation: { path, creation } }) : $.model,
+        FinishedCreation: ({ path, attempt: completed, creation }) =>
+          $.model.creation?.attempt === completed
+            ? $.evolve({ creation: { path, attempt: completed, creation } })
+            : $.model,
       });
     },
     view: (h, model) => {

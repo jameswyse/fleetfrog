@@ -1,35 +1,41 @@
 import { Schema } from "effect";
-import { Command, Router, UiSchema } from "effect/ui";
+import { Command, Router } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { currentSnapshot, settingsFleet, waitingForHub } from "../settings/settingsFleet.ts";
-import { MachineActions } from "./MachineActions.ts";
+import { MachineActions, RemovalEvent } from "./MachineActions.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { StatusPanel } from "./StatusPanel.ts";
 import { SystemPanel } from "./SystemPanel.ts";
 
-const Message = UiSchema.TaggedEnum({ RemovedMachine: {} });
-
 export const MachineSettings = Html.component({
   name: "MachineSettings",
   props: Schema.Struct({ route: AppRoute.subset(["Machine"]) }),
-  model: Schema.Null,
-  message: Message,
+  model: Schema.Struct({ pending: Schema.NullOr(Machine) }),
+  restore: false,
+  message: RemovalEvent,
   queries: { fleet: settingsFleet },
 }).make({
-  init: () => null,
-  update: { RemovedMachine: ($) => $.run(Command.asNoop(Router.push(AppRoute, AppRoute.Fleet()))) },
-  view: (h) => {
+  init: () => ({ pending: null }),
+  update: {
+    ConfirmedRemoval: ($, { machine }) => $.evolve({ pending: machine }),
+    CancelledRemoval: ($) => $.evolve({ pending: null }),
+    RemovedMachine: ($) =>
+      $.evolve({ pending: null }).run(Command.asNoop(Router.push(AppRoute, AppRoute.Fleet()))),
+  },
+  view: (h, model) => {
     const parents = [{ label: "Fleet", href: AppRoute.Fleet.href() }];
     const snapshot = currentSnapshot(h.queries.fleet);
 
-    const machine = snapshot?.fleet.machines.find(
-      ({ id }) => id === h.props.route.params.machineId,
-    );
+    const { machineId } = h.props.route.params;
+
+    const machine =
+      snapshot?.fleet.machines.find(({ id }) => id === machineId) ??
+      (model.pending?.id === machineId ? model.pending : null);
 
     if (!snapshot || !machine) {
       return SidebarPage(h, {
@@ -75,7 +81,7 @@ export const MachineSettings = Html.component({
         MachineActions(h, {
           key: "actions-" + machine.id,
           props: { fleet, machine },
-          onEmit: () => Message.RemovedMachine(),
+          onEmit: (event) => event,
         }),
       ],
     });

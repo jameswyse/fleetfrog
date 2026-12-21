@@ -1,5 +1,5 @@
-import { DateTime, Effect, Exit, Queue } from "effect";
-import { HtmlCommand } from "effect/ui/html";
+import { Effect, Exit, Queue, Layer, Schema, SubscriptionRef } from "effect";
+import { HtmlCommand, Html } from "effect/ui/html";
 import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -9,40 +9,23 @@ import { defaultPollingSettings as polling } from "@fleetfrog/protocol/domain/po
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { controlledHub, unconfirmedHub, unconfirmed } from "../../fleet/testFleet.ts";
+import { fleet, live, controlledHub, unconfirmed } from "../../fleet/testFleet.ts";
 import { SaveState } from "../useAutoSave.ts";
-import { IntervalMessage, Intervals, SavePolling, ScanningSettings } from "./ScanningSettings.ts";
+import { pollingLayer, SavePolling } from "./Polling.ts";
+import { IntervalMessage, Intervals, ScanningSettings } from "./ScanningSettings.ts";
 
-const receivedAt = DateTime.makeUnsafe(0);
-
-test("editing a second interval while saving keeps both changes in seconds", () => {
-  const first = { ...polling, idleStatusSeconds: 90 };
-  const second = { ...first, watchingStatusSeconds: 5 };
-
-  const story = Story.start(Intervals, { polling, receivedAt })
+test("a status interval in minutes is submitted in seconds", () => {
+  const story = Story.start(Intervals, { polling, state: SaveState.Idle() })
     .send(IntervalMessage.ChangedInterval({ name: "idleStatusSeconds", value: "1.5" }))
     .send(IntervalMessage.LeftInterval({ name: "idleStatusSeconds" }))
-    .expectExact(SavePolling.make({ polling: first, queued: false }))
-    .keepPending(SavePolling)
-    .send(IntervalMessage.ChangedInterval({ name: "watchingStatusSeconds", value: "5" }))
-    .send(IntervalMessage.LeftInterval({ name: "watchingStatusSeconds" }))
-    .expectExact(
-      SavePolling.make({ polling: first, queued: false }),
-      SavePolling.make({ polling: second, queued: true }),
-    )
-    .resolve(
-      SavePolling.make({ polling: first, queued: false }),
-      IntervalMessage.FinishedSaving({ state: SaveState.Saved() }),
-    )
-    .resolve(SavePolling, IntervalMessage.FinishedSaving({ state: SaveState.Saved() }));
+    .expectExact(SavePolling.make({ name: "idleStatusSeconds", seconds: 90 }));
 
-  assert.equal(story.model.state._tag, "Saved");
+  assert.deepEqual(story.model.drafts, {});
 });
-
 test("Enter blurs the interval and less than five seconds is rejected", () => {
   const field = Locator.attr("id", "watchingStatusSeconds");
 
-  const scene = HtmlScene.start(Intervals, { polling, receivedAt })
+  const scene = HtmlScene.start(Intervals, { polling, state: SaveState.Idle() })
     .type(field, "4")
     .keydown(field, "Enter")
     .resolve(HtmlCommand.Blur, { found: true })
@@ -53,200 +36,201 @@ test("Enter blurs the interval and less than five seconds is rejected", () => {
   assert(scene.query(Locator.text("at least 5 seconds")));
 });
 
+const Pages = Html.component({
+  name: "Pages",
+  props: Schema.Struct({ open: Schema.Boolean }),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) =>
+    h.props.open
+      ? ScanningSettings(h, { key: "scanning", props: { route: AppRoute.Scanning() } })
+      : h.div(),
+});
+
+const dashboard = Effect.gen(function* () {
+  const { sent, write, hub, state } = yield* controlledHub;
+  const context = yield* Layer.build(pollingLayer.pipe(Layer.provide(hub)));
+  const play = yield* HtmlPlay.make(Pages, { open: true }).pipe(Effect.provide(context));
+
+  const edit = Effect.fnUntraced(function* (name: keyof typeof polling, value: string) {
+    const field = Locator.attr("id", name);
+    yield* play.focus(field);
+    yield* play.type(field, value);
+    yield* play.blur(field);
+  });
+
+  const reply = Effect.fnUntraced(function* (
+    exit: Exit.Exit<void, StorageUnavailable> = Exit.void,
+  ) {
+    assert.equal(yield* Queue.size(sent), 1);
+    const request = yield* Queue.take(sent);
+    yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit });
+    yield* TestHost.settle;
+
+    return request.payload;
+  });
+
+  const report = Effect.fnUntraced(function* (next: typeof polling) {
+    yield* SubscriptionRef.set(state, live({ ...fleet, polling: next }));
+    yield* TestHost.settle;
+  });
+
+  return { play, edit, report, reply, sent };
+});
+
 test(
-  "a rejected scan interval does not claim to be saved",
+  "reopening Scanning keeps earlier writes ahead of the latest edit",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(ScanningSettings, { route: AppRoute.Scanning() });
-      const field = Locator.attr("id", "idleStatusSeconds");
-      yield* play.focus(field);
-      yield* play.type(field, "7");
-      yield* play.blur(field);
+      const { play, edit, reply } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7");
+      yield* edit("idleStatusSeconds", "8");
+      play.root.setProps({ open: false });
+      yield* TestHost.settle;
+      play.root.setProps({ open: true });
+      yield* TestHost.settle;
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "8");
+      yield* edit("idleStatusSeconds", "9");
+
+      for (const idleStatusSeconds of [420, 480, 540]) {
+        assert.deepEqual(yield* reply(), { polling: { ...polling, idleStatusSeconds } });
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a queued write drops an earlier edit superseded by a new report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { edit, report, reply } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7");
+      yield* reply();
+      yield* edit("watchingStatusSeconds", "20");
+      yield* edit("githubSeconds", "10");
+      const reported = { ...polling, idleStatusSeconds: 480, watchingStatusSeconds: 20 };
+      yield* report(reported);
+      yield* reply();
+      assert.deepEqual(yield* reply(), { polling: { ...reported, githubSeconds: 600 } });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a queued edit keeps the latest interval from another tab and the earlier local save",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, edit, report, reply } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7");
+      yield* edit("watchingStatusSeconds", "20");
+      yield* report({ ...polling, githubSeconds: 1800 });
+      yield* reply();
+      assert.deepEqual(yield* reply(), {
+        polling: {
+          ...polling,
+          idleStatusSeconds: 420,
+          watchingStatusSeconds: 20,
+          githubSeconds: 1800,
+        },
+      });
+      assert.equal(play.root.query(Locator.attr("id", "githubSeconds"))?.props?.value, "30");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a refused edit stops the queue and keeps the earlier accepted interval",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, edit, reply, sent } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7");
+      yield* reply();
+      yield* edit("watchingStatusSeconds", "20");
+      yield* edit("discoverySeconds", "15");
+      yield* reply(Exit.fail(new StorageUnavailable()));
+      assert.equal(yield* Queue.size(sent), 0);
       assert(play.root.query(Locator.text(unconfirmed)));
       assert.equal(play.root.query(Locator.text("Saved", { exact: true })), undefined);
-    }).pipe(Effect.provide(unconfirmedHub())),
-  ),
-);
-
-test("a refused interval keeps the last accepted edit before the fleet catches up", () => {
-  const story = Story.start(Intervals, { polling, receivedAt })
-    .send(IntervalMessage.ChangedInterval({ name: "idleStatusSeconds", value: "7" }))
-    .send(IntervalMessage.LeftInterval({ name: "idleStatusSeconds" }))
-    .resolve(SavePolling, IntervalMessage.FinishedSaving({ state: SaveState.Saved() }))
-    .send(IntervalMessage.ChangedInterval({ name: "watchingStatusSeconds", value: "20" }))
-    .send(IntervalMessage.LeftInterval({ name: "watchingStatusSeconds" }))
-    .resolve(
-      SavePolling,
-      IntervalMessage.FinishedSaving({ state: SaveState.Failed({ message: unconfirmed }) }),
-    );
-
-  assert.equal(story.model.state._tag, "Failed");
-  story
-    .send(IntervalMessage.ChangedInterval({ name: "githubSeconds", value: "10" }))
-    .send(IntervalMessage.LeftInterval({ name: "githubSeconds" }))
-    .expectExact(
-      SavePolling.make({
+      assert.equal(
+        play.root.query(Locator.attr("id", "watchingStatusSeconds"))?.props?.value,
+        String(polling.watchingStatusSeconds),
+      );
+      yield* edit("githubSeconds", "10");
+      assert.deepEqual(yield* reply(), {
         polling: { ...polling, idleStatusSeconds: 420, githubSeconds: 600 },
-        queued: false,
-      }),
-    );
-});
-
-test(
-  "a queued interval cannot resubmit a change after a storage failure",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { sent, write, hub } = yield* controlledHub;
-
-      yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(Intervals, { polling, receivedAt });
-
-        for (const [name, value] of [
-          ["idleStatusSeconds", "7"],
-          ["watchingStatusSeconds", "20"],
-        ] as const) {
-          const field = Locator.attr("id", name);
-          yield* play.focus(field);
-          yield* play.type(field, value);
-          yield* play.blur(field);
-        }
-
-        const requestId = yield* Queue.take(sent);
-        yield* write({
-          _tag: "Exit",
-          clientId: 0,
-          requestId,
-          exit: Exit.fail(new StorageUnavailable()),
-        });
-        yield* TestHost.settle;
-        assert(play.root.query(Locator.text(unconfirmed)));
-        assert.equal(yield* Queue.size(sent), 0);
-        assert.equal(
-          play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value,
-          String(polling.idleStatusSeconds / 60),
-        );
-      }).pipe(Effect.provide(hub));
+      });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
-test("a report confirming a reverted interval lets a later tab change it", () => {
-  const story = Story.start(Intervals, { polling, receivedAt });
+for (const { edits, reports } of [
+  { edits: ["7", "5"], reports: [300, 420] },
+  { edits: ["7", "8", "7"], reports: [420, 480] },
+] as const) {
+  test(
+    "a combined report after " +
+      edits.join(", ") +
+      " minutes allows a later change from another tab",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { edit, reply, report } = yield* dashboard;
 
-  for (const value of ["7", "5"]) {
-    story
-      .send(IntervalMessage.ChangedInterval({ name: "idleStatusSeconds", value }))
-      .send(IntervalMessage.LeftInterval({ name: "idleStatusSeconds" }))
-      .resolve(SavePolling, IntervalMessage.FinishedSaving({ state: SaveState.Saved() }));
-  }
-
-  const external = { ...polling, idleStatusSeconds: 420 };
-  story.props({ polling, receivedAt: DateTime.makeUnsafe(1) });
-  assert.deepEqual(story.model.submitted, []);
-  story
-    .props({ polling: external, receivedAt: DateTime.makeUnsafe(2) })
-    .send(IntervalMessage.ChangedInterval({ name: "githubSeconds", value: "10" }))
-    .send(IntervalMessage.LeftInterval({ name: "githubSeconds" }))
-    .expectExact(SavePolling.make({ polling: { ...external, githubSeconds: 600 }, queued: false }));
-});
-
-test("a combined report for repeated writes does not hide a later edit from another tab", () => {
-  const story = Story.start(Intervals, { polling, receivedAt });
-
-  for (const value of ["7", "8", "7"]) {
-    story
-      .send(IntervalMessage.ChangedInterval({ name: "idleStatusSeconds", value }))
-      .send(IntervalMessage.LeftInterval({ name: "idleStatusSeconds" }))
-      .resolve(SavePolling, IntervalMessage.FinishedSaving({ state: SaveState.Saved() }));
-  }
-
-  for (const seconds of [420, 480]) {
-    story.props({
-      polling: { ...polling, idleStatusSeconds: seconds },
-      receivedAt: DateTime.makeUnsafe(seconds),
-    });
-  }
-
-  story
-    .send(IntervalMessage.ChangedInterval({ name: "githubSeconds", value: "10" }))
-    .send(IntervalMessage.LeftInterval({ name: "githubSeconds" }))
-    .expectExact(
-      SavePolling.make({
-        polling: { ...polling, idleStatusSeconds: 480, githubSeconds: 600 },
-        queued: false,
-      }),
-    );
-  assert.equal(story.model.submitted.length, 1);
-});
-
-test(
-  "a report while the first interval is saving cannot acknowledge its queued reversal",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { sent, write, hub } = yield* controlledHub;
-
-      yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(Intervals, { polling, receivedAt });
-        const field = Locator.attr("id", "idleStatusSeconds");
-
-        for (const minutes of ["7", "5"]) {
-          yield* play.focus(field);
-          yield* play.type(field, minutes);
-          yield* play.blur(field);
+        for (const value of edits) {
+          yield* edit("idleStatusSeconds", value);
+          yield* reply();
         }
 
-        assert.equal(yield* Queue.size(sent), 1);
-        play.root.setProps({ polling, receivedAt: DateTime.makeUnsafe(1) });
-        yield* TestHost.settle;
-        yield* write({
-          _tag: "Exit",
-          clientId: 0,
-          requestId: yield* Queue.take(sent),
-          exit: Exit.void,
+        for (const seconds of reports) {
+          yield* report({ ...polling, idleStatusSeconds: seconds });
+        }
+
+        yield* edit("githubSeconds", "10");
+        assert.deepEqual(yield* reply(), {
+          polling: { ...polling, idleStatusSeconds: reports[1], githubSeconds: 600 },
         });
-        yield* TestHost.settle;
-        play.root.setProps({
-          polling: { ...polling, idleStatusSeconds: 420 },
-          receivedAt: DateTime.makeUnsafe(2),
-        });
-        yield* TestHost.settle;
-        yield* write({
-          _tag: "Exit",
-          clientId: 0,
-          requestId: yield* Queue.take(sent),
-          exit: Exit.void,
-        });
-        yield* TestHost.settle;
-        assert.equal(play.root.query(field)?.props?.value, "5");
-      }).pipe(Effect.provide(hub));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
+test(
+  "an early report cannot acknowledge a queued reversal",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, edit, reply, report } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7");
+      yield* edit("idleStatusSeconds", "5");
+      yield* report(polling);
+      yield* reply();
+      yield* report({ ...polling, idleStatusSeconds: 420 });
+      assert.deepEqual(yield* reply(), { polling });
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "5");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
-test("an earlier report cannot acknowledge a repeated interval still being saved", () => {
-  const story = Story.start(Intervals, { polling, receivedAt });
+test(
+  "an earlier report cannot acknowledge a repeated interval still being saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { edit, reply, report } = yield* dashboard;
 
-  for (const value of ["7", "8"]) {
-    story
-      .send(IntervalMessage.ChangedInterval({ name: "idleStatusSeconds", value }))
-      .send(IntervalMessage.LeftInterval({ name: "idleStatusSeconds" }))
-      .resolve(SavePolling, IntervalMessage.FinishedSaving({ state: SaveState.Saved() }));
-  }
+      for (const value of ["7", "8"]) {
+        yield* edit("idleStatusSeconds", value);
+        yield* reply();
+      }
 
-  story
-    .send(IntervalMessage.ChangedInterval({ name: "idleStatusSeconds", value: "7" }))
-    .send(IntervalMessage.LeftInterval({ name: "idleStatusSeconds" }))
-    .keepPending(SavePolling)
-    .props({ polling: { ...polling, idleStatusSeconds: 420 }, receivedAt: DateTime.makeUnsafe(1) })
-    .resolve(SavePolling, IntervalMessage.FinishedSaving({ state: SaveState.Saved() }))
-    .props({ polling: { ...polling, idleStatusSeconds: 480 }, receivedAt: DateTime.makeUnsafe(2) })
-    .send(IntervalMessage.ChangedInterval({ name: "githubSeconds", value: "10" }))
-    .send(IntervalMessage.LeftInterval({ name: "githubSeconds" }))
-    .expectExact(
-      SavePolling.make({
+      yield* edit("idleStatusSeconds", "7");
+      yield* report({ ...polling, idleStatusSeconds: 420 });
+      yield* reply();
+      yield* report({ ...polling, idleStatusSeconds: 480 });
+      yield* edit("githubSeconds", "10");
+      assert.deepEqual(yield* reply(), {
         polling: { ...polling, idleStatusSeconds: 420, githubSeconds: 600 },
-        queued: false,
-      }),
-    );
-  assert.equal(story.model.saving, 1);
-});
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

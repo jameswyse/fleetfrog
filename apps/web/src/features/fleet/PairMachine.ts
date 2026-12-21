@@ -56,7 +56,7 @@ export class CreateOffer extends Command.Service<CreateOffer>()("web/CreateOffer
       Hub,
       (hub) => () =>
         hub
-          .request((client) => client.CreatePairingOffer())
+          .write((client) => client.CreatePairingOffer())
           .pipe(
             Effect.match({
               onFailure: ({ message }) => PairMessage.FailedCreation({ message }),

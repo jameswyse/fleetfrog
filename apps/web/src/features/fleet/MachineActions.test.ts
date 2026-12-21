@@ -5,19 +5,21 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { ActionMessage, MachineActions, RemoveMachine } from "./MachineActions.ts";
+import { ActionMessage, MachineActions, RemovalEvent, RemoveMachine } from "./MachineActions.ts";
 import { machine, fleet, unconfirmedHub, unconfirmed } from "./testFleet.ts";
 
 test("removing a machine requires a fresh confirmation after cancel", () => {
   const story = Story.start(MachineActions, { machine, fleet })
     .send(ActionMessage.RequestedRemoval())
     .send(ActionMessage.CancelledRemoval())
+    .emitted(RemovalEvent.CancelledRemoval())
     .send(ActionMessage.ConfirmedRemoval())
     .expectNone();
 
   story
     .send(ActionMessage.RequestedRemoval())
     .send(ActionMessage.ConfirmedRemoval())
+    .emitted(RemovalEvent.ConfirmedRemoval({ machine }))
     .expectExact(RemoveMachine.make({ machineId: machine.id }))
     .resolve(RemoveMachine, ActionMessage.FailedRemoval({ message: unconfirmed }));
   assert.equal(story.model.open, true);

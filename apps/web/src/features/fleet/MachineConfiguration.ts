@@ -44,13 +44,12 @@ class SaveMachine extends Command.Service<SaveMachine>()("web/SaveMachine", {
       (hub) =>
         ({ machineId, change }) =>
           save(
-            hub.request((client) =>
+            hub.write((client) =>
               change._tag === "Name"
                 ? client.RenameMachine({ machineId, customName: change.customName })
                 : client.SetMachineKind({ machineId, kind: change.kind }),
             ),
           ).pipe(
-            Effect.uninterruptible,
             Effect.map((state) =>
               Message.ChangedSave({ field: change._tag === "Name" ? "name" : "kind", state }),
             ),

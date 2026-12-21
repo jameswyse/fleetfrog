@@ -29,7 +29,12 @@ const RescanState = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 });
 
-const Events = UiSchema.TaggedEnum({ Removed: {} });
+export const RemovalEvent = UiSchema.TaggedEnum({
+  ConfirmedRemoval: { machine: Machine },
+  CancelledRemoval: {},
+  RemovedMachine: {},
+});
+
 class Rescan extends Command.Service<Rescan>()("web/Rescan", {
   args: { machineId: MachineId },
   success: ActionMessage,
@@ -40,7 +45,7 @@ class Rescan extends Command.Service<Rescan>()("web/Rescan", {
       (hub) =>
         ({ machineId }) =>
           hub
-            .request((client) => client.Refresh({ target: { _tag: "Machine", machineId } }))
+            .write((client) => client.Refresh({ target: { _tag: "Machine", machineId } }))
             .pipe(
               Effect.match({
                 onFailure: (error) =>
@@ -66,7 +71,7 @@ export class RemoveMachine extends Command.Service<RemoveMachine>()("web/RemoveM
       (hub) =>
         ({ machineId }) =>
           hub
-            .request((client) => client.RemoveMachine({ machineId }))
+            .write((client) => client.RemoveMachine({ machineId }))
             .pipe(
               Effect.match({
                 onFailure: ({ message }) => ActionMessage.FailedRemoval({ message }),
@@ -87,7 +92,7 @@ export const MachineActions = Html.component({
     removing: Schema.Boolean,
   }),
   message: ActionMessage,
-  events: Events,
+  events: RemovalEvent,
   restore: false,
 })
   .make({
@@ -97,14 +102,18 @@ export const MachineActions = Html.component({
       StartedRescan: ($) => $.evolve({ rescan: RescanState.Started() }),
       FailedRescan: ($, { message }) => $.evolve({ rescan: RescanState.Failed({ message }) }),
       RequestedRemoval: ($) => $.evolve({ open: true, error: "" }),
-      CancelledRemoval: ($) => ($.model.removing ? $.model : $.evolve({ open: false })),
+      CancelledRemoval: ($) =>
+        $.model.removing
+          ? $.model
+          : $.evolve({ open: false }).emit(RemovalEvent.CancelledRemoval()),
       ConfirmedRemoval: ($) =>
         !$.model.open || $.model.removing
           ? $.model
-          : $.evolve({ removing: true, error: "" }).run(
-              RemoveMachine.make({ machineId: $.props.machine.id }),
-            ),
-      RemovedMachine: ($) => $.evolve({ removing: false, open: false }).emit(Events.Removed()),
+          : $.evolve({ removing: true, error: "" })
+              .emit(RemovalEvent.ConfirmedRemoval({ machine: $.props.machine }))
+              .run(RemoveMachine.make({ machineId: $.props.machine.id })),
+      RemovedMachine: ($) =>
+        $.evolve({ removing: false, open: false }).emit(RemovalEvent.RemovedMachine()),
       FailedRemoval: ($, { message }) => $.evolve({ removing: false, error: message }),
     },
     view: (h, model) => {
