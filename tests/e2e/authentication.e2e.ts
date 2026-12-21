@@ -15,7 +15,7 @@ async function login(app: App, screen: Screen, email = adminEmail, password = ad
   await screen.getByRole("textbox", { name: "Email", exact: true }).fill(email);
   await screen.getByLabel("Password", { exact: true }).fill(password);
   await screen.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", { name: /^Account menu for/ })).toBeVisible();
 }
 
 beforeEach(async ({ app, screen }) => {
@@ -202,7 +202,7 @@ test("[deterministic] regular user can use repositories but cannot open administ
   for (const route of ["/settings/authentication/users", "/cleanup/trash"]) {
     await app.open(route);
     await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
-    expect(new URL(await browser.url()).pathname).toBe("/");
+    expect(new URL(await browser.url()).pathname).toBe("/repos");
   }
 
   const forbidden = await browser.evaluate<number>(

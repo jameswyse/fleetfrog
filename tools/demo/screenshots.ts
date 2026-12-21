@@ -215,8 +215,8 @@ try {
     await encoderPage.setContent(encoder);
 
     const framed = {
-      light: await frame(browser, await capture(browser, hub.url, "light"), "light"),
-      dark: await frame(browser, await capture(browser, hub.url, "dark"), "dark"),
+      light: await frame(browser, await capture(browser, `${hub.url}/repos`, "light"), "light"),
+      dark: await frame(browser, await capture(browser, `${hub.url}/repos`, "dark"), "dark"),
     };
 
     for (const output of outputs) {

@@ -4,6 +4,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { page } from "#/app/page.ts";
+import { startPage } from "#/app/redirectFor.ts";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
@@ -129,7 +130,7 @@ export const AppShell = Html.component({
             )
             .children(
               h.a
-                .attr("href", AppRoute.Repositories.href())
+                .attr("href", startPage(user?.role ?? "Open"))
                 .class("flex items-center rounded-md")
                 .children(Logo(h, "h-7 w-auto")),
               h.nav
@@ -138,13 +139,13 @@ export const AppShell = Html.component({
                   h.ul
                     .class("flex flex-wrap gap-1")
                     .children(
-                      user && link(AppRoute.Projects.href(), "Projects"),
                       admin &&
                         link(
                           AppRoute.Fleet.href(),
                           "Fleet",
                           fleet !== null && agentsBehindHub(fleet) > 0,
                         ),
+                      user && link(AppRoute.Projects.href(), "Projects"),
                       link(AppRoute.Repositories.href(), "Repos"),
                       user && link(AppRoute.History.href(), "History"),
                       admin && link(AppRoute.Cleanup.href(), "Cleanup"),

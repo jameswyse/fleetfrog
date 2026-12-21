@@ -14,7 +14,7 @@ test("[deterministic] search and changes filters show the matching repositories"
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   const table = screen.getByRole("table");
 
   await expect(table).toContainText("clean-project");
@@ -31,7 +31,7 @@ test("[deterministic] search and changes filters show the matching repositories"
 });
 
 test("[deterministic] switch a clean checkout through the dashboard", async ({ app, screen }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen
     .getByRole("row", { name: /clean-project/ })
     .getByRole("button", { name: /main/ })
@@ -46,7 +46,7 @@ test("[deterministic] switching a dirty checkout preserves the changes in a stas
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen
     .getByRole("row", { name: /dirty-switch-project/ })
     .getByRole("button", { name: /main/ })
@@ -71,7 +71,7 @@ test("[deterministic] switching can discard the changes into the trash instead",
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen
     .getByRole("row", { name: /discard-switch-project/ })
     .getByRole("button", { name: /main/ })
@@ -96,7 +96,7 @@ test("[deterministic] switching can discard the changes into the trash instead",
 });
 
 test("[deterministic] pull fast-forwards from a local bare remote", async ({ app, screen }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen
     .getByRole("row", { name: /pull-project/ })
     .getByRole("button", { name: /main/ })
@@ -120,7 +120,7 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen
     .getByRole("row", { name: /^archive-project / })
     .getByRole("button", { name: /main/ })
@@ -166,6 +166,6 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
     .poll(() => existsSync(path.join(fixtures.archiveProject, ".git/fleetfrog-archive.json")))
     .toBe(false);
 
-  await app.open("/");
+  await app.open("/repos");
   await expect(screen.getByRole("row", { name: /^archive-project / })).toBeVisible();
 });

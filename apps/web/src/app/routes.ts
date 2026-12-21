@@ -32,7 +32,8 @@ const failure = Schema.optionalKey(Schema.String);
 
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
-  Repositories: Route.make("/", {
+  Home: Route.make("/"),
+  Repositories: Route.make("/repos", {
     search: {
       filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync"])),
       q: Schema.optionalKey(searchText),
@@ -67,6 +68,7 @@ export const AppRoute = Route.union({
 export type AppRoute = typeof AppRoute.Type;
 
 export const titles = {
+  Home: "Home",
   Repositories: "Repos",
   Account: "Appearance",
   Activity: "History",

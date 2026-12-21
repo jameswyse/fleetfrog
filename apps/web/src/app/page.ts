@@ -66,6 +66,7 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Projects: projects,
     Groups: projects,
     History: () => (owner === null ? null : h.div(History(h, { key, props: { owner } }))),
+    Home: () => null,
     NotFound: () => h.h1("Page not found"),
     Login: () => null,
     Settings: () => null,

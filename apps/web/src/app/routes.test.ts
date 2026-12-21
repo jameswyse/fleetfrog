@@ -21,14 +21,25 @@ test("a signed-out activity link returns to its filters after sign-in", () => {
 
 test("a login return URL stays on this dashboard and cannot loop back to login", () => {
   for (const redirect of ["//other.example", "https://other.example/", "/login?redirect=/"]) {
-    assert.equal(redirectFor(AppRoute.Login({ search: { redirect } }), "admin"), "/");
+    assert.equal(redirectFor(AppRoute.Login({ search: { redirect } }), "admin"), "/fleet");
+  }
+});
+
+test("FleetFrog opens on Fleet, or on Repos for people who can't see Fleet", () => {
+  const login = redirectFor(parse("/"), "SignedOut");
+  assert(login !== null);
+
+  for (const route of [parse("/"), parse(login)]) {
+    assert.equal(redirectFor(route, "admin"), "/fleet");
+    assert.equal(redirectFor(route, "Open"), "/fleet");
+    assert.equal(redirectFor(route, "user"), "/repos");
   }
 });
 
 test("a signed-in owner can manage groups without administration access", () => {
   for (const path of ["/settings/groups", "/history", "/projects"]) {
     assert.equal(redirectFor(parse(path), "user"), null);
-    assert.equal(redirectFor(parse(path), "Open"), "/");
+    assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
 
   for (const path of [
@@ -38,7 +49,7 @@ test("a signed-in owner can manage groups without administration access", () => 
     "/fleet/f5e72945-9dfe-4537-9617-cd0af1b41e7c",
     "/cleanup/trash",
   ]) {
-    assert.equal(redirectFor(parse(path), "user"), "/");
+    assert.equal(redirectFor(parse(path), "user"), "/repos");
     assert.equal(redirectFor(parse(path), "admin"), null);
   }
 });
@@ -50,7 +61,7 @@ test("the pairing form takes precedence over a machine detail route", () => {
 });
 
 test("repository links preserve numeric and quoted search text", () => {
-  assert.deepEqual(parse("/?q=%22123%22").search, { q: "123" });
+  assert.deepEqual(parse("/repos?q=%22123%22").search, { q: "123" });
 
   for (const q of ["123", '"123"', "true", "null", "fleetfrog"]) {
     const href = AppRoute.Repositories.href({ search: { q } });
@@ -69,8 +80,8 @@ test("a failed session lookup does not discard a private page link", () => {
 });
 
 test("repository links ignore an unknown tab and keep the search", () => {
-  const route = parse("/?q=fleetfrog&tab=unknown");
+  const route = parse("/repos?q=fleetfrog&tab=unknown");
   assert.equal(route._tag, "Repositories");
   assert.deepEqual(route.search, { q: "fleetfrog" });
-  assert.deepEqual(parse("/?tab=about").search, { tab: "about" });
+  assert.deepEqual(parse("/repos?tab=about").search, { tab: "about" });
 });

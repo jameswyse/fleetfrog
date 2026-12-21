@@ -23,7 +23,7 @@ pnpm install --frozen-lockfile
 pnpm demo
 ```
 
-Open the address the command prints. You can fetch, pull and clone without changing real repositories. The demo rejects agent connections. Press Ctrl+C to stop it and discard the database.
+Open the address the command prints. The demo starts on Fleet. Open **Repos** to fetch, pull and clone without changing real repositories. The demo rejects agent connections. Press Ctrl+C to stop it and discard the database.
 
 ## Run the hub
 

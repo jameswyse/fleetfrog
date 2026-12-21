@@ -8,7 +8,7 @@ test("[deterministic] search shortcut, empty results and URL survive reload", as
   screen,
   browser,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   const search = screen.getByRole("searchbox", { name: "Search repositories" });
   await expect(search).toBeFocused();
@@ -26,7 +26,7 @@ test("[deterministic] out-of-sync filter selects checkouts behind their upstream
   screen,
   browser,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("radio", { name: /Out of sync/ }).press("Space");
   await expect(screen.getByRole("row").filter({ hasText: "filter-project" })).toBeVisible();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toHaveCount(0);
@@ -43,7 +43,7 @@ test("[deterministic] checkout panel deep link and Escape restore grid focus", a
   const url = await browser.url();
   expect(url).toContain("repo=");
   expect(url).toContain("machine=");
-  await app.open(`/${new URL(url).search}&tab=unknown`);
+  await app.open(`/repos${new URL(url).search}&tab=unknown`);
   await expect(screen.getByRole("tab", { name: "Working trees", selected: true })).toBeVisible();
   await browser.reload();
   await expect(screen.getByRole("button", { name: "Stash", exact: true })).toBeVisible();
@@ -97,7 +97,7 @@ test("[deterministic] repository panel shows checkouts and machine menus", async
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "dirty-project", exact: true }).click();
   await expect(screen.getByRole("complementary")).toContainText("E2E machine");
   await screen.getByRole("button", { name: "Close", exact: true }).click();
@@ -117,6 +117,8 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/cleanup", "Archive"],
     ["/cleanup/trash", "Trash"],
     ["/settings", "Scanning"],
+    ["/", "Fleet overview"],
+    ["/repos", "Repos"],
     ["/fleet", "Fleet overview"],
     ["/settings/scanning", "Scanning"],
     ["/settings/authentication", "Authentication"],
