@@ -18,9 +18,9 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { checkoutWith, fleet, machine, mainGit, repository } from "../actions/testActionTargets.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
 import { RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActions } from "./RepositoryActions.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
 const props = { fleet, repository };
 

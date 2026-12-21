@@ -1,6 +1,6 @@
 # End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e job](../.github/workflows/ci.yml) runs `pnpm test:e2e:deterministic` on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e job](../.github/workflows/ci.yml) runs `pnpm test:e2e:deterministic` at 1440 × 1000 and 390 × 844 with a fresh fleet for each width on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
 
 ## Set up
 
@@ -25,6 +25,7 @@ Open the printed URL, enter the code, and complete sign-in. Credentials are stor
 
 ```sh
 pnpm test:e2e:deterministic           # Browser tests without model calls
+FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic
 pnpm test:e2e                        # Complete suite
 pnpm test:e2e:agent                  # Model-driven tests
 pnpm test:e2e --grep 'clone'         # Match test names

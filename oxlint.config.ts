@@ -1,11 +1,11 @@
 import { createLintConfig } from "@jameswyse/oxc-config/oxlint";
 
-const testFiles = ["**/*.test.{ts,tsx}"];
+const testFiles = ["**/*.test.ts"];
 const nodeModules = ["node:*", "node:*/**", "@effect/platform-node", "@effect/platform-node/**"];
 
-const config = createLintConfig({
+export default createLintConfig({
   root: import.meta.dirname,
-  react: ["apps/web/src/**/*.{ts,tsx}", "apps/site/src/**/*.ts"],
+  react: ["apps/site/src/**/*.ts"],
   node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],
   effect: true,
@@ -47,8 +47,8 @@ const config = createLintConfig({
       message: "The dashboard protocol is between the hub and the browser, apart from the agents'.",
     },
   ],
-  ignorePatterns: ["apps/web/src/routeTree.gen.ts"],
   overrides: [
+    { files: ["apps/web/src/**/*.ts"], env: { browser: true } },
     {
       files: ["packages/domain/src/**/*.policy.ts"],
       rules: { "wyse/no-generic-file-suffix": "off" },
@@ -57,21 +57,5 @@ const config = createLintConfig({
       files: ["apps/hub/src/projects/projectRunner.ts", "apps/hub/src/projects/alchemy.run.ts"],
       rules: { "import/no-default-export": "off" },
     },
-    {
-      files: ["apps/web/src/routes/**/*.tsx"],
-      rules: {
-        "typescript/only-throw-error": [
-          "error",
-          { allow: [{ from: "package", package: "@tanstack/router-core", name: "Redirect" }] },
-        ],
-      },
-    },
   ],
 });
-
-export default {
-  ...config,
-  settings: {
-    react: { version: "19.3.1" },
-  },
-};

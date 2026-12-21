@@ -15,7 +15,12 @@ import {
   moveToGroup,
   placeGroup,
 } from "./layoutChanges.ts";
-import { arrangeProjects, sectionTitle, sortRepositories, visibleRows } from "./projectLayout.ts";
+import {
+  arrangeRepositories,
+  sectionTitle,
+  sortRepositories,
+  visibleRows,
+} from "./repositoryLayout.ts";
 
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -104,7 +109,7 @@ function arrange(
 ) {
   const query = options.query ?? "";
 
-  return arrangeProjects({
+  return arrangeRepositories({
     repositories: everything,
     layout: { ...defaultRepositoryLayout, ...layout },
     matches: ({ label }) => label.includes(query),
@@ -120,7 +125,7 @@ function titles(arrangement: ReturnType<typeof arrange>) {
   ]);
 }
 
-describe("arrangeProjects", () => {
+describe("arrangeRepositories", () => {
   test("lists every repository without headings when nothing is pinned or grouped", () => {
     const arrangement = arrange({});
 
@@ -263,7 +268,7 @@ describe("dropRepository", () => {
   };
 
   const sectionsOf = (current: RepositoryLayout, dragging: Repository | null = null) =>
-    arrangeProjects({
+    arrangeRepositories({
       repositories: everything,
       layout: current,
       matches: () => true,

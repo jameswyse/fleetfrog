@@ -1,4 +1,4 @@
-import { groupSectionId, sectionIdOf } from "./projectLayout.ts";
+import { groupSectionId, sectionIdOf } from "./repositoryLayout.ts";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -8,7 +8,7 @@ import type {
   RepositoryLayout,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import type { ProjectSection } from "./projectLayout.ts";
+import type { RepositorySection } from "./repositoryLayout.ts";
 
 export function setPinned(
   layout: RepositoryLayout,
@@ -105,7 +105,7 @@ export function placeGroup(
 export function dropRepository(
   layout: RepositoryLayout,
   repository: Pick<Repository, "key" | "identity">,
-  target: { readonly id: string; readonly section: ProjectSection },
+  target: { readonly id: string; readonly section: RepositorySection },
 ): RepositoryLayout | null {
   if (sectionIdOf(layout, repository) === target.id) {
     return null;

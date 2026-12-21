@@ -11,7 +11,7 @@ import { FleetOverview } from "./FleetOverview.ts";
 import { headingId, PanelHeader } from "./PanelHeader.ts";
 import { panelQueries, isAdmin, runsOf } from "./panelQueries.ts";
 
-export const repositoryPanelId = "project-panel";
+export const repositoryPanelId = "repository-panel";
 
 export const RepositoryPanel = Html.component({
   name: "RepositoryPanel",

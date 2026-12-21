@@ -7,13 +7,13 @@ import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 
-import { CurrentLayout } from "../projects/RepositoryLayoutService.ts";
 import { findGridCell } from "./gridMessages.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { isAdmin } from "./panel/panelQueries.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
 import { RepositoryGrid, GridEvents } from "./RepositoryGrid.ts";
+import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
 import { RepositoryToolbar, ToolbarEvents } from "./RepositoryToolbar.ts";
 

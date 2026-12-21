@@ -6,7 +6,6 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
-import { groupSectionId, visibleRows } from "../projects/projectLayout.ts";
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { Dragged, dropEdit, EditGrid, gridLayout, GridOptions } from "./gridLayout.ts";
@@ -22,6 +21,7 @@ import {
 import { GroupDialog } from "./GroupDialog.ts";
 import { RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
+import { groupSectionId, visibleRows } from "./repositoryLayout.ts";
 import { columnBackground, RepositoryRow } from "./RepositoryRow.ts";
 import { EmptySection, SectionHeader } from "./RepositorySection.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
@@ -197,7 +197,7 @@ export const RepositoryGrid = Html.component({
                 .children("No repositories match.")
           : h.div
               .class(
-                `relative min-h-0 w-full max-w-projects scroll-ps-[min(24rem,40%)] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
+                `relative min-h-0 w-full max-w-repositories scroll-ps-[min(24rem,40%)] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
                 h.table

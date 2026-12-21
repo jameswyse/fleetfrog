@@ -7,8 +7,8 @@ import { plural } from "#/ui/plural.ts";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { SyncGlyphs } from "../../branches/BranchState.ts";
-import { workingTreesOf } from "../../projects/workingTrees.ts";
 import { Glyph } from "../CellContent.ts";
+import { workingTreesOf } from "../workingTrees.ts";
 import { CountPill, ListCard, ListSection } from "./ListSection.ts";
 import { WorkingTreeDetail } from "./WorkingTreeDetail.ts";
 
@@ -17,7 +17,7 @@ import type { Html } from "effect/ui/html";
 
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-import type { CloneOutline, WorkingTree } from "../../projects/workingTrees.ts";
+import type { CloneOutline, WorkingTree } from "../workingTrees.ts";
 
 const presenceWords = {
   Present: null,

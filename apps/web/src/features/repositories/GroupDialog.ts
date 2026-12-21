@@ -17,9 +17,9 @@ import {
   RepositoryGroupId,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { editGroup } from "../projects/layoutChanges.ts";
-import { groupOf } from "../projects/projectLayout.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+import { editGroup } from "./layoutChanges.ts";
+import { groupOf } from "./repositoryLayout.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
 import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 

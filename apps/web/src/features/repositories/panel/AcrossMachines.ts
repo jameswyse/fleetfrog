@@ -6,8 +6,8 @@ import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
-import { cellFor, latestGithub, openPullRequests } from "../../projects/cellSummary.ts";
 import { CellContent } from "../CellContent.ts";
+import { cellFor, latestGithub, openPullRequests } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { Fact, Facts, PanelSection } from "./PanelSection.ts";

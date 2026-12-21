@@ -3,8 +3,7 @@ import { ChevronRight, Folder, Pin } from "lucide";
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
 
-import { repositoryMatches } from "../projects/checkoutSummary.ts";
-import { sectionTitle } from "../projects/projectLayout.ts";
+import { repositoryMatches } from "./checkoutSummary.ts";
 import {
   choose,
   groupHeading,
@@ -12,6 +11,7 @@ import {
   focusRing,
   GridMessage as Message,
 } from "./gridMessages.ts";
+import { sectionTitle } from "./repositoryLayout.ts";
 import { SectionActions } from "./SectionActions.ts";
 
 import type { Html } from "effect/ui/html";
@@ -19,8 +19,8 @@ import type { Html } from "effect/ui/html";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import type { ArrangedSection } from "../projects/projectLayout.ts";
 import type { GridOptions } from "./gridLayout.ts";
+import type { ArrangedSection } from "./repositoryLayout.ts";
 
 type GridView = Html.H<typeof Message.Type>;
 

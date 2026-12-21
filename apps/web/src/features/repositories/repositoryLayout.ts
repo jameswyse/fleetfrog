@@ -8,7 +8,7 @@ import type {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-export type ProjectSection =
+export type RepositorySection =
   | { readonly _tag: "Pinned" }
   | { readonly _tag: "Group"; readonly group: RepositoryGroup }
   | { readonly _tag: "Owner"; readonly owner: string; readonly identity: RepositoryIdentity }
@@ -16,7 +16,7 @@ export type ProjectSection =
 
 export interface ArrangedSection {
   readonly id: string;
-  readonly section: ProjectSection;
+  readonly section: RepositorySection;
   readonly repositories: ReadonlyArray<Repository>;
   readonly collapsed: boolean;
 }
@@ -143,7 +143,7 @@ export function sectionIdOf(
 function ownerSections(repositories: ReadonlyArray<Repository>) {
   const owners = new Map<
     string,
-    { readonly section: ProjectSection; readonly repositories: Array<Repository> }
+    { readonly section: RepositorySection; readonly repositories: Array<Repository> }
   >();
 
   for (const repository of repositories) {
@@ -165,7 +165,7 @@ function ownerSections(repositories: ReadonlyArray<Repository>) {
     }
   }
 
-  const title = (section: ProjectSection) => (section._tag === "Owner" ? section.owner : null);
+  const title = (section: RepositorySection) => (section._tag === "Owner" ? section.owner : null);
 
   return Array.from(owners, ([id, { section, repositories: members }]) => ({
     id,
@@ -182,7 +182,7 @@ function ownerSections(repositories: ReadonlyArray<Repository>) {
   });
 }
 
-export function arrangeProjects(options: {
+export function arrangeRepositories(options: {
   readonly repositories: ReadonlyArray<Repository>;
   readonly layout: RepositoryLayout;
   readonly matches: (repository: Repository) => boolean;
@@ -208,7 +208,7 @@ export function arrangeProjects(options: {
 
   const candidates: Array<{
     readonly id: string;
-    readonly section: ProjectSection;
+    readonly section: RepositorySection;
     readonly members: ReadonlyArray<Repository>;
   }> = [
     {
@@ -294,7 +294,7 @@ export function visibleRows(arrangement: Arrangement): ReadonlyArray<Repository>
   );
 }
 
-export function sectionTitle(section: ProjectSection): string {
+export function sectionTitle(section: RepositorySection): string {
   if (section._tag === "Pinned") {
     return "Pinned";
   }

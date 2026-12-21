@@ -26,9 +26,7 @@
             "include": [
               "**/src/projects/*.ts",
               "**/client-tests/src/testCli.ts",
-              "**/apps/web/src/**/*.ts",
-              "**/src/features/privateProjects/ProjectWorkspace.tsx",
-              "**/src/routes/_app/history.tsx"
+              "**/apps/web/src/**/*.ts"
             ],
             "options": { "diagnosticSeverity": { "experimentalApiUsage": "suggestion" } }
           }

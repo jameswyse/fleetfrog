@@ -10,14 +10,10 @@ catalog:
   "@effect/sql-pg": 4.2.1
   "@effect/tsgo": 0.74.1
   "@types/node": 26.6.11
-  "@types/react": 19.3.3
-  "@types/react-dom": 19.3.0
   effect: 4.2.1
   openid-client: 6.9.1
   oxfmt: 0.80.0
   oxlint: 1.95.0
-  react: 19.3.1
-  react-dom: 19.3.1
   tsdown: 0.23.7
   typescript: 7.0.2
   ubqtest: 1.0.0

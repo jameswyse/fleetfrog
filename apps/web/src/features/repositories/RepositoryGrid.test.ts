@@ -24,12 +24,12 @@ import {
   machine,
   repository,
 } from "../actions/testActionTargets.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
-import { testLayoutDashboard } from "../projects/testLayoutDashboard.ts";
 import { EditGrid } from "./gridLayout.ts";
 import { dragType } from "./gridMessages.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
+import { testLayoutDashboard } from "./testLayoutDashboard.ts";
 
 import type { Component } from "effect/ui";
 

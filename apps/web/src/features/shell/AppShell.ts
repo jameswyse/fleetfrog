@@ -19,7 +19,7 @@ import { UserMenu } from "./UserMenu.ts";
 
 const Message = UiSchema.TaggedEnum({ RequestedReload: {} });
 
-const Reload = Command.make("web/Reload", { args: {} }, () =>
+export const Reload = Command.make("web/Reload", { args: {} }, () =>
   Effect.sync(() => window.location.reload()),
 );
 

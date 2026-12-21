@@ -30,6 +30,16 @@ export function button(screen: Screen, name: string) {
   return screen.getByRole("button", { name, exact: true });
 }
 
+export async function showProjectList(screen: Screen) {
+  const directory = screen.getByRole("navigation", { name: "Project directory" });
+  await expect(directory).toBeVisible();
+  const toggle = directory.getByRole("button", { name: "Project list", expanded: false });
+
+  if (await toggle.isVisible()) {
+    await toggle.click();
+  }
+}
+
 export async function createProject(screen: Screen, name: string) {
   await button(screen, "Create project").click();
   await screen.getByRole("textbox", { name: "Project name" }).fill(name);

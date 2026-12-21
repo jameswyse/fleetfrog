@@ -4,8 +4,9 @@ import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { LoginPage } from "#/features/account/LoginPage.ts";
-import { AppShell } from "#/features/shell/AppShell.ts";
+import { AppShell, Reload } from "#/features/shell/AppShell.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
+import { Button } from "#/ui/Button.ts";
 
 import { redirectFor } from "./redirectFor.ts";
 import { AppRoute, titles } from "./routes.ts";
@@ -42,7 +43,7 @@ function shellKey(route: AppRoute, owner: ReturnType<typeof viewer>) {
 }
 
 const location = Schema.Struct({ route: AppRoute, hash: Schema.String });
-const Message = UiSchema.TaggedEnum({ ChangedRoute: location.fields });
+const Message = UiSchema.TaggedEnum({ ChangedRoute: location.fields, RequestedReload: {} });
 
 export const App = Html.component({
   name: "App",
@@ -53,7 +54,10 @@ export const App = Html.component({
   queries: { session: { query: CurrentSession, args: () => ({}) } },
 }).make({
   init: ($) => $.props,
-  update: { ChangedRoute: (_, { route, hash }) => ({ route, hash }) },
+  update: {
+    ChangedRoute: (_, { route, hash }) => ({ route, hash }),
+    RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
+  },
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route, { hash }) =>
       Message.ChangedRoute({ route, hash }),
@@ -70,20 +74,19 @@ export const App = Html.component({
     const state = current.value;
 
     if (state._tag === "AccountChanged") {
-      return h.main.class("mx-auto max-w-lg space-y-4 p-8").children(
-        h.h1
-          .class("text-lg font-semibold")
-          .children(h.span.attr("role", "alert").children("Your session changed in another tab")),
-        h.p(
-          "Reload to use the current account. If you lost a reply, check whether your change was saved in the original account.",
-        ),
-        h.a
-          .attrs({ href: AppRoute.print(route), rel: "external" })
-          .class(
-            "inline-flex min-h-9 items-center rounded-md bg-accent px-3 font-medium text-accent-ink",
-          )
-          .children("Reload dashboard"),
-      );
+      return h.main
+        .class("mx-auto max-w-lg space-y-4 p-8")
+        .children(
+          h.h1
+            .class("text-lg font-semibold")
+            .children(h.span.attr("role", "alert").children("Your session changed in another tab")),
+          h.p(
+            "Reload to use the current account. If you lost a reply, check whether your change was saved in the original account.",
+          ),
+          Button(h, { tone: "primary", onPress: Message.RequestedReload() }).children(
+            "Reload dashboard",
+          ),
+        );
     }
 
     const href = redirectFor(route, state._tag === "SignedIn" ? state.user.role : state._tag, hash);
