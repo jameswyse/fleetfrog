@@ -1,6 +1,7 @@
 import { Effect, Exit, Layer, Schema, Semaphore, Stream, Struct, SubscriptionRef } from "effect";
 import { Command, Query } from "effect/ui";
 
+import { unreachable } from "#/rpc/dashboardClient.ts";
 import { Hub, requestError } from "#/rpc/Hub.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
@@ -26,6 +27,8 @@ export const pollingLayer = Layer.unwrap(
     const state = yield* SubscriptionRef.make<typeof IntervalsState.Type | null>(null);
     const pending = new Set<typeof Edit.Type>();
     const confirmed = new Map<keyof PollingSettings, readonly number[]>();
+    let awaitingReport: typeof Edit.Type | null = null;
+    let connected = false;
     let reported: PollingSettings | null = null;
     let status: SaveState = SaveState.Idle();
 
@@ -54,14 +57,31 @@ export const pollingLayer = Layer.unwrap(
     }
 
     yield* hub.fleet.pipe(
-      Stream.runForEach(({ snapshot }) => {
+      Stream.runForEach(({ snapshot, status: connection }) => {
         const next = snapshot?.fleet.polling ?? null;
+        connected = connection === "Live";
 
-        if (next === null) {
-          pending.clear();
+        if (!connected || next === null) {
+          awaitingReport = null;
           confirmed.clear();
-          status = SaveState.Idle();
+
+          if (next === null) {
+            pending.clear();
+            status = SaveState.Idle();
+          }
         } else {
+          if (awaitingReport) {
+            const { name, seconds } = awaitingReport;
+
+            if (
+              next[name] === seconds &&
+              reported?.[name] !== seconds &&
+              !confirmed.get(name)?.includes(seconds)
+            ) {
+              awaitingReport = null;
+            }
+          }
+
           for (const [name, values] of confirmed) {
             confirmed.set(
               name,
@@ -90,16 +110,26 @@ export const pollingLayer = Layer.unwrap(
             yield* lock.withPermit(
               Effect.gen(function* () {
                 if (!pending.has(edit) || reported === null) {
-                  return;
+                  return yield* Effect.void;
+                }
+
+                if (!connected) {
+                  return yield* Effect.fail(unreachable);
                 }
 
                 const { name, seconds } = edit;
                 const polling = { ...accepted(reported), [name]: seconds };
+                awaitingReport = edit;
                 const result = yield* Effect.exit(client.UpdatePolling({ polling }));
+                const unreported = awaitingReport === edit;
+                awaitingReport = null;
 
                 if (pending.delete(edit)) {
                   if (Exit.isSuccess(result)) {
-                    confirmed.set(name, [...(confirmed.get(name) ?? []), seconds]);
+                    if (unreported) {
+                      confirmed.set(name, [...(confirmed.get(name) ?? []), seconds]);
+                    }
+
                     status = pending.size > 0 ? SaveState.Saving() : SaveState.Saved();
                   } else {
                     pending.clear();
@@ -109,7 +139,7 @@ export const pollingLayer = Layer.unwrap(
                   yield* publish();
                 }
 
-                yield* result;
+                return yield* result;
               }),
             );
           }),

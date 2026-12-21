@@ -78,7 +78,7 @@ const dashboard = Effect.gen(function* () {
     yield* TestHost.settle;
   });
 
-  return { play, edit, report, reply, sent };
+  return { play, edit, report, reply, sent, state };
 });
 
 test(
@@ -231,6 +231,64 @@ test(
       assert.deepEqual(yield* reply(), {
         polling: { ...polling, idleStatusSeconds: 420, githubSeconds: 600 },
       });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a late save reply cannot put an interval superseded by a live report into the next write",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, edit, reply, report } = yield* dashboard;
+      yield* edit("idleStatusSeconds", "7");
+      yield* report({ ...polling, idleStatusSeconds: 420 });
+      yield* report({ ...polling, idleStatusSeconds: 480 });
+      yield* reply();
+      play.root.setProps({ open: false });
+      yield* TestHost.settle;
+      play.root.setProps({ open: true });
+      yield* TestHost.settle;
+      yield* edit("githubSeconds", "10");
+      assert.deepEqual(yield* reply(), {
+        polling: { ...polling, idleStatusSeconds: 480, githubSeconds: 600 },
+      });
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "8");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the first report after reconnect replaces edits confirmed before the connection dropped",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { edit, reply, report, state } = yield* dashboard;
+
+      for (const value of ["7", "8"]) {
+        yield* edit("idleStatusSeconds", value);
+        yield* reply();
+      }
+
+      yield* SubscriptionRef.set(state, { ...live(fleet), status: "Reconnecting" as const });
+      yield* TestHost.settle;
+      yield* report({ ...polling, idleStatusSeconds: 420 });
+      yield* edit("githubSeconds", "10");
+      assert.deepEqual(yield* reply(), {
+        polling: { ...polling, idleStatusSeconds: 420, githubSeconds: 600 },
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "reconnecting cannot submit the previous connection's snapshot before the fresh report",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { edit, play, state, sent } = yield* dashboard;
+      yield* SubscriptionRef.set(state, { ...live(fleet), status: "Reconnecting" as const });
+      yield* TestHost.settle;
+      yield* edit("githubSeconds", "10");
+      assert.equal(yield* Queue.size(sent), 0);
+      assert(play.root.query(Locator.text("Not saved.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
