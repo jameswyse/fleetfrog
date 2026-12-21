@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
+import { Equal } from "effect";
 import { XIcon } from "lucide-react";
 
 import { knownFleet, requestHub, useHub } from "#/rpc/hubConnection.ts";
 import { Button } from "#/ui/Button.tsx";
 import { SidebarPage } from "#/ui/SidebarLayout.tsx";
+import { type CleanupChange, updateIgnoredBranches } from "@fleetfrog/protocol/domain/cleanup";
 
 import { SettingsRow, SettingsSection } from "../SettingsSection.tsx";
 import { SaveStatus, useAutoSave } from "../useAutoSave.tsx";
@@ -30,42 +32,38 @@ function IgnoredBranches({
   onChange,
 }: {
   readonly saved: ReadonlyArray<string>;
-  readonly onChange: (branches: ReadonlyArray<string>) => Promise<HubResult<unknown>>;
+  readonly onChange: (change: CleanupChange) => Promise<HubResult<unknown>>;
 }) {
-  const savedKey = saved.join("\n");
-  const [unsaved, setUnsaved] = useState<ReadonlyArray<string> | null>(null);
-  const [saving, setSaving] = useState(0);
-  const [adoptedKey, setAdoptedKey] = useState(savedKey);
+  const [reported, setReported] = useState(saved);
+
+  const [submitted, setSubmitted] = useState<ReadonlyArray<CleanupChange & { saving: boolean }>>(
+    [],
+  );
+
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const latest = useRef(0);
-  const branches = unsaved ?? saved;
+  const branches = submitted.reduce(updateIgnoredBranches, saved);
 
-  if (adoptedKey !== savedKey) {
-    setAdoptedKey(savedKey);
-
-    if (saving === 0) {
-      setUnsaved(null);
-    }
+  if (!Equal.equals(reported, saved)) {
+    setReported(saved);
+    setSubmitted(
+      submitted.filter(
+        ({ branch, ignored, saving }) => saving && saved.includes(branch) !== ignored,
+      ),
+    );
   }
 
-  if (saving === 0 && unsaved !== null && unsaved.join("\n") === savedKey) {
-    setUnsaved(null);
-  }
+  const update = async (change: CleanupChange) => {
+    const pending = { ...change, saving: true };
+    setSubmitted((edits) => [...edits.filter((edit) => edit.branch !== change.branch), pending]);
 
-  const update = async (next: ReadonlyArray<string>) => {
-    const sequence = ++latest.current;
+    const result = await onChange(change);
 
-    setUnsaved(next);
-    setSaving((count) => count + 1);
-
-    const result = await onChange(next);
-
-    setSaving((count) => count - 1);
-
-    if (result._tag === "Failure" && sequence === latest.current) {
-      setUnsaved(null);
-    }
+    setSubmitted((edits) =>
+      result._tag === "Failure"
+        ? edits.filter((edit) => edit !== pending)
+        : edits.map((edit) => (edit === pending ? { ...edit, saving: false } : edit)),
+    );
   };
 
   return (
@@ -85,7 +83,7 @@ function IgnoredBranches({
               <button
                 type="button"
                 onClick={() => {
-                  void update(branches.filter((other) => other !== branch));
+                  void update({ branch, ignored: false });
                   document.getElementById("new-ignored-branch")?.focus();
                 }}
                 aria-label={`Stop ignoring ${branch}`}
@@ -110,7 +108,7 @@ function IgnoredBranches({
 
           if (found === null) {
             setDraft("");
-            void update([...branches, name]);
+            void update({ branch: name, ignored: true });
           } else {
             document.getElementById("new-ignored-branch")?.focus();
           }
@@ -170,12 +168,8 @@ export function CleanupSettings() {
         >
           <IgnoredBranches
             saved={fleet.cleanup.ignoredBranches}
-            onChange={(ignoredBranches) =>
-              save(() =>
-                requestHub((client) =>
-                  client.UpdateCleanup({ cleanup: { ignoredBranches: [...ignoredBranches] } }),
-                ),
-              )
+            onChange={(change) =>
+              save(() => requestHub((client) => client.UpdateCleanup({ change })))
             }
           />
         </SettingsRow>

@@ -1,40 +1,31 @@
-import { Context, Effect, Layer, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Context, Layer } from "effect";
 
-import { CleanupSettings, defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
-import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
+import {
+  CleanupSettings,
+  defaultCleanupSettings,
+  updateIgnoredBranches,
+  type CleanupChange,
+} from "@fleetfrog/protocol/domain/cleanup";
 
 import { JsonColumn } from "../persistence/database.ts";
 import { storedSettings, type StoredSettings } from "./storedSettings.ts";
 
-const CleanupJson = JsonColumn(CleanupSettings);
-const encodeCleanup = Schema.encodeSync(CleanupJson);
-const encodePolling = Schema.encodeSync(JsonColumn(PollingSettings));
-
-const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ cleanup_json: Schema.NullOr(CleanupJson) })),
-);
-
-export class CleanupStore extends Context.Service<CleanupStore, StoredSettings<CleanupSettings>>()(
-  "fleetfrog/CleanupStore",
-) {
+export class CleanupStore extends Context.Service<
+  CleanupStore,
+  StoredSettings<CleanupSettings, CleanupChange>
+>()("fleetfrog/CleanupStore") {
   static readonly layer = Layer.effect(this)(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
+    storedSettings(
+      "cleanup_json",
+      JsonColumn(CleanupSettings),
+      defaultCleanupSettings,
+      (current, change: CleanupChange) => {
+        const ignoredBranches = updateIgnoredBranches(current.ignoredBranches, change);
 
-      const [stored] = yield* sql`select cleanup_json from settings where id = 1`.pipe(
-        Effect.flatMap(decodeRows),
-      );
-
-      return yield* storedSettings(
-        stored?.cleanup_json ?? defaultCleanupSettings,
-        (cleanup) =>
-          sql`insert into settings ${sql.insert({
-            id: 1,
-            polling_json: encodePolling(defaultPollingSettings),
-            cleanup_json: encodeCleanup(cleanup),
-          })} on conflict (id) do update set cleanup_json = excluded.cleanup_json`,
-      );
-    }),
+        return ignoredBranches === current.ignoredBranches
+          ? null
+          : { next: { ignoredBranches }, applied: change };
+      },
+    ),
   );
 }

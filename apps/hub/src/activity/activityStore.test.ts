@@ -236,7 +236,7 @@ describe("ActivityStore", () => {
         const ada = { userId: UserId.make("cccccccc-0000-4000-8000-000000000000"), name: "Ada" };
 
         yield* recordBatch(1, [newRun({ machineId: studio, path: "/a" })], ada);
-        yield* store.recordEvent({ _tag: "PollingChanged", polling: defaultPollingSettings }, ada);
+        yield* store.recordEvent({ _tag: "PollingChanged", patch: defaultPollingSettings }, ada);
         yield* store.recordEvent(
           { _tag: "MachineRenamed", machineId: studio, from: "a", to: "b" },
           null,

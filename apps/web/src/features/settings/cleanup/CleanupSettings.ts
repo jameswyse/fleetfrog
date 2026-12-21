@@ -7,11 +7,11 @@ import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { CleanupChange, updateIgnoredBranches } from "@fleetfrog/protocol/domain/cleanup";
 
 import { listEntry } from "../listEntry.ts";
 import { currentSnapshot, settingsFleet, waitingForHub } from "../settingsFleet.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
-import { afterReport, latest } from "../submittedValues.ts";
 import { save, SaveState, SaveStatus } from "../useAutoSave.ts";
 
 const whitespace = /\s/;
@@ -35,22 +35,21 @@ export const BranchMessage = UiSchema.TaggedEnum({
   ChangedDraft: { value: Schema.String },
   SubmittedBranch: {},
   RemovedBranch: { branch: Schema.String },
-  ReceivedBranches: { unchanged: Schema.Boolean },
+  ReceivedBranches: {},
   FinishedSaving: { state: SaveState },
 });
 
 class SaveBranches extends Command.Service<SaveBranches>()("web/SaveBranches", {
-  args: { ignoredBranches: Branches },
+  args: CleanupChange.fields,
   success: BranchMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
-      (hub) =>
-        ({ ignoredBranches }) =>
-          save(hub.write((client) => client.UpdateCleanup({ cleanup: { ignoredBranches } }))).pipe(
-            Effect.map((state) => BranchMessage.FinishedSaving({ state })),
-          ),
+      (hub) => (change) =>
+        save(hub.write((client) => client.UpdateCleanup({ change }))).pipe(
+          Effect.map((state) => BranchMessage.FinishedSaving({ state })),
+        ),
     ),
   );
 }
@@ -61,7 +60,7 @@ export const IgnoredBranches = Html.component({
   model: Schema.Struct({
     draft: Schema.String,
     problem: Schema.NullOr(Schema.String),
-    submitted: Schema.Array(Branches),
+    submitted: Schema.Array(CleanupChange),
     state: SaveState,
   }),
   message: BranchMessage,
@@ -70,53 +69,52 @@ export const IgnoredBranches = Html.component({
   .make({
     init: () => ({ draft: "", problem: null, submitted: [], state: SaveState.Idle() }),
     onPropsChange: (props, previous) =>
-      BranchMessage.ReceivedBranches({ unchanged: Equal.equals(props.saved, previous.saved) }),
+      Equal.equals(props.saved, previous.saved) ? undefined : BranchMessage.ReceivedBranches(),
     update: {
       ChangedDraft: ($, { value }) => $.evolve({ draft: value, problem: null }),
-      ReceivedBranches: ($, report) =>
-        $.evolve({
-          submitted: afterReport($.model.submitted, $.props.saved, {
-            unchanged: report.unchanged,
-            pending: $.model.state._tag === "Saving" ? 1 : 0,
-          }),
-        }),
+      ReceivedBranches: ($) => {
+        const pending = $.model.state._tag === "Saving" ? $.model.submitted.at(-1) : undefined;
+
+        return $.evolve({
+          submitted:
+            pending && $.props.saved.includes(pending.branch) !== pending.ignored ? [pending] : [],
+        });
+      },
       SubmittedBranch: ($) => {
         if ($.model.state._tag === "Saving") {
           return $.model;
         }
 
         const name = $.model.draft.trim();
-        const branches = latest($.model.submitted, $.props.saved);
+        const branches = $.model.submitted.reduce(updateIgnoredBranches, $.props.saved);
         const problem = additionProblem(name, branches);
 
         if (problem !== null) {
           return $.evolve({ problem }).run(HtmlCommand.focus(input, () => Component.noop));
         }
 
-        const pending = [...branches, name];
+        const pending = { branch: name, ignored: true };
 
         return $.evolve({
           submitted: [...$.model.submitted, pending],
           draft: "",
           problem: null,
           state: SaveState.Saving(),
-        }).run(SaveBranches.make({ ignoredBranches: pending }));
+        }).run(SaveBranches.make(pending));
       },
       RemovedBranch: ($, { branch }) => {
         if ($.model.state._tag === "Saving") {
           return $.model;
         }
 
-        const pending = latest($.model.submitted, $.props.saved).filter(
-          (other) => other !== branch,
-        );
+        const pending = { branch, ignored: false };
 
         return $.evolve({
           submitted: [...$.model.submitted, pending],
           state: SaveState.Saving(),
           problem: null,
         })
-          .run(SaveBranches.make({ ignoredBranches: pending }))
+          .run(SaveBranches.make(pending))
           .run(HtmlCommand.focus(input, () => Component.noop));
       },
       FinishedSaving: ($, { state }) =>
@@ -126,7 +124,7 @@ export const IgnoredBranches = Html.component({
         }),
     },
     view: (h, model) => {
-      const branches = latest(model.submitted, h.props.saved);
+      const branches = model.submitted.reduce(updateIgnoredBranches, h.props.saved);
       const saving = model.state._tag === "Saving";
 
       return SettingsSection(h, {

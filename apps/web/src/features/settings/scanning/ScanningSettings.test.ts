@@ -96,7 +96,7 @@ test(
       yield* edit("idleStatusSeconds", "9");
 
       for (const idleStatusSeconds of [420, 480, 540]) {
-        assert.deepEqual(yield* reply(), { polling: { ...polling, idleStatusSeconds } });
+        assert.deepEqual(yield* reply(), { patch: { idleStatusSeconds } });
       }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -106,7 +106,7 @@ test(
   "a queued write drops an earlier edit superseded by a new report",
   testEffect(() =>
     Effect.gen(function* () {
-      const { edit, report, reply } = yield* dashboard;
+      const { play, edit, report, reply } = yield* dashboard;
       yield* edit("idleStatusSeconds", "7");
       yield* reply();
       yield* edit("watchingStatusSeconds", "20");
@@ -114,7 +114,13 @@ test(
       const reported = { ...polling, idleStatusSeconds: 480, watchingStatusSeconds: 20 };
       yield* report(reported);
       yield* reply();
-      assert.deepEqual(yield* reply(), { polling: { ...reported, githubSeconds: 600 } });
+      assert.deepEqual(yield* reply(), { patch: { githubSeconds: 600 } });
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "8");
+      assert.equal(
+        play.root.query(Locator.attr("id", "watchingStatusSeconds"))?.props?.value,
+        "20",
+      );
+      assert.equal(play.root.query(Locator.attr("id", "githubSeconds"))?.props?.value, "10");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -128,14 +134,12 @@ test(
       yield* edit("watchingStatusSeconds", "20");
       yield* report({ ...polling, githubSeconds: 1800 });
       yield* reply();
-      assert.deepEqual(yield* reply(), {
-        polling: {
-          ...polling,
-          idleStatusSeconds: 420,
-          watchingStatusSeconds: 20,
-          githubSeconds: 1800,
-        },
-      });
+      assert.deepEqual(yield* reply(), { patch: { watchingStatusSeconds: 20 } });
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "7");
+      assert.equal(
+        play.root.query(Locator.attr("id", "watchingStatusSeconds"))?.props?.value,
+        "20",
+      );
       assert.equal(play.root.query(Locator.attr("id", "githubSeconds"))?.props?.value, "30");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -158,10 +162,9 @@ test(
         play.root.query(Locator.attr("id", "watchingStatusSeconds"))?.props?.value,
         String(polling.watchingStatusSeconds),
       );
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "7");
       yield* edit("githubSeconds", "10");
-      assert.deepEqual(yield* reply(), {
-        polling: { ...polling, idleStatusSeconds: 420, githubSeconds: 600 },
-      });
+      assert.deepEqual(yield* reply(), { patch: { githubSeconds: 600 } });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -176,7 +179,7 @@ for (const { edits, reports } of [
       " minutes allows a later change from another tab",
     testEffect(() =>
       Effect.gen(function* () {
-        const { edit, reply, report } = yield* dashboard;
+        const { play, edit, reply, report } = yield* dashboard;
 
         for (const value of edits) {
           yield* edit("idleStatusSeconds", value);
@@ -188,9 +191,11 @@ for (const { edits, reports } of [
         }
 
         yield* edit("githubSeconds", "10");
-        assert.deepEqual(yield* reply(), {
-          polling: { ...polling, idleStatusSeconds: reports[1], githubSeconds: 600 },
-        });
+        assert.deepEqual(yield* reply(), { patch: { githubSeconds: 600 } });
+        assert.equal(
+          play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value,
+          String(reports[1] / 60),
+        );
       }).pipe(Effect.provide(TestHost.layer())),
     ),
   );
@@ -206,7 +211,7 @@ test(
       yield* report(polling);
       yield* reply();
       yield* report({ ...polling, idleStatusSeconds: 420 });
-      assert.deepEqual(yield* reply(), { polling });
+      assert.deepEqual(yield* reply(), { patch: { idleStatusSeconds: 300 } });
       assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "5");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -216,7 +221,7 @@ test(
   "an earlier report cannot acknowledge a repeated interval still being saved",
   testEffect(() =>
     Effect.gen(function* () {
-      const { edit, reply, report } = yield* dashboard;
+      const { play, edit, reply, report } = yield* dashboard;
 
       for (const value of ["7", "8"]) {
         yield* edit("idleStatusSeconds", value);
@@ -228,15 +233,14 @@ test(
       yield* reply();
       yield* report({ ...polling, idleStatusSeconds: 480 });
       yield* edit("githubSeconds", "10");
-      assert.deepEqual(yield* reply(), {
-        polling: { ...polling, idleStatusSeconds: 420, githubSeconds: 600 },
-      });
+      assert.deepEqual(yield* reply(), { patch: { githubSeconds: 600 } });
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "7");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a late save reply cannot put an interval superseded by a live report into the next write",
+  "a late save reply cannot put an interval superseded by a live report back on screen",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, edit, reply, report } = yield* dashboard;
@@ -249,9 +253,7 @@ test(
       play.root.setProps({ open: true });
       yield* TestHost.settle;
       yield* edit("githubSeconds", "10");
-      assert.deepEqual(yield* reply(), {
-        polling: { ...polling, idleStatusSeconds: 480, githubSeconds: 600 },
-      });
+      assert.deepEqual(yield* reply(), { patch: { githubSeconds: 600 } });
       assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "8");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -261,7 +263,7 @@ test(
   "the first report after reconnect replaces edits confirmed before the connection dropped",
   testEffect(() =>
     Effect.gen(function* () {
-      const { edit, reply, report, state } = yield* dashboard;
+      const { play, edit, reply, report, state } = yield* dashboard;
 
       for (const value of ["7", "8"]) {
         yield* edit("idleStatusSeconds", value);
@@ -272,9 +274,8 @@ test(
       yield* TestHost.settle;
       yield* report({ ...polling, idleStatusSeconds: 420 });
       yield* edit("githubSeconds", "10");
-      assert.deepEqual(yield* reply(), {
-        polling: { ...polling, idleStatusSeconds: 420, githubSeconds: 600 },
-      });
+      assert.deepEqual(yield* reply(), { patch: { githubSeconds: 600 } });
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "7");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

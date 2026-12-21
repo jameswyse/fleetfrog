@@ -10,11 +10,11 @@ import {
   RunId,
   RunsSnapshot,
 } from "../domain/activity.ts";
-import { CleanupSettings } from "../domain/cleanup.ts";
+import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { Fleet, FolderOutcome } from "../domain/fleet.ts";
 import { MachineId, MachineKind } from "../domain/machine.ts";
-import { PollingSettings } from "../domain/polling.ts";
+import { PollingPatch } from "../domain/polling.ts";
 import { Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
@@ -235,8 +235,8 @@ export const FleetRpcs = RpcGroup.make(
     success: InspectionResult,
     error: MachineNotFound,
   }),
-  Rpc.make("UpdatePolling", { payload: { polling: PollingSettings } }),
-  Rpc.make("UpdateCleanup", { payload: { cleanup: CleanupSettings } }),
+  Rpc.make("UpdatePolling", { payload: { patch: PollingPatch } }),
+  Rpc.make("UpdateCleanup", { payload: { change: CleanupChange } }),
   Rpc.make("SetArchiveFolder", {
     payload: { machineId: MachineId, folder: Schema.NullOr(Schema.NonEmptyString) },
     error: Schema.Union([MachineNotFound, InvalidArchiveFolder]),

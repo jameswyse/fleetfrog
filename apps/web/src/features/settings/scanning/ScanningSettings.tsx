@@ -84,9 +84,7 @@ export function ScanningSettings() {
 
     if (seconds !== polling[field.name]) {
       void save(() =>
-        requestHub((client) =>
-          client.UpdatePolling({ polling: { ...polling, [field.name]: seconds } }),
-        ),
+        requestHub((client) => client.UpdatePolling({ patch: { [field.name]: seconds } })),
       );
     }
   };

@@ -1,13 +1,13 @@
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, SubscriptionRef } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
-import { Locator, Story } from "effect/ui/testing";
+import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { unconfirmedHub, unconfirmed } from "../../fleet/testFleet.ts";
+import { controlledHub, fleet, live, unconfirmedHub, unconfirmed } from "../../fleet/testFleet.ts";
 import { BranchMessage, IgnoredBranches, CleanupSettings } from "./CleanupSettings.ts";
 
 const props = { receivedAt: DateTime.makeUnsafe(0), saved: ["main"] };
@@ -43,5 +43,36 @@ test(
       yield* play.expect(remove).toExist();
       yield* play.expect(HtmlLocator.role("textbox", { name: "Branch to ignore" })).toBeFocused();
     }).pipe(Effect.provide(unconfirmedHub())),
+  ),
+);
+
+test(
+  "an ignored branch save keeps another tab's removal when the report precedes the reply",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state, sent, write } = yield* controlledHub;
+
+      const play = yield* HtmlPlay.make(CleanupSettings, {
+        route: AppRoute.CleanupSettings(),
+      }).pipe(Effect.provide(yield* Layer.build(hub)));
+
+      yield* play.type(HtmlLocator.role("textbox", { name: "Branch to ignore" }), "release");
+      yield* play.submit(Locator.tag("form"));
+      const request = yield* Queue.take(sent);
+      assert.deepEqual(request.payload, { change: { branch: "release", ignored: true } });
+      yield* SubscriptionRef.set(
+        state,
+        live({ ...fleet, cleanup: { ignoredBranches: ["release"] } }),
+      );
+      yield* TestHost.settle;
+      yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: Exit.void });
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("Saved")));
+      assert(play.root.query(HtmlLocator.role("button", { name: "Stop ignoring release" })));
+      assert.equal(
+        play.root.query(HtmlLocator.role("button", { name: "Stop ignoring main" })),
+        undefined,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

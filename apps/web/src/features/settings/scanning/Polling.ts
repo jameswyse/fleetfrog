@@ -118,9 +118,12 @@ export const pollingLayer = Layer.unwrap(
                 }
 
                 const { name, seconds } = edit;
-                const polling = { ...accepted(reported), [name]: seconds };
                 awaitingReport = edit;
-                const result = yield* Effect.exit(client.UpdatePolling({ polling }));
+
+                const result = yield* Effect.exit(
+                  client.UpdatePolling({ patch: { [name]: seconds } }),
+                );
+
                 const unreported = awaitingReport === edit;
                 awaitingReport = null;
 
