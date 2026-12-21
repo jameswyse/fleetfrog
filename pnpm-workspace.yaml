@@ -46,5 +46,5 @@ update:
 overrides:
   "ubqtest>playwright-core": "-"
   "ubqtest>wrangler": "-"
-  "miniflare>ws": "^8.23.0"
+  "miniflare>ws@>=8.0.0 <8.23.0": "^8.23.0"
   "minimatch@>=11.0.6 <11.0.10": "^11.0.10"
