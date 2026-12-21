@@ -1,10 +1,17 @@
 # Install and recover FleetFrog v1 on one private host
 
-Use a fresh, dedicated Linux machine and a private, single-node Docker Swarm. Leave the [0.x installation](../compose.yaml), its SQLite files and the released agent alone. To try the stack without using real data, run the [disposable recovery drill](design/projects-cluster.md).
+Use a fresh, dedicated Linux machine and a private, single-node Docker Swarm. Start with an empty database and new pairings. The hub, dashboard and agents must come from the same release. To try the stack without using real data, run the [disposable recovery drill](design/projects-cluster.md).
 
 ## Prepare the manager
 
-Start from a clean checkout of the version you plan to run. Use Docker 29 with Buildx, Bash, GNU coreutils, OpenSSL, `flock` and the pinned pnpm. The manager must already exist, use a dedicated Unix socket and have no workloads, secrets or volumes. Never initialise Swarm on a shared host.
+Use Git, Docker 29 with Buildx, Bash, GNU coreutils, OpenSSL, `flock`, Rustup and pnpm 12.24.0. The manager must already exist, use a dedicated Unix socket other than `/run/docker.sock` and have no workloads, secrets or volumes. Never initialise Swarm on a shared host.
+
+Choose a [v1 release](https://github.com/jameswyse/fleetfrog/releases) and clone its tag. Replace `1.0.0` with the full release number. Keep the checkout for backups and recovery. For an unreleased revision, start from a clean checkout and use the source build below.
+
+```sh
+git clone --branch v1.0.0 https://github.com/jameswyse/fleetfrog.git
+cd fleetfrog
+```
 
 Use an administrator-only machine. Local processes can see Docker command arguments during deployment. Anyone with Docker access can read service credentials. Alchemy 2.0.0-beta.88 can include them in errors too. The [host script](../tools/hosting/host.sh) disables telemetry before launching Alchemy, discards console output and redirects both log directories to `/dev/null`. Keep tracing off, use the script for all deployments and protect the installation directory and backups on encrypted storage.
 
@@ -20,8 +27,26 @@ export FLEETFROG_STATE="${PRIVATE:?Choose private storage}/source"
 pnpm install --frozen-lockfile
 pnpm exec docker pull postgres:17
 pnpm exec docker pull node:26.13.1-trixie-slim
-pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
-  --load -t fleetfrog-hub:v1 .
+```
+
+For a release, pull the image for the checked-out tag. The installer reads the local `fleetfrog-hub:v1` tag and records the image ID.
+
+```sh
+tag=$(git describe --tags --exact-match --match 'v[1-9]*')
+image="ghcr.io/jameswyse/fleetfrog-hub:${tag#v}"
+pnpm exec docker pull "$image"
+pnpm exec docker tag "$image" fleetfrog-hub:v1
+```
+
+For a source build, replace the pull and tag step with this command.
+
+```sh
+pnpm exec docker build -f apps/hub/Dockerfile --load -t fleetfrog-hub:v1 .
+```
+
+Install the stack and check the services.
+
+```sh
 pnpm exec bash tools/hosting/host.sh install < "$PRIVATE/owner.json"
 pnpm exec bash tools/hosting/host.sh check
 ```
@@ -50,28 +75,20 @@ Only the hub should list ports. It joins a second overlay to reach the host. Pos
 
 Alchemy has a ten-minute limit per deployment including the runner build. Swarm has two minutes to scale the applications. If either times out, check service counts and ports before retrying. Use `stop` even if Postgres is down. Confirm both applications show `0/0` with `pnpm exec docker service ls` before starting another copy.
 
-## Pair a trial agent alongside 0.x
+## Pair a machine
 
-Leave the installed agent and its service alone. Use the pairing code with the agent you built. Running `fleetfrog pair` without a named instance can replace the default pairing. A [named agent instance](../apps/agent-rs/README.md) separates credentials and policy but still shares checkouts, archive records and trash within the account.
+Sign in as the owner and open **Settings › Fleet › Pair a machine**. On the machine you want to add, use the account that owns the checkouts. Install Git, curl and OpenSSH, then run the install command from the dashboard. It pins the installer and binary to the hub release. Add `~/.local/bin` to your `PATH` if needed.
 
-Use a disposable account with a fresh home, a separate checkout of the same v1 revision and only disposable repository folders. Build the [Rust agent](../apps/agent-rs/README.md#build-and-install) there. In the v1 dashboard, open **Settings › Fleet › Pair a machine**. At the Bash prompt below paste only the string beginning with `ffp1_`.
+For a source build, skip the download. [Build the agent](../apps/agent-rs/README.md#build-and-install) from the hub's revision and use `apps/agent-rs/dist/fleetfrog` in place of `fleetfrog`.
 
-```bash
-(
-  set -eu
-  umask 077
-  export FLEETFROG_INSTANCE=dev
-  export FLEETFROG_CONFIG_DIR="$HOME/fleetfrog-v1-trial"
-  mkdir "$FLEETFROG_CONFIG_DIR"
-  read -rs -p "Pairing string: " invite
-  printf '\n'
-  apps/agent-rs/dist/fleetfrog pair "$invite"
-  unset invite
-  apps/agent-rs/dist/fleetfrog run
-)
+Choose **Create pairing code**. Run the displayed `fleetfrog pair` command on that machine within ten minutes. It checks the hub's certificate against the fingerprint in the code. Check the hub address and machine ID, then start the service.
+
+```sh
+fleetfrog status
+fleetfrog service install
 ```
 
-Check that the machine reports to v1. Stop the foreground agent with Ctrl+C. To reconnect, set the same two environment variables in that account and run `apps/agent-rs/dist/fleetfrog run` again. Reuse the pairing. If the directory already exists during setup, stop and check which instance owns it.
+Confirm the machine appears online in Fleet. The service uses systemd on Linux and launchd on macOS. On Linux, use `loginctl enable-linger` if it should keep running after logout. To run in the foreground instead, use `fleetfrog run`.
 
 ## Back up both applications
 
@@ -93,8 +110,11 @@ Take a stopped backup with the installed checkout. Keep that checkout for recove
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
-  --load -t fleetfrog-hub:v1 .
+```
+
+Repeat the [hub image step](#prepare-the-manager) from the new checkout to replace the local `fleetfrog-hub:v1` tag. Keep the same `DOCKER_HOST` and `FLEETFROG_STATE` settings.
+
+```sh
 pnpm exec bash tools/hosting/host.sh upgrade
 pnpm exec bash tools/hosting/host.sh check
 ```
@@ -103,15 +123,28 @@ If the command reports pending project updates, it stopped before changing the i
 
 Expect three services at `1/1` with no published ports. Verify the project and agent identity before publishing. If the upgrade fails after it starts, keep the manager private, stop the applications and restore the backup elsewhere. Never start older code against a database that may have migrated.
 
-Reload open dashboard tabs after the upgrade. Before enabling history for a limited reader, check any sessions moved more than once before migration 0007. Earlier hubs kept only the original and current projects. A reader with both can see the session even if it lacks an intermediate project.
+If you are recovering a backup, leave both ports blocked and return to the recovery procedure after the private checks. For a normal upgrade, [publish on the private network](#publish-only-on-the-private-network), reload the dashboard and update clients.
 
-Existing clients keep their project and history permissions. Review them under **History**, **Sources and access**. Once you name a client, the hub refuses the old client list request because it omits project selections. Use `{"_tag":"List"}` at `POST /rpc/projects/grants` for scripts. The hub refuses history requests from older dashboards because they show Claude Code sessions as Codex. If you see "The hub refused this request" in an old tab, reload it before checking account permissions.
+[Update the agents](#update-the-agents) and confirm each machine comes online.
+
+Before enabling history for a limited reader, check any sessions moved more than once before migration 0007. Earlier hubs kept only the original and current projects. A reader with both can see the session even if it lacks an intermediate project.
+
+Existing clients keep their project and history permissions. Review them under **History**, **Sources and access**. Use `{"_tag":"List"}` at `POST /rpc/projects/grants` for scripts.
 
 After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
 
 Check each existing Codex approval in History under Sources and access. Older hubs recorded the folder without a repository key. The upgrade uses the last scan of that folder on the paired machine and stops approvals it cannot match. If the folder changed hands before the upgrade, the saved repository may differ from the one you approved, even if it is currently unlinked. Stop any incorrect source before linking a repository or importing again. Owner scripts must now [include the repository key](design/codex-history.md#approve-a-folder) when approving a source.
 
-Before importing history, rebuild the [trial agent](#pair-a-trial-agent-alongside-0x) from the same v1 revision as the hub. Keep the same instance and config directory to reuse the pairing. Existing source approvals still cover Codex only. Some older trial agents can preview Codex history but cannot upload because they skip the final folder check. The new hub requires a matching tool for each import. Approve Claude Code separately and check which clients can read all your history before importing. If an old agent reports "Codex import paused", run the import again with the rebuilt agent. Review the new preview before confirming.
+Existing source approvals cover Codex only. Approve Claude Code separately and check which clients can read all your history before importing.
+
+### Update the agents
+
+Keep the existing pairing. In the original account, check `fleetfrog status` with the instance's usual `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings. Update only instances paired to this hub.
+
+For a release, use the install command from **Settings › Fleet › Pair a machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
+
+- For a custom configuration directory, preserve the service definition and environment. Point the original supervisor at the new binary and restart it, or use `fleetfrog run` in the original environment.
+- For a standard service, run `fleetfrog service install` with the instance name set for a named service or unset for the default service.
 
 ## Restore offline and review access
 
@@ -148,11 +181,11 @@ If the backup predates migration 0007, keep both ports blocked. Take a new stopp
 
 With the previous host offline, restrict the proxy to the owner and block the agent port before running `publish`. Sign in privately. Under Users, reset passwords changed since the backup, remove obsolete accounts and correct roles. Check provider settings and group membership before allowing anyone else in. If you cannot establish owner access safely, keep both ports blocked.
 
-Verify the agent TLS certificate and trusted inventory. If only the IP address changed, point the existing dashboard hostname at the recovery host. Agents always use TCP 17421 on the dashboard hostname. Forward that port to the restored TLS listener and allow connections from the reviewed machines. Confirm they can reach the listener before replacing any pairing.
+Before allowing agents to reconnect, verify the agent TLS certificate and trusted inventory. [Update the retained agents](#update-the-agents) to match the recovered hub release or source revision. Keep the agent port blocked until the binaries match. If only the IP address changed, point the existing dashboard hostname at the recovery host. Agents always use TCP 17421 on the dashboard hostname. Forward that port to the restored TLS listener and allow connections from the reviewed machines. Confirm they can reach the listener before replacing any pairing.
 
-If the hostname changed, keep the old endpoint offline. Verify the new dashboard address and certificate before removing obsolete pairings. Stop each affected v1 agent. In its original account, restore the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings it ran with. Check that they select the intended v1 pairing. Leave the default 0.x instance alone.
+If the hostname changed, keep the old endpoint offline. Verify the new dashboard address and certificate before removing obsolete pairings. Stop each affected v1 agent. In its original account, restore the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings it ran with. Check that they select the intended v1 pairing.
 
-Create a new pairing code in **Settings › Fleet › Pair a machine**. In the [trial pairing commands](#pair-a-trial-agent-alongside-0x), skip **both** `export` lines and `mkdir`. Run the rest of the block with the existing settings. This replaces that instance's pairing and assigns it a new machine ID.
+Create a code in **Settings › Fleet › Pair a machine** and run the pairing command with the installed binary in that shell. This replaces that instance's pairing and assigns it a new machine ID. Resume the original service or run `fleetfrog run` in that shell. The generated service does not carry a custom `FLEETFROG_CONFIG_DIR`.
 
 Confirm a retained machine reports and a removed machine stays blocked. With a fresh owner sign-in, read Projects, search for a retained session and confirm purged sessions stay absent.
 

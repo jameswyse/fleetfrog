@@ -27,7 +27,7 @@ function agentUrl(offer: PairingOffer) {
 
 type OfferState =
   | { readonly _tag: "Idle" }
-  | { readonly _tag: "Ready"; readonly offer: PairingOffer; readonly invite: string }
+  | { readonly _tag: "Ready"; readonly offer: PairingOffer; readonly command: string }
   | { readonly _tag: "Failed"; readonly message: string };
 
 type CopyOutcome =
@@ -81,7 +81,7 @@ export function PairMachine() {
         certificateFingerprint: result.value.certificateFingerprint,
       });
 
-      return { _tag: "Ready", offer: result.value, invite };
+      return { _tag: "Ready", offer: result.value, command: `fleetfrog pair ${invite}` };
     },
     { _tag: "Idle" },
   );
@@ -91,10 +91,6 @@ export function PairMachine() {
 
   const offer = state._tag === "Ready" ? state : null;
 
-  const pairing =
-    offer && (installCommand === null ? offer.invite : `fleetfrog pair ${offer.invite}`);
-
-  const copyLabel = installCommand === null ? "Copy pairing code" : "Copy pairing command";
   const expired = offer !== null && DateTime.toEpochMillis(offer.offer.expiresAt) <= now;
 
   const copyCommand = (command: string) => {
@@ -116,9 +112,10 @@ export function PairMachine() {
         <div className="space-y-4 px-5 py-5 text-sm">
           {paired === undefined && (
             <>
-              {installCommand !== null ? (
+              <p>If you built the hub from source, build the agent from the same revision.</p>
+              {installCommand !== null && (
                 <>
-                  <p>Install the FleetFrog agent on the machine you want to add:</p>
+                  <p>For a released hub, install the agent on the machine you want to add.</p>
                   <CommandBox command={installCommand} />
                   {clipboardAvailable && (
                     <Button onClick={() => copyCommand(installCommand)}>
@@ -127,27 +124,10 @@ export function PairMachine() {
                   )}
                   {copyFailed(installCommand) && <CopyFailed />}
                 </>
-              ) : (
-                fleet !== null && (
-                  <p>
-                    Build the FleetFrog agent from the same revision as this hub. Use the code with
-                    the{" "}
-                    <a
-                      className="text-accent-text underline"
-                      href="https://github.com/jameswyse/fleetfrog/blob/v1/docs/hosting.md#pair-a-trial-agent-alongside-0x"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      source pairing instructions
-                    </a>
-                    .
-                  </p>
-                )
               )}
               <p>
-                {installCommand !== null &&
-                  "Run the pairing command on the machine you want to add. "}
-                The code works once and expires after 10 minutes.
+                Create a code and run the pairing command on the machine you want to add. The code
+                works once and expires after 10 minutes.
               </p>
               {!clipboardAvailable && <p className="text-ink-muted">Select the text to copy it.</p>}
               {offer === null && (
@@ -162,13 +142,13 @@ export function PairMachine() {
                   </Button>
                 </form>
               )}
-              {offer !== null && pairing !== null && (
+              {offer !== null && (
                 <>
-                  {!expired && <CommandBox command={pairing} />}
+                  {!expired && <CommandBox command={offer.command} />}
                   <div className="flex flex-wrap items-center gap-3">
                     {!expired && clipboardAvailable && (
-                      <Button tone="primary" onClick={() => copyCommand(pairing)}>
-                        {copied(pairing) ? "Copied" : copyLabel}
+                      <Button tone="primary" onClick={() => copyCommand(offer.command)}>
+                        {copied(offer.command) ? "Copied" : "Copy pairing command"}
                       </Button>
                     )}
                     <form action={createOffer}>
@@ -190,7 +170,7 @@ export function PairMachine() {
                       )}
                     </span>
                   </div>
-                  {copyFailed(pairing) && <CopyFailed />}
+                  {copyFailed(offer.command) && <CopyFailed />}
                   {offer.offer.endpoint._tag === "Tailnet" && (
                     <p className="text-ink-muted">
                       The machine connects to the hub over Tailscale, so sign it in to the same

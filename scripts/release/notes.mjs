@@ -73,7 +73,7 @@ const sections = kinds.flatMap((heading, index) => {
 
 console.log(
   [
-    "Update the hub before the agents: an older hub can't read every report from a newer agent.",
+    `[Install or upgrade FleetFrog](https://github.com/jameswyse/fleetfrog/blob/v${version}/docs/hosting.md). Use the hub, dashboard and agents from this release together.`,
     ...sections,
   ].join("\n\n"),
 );
