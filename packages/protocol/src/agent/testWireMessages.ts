@@ -368,6 +368,7 @@ const results = [
   tag("Trashed", { freedBytes: 10 }),
   tag("Deleted"),
   tag("Restored", { path, branch: null }),
+  tag("Restored", { path: null, branch }),
   tag("Purged"),
 ];
 
@@ -413,15 +414,26 @@ const inspectionCases = [
 
 const worktreeInspection = {
   ...basics,
-  path,
-  branch,
-  locked: null,
-  missing: { parentMissing: true },
+  path: worktree,
+  branch: null,
+  locked: "fixture lock",
+  missing: null,
   unreachableCommits: 1,
 };
 
 const source = id;
-const position = { pieces: 0, chain: "" };
+const start = { pieces: 0, chain: "" };
+
+const checkpoint = {
+  pieces: 1,
+  chain: "3462980d024dff16fd6a6b54cfe4fc5ed131d2c98f67a6a49c7b135a99ea4ea6",
+};
+
+const complete = {
+  pieces: 2,
+  chain: "4aa228aa91c37875c074078a286853ba90261cf536a373e787f15f7be2f934a6",
+};
+
 const session = "00000000-0000-4000-8000-000000000002";
 
 const keys = [
@@ -429,7 +441,13 @@ const keys = [
   { version: 3, tool: "claude-code", source, session },
 ];
 
-const replies = [tag("Position", { position }), tag("Held"), tag("Denied"), tag("Unavailable")];
+const replies = (position: WireFields) => [
+  tag("Position", { position }),
+  tag("Position", { position: checkpoint }),
+  tag("Held"),
+  tag("Denied"),
+  tag("Unavailable"),
+];
 
 const grant = {
   owner: id,
@@ -467,21 +485,46 @@ export const wireMessages = {
       result: tag("Inspected", { inspection: { ...inspection, ...fields } }),
     })),
     { requestId, result: tag("WorktreeInspected", { inspection: worktreeInspection }) },
+    {
+      requestId,
+      result: tag("WorktreeInspected", {
+        inspection: {
+          fingerprint,
+          path: worktree,
+          branch,
+          locked: null,
+          missing: { parentMissing: true },
+          changedFiles: 0,
+          untrackedFiles: 0,
+          unreachableCommits: 0,
+          ignored: capped(),
+          caches: [],
+        },
+      }),
+    },
     { requestId, result: tag("Failed", { message }) },
   ]),
   HistorySource: rpc(
     [{ source, version: 3 }],
     [{ ...grant, tool: "codex" }, { ...grant, tool: "claude-code" }, null, tag("Unavailable")],
   ),
-  HistoryPosition: rpc(keys, replies),
+  HistoryPosition: rpc(keys, replies(start)),
   HistoryBatch: rpc(
-    keys.map((key) => ({
-      ...key,
-      target: 1,
-      position,
-      pieces: ['{"kind":"session","body":"fixture","at":null,"model":null,"turn":null}'],
-    })),
-    replies,
+    keys.flatMap((key) => [
+      {
+        ...key,
+        target: 1,
+        position: start,
+        pieces: ['{"at":null,"body":"/fixture/repo","kind":"session","model":null,"turn":null}\n'],
+      },
+      {
+        ...key,
+        target: 2,
+        position: checkpoint,
+        pieces: ['{"at":null,"body":"fixture","kind":"user","model":null,"turn":null}\n'],
+      },
+    ]),
+    replies(complete),
   ),
   Heartbeat: rpc([null]),
   TargetVersion: rpc([null], [{ version }]),
