@@ -1,13 +1,36 @@
 import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { actionTiers } from "@fleetfrog/protocol/domain/action";
+import { mayRun } from "@fleetfrog/protocol/domain/user";
+
+import { machineBlocker } from "./actionAvailability.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { SessionState } from "#/rpc/SessionService.ts";
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
 export const ChangesHandling = Schema.Literals(["Stash", "Discard"]);
 export type ChangesHandling = typeof ChangesHandling.Type;
+
+export function discardOption(
+  result: AsyncResult.AsyncResult<SessionState>,
+  machine: Machine,
+  unavailable: string | null,
+) {
+  const offered =
+    AsyncResult.isSuccess(result) &&
+    (result.value._tag === "Open" ||
+      (result.value._tag === "SignedIn" && mayRun(result.value.user.role, actionTiers.Discard)));
+
+  const blocked = machineBlocker(machine, "Discard") ?? unavailable;
+
+  return { offered, blocked, allowed: offered && blocked === null };
+}
 
 export function DiscardWarning<M>(h: Html.H<M>) {
   return h.p

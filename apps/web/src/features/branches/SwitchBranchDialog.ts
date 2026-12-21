@@ -1,16 +1,12 @@
 import { Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { plural } from "#/ui/plural.ts";
-import { actionTiers } from "@fleetfrog/protocol/domain/action";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
-import { mayRun } from "@fleetfrog/protocol/domain/user";
 
-import { machineBlocker } from "../actions/actionAvailability.ts";
 import {
   ActionEvents,
   ActionForm,
@@ -18,31 +14,14 @@ import {
   ready,
   submission,
 } from "../actions/ActionForm.ts";
-import { ChangesChoice, ChangesHandling } from "../actions/ChangesChoice.ts";
+import { ChangesChoice, ChangesHandling, discardOption } from "../actions/ChangesChoice.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { StashPopInstructions } from "../actions/StashPopInstructions.ts";
-
-import type { SessionState } from "#/rpc/SessionService.ts";
 
 const Message = UiSchema.TaggedEnum({
   ...formMessages,
   ChangedHandling: { handling: ChangesHandling },
 });
-
-function discardOption(
-  result: AsyncResult.AsyncResult<SessionState>,
-  machine: Machine,
-  unavailable: string | null,
-) {
-  const offered =
-    AsyncResult.isSuccess(result) &&
-    (result.value._tag === "Open" ||
-      (result.value._tag === "SignedIn" && mayRun(result.value.user.role, actionTiers.Discard)));
-
-  const blocked = machineBlocker(machine, "Discard") ?? unavailable;
-
-  return { offered, blocked, allowed: offered && blocked === null };
-}
 
 export const SwitchBranchDialog = Html.component({
   name: "SwitchBranchDialog",
