@@ -43,7 +43,7 @@ export function projectChildren(model: Model, snapshot: Snapshot | null) {
       (page._tag === "Create" || page._tag === "Details") &&
       Component.child(ProjectEditor, {
         key: page._tag,
-        props: { ...common, page, applying: model.edit._tag === "Applying" },
+        props: { ...common, page, appearanceFailed: model.edit._tag === "PartialDetails" },
         onEmit: (event) =>
           event._tag !== "RequestedDelete"
             ? event

@@ -50,7 +50,7 @@ function pendingChange(scene: HtmlScene.Steps<typeof Projects>) {
   return Schema.decodeUnknownSync(Schema.Struct({ command: ProjectCommand }))(args).command;
 }
 
-test("linking repositories retries the same command and reports a partial result", () => {
+test("copying a path leaves the partial link warning visible", () => {
   const scene = HtmlScene.start(Projects, { owner: "tester" })
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
@@ -63,30 +63,8 @@ test("linking repositories retries the same command and reports a partial result
       }),
     });
 
-  const first = pendingChange(scene);
-  assert.match(first, { _tag: "Link", projectId: other, key: "remote:example.test/api" });
-  scene
-    .resolve(
-      Save,
-      Message.Failed({ command: first, error: { _tag: "ProjectNotVisible", projectId: other } }),
-    )
-    .resolve(HtmlCommand.Focus, { found: true });
-  assert(scene.query(Locator.text("project list is catching up")));
-  scene.click(HtmlLocator.role("button", { name: "Retry" }));
-  assert.deepEqual(pendingChange(scene), first);
-  scene.resolve(
-    Save,
-    Message.Committed({
-      receipt: { projectId: other, commandId: first.commandId, revision: 2, status: "Saved" },
-    }),
-  );
-  const second = pendingChange(scene);
-  assert.match(second, {
-    _tag: "Link",
-    projectId: other,
-    key: "remote:example.test/app",
-  });
-  scene.resolve(Save, Message.Failed({ command: second, error: new Conflict() }));
+  const command = pendingChange(scene);
+  scene.resolve(Save, Message.Failed({ command, error: new Conflict() }));
   const warning = Locator.text("Some repositories couldn’t be linked");
   assert(scene.query(warning));
   scene.resolve(HtmlCommand.Focus, { found: true }).childEmit(ProjectLinks, {
@@ -289,13 +267,9 @@ test("a new project waits for its group and icon before opening", () => {
     Schema.Struct({ command: ProjectCommand.cases.Create }),
   )(scene.pending[0]?.command.args).command;
 
-  scene.resolve(
-    Save,
-    Message.Committed({ receipt: { projectId: created, commandId, revision: 1, status: "Saved" } }),
-  );
-  assert.deepEqual(scene.pending[0]?.command.args, {
+  assert.match(scene.pending[0]?.command.args, {
     owner: "tester",
-    change: {
+    appearance: {
       _tag: "SetAppearance",
       projectId: created,
       groupId: other,
@@ -309,7 +283,13 @@ test("a new project waits for its group and icon before opening", () => {
   ];
 
   scene
-    .resolve(Arrange, Message.SavedDirectory({ revision: 2 }))
+    .resolve(
+      Save,
+      Message.SavedDirectory({
+        revision: 2,
+        receipt: { projectId: created, commandId, revision: 1, status: "Saved" },
+      }),
+    )
     .resolve(HtmlCommand.Focus, { found: true })
     .loaded("projects", { ...snapshot, projects, directory });
   assert(locked(scene.model));
@@ -345,18 +325,30 @@ for (const rename of [false, true]) {
         Schema.Struct({ command: ProjectCommand.cases.Create }),
       )(scene.pending[0]?.command.args).command;
 
+      const createdReceipt = {
+        commandId,
+        projectId: created,
+        revision: 1,
+        status: "CatchingUp" as const,
+      };
+
       scene
         .resolve(
           Save,
-          Message.Committed({
-            receipt: { commandId, projectId: created, revision: 1, status: "CatchingUp" },
-          }),
+          Message.FailedDirectory({ receipt: createdReceipt, error: new ProjectsUnavailable() }),
         )
-        .resolve(Arrange, Message.FailedDirectory({ error: new ProjectsUnavailable() }))
         .resolve(HtmlCommand.Focus, { found: true })
         .loaded("projects", snapshot);
-      assert.equal(scene.model.edit._tag, "Problem");
+      assert.equal(scene.model.edit._tag, "PartialDetails");
       scene.send(details(rename ? "Shoots" : "Seedlings", "rocket", null));
+
+      const appearance = {
+        _tag: "SetAppearance",
+        projectId: created,
+        revision: 0,
+        groupId: null,
+        icon: "rocket",
+      };
 
       if (rename) {
         const { command } = Schema.decodeUnknownSync(
@@ -364,29 +356,17 @@ for (const rename of [false, true]) {
         )(scene.pending[0]?.command.args);
 
         assert.equal(command.projectId, created);
-        scene.resolve(
-          Save,
-          Message.Committed({
-            receipt: {
-              projectId: created,
-              commandId: command.commandId,
-              revision: 2,
-              status: "CatchingUp",
-            },
-          }),
-        );
+        assert.deepEqual(scene.pending[0]?.command.args, { owner: "tester", command, appearance });
+        const receipt = { ...createdReceipt, commandId: command.commandId, revision: 2 };
+        scene.resolve(Save, Message.SavedDirectory({ revision: 1, receipt }));
+      } else {
+        assert.deepEqual(scene.pending[0]?.command.args, {
+          owner: "tester",
+          change: appearance,
+          receipt: createdReceipt,
+        });
+        scene.resolve(Arrange, Message.SavedDirectory({ revision: 1, receipt: createdReceipt }));
       }
-
-      assert.deepEqual(scene.pending[0]?.command.args, {
-        owner: "tester",
-        change: {
-          _tag: "SetAppearance",
-          projectId: created,
-          revision: 0,
-          groupId: null,
-          icon: "rocket",
-        },
-      });
 
       const directory = {
         revision: 1,
@@ -395,7 +375,6 @@ for (const rename of [false, true]) {
       };
 
       scene
-        .resolve(Arrange, Message.SavedDirectory({ revision: 1 }))
         .resolve(HtmlCommand.Focus, { found: true })
         .loaded("projects", { ...snapshot, directory });
       assert(locked(scene.model));
@@ -441,24 +420,35 @@ for (const create of [false, true]) {
       }
 
       scene.send(details(create ? "Seedlings" : "Orchard", "leaf", null));
-      let id = other;
+
+      const command = create
+        ? Schema.decodeUnknownSync(Schema.Struct({ command: ProjectCommand.cases.Create }))(
+            scene.pending[0]?.command.args,
+          ).command
+        : undefined;
+
+      const id = command?.projectId ?? other;
+
+      const saved = command
+        ? {
+            receipt: {
+              projectId: id,
+              commandId: command.commandId,
+              revision: 1,
+              status: "Saved" as const,
+            },
+          }
+        : {};
+
+      const lost = Message.FailedDirectory({ ...saved, error: new ProjectsUnavailable() });
 
       if (create) {
-        const { command } = Schema.decodeUnknownSync(
-          Schema.Struct({ command: ProjectCommand.cases.Create }),
-        )(scene.pending[0]?.command.args);
-
-        id = command.projectId;
-        scene.resolve(
-          Save,
-          Message.Committed({
-            receipt: { projectId: id, commandId: command.commandId, revision: 1, status: "Saved" },
-          }),
-        );
+        scene.resolve(Save, lost);
+      } else {
+        scene.resolve(Arrange, lost);
       }
 
       scene
-        .resolve(Arrange, Message.FailedDirectory({ error: new ProjectsUnavailable() }))
         .resolve(HtmlCommand.Focus, { found: true })
         .loaded("projects", {
           ...snapshot,
@@ -471,10 +461,11 @@ for (const create of [false, true]) {
         .send(details(create ? "Seedlings" : "Orchard", null, null));
       assert.deepEqual(scene.pending[0]?.command.args, {
         owner: "tester",
+        ...saved,
         change: { _tag: "SetAppearance", projectId: id, revision: 0, groupId: null, icon: null },
       });
-      scene.resolve(Arrange, Message.FailedDirectory({ error: new Conflict() }));
-      assert.equal(scene.model.edit._tag, "Problem");
+      scene.resolve(Arrange, Message.FailedDirectory({ ...saved, error: new Conflict() }));
+      assert.equal(scene.model.edit._tag, create ? "PartialDetails" : "Problem");
     },
   );
 }

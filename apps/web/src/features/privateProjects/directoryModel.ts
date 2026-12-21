@@ -16,16 +16,23 @@ import { Draft } from "./referenceDraft.ts";
 export const Snapshot = Schema.Struct({ ...ProjectSnapshot.fields, directory: ProjectDirectory });
 export type Snapshot = typeof Snapshot.Type;
 
+export const ProjectWrite = Schema.Struct({
+  command: ProjectCommand,
+  appearance: Schema.optionalKey(DirectoryChange.cases.SetAppearance),
+  remaining: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ProjectWrite = typeof ProjectWrite.Type;
+
 export const Edit = UiSchema.TaggedEnum({
   Idle: {},
   Clipboard: { success: Schema.NullOr(Schema.Boolean) },
   PartialLinks: {},
   Saving: {},
   Retryable: {
-    command: ProjectCommand,
+    write: ProjectWrite,
     reason: Schema.Literals(["Unavailable", "ProjectNotVisible"]),
   },
-  Applying: { receipt: ProjectReceipt },
+  PartialDetails: { text: Schema.String },
   Waiting: { receipt: ProjectReceipt, directoryRevision: Schema.optionalKey(Schema.Int) },
   Saved: {},
   Arranged: DirectoryReceipt.fields,
@@ -95,8 +102,9 @@ export const Model = Schema.Struct({
   page: Page,
   edit: Edit,
   managing: Schema.Boolean,
-  pending: Schema.NullOr(Schema.Union([Submission.cases.Details, Submission.cases.Directory])),
-  remaining: Schema.NullOr(Schema.Array(Schema.String)),
+  pending: Schema.NullOr(
+    Schema.Union([Submission.cases.Details, Submission.cases.Directory, Submission.cases.Links]),
+  ),
   reveal: Schema.NullOr(
     Schema.Struct({ sequence: Schema.Int, groupId: Schema.NullOr(Schema.String) }),
   ),
@@ -113,9 +121,9 @@ export const Message = UiSchema.TaggedEnum({
   Submitted: { submission: Submission },
   ChangedFeedback: { edit: Feedback },
   Committed: { receipt: ProjectReceipt },
-  Failed: { command: ProjectCommand, error: ClientError },
-  SavedDirectory: DirectoryReceipt.fields,
-  FailedDirectory: { error: ClientError },
+  Failed: { ...ProjectWrite.fields, error: ClientError },
+  SavedDirectory: { ...DirectoryReceipt.fields, receipt: Schema.optionalKey(ProjectReceipt) },
+  FailedDirectory: { error: ClientError, receipt: Schema.optionalKey(ProjectReceipt) },
 });
 export type Message = typeof Message.Type;
 
@@ -130,13 +138,11 @@ export const editorProps = { snapshot: Schema.NullOr(Snapshot), blocked: Schema.
 export const closed = {
   page: Page.Browse(),
   pending: null,
-  remaining: null,
   edit: Edit.Idle(),
 };
 
 export function locked(model: Pick<Model, "edit">) {
   return (
-    model.edit._tag === "Applying" ||
     model.edit._tag === "Uploading" ||
     model.edit._tag === "Arranged" ||
     model.edit._tag === "Saving" ||

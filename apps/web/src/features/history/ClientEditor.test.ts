@@ -1,7 +1,11 @@
-import { Redacted } from "effect";
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Deferred, Effect, Layer, Redacted, Stream } from "effect";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
+
+import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
   ClientEditor,
@@ -249,3 +253,48 @@ test("revocation confirms the specific client and reloads after a conflict", () 
       }),
     );
 });
+
+test(
+  "closing the editor leaves the submitted reader request running until the hub replies",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const reply = yield* Deferred.make<never, Denied>();
+      const finished = yield* Deferred.make<void>();
+
+      const services = Layer.effect(
+        OwnerClient,
+        makeOwnerClient(() =>
+          Effect.succeed({
+            request: () =>
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(reply)),
+                Effect.ensuring(Deferred.succeed(finished, undefined)),
+              ),
+            watch: () => Stream.die("Unexpected watch"),
+            save: () => Effect.die("Unexpected project edit"),
+            arrange: () => Effect.die("Unexpected directory change"),
+          }),
+        ),
+      );
+
+      const context = yield* Layer.build(services);
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ClientEditor, {
+          owner,
+          task: { _tag: "Connect", id: grant.id },
+          data,
+        });
+
+        yield* play.type(nameField, "Workshop");
+        yield* play.click(button("Review access"));
+        yield* play.click(button("Create token"));
+        assert(yield* Deferred.isDone(started));
+      }).pipe(Effect.scoped, Effect.provide(context));
+
+      assert.equal(yield* Deferred.isDone(finished), false);
+      yield* Deferred.fail(reply, new Denied());
+      yield* Deferred.await(finished);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

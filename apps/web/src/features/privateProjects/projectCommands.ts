@@ -4,9 +4,12 @@ import { Command, Query } from "effect/ui";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
-import { ProjectCommand } from "@fleetfrog/protocol/projects";
+import { ProjectReceipt } from "@fleetfrog/protocol/projects";
 
-import { Message, Snapshot } from "./directoryModel.ts";
+import { Message, Snapshot, ProjectWrite } from "./directoryModel.ts";
+import { nextLink } from "./projectEdits.ts";
+
+import type { OwnerConnection } from "#/rpc/OwnerClient.ts";
 
 export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
   args: { owner: Schema.String, visit: Schema.Int },
@@ -40,39 +43,64 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
   );
 }
 
+function arrange(
+  client: OwnerConnection,
+  change: DirectoryChange,
+  receipt?: typeof ProjectReceipt.Type,
+) {
+  const saved = receipt ? { receipt } : {};
+
+  return client.arrange(change).pipe(
+    Effect.map(({ revision }) => Message.SavedDirectory({ revision, ...saved })),
+    Effect.mapError((error) => Message.FailedDirectory({ error, ...saved })),
+  );
+}
+
+function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Message, Message> {
+  return client.save(write.command).pipe(
+    Effect.mapError((error) => Message.Failed({ ...write, error })),
+    Effect.flatMap((receipt): Effect.Effect<Message, Message> => {
+      if (write.appearance && receipt.status !== "Unchanged") {
+        return arrange(client, write.appearance, receipt);
+      }
+
+      const next = write.remaining && nextLink(receipt.projectId, write.remaining);
+
+      return next ? save(client, next) : Effect.succeed(Message.Committed({ receipt }));
+    }),
+  );
+}
+
 export class Save extends Command.Service<Save>()("Projects/save", {
-  args: { owner: Schema.String, command: ProjectCommand },
+  args: { owner: Schema.String, ...ProjectWrite.fields },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       OwnerClient,
       (api) =>
-        ({ owner, command }) =>
-          api.save(owner, command).pipe(
-            Effect.match({
-              onSuccess: (receipt) => Message.Committed({ receipt }),
-              onFailure: (error) => Message.Failed({ command, error }),
-            }),
-          ),
+        ({ owner, ...write }) =>
+          api.write(owner, (client) => save(client, write)).pipe(Effect.catch(Effect.succeed)),
     ),
   );
 }
+
 export class Arrange extends Command.Service<Arrange>()("Projects/arrange", {
-  args: { owner: Schema.String, change: DirectoryChange },
+  args: {
+    owner: Schema.String,
+    change: DirectoryChange,
+    receipt: Schema.optionalKey(ProjectReceipt),
+  },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       OwnerClient,
       (api) =>
-        ({ owner, change }) =>
-          api.arrange(owner, change).pipe(
-            Effect.match({
-              onSuccess: Message.SavedDirectory,
-              onFailure: (error) => Message.FailedDirectory({ error }),
-            }),
-          ),
+        ({ owner, change, receipt }) =>
+          api
+            .write(owner, (client) => arrange(client, change, receipt))
+            .pipe(Effect.catch(Effect.succeed)),
     ),
   );
 }

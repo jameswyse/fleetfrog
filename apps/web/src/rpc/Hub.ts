@@ -4,8 +4,6 @@ import {
   DateTime,
   Deferred,
   Effect,
-  Exit,
-  Fiber,
   Layer,
   Predicate,
   Result,
@@ -27,6 +25,7 @@ import {
   type DashboardError,
 } from "./dashboardClient.ts";
 import { dashboardSocket, isSchemaMismatch } from "./dashboardSocket.ts";
+import { runWrite } from "./runWrite.ts";
 import { SessionService, viewer } from "./SessionService.ts";
 
 const Snapshot = Schema.Struct({ fleet: Fleet, receivedAt: Schema.DateTimeUtc });
@@ -102,20 +101,8 @@ export function makeHubClient(
 
   const write = Effect.fn("Hub.write")(function* <A>(call: Write<A>) {
     const client = yield* connected;
-    const writing = yield* run(client, call).pipe(Effect.forkIn(scope, { startImmediately: true }));
 
-    return yield* Fiber.join(writing).pipe(
-      Effect.onInterrupt(() =>
-        Fiber.await(writing).pipe(
-          Effect.flatMap((exit) =>
-            Exit.isSuccess(exit)
-              ? Effect.logInfo("The hub confirmed a write after the page closed.")
-              : Effect.logWarning("A write failed or went unconfirmed after the page closed."),
-          ),
-          Effect.forkIn(scope),
-        ),
-      ),
-    );
+    return yield* runWrite(scope, run(client, call));
   });
 
   function watch<A>(open: (rpc: DashboardClient) => Stream.Stream<A>) {

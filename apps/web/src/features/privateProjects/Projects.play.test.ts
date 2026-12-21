@@ -3,14 +3,31 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { Projects } from "./Projects.ts";
 import { other, projectId, snapshot } from "./testProjects.ts";
 
+import type { ProjectCommand } from "@fleetfrog/protocol/projects";
+
 import type { Snapshot } from "./directoryModel.ts";
+
+function projectLayer(
+  operations: Pick<OwnerConnection, "watch" | "save"> & { arrange?: OwnerConnection["arrange"] },
+) {
+  return Layer.effect(
+    OwnerClient,
+    makeOwnerClient(() =>
+      Effect.succeed({
+        request: () => Effect.die("Unexpected read"),
+        arrange: () => Effect.die("Unexpected directory change"),
+        ...operations,
+      }),
+    ),
+  );
+}
 
 const owner = "tester";
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -37,6 +54,7 @@ for (const denied of [false, true]) {
         });
 
         const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+
         const selected = button("Orchard · " + projectId);
         yield* play.click(selected);
         yield* play.click("Add folder");
@@ -99,9 +117,9 @@ test(
       const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
       const appearance = yield* Deferred.make<{ revision: number }>();
 
-      const services = Layer.mock(OwnerClient, {
+      const services = projectLayer({
         watch: () => SubscriptionRef.changes(state),
-        save: (_, command) =>
+        save: (command) =>
           Effect.gen(function* () {
             const { commandId, projectId: id } = command;
             yield* SubscriptionRef.update(state, (data) => ({
@@ -116,7 +134,10 @@ test(
         arrange: () => Deferred.await(appearance),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
+        Effect.provide(yield* Layer.build(services)),
+      );
+
       yield* play.click(button("Edit project"));
       yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
       yield* play.click(HtmlLocator.role("button", { name: /Project icon/ }));
@@ -170,6 +191,7 @@ test(
       });
 
       const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+
       yield* play.click(button("1 copy of tools"));
       yield* play.click("Add service");
       yield* play.click("Cancel");
@@ -187,9 +209,9 @@ test(
     Effect.gen(function* () {
       const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
 
-      const services = Layer.mock(OwnerClient, {
+      const services = projectLayer({
         watch: () => SubscriptionRef.changes(state),
-        save: (_, command) =>
+        save: (command) =>
           Effect.gen(function* () {
             if (command._tag !== "Rename") {
               return yield* Effect.die("Expected a rename");
@@ -208,7 +230,10 @@ test(
           }),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
+        Effect.provide(yield* Layer.build(services)),
+      );
+
       const filter = HtmlLocator.role("searchbox", { name: "Search projects" });
 
       for (const name of ["Garden", "Climate"]) {
@@ -231,6 +256,7 @@ test(
       });
 
       const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+
       const list = button("Project list");
       const search = HtmlLocator.role("searchbox", { name: "Search projects" });
       const collapsed = Locator.and(list, Locator.attr("aria-expanded", "false"));
@@ -251,9 +277,9 @@ test(
   "a failed appearance save after a rename closes the picker and keeps the chosen icon",
   testEffect(() =>
     Effect.gen(function* () {
-      const services = Layer.mock(OwnerClient, {
+      const services = projectLayer({
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
-        save: (_, command) =>
+        save: (command) =>
           Effect.succeed({
             projectId: other,
             commandId: command.commandId,
@@ -263,7 +289,10 @@ test(
         arrange: () => Effect.fail(new Conflict()),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
+        Effect.provide(yield* Layer.build(services)),
+      );
+
       const icon = HtmlLocator.role("button", { name: /Project icon/ });
       const leaf = HtmlLocator.role("radio", { name: "leaf" });
       yield* play.click("Edit project");
@@ -275,6 +304,117 @@ test(
       assert(play.root.query(Locator.and(icon, Locator.attr("aria-expanded", "false"))));
       yield* play.click(icon);
       assert(HtmlLocator.checked(play.root.get(leaf)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "leaving Projects during a rename still saves the chosen appearance",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const rename = yield* Deferred.make<void>();
+      const renamed = yield* Deferred.make<void>();
+      const applied = yield* Deferred.make<string | null>();
+
+      const services = projectLayer({
+        watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+        save: (command) =>
+          Effect.gen(function* () {
+            assert.equal(command._tag, "Rename");
+            yield* Deferred.succeed(rename, undefined);
+            yield* Deferred.await(renamed).pipe(
+              Effect.onInterrupt(() => Deferred.interrupt(applied)),
+            );
+
+            return {
+              commandId: command.commandId,
+              projectId: command.projectId,
+              revision: 2,
+              status: "Saved" as const,
+            };
+          }),
+        arrange: (change) =>
+          Effect.gen(function* () {
+            assert(change._tag === "SetAppearance");
+            assert.equal(change.projectId, other);
+            yield* Deferred.succeed(applied, change.icon);
+
+            return { revision: 1 };
+          }),
+      });
+
+      const context = yield* Layer.build(services);
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(Projects, { owner });
+        yield* play.click("Edit project");
+        yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
+        yield* play.click(HtmlLocator.role("button", { name: /Project icon/ }));
+        yield* play.click(HtmlLocator.role("radio", { name: "leaf" }));
+        yield* play.click("Save changes");
+        assert(yield* Deferred.isDone(rename));
+      }).pipe(Effect.scoped, Effect.provide(context));
+      yield* Deferred.succeed(renamed, undefined);
+      assert.equal(yield* Deferred.await(applied), "leaf");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "retrying a link batch resends the failed command unchanged and continues the batch",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const repositories = ["api", "app", "web"].map((label) => ({
+        key: "remote:example.test/" + label,
+        label,
+      }));
+
+      const sent: Array<typeof ProjectCommand.cases.Link.Type> = [];
+
+      const services = projectLayer({
+        watch: () => Stream.make({ ...snapshot, repositories }).pipe(Stream.concat(Stream.never)),
+        save: (command) =>
+          Effect.gen(function* () {
+            assert(command._tag === "Link");
+            const { commandId, projectId: id, key } = command;
+            assert.equal(id, other);
+            sent.push({ ...command });
+
+            if (sent.length === 2) {
+              return yield* Effect.fail({ _tag: "ProjectNotVisible" as const, projectId: id });
+            }
+
+            if (key === "remote:example.test/web") {
+              return yield* Effect.fail(new Conflict());
+            }
+
+            return { commandId, projectId: id, revision: 2, status: "Saved" as const };
+          }),
+      });
+
+      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
+        Effect.provide(yield* Layer.build(services)),
+      );
+
+      yield* play.click(button("Link repositories"));
+
+      for (const name of [/api/, /app/, /web/]) {
+        yield* play.click(HtmlLocator.role("checkbox", { name }));
+      }
+
+      yield* play.click(button("Link repositories"));
+      yield* play.expect(Locator.text("project list is catching up")).toExist();
+      yield* play.click(button("Retry"));
+      yield* play.expect(Locator.text("Some repositories couldn’t be linked")).toExist();
+      assert.deepEqual(
+        sent.map((link) => link.key),
+        [
+          "remote:example.test/api",
+          "remote:example.test/app",
+          "remote:example.test/app",
+          "remote:example.test/web",
+        ],
+      );
+      assert.deepEqual(sent[2], sent[1]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

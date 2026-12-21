@@ -109,16 +109,16 @@ export const Projects = Html.component({
         const { owner } = $.props;
         const { page, projectId, edit } = $.model;
 
-        if (
-          !snapshotOf($.queries.projects) ||
-          (locked($.model) &&
-            !(
-              edit._tag === "Retryable" &&
-              submission._tag === "Project" &&
-              submission.command.commandId === edit.command.commandId
-            ))
-        ) {
+        if (!snapshotOf($.queries.projects)) {
           return $.model;
+        }
+
+        if (locked($.model)) {
+          return edit._tag === "Retryable" &&
+            submission._tag === "Project" &&
+            submission.command.commandId === edit.write.command.commandId
+            ? $.evolve({ edit: Edit.Saving() }).run(Save.make({ owner, ...edit.write }))
+            : $.model;
         }
 
         switch (submission._tag) {
@@ -135,7 +135,9 @@ export const Projects = Html.component({
             const next = projectId && nextLink(projectId, submission.keys);
 
             return next
-              ? $.evolve(next.change).run(Save.make({ owner, command: next.command }))
+              ? $.evolve({ ...closed, pending: submission, edit: Edit.Saving() }).run(
+                  Save.make({ owner, ...next }),
+                )
               : $.model;
           }
 
@@ -144,8 +146,10 @@ export const Projects = Html.component({
             const command = projectChange(page, projectId, name);
 
             if (command) {
+              const appearance = appearanceChange(page, submission, command.projectId);
+
               return $.evolve({ pending: submission, edit: Edit.Saving() }).run(
-                Save.make({ owner, command }),
+                Save.make({ owner, command, ...(appearance && { appearance }) }),
               );
             }
 
@@ -156,8 +160,10 @@ export const Projects = Html.component({
             return change
               ? $.evolve({
                   pending: submission,
-                  edit: created ? Edit.Applying({ receipt: created.receipt }) : Edit.Saving(),
-                }).run(Arrange.make({ owner, change }))
+                  edit: Edit.Saving(),
+                }).run(
+                  Arrange.make({ owner, change, ...(created && { receipt: created.receipt }) }),
+                )
               : $.evolve(closed).run(focusProject);
           }
 
@@ -208,8 +214,7 @@ export const Projects = Html.component({
           projectId &&
           !selected &&
           edit._tag !== "Saving" &&
-          edit._tag !== "Retryable" &&
-          edit._tag !== "Applying"
+          edit._tag !== "Retryable"
         ) {
           return $.evolve({ ...afterRemoval(snapshot), reveal: revealProject($.model) }).run(
             focusProject,
@@ -226,32 +231,31 @@ export const Projects = Html.component({
           edit: progress,
         });
       },
-      FailedDirectory: ($, { error }) => {
-        const { page, edit } = $.model;
+      FailedDirectory: ($, { error, receipt }) => {
+        const { page } = $.model;
 
         if (error._tag === "Denied") {
           return {
             ...initial,
             edit: Edit.Denied({
-              saved:
-                edit._tag === "Applying" ? (page._tag === "Create" ? "Created" : "Renamed") : null,
+              saved: receipt ? (page._tag === "Create" ? "Created" : "Renamed") : null,
             }),
           };
         }
 
-        return $.evolve(directoryFailure($.model, error)).run(focusStatus);
+        return $.evolve(directoryFailure($.model, error, receipt)).run(focusStatus);
       },
-      SavedDirectory: ($, { revision }) => {
-        const { edit, page } = $.model;
+      SavedDirectory: ($, { revision, receipt }) => {
+        const { page } = $.model;
         const current = snapshotOf($.queries.projects);
         const visit = $.model.visit + 1;
         const reveal = revealProject($.model);
 
         if (
-          edit._tag === "Applying" &&
+          receipt &&
           (!current ||
             current.directory.revision < revision ||
-            saved(current, edit.receipt)._tag === "Waiting")
+            saved(current, receipt)._tag === "Waiting")
         ) {
           const creating = page._tag === "Create";
 
@@ -260,7 +264,7 @@ export const Projects = Html.component({
             visit,
             reveal,
             page: creating ? page : Page.Browse(),
-            edit: Edit.Waiting({ receipt: edit.receipt, directoryRevision: revision }),
+            edit: Edit.Waiting({ receipt, directoryRevision: revision }),
           }).run(creating ? focusStatus : focusProject);
         }
 
@@ -268,7 +272,7 @@ export const Projects = Html.component({
           ...closed,
           visit,
           reveal,
-          projectId: edit._tag === "Applying" ? edit.receipt.projectId : $.model.projectId,
+          projectId: receipt?.projectId ?? $.model.projectId,
           page: $.props.groups ? Page.Groups() : Page.Browse(),
           edit:
             current && current.directory.revision >= revision
@@ -277,8 +281,7 @@ export const Projects = Html.component({
         }).run(focusProject);
       },
       Committed: ($, { receipt }) => {
-        const { page, remaining, pending } = $.model;
-        const { owner } = $.props;
+        const { page, pending } = $.model;
         const creating = page._tag === "Create";
         const snapshot = snapshotOf($.queries.projects);
 
@@ -292,17 +295,8 @@ export const Projects = Html.component({
           );
         }
 
-        if (receipt.status === "Unchanged" && !remaining) {
+        if (receipt.status === "Unchanged" && pending?._tag !== "Links") {
           return $.evolve({ edit: Edit.Unchanged() }).run(focusStatus);
-        }
-
-        const change =
-          pending?._tag === "Details" && appearanceChange(page, pending, receipt.projectId);
-
-        if (change) {
-          return $.evolve({ edit: Edit.Applying({ receipt }) }).run(
-            Arrange.make({ owner, change }),
-          );
         }
 
         const edit = saved(snapshot, receipt);
@@ -316,21 +310,18 @@ export const Projects = Html.component({
           return $.evolve({ edit, reveal, managing: false }).run(focusStatus);
         }
 
-        const next = remaining && nextLink(receipt.projectId, remaining);
-
-        return next
-          ? $.evolve(next.change).run(Save.make({ owner, command: next.command }))
-          : $.evolve({
-              ...closed,
-              projectId: receipt.projectId,
-              edit,
-              reveal,
-              managing: !creating && $.model.managing,
-            }).run(focusProject);
+        return $.evolve({
+          ...closed,
+          projectId: receipt.projectId,
+          edit,
+          reveal,
+          managing: !creating && $.model.managing,
+        }).run(focusProject);
       },
-      Failed: ($, { command, error }) => {
+      Failed: ($, { _tag, error, ...write }) => {
+        const { command } = write;
         const snapshot = snapshotOf($.queries.projects);
-        const edit = rejection(command, error);
+        const edit = rejection(write, error);
 
         if (edit._tag === "Denied") {
           return { ...initial, edit };
@@ -348,7 +339,10 @@ export const Projects = Html.component({
           );
         }
 
-        if ($.model.remaining && (edit._tag === "Conflict" || edit._tag === "Invalid")) {
+        if (
+          $.model.pending?._tag === "Links" &&
+          (edit._tag === "Conflict" || edit._tag === "Invalid")
+        ) {
           return $.evolve({ ...closed, edit: Edit.PartialLinks() }).run(focusStatus);
         }
 

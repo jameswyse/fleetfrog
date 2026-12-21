@@ -1,4 +1,13 @@
-import { type Cause, Context, Effect, Layer, Schema, ScopedCache, Stream } from "effect";
+import {
+  type Cause,
+  type Scope,
+  Context,
+  Effect,
+  Layer,
+  Schema,
+  ScopedCache,
+  Stream,
+} from "effect";
 
 import { makeClient, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import {
@@ -9,6 +18,8 @@ import {
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+
+import { runWrite } from "./runWrite.ts";
 
 import type { RpcClientError } from "effect/rpc";
 
@@ -36,43 +47,64 @@ function connectionError<E extends ClientError>(
     : error;
 }
 
-const makeOwnerClient = Effect.gen(function* () {
-  const clients = yield* ScopedCache.make({
-    capacity: 1,
-    lookup: (owner: string) => makeClient({ url: "", headers: { "x-fleetfrog-owner": owner } }),
-  });
-
-  const request = Effect.fn("OwnerClient.request")(
-    <A, E extends ClientError | RpcClientError.RpcClientError>(
-      owner: string,
-      call: (client: Client) => Effect.Effect<A, E>,
-    ) =>
-      ScopedCache.get(clients, owner).pipe(
-        Effect.flatMap(call),
-        Effect.timeout("15 seconds"),
-        Effect.mapError(connectionError),
-      ),
+function connection(client: Client) {
+  const request = Effect.fn("OwnerClient.call")(
+    <A>(call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>) =>
+      call(client).pipe(Effect.timeout("15 seconds"), Effect.mapError(connectionError)),
   );
 
   return {
     request,
+    watch: () =>
+      client("WatchProjects", {}).pipe(
+        Stream.mapError(connectionError),
+        Stream.withSpan("OwnerClient.watch"),
+      ),
+    save: ({ _tag, ...payload }: ProjectCommand) => request((rpc) => rpc(_tag, payload)),
+    arrange: ({ _tag, ...payload }: DirectoryChange) => request((rpc) => rpc(_tag, payload)),
+  };
+}
+
+export type OwnerConnection = ReturnType<typeof connection>;
+
+export const makeOwnerClient = Effect.fnUntraced(function* (
+  lookup: (owner: string) => Effect.Effect<OwnerConnection, never, Scope.Scope>,
+) {
+  const scope = yield* Effect.scope;
+  const clients = yield* ScopedCache.make({ capacity: 1, lookup });
+
+  const request = Effect.fn("OwnerClient.request")(
+    <A>(
+      owner: string,
+      call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
+    ) => ScopedCache.get(clients, owner).pipe(Effect.flatMap((client) => client.request(call))),
+  );
+
+  const write = Effect.fn("OwnerClient.write")(function* <A, E>(
+    owner: string,
+    call: (client: OwnerConnection) => Effect.Effect<A, E>,
+  ) {
+    const client = yield* ScopedCache.get(clients, owner);
+
+    return yield* runWrite(scope, call(client));
+  });
+
+  return {
+    request,
+    write,
     watch: (owner: string) =>
-      Stream.unwrap(
-        Effect.map(ScopedCache.get(clients, owner), (client) => client("WatchProjects", {})),
-      ).pipe(Stream.mapError(connectionError), Stream.withSpan("OwnerClient.watch")),
-    save: Effect.fn("OwnerClient.save")((owner: string, { _tag, ...payload }: ProjectCommand) =>
-      request(owner, (client) => client(_tag, payload)),
-    ),
-    arrange: Effect.fn("OwnerClient.arrange")(
-      (owner: string, { _tag, ...payload }: DirectoryChange) =>
-        request(owner, (client) => client(_tag, payload)),
-    ),
+      Stream.unwrap(Effect.map(ScopedCache.get(clients, owner), (client) => client.watch())),
   };
 });
 
 export class OwnerClient extends Context.Service<
   OwnerClient,
-  Effect.Success<typeof makeOwnerClient>
+  Effect.Success<ReturnType<typeof makeOwnerClient>>
 >()("web/OwnerClient") {
-  static readonly layer = Layer.effect(this, makeOwnerClient);
+  static readonly layer = Layer.effect(
+    this,
+    makeOwnerClient((owner) =>
+      makeClient({ url: "", headers: { "x-fleetfrog-owner": owner } }).pipe(Effect.map(connection)),
+    ),
+  );
 }

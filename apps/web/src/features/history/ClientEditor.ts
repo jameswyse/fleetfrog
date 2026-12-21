@@ -69,26 +69,23 @@ export class SaveAccess extends Command.Service<SaveAccess>()("ClientEditor/save
           const onFailure = (error: ClientError) =>
             ClientMessage.Failed({ reason: historyFailure(error) });
 
-          return input._tag === "IssueReader"
-            ? api
-                .request(owner, (client) => {
-                  const { _tag, ...payload } = input;
+          return api
+            .write(owner, ({ request }): Effect.Effect<typeof ClientMessage.Type, ClientError> => {
+              if (input._tag === "IssueReader") {
+                const { _tag, ...payload } = input;
 
-                  return client(_tag, payload);
-                })
-                .pipe(
-                  Effect.match({
-                    onSuccess: ({ id, token }) => ClientMessage.Issued({ id, token }),
-                    onFailure,
-                  }),
-                )
-            : api
-                .request(owner, (client) => {
-                  const { _tag, ...payload } = input;
+                return request((client) => client(_tag, payload)).pipe(
+                  Effect.map(({ id, token }) => ClientMessage.Issued({ id, token })),
+                );
+              }
 
-                  return client(_tag, payload);
-                })
-                .pipe(Effect.match({ onSuccess: () => ClientMessage.Saved(), onFailure }));
+              const { _tag, ...payload } = input;
+
+              return request((client) => client(_tag, payload)).pipe(
+                Effect.as(ClientMessage.Saved()),
+              );
+            })
+            .pipe(Effect.catch((error) => Effect.succeed(onFailure(error))));
         },
     ),
   );

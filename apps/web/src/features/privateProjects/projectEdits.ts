@@ -1,6 +1,6 @@
 import { SecureRandom } from "effect/crypto";
 
-import { Edit, Page, closed, type Model, type Details } from "./directoryModel.ts";
+import { Edit, Page, type ProjectWrite, type Model, type Details } from "./directoryModel.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -18,7 +18,7 @@ export function appearanceChange(
   page: Page,
   { icon, groupId }: typeof Details.Type,
   projectId: string,
-): DirectoryChange | null {
+): typeof DirectoryChange.cases.SetAppearance.Type | null {
   const original =
     page._tag === "Details"
       ? page.originalAppearance
@@ -84,11 +84,14 @@ export function nextLink(projectId: string, keys: readonly string[]) {
     purpose: "",
   };
 
-  return { change: { ...closed, projectId, remaining, edit: Edit.Saving() }, command };
+  return { command, remaining };
 }
 
-export function directoryFailure({ page, edit, pending, visit }: Model, error: ClientError) {
-  const receipt = edit._tag === "Applying" ? edit.receipt : null;
+export function directoryFailure(
+  { page, pending, visit }: Model,
+  error: ClientError,
+  receipt?: ProjectReceipt,
+) {
   const conflict = error._tag === "Conflict";
   const changed = "The icon or group changed. Reopen the project to check the latest details.";
   const retry = { visit: visit + 1 };
@@ -115,7 +118,7 @@ export function directoryFailure({ page, edit, pending, visit }: Model, error: C
               revision: receipt.revision,
               originalAppearance: null,
             }),
-      edit: Edit.Problem({
+      edit: Edit.PartialDetails({
         text: (page._tag === "Create" ? "Project created. " : "Name saved. ") + message,
       }),
     };
@@ -141,16 +144,16 @@ export function directoryFailure({ page, edit, pending, visit }: Model, error: C
   };
 }
 
-export function rejection(command: ProjectCommand, error: ClientError) {
+export function rejection(write: ProjectWrite, error: ClientError) {
   switch (error._tag) {
     case "Denied":
       return Edit.Denied({ saved: null });
     case "ProjectNotVisible":
-      return Edit.Retryable({ command, reason: "ProjectNotVisible" });
+      return Edit.Retryable({ write, reason: "ProjectNotVisible" });
     case "ProjectsUnavailable":
     case "StorageUnavailable":
     case "ConnectionFailed":
-      return Edit.Retryable({ command, reason: "Unavailable" });
+      return Edit.Retryable({ write, reason: "Unavailable" });
     case "InvalidSelection":
       return Edit.Invalid();
     case "ProjectMissing":
@@ -173,7 +176,7 @@ export function revealProject({ reveal, pending }: Model) {
   const groupId =
     pending?._tag === "Details"
       ? pending.groupId
-      : pending?.change._tag === "SetAppearance"
+      : pending?._tag === "Directory" && pending.change._tag === "SetAppearance"
         ? pending.change.groupId
         : null;
 

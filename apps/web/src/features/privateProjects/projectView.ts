@@ -51,8 +51,7 @@ export function projectView(
 
   const creating = model.page._tag === "Create";
 
-  const savingCreation =
-    creating && (edit._tag === "Saving" || edit._tag === "Applying" || edit._tag === "Waiting");
+  const savingCreation = creating && (edit._tag === "Saving" || edit._tag === "Waiting");
 
   const waitingForCreation = !denied && model.page._tag === "Create" && edit._tag === "Waiting";
   const details = model.page._tag === "Details";
@@ -118,7 +117,7 @@ export function projectView(
             Problem: ({ text }) => text,
             Uploading: () => "Reading image…",
             Arranged: () => "Updating projects…",
-            Applying: () => (creating ? loading(h, "Creating project…") : null),
+            PartialDetails: ({ text }) => text,
             Saving: () =>
               creating ? loading(h, "Creating project…") : details ? null : "Saving changes…",
             Retryable: ({ reason }) =>
@@ -145,7 +144,7 @@ export function projectView(
         .class(action)
         .on(
           "click",
-          Message.Submitted({ submission: Submission.Project({ command: edit.command }) }),
+          Message.Submitted({ submission: Submission.Project({ command: edit.write.command }) }),
         )
         .children("Retry"),
   ];

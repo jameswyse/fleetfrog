@@ -221,12 +221,10 @@ export class SaveHistory extends Command.Service<SaveHistory>()("History/save", 
       (api) =>
         ({ owner, change }) =>
           api
-            .request(owner, (client) => {
+            .write(owner, ({ request }) => {
               const { _tag, ...input } = Redacted.value(change);
 
-              return Effect.gen(function* () {
-                yield* client(_tag, input);
-              });
+              return request<unknown>((client) => client(_tag, input));
             })
             .pipe(
               Effect.match({

@@ -27,7 +27,7 @@ const Message = UiSchema.TaggedEnum({
   Named: { name: Schema.String },
   Cancelled: {},
   ToggledIcons: {},
-  FinishedAppearanceSave: {},
+  FailedAppearanceSave: {},
   ChoseGroup: { id: Schema.NullOr(Schema.String) },
   SubmittedDetails: {},
   RequestedDelete: {},
@@ -57,7 +57,7 @@ export const ProjectEditor = Html.component({
   name: "ProjectEditor",
   props: Schema.Struct({
     ...editorProps,
-    applying: Schema.Boolean,
+    appearanceFailed: Schema.Boolean,
     page: Schema.Union([Page.cases.Details, Page.cases.Create]),
   }),
   model: Model,
@@ -87,9 +87,9 @@ export const ProjectEditor = Html.component({
       : { name: "", icon: null, groupId: page.groupId }),
   }),
   onPropsChange: (props, prev) =>
-    prev.applying && !props.applying ? Message.FinishedAppearanceSave() : undefined,
+    !prev.appearanceFailed && props.appearanceFailed ? Message.FailedAppearanceSave() : undefined,
   update: {
-    FinishedAppearanceSave: ($) => $.evolve({ picking: false }),
+    FailedAppearanceSave: ($) => $.evolve({ picking: false }),
     Named: ($, { name }) => $.evolve({ name }),
     ChangedIcon: ($, { icon }) =>
       $.evolve({ icon }).emit(EditorEvents.ChangedFeedback({ edit: Edit.Idle() })),
