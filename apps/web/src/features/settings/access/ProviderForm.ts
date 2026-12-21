@@ -1,11 +1,8 @@
 import { Effect, Option, Redacted, Schema, Stream, Struct } from "effect";
-import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
-import { sessionFailure } from "#/features/account/signInFailures.ts";
-import { Hub, WriteRejected } from "#/rpc/Hub.ts";
-import { SessionService, viewer } from "#/rpc/SessionService.ts";
+import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { AuthSettingsView, isSignInOn, OidcSummary } from "@fleetfrog/protocol/domain/user";
@@ -46,9 +43,7 @@ const Message = UiSchema.TaggedEnum({
   InvalidFields: { errors: Schema.NonEmptyArray(ErrorField) },
   Submitted: { settings: Settings },
   Failed: { message: Schema.String },
-  Saved: {},
-  Enabled: {},
-  ActivationFailed: { message: Schema.String },
+  Saved: { turnedOff: Schema.Boolean },
   RequestedSignIn: {},
 });
 
@@ -88,60 +83,32 @@ function submit({ fields }: Html.SubmitPayload) {
 }
 
 export class SaveProvider extends Command.Service<SaveProvider>()("web/SaveProvider", {
-  args: { settings: Settings, enable: Schema.Boolean, signInOn: Schema.Boolean },
+  args: { settings: Settings, enable: Schema.Boolean },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const hub = yield* Hub;
-      const session = yield* SessionService;
-
-      return ({ settings, enable, signInOn }) =>
-        hub
-          .write((client) =>
-            Effect.gen(function* () {
-              const owner = enable && signInOn ? yield* session.current : null;
-              yield* client.SetOidcSettings({
+    Effect.map(
+      Hub,
+      (hub) =>
+        ({ settings, enable }) =>
+          hub
+            .write((client) =>
+              client.SetOidcSettings({
                 settings: {
                   ...settings,
                   clientSecret:
                     settings.clientSecret === null ? null : Redacted.value(settings.clientSecret),
                 },
-              });
-
-              if (!enable) {
-                return Message.Saved();
-              }
-
-              if (!signInOn) {
-                return Message.RequestedSignIn();
-              }
-
-              if (owner?._tag !== "SignedIn" || viewer(yield* session.current) !== owner.user.id) {
-                return yield* new WriteRejected("ViewerChanged");
-              }
-
-              yield* session
-                .changeMethods({ _tag: "EnableProvider" })
-                .pipe(Effect.mapError((error) => new WriteRejected(error)));
-
-              return Message.Enabled();
-            }),
-          )
-          .pipe(
-            Effect.catchTag("WriteRejected", ({ reason }) =>
-              Effect.succeed(
-                Message.ActivationFailed({
-                  message:
-                    reason === "ViewerChanged"
-                      ? "Settings saved. You switched accounts before sign-in was enabled."
-                      : sessionFailure(reason, "changeMethods"),
-                }),
-              ),
+              }),
+            )
+            .pipe(
+              Effect.match({
+                onFailure: ({ message }) => Message.Failed({ message }),
+                onSuccess: ({ turnedOff }) =>
+                  enable && !turnedOff ? Message.RequestedSignIn() : Message.Saved({ turnedOff }),
+              }),
             ),
-            Effect.catch(({ message }) => Effect.succeed(Message.Failed({ message }))),
-          );
-    }),
+    ),
   );
 }
 
@@ -204,23 +171,17 @@ export const ProviderForm = Html.component({
               SaveProvider.make({
                 settings,
                 enable: $.props.turningOn,
-                signInOn: isSignInOn($.props.settings),
               }),
             ),
       Failed: ($, { message }) =>
         $.evolve({ pending: false, errors: [], result: message, ok: false }),
-      Saved: ($) =>
+      Saved: ($, { turnedOff }) =>
         $.evolve({
           pending: false,
-          result: "Saved. The provider answered.",
+          result: turnedOff
+            ? "Saved. OpenID Connect is off. All other sessions ended. Sign in through the provider under Authentication to turn it back on."
+            : "Saved. The provider answered.",
           ok: true,
-          ...savedFields($.model.revision),
-        }),
-      ActivationFailed: ($, { message }) =>
-        $.evolve({
-          pending: false,
-          result: message,
-          ok: false,
           ...savedFields($.model.revision),
         }),
       RequestedSignIn: ($) =>
@@ -230,10 +191,6 @@ export const ProviderForm = Html.component({
               ? Component.noop
               : Message.Failed({ message: "Couldn't start sign-in. Try again." }),
           ),
-        ),
-      Enabled: ($) =>
-        $.evolve({ pending: false, ...savedFields($.model.revision) }).run(
-          Command.asNoop(Router.push(AppRoute, AppRoute.Authentication())),
         ),
     },
     view: (h, model) => {
@@ -249,11 +206,7 @@ export const ProviderForm = Html.component({
 
       const name = field("providerName").value.trim() || "your provider";
 
-      const label = turningOn
-        ? signInOn
-          ? "Save and turn on"
-          : "Save and sign in with " + name
-        : "Save";
+      const label = turningOn ? "Save and sign in with " + name : "Save";
 
       const callback = URL.parse("/auth/oidc/callback", field("dashboardUrl").value);
       const error = (key: keyof typeof refs) => model.errors.find((e) => e.field === key)?.message;
@@ -274,8 +227,15 @@ export const ProviderForm = Html.component({
                 .class("rounded-xl border border-line bg-surface px-5 py-4 text-sm")
                 .children(
                   signInOn
-                    ? "Save your provider's details to turn on OpenID Connect."
+                    ? "Save these settings, then sign in through the provider with your admin account to turn on OpenID Connect."
                     : "Save your provider's details, then sign in through it to check it works. That turns on OpenID Connect, and you stay an admin.",
+                ),
+            !settings.overridden &&
+              settings.provider &&
+              h.p
+                .class("text-sm")
+                .children(
+                  "Changing the issuer URL, client ID, client secret or either group turns off OpenID Connect and signs out all other sessions. So does changing the dashboard URL if it changes the redirect URI. Make sure you can sign in another way first.",
                 ),
             SettingsSection(h, {
               title: "Provider",

@@ -57,6 +57,7 @@ export const SignInFailure = Schema.Literals([
   "NoEmail",
   "NotInRequiredGroup",
   "NotInAdminGroup",
+  "WrongAdminAccount",
   "EmailTaken",
 ]);
 export type SignInFailure = typeof SignInFailure.Type;
@@ -74,7 +75,6 @@ export const MethodChange = Schema.TaggedUnion({
   TurnOff: {},
   EnablePasswords: { email: Email, displayName: DisplayName, password: Password },
   DisablePasswords: {},
-  EnableProvider: {},
   DisableProvider: {},
   EnableTailscale: {},
   DisableTailscale: {},

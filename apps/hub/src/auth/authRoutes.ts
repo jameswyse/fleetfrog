@@ -1,13 +1,4 @@
-import {
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Result,
-  Schema,
-  SubscriptionRef,
-} from "effect";
+import { Duration, Effect, Layer, Option, Result, Schema, SubscriptionRef } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import {
@@ -33,6 +24,7 @@ import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions, sessionCookie, sessionCookieLifetime } from "./dashboardSessions.ts";
+import { lockoutReason, noOtherWayIn } from "./lockoutReason.ts";
 import { LoginThrottle } from "./loginThrottle.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
 import { checkPassword, hashPassword } from "./passwords.ts";
@@ -51,8 +43,7 @@ import type {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { AuthSettings, SignInSwitches, UserId } from "@fleetfrog/protocol/domain/user";
 
-import type { OidcFailure, OidcIntent } from "./oidcSignIn.ts";
-import type { UserRecord } from "./userStore.ts";
+import type { OidcFailure, OidcStart } from "./oidcSignIn.ts";
 
 const sessionJson = HttpServerResponse.schemaJson(Schema.toCodecJson(Session));
 const failureJson = HttpServerResponse.schemaJson(Schema.toCodecJson(LoginFailure));
@@ -70,10 +61,30 @@ function cookieOptions(request: HttpServerRequest.HttpServerRequest) {
 
 const forbidden = HttpServerResponse.text("Forbidden.", { status: 403 });
 
+function refuse(reason: string) {
+  return HttpServerResponse.text(reason, { status: 409 });
+}
+
+class TailscaleRejected extends Schema.TaggedError<
+  TailscaleRejected,
+  { readonly brand: unique symbol }
+>()("TailscaleRejected", {
+  reason: Schema.Literals(["Off", "NoIdentity", "InvalidEmail", "EmailTaken"]),
+}) {}
+
+const tailscaleMessages = {
+  Off: "Tailscale sign-in is off. Choose another sign-in method.",
+  NoIdentity:
+    "Open the dashboard at its Tailscale address, on a device signed in to Tailscale as you.",
+  InvalidEmail: "Use a Tailscale account with an email address as its login.",
+  EmailTaken: "Another Tailscale login already uses this email. Sign in with that account.",
+};
+
 function authResponse<R>(
   effect: Effect.Effect<
     HttpServerResponse.HttpServerResponse,
     | StorageError
+    | TailscaleRejected
     | UserNotFound
     | EmailTaken
     | LastAdmin
@@ -86,6 +97,9 @@ function authResponse<R>(
 ) {
   return effect.pipe(
     httpStorage,
+    Effect.catchTag("TailscaleRejected", ({ reason }) =>
+      Effect.succeed(refuse(tailscaleMessages[reason])),
+    ),
     Effect.catchTag("RoleManagedByGroup", () =>
       Effect.succeed(
         HttpServerResponse.text(
@@ -279,18 +293,12 @@ const logout = HttpRouter.add(
   }).pipe(authResponse),
 );
 
-function refuse(reason: string) {
-  return HttpServerResponse.text(reason, { status: 409 });
-}
-
 const tailnetAccount = Effect.fnUntraced(function* (options: { readonly admin: boolean }) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const identity = tailscaleIdentity(request);
 
   if (Option.isNone(identity)) {
-    return Result.fail(
-      "Open the dashboard at its Tailscale address, on a device signed in to Tailscale as you.",
-    );
+    return yield* new TailscaleRejected({ reason: "NoIdentity" });
   }
 
   const { name } = identity.value;
@@ -298,9 +306,7 @@ const tailnetAccount = Effect.fnUntraced(function* (options: { readonly admin: b
   const email = decodeEmail(tailnetLogin);
 
   if (Option.isNone(email)) {
-    return Result.fail(
-      `Your Tailscale login, ${tailnetLogin}, isn't an email address, which FleetFrog needs.`,
-    );
+    return yield* new TailscaleRejected({ reason: "InvalidEmail" });
   }
 
   return yield* UserStore.use((users) =>
@@ -311,13 +317,8 @@ const tailnetAccount = Effect.fnUntraced(function* (options: { readonly admin: b
       admin: options.admin,
     }),
   ).pipe(
-    Effect.map((account) => Result.succeed(account)),
     Effect.catchTag("EmailTaken", () =>
-      Effect.succeed(
-        Result.fail(
-          `Another FleetFrog user has ${email.value} as their email and signs in through another Tailscale login.`,
-        ),
-      ),
+      Effect.fail(new TailscaleRejected({ reason: "EmailTaken" })),
     ),
   );
 });
@@ -335,79 +336,23 @@ const tailscaleSignIn = HttpRouter.add(
     const auth = yield* AuthSettingsStore;
     const sessions = yield* DashboardSessions;
 
-    const result = yield* auth
-      .modifyEffect((latest) =>
-        Effect.gen(function* () {
-          if (auth.overridden || !latest.tailscale) {
-            return yield* Effect.fail("Tailscale sign-in is off.");
-          }
+    const result = yield* auth.modifyEffect((latest) =>
+      Effect.gen(function* () {
+        if (auth.overridden || !latest.tailscale) {
+          return yield* new TailscaleRejected({ reason: "Off" });
+        }
 
-          const account = yield* tailnetAccount({ admin: false });
+        const {
+          user: { id: userId },
+        } = yield* tailnetAccount({ admin: false });
 
-          if (Result.isFailure(account)) {
-            return yield* Effect.fail(account.failure);
-          }
+        return [{ userId, token: yield* sessions.start(userId) }, latest] as const;
+      }),
+    );
 
-          const userId = account.success.user.id;
-
-          return [{ userId, token: yield* sessions.start(userId) }, latest] as const;
-        }),
-      )
-      .pipe(Effect.result);
-
-    if (Result.isFailure(result)) {
-      return Predicate.isString(result.failure) ? refuse(result.failure) : yield* result.failure;
-    }
-
-    return yield* signedInResponse(result.success);
+    return yield* signedInResponse(result);
   }).pipe(authResponse),
 );
-
-const noOtherWayIn = "Turn on another way of signing in first, or turn sign-in off.";
-
-function lockoutReason(
-  settings: AuthSettings,
-  self: UserRecord,
-  method: keyof SignInSwitches,
-  { tailscaleAvailable }: { readonly tailscaleAvailable: boolean },
-) {
-  const providerName = settings.oidc?.providerName ?? "the provider";
-
-  const others = [
-    {
-      method: "passwords",
-      on: settings.passwords,
-      usable: self.passwordHash !== null,
-      fix: "set yourself a password under Users",
-    },
-    {
-      method: "provider",
-      on: settings.provider,
-      usable: self.oidc !== null,
-      fix: `sign in through ${providerName} once`,
-    },
-    {
-      method: "tailscale",
-      on: settings.tailscale && tailscaleAvailable,
-      usable: self.tailscaleLogin !== null,
-      fix: "sign in through Tailscale once",
-    },
-  ].filter((other) => other.method !== method && other.on);
-
-  if (others.length === 0) {
-    return noOtherWayIn;
-  }
-
-  if (others.some((other) => other.usable)) {
-    return null;
-  }
-
-  const without = { passwords: "a password", provider: providerName, tailscale: "Tailscale" }[
-    method
-  ];
-
-  return `You couldn't sign in again without ${without}. First, ${others.map((other) => other.fix).join(", or ")}.`;
-}
 
 const changeMethods = HttpRouter.add(
   "POST",
@@ -457,7 +402,7 @@ const changeMethods = HttpRouter.add(
         latest: AuthSettings,
       ) => Effect.Effect<
         UserId | null,
-        | string
+        | TailscaleRejected
         | StorageError
         | EmailTaken
         | LastAdmin
@@ -474,9 +419,7 @@ const changeMethods = HttpRouter.add(
               return yield* Effect.fail(forbidden);
             }
 
-            const userId = yield* prepare(latest).pipe(
-              Effect.mapError((error) => (Predicate.isString(error) ? refuse(error) : error)),
-            );
+            const userId = yield* prepare(latest);
 
             if (!isSignInOn(latest)) {
               yield* sessions.endAll;
@@ -611,20 +554,6 @@ const changeMethods = HttpRouter.add(
       case "DisablePasswords":
         return yield* turnOff("passwords");
 
-      case "EnableProvider": {
-        return yield* turnOn("provider", (latest) => {
-          if (latest.oidc === null) {
-            return Effect.fail("Set up OpenID Connect first.");
-          }
-
-          return isSignInOn(latest)
-            ? Effect.succeed(null)
-            : Effect.fail(
-                `With sign-in off, turn it on by signing in through ${latest.oidc.providerName}.`,
-              );
-        });
-      }
-
       case "DisableProvider":
         return yield* turnOff("provider");
 
@@ -637,13 +566,7 @@ const changeMethods = HttpRouter.add(
 
         return yield* turnOn("tailscale", (latest) =>
           Effect.gen(function* () {
-            const account = yield* tailnetAccount({ admin: true });
-
-            if (Result.isFailure(account)) {
-              return yield* Effect.fail(account.failure);
-            }
-
-            const { user, roleChanged } = account.success;
+            const { user, roleChanged } = yield* tailnetAccount({ admin: true });
 
             if (roleChanged && isSignInOn(latest)) {
               yield* sessions.endForUser(user.id);
@@ -679,10 +602,7 @@ function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind" | "detail"
   );
 }
 
-const toProvider = Effect.fnUntraced(function* (request: {
-  readonly intent: OidcIntent;
-  readonly redirect: string;
-}) {
+const toProvider = Effect.fnUntraced(function* (request: OidcStart) {
   const provider = yield* OidcSignIn;
   const incoming = yield* HttpServerRequest.HttpServerRequest;
 
@@ -740,7 +660,11 @@ const oidcActivate = HttpRouter.add(
       return forbidden;
     }
 
-    return yield* toProvider({ intent: "Activate", redirect: "/settings/authentication" });
+    return yield* toProvider({
+      intent: "Activate",
+      sessionHash: viewer.value._tag === "SignedIn" ? viewer.value.sessionHash : null,
+      redirect: "/settings/authentication",
+    });
   }).pipe(authResponse),
 );
 
@@ -760,7 +684,11 @@ const oidcCallback = HttpRouter.add(
       });
     }
 
-    const finished = yield* provider.finish({ url: request.url }).pipe(Effect.result);
+    const sessions = yield* DashboardSessions;
+
+    const finished = yield* provider
+      .finish({ url: request.url, state, viewer: sessions.optionalViewer(request.headers) })
+      .pipe(Effect.result);
 
     if (Result.isFailure(finished)) {
       return yield* isStorageError(finished.failure)
@@ -777,12 +705,15 @@ const oidcCallback = HttpRouter.add(
 
     const { token, redirect } = finished.success;
 
-    const response = yield* HttpServerResponse.setCookie(
-      HttpServerResponse.redirect(redirect),
-      sessionCookie,
-      token,
-      { ...cookieOptions(request), maxAge: sessionCookieLifetime },
-    );
+    const response =
+      token === null
+        ? HttpServerResponse.redirect(redirect)
+        : yield* HttpServerResponse.setCookie(
+            HttpServerResponse.redirect(redirect),
+            sessionCookie,
+            token,
+            { ...cookieOptions(request), maxAge: sessionCookieLifetime },
+          );
 
     return yield* HttpServerResponse.expireCookie(response, oidcStateCookie, {
       ...cookieOptions(request),

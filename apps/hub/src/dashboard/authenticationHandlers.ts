@@ -1,22 +1,41 @@
+import { timingSafeEqual } from "node:crypto";
+
 import { Effect, Option, Schema, Stream, SubscriptionRef } from "effect";
 
 import {
   AuthenticationRpcs,
+  CurrentViewer,
+  Forbidden,
   InvalidIcon,
   ProviderRejected,
+  viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AuthSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { OidcSignIn } from "../auth/oidcSignIn.ts";
+import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { lockoutReason } from "../auth/lockoutReason.ts";
+import { callbackUrl, OidcSignIn } from "../auth/oidcSignIn.ts";
 import { fetchProviderIcon, iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
+import { UserStore } from "../auth/userStore.ts";
+import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 
 const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
 
+function sameSecret(previous: string, next: string) {
+  const saved = Buffer.from(previous);
+  const submitted = Buffer.from(next);
+
+  return saved.length === submitted.length && timingSafeEqual(saved, submitted);
+}
+
 export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
   Effect.gen(function* () {
     const auth = yield* AuthSettingsStore;
+    const sessions = yield* DashboardSessions;
+    const users = yield* UserStore;
+    const config = yield* HubConfig;
     const oidc = yield* OidcSignIn;
     const buttonIcon = yield* ProviderIconStore;
 
@@ -43,8 +62,9 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
         Stream.zipLatest(auth.watch, SubscriptionRef.changes(buttonIcon.current)).pipe(
           Stream.map(([settings, icon]) => ({ ...settings, icon })),
         ),
-      SetOidcSettings: ({ settings: input }) =>
+      SetOidcSettings: ({ settings: input }, { headers }) =>
         Effect.gen(function* () {
+          const actor = yield* CurrentViewer;
           const current = yield* auth.current;
 
           const saved =
@@ -69,22 +89,61 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
             .check(settings)
             .pipe(Effect.mapError(({ detail }) => new ProviderRejected({ message: detail })));
 
-          const applied = yield* auth.modify((latest) =>
-            input.clientSecret !== null || sameProvider(latest.oidc, current.oidc)
-              ? [true, { ...latest, oidc: settings }]
-              : [false, latest],
+          const turnedOff = yield* auth.modifyEffect((latest) =>
+            Effect.gen(function* () {
+              const viewer = yield* sessions.viewer(headers, "write");
+
+              if (viewer._tag !== actor._tag || viewerRole(viewer) !== "admin") {
+                return yield* new Forbidden();
+              }
+
+              const previous = latest.oidc;
+
+              if (input.clientSecret === null && !sameProvider(previous, current.oidc)) {
+                return yield* new ProviderRejected({
+                  message:
+                    "Someone else changed the OpenID Connect settings while these were checked. Review them and save again.",
+                });
+              }
+
+              const disable =
+                viewer._tag === "SignedIn" &&
+                latest.provider &&
+                (previous?.issuerUrl !== settings.issuerUrl ||
+                  previous.clientId !== settings.clientId ||
+                  !sameSecret(previous.clientSecret, settings.clientSecret) ||
+                  callbackUrl(previous).href !== callbackUrl(settings).href ||
+                  previous.requiredGroup !== settings.requiredGroup ||
+                  previous.adminGroup !== settings.adminGroup);
+
+              if (disable) {
+                const self = yield* users
+                  .find(viewer.userId)
+                  .pipe(Effect.catchTag("UserNotFound", Effect.die));
+
+                const reason = lockoutReason(latest, self, "provider", {
+                  tailscaleAvailable: config.dashboardSocket !== null,
+                });
+
+                if (reason !== null) {
+                  return yield* new ProviderRejected({ message: reason });
+                }
+
+                yield* sessions.endOthers(viewer.sessionHash);
+              }
+
+              return [
+                disable,
+                { ...latest, oidc: settings, provider: latest.provider && !disable },
+              ] as const;
+            }),
           );
 
-          if (!applied) {
-            return yield* new ProviderRejected({
-              message:
-                "Someone else changed the OpenID Connect settings while these were checked. Review them and save again.",
-            });
+          if ((yield* SubscriptionRef.get(buttonIcon.current))?.source !== "uploaded") {
+            yield* useProviderIcon(settings.issuerUrl);
           }
 
-          return (yield* SubscriptionRef.get(buttonIcon.current))?.source === "uploaded"
-            ? undefined
-            : yield* useProviderIcon(settings.issuerUrl);
+          return { turnedOff };
         }).pipe(rpcStorage),
       SetProviderIcon: ({ icon }) =>
         Effect.gen(function* () {

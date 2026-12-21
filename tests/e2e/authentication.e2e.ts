@@ -280,7 +280,7 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
   screen,
   browser,
 }) => {
-  const provider = await startIdentityProvider();
+  const provider = await startIdentityProvider(adminEmail);
 
   try {
     await app.open("/settings/authentication/oidc");
@@ -310,8 +310,21 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
     await app.open("/settings/authentication");
     const providerSwitch = screen.getByRole("switch", { name: "OpenID Connect", exact: true });
     await providerSwitch.press("Enter");
+    await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
     await expect(providerSwitch).toBeChecked();
-    await expect(providerSwitch).toBeFocused();
+    await app.open("/settings/authentication/oidc");
+    await screen
+      .getByRole("textbox", { name: "Admin group (optional)", exact: true })
+      .fill("fleetfrog-users");
+    await screen.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(
+      screen.getByRole("status").filter({ hasText: "OpenID Connect is off" }),
+    ).toBeVisible();
+    await app.open("/settings/authentication");
+    await expect(providerSwitch).not.toBeChecked();
+    await providerSwitch.press("Enter");
+    await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
+    await expect(providerSwitch).toBeChecked();
     await app.clearState();
     await app.open("/login");
     await screen.getByRole("link", { name: /E2E provider/ }).click();
@@ -319,9 +332,7 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
       screen.getByRole("button", { name: "Account menu for E2E provider user", exact: true }),
     ).toBeVisible();
     await app.open("/account");
-    await expect(
-      screen.getByRole("main").getByText("provider@e2e.example.test", { exact: true }),
-    ).toBeVisible();
+    await expect(screen.getByRole("main").getByText(adminEmail, { exact: true })).toBeVisible();
     expect(new URL(await browser.url()).pathname).toBe("/account");
   } finally {
     await provider.close();

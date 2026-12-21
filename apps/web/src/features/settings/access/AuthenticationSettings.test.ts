@@ -97,8 +97,7 @@ test(
         ],
       });
       yield* page.click(HtmlLocator.role("switch", { name: "OpenID Connect" }));
-      assert.equal(page.root.query(Locator.text("Not saved")), undefined);
-      assert(page.root.query(Locator.text("Reload")));
+      assert(page.root.query(HtmlLocator.role("button", { name: "Sign in with SSO" })));
       const play = yield* HtmlPlay.make(MethodDialog, confirmation);
       yield* play.click(HtmlLocator.role("button", { name: "Turn off sign-in" }));
       assert(play.root.query(Locator.text("access its data")));
@@ -223,7 +222,7 @@ test(
 
       const turnOff = yield* active.changeMethods({ _tag: "TurnOff" }).pipe(Effect.forkChild);
       const offReply = yield* next;
-      const refresh = yield* active.refresh.pipe(Effect.forkChild);
+      const refresh = yield* active.refresh().pipe(Effect.forkChild);
       const delayed = yield* next;
       yield* Deferred.succeed(offReply, open);
       yield* Fiber.join(turnOff);
@@ -254,7 +253,7 @@ test(
       const { active, next } = yield* controlledTab;
 
       const saveDuringRefresh = Effect.fnUntraced(function* (displayName: string, result: Session) {
-        const refresh = yield* active.refresh.pipe(Effect.forkChild);
+        const refresh = yield* active.refresh().pipe(Effect.forkChild);
         const reply = yield* next;
         yield* active.replaceUser({ ...admin, displayName });
         yield* Deferred.succeed(reply, result);
@@ -394,7 +393,7 @@ test(
       const sibling = yield* tab(client);
       const active = yield* tab(client);
       delay = true;
-      const refresh = yield* active.refresh.pipe(Effect.forkChild);
+      const refresh = yield* active.refresh().pipe(Effect.forkChild);
       yield* Deferred.await(sent);
       yield* active.changeMethods({ _tag: "EnableTailscale" });
       yield* Deferred.succeed(release, undefined);

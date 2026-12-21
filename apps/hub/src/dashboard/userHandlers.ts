@@ -47,13 +47,7 @@ export const UserHandlers = UserRpcs.toLayer(
           rpcStorage,
         ),
       DeleteUser: ({ userId }) =>
-        users
-          .remove(userId)
-          .pipe(
-            Effect.andThen(dashboardSessions.endForUser(userId)),
-            sql.withTransaction,
-            rpcStorage,
-          ),
+        users.remove(userId, dashboardSessions.endForUser(userId)).pipe(rpcStorage),
     };
   }),
 );

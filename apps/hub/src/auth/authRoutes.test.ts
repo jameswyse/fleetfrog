@@ -6,9 +6,11 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { Email } from "@fleetfrog/protocol/domain/user";
-import { testEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
+import { startIdentityProvider } from "../../../../tools/e2e/oidc.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -31,6 +33,7 @@ const services = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(UserStore.layer),
   Layer.provideMerge(AuthSettingsStore.layer),
+  Layer.provideMerge(configuredStore),
   Layer.provideMerge(Layer.merge(TestDatabase, testHubConfig())),
 );
 
@@ -319,6 +322,104 @@ test(
       yield* Fiber.await(signOut);
       assert(Option.isNone(yield* Effect.option(viewer)));
       yield* Fiber.join(otherTab);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "activating a provider with passwords on requires the same admin session and account",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const provider = yield* Effect.acquireRelease(
+        Effect.promise(() => startIdentityProvider("provider@e2e.example.test")),
+        (site) => Effect.promise(site.close),
+      );
+
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+
+      const account = yield* users.create({
+        email: Email.make("provider@e2e.example.test"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: randomUUID(),
+      });
+
+      const other = yield* users.create({
+        email: Email.make("other@example.test"),
+        displayName: "Other",
+        role: "admin",
+        passwordHash: randomUUID(),
+      });
+
+      yield* auth.update((current) => ({
+        ...current,
+        passwords: true,
+        oidc: {
+          providerName: "SSO",
+          issuerUrl: provider.issuer,
+          clientId: "fleetfrog-e2e",
+          clientSecret: provider.clientSecret,
+          dashboardUrl: "http://127.0.0.1",
+          adminGroup: "fleetfrog-users",
+          requiredGroup: null,
+        },
+      }));
+      const owner = "fleetfrog_session=" + (yield* sessions.start(account.id));
+      const another = "fleetfrog_session=" + (yield* sessions.start(other.id));
+
+      const secondSession = "fleetfrog_session=" + (yield* sessions.start(account.id));
+
+      const begin = Effect.fnUntraced(function* (start: string) {
+        const response = HttpServerResponse.toWeb(
+          yield* handler.pipe(post("oidc/activate", {}, start)),
+        );
+
+        const url = response.headers.get("location");
+        const state = response.headers.get("set-cookie")?.split(";")[0];
+        assert(url && state);
+
+        const callback = yield* Effect.promise(async () =>
+          (await fetch(url, { redirect: "manual" })).headers.get("location"),
+        );
+
+        assert(callback);
+
+        return (finish: string) =>
+          handler.pipe(
+            Effect.provideService(
+              HttpServerRequest.HttpServerRequest,
+              HttpServerRequest.fromWeb(
+                new Request(callback, { headers: { cookie: finish + "; " + state } }),
+              ),
+            ),
+            Effect.map((result) => result.headers.location),
+          );
+      });
+
+      const activate = (start: string, finish: string) =>
+        begin(start).pipe(Effect.flatMap((complete) => complete(finish)));
+
+      const changed = yield* begin(owner);
+      yield* auth.update((current) => ({
+        ...current,
+        oidc: current.oidc && { ...current.oidc, providerName: "Renamed" },
+      }));
+      const expired = "/settings/authentication?failure=Expired";
+      assert.equal(yield* changed(owner), expired);
+      assert.equal(yield* activate(owner, secondSession), expired);
+      assert.equal(yield* activate(another, owner), expired);
+      assert.equal(
+        yield* activate(another, another),
+        "/settings/authentication?failure=WrongAdminAccount",
+      );
+      assert.equal((yield* auth.methods).provider, false);
+      assert.equal((yield* users.find(account.id)).oidc, null);
+      assert.equal(yield* activate(owner, owner), "/settings/authentication");
+      assert.equal((yield* auth.methods).provider, true);
+      assert.equal((yield* users.find(account.id)).oidc?.issuer, provider.issuer);
     }).pipe(Effect.provide(services)),
   ),
 );

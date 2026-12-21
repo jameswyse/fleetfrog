@@ -21,7 +21,7 @@ function hashCode(code: string) {
 export class PairingOffers extends Context.Service<
   PairingOffers,
   {
-    readonly create: Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
+    readonly create: () => Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
     readonly redeem: (code: string) => Effect.Effect<void, InvalidPairingCode>;
   }
 >()("fleetfrog/PairingOffers") {
@@ -49,7 +49,7 @@ export class PairingOffers extends Context.Service<
       });
 
       return {
-        create: Effect.gen(function* () {
+        create: Effect.fn("PairingOffers.create")(function* () {
           const offerEndpoint: AgentEndpoint = yield* endpoint;
           const now = yield* DateTime.now;
           const code = randomBytes(16).toString("base64url");

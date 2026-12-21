@@ -159,7 +159,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
             folder: trimmed,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
-      CreatePairingOffer: () => offers.create,
+      CreatePairingOffer: offers.create,
     };
   }),
 );

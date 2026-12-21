@@ -243,7 +243,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
         .attr("id", "delete-warning")
         .class("text-sm")
         .children(
-          "This permanently deletes their imported history from the hub and signs them out. Older backups may still contain their history. What they did stays in Activity.",
+          "This permanently deletes their projects and imported history from the hub and signs them out. Older backups may still contain their data. What they did stays in Activity.",
           action.user.linkedToProvider &&
             " If they can still sign in through the provider, that creates a new account for them.",
           action.user.linkedToTailscale &&
