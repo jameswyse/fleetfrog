@@ -3,7 +3,7 @@ import path from "node:path";
 import { web } from "@e2e-dev/web";
 import { chatgpt } from "e2e/oauth/chatgpt";
 
-import { sandboxDirectory } from "./tools/e2e/repositories.ts";
+import { registerFleetRunner } from "./tools/e2e/fleetDirectory.ts";
 
 import type { E2EConfig } from "e2e";
 
@@ -18,6 +18,8 @@ if (url === undefined) {
   throw new Error("Run pnpm test:e2e to start the isolated hub and agent.");
 }
 
+const directory = registerFleetRunner();
+
 export default {
   projectId: "fleetfrog-local",
   tests: ["tests/e2e/**/*.e2e.ts"],
@@ -25,7 +27,7 @@ export default {
   retries: 0,
   timeout: 120_000,
   assertionTimeout: 15_000,
-  output: `.e2e/runs/${path.basename(sandboxDirectory())}`,
+  output: `.e2e/runs/${path.basename(directory)}`,
   cache: { mode: "read-write", dir: ".e2e/cache" },
   trace: "retain-on-failure",
   reporters: ["list", "markdown"],

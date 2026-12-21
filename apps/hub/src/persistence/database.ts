@@ -21,7 +21,7 @@ export const Migrations = Layer.effectDiscard(migrate({ loader: Migrator.fromRec
 
 export const databaseUrl = Config.Redacted("FLEETFROG_DATABASE_URL");
 
-const maxMessageSize = 128 * 1024 * 1024;
+export const maxMessageSize = 128 * 1024 * 1024;
 
 const hubClient = PgClient.layerConfig({
   url: databaseUrl,

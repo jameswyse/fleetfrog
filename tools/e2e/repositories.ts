@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export const gitEnvironment = {
@@ -43,6 +43,10 @@ export function git(directory: string, ...arguments_: string[]): string {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+}
+
+export function workingTreeChanges(directory: string) {
+  return git(directory, "--no-optional-locks", "status", "--porcelain");
 }
 
 export function fixturePaths(directory: string) {
@@ -191,21 +195,4 @@ export function createRepositories(directory: string): void {
   git(filterAuthor, "commit", "-m", "Filter remote update");
   git(filterAuthor, "push", "origin", "main");
   git(fixtures.filter, "fetch", "origin");
-  writeFileSync(path.join(directory, ".fleetfrog-e2e"), "FleetFrog local test environment\n");
-}
-
-export function sandboxDirectory(): string {
-  const directory = process.env.FLEETFROG_E2E_DIR;
-
-  if (
-    directory === undefined ||
-    path.dirname(directory) !== "/tmp" ||
-    !path.basename(directory).startsWith("fleetfrog-e2e-") ||
-    readFileSync(path.join(directory, ".fleetfrog-e2e"), "utf8") !==
-      "FleetFrog local test environment\n"
-  ) {
-    throw new Error("Run the e2e suite through pnpm test:e2e to create an isolated environment.");
-  }
-
-  return directory;
 }

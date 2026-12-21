@@ -6,10 +6,11 @@ import { expect } from "e2e";
 import { Effect } from "effect";
 
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
-import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
 import { fleetSnapshot, openCheckout, switchBranch, switchMenuItem } from "./testFleet.ts";
 
-const directory = sandboxDirectory();
+const directory = fleetDirectory();
 const fixtures = fixturePaths(directory);
 
 test("[deterministic] fetch updates remote refs without changing checkout files", async ({
@@ -106,11 +107,11 @@ test("[deterministic] clone validates destination and creates a real checkout on
   await expect(dialog).toBeHidden();
   const checkout = path.join(fixtures.secondProjects, "clone-project");
   const readme = path.join(checkout, "README.md");
+  await expect.poll(() => readFileSync(readme, "utf8")).toBe("clone-project\n");
+  await expect.poll(() => git(checkout, "branch", "--show-current")).toBe("main");
   await expect
-    .poll(() => (existsSync(readme) ? readFileSync(readme, "utf8") : null))
-    .toBe("clone-project\n");
-  expect(git(checkout, "branch", "--show-current")).toBe("main");
-  expect(git(checkout, "rev-parse", "HEAD")).toBe(git(fixtures.clone, "rev-parse", "HEAD"));
+    .poll(() => git(checkout, "rev-parse", "HEAD"))
+    .toBe(git(fixtures.clone, "rev-parse", "HEAD"));
   await expect(
     screen
       .getByRole("row")
@@ -142,7 +143,9 @@ test("[deterministic] repository bulk pull lists eligible and skipped checkouts"
   await expect
     .poll(() => git(fixtures.bulk, "rev-parse", "HEAD"))
     .toBe(git(author, "rev-parse", "HEAD"));
-  expect(readFileSync(path.join(fixtures.bulk, "bulk.txt"), "utf8")).toBe("Bulk pull update\n");
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.bulk, "bulk.txt"), "utf8"))
+    .toBe("Bulk pull update\n");
 });
 
 test("[deterministic] fleet and machine pull previews leave dirty checkouts alone on cancellation", async ({

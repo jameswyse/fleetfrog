@@ -1,9 +1,31 @@
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { PgClient } from "@effect/sql-pg";
+import { Config, Deferred, Effect, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { DisposableClient, Migrations } from "./database.ts";
+import { maxMessageSize, Migrations } from "./database.ts";
 
-export const TestDatabase = Migrations.pipe(Layer.provideMerge(DisposableClient));
+const url = Config.Redacted("FLEETFROG_TEST_DATABASE_URL");
+
+export const migrateTemplate = Migrations.pipe(
+  Layer.provide(PgClient.layerConfig({ url, database: Config.succeed("fleetfrog_template") })),
+  Layer.build,
+  Effect.scoped,
+);
+
+export const TestDatabase = Layer.unwrap(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const database = "sandbox_" + randomUUID().replaceAll("-", "");
+    yield* Effect.acquireRelease(
+      sql`create database ${sql(database)} template fleetfrog_template`,
+      () => sql`drop database ${sql(database)}`.pipe(Effect.orDie),
+    );
+
+    return PgClient.layer({ url: yield* url, database, maxConnections: 4, maxMessageSize });
+  }),
+).pipe(Layer.provide(PgClient.layerConfig({ url, maxConnections: Config.succeed(1) })));
 
 export const overlapWrites = Effect.fnUntraced(function* <A, B, E, R, E2, R2>(
   first: Effect.Effect<A, E, R>,
@@ -18,11 +40,8 @@ export const overlapWrites = Effect.fnUntraced(function* <A, B, E, R, E2, R2>(
     Effect.gen(function* () {
       const value = yield* first;
       yield* Deferred.succeed(written, undefined);
-      yield* Effect.race(
-        Fiber.await(other),
-        sql`select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`.pipe(
-          Effect.repeat({ until: (locks) => locks.length > 0 }),
-        ),
+      yield* sql`select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`.pipe(
+        Effect.repeat({ until: (locks) => locks.length > 0 || other.pollUnsafe() !== undefined }),
       );
 
       yield* beforeCommit;
