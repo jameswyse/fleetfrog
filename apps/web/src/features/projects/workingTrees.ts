@@ -1,7 +1,6 @@
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
 import { mergeProof } from "../branches/branchTidying.ts";
-import { busyThreads, threadsAt } from "../t3Code/t3CodeLookup.ts";
 import { conflictedFiles } from "./checkoutSummary.ts";
 
 import type {
@@ -11,7 +10,7 @@ import type {
   LocalBranch,
   Operation,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { Machine, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
 import type { MergeProof } from "../branches/branchTidying.ts";
 
@@ -74,7 +73,6 @@ function problemOf(checkout: Checkout) {
 }
 
 function lifecycleOf(options: {
-  readonly machine: Machine;
   readonly checkout: Checkout;
   readonly merge: MergeProof | null;
   readonly ignoredBranches: ReadonlyArray<string>;
@@ -93,8 +91,7 @@ function lifecycleOf(options: {
     name !== defaultBranch &&
     !options.ignoredBranches.includes(name) &&
     git.changed.total + git.untracked.total === 0 &&
-    git.operation === null &&
-    busyThreads(options.machine, [checkout.path]).length === 0;
+    git.operation === null;
 
   if (!settled) {
     return active;
@@ -110,15 +107,11 @@ function lifecycleOf(options: {
   return (upstream?.gone === true ? { _tag: "RemoteGone" } : active) satisfies WorkingTreeLifecycle;
 }
 
-function lastActiveAt(machine: Machine, checkout: Checkout) {
-  return Math.max(
-    gitOf(checkout)?.lastCommit?.committedAt.epochMilliseconds ?? 0,
-    ...threadsAt(machine, checkout.path).map(({ updatedAt }) => updatedAt.epochMilliseconds),
-  );
+function lastActiveAt(checkout: Checkout) {
+  return gitOf(checkout)?.lastCommit?.committedAt.epochMilliseconds ?? 0;
 }
 
 function listedTree(options: {
-  readonly machine: Machine;
   readonly entry: MachineCheckout;
   readonly presence: LinkedWorktree["state"];
   readonly ignoredBranches: ReadonlyArray<string>;
@@ -140,23 +133,21 @@ function listedTree(options: {
     lifecycle:
       kind === "Linked"
         ? lifecycleOf({
-            machine: options.machine,
             checkout,
             merge,
             ignoredBranches: options.ignoredBranches,
           })
         : active,
-    lastActive: lastActiveAt(options.machine, checkout),
+    lastActive: lastActiveAt(checkout),
   };
 }
 
 function outlineClone(options: {
-  readonly machine: Machine;
   readonly path: string;
   readonly entries: ReadonlyArray<MachineCheckout>;
   readonly ignoredBranches: ReadonlyArray<string>;
 }) {
-  const { machine, ignoredBranches } = options;
+  const { ignoredBranches } = options;
   const mainEntry = options.entries.find(({ checkout }) => checkout.worktree._tag === "Main");
   const reported = mainEntry === undefined ? [] : (gitOf(mainEntry.checkout)?.worktrees ?? []);
 
@@ -166,7 +157,6 @@ function outlineClone(options: {
 
   const listed = linkedEntries.map((entry) =>
     listedTree({
-      machine,
       entry,
       presence: reported.find(({ path }) => path === entry.checkout.path)?.state ?? "Present",
       ignoredBranches,
@@ -194,7 +184,7 @@ function outlineClone(options: {
   const main =
     mainEntry === undefined
       ? null
-      : listedTree({ machine, entry: mainEntry, presence: "Present", ignoredBranches });
+      : listedTree({ entry: mainEntry, presence: "Present", ignoredBranches });
 
   const linked = [...listed, ...unlisted].toSorted(
     (left, right) => right.lastActive - left.lastActive,
@@ -220,7 +210,6 @@ function outlineClone(options: {
 }
 
 export function outlineCell(options: {
-  readonly machine: Machine;
   readonly entries: ReadonlyArray<MachineCheckout>;
   readonly ignoredBranches: ReadonlyArray<string>;
 }): ReadonlyArray<CloneOutline> {
@@ -228,7 +217,6 @@ export function outlineCell(options: {
 
   return Array.from(clones, ([path, entries]) =>
     outlineClone({
-      machine: options.machine,
       path,
       entries,
       ignoredBranches: options.ignoredBranches,

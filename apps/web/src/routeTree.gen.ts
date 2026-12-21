@@ -33,8 +33,6 @@ import { Route as AppSettingsAuthenticationUsersRouteImport } from './routes/_ap
 import { Route as AppSettingsFleetIndexRouteImport } from './routes/_app/settings/fleet/index'
 import { Route as AppSettingsFleetMachineIdRouteImport } from './routes/_app/settings/fleet/$machineId'
 import { Route as AppSettingsFleetPairRouteImport } from './routes/_app/settings/fleet/pair'
-import { Route as AppSettingsIntegrationsIndexRouteImport } from './routes/_app/settings/integrations/index'
-import { Route as AppSettingsIntegrationsT3CodeRouteImport } from './routes/_app/settings/integrations/t3-code'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -159,18 +157,6 @@ const AppSettingsFleetPairRoute = AppSettingsFleetPairRouteImport.update({
   path: '/fleet/pair',
   getParentRoute: () => AppSettingsRoute,
 } as any)
-const AppSettingsIntegrationsIndexRoute =
-  AppSettingsIntegrationsIndexRouteImport.update({
-    id: '/integrations/',
-    path: '/integrations/',
-    getParentRoute: () => AppSettingsRoute,
-  } as any)
-const AppSettingsIntegrationsT3CodeRoute =
-  AppSettingsIntegrationsT3CodeRouteImport.update({
-    id: '/integrations/t3-code',
-    path: '/integrations/t3-code',
-    getParentRoute: () => AppSettingsRoute,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -194,10 +180,8 @@ export interface FileRoutesByFullPath {
   '/settings/authentication/users': typeof AppSettingsAuthenticationUsersRoute
   '/settings/fleet/$machineId': typeof AppSettingsFleetMachineIdRoute
   '/settings/fleet/pair': typeof AppSettingsFleetPairRoute
-  '/settings/integrations/t3-code': typeof AppSettingsIntegrationsT3CodeRoute
   '/settings/authentication/': typeof AppSettingsAuthenticationIndexRoute
   '/settings/fleet/': typeof AppSettingsFleetIndexRoute
-  '/settings/integrations/': typeof AppSettingsIntegrationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -218,10 +202,8 @@ export interface FileRoutesByTo {
   '/settings/authentication/users': typeof AppSettingsAuthenticationUsersRoute
   '/settings/fleet/$machineId': typeof AppSettingsFleetMachineIdRoute
   '/settings/fleet/pair': typeof AppSettingsFleetPairRoute
-  '/settings/integrations/t3-code': typeof AppSettingsIntegrationsT3CodeRoute
   '/settings/authentication': typeof AppSettingsAuthenticationIndexRoute
   '/settings/fleet': typeof AppSettingsFleetIndexRoute
-  '/settings/integrations': typeof AppSettingsIntegrationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -247,10 +229,8 @@ export interface FileRoutesById {
   '/_app/settings/authentication/users': typeof AppSettingsAuthenticationUsersRoute
   '/_app/settings/fleet/$machineId': typeof AppSettingsFleetMachineIdRoute
   '/_app/settings/fleet/pair': typeof AppSettingsFleetPairRoute
-  '/_app/settings/integrations/t3-code': typeof AppSettingsIntegrationsT3CodeRoute
   '/_app/settings/authentication/': typeof AppSettingsAuthenticationIndexRoute
   '/_app/settings/fleet/': typeof AppSettingsFleetIndexRoute
-  '/_app/settings/integrations/': typeof AppSettingsIntegrationsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -276,10 +256,8 @@ export interface FileRouteTypes {
     | '/settings/authentication/users'
     | '/settings/fleet/$machineId'
     | '/settings/fleet/pair'
-    | '/settings/integrations/t3-code'
     | '/settings/authentication/'
     | '/settings/fleet/'
-    | '/settings/integrations/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -300,10 +278,8 @@ export interface FileRouteTypes {
     | '/settings/authentication/users'
     | '/settings/fleet/$machineId'
     | '/settings/fleet/pair'
-    | '/settings/integrations/t3-code'
     | '/settings/authentication'
     | '/settings/fleet'
-    | '/settings/integrations'
   id:
     | '__root__'
     | '/_app'
@@ -328,10 +304,8 @@ export interface FileRouteTypes {
     | '/_app/settings/authentication/users'
     | '/_app/settings/fleet/$machineId'
     | '/_app/settings/fleet/pair'
-    | '/_app/settings/integrations/t3-code'
     | '/_app/settings/authentication/'
     | '/_app/settings/fleet/'
-    | '/_app/settings/integrations/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -509,20 +483,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsFleetPairRouteImport
       parentRoute: typeof AppSettingsRoute
     }
-    '/_app/settings/integrations/': {
-      id: '/_app/settings/integrations/'
-      path: '/integrations'
-      fullPath: '/settings/integrations/'
-      preLoaderRoute: typeof AppSettingsIntegrationsIndexRouteImport
-      parentRoute: typeof AppSettingsRoute
-    }
-    '/_app/settings/integrations/t3-code': {
-      id: '/_app/settings/integrations/t3-code'
-      path: '/integrations/t3-code'
-      fullPath: '/settings/integrations/t3-code'
-      preLoaderRoute: typeof AppSettingsIntegrationsT3CodeRouteImport
-      parentRoute: typeof AppSettingsRoute
-    }
   }
 }
 
@@ -564,10 +524,8 @@ interface AppSettingsRouteChildren {
   AppSettingsAuthenticationUsersRoute: typeof AppSettingsAuthenticationUsersRoute
   AppSettingsFleetMachineIdRoute: typeof AppSettingsFleetMachineIdRoute
   AppSettingsFleetPairRoute: typeof AppSettingsFleetPairRoute
-  AppSettingsIntegrationsT3CodeRoute: typeof AppSettingsIntegrationsT3CodeRoute
   AppSettingsAuthenticationIndexRoute: typeof AppSettingsAuthenticationIndexRoute
   AppSettingsFleetIndexRoute: typeof AppSettingsFleetIndexRoute
-  AppSettingsIntegrationsIndexRoute: typeof AppSettingsIntegrationsIndexRoute
 }
 
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
@@ -578,10 +536,8 @@ const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsAuthenticationUsersRoute: AppSettingsAuthenticationUsersRoute,
   AppSettingsFleetMachineIdRoute: AppSettingsFleetMachineIdRoute,
   AppSettingsFleetPairRoute: AppSettingsFleetPairRoute,
-  AppSettingsIntegrationsT3CodeRoute: AppSettingsIntegrationsT3CodeRoute,
   AppSettingsAuthenticationIndexRoute: AppSettingsAuthenticationIndexRoute,
   AppSettingsFleetIndexRoute: AppSettingsFleetIndexRoute,
-  AppSettingsIntegrationsIndexRoute: AppSettingsIntegrationsIndexRoute,
 }
 
 const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(

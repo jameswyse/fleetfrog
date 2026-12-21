@@ -10,7 +10,7 @@ use crate::protocol::{
     Capped, Count, Head, Inspection, MissingWorktree, RemoteCheck, SizedPath, UnpushedBranch,
     WorktreeInspection, WorktreeState,
 };
-use crate::t3code::sha256_hex;
+use crate::sha256_hex;
 
 /// Ignored folders and files that tools rebuild or recreate, such as dependencies, build output
 /// and caches. Only ignored entries with these names count, so a tracked `build` folder never does.

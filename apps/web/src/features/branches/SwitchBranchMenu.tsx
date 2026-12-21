@@ -9,8 +9,6 @@ import { Menu, MenuItem } from "#/ui/Menu.tsx";
 import { hiddenTrashReason, switchSkipReason } from "../actions/actionAvailability.ts";
 import { activeRunFor } from "../actions/runLookup.ts";
 import { useStartBatch } from "../actions/useStartBatch.ts";
-import { BusyCheckoutDialog } from "../t3Code/BusyCheckoutDialog.tsx";
-import { busyThreads } from "../t3Code/t3CodeLookup.ts";
 import { BranchState } from "./BranchState.tsx";
 import { branchesInOtherWorktrees, recentFirst } from "./branchTidying.ts";
 import { SwitchBranchDialog } from "./SwitchBranchDialog.tsx";
@@ -33,9 +31,7 @@ export function SwitchBranchMenu({
 }) {
   const runs = useRuns();
   const [switching, setSwitching] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
   const { start, pending, failure } = useStartBatch();
-  const agents = busyThreads(machine, [checkout.path]);
   const current = git.head._tag === "Detached" ? null : git.head.name;
   const elsewhere = branchesInOtherWorktrees({ repository, machineId: machine.id, checkout });
   const busy = pending || activeRunFor(runs, { machineId: machine.id, checkout }) !== undefined;
@@ -70,31 +66,26 @@ export function SwitchBranchMenu({
       ? firstReason
       : null;
 
-  const switchNow = (branch: string, onStarted?: () => void) =>
-    start(
-      {
-        _tag: "Targeted",
-        runs: [
-          {
-            machineId: machine.id,
-            request: {
-              _tag: "Switch",
-              path: checkout.path,
-              branch,
-              stashChanges: false,
-              discardChanges: false,
-            },
+  const switchNow = (branch: string) =>
+    start({
+      _tag: "Targeted",
+      runs: [
+        {
+          machineId: machine.id,
+          request: {
+            _tag: "Switch",
+            path: checkout.path,
+            branch,
+            stashChanges: false,
+            discardChanges: false,
           },
-        ],
-      },
-      onStarted,
-    );
+        },
+      ],
+    });
 
   const switchTo = (branch: string) => {
     if (git.changed.total > 0) {
       setSwitching(branch);
-    } else if (agents.length > 0) {
-      setConfirming(branch);
     } else {
       switchNow(branch);
     }
@@ -194,18 +185,6 @@ export function SwitchBranchMenu({
           changedFiles={git.changed.total}
           discardUnavailable={hiddenTrashReason(repository, machine, checkout)}
           onClose={() => setSwitching(null)}
-        />
-      )}
-      {confirming !== null && (
-        <BusyCheckoutDialog
-          title={`Switch to ${confirming} while T3 Code is working?`}
-          threads={agents}
-          consequence="Switching changes the files under it to another branch's, and its agent may carry on as if it hadn't."
-          confirmLabel="Switch anyway"
-          pending={pending}
-          failure={failure}
-          onConfirm={() => switchNow(confirming, () => setConfirming(null))}
-          onClose={() => setConfirming(null)}
         />
       )}
     </>

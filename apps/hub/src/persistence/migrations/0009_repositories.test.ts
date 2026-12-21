@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer, SubscriptionRef } from "effect";
+import { DateTime, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -16,7 +16,6 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { ActivityStore } from "../../activity/activityStore.ts";
 import { CheckoutStore } from "../../catalogue/checkoutStore.ts";
 import { MachineStore } from "../../machines/machineStore.ts";
-import { IntegrationsStore } from "../../settings/integrationsStore.ts";
 import { RepositoryLayoutStore } from "../../settings/repositoryLayoutStore.ts";
 import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
 
@@ -34,8 +33,9 @@ const paired = {
   machineName: "Studio\0Mini",
 } as const;
 
-const integrations = { t3Code: { enabled: true, discoverProjects: false } };
-const previousSettings = { t3Code: { ...integrations.t3Code, projectAppearance: true } };
+const previousSettings = {
+  t3Code: { enabled: false, discoverProjects: false, projectAppearance: true },
+};
 
 const layout: RepositoryLayout = {
   sort: "updated",
@@ -71,12 +71,12 @@ const thread = {
 } as const;
 
 const status = {
-  database: "/studio/state.sqlite",
+  database: "/studio/old-db",
   server: null,
   providers: [],
   reading: {
     _tag: "Read",
-    schema: { migration: 98, name: "ActiveShellIndexIndexes" },
+    schema: { migration: 1, name: "fixture" },
     projects: [project],
     threads: [{ ...thread, projectId: project.id }],
     threadCount: 1,
@@ -132,11 +132,10 @@ const stores = Layer.mergeAll(
   MachineStore.layer,
   RepositoryLayoutStore.layer,
   ActivityStore.layer,
-  IntegrationsStore.layer,
 ).pipe(Layer.provideMerge(upgrade));
 
 test(
-  "keeps open and signed-in repository layouts, T3 discovery and folder activity on upgrade",
+  "keeps open and signed-in repository layouts and activity on upgrade",
   liveEffect(() =>
     Effect.gen(function* () {
       const layouts = yield* RepositoryLayoutStore;
@@ -145,12 +144,9 @@ test(
         layout: { ...layout, sort: "name" },
         revision: 3,
       });
-      const settings = yield* IntegrationsStore;
-      assert.deepEqual(yield* SubscriptionRef.get(settings.settings), integrations);
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(
-        yield* sql`select id from hub_events where event_json like '%"projectAppearance"%'
-        union all select id from settings where integrations_json like '%"projectAppearance"%'`,
+        yield* sql`select id from hub_events where event_json like '%"t3Code"%'`,
         [],
       );
       const activity = yield* ActivityStore;
@@ -163,7 +159,7 @@ test(
       });
 
       assert(change?._tag === "Event");
-      assert.deepEqual(change.event, { _tag: "IntegrationsChanged", integrations });
+      assert.deepEqual(change.event, { _tag: "IntegrationsChanged" });
       assert(connection?._tag === "Event");
       assert.deepEqual(connection.event, paired);
       assert(entry?._tag === "Event");
@@ -173,7 +169,7 @@ test(
 );
 
 test(
-  "keeps checkouts and busy threads while dropping T3 presentation data",
+  "keeps checkouts and clears obsolete T3 readings",
   liveEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
@@ -185,25 +181,14 @@ test(
       assert.equal(entry.checkout.placement._tag, "Repositories");
       assert.deepEqual(entry.checkout.status, { _tag: "Failed", message: "Projects" });
 
-      const reading = (yield* machines.find(machineId)).t3Code?.reading;
-      assert(reading?._tag === "Read");
-      const projects = [{ id: project.id, title: project.title, path: project.path }];
-      assert.deepEqual(reading.projects, projects);
-      assert.deepEqual(reading.threads, [thread]);
-
+      assert.equal((yield* machines.find(machineId)).info.hostname, "studio");
       const sql = yield* SqlClient.SqlClient;
-
-      const [stored] =
-        yield* sql`select t3code_json::json as status from machines where id = ${machineId}`;
-
-      assert.deepEqual(stored?.status, {
-        ...status,
-        reading: {
-          ...status.reading,
-          projects,
-          threads: [{ ...thread, updatedAt: DateTime.formatIso(thread.updatedAt) }],
-        },
-      });
+      assert.deepEqual(
+        yield* sql`select table_name, column_name from information_schema.columns
+          where table_schema = current_schema()
+          and (table_name, column_name) in (('machines', 't3code_json'), ('settings', 'integrations_json'))`,
+        [],
+      );
     }).pipe(Effect.provide(stores)),
   ),
 );

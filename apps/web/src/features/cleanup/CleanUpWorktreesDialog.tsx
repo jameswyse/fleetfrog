@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { Link } from "@tanstack/react-router";
-import { BotIcon } from "lucide-react";
 
 import { requestHub } from "#/rpc/hubConnection.ts";
 import { useHubStream } from "#/rpc/useHubStream.ts";
@@ -13,7 +12,6 @@ import { Spinner } from "#/ui/Spinner.tsx";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { useStartBatch } from "../actions/useStartBatch.ts";
-import { busyThreads, worktreeThread } from "../t3Code/t3CodeLookup.ts";
 import {
   branchDeletionRuns,
   cleanUpCheck,
@@ -144,7 +142,6 @@ export function CleanUpWorktreesDialog({
     check: cleanUpCheck({
       worktree,
       inspection: inspections.get(worktree.path) ?? { _tag: "Checking" },
-      busy: busyThreads(machine, [worktree.path]).length > 0,
       finished: finished.some(
         ({ path, branch, sha }) =>
           path === worktree.path && branch === worktree.branch && sha === worktree.sha,
@@ -235,41 +232,30 @@ export function CleanUpWorktreesDialog({
               to the Trash, where you can restore it until you empty it.
             </p>
             <ul className="max-h-[50vh] space-y-3 overflow-y-auto">
-              {checks.map(({ worktree, check }) => {
-                const thread = worktreeThread(machine, worktree.path);
-
-                return (
-                  <li key={worktree.path} className="space-y-0.5">
-                    <p className="flex items-baseline gap-2">
-                      <span className="min-w-0 truncate font-mono text-[13px] font-medium">
-                        {worktree.branch}
+              {checks.map(({ worktree, check }) => (
+                <li key={worktree.path} className="space-y-0.5">
+                  <p className="flex items-baseline gap-2">
+                    <span className="min-w-0 truncate font-mono text-[13px] font-medium">
+                      {worktree.branch}
+                    </span>
+                    <span className="shrink-0 text-xs text-ink-muted">
+                      {folderName(worktree.path)}
+                    </span>
+                  </p>
+                  <p className="text-xs text-ink-muted">
+                    {check._tag === "Checking" && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Spinner />
+                        Checking…
                       </span>
-                      <span className="shrink-0 text-xs text-ink-muted">
-                        {folderName(worktree.path)}
-                      </span>
-                    </p>
-                    {thread !== undefined && (
-                      <p className="flex items-center gap-1.5 text-xs text-ink-muted">
-                        <BotIcon aria-hidden="true" className="size-3.5 shrink-0" />
-                        <span className="sr-only">T3 Code thread: </span>
-                        <span className="min-w-0 truncate">{thread.title}</span>
-                      </p>
                     )}
-                    <p className="text-xs text-ink-muted">
-                      {check._tag === "Checking" && (
-                        <span className="inline-flex items-center gap-1.5">
-                          <Spinner />
-                          Checking…
-                        </span>
-                      )}
-                      {check._tag === "Removable" && cleanUpLosses(check.inspection)}
-                      {check._tag === "Kept" && (
-                        <span className="text-changes">Kept. {check.reason}</span>
-                      )}
-                    </p>
-                  </li>
-                );
-              })}
+                    {check._tag === "Removable" && cleanUpLosses(check.inspection)}
+                    {check._tag === "Kept" && (
+                      <span className="text-changes">Kept. {check.reason}</span>
+                    )}
+                  </p>
+                </li>
+              ))}
             </ul>
           </>
         )}

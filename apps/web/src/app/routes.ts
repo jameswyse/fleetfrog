@@ -59,8 +59,6 @@ export const AppRoute = Route.union({
   Oidc: Route.make("/settings/authentication/oidc", {
     search: { enable: Schema.optionalKey(Schema.Boolean) },
   }),
-  Integrations: Route.make("/settings/integrations"),
-  T3Code: Route.make("/settings/integrations/t3-code"),
   Fleet: Route.make("/settings/fleet"),
   Pair: Route.make("/settings/fleet/pair"),
   Machine: Route.make("/settings/fleet/:machineId", { params: { machineId: MachineId } }),
@@ -80,8 +78,6 @@ export const titles = {
   Authentication: "Authentication",
   Users: "Users",
   Oidc: "OpenID Connect",
-  Integrations: "Integrations",
-  T3Code: "T3 Code",
   Fleet: "Fleet",
   Machine: "Machine settings",
   Pair: "Pair a machine",

@@ -406,8 +406,7 @@ impl HubClient {
             AgentRequest::ReportAction {
                 update: ActionUpdate::Finished { .. },
                 ..
-            } | AgentRequest::ReportT3CodeUpdate { .. }
-                | AgentRequest::ReportUpdateFailure { .. }
+            } | AgentRequest::ReportUpdateFailure { .. }
         );
         let mut result = self.call_once(&request).await;
         let mut delay = Duration::from_secs(1);

@@ -61,7 +61,6 @@ export const tierNames = {
   git: "Git",
   cleanup: "cleanup",
   update: "update",
-  t3code: "T3 Code update",
 } satisfies Record<Tier, string>;
 
 function capitalised(text: string) {
@@ -304,8 +303,7 @@ export function describeEvent(event: HubEvent): string {
         ? `Removed every repository folder on ${machineName}`
         : `Set the repository folders on ${machineName} to ${roots.join(", ")}`,
     PollingChanged: () => "Changed the polling intervals",
-    IntegrationsChanged: ({ integrations }) =>
-      integrations.t3Code.enabled ? "Changed the T3 Code settings" : "Turned off T3 Code",
+    IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the branches to ignore when tidying",
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null

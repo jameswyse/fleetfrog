@@ -3,8 +3,6 @@ import { Dialog } from "#/ui/Dialog.tsx";
 import { plural } from "#/ui/plural.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { busyThreads } from "../t3Code/t3CodeLookup.ts";
-import { BusyThreadsNotice } from "../t3Code/T3CodeNotices.tsx";
 import { StashPopInstructions } from "./StashPopInstructions.tsx";
 import { useStartBatch } from "./useStartBatch.ts";
 
@@ -35,11 +33,6 @@ export function StashDialog({
           move into a new stash and the working tree goes back to its last commit. Ignored files
           stay where they are.
         </p>
-        <BusyThreadsNotice
-          threads={busyThreads(machine, [checkout.path])}
-          where="in this checkout"
-          consequence="Stashing takes the changes it's making out of the working tree while it works."
-        />
         <p className="text-ink-muted">
           <StashPopInstructions
             path={checkout.path}

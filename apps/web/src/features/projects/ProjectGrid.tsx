@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 
-import { BotIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, PinIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FolderIcon, PinIcon } from "lucide-react";
 
 import { useRuns } from "#/rpc/hubConnection.ts";
 import { gitHost } from "#/ui/gitHost.ts";
@@ -10,7 +10,6 @@ import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { RunActivity } from "../actions/RunActivity.tsx";
 import { activeRunOn } from "../actions/runLookup.ts";
-import { busyThreads } from "../t3Code/t3CodeLookup.ts";
 import { CellContent } from "./CellContent.tsx";
 import { cellFor } from "./cellSummary.ts";
 import { repositoryMatches } from "./checkoutSummary.ts";
@@ -146,26 +145,6 @@ function MatrixCell({
   const offline = machine.connection._tag === "Offline";
   const active = cell === null ? undefined : activeRunOn(runs, cell.entries);
 
-  const [agent] =
-    cell === null
-      ? []
-      : busyThreads(
-          machine,
-          cell.entries.map(({ checkout }) => checkout.path),
-        );
-
-  const agentActivity =
-    agent === undefined ? null : (
-      <span
-        className="mt-0.5 flex items-center justify-center gap-1 text-xs text-sync"
-        title={`T3 Code: ${agent.title}`}
-      >
-        <BotIcon aria-hidden="true" className="size-3.5" />
-        <span className="sr-only">T3 Code </span>
-        {agent.state === "Waiting" ? "Waiting for you" : "Working"}
-      </span>
-    );
-
   const selection = { repository: repository.key, machine: machine.id };
 
   return (
@@ -188,9 +167,7 @@ function MatrixCell({
               cell={cell}
               align="Center"
               activity={
-                active === undefined ? (
-                  agentActivity
-                ) : (
+                active === undefined ? null : (
                   <span className="mt-0.5 block text-xs">
                     <RunActivity run={active} layout="Inline" align="Center" />
                   </span>
