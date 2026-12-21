@@ -186,6 +186,29 @@ describe("planBatch", () => {
   );
 
   test(
+    "a repository pull includes both checkouts after a second clone is scanned",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const plan: BatchPlan = yield* planBatch(
+          { _tag: "Pull", scope: { _tag: "Repository", repositoryKey: shopKey } },
+          fleetWith([
+            { machineId: online.id, checkout: checkout("/work/shop") },
+            { machineId: online.id, checkout: checkout("/src/shop") },
+          ]),
+        );
+
+        assert.deepEqual(
+          plan.runs.map(({ request }) => request),
+          [
+            { _tag: "Pull", path: "/work/shop" },
+            { _tag: "Pull", path: "/src/shop" },
+          ],
+        );
+      }),
+    ),
+  );
+
+  test(
     "clones from the most common origin into each chosen destination",
     testEffect(() =>
       Effect.gen(function* () {

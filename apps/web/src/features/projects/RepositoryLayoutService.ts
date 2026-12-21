@@ -1,4 +1,13 @@
-import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect";
+import {
+  Context,
+  Effect,
+  Predicate,
+  Layer,
+  Schema,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { Query } from "effect/ui";
 
 import { Hub } from "#/rpc/Hub.ts";
@@ -9,7 +18,9 @@ import {
   unsavedRepositoryLayout,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-type LayoutChange = (layout: RepositoryLayout) => RepositoryLayout;
+import type { DashboardClient } from "#/rpc/dashboardClient.ts";
+
+type LayoutChange = (layout: RepositoryLayout) => RepositoryLayout | string;
 
 const broadcast = Schema.toCodecJson(
   Schema.Struct({ owner: Schema.String, saved: SavedRepositoryLayout }),
@@ -33,7 +44,11 @@ const makeLayout = Effect.gen(function* () {
   const refresh = () =>
     SubscriptionRef.set(
       state,
-      [...pending].reduce((layout, edit) => edit.update(layout), confirmed.layout),
+      [...pending].reduce((layout, edit) => {
+        const next = edit.update(layout);
+
+        return Predicate.isString(next) ? layout : next;
+      }, confirmed.layout),
     );
 
   const confirm = (saved: SavedRepositoryLayout) => {
@@ -74,7 +89,10 @@ const makeLayout = Effect.gen(function* () {
     );
   }
 
-  const persist = Effect.fn("RepositoryLayout.persist")(function* (edit: Edit) {
+  const persist = Effect.fn("RepositoryLayout.persist")(function* (
+    client: DashboardClient,
+    edit: Edit,
+  ) {
     for (let attempt = 0; attempt < 5; attempt++) {
       if (owner === null || !pending.has(edit) || viewer(yield* session.current) !== owner) {
         return yield* Effect.fail(switched);
@@ -83,16 +101,16 @@ const makeLayout = Effect.gen(function* () {
       const { layout: base, revision: expected } = confirmed;
       const layout = edit.update(base);
 
-      const result = yield* hub
-        .request((client) =>
-          client.SetRepositoryLayout({ layout, revision: expected }).pipe(
-            Effect.map(({ revision }) => ({ saved: { layout, revision }, conflict: false })),
-            Effect.catchTag("RepositoryLayoutChanged", ({ current }) =>
-              Effect.succeed({ saved: current, conflict: true }),
-            ),
-          ),
-        )
-        .pipe(Effect.mapError((error) => error.message));
+      if (Predicate.isString(layout)) {
+        return yield* Effect.fail(layout);
+      }
+
+      const result = yield* client.SetRepositoryLayout({ layout, revision: expected }).pipe(
+        Effect.map(({ revision }) => ({ saved: { layout, revision }, conflict: false })),
+        Effect.catchTag("RepositoryLayoutChanged", ({ current }) =>
+          Effect.succeed({ saved: current, conflict: true }),
+        ),
+      );
 
       if (!pending.has(edit)) {
         return yield* Effect.fail(switched);
@@ -114,12 +132,18 @@ const makeLayout = Effect.gen(function* () {
   });
 
   const change = Effect.fn("RepositoryLayout.change")(function* (update: LayoutChange) {
-    const edit = { update };
-    pending.add(edit);
-    yield* refresh().pipe(
-      Effect.andThen(persist(edit).pipe(lock.withPermits(1))),
-      Effect.ensuring(Effect.suspend(() => (pending.delete(edit) ? refresh() : Effect.void))),
-    );
+    return yield* hub
+      .write((client) =>
+        Effect.gen(function* () {
+          const edit = { update };
+          pending.add(edit);
+          yield* refresh().pipe(
+            Effect.andThen(persist(client, edit).pipe(lock.withPermits(1))),
+            Effect.ensuring(Effect.suspend(() => (pending.delete(edit) ? refresh() : Effect.void))),
+          );
+        }),
+      )
+      .pipe(Effect.mapError((error) => error.message));
   });
 
   return { change, current: SubscriptionRef.get(state), changes: SubscriptionRef.changes(state) };
