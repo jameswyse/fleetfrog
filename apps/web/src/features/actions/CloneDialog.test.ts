@@ -172,3 +172,46 @@ test("an offline machine keeps its destination editable but stays out of the clo
       }),
     );
 });
+
+function withFolder(path: string) {
+  const target = { ...other, discoveryRoots: [{ path, status: "Folder" }] } as const;
+
+  return { fleet: { ...fleet, machines: [machine, target] }, repository };
+}
+
+test("clone suggests the current repository folder when a machine is selected after a scan", () => {
+  const scene = HtmlScene.start(CloneDialog, withFolder("/work"));
+  scene.props(withFolder("/code")).click(mini);
+  assert(scene.query(HtmlLocator.role("textbox", { name: "New folder inside /code" })));
+  scene.click(clone).expectExact(
+    startBatch({
+      _tag: "Clone",
+      repositoryKey: repository.key,
+      targets: [{ machineId: other.id, destination: "/code/shop" }],
+    }),
+  );
+});
+
+test("clone keeps an edited name when its repository folder is removed and the user chooses its replacement", () => {
+  const scene = HtmlScene.start(CloneDialog, withFolder("/work"));
+  scene.click(mini).type(name, "copy").props(withFolder("/code"));
+  assert.equal(HtmlLocator.value(scene.get(name)), "copy");
+  const replacement = HtmlLocator.role("button", { name: "Use /code" });
+  assert(scene.query(replacement));
+  scene.click(clone);
+  assert(scene.query(Locator.text("Choose a folder inside")));
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.click(replacement);
+  assert.equal(scene.get(name).attrs?.["aria-invalid"], undefined);
+  assert.match(scene.pending[0]?.command.args, {
+    ref: { key: `Destination[destination-${other.id}]` },
+  });
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.click(clone).expectExact(
+    startBatch({
+      _tag: "Clone",
+      repositoryKey: repository.key,
+      targets: [{ machineId: other.id, destination: "/code/copy" }],
+    }),
+  );
+});

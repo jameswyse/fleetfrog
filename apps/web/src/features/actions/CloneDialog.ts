@@ -1,7 +1,8 @@
-import { Schema } from "effect";
+import { Record, Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { Button } from "#/ui/Button.ts";
 import { suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
 import { Fleet, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -19,6 +20,7 @@ const Message = UiSchema.TaggedEnum({
   ...formMessages,
   CheckedMachine: { id: MachineId, checked: Schema.Boolean },
   ChangedDestination: { id: MachineId, draft: Draft },
+  AcceptedFolder: { id: MachineId, draft: Draft },
 });
 
 const Model = Schema.Struct({
@@ -75,12 +77,10 @@ export const CloneDialog = Html.component({
   restore: false,
 })
   .make({
-    init: ($) => ({
+    init: () => ({
       ...ready,
       chosen: [],
-      drafts: Object.fromEntries(
-        destinations($.props).map(({ machine, draft }) => [machine.id, draft]),
-      ),
+      drafts: {},
       problems: {},
     }),
     update: {
@@ -91,6 +91,11 @@ export const CloneDialog = Html.component({
         }),
       ChangedDestination: ($, { id, draft }) =>
         $.evolve({ drafts: (drafts) => ({ ...drafts, [id]: draft }) }),
+      AcceptedFolder: ($, { id, draft }) =>
+        $.evolve({
+          drafts: (drafts) => ({ ...drafts, [id]: draft }),
+          problems: (problems) => Record.remove(problems, id),
+        }).run(HtmlCommand.focus(destinationRef.at(`destination-${id}`), () => Component.noop)),
       Submitted: ($) => {
         if ($.model.pending) {
           return $.model;
@@ -158,6 +163,11 @@ export const CloneDialog = Html.component({
                   candidates.map(({ machine, blocked, warning, draft }) => {
                     const { id } = machine;
                     const checked = model.chosen.includes(id);
+                    const value = model.drafts[id] ?? draft;
+
+                    const replaced =
+                      machine.discoveryRoots.length === 1 && value.root !== draft.root;
+
                     const problem = model.problems[id];
                     const inputId = `destination-${id}`;
 
@@ -187,10 +197,19 @@ export const CloneDialog = Html.component({
                               id: inputId,
                               label: "Destination",
                               machine,
-                              value: model.drafts[id] ?? draft,
+                              value,
                               errorId: problem === undefined ? undefined : `${inputId}-error`,
                               onChange: (next) => Message.ChangedDestination({ id, draft: next }),
                             }),
+                            replaced &&
+                              Button(h, {
+                                size: "compact",
+                                className: "mt-2 max-w-full",
+                                onPress: Message.AcceptedFolder({
+                                  id,
+                                  draft: { ...value, root: draft.root },
+                                }),
+                              }).children(h.span.class("truncate").children(`Use ${draft.root}`)),
                             problem !== undefined &&
                               h.p
                                 .attr("id", `${inputId}-error`)
