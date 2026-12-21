@@ -191,6 +191,45 @@ const tab = Effect.fnUntraced(function* (client: HttpClient.HttpClient) {
 });
 
 test(
+  "a profile save keeps its new name without hiding an account switch found by a refresh",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const requests = yield* Queue.unbounded<Deferred.Deferred<Session>>();
+
+      const client = HttpClient.make((request) =>
+        Effect.gen(function* () {
+          const reply = yield* Deferred.make<Session>();
+          yield* Queue.offer(requests, reply);
+          const session = yield* Deferred.await(reply);
+
+          return HttpClientResponse.fromWeb(request, Response.json(encodeSession(session)));
+        }),
+      ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+      const opening = yield* tab(client).pipe(Effect.forkChild);
+      yield* Deferred.succeed(yield* Queue.take(requests), signedIn);
+      const active = yield* Fiber.join(opening);
+
+      const saveDuringRefresh = Effect.fnUntraced(function* (displayName: string, result: Session) {
+        const refresh = yield* active.refresh.pipe(Effect.forkChild);
+        const reply = yield* Queue.take(requests);
+        yield* active.replaceUser({ ...admin, displayName });
+        yield* Deferred.succeed(reply, result);
+        yield* Fiber.join(refresh);
+      });
+
+      yield* saveDuringRefresh("Changed", signedIn);
+      assert.deepEqual(yield* active.current, {
+        ...signedIn,
+        user: { ...admin, displayName: "Changed" },
+      });
+      yield* saveDuringRefresh("Changed again", tailnet);
+      assert.equal((yield* active.current)._tag, "AccountChanged");
+    }),
+  ),
+);
+
+test(
   "a new sign-in hides the old account through a late settings reply and a failed lookup",
   testEffect(() =>
     Effect.gen(function* () {

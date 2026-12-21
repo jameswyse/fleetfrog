@@ -137,7 +137,12 @@ const makeSession = Effect.gen(function* () {
         return viewer(previous) === prior ? [owner !== prior, session] : [false, current];
       }
 
-      if (previous !== current) {
+      const viewerChangedDuringRefresh =
+        current._tag === "SignedIn" &&
+        viewer(previous) === current.user.id &&
+        owner !== current.user.id;
+
+      if (previous !== current && !viewerChangedDuringRefresh) {
         return [false, current];
       }
 
