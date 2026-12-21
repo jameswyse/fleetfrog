@@ -20,6 +20,30 @@ const directory = Effect.fnUntraced(function* (url: string, cookie: string) {
 const create = { _tag: "CreateGroup", name: "Garden", icon: "flower", color: "green" } as const;
 
 test(
+  "an open project watch receives a new directory group without a project edit",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { rpc, signIn, url } = yield* installation;
+      const cookie = yield* signIn("owner");
+      const client = yield* makeClient({ url, headers: { cookie } });
+
+      const snapshots = yield* client("WatchProjects", {}).pipe(
+        Stream.take(2),
+        Stream.tap((snapshot) =>
+          snapshot.directory?.groups.length === 0 ? rpc(cookie, create) : Effect.void,
+        ),
+        Stream.runCollect,
+      );
+
+      assert.match(snapshots, [
+        { directory: { groups: [] } },
+        { directory: { groups: [{ name: create.name }] } },
+      ]);
+    }),
+  ),
+);
+
+test(
   "directory settings belong to one signed-in owner and stay out of client grants",
   liveEffect(() =>
     Effect.gen(function* () {

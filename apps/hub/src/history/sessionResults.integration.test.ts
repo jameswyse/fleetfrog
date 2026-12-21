@@ -41,13 +41,25 @@ test(
   ),
 );
 
+test(
+  "replaying the first chunk returns the same import position",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, start } = yield* resultBatch;
+      const first = yield* history.append(machineId, start);
+      assert(first._tag === "Position");
+      assert.deepEqual(yield* history.append(machineId, start), first);
+    }),
+  ),
+);
+
 const partialResult = Effect.gen(function* () {
   const hub = yield* resultBatch;
   const { start, history, machineId } = hub;
 
   const first = yield* history.append(machineId, start);
   assert(first._tag === "Position");
-  assert.deepEqual(yield* history.append(machineId, start), first);
+
   let checkpoint = first.position;
 
   for (let index = 0; index < 10; index++) {
@@ -98,10 +110,19 @@ const completeResult = Effect.gen(function* () {
 
   const done = yield* history.append(machineId, finish);
   assert(done._tag === "Position");
-  assert.deepEqual(yield* history.append(machineId, finish), done);
 
-  return hub;
+  return { ...hub, finish, done };
 });
+
+test(
+  "replaying the final batch returns the completed position",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, finish, done } = yield* completeResult;
+      assert.deepEqual(yield* history.append(machineId, finish), done);
+    }),
+  ),
+);
 
 test(
   "edit access alone does not allow searching history",

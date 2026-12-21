@@ -41,7 +41,7 @@ test(
 );
 
 test(
-  "an invalid batch rolls back to its starting position",
+  "an invalid batch rolls back so the corrected batch can be retried",
   liveEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, key, position } = yield* setup;
@@ -52,6 +52,7 @@ test(
         "Held",
       );
       assert.deepEqual(yield* history.position(machineId, key), { _tag: "Position", position });
+      assert.equal((yield* history.append(machineId, start))._tag, "Position");
     }),
   ),
 );

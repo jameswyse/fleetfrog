@@ -93,7 +93,7 @@ const recordedSession = Effect.gen(function* () {
 
 const mcpHistory = Effect.gen(function* () {
   const hub = yield* recordedSession;
-  const { reader, project, key, text } = hub;
+  const { reader } = hub;
   const mcp = yield* connect(reader.env);
   const tools = yield* mcp.listTools();
 
@@ -105,19 +105,15 @@ const mcpHistory = Effect.gen(function* () {
     return mcp.callTool({ tool, arguments: args });
   };
 
-  const sessions = query("history-sessions", { project });
-  const search = query("history-search", { text, project });
-  const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
-  const totals = query("history-usage", {});
-
-  return { ...hub, query, sessions, search, read, totals };
+  return { ...hub, query };
 });
 
 test(
   "MCP lists the first question as the session preview",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { sessions, key, machineId, project, question } = yield* mcpHistory;
+      const { query, key, machineId, project, question } = yield* mcpHistory;
+      const sessions = query("history-sessions", { project });
       assert.match((yield* sessions).structuredContent, {
         sessions: [
           { session: key.session, machine: machineId, project, folder, preview: question },
@@ -132,7 +128,8 @@ test(
   "MCP search returns the character offset of a hit across import chunks",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { search, key } = yield* mcpHistory;
+      const { query, key, text, project } = yield* mcpHistory;
+      const search = query("history-search", { text, project });
       assert.match((yield* search).structuredContent, {
         hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
       });
@@ -144,7 +141,8 @@ test(
   "MCP reads a result from the requested offset with its session usage",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { read, text } = yield* mcpHistory;
+      const { query, key, text } = yield* mcpHistory;
+      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
       assert.match((yield* read).structuredContent, {
         events: [
           { ordinal: 2, event: { body: text } },
@@ -177,7 +175,8 @@ test(
   "MCP reports usage only for matching projects",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { query, totals, expected } = yield* mcpHistory;
+      const { query, expected } = yield* mcpHistory;
+      const totals = query("history-usage", {});
       assert.match((yield* query("history-usage", { project: randomUUID() })).structuredContent, {
         projects: [],
       });
@@ -190,20 +189,12 @@ test(
   "a running MCP client loses history access on revocation but keeps project access",
   liveEffect(() =>
     Effect.gen(function* () {
-      const {
-        sessions,
-        search,
-        read,
-        totals,
-        rpc,
-        owner,
-        permit,
-        reader,
-        project,
-        key,
-        text,
-        question,
-      } = yield* mcpHistory;
+      const { query, rpc, owner, permit, reader, project, key, text, question } = yield* mcpHistory;
+
+      const sessions = query("history-sessions", { project });
+      const search = query("history-search", { text, project });
+      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
+      const totals = query("history-usage", {});
 
       for (const request of [sessions, search, read, totals]) {
         assert(!(yield* request).isError);
