@@ -1,4 +1,4 @@
-import { Context, Duration, Effect, Layer, SubscriptionRef } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { FolderOutcome } from "@fleetfrog/protocol/domain/fleet";
@@ -34,7 +34,7 @@ export class FolderRequests extends Context.Service<
 
       return {
         create: Effect.fn("FolderRequests.create")(function* (machineId, path) {
-          const agent = (yield* SubscriptionRef.get(sessions.online)).get(machineId);
+          const agent = (yield* sessions.online).get(machineId);
 
           if (agent === undefined) {
             return failed("The machine is offline.");

@@ -1,0 +1,111 @@
+import { Effect, Option, Schema, Stream, SubscriptionRef } from "effect";
+
+import {
+  AuthenticationRpcs,
+  InvalidIcon,
+  ProviderRejected,
+} from "@fleetfrog/protocol/dashboard/rpcs";
+import { AuthSettings } from "@fleetfrog/protocol/domain/user";
+
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { OidcSignIn } from "../auth/oidcSignIn.ts";
+import { fetchProviderIcon, iconType, ProviderIconStore } from "../auth/providerIcon.ts";
+import { rpcStorage } from "../persistence/storageFailure.ts";
+
+const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
+
+export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
+  Effect.gen(function* () {
+    const auth = yield* AuthSettingsStore;
+    const oidc = yield* OidcSignIn;
+    const buttonIcon = yield* ProviderIconStore;
+
+    const useProviderIcon = Effect.fnUntraced(function* (issuerUrl: string) {
+      const replacing = yield* SubscriptionRef.get(buttonIcon.current);
+      const found = yield* fetchProviderIcon(issuerUrl);
+      const saved = yield* auth.current;
+
+      if (saved.oidc?.issuerUrl !== issuerUrl) {
+        return;
+      }
+
+      yield* buttonIcon.replaceIfCurrent(
+        replacing,
+        Option.match(found, {
+          onNone: () => null,
+          onSome: ({ data, mediaType }) => ({ data, mediaType, source: "provider" as const }),
+        }),
+      );
+    });
+
+    return {
+      WatchAuthSettings: () =>
+        Stream.zipLatest(auth.watch, SubscriptionRef.changes(buttonIcon.current)).pipe(
+          Stream.map(([settings, icon]) => ({ ...settings, icon })),
+        ),
+      SetOidcSettings: ({ settings: input }) =>
+        Effect.gen(function* () {
+          const current = yield* auth.current;
+
+          const saved =
+            current.oidc?.issuerUrl === input.issuerUrl && current.oidc.clientId === input.clientId
+              ? current.oidc.clientSecret
+              : null;
+
+          const clientSecret = input.clientSecret ?? saved;
+
+          if (clientSecret === null) {
+            return yield* new ProviderRejected({
+              message:
+                current.oidc === null
+                  ? "Enter the client secret."
+                  : "Enter the client secret again, since the issuer URL or client ID changed.",
+            });
+          }
+
+          const settings = { ...input, clientSecret };
+
+          yield* oidc
+            .check(settings)
+            .pipe(Effect.mapError(({ detail }) => new ProviderRejected({ message: detail })));
+
+          const applied = yield* auth.modify((latest) =>
+            input.clientSecret !== null || sameProvider(latest.oidc, current.oidc)
+              ? [true, { ...latest, oidc: settings }]
+              : [false, latest],
+          );
+
+          if (!applied) {
+            return yield* new ProviderRejected({
+              message:
+                "Someone else changed the OpenID Connect settings while these were checked. Review them and save again.",
+            });
+          }
+
+          return (yield* SubscriptionRef.get(buttonIcon.current))?.source === "uploaded"
+            ? undefined
+            : yield* useProviderIcon(settings.issuerUrl);
+        }).pipe(rpcStorage),
+      SetProviderIcon: ({ icon }) =>
+        Effect.gen(function* () {
+          if (icon === null) {
+            const { oidc: saved } = yield* auth.current;
+
+            return yield* saved === null
+              ? buttonIcon.replace(null)
+              : useProviderIcon(saved.issuerUrl);
+          }
+
+          const mediaType = iconType(icon);
+
+          if (mediaType === null) {
+            return yield* new InvalidIcon();
+          }
+
+          return yield* buttonIcon.replace({ data: icon, mediaType, source: "uploaded" });
+        }).pipe(rpcStorage),
+      SetGravatar: ({ enabled }) =>
+        auth.update((latest) => ({ ...latest, gravatar: enabled })).pipe(rpcStorage),
+    };
+  }),
+);

@@ -697,12 +697,15 @@ impl ActionRunner {
         };
         // The repository lock is taken first, so a queued action never holds a network slot.
         let lock = self.lock_for(&lock_key);
-        let Some(_repository) = unless_cancelled(cancel, lock.lock()).await else {
+        let Some(repository) = unless_cancelled(cancel, lock.lock()).await else {
             return self.interrupted(run_id, by_owner, &output).await;
         };
-        let _slot = if network {
+        let slot = if network {
             match unless_cancelled(cancel, self.0.slots.clone().acquire_owned()).await {
-                None => return self.interrupted(run_id, by_owner, &output).await,
+                None => {
+                    drop(repository);
+                    return self.interrupted(run_id, by_owner, &output).await;
+                }
                 Some(permit) => permit.ok(),
             }
         } else {
@@ -710,6 +713,7 @@ impl ActionRunner {
         };
 
         if let Some((reason, outcome)) = policy_refusal(tier) {
+            drop((slot, repository));
             return self.refuse(run_id, request, reason, outcome).await;
         }
 
@@ -721,6 +725,7 @@ impl ActionRunner {
 
         // An action that can't stop part-way can still be stopped before it starts.
         if cancel.is_cancelled() {
+            drop((slot, repository));
             return self.interrupted(run_id, by_owner, &output).await;
         }
 
@@ -735,8 +740,7 @@ impl ActionRunner {
             _ = self.report_progress(run_id, &output) => unreachable!("progress reports never end"),
         };
 
-        drop(_slot);
-        drop(_repository);
+        drop((slot, repository));
 
         let Ok(outcome) = performed else {
             return self.interrupted(run_id, by_owner, &output).await;

@@ -18,6 +18,7 @@ export type DashboardError = Failure<ReturnType<DashboardClient[keyof DashboardC
 export const unreachable = "Can't reach the hub right now. Try again once it reconnects.";
 
 const failureMessages = {
+  StorageUnavailable: "The hub couldn't access its data. Try again.",
   RepositoryLayoutChanged: "Your layout changed in another tab or device. Try again.",
   MachineNotFound: "That machine is no longer paired.",
   RepositoryNotFound: "That repository is no longer on any machine.",
