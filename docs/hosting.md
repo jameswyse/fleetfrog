@@ -75,7 +75,13 @@ Check that the machine reports to v1. Stop the foreground agent with Ctrl+C. To 
 
 ## Back up both applications
 
-If the backup must exclude a deleted project's Domain log, check that the owner's `Delete` response from `/rpc/projects` says `Saved`. A project can disappear from the dashboard while erasure is still running. If the response says `CatchingUp` or the reply was lost, retry the same request before stopping the hub. Older backups and separately retained session history can still contain project details.
+If the backup must exclude a project's Domain log, have the owner confirm erasure before stopping the hub. The project can disappear from the dashboard while erasure is still running.
+
+1. Before deleting the project, open the dashboard in Firefox and open the [Network Monitor](https://source.firefox.dev/docs/devtools-user/network_monitor/request_list/index.html). Keep it open.
+2. Delete the project in the dashboard. Select the `POST /rpc/projects` request whose JSON body has `"_tag": "Delete"`. Check the project ID.
+3. Check the response for `"status": "Saved"`. If it says `CatchingUp` or the reply was lost, right-click that request and choose **Resend**. Check the new response. Resending preserves the project ID, command ID and revision.
+
+If the owner no longer has the request or cannot confirm `Saved`, treat the backup as potentially containing the project. Older backups and separately retained session history can still contain project details.
 
 Stop client writes first. Use the same checkout and lockfile as the installation and a fresh backup directory. The command stops both applications, keeps Postgres running for the dump and leaves the applications offline.
 
