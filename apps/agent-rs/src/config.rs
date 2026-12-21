@@ -271,8 +271,12 @@ fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
         .write(true)
         .create(true)
         .truncate(false)
+        .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
         .open(&file)
+        .map_err(unavailable)?;
+    handle
+        .set_permissions(std::fs::Permissions::from_mode(0o600))
         .map_err(unavailable)?;
     handle.lock().map_err(unavailable)?;
     Ok(handle)
