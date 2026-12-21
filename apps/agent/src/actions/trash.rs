@@ -351,6 +351,8 @@ pub async fn purge_checkout(
         return Ok(skipped(SkipReason::NotInTrash));
     };
 
+    let trash = &paths::resolve_existing(trash)
+        .map_err(|error| GitError::Failed(format!("Check the trash folder at {trash}. {error}")))?;
     let checkout = store::item_checkout_path(trash, id);
     let common = paths::join(&checkout, ".git");
     let worktrees = git::read_linked_worktrees(&checkout, &common).await?;

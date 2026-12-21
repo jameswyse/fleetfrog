@@ -184,9 +184,15 @@ fn free_place(target: &str, chosen: &[String]) -> String {
 
 /// Where a folder can go, or the refusal when it can't go where it was meant to.
 fn place(target: &str, chosen: &[String], when_taken: WhenTaken) -> Result<String, ActionOutcome> {
+    let parent = paths::resolve_existing(&paths::dirname(target)).map_err(|error| {
+        failed(format!(
+            "Check the destination folder for {target}. {error}"
+        ))
+    })?;
+    let target = paths::join(&parent, &paths::basename(target));
     if let Some(clash) = chosen.iter().find(|other| match when_taken {
-        WhenTaken::Refuse => overlaps(target, other),
-        WhenTaken::Number => target != other.as_str() && paths::is_within(target, other),
+        WhenTaken::Refuse => overlaps(&target, other),
+        WhenTaken::Number => target != other.as_str() && paths::is_within(&target, other),
     }) {
         return Err(skipped(SkipReason::DestinationsClash {
             path: clash.clone(),
@@ -194,15 +200,13 @@ fn place(target: &str, chosen: &[String], when_taken: WhenTaken) -> Result<Strin
     }
 
     if when_taken == WhenTaken::Number {
-        return Ok(free_place(target, chosen));
+        return Ok(free_place(&target, chosen));
     }
 
-    if exists(target) {
-        Err(skipped(SkipReason::DestinationTaken {
-            path: target.to_string(),
-        }))
+    if exists(&target) {
+        Err(skipped(SkipReason::DestinationTaken { path: target }))
     } else {
-        Ok(target.to_string())
+        Ok(target)
     }
 }
 

@@ -1927,6 +1927,46 @@ async fn offline_worktrees_keep_their_git_data_on_permanent_deletion_and_purge()
 }
 
 #[tokio::test]
+async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
+    use crate::actions::{Context, trash};
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let trash = home.path("trash");
+    fs::create_dir_all(home.path("volume/data")).unwrap();
+    std::os::unix::fs::symlink("volume/data", &trash).unwrap();
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    for restore in [true, false] {
+        let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+            .await
+            .unwrap();
+        trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+            .await
+            .unwrap();
+        let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+        let result = if restore {
+            trash::restore_checkout(&trash, &item.id, &context).await
+        } else {
+            trash::purge_checkout(&trash, &item.id, &context).await
+        }
+        .unwrap();
+        assert!(
+            matches!(result, crate::protocol::ActionOutcome::Succeeded { .. }),
+            "{result:?}"
+        );
+        if restore {
+            assert_eq!(
+                git(&linked.path, &["branch", "--show-current"]).await,
+                "topic"
+            );
+        }
+        assert!(!std::path::Path::new(&item.worktrees[0].trashed_path).exists());
+    }
+}
+
+#[tokio::test]
 async fn moving_a_checkout_preserves_the_portability_of_relative_worktree_links() {
     use crate::actions::{Context, moves};
     let home = Sandbox::new();
@@ -1948,6 +1988,8 @@ async fn moving_a_checkout_preserves_the_portability_of_relative_worktree_links(
     let relative = fs::read_to_string(home.path("relative/.git"))
         .unwrap()
         .starts_with("gitdir: ..");
+    fs::create_dir_all(home.path("archive/volume/trees")).unwrap();
+    std::os::unix::fs::symlink("volume/trees", home.path("archive/trees")).unwrap();
     let plan = moves::plan_checkout_move(
         &main.path,
         &main.common_directory,
@@ -1970,7 +2012,7 @@ async fn moving_a_checkout_preserves_the_portability_of_relative_worktree_links(
     } else {
         "archive"
     };
-    let path = home.path(&format!("{root}/trees/relative"));
+    let path = home.path(&format!("{root}/volume/trees/relative"));
     assert_eq!(git(&path, &["branch", "--show-current"]).await, "portable");
     let listed = crate::git::list_worktrees(&home.path(&format!("{root}/main")))
         .await
