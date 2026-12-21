@@ -7,7 +7,7 @@ import { expect } from "e2e";
 import { Schema } from "effect";
 
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
-import { inheritedEnvironment } from "../../tools/e2e/environment.ts";
+import { agentBinary, inheritedEnvironment } from "../../tools/e2e/environment.ts";
 import { fixturePaths, sandboxDirectory } from "../../tools/e2e/repositories.ts";
 import { fleetSnapshot, machineSettings } from "./testFleet.ts";
 
@@ -207,7 +207,7 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
     throw new Error("The dashboard has no pairing command.");
   }
 
-  execFileSync(path.resolve("apps/agent/dist/fleetfrog"), ["pair", invitation], {
+  execFileSync(agentBinary, ["pair", invitation], {
     env: inheritedEnvironment({
       FLEETFROG_INSTANCE: "e2e",
       FLEETFROG_CONFIG_DIR: path.join(directory, "paired-agent-config"),

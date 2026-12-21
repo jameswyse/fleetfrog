@@ -88,7 +88,7 @@ The test approach is the strongest part of the repository: 402 TypeScript tests,
 
 ### 9. The T3 Code integration reads private state
 
-The [agent at the reviewed commit](https://github.com/jameswyse/fleetfrog/tree/139fee5b199914b918a37258dba82b714c1b345b/apps) has a T3 reader in `src/t3code/mod.rs` that opens T3 Code's SQLite database, its `server-runtime.json` and its provider caches, and the protocol tracks T3's migration number to detect drift. Projects, threads, discovery and the busy-thread warning all rest on that reading. The agent also updates the desktop app through the T3 server's own WebSocket protocol.
+In the [reviewed `apps` directory](https://github.com/jameswyse/fleetfrog/tree/139fee5b199914b918a37258dba82b714c1b345b/apps), the Rust agent's T3 reader in `src/t3code/mod.rs` opens T3 Code's SQLite database, its `server-runtime.json` and its provider caches, and the protocol tracks T3's migration number to detect drift. Projects, threads, discovery and the busy-thread warning all rest on that reading. The agent also updates the desktop app through the T3 server's own WebSocket protocol.
 
 T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, `t3 update`, an MCP server whose address `t3 mcp url` prints, and the descriptor at `/.well-known/t3/environment`. They don't cover what those features need. The CLI lists threads for one project at a time without a checkout path, nothing lists projects, and the MCP server needs an interactive sign-in on each machine, which an unattended agent can't do.
 
