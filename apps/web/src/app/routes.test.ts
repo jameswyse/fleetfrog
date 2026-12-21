@@ -61,3 +61,10 @@ test("a sign-in round trip keeps the fragment on the original page", () => {
 test("a failed session lookup does not discard a private page link", () => {
   assert.equal(redirectFor(parse("/projects"), "Unreachable"), null);
 });
+
+test("old repository links drop the retired T3 Code tab and keep the search", () => {
+  const route = parse("/?q=fleetfrog&tab=t3-code");
+  assert.equal(route._tag, "Repositories");
+  assert.deepEqual(route.search, { q: "fleetfrog" });
+  assert.deepEqual(parse("/?tab=about").search, { tab: "about" });
+});

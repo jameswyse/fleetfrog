@@ -39,7 +39,7 @@ export const AppRoute = Route.union({
       repo: Schema.optionalKey(RepositoryKey),
       machine: Schema.optionalKey(MachineId),
       path: Schema.optionalKey(Schema.String),
-      tab: Schema.optionalKey(Schema.Literals(["t3-code", "about"])),
+      tab: Schema.optionalKey(Schema.Literal("about")),
     },
   }),
   Projects: Route.make("/projects"),
@@ -69,7 +69,7 @@ export const AppRoute = Route.union({
 export type AppRoute = typeof AppRoute.Type;
 
 export const titles = {
-  Repositories: "Projects",
+  Repositories: "Repos",
   Account: "Appearance",
   Activity: "History",
   Running: "Running",

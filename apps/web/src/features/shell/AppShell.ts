@@ -130,7 +130,7 @@ export const AppShell = Html.component({
                     .class("flex flex-wrap gap-1")
                     .children(
                       user && link(AppRoute.Projects.href(), "Projects"),
-                      link(AppRoute.Repositories.href(), user ? "Repos" : "Projects"),
+                      link(AppRoute.Repositories.href(), "Repos"),
                       user && link(AppRoute.History.href(), "History"),
                       admin && link(AppRoute.Cleanup.href(), "Cleanup"),
                       link(AppRoute.Activity.href(), "Activity"),
