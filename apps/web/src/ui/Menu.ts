@@ -21,6 +21,8 @@ export function Menu<M, R>(
     content: View.Children<M, R>;
   },
 ) {
+  const part = h.div.forward((node) => node.attr("style", undefined));
+
   return Popover(h, {
     key: options.key,
     props: {
@@ -44,17 +46,21 @@ export function Menu<M, R>(
           .children(options.trigger),
         p
           .portal(
-            h.div.class(
-              "fixed inset-0 m-0 h-0 w-auto max-w-none max-h-none overflow-visible border-0 bg-transparent p-0 text-inherit",
+            part.class(
+              "absolute top-0 right-auto bottom-auto left-0 m-0 h-0 w-auto max-w-none max-h-none overflow-visible border-0 bg-transparent p-0 text-inherit",
             ),
           )
           ?.children(
             p
-              .positioner(h.div.class("absolute"))
+              .positioner(
+                part.class(
+                  "absolute inset-auto m-0 [--available-width:100vw] [--available-height:100vh]",
+                ),
+              )
               .children(
                 p
                   .popup(
-                    h.div.class(
+                    part.class(
                       "max-h-(--available-height) w-max max-w-[min(20rem,var(--available-width,100vw))] min-w-64 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 text-ink shadow-xl",
                     ),
                   )
