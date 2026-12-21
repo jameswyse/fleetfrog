@@ -198,10 +198,6 @@ fn rust_variants_have_examples() {
     }
     let connect = &MESSAGES["Connect"].payload;
     covered::<Tier>(connect, "capabilities.allowedTiers");
-    assert_eq!(
-        strings_at(connect, "capabilities.actions"),
-        ACTION_KINDS.into_iter().collect()
-    );
 
     let reports = &MESSAGES["Report"].payload;
     covered::<ScanReport>(reports, "report._tag");
@@ -240,4 +236,45 @@ fn git_status_reports_the_wire_file_states() {
         ));
         assert_eq!(parsed.changed.items[0].staged, state);
     }
+}
+
+#[test]
+fn commands_require_explicit_targets_and_permissions() {
+    for (tag, key) in [
+        ("Configure", "archiveFolder"),
+        ("Inspect", "worktree"),
+        ("Switch", "stashChanges"),
+        ("Switch", "discardChanges"),
+        ("RemoveWorktree", "discardChanges"),
+        ("Delete", "discardUniqueWork"),
+    ] {
+        let mut message = MESSAGES["Connect"]
+            .stream
+            .iter()
+            .find(|value| value["_tag"] == tag || value["request"]["_tag"] == tag)
+            .unwrap()
+            .clone();
+        let fields = if message["_tag"] == "RunAction" {
+            &mut message["request"]
+        } else {
+            &mut message
+        };
+        fields.as_object_mut().unwrap().remove(key).unwrap();
+        assert!(
+            serde_json::from_value::<HubCommand>(message).is_err(),
+            "{tag}.{key}"
+        );
+    }
+}
+
+#[test]
+fn history_sources_require_the_tool() {
+    let mut grant = MESSAGES["HistorySource"]
+        .success
+        .iter()
+        .find(|grant| grant.get("tool").is_some())
+        .unwrap()
+        .clone();
+    grant.as_object_mut().unwrap().remove("tool").unwrap();
+    assert!(serde_json::from_value::<HistorySource>(grant).is_err());
 }

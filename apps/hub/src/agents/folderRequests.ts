@@ -40,10 +40,6 @@ export class FolderRequests extends Context.Service<
             return failed("The machine is offline.");
           }
 
-          if (!agent.capabilities.createsFolders) {
-            return failed("The machine's agent needs updating before it can create folders.");
-          }
-
           return yield* queries.ask(machineId, (requestId) =>
             sessions.send(machineId, HubCommand.cases.CreateFolder.make({ requestId, path })),
           );

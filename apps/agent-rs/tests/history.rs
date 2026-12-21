@@ -204,7 +204,7 @@ async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
                 if matches!((round, case), (1, NewExclusion) | (2, ExclusionDuringScan)) {
                     conflicts.push(alias.clone());
                 }
-                let mut value = json!({"account":"test","owner":"one","project":"fruit","folder":folder,"conflicts":conflicts});
+                let mut value = json!({"tool":"codex","account":"test","owner":"one","project":"fruit","folder":folder,"conflicts":conflicts});
                 if matches!(case, ClaudePreview | ClaudeImport)
                     || (case == ToolChanged && round == 0)
                 {

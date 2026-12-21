@@ -88,8 +88,8 @@ unset password
 grant() {
   curl -fsS -b "$trial/cookies" --json "$1" "$FLEETFROG_HUB_URL/rpc/projects/grants"
 }
-grant '{"access":"read"}' > "$trial/reader"
-grant '{"access":"edit"}' > "$trial/editor"
+grant '{"_tag":"IssueAll","access":"read"}' > "$trial/reader"
+grant '{"_tag":"IssueAll","access":"edit"}' > "$trial/editor"
 grant '{"_tag":"List"}'
 ```
 
@@ -164,8 +164,11 @@ To change or remove a reference, use `edit-reference` or `remove-reference` with
 To [try the history dashboard](codex-history.md), keep the reader grant and both linked copies until the end of that walkthrough. When you finish, in the shell that owns the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
 
 ```sh
-grant "$(jq -c '{revoke:.id}' "$trial/reader")"
-grant "$(jq -c '{revoke:.id}' "$trial/editor")"
+for client in reader editor; do
+  id="$(jq -er .id "$trial/$client")"
+  request="$(grant '{"_tag":"List"}' | jq -ce --arg id "$id" '.[] | select(.id == $id) | {_tag:"Revoke",id,revision}')"
+  grant "$request"
+done
 ```
 
 Stop the agent. Offline copies should keep their timestamps. Change the synthetic backend's origin with `git -C "$trial/machine/Projects/backend" remote set-url origin https://example.test/moved/backend.git` and restart the agent. The old key now has no matches. Use Edit link to select the new key. The link ID and purpose should survive. Stop the processes and discard the disposable environment and its database when finished.

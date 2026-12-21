@@ -37,26 +37,8 @@ type AgentClient = RpcClient.RpcClient<RpcGroup.Rpcs<typeof AgentRpcs>>;
 const isHubCommand = Schema.is(HubCommand);
 
 const capabilities: AgentCapabilities = {
-  actions: [
-    "Fetch",
-    "Pull",
-    "Clone",
-    "Switch",
-    "Stash",
-    "Discard",
-    "DeleteBranches",
-    "RemoveWorktree",
-    "DropStashes",
-    "Archive",
-    "Unarchive",
-    "Trash",
-    "Delete",
-    "Restore",
-    "Purge",
-  ],
   allowedTiers: ["git", "cleanup", "t3code"],
   policyReadable: true,
-  createsFolders: true,
   updatesItself: false,
   updatesT3Code: true,
   updatesT3CodeApp: true,

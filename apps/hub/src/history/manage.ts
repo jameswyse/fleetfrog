@@ -66,7 +66,7 @@ export const approveSource = Effect.fnUntraced(function* (
   input: Approval,
   snapshot: ProjectSnapshot,
 ) {
-  const { machine, folder, repository, project, tool = "codex" } = input;
+  const { machine, folder, repository, project, tool } = input;
   const conflicts = sourceExclusions(snapshot, machine, input);
 
   if (!conflicts) {

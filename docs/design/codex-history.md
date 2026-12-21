@@ -21,7 +21,7 @@ projects read --project-id "$project" | jq '.links[] | .key as $repository | .co
 
 Set `repository`, `machine` and `folder` to the repository key, machine ID and absolute checkout path from one copy. Check the machine's latest scan before approving it. Sessions match by folder, so they can include work from an earlier repository at that path. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `Unavailable`. Retry after the edit appears. Keep the links stable during import.
 
-Approve one tool and checkout at a time. A request without a tool approves Codex. Approving or stopping one tool leaves the other unchanged. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
+Approve one tool and checkout at a time. Set `tool` to `codex` or `claude-code`. Approving or stopping one tool leaves the other unchanged. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
 
 The paired agent receives possible exclusions from the owner's projects on that machine so it can check where aliases lead. It excludes nested manual folders even within the same project. If it cannot check a path, repair the link or permissions and try again. Removing a reference leaves its saved exclusion in place until you stop the source. After confirmation the agent checks the exclusions and the previewed sessions again. If either changed, run the import again to review the new preview. An upload already underway keeps the exclusions you confirmed.
 
@@ -33,7 +33,7 @@ If the response goes missing, repeat the request to recover the active source ID
 
 ```sh
 source_id="$(jq -n --arg project "$project" --arg machine "$machine" --arg folder "$folder" \
-  --arg repository "$repository" '{_tag:"Approve",$project,$machine,$folder,$repository}' | history_request | jq -er .source)"
+  --arg repository "$repository" '{_tag:"Approve",tool:"codex",$project,$machine,$folder,$repository}' | history_request | jq -er .source)"
 jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
 ```
 

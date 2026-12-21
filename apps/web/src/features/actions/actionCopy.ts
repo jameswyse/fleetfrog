@@ -121,7 +121,7 @@ export function describeSkip(reason: SkipReason): string {
       "It has work that exists only on this machine now. Check it again to see what would be lost",
     NotAllowed: ({ tier }) =>
       `${capitalised(tierNames[tier])} actions are turned off on this machine. Run fleetfrog allow ${tier} on it to turn them on`,
-    AgentOutdated: () => "The machine's agent is too old for this. Update FleetFrog on it",
+    AgentOutdated: () => "The agent didn’t support this action",
   });
 }
 

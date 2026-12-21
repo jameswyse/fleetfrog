@@ -94,7 +94,7 @@ pub async fn read_machine_info() -> MachineInfo {
         agent_version: AGENT_VERSION.to_string(),
         agent_runtime: "rust",
         github_cli: read_github_cli().await,
-        system: Some(read_system_info().await),
+        system: read_system_info().await,
     }
 }
 

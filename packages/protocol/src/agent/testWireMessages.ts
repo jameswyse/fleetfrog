@@ -72,11 +72,14 @@ const actions = ["Fetch", "Pull", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
     tag("Clone", { url, destination: path }),
+    tag("Switch", { path, branch, stashChanges: false, discardChanges: false }),
     tag("Switch", { path, branch, stashChanges: true, discardChanges: false }),
     tag("DeleteBranches", { path, branches: [{ name: branch, sha }] }),
+    tag("RemoveWorktree", { path, worktree, fingerprint, discardChanges: false }),
     tag("RemoveWorktree", { path, worktree, fingerprint, discardChanges: true }),
     tag("DropStashes", { path, stashes: [{ index: 1, sha }] }),
     tag("Trash", { path, fingerprint, removeCaches: true }),
+    tag("Delete", { path, fingerprint, discardUniqueWork: false }),
     tag("Delete", { path, fingerprint, discardUniqueWork: true }),
     ...["Restore", "Purge"].flatMap((name) => targets.map((target) => tag(name, { target }))),
   ]);
@@ -84,10 +87,8 @@ const actions = ["Fetch", "Pull", "Stash", "Discard", "Archive", "Unarchive"]
 const run = (request: WireFields) => tag("RunAction", { runId, request });
 
 const capabilities = {
-  actions: [...new Set(actions.map((action) => action._tag))],
   allowedTiers: tiers,
   policyReadable: true,
-  createsFolders: true,
   updatesItself: true,
   updatesT3Code: true,
   updatesT3CodeApp: false,

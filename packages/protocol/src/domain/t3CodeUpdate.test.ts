@@ -66,10 +66,8 @@ function machine(
     connection: Connection.cases.Online.make({
       since,
       capabilities: {
-        actions: [],
         allowedTiers: ["t3code"],
         policyReadable: true,
-        createsFolders: true,
         updatesItself: true,
         updatesT3Code: true,
         updatesT3CodeApp: true,

@@ -107,14 +107,14 @@ test(
       );
       assert.equal((yield* Effect.flip(reader.historyUsage())).reason, "Denied");
       assert.match(yield* reader.read, { projects: [{ projectId: other }] });
-      assert.equal((yield* post(endpoint, owner, { revoke: id })).status, 200);
+      assert.equal((yield* post(endpoint, owner, { _tag: "Revoke", id, revision: 2 })).status, 200);
       assert.equal((yield* Effect.flip(reader.read)).reason, "Denied");
     }),
   ),
 );
 
 test(
-  "only the owner can issue or widen a named reader and an old dashboard cannot enable its history",
+  "only the owner can issue or widen a named reader and history requires a revision check",
   liveEffect(() =>
     Effect.gen(function* () {
       const { signIn, grant, post, url } = yield* installation;
@@ -152,7 +152,10 @@ test(
         { ...issue, label: "   " },
         { ...issue, access: "edit" },
         { ...issue, historyRead: true },
-        { access: "read", projects: [] },
+        { access: "read" },
+        { list: true },
+        { revoke: issue.id },
+        { _tag: "IssueAll", access: "read", projects: [] },
       ]) {
         assert.equal((yield* send(invalid)).status, 400);
       }
@@ -197,7 +200,7 @@ test(
       assert.equal((yield* send(edit)).status, 200);
       const permit = { _tag: "Permit", grant: id, read: true };
       assert.equal((yield* post("/rpc/history", owner, permit)).status, 403);
-      assert.equal((yield* send({ list: true })).status, 409);
+
       const listed = yield* send(list);
       assert.equal(listed.status, 200);
 

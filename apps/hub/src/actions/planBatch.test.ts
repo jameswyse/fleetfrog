@@ -22,10 +22,8 @@ import type { BatchPlan } from "./planBatch.ts";
 const now = DateTime.makeUnsafe("2026-09-26T00:00:00Z");
 
 const everything: AgentCapabilities = {
-  actions: ["Fetch", "Pull", "Clone"],
   allowedTiers: ["git"],
   policyReadable: true,
-  createsFolders: true,
   updatesItself: false,
   updatesT3Code: false,
   updatesT3CodeApp: false,
@@ -67,24 +65,10 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
 const online = machine("aaaaaaaa-0000-4000-8000-000000000000", { capabilities: everything });
 const offline = machine("bbbbbbbb-0000-4000-8000-000000000000", "offline");
 
-const outdated = machine("cccccccc-0000-4000-8000-000000000000", {
-  capabilities: {
-    actions: [],
-    allowedTiers: [],
-    policyReadable: true,
-    createsFolders: true,
-    updatesItself: false,
-    updatesT3Code: false,
-    updatesT3CodeApp: false,
-  },
-});
-
 const locked = machine("dddddddd-0000-4000-8000-000000000000", {
   capabilities: {
-    actions: everything.actions,
     allowedTiers: [],
     policyReadable: true,
-    createsFolders: true,
     updatesItself: false,
     updatesT3Code: false,
     updatesT3CodeApp: false,
@@ -117,7 +101,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
   return {
     hubVersion: "0.0.0",
     t3CodeReleases: unknownT3CodeReleases,
-    machines: [online, offline, outdated, locked],
+    machines: [online, offline, locked],
     repositories: [
       {
         key: shopKey,
@@ -139,7 +123,6 @@ const onEveryMachine = fleetWith([
   { machineId: online.id, checkout: checkout("/home/dev/Projects/shop") },
   { machineId: online.id, checkout: checkout("/home/dev/scratch/shop") },
   { machineId: offline.id, checkout: checkout("/home/dev/Projects/shop") },
-  { machineId: outdated.id, checkout: checkout("/home/dev/Projects/shop") },
   { machineId: locked.id, checkout: checkout("/home/dev/Projects/shop") },
 ]);
 
@@ -182,11 +165,6 @@ describe("planBatch", () => {
               machine: offline.id,
               request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
               outcome: "MachineOffline",
-            },
-            {
-              machine: outdated.id,
-              request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
-              outcome: "AgentOutdated",
             },
             {
               machine: locked.id,
@@ -398,7 +376,7 @@ describe("planBatch", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const switcher = machine("eeeeeeee-0000-4000-8000-000000000000", {
-          capabilities: { ...everything, actions: ["Switch", "Discard"] },
+          capabilities: everything,
         });
 
         const fleet: Fleet = {

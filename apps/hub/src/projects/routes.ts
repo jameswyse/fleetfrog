@@ -91,13 +91,6 @@ const history = post(
   diagnostic("historyRequest"),
   Effect.fnUntraced(
     function* (request) {
-      if (
-        request.headers["x-fleetfrog-owner"] !== undefined &&
-        request.headers["x-fleetfrog-history-tools"] !== "1"
-      ) {
-        return yield* denied;
-      }
-
       const input = yield* HttpServerRequest.schemaBodyJson(
         Schema.Union([HistoryRead, ManageHistory]),
         {

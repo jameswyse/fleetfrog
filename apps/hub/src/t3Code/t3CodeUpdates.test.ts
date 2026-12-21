@@ -77,10 +77,8 @@ const connectMini = Effect.fnUntraced(function* (
   return yield* sessions.connect({
     machineId: mini,
     capabilities: {
-      actions: [],
       allowedTiers: ["t3code"],
       policyReadable: true,
-      createsFolders: true,
       updatesItself: true,
       updatesT3Code: true,
       updatesT3CodeApp,

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import { Count } from "./count.ts";
 import { ReportedText } from "./reported.ts";
@@ -39,11 +39,9 @@ export type MachineModel = typeof MachineModel.Type;
 
 export const SystemInfo = Schema.Struct({
   os: ReportedText,
-  model: Schema.NullOr(MachineModel).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
-  kind: Schema.NullOr(MachineKind).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
-  hypervisor: Schema.NullOr(ReportedText).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-  ),
+  model: Schema.NullOr(MachineModel),
+  kind: Schema.NullOr(MachineKind),
+  hypervisor: Schema.NullOr(ReportedText),
   architecture: ReportedText,
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
   memoryBytes: Bytes,
@@ -60,12 +58,10 @@ export const SystemUsage = Schema.Struct({
     Schema.Struct({
       totalBytes: Bytes,
       freeBytes: Bytes,
-      purgeableBytes: Bytes.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+      purgeableBytes: Bytes,
     }),
   ),
-  memoryUsedBytes: Schema.NullOr(Bytes).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-  ),
+  memoryUsedBytes: Schema.NullOr(Bytes),
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
   sampledAt: Schema.DateTimeUtc,
 });
@@ -80,10 +76,15 @@ export const MachineInfo = Schema.Struct({
   platform: Platform,
   homeDirectory: ReportedText,
   agentVersion: ReportedText,
-  agentRuntime: AgentRuntime.pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed("node" as const)),
-  ),
+  agentRuntime: AgentRuntime,
   githubCli: GithubCli,
-  system: Schema.NullOr(SystemInfo).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
+  system: Schema.NullOr(SystemInfo),
 });
 export type MachineInfo = typeof MachineInfo.Type;
+
+export const ReportedMachineInfo = Schema.Struct({
+  ...MachineInfo.fields,
+  agentRuntime: Schema.Literal("rust"),
+  system: SystemInfo,
+});
+export type ReportedMachineInfo = typeof ReportedMachineInfo.Type;

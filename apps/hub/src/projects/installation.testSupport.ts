@@ -111,7 +111,7 @@ export const installation = Effect.gen(function* () {
     const response = yield* post(
       "/rpc/projects/grants",
       cookie,
-      typeof access === "string" ? { access } : access,
+      typeof access === "string" ? { _tag: "IssueAll", access } : access,
     );
 
     const { id, token } = yield* Schema.decodeUnknownEffect(IssuedGrant)(

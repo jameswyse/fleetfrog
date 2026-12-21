@@ -92,14 +92,17 @@ pub fn archive_path(archive_folder: Option<&str>, roots: &[String]) -> Option<St
 }
 
 /// The location with its placement: archived when it's inside the Archive folder.
-pub fn place_location(mut location: CheckoutLocation, archive: Option<&str>) -> CheckoutLocation {
+fn place_location(
+    mut location: CheckoutLocation,
+    archive: Option<&str>,
+) -> Result<CheckoutLocation, String> {
     if archive.is_some_and(|archive| paths::is_within(&location.path, archive)) {
-        location.placement = store::archived_placement(&location);
+        location.placement = store::archived_placement(&location)?;
     } else {
         location.placement = Placement::Repositories;
     }
 
-    location
+    Ok(location)
 }
 
 /// Locates each candidate that is a checkout, placed by whether it's in the Archive folder. A
@@ -107,36 +110,36 @@ pub fn place_location(mut location: CheckoutLocation, archive: Option<&str>) -> 
 async fn locate_all(
     candidates: impl IntoIterator<Item = String>,
     archive: Option<&str>,
-) -> Vec<CheckoutLocation> {
+) -> Result<Vec<CheckoutLocation>, String> {
     let mut seen = HashSet::new();
     let candidates: Vec<String> = candidates
         .into_iter()
         .filter(|candidate| seen.insert(candidate.clone()))
         .collect();
     let located: Vec<Option<CheckoutLocation>> = stream::iter(candidates)
-        .map(|candidate| async move {
-            git::locate_checkout(&candidate)
-                .await
-                .map(|location| place_location(location, archive))
-        })
+        .map(|candidate| async move { git::locate_checkout(&candidate).await })
         .buffered(GIT_CONCURRENCY)
         .collect()
         .await;
     let mut by_path: Vec<CheckoutLocation> = Vec::new();
 
     for location in located.into_iter().flatten() {
+        let location = place_location(location, archive)?;
         match by_path.iter_mut().find(|known| known.path == location.path) {
             Some(known) => *known = location,
             None => by_path.push(location),
         }
     }
 
-    by_path
+    Ok(by_path)
 }
 
 /// The main checkout at `main` and its linked worktrees, wherever they live, as a discovery walk
 /// would find them.
-pub async fn repository_checkouts(main: &str, archive: Option<&str>) -> Vec<CheckoutLocation> {
+pub async fn repository_checkouts(
+    main: &str,
+    archive: Option<&str>,
+) -> Result<Vec<CheckoutLocation>, String> {
     let worktrees = linked_worktree_paths(main).await;
 
     locate_all(std::iter::once(main.to_string()).chain(worktrees), archive).await
@@ -149,7 +152,7 @@ pub async fn discover_checkouts(
     roots: &[String],
     archive_folder: Option<&str>,
     t3_project_paths: &[String],
-) -> Vec<CheckoutLocation> {
+) -> Result<Vec<CheckoutLocation>, String> {
     let archive = archive_path(archive_folder, roots);
     let mut directories = Vec::new();
 
