@@ -13,7 +13,7 @@ import { admin, testDashboard } from "#/rpc/testDashboard.ts";
 import { Session } from "@fleetfrog/protocol/dashboard/auth";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
-import { defaultAuthSettings, UserId } from "@fleetfrog/protocol/domain/user";
+import { defaultAuthSettings, Email, UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthenticationSettings } from "./AuthenticationSettings.ts";
@@ -190,29 +190,72 @@ const tab = Effect.fnUntraced(function* (client: HttpClient.HttpClient) {
   return session;
 });
 
+const controlledTab = Effect.gen(function* () {
+  const requests = yield* Queue.unbounded<Deferred.Deferred<Session>>();
+
+  const client = HttpClient.make((request) =>
+    Effect.gen(function* () {
+      const reply = yield* Deferred.make<Session>();
+      yield* Queue.offer(requests, reply);
+      const session = yield* Deferred.await(reply);
+
+      return HttpClientResponse.fromWeb(request, Response.json(encodeSession(session)));
+    }),
+  ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+  const opening = yield* tab(client).pipe(Effect.forkChild);
+  yield* Deferred.succeed(yield* Queue.take(requests), signedIn);
+  const active = yield* Fiber.join(opening);
+
+  return { active, next: Queue.take(requests) };
+});
+
+test(
+  "a delayed open session cannot undo signing back in with the same account",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { active, next } = yield* controlledTab;
+
+      const open = Session.cases.Open.make({
+        preferences: defaultPreferences,
+        repositoryLayout: unsavedRepositoryLayout,
+      });
+
+      const turnOff = yield* active.changeMethods({ _tag: "TurnOff" }).pipe(Effect.forkChild);
+      const offReply = yield* next;
+      const refresh = yield* active.refresh.pipe(Effect.forkChild);
+      const delayed = yield* next;
+      yield* Deferred.succeed(offReply, open);
+      yield* Fiber.join(turnOff);
+      assert.equal((yield* active.current)._tag, "Open");
+
+      const turnOn = yield* active
+        .changeMethods({
+          _tag: "EnablePasswords",
+          email: Email.make(admin.email),
+          displayName: admin.displayName,
+          password: Redacted.make(crypto.randomUUID()),
+        })
+        .pipe(Effect.forkChild);
+
+      yield* Deferred.succeed(yield* next, signedIn);
+      yield* Fiber.join(turnOn);
+      yield* Deferred.succeed(delayed, open);
+      yield* Fiber.join(refresh);
+      assert.deepEqual(yield* active.current, signedIn);
+    }),
+  ),
+);
+
 test(
   "a profile save keeps its new name without hiding an account switch found by a refresh",
   testEffect(() =>
     Effect.gen(function* () {
-      const requests = yield* Queue.unbounded<Deferred.Deferred<Session>>();
-
-      const client = HttpClient.make((request) =>
-        Effect.gen(function* () {
-          const reply = yield* Deferred.make<Session>();
-          yield* Queue.offer(requests, reply);
-          const session = yield* Deferred.await(reply);
-
-          return HttpClientResponse.fromWeb(request, Response.json(encodeSession(session)));
-        }),
-      ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
-
-      const opening = yield* tab(client).pipe(Effect.forkChild);
-      yield* Deferred.succeed(yield* Queue.take(requests), signedIn);
-      const active = yield* Fiber.join(opening);
+      const { active, next } = yield* controlledTab;
 
       const saveDuringRefresh = Effect.fnUntraced(function* (displayName: string, result: Session) {
         const refresh = yield* active.refresh.pipe(Effect.forkChild);
-        const reply = yield* Queue.take(requests);
+        const reply = yield* next;
         yield* active.replaceUser({ ...admin, displayName });
         yield* Deferred.succeed(reply, result);
         yield* Fiber.join(refresh);

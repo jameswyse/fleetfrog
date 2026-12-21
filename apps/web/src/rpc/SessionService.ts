@@ -90,9 +90,20 @@ type SessionChange =
       password: Redacted.Redacted;
     });
 
+interface Snapshot {
+  readonly session: SessionState;
+  readonly profile?: User;
+}
+
+function currentSession({ session, profile }: Snapshot): SessionState {
+  return session._tag === "SignedIn" && profile !== undefined
+    ? { ...session, user: profile }
+    : session;
+}
+
 const makeSession = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
-  const state = yield* SubscriptionRef.make<SessionState>({ _tag: "Loading" });
+  const state = yield* SubscriptionRef.make<Snapshot>({ session: { _tag: "Loading" } });
   const channel = yield* channelFor("fleetfrog.session");
 
   const Notice = Schema.Struct({
@@ -107,15 +118,22 @@ const makeSession = Effect.gen(function* () {
 
   const lock = yield* Semaphore.make(1);
 
+  const transition = (decide: (snapshot: Snapshot) => readonly [boolean, SessionState]) =>
+    SubscriptionRef.modify(state, (snapshot) => {
+      const [result, session] = decide(snapshot);
+
+      return [result, session === snapshot.session ? snapshot : { session }] as const;
+    });
+
   const set = Effect.fnUntraced(function* (
     session: Session,
-    previous: SessionState,
+    previous: Snapshot,
     source: typeof Notice.Type.source,
   ) {
     const owner =
       session._tag === "SignedIn" ? session.user.id : session._tag === "Open" ? "open" : null;
 
-    const changed = yield* SubscriptionRef.modify(state, (current) => {
+    const changed = yield* transition(({ session: current, profile }) => {
       if (current._tag === "AccountChanged") {
         return source === "Submission" &&
           session._tag === "SignedIn" &&
@@ -134,15 +152,10 @@ const makeSession = Effect.gen(function* () {
             : [false, current];
         }
 
-        return viewer(previous) === prior ? [owner !== prior, session] : [false, current];
+        return viewer(previous.session) === prior ? [owner !== prior, session] : [false, current];
       }
 
-      const viewerChangedDuringRefresh =
-        current._tag === "SignedIn" &&
-        viewer(previous) === current.user.id &&
-        owner !== current.user.id;
-
-      if (previous !== current && !viewerChangedDuringRefresh) {
+      if (previous.session !== current || (previous.profile !== profile && prior === owner)) {
         return [false, current];
       }
 
@@ -167,8 +180,8 @@ const makeSession = Effect.gen(function* () {
         onSuccess: (session) => set(session, previous, "Refresh"),
         onFailure: () =>
           SubscriptionRef.update(state, (current) =>
-            current === previous && current._tag === "Loading"
-              ? { ...current, _tag: "Unreachable" as const }
+            current === previous && current.session._tag === "Loading"
+              ? { session: { ...current.session, _tag: "Unreachable" as const } }
               : current,
           ),
       }),
@@ -179,7 +192,9 @@ const makeSession = Effect.gen(function* () {
     Effect.repeat({
       schedule: Schedule.spaced("2 seconds"),
       while: () =>
-        SubscriptionRef.get(state).pipe(Effect.map((current) => current._tag === "Unreachable")),
+        SubscriptionRef.get(state).pipe(
+          Effect.map(({ session }) => session._tag === "Unreachable"),
+        ),
     }),
   );
 
@@ -193,7 +208,7 @@ const makeSession = Effect.gen(function* () {
             return;
           }
 
-          const reload = yield* SubscriptionRef.modify(state, (current) => {
+          const reload = yield* transition(({ session: current }) => {
             if (current._tag === "Loading" || current._tag === "Unreachable") {
               return [
                 true,
@@ -259,7 +274,7 @@ const makeSession = Effect.gen(function* () {
   });
 
   const applySubmission = (
-    previous: SessionState,
+    previous: Snapshot,
     response: HttpClientResponse.HttpClientResponse,
     reason: "Rejected" | "Unconfirmed",
   ) =>
@@ -369,8 +384,8 @@ const makeSession = Effect.gen(function* () {
   );
 
   return {
-    changes: SubscriptionRef.changes(state),
-    current: SubscriptionRef.get(state),
+    changes: SubscriptionRef.changes(state).pipe(Stream.map(currentSession)),
+    current: SubscriptionRef.get(state).pipe(Effect.map(currentSession)),
     refresh,
     signIn,
     signInWithTailscale,
@@ -378,7 +393,9 @@ const makeSession = Effect.gen(function* () {
     changeMethods,
     replaceUser: Effect.fn("Session.replaceUser")((user: User) =>
       SubscriptionRef.update(state, (current) =>
-        current._tag === "SignedIn" && current.user.id === user.id ? { ...current, user } : current,
+        current.session._tag === "SignedIn" && current.session.user.id === user.id
+          ? { session: current.session, profile: user }
+          : current,
       ),
     ),
   };
