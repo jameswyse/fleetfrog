@@ -259,6 +259,23 @@ pub fn load_policy() -> Result<AgentPolicy, ConfigUnavailable> {
     read_policy().map(|read| read.policy)
 }
 
+fn create_policy_lock(file: &str) -> std::io::Result<()> {
+    let staged = format!("{file}.{}.tmp", std::process::id());
+    let handle = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&staged)?;
+    let publish = handle
+        .set_permissions(std::fs::Permissions::from_mode(0o600))
+        .and_then(|()| std::fs::hard_link(&staged, file));
+    std::fs::remove_file(&staged)?;
+    match publish {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        result => result,
+    }
+}
+
 fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
     let file = paths::join(&config_directory(), "policy.lock");
     let unavailable = |error: std::io::Error| ConfigUnavailable {
@@ -266,17 +283,17 @@ fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
         message: describe_io(&error),
     };
 
-    create_private_directory(&config_directory()).map_err(unavailable)?;
+    if !std::path::Path::new(&file)
+        .try_exists()
+        .map_err(unavailable)?
+    {
+        create_private_directory(&config_directory()).map_err(unavailable)?;
+        create_policy_lock(&file).map_err(unavailable)?;
+    }
     let handle = std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(false)
         .custom_flags(libc::O_NOFOLLOW)
-        .mode(0o600)
         .open(&file)
-        .map_err(unavailable)?;
-    handle
-        .set_permissions(std::fs::Permissions::from_mode(0o600))
         .map_err(unavailable)?;
     handle.lock().map_err(unavailable)?;
     Ok(handle)
