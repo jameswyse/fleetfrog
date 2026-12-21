@@ -1,0 +1,125 @@
+import { Effect, Layer, Stream } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { SessionService } from "#/rpc/SessionService.ts";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { PreferencesService } from "../preferences/PreferencesService.ts";
+import { UserMenu } from "./UserMenu.ts";
+
+const signedIn = {
+  _tag: "SignedIn",
+  methods: { passwords: true, provider: null, tailscale: null },
+  preferences: defaultPreferences,
+  projectLayout: unsavedProjectLayout,
+  user: {
+    id: "f5e72945-9dfe-4537-9617-cd0af1b41e7c",
+    email: "person@example.test",
+    displayName: "Person",
+    role: "user",
+    avatar: { _tag: "None" },
+    displayNameFromProvider: false,
+    hasPassword: true,
+    linkedToProvider: false,
+    linkedToTailscale: false,
+    createdAt: "2026-01-01T00:00:00Z",
+    lastSignedInAt: null,
+  },
+};
+
+function sessions(logout: () => Effect.Effect<void>) {
+  const client = HttpClient.make((request, url) => {
+    if (url.pathname === "/auth/session") {
+      return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(signedIn)));
+    }
+
+    assert.equal(request.method, "POST");
+    assert.equal(url.pathname, "/auth/logout");
+
+    return logout().pipe(
+      Effect.as(HttpClientResponse.fromWeb(request, new Response(null, { status: 503 }))),
+    );
+  }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+  return SessionService.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client)));
+}
+
+const currentUser = Effect.gen(function* () {
+  const session = yield* SessionService;
+  yield* session.changes.pipe(
+    Stream.filter((s) => s._tag !== "Loading"),
+    Stream.runHead,
+  );
+  const current = yield* session.current;
+  assert(current._tag === "SignedIn");
+
+  return current;
+});
+
+test(
+  "a 503 on sign-out leaves the current session in place and reports the failure",
+  testEffect(() => {
+    return Effect.gen(function* () {
+      const session = yield* SessionService;
+      const before = yield* currentUser;
+
+      const failure = yield* Effect.flip(session.signOut);
+      assert(failure._tag === "HttpClientError");
+      assert.equal(failure.reason._tag, "StatusCodeError");
+      assert.deepEqual(yield* session.current, before);
+    }).pipe(Effect.provide(sessions(() => Effect.void)));
+  }),
+);
+
+test(
+  "an unanswered sign-out can be retried after dismissing the menu",
+  testEffect(() => {
+    let attempts = 0;
+
+    return Effect.gen(function* () {
+      const session = yield* SessionService;
+      const before = yield* currentUser;
+
+      const play = yield* HtmlPlay.make(UserMenu, {
+        user: before.user,
+        colorScheme: "system",
+        version: null,
+      });
+
+      const menu = HtmlLocator.role("button", { name: /Account menu/ });
+      const signOut = HtmlLocator.role("button", { name: /sign out|retry sign-out/i });
+      yield* play.click(menu);
+      yield* play.click(signOut);
+      yield* play.click(HtmlLocator.role("button", { name: /Signing out/ }));
+      assert.equal(attempts, 1);
+      yield* play.click(menu);
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      const failure = Locator.text("Couldn't confirm sign-out. Try again.");
+      assert(play.root.query(failure));
+      yield* play.click(menu);
+      yield* play.click(signOut);
+      assert.equal(attempts, 2);
+      assert(play.root.query(HtmlLocator.role("dialog")));
+      assert(play.root.query(failure));
+      assert.deepEqual(yield* session.current, before);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          sessions(() => (++attempts === 1 ? Effect.never : Effect.void)),
+          Layer.succeed(PreferencesService, {
+            current: Effect.succeed(defaultPreferences),
+            changes: Stream.empty,
+            change: () => Effect.succeed(undefined),
+          }),
+        ).pipe(Layer.provideMerge(TestHost.layer())),
+      ),
+    );
+  }),
+);

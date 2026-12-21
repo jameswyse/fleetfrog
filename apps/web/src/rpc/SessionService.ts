@@ -209,15 +209,14 @@ const makeSession = Effect.gen(function* () {
   });
 
   const signOut = client.post("/auth/logout").pipe(
-    Effect.match({
-      onSuccess: (response) => {
-        if (response.status < 300) {
-          announce(null);
-        }
-      },
-      onFailure: () => undefined,
-    }),
-    Effect.andThen(Effect.sync(() => window.location.assign("/login"))),
+    Effect.timeout("15 seconds"),
+    Effect.flatMap(HttpClientResponse.filterStatus((status) => status === 204)),
+    Effect.andThen(
+      Effect.sync(() => {
+        announce(null);
+        window.location.assign("/login");
+      }),
+    ),
   );
 
   return {

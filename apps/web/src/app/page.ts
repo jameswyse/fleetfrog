@@ -55,7 +55,7 @@ export function page<M>(
 
   return AppRoute.match(current, {
     Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
-    Account: (route) => AccountPage(h, { key, props: { route } }),
+    Account: (route) => AccountPage(h, route, owner),
     Activity: (route) => HistoryPage(h, { key, props: { route } }),
     Running: (route) => RunningPage(h, { key, props: { route } }),
     Archive: (route) => ArchivePage(h, { key, props: { route } }),

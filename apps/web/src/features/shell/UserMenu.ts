@@ -26,6 +26,7 @@ const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },
   SelectedTheme: { colorScheme: ColorScheme },
   RequestedSignOut: {},
+  FailedSignOut: {},
   SavedTheme: {},
   FailedTheme: { error: Schema.String },
 });
@@ -47,9 +48,22 @@ class SaveTheme extends Command.Service<SaveTheme>()("web/SaveTheme", {
     ),
   );
 }
-class SignOut extends Command.Service<SignOut>()("web/SignOut", { args: {} }) {
-  static readonly layer = this.toLayer(Effect.map(SessionService, (s) => () => s.signOut));
+class SignOut extends Command.Service<SignOut>()("web/SignOut", { args: {}, success: Message }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      SessionService,
+      (session) => () =>
+        session.signOut.pipe(
+          Effect.match({
+            onFailure: () => Message.FailedSignOut(),
+            onSuccess: () => Message.ChangedMenu({ open: false }),
+          }),
+        ),
+    ),
+  );
 }
+
+const signOutLabels = { Idle: "Sign out", Pending: "Signing out…", Failed: "Retry sign-out" };
 
 const schemes = [
   ["system", "System", Monitor],
@@ -64,17 +78,25 @@ export const UserMenu = Html.component({
     colorScheme: ColorScheme,
     version: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({ open: Schema.Boolean, error: Schema.String }),
+  model: Schema.Struct({
+    open: Schema.Boolean,
+    error: Schema.String,
+    signOut: Schema.Literals(["Idle", "Pending", "Failed"]),
+  }),
   message: Message,
   restore: false,
 })
   .make({
-    init: () => ({ open: false, error: "" }),
+    init: () => ({ open: false, error: "", signOut: "Idle" }),
     update: {
       ChangedMenu: ($, { open }) => $.evolve({ open }),
       SelectedTheme: ($, { colorScheme }) =>
         $.evolve({ error: "" }).run(SaveTheme.make({ colorScheme })),
-      RequestedSignOut: ($) => $.evolve({ open: false }).run(SignOut.make({}).pipe(Command.asNoop)),
+      RequestedSignOut: ($) =>
+        $.model.signOut === "Pending"
+          ? $.model
+          : $.evolve({ signOut: "Pending" }).run(SignOut.make({})),
+      FailedSignOut: ($) => $.evolve({ signOut: "Failed" }),
       FailedTheme: ($, { error }) => $.evolve({ error }),
       SavedTheme: ($) => $.model,
     },
@@ -82,7 +104,7 @@ export const UserMenu = Html.component({
       const { user, colorScheme, version } = h.props;
       const close = Message.ChangedMenu({ open: false });
 
-      return Menu(h, {
+      const menu = Menu(h, {
         key: "account",
         label: user ? "Account menu for " + user.displayName : "Preferences",
         open: model.open,
@@ -93,7 +115,8 @@ export const UserMenu = Html.component({
         trigger: user
           ? [
               Avatar(h, { key: "trigger", props: { ...user, size: 28 } }),
-              h.span.class("hidden max-w-40 truncate sm:inline").children(user.displayName),
+              model.signOut !== "Failed" &&
+                h.span.class("hidden max-w-40 truncate sm:inline").children(user.displayName),
               Icon(h, ChevronDown, "text-ink-muted"),
             ]
           : [Icon(h, Settings2)],
@@ -153,10 +176,13 @@ export const UserMenu = Html.component({
               ),
             user &&
               h.button
-                .attr("type", "button")
+                .attrs({
+                  type: "button",
+                  "aria-disabled": model.signOut === "Pending" ? "true" : undefined,
+                })
                 .class(menuItemClass)
                 .on("click", Message.RequestedSignOut())
-                .children(Icon(h, LogOut, "text-ink-muted"), "Sign out"),
+                .children(Icon(h, LogOut, "text-ink-muted"), signOutLabels[model.signOut]),
           ),
           version &&
             h.div.class("mt-1 border-t border-line pt-1").children(
@@ -178,6 +204,14 @@ export const UserMenu = Html.component({
             ),
         ],
       });
+
+      return h.div.class("flex items-center").children(
+        h.p
+          .attr("role", "alert")
+          .class("max-w-36 text-xs text-danger not-empty:me-2")
+          .children(model.signOut === "Failed" ? "Couldn't confirm sign-out. Try again." : ""),
+        menu,
+      );
     },
   })
   .pipe(Component.provide([SignOut.layer, SaveTheme.layer]));

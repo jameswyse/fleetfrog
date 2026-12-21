@@ -4,7 +4,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export const menuItemClass =
-  "flex w-full items-center gap-2.5 rounded px-3 py-2 text-start text-sm text-ink hover:bg-surface-raised disabled:cursor-not-allowed disabled:opacity-60";
+  "flex w-full items-center gap-2.5 rounded px-3 py-2 text-start text-sm text-ink not-aria-disabled:hover:bg-surface-raised aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
 export function Menu<M, R>(
   h: Html.H<M>,
@@ -47,7 +47,7 @@ export function Menu<M, R>(
                 p
                   .popup(
                     h.div.class(
-                      "max-h-(--available-height) w-max max-w-80 min-w-64 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 text-ink shadow-xl",
+                      "max-h-(--available-height) w-max max-w-[min(20rem,var(--available-width,100vw))] min-w-64 overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1 text-ink shadow-xl",
                     ),
                   )
                   .children(
