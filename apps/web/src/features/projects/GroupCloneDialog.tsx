@@ -318,8 +318,8 @@ export function GroupCloneDialog({
       ) : (
         <div className="space-y-4 text-sm">
           <p>
-            Clones each repository the machine doesn't have yet into its project folders, using the
-            same folder as on your other machines where it can.
+            Clones each repository the machine doesn't have yet into its repository folders, using
+            the same folder as on your other machines where it can.
           </p>
           <fieldset className="min-w-0 space-y-1.5">
             <legend className="mb-2 font-medium">Machine</legend>

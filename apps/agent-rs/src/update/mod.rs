@@ -25,6 +25,7 @@ use crate::http::{self, GetError};
 use crate::hub::rpc::{HubClient, RpcError};
 use crate::machine::AGENT_VERSION;
 use crate::process::run_tool;
+use crate::protocol::AgentRequest;
 use crate::service;
 
 /// Whether this binary came from a GitHub release, whose later releases can replace it. The
@@ -292,27 +293,29 @@ pub enum TargetError {
     Failed(String),
 }
 
+pub(crate) fn release_version(value: &Value) -> Option<&str> {
+    value
+        .get("version")
+        .and_then(Value::as_str)
+        .filter(|version| is_release_version(version))
+}
+
 /// The version the hub wants its agents to run: its own. Asked on a connection of its own, which
 /// never sends `Connect`, so it works beside a running agent.
 pub async fn target_version(config: &AgentConfig) -> Result<String, TargetError> {
     let client = HubClient::connect(config)
         .await
         .map_err(TargetError::Unreachable)?;
-    let answer = client.call("TargetVersion", None).await;
+    let answer = client.call(AgentRequest::TargetVersion(())).await;
 
     client.close().await;
 
     match answer {
-        Ok(value) => value
-            .get("version")
-            .and_then(Value::as_str)
-            .filter(|version| is_release_version(version))
-            .map(String::from)
-            .ok_or_else(|| {
-                TargetError::Failed(format!(
-                    "The hub answered without a release version: {value}"
-                ))
-            }),
+        Ok(value) => release_version(&value).map(String::from).ok_or_else(|| {
+            TargetError::Failed(format!(
+                "The hub answered without a release version: {value}"
+            ))
+        }),
         // Effect's RPC server answers a request it doesn't know with this defect.
         Err(RpcError::Defect(message)) if message.starts_with("Unknown request tag") => {
             Err(TargetError::HubTooOld)

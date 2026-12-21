@@ -1,7 +1,5 @@
 import { Schema } from "effect";
 
-import { ProjectGroupName } from "../domain/projectLayout.ts";
-
 const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 const revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -32,7 +30,7 @@ export const DirectoryIcon = Schema.NullOr(
 );
 
 const group = {
-  name: ProjectGroupName,
+  name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
   color: Schema.NullOr(GroupColor),
   icon: DirectoryIcon,
 };

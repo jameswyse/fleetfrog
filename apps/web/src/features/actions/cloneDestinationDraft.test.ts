@@ -8,7 +8,7 @@ const machine = {
 };
 
 describe("draftFromSuggestion", () => {
-  test("splits a suggestion at its project folder when one is written with ~ and one in full", () => {
+  test("splits a suggestion at its repository folder when one is written with ~ and one in full", () => {
     assert.deepEqual(
       draftFromSuggestion({
         machine,
@@ -27,7 +27,7 @@ describe("draftFromSuggestion", () => {
     );
   });
 
-  test("starts in the first project folder, named after the repository, without a suggestion", () => {
+  test("starts in the first repository folder, named after the repository, without a suggestion", () => {
     assert.deepEqual(draftFromSuggestion({ machine, suggestion: null, repositoryName: "app" }), {
       root: "~/Projects/",
       name: "app",

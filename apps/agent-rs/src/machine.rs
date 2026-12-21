@@ -233,30 +233,55 @@ pub fn parse_hypervisor(output: &str) -> Option<String> {
     Some(name.to_string())
 }
 
+#[cfg_attr(test, derive(serde::Deserialize))]
+pub(crate) enum MachineKind {
+    MacMini,
+    MacStudio,
+    Laptop,
+    Desktop,
+    Server,
+    Cloud,
+    Linux,
+}
+
+impl MachineKind {
+    pub(crate) fn into_str(self) -> &'static str {
+        match self {
+            Self::MacMini => "mac-mini",
+            Self::MacStudio => "mac-studio",
+            Self::Laptop => "laptop",
+            Self::Desktop => "desktop",
+            Self::Server => "server",
+            Self::Cloud => "cloud",
+            Self::Linux => "linux",
+        }
+    }
+}
+
 /// Apple's marketing names and model identifiers share these prefixes, such as "Mac mini" and
 /// "Macmini8,1".
-pub fn kind_from_apple_name(name: &str) -> Option<&'static str> {
+pub fn kind_from_apple_name(name: &str) -> Option<MachineKind> {
     let compact: String = name.to_lowercase().split_whitespace().collect();
 
     if compact.starts_with("macmini") {
-        Some("mac-mini")
+        Some(MachineKind::MacMini)
     } else if compact.starts_with("macstudio") {
-        Some("mac-studio")
+        Some(MachineKind::MacStudio)
     } else if compact.starts_with("macbook") {
-        Some("laptop")
+        Some(MachineKind::Laptop)
     } else if compact.starts_with("imac") || compact.starts_with("macpro") {
-        Some("desktop")
+        Some(MachineKind::Desktop)
     } else {
         None
     }
 }
 
 /// SMBIOS enclosure types. Codes that describe a shape rather than a machine have no kind.
-fn chassis_kind(code: &str) -> Option<&'static str> {
+fn chassis_kind(code: &str) -> Option<MachineKind> {
     match code {
-        "3" | "4" | "5" | "6" | "7" | "13" | "15" | "16" | "35" => Some("desktop"),
-        "8" | "9" | "10" | "14" | "31" | "32" => Some("laptop"),
-        "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24" | "28" => Some("server"),
+        "3" | "4" | "5" | "6" | "7" | "13" | "15" | "16" | "35" => Some(MachineKind::Desktop),
+        "8" | "9" | "10" | "14" | "31" | "32" => Some(MachineKind::Laptop),
+        "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24" | "28" => Some(MachineKind::Server),
         _ => None,
     }
 }
@@ -289,7 +314,7 @@ pub fn kind_from_firmware(
     chassis_type: Option<&str>,
     vendor: Option<&str>,
     product: Option<&str>,
-) -> Option<&'static str> {
+) -> Option<MachineKind> {
     let product = product.unwrap_or("");
     let vendor_and_product = format!("{} {product}", vendor.unwrap_or("")).to_lowercase();
 
@@ -297,7 +322,7 @@ pub fn kind_from_firmware(
         .iter()
         .any(|marker| vendor_and_product.contains(marker))
     {
-        return Some("cloud");
+        return Some(MachineKind::Cloud);
     }
 
     // Apple hardware running Linux still reports its Apple product name.
@@ -375,7 +400,7 @@ fn sysctl_number<T: Default + Copy>(name: &str) -> Option<T> {
 }
 
 /// The machine's kind for its icon, detected as T3 Code does. None without a usable signal.
-async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Option<&'static str> {
+async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Option<MachineKind> {
     if is_mac() {
         // Intel Macs have no marketing name, but their model identifier shares its prefix.
         if let Some(kind) = model.and_then(|model| kind_from_apple_name(&model.name)) {
@@ -392,11 +417,11 @@ async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Op
     if read_trimmed("/proc/sys/kernel/osrelease")
         .is_some_and(|release| release.to_lowercase().contains("microsoft"))
     {
-        return Some("linux");
+        return Some(MachineKind::Linux);
     }
 
     if hypervisor.is_some() {
-        return Some("cloud");
+        return Some(MachineKind::Cloud);
     }
 
     kind_from_firmware(
@@ -538,7 +563,9 @@ pub async fn read_system_info() -> SystemInfo {
 
     SystemInfo {
         os: read_os_name().await,
-        kind: read_kind(model.as_ref(), hypervisor.as_deref()).await,
+        kind: read_kind(model.as_ref(), hypervisor.as_deref())
+            .await
+            .map(MachineKind::into_str),
         model,
         hypervisor,
         architecture: architecture(),
@@ -654,13 +681,18 @@ mod tests {
         );
         assert_eq!(parse_hypervisor("kvm\n").as_deref(), Some("KVM"));
         assert_eq!(parse_hypervisor("none"), None);
-        assert_eq!(kind_from_apple_name("Macmini9,1"), Some("mac-mini"));
         assert_eq!(
-            kind_from_firmware(Some("10"), Some("LENOVO"), Some("ThinkPad")),
+            kind_from_apple_name("Macmini9,1").map(MachineKind::into_str),
+            Some("mac-mini")
+        );
+        assert_eq!(
+            kind_from_firmware(Some("10"), Some("LENOVO"), Some("ThinkPad"))
+                .map(MachineKind::into_str),
             Some("laptop")
         );
         assert_eq!(
-            kind_from_firmware(Some("1"), Some("QEMU"), Some("Standard PC")),
+            kind_from_firmware(Some("1"), Some("QEMU"), Some("Standard PC"))
+                .map(MachineKind::into_str),
             Some("cloud")
         );
 

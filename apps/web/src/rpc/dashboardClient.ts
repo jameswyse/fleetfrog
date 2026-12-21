@@ -18,7 +18,7 @@ export type DashboardError = Failure<ReturnType<DashboardClient[keyof DashboardC
 export const unreachable = "Can't reach the hub right now. Try again once it reconnects.";
 
 const failureMessages = {
-  ProjectLayoutChanged: "Your layout changed in another tab or device. Try again.",
+  RepositoryLayoutChanged: "Your layout changed in another tab or device. Try again.",
   MachineNotFound: "That machine is no longer paired.",
   RepositoryNotFound: "That repository is no longer on any machine.",
   NothingToRun: "There's nothing to run. The checkouts may have moved since the last scan.",
@@ -26,7 +26,7 @@ const failureMessages = {
     "No machine has an HTTPS or SSH origin for this repository, so there's nothing to clone from.",
   BatchNotFound: "That action is no longer in the history.",
   InvalidArchiveFolder:
-    "That folder can't be this machine's Archive folder. It may hold one of its project folders.",
+    "That folder can't be this machine's Archive folder. It may hold one of its repository folders.",
   AgentNotUpdatable:
     "The agent can't update now. It may be offline, not allowed to update, already updating or already on the hub's version.",
   T3CodeNotUpdatable:

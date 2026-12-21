@@ -4,15 +4,15 @@ import { Query } from "effect/ui";
 import { Hub } from "#/rpc/Hub.ts";
 import { SessionService, channelFor, viewer } from "#/rpc/SessionService.ts";
 import {
-  ProjectLayout,
-  SavedProjectLayout,
-  unsavedProjectLayout,
-} from "@fleetfrog/protocol/domain/projectLayout";
+  RepositoryLayout,
+  SavedRepositoryLayout,
+  unsavedRepositoryLayout,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 
-type LayoutChange = (layout: ProjectLayout) => ProjectLayout;
+type LayoutChange = (layout: RepositoryLayout) => RepositoryLayout;
 
 const broadcast = Schema.toCodecJson(
-  Schema.Struct({ owner: Schema.String, saved: SavedProjectLayout }),
+  Schema.Struct({ owner: Schema.String, saved: SavedRepositoryLayout }),
 );
 
 const encode = Schema.encodeSync(broadcast);
@@ -22,11 +22,11 @@ const switched = "You switched accounts before this change was saved.";
 const makeLayout = Effect.gen(function* () {
   const session = yield* SessionService;
   const hub = yield* Hub;
-  const channel = yield* channelFor("fleetfrog.projectLayout");
+  const channel = yield* channelFor("fleetfrog.repositoryLayout");
   const lock = yield* Semaphore.make(1);
-  const state = yield* SubscriptionRef.make(unsavedProjectLayout.layout);
+  const state = yield* SubscriptionRef.make(unsavedRepositoryLayout.layout);
   let owner: string | null = null;
-  let confirmed = unsavedProjectLayout;
+  let confirmed = unsavedRepositoryLayout;
   type Edit = { update: LayoutChange };
   const pending = new Set<Edit>();
 
@@ -36,7 +36,7 @@ const makeLayout = Effect.gen(function* () {
       [...pending].reduce((layout, edit) => edit.update(layout), confirmed.layout),
     );
 
-  const confirm = (saved: SavedProjectLayout) => {
+  const confirm = (saved: SavedRepositoryLayout) => {
     if (saved.revision >= confirmed.revision) {
       confirmed = saved;
     }
@@ -50,12 +50,12 @@ const makeLayout = Effect.gen(function* () {
 
       if (next !== owner) {
         owner = next;
-        confirmed = unsavedProjectLayout;
+        confirmed = unsavedRepositoryLayout;
         pending.clear();
       }
 
       return current._tag === "Open" || current._tag === "SignedIn"
-        ? confirm(current.projectLayout)
+        ? confirm(current.repositoryLayout)
         : refresh();
     }),
     Effect.forkScoped,
@@ -84,9 +84,9 @@ const makeLayout = Effect.gen(function* () {
       const layout = edit.update(base);
 
       const result = yield* hub.request((client) =>
-        client.SetProjectLayout({ layout, revision: expected }).pipe(
+        client.SetRepositoryLayout({ layout, revision: expected }).pipe(
           Effect.map(({ revision }) => ({ saved: { layout, revision }, conflict: false })),
-          Effect.catchTag("ProjectLayoutChanged", ({ current }) =>
+          Effect.catchTag("RepositoryLayoutChanged", ({ current }) =>
             Effect.succeed({ saved: current, conflict: true }),
           ),
         ),
@@ -131,7 +131,7 @@ export class RepositoryLayoutService extends Context.Service<
 }
 export class CurrentLayout extends Query.StreamService<CurrentLayout>()("web/CurrentLayout", {
   args: {},
-  success: ProjectLayout,
+  success: RepositoryLayout,
 }) {
   static readonly layer = this.toLayer(Effect.map(RepositoryLayoutService, (s) => () => s.changes));
 }

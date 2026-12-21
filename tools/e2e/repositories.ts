@@ -205,7 +205,7 @@ export function createRepositories(directory: string): void {
     database.exec(`
       CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, created_at TEXT, name TEXT);
       CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT,
-        project_icon_json TEXT, favicon_path TEXT, auto_pull INTEGER, updated_at TEXT, deleted_at TEXT);
+        deleted_at TEXT);
       CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT,
         title TEXT, payload_json TEXT, archived_at TEXT, deleted_at TEXT, updated_at TEXT);
       CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, status TEXT);
@@ -217,23 +217,13 @@ export function createRepositories(directory: string): void {
       .prepare("INSERT INTO effect_sql_migrations VALUES (?, ?, ?)")
       .run(supportedT3CodeSchema.migration, now, supportedT3CodeSchema.name);
 
-    const project = database.prepare(
-      "INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL, 0, ?, NULL)",
-    );
+    const project = database.prepare("INSERT INTO projection_projects VALUES (?, ?, ?, NULL)");
 
-    project.run(
-      "e2e-project",
-      "E2E T3 project",
-      fixtures.t3,
-      JSON.stringify({ kind: "lucide", name: "sparkles", color: "amber" }),
-      now,
-    );
+    project.run("e2e-project", "E2E T3 project", fixtures.t3);
     project.run(
       "e2e-no-repository",
       "E2E non-Git project",
       path.join(directory, "t3-no-repository"),
-      null,
-      now,
     );
     database
       .prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, NULL, NULL, ?)")

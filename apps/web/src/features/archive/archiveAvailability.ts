@@ -33,7 +33,7 @@ function roots(machine: Machine) {
 }
 
 const unusableFolderReason =
-  "The Archive folder holds one of this machine's project folders, so the agent ignores it";
+  "The Archive folder holds one of this machine's repository folders, so the agent ignores it";
 
 function archiveFolderUsable(machine: Machine) {
   return (
@@ -131,7 +131,7 @@ export function planUnarchive(options: {
     ? {
         _tag: "Blocked",
         reason:
-          "The machine has no project folders to move it back into. Add one in the machine's settings",
+          "The machine has no repository folders to move it back into. Add one in the machine's settings",
       }
     : { _tag: "Ready", destination };
 }

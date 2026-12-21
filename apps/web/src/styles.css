@@ -8,9 +8,6 @@
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
  * problem, and green is clean. Status colours always travel with a symbol or a label.
- *
- * Project colours are the exception: the colours T3 Code offers for project icons, as it draws
- * them. They mean only what their owner picked them to, and can tint the group behind them.
  */
 :root {
   color-scheme: light dark;
@@ -70,7 +67,7 @@
   --ink: light-dark(var(--neutral-23), var(--neutral-93));
   --ink-muted: light-dark(var(--neutral-48), var(--neutral-72));
   --scrim: color-mix(in oklab, var(--neutral-18) 55%, transparent);
-  /* A chip set into a field, such as a clone's project folder. */
+  /* A chip set into a field, such as a clone's repository folder. */
   --chip: light-dark(var(--neutral-87), var(--neutral-36));
   --chip-hover: light-dark(var(--neutral-84), var(--neutral-40));
   /* Filled primary actions, focus rings and the selection ring. */
@@ -135,7 +132,7 @@
 
 @theme {
   --color-*: initial;
-  /* The Projects grid and its toolbar stretch to this width, then stop. Tailwind also makes an
+  /* The repository grid and its toolbar stretch to this width, then stop. Tailwind also makes an
      `inline-<name>` size utility from each container, so a name like `grid` would give
      `inline-grid` an 1800px width. */
   --container-projects: 1800px;

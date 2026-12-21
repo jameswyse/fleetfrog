@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -15,13 +17,13 @@ use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
 };
-use crate::folders::create_project_folder;
+use crate::folders::create_repository_folder;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::log;
 use crate::machine::{read_machine_info, read_system_usage};
 use crate::protocol::{
-    ACTION_KINDS, ActionUpdate, AgentCapabilities, Configuration, GithubCli, HubCommand,
-    T3CodeUpdateOutcome, Tier, failed,
+    ACTION_KINDS, ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli,
+    HubCommand, T3CodeUpdateOutcome, Tier, failed,
 };
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
@@ -279,10 +281,7 @@ impl Session {
                     };
                     let reported = self
                         .client
-                        .call(
-                            "ReportAction",
-                            Some(json!({ "runId": run_id, "update": update })),
-                        )
+                        .call(AgentRequest::ReportAction { run_id, update })
                         .await;
 
                     if let Err(error) = reported {
@@ -321,7 +320,7 @@ impl Session {
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
-                let outcome = create_project_folder(
+                let outcome = create_repository_folder(
                     &path,
                     &folders.roots,
                     folders.archive_folder.as_deref(),
@@ -329,10 +328,10 @@ impl Session {
                 );
                 let answered = self
                     .client
-                    .call(
-                        "ReportFolder",
-                        Some(json!({ "requestId": request_id, "outcome": outcome })),
-                    )
+                    .call(AgentRequest::ReportFolder {
+                        request_id,
+                        outcome: outcome.clone(),
+                    })
                     .await;
 
                 match answered {
@@ -360,10 +359,7 @@ impl Session {
 
                     if let Err(error) = session
                         .client
-                        .call(
-                            "ReportInspection",
-                            Some(json!({ "requestId": request_id, "result": result })),
-                        )
+                        .call(AgentRequest::ReportInspection { request_id, result })
                         .await
                     {
                         log::warning("Could not answer an inspection", error);
@@ -430,10 +426,10 @@ impl Session {
 
         if let Err(error) = self
             .client
-            .call(
-                "ReportT3CodeUpdate",
-                Some(json!({ "version": version, "outcome": outcome })),
-            )
+            .call(AgentRequest::ReportT3CodeUpdate {
+                version: version.into(),
+                outcome,
+            })
             .await
         {
             log::warning("Could not report the T3 Code update", error);
@@ -469,10 +465,7 @@ impl Session {
 
                     if let Err(error) = session
                         .client
-                        .call(
-                            "ReportUpdateFailure",
-                            Some(json!({ "version": version, "message": message })),
-                        )
+                        .call(AgentRequest::ReportUpdateFailure { version, message })
                         .await
                     {
                         log::warning("Could not report the failed update", error);
@@ -583,10 +576,9 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
         tokio::spawn(async move {
             loop {
                 if let Err(error) = client
-                    .call(
-                        "ReportUsage",
-                        Some(json!({ "usage": read_system_usage().await })),
-                    )
+                    .call(AgentRequest::ReportUsage {
+                        usage: read_system_usage().await,
+                    })
                     .await
                 {
                     log::warning("Could not report system usage", error);
@@ -603,7 +595,7 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
 
         tokio::spawn(async move {
             loop {
-                if let Err(error) = client.call("Heartbeat", None).await {
+                if let Err(error) = client.call(AgentRequest::Heartbeat(())).await {
                     log::warning("Could not send a heartbeat", error);
                 }
 
@@ -615,7 +607,9 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
                     warn_if_unreadable(&current);
 
                     if let Err(error) = client
-                        .call("Advertise", Some(json!({ "capabilities": current })))
+                        .call(AgentRequest::Advertise {
+                            capabilities: current.clone(),
+                        })
                         .await
                     {
                         log::warning("Could not advertise the policy", error);
@@ -628,10 +622,7 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
             }
         })
     };
-    let end = match client.stream(
-        "Connect",
-        json!({ "info": info, "capabilities": capabilities }),
-    ) {
+    let end = match client.stream(AgentRequest::Connect { info, capabilities }) {
         Err(error) => SessionEnd::Disconnected(error.to_string()),
         Ok(mut commands) => loop {
             let item = tokio::select! {

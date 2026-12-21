@@ -37,5 +37,6 @@ jobs:
       - run: pnpm exec docker pull node:26.13.1-trixie-slim
       - run: |
           pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
-            --output "type=docker,dest=$RUNNER_TEMP/hub.tar" -t fleetfrog-hub:v1 .
+            -t fleetfrog-hub:v1 .
+          pnpm exec docker save -o "$RUNNER_TEMP/hub.tar" fleetfrog-hub:v1
       - run: pnpm exec bash tools/projects-cluster/recovery.sh "$RUNNER_TEMP/projects" "$RUNNER_TEMP/hub.tar"

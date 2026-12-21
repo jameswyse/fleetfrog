@@ -26,8 +26,8 @@ function folderProblem(folder: string, machine: Machine) {
     return "Choose a folder that isn't hidden, so it stays easy to find.";
   }
 
-  return check._tag === "ContainsProjectFolder"
-    ? `It holds ${check.root}, one of this machine's project folders. Choose a folder inside it or elsewhere.`
+  return check._tag === "ContainsRepositoryFolder"
+    ? `It holds ${check.root}, one of this machine's repository folders. Choose a folder inside it or elsewhere.`
     : null;
 }
 
@@ -37,7 +37,8 @@ export function archiveFolderCreator(
   return machine.connection._tag === "Online" &&
     machine.connection.capabilities.createsFolders &&
     machine.connection.capabilities.allowedTiers.includes("cleanup")
-    ? (path) => requestHub((client) => client.CreateProjectFolder({ machineId: machine.id, path }))
+    ? (path) =>
+        requestHub((client) => client.CreateRepositoryFolder({ machineId: machine.id, path }))
     : null;
 }
 
@@ -127,7 +128,7 @@ export function ArchiveFolderField({
         {problem === null && savedProblem !== null && (
           <p className="text-changes">
             {savedProblem} Until then the agent ignores it, and archived checkouts inside it show up
-            as projects again.
+            on the Repos page again.
           </p>
         )}
         {problem === null && creation?._tag === "Failed" && (

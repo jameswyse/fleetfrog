@@ -11,7 +11,7 @@ To show what changed, `fleetfrog update` reads `apps/agent-rs/CHANGELOG.md` at t
 Describe each change people will notice in a changeset, naming the packages it changes:
 
 ```sh
-pnpm changeset --patch @fleetfrog/web -m 'Centre rows in the Projects grid.'
+pnpm changeset --patch @fleetfrog/web -m 'Centre rows in the repository grid.'
 ```
 
 Choose `minor` for a change that breaks something, such as a protocol change that needs the hub updated before the agents or a change to how the hub or agent stores data. Choose `patch` for everything else. Changesets raises every package to the highest bump among the pending changesets.

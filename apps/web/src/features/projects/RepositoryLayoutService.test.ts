@@ -5,12 +5,12 @@ import { assert, test } from "ubqtest";
 import { describeCause } from "#/rpc/dashboardClient.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { SessionService, type SessionState } from "#/rpc/SessionService.ts";
-import { DashboardRpcs, ProjectLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
+import { DashboardRpcs, RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import {
-  defaultProjectLayout,
-  unsavedProjectLayout,
-} from "@fleetfrog/protocol/domain/projectLayout";
+  defaultRepositoryLayout,
+  unsavedRepositoryLayout,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
@@ -20,7 +20,7 @@ type Request = RpcMessage.Request<RpcGroup.Rpcs<typeof DashboardRpcs>>;
 const session: SessionState = {
   _tag: "Open",
   preferences: defaultPreferences,
-  projectLayout: unsavedProjectLayout,
+  repositoryLayout: unsavedRepositoryLayout,
 };
 
 test(
@@ -56,12 +56,12 @@ test(
         .pipe(Effect.forkChild);
 
       const first = yield* Queue.take(requests);
-      const newer = { ...defaultProjectLayout, sort: "updated" as const };
+      const newer = { ...defaultRepositoryLayout, sort: "updated" as const };
       yield* write({
         _tag: "Exit",
         clientId: 0,
         requestId: first.id,
-        exit: Exit.fail(new ProjectLayoutChanged({ current: { revision: 1, layout: newer } })),
+        exit: Exit.fail(new RepositoryLayoutChanged({ current: { revision: 1, layout: newer } })),
       });
       const retry = yield* Queue.take(requests);
       const expected = { ...newer, groupByOwner: true };

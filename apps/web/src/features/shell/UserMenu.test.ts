@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 
 import { SessionService } from "#/rpc/SessionService.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
-import { unsavedProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesService } from "../preferences/PreferencesService.ts";
@@ -17,7 +17,7 @@ const signedIn = {
   _tag: "SignedIn",
   methods: { passwords: true, provider: null, tailscale: null },
   preferences: defaultPreferences,
-  projectLayout: unsavedProjectLayout,
+  repositoryLayout: unsavedRepositoryLayout,
   user: {
     id: "f5e72945-9dfe-4537-9617-cd0af1b41e7c",
     email: "person@example.test",

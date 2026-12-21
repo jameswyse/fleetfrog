@@ -42,7 +42,7 @@ import { CleanupStore } from "../settings/cleanupStore.ts";
 import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
-import { ProjectLayoutStore } from "../settings/projectLayoutStore.ts";
+import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { T3CodeUpdates } from "../t3Code/t3CodeUpdates.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
 
@@ -70,7 +70,7 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
     const t3CodeUpdates = yield* T3CodeUpdates;
     const users = yield* UserStore;
     const preferences = yield* PreferencesStore;
-    const projectLayouts = yield* ProjectLayoutStore;
+    const repositoryLayouts = yield* RepositoryLayoutStore;
     const auth = yield* AuthSettingsStore;
     const oidc = yield* OidcSignIn;
     const throttle = yield* LoginThrottle;
@@ -177,13 +177,13 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
             roots: update.roots,
           });
         }),
-      CreateProjectFolder: ({ machineId, path }) =>
+      CreateRepositoryFolder: ({ machineId, path }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);
 
           if (!machine.discoveryRoots.includes(path) && machine.archiveFolder !== path) {
             return FolderOutcome.cases.Failed.make({
-              message: `${path} isn't one of ${machineLabel(machine)}'s project folders or its Archive folder.`,
+              message: `${path} isn't one of ${machineLabel(machine)}'s repository folders or its Archive folder.`,
             });
           }
 
@@ -191,7 +191,7 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
 
           if (outcome._tag === "Created") {
             yield* recordChange({
-              _tag: "ProjectFolderCreated",
+              _tag: "RepositoryFolderCreated",
               machineId,
               machineName: machineLabel(machine),
               path,
@@ -314,11 +314,11 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
 
           return yield* preferences.set(record.id, payload.preferences);
         }),
-      SetProjectLayout: ({ layout, revision }) =>
+      SetRepositoryLayout: ({ layout, revision }) =>
         Effect.gen(function* () {
           const userId = (yield* CurrentViewer)._tag === "Anyone" ? null : (yield* ownRecord).id;
 
-          return { revision: yield* projectLayouts.save(userId, layout, revision) };
+          return { revision: yield* repositoryLayouts.save(userId, layout, revision) };
         }),
       ChangePassword: ({ currentPassword, newPassword }) =>
         Effect.gen(function* () {
