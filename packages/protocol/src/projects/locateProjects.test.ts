@@ -1,9 +1,10 @@
 import { Schema } from "effect";
 import { assert, test } from "ubqtest";
 
-import { ProjectLocation, locateProjects } from "./projects.ts";
+import { locateProjects } from "./locateProjects.ts";
+import { ProjectLocation } from "./projectReference.ts";
 
-import type { ProjectCopy, ProjectSnapshot } from "./projects.ts";
+import type { ProjectCopy, ProjectSnapshot } from "./projectSnapshot.ts";
 
 const machineId = "ce86d15a-610c-4b4a-a31e-8aa36d8fb8a1";
 const otherMachine = "c4a5d101-1ae2-4863-811c-1fcf12f93be7";
