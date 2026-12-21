@@ -4,7 +4,6 @@ import { Socket } from "effect/socket";
 import { assert, test } from "ubqtest";
 
 import { DashboardRpcs, Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
-import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -35,7 +34,7 @@ const pendingWrite = Effect.gen(function* () {
   );
 
   const writing = yield* request((rpc) =>
-    rpc.UpdateCleanup({ cleanup: defaultCleanupSettings }),
+    rpc.UpdateCleanup({ change: { branch: "release", ignored: true } }),
   ).pipe(Effect.result, Effect.forkChild);
 
   const requestId = yield* Deferred.await(sent);
@@ -74,7 +73,7 @@ test(
       );
 
       const failure = yield* Effect.flip(
-        request((rpc) => rpc.UpdateCleanup({ cleanup: defaultCleanupSettings })),
+        request((rpc) => rpc.UpdateCleanup({ change: { branch: "release", ignored: true } })),
       );
 
       assert.equal(failure._tag, "HubRequestUnconfirmed");
@@ -144,7 +143,7 @@ test(
       );
 
       const failure = yield* Effect.flip(
-        request((rpc) => rpc.UpdateCleanup({ cleanup: defaultCleanupSettings })),
+        request((rpc) => rpc.UpdateCleanup({ change: { branch: "release", ignored: true } })),
       );
 
       assert.equal(failure._tag, "HubRequestFailed");
@@ -212,7 +211,7 @@ test(
             yield* Deferred.succeed(started, undefined);
             yield* Deferred.await(release);
 
-            return yield* client.UpdateCleanup({ cleanup: defaultCleanupSettings });
+            return yield* client.UpdateCleanup({ change: { branch: "release", ignored: true } });
           }),
         )
         .pipe(Effect.forkChild);

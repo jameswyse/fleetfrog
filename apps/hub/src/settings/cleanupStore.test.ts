@@ -46,12 +46,12 @@ describe("cleanupStore", () => {
     "keeps an edited list and the polling settings when the hub restarts",
     testEffect(() =>
       Effect.gen(function* () {
-        const edited = { ignoredBranches: ["main", "release"] };
+        const edited = { ignoredBranches: [...defaultCleanupSettings.ignoredBranches, "release"] };
 
         yield* Effect.gen(function* () {
           const cleanup = yield* CleanupStore;
 
-          yield* cleanup.update(edited);
+          yield* cleanup.update({ branch: "release", ignored: true });
         }).pipe(Effect.provide(CleanupStore.layer, { local: true }));
 
         const reloaded = yield* Effect.gen(function* () {

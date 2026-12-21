@@ -126,13 +126,13 @@ export const FleetHandlers = FleetRpcs.toLayer(
           });
         }).pipe(commitMachineChange(sessions.disconnect(machineId)), rpcStorage),
       UpdateAgent: ({ machineId }) => updates.start(machineId).pipe(rpcStorage),
-      UpdatePolling: ({ polling: next }) =>
+      UpdatePolling: ({ patch }) =>
         polling
-          .update(next, recordChange({ _tag: "PollingChanged", polling: next }))
+          .update(patch, (applied) => recordChange({ _tag: "PollingChanged", patch: applied }))
           .pipe(rpcStorage),
-      UpdateCleanup: ({ cleanup: next }) =>
+      UpdateCleanup: ({ change }) =>
         cleanup
-          .update(next, recordChange({ _tag: "CleanupChanged", cleanup: next }))
+          .update(change, (applied) => recordChange({ _tag: "CleanupChanged", change: applied }))
           .pipe(rpcStorage),
       SetArchiveFolder: ({ machineId, folder }) =>
         Effect.gen(function* () {
