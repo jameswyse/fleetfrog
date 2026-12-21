@@ -45,7 +45,9 @@ If the CI job fails, download `deterministic-e2e-<attempt>` from the workflow ru
 
 Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings are in `.e2e/cache/`. Both are ignored by Git.
 
-Each run also prints its retained `/tmp/fleetfrog-e2e-*` directory. Inspect the repositories, agent data, and `hub.log`, `agent.log`, and `second-agent.log` there. Docker discards the private PostgreSQL 17 database when the run ends. The sandbox files remain.
+Inspect the repositories and agent data in the printed `/tmp/fleetfrog-e2e-*` directory while the fleet runs. Use `pnpm test:e2e:serve` to keep it running until you press Ctrl+C. When the run ends, the runner removes the sandbox and Docker discards the private PostgreSQL 17 database.
+
+If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each Projects and History fleet has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
 
 Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 

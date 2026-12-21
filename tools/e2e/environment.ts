@@ -1,9 +1,20 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createWriteStream, mkdtempSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  mkdirSync,
+  mkdtempDisposableSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
-import { setTimeout } from "node:timers/promises";
+import { setImmediate, setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { Effect, Predicate, Schema, Stream } from "effect";
@@ -109,13 +120,42 @@ export const owner = {
   displayName: "E2E owner",
 };
 
+async function flushPendingSignals() {
+  await setImmediate();
+  await setImmediate();
+}
+
+function saveFailureLogs(directory: string) {
+  const output = path.join(repository, ".e2e");
+  mkdirSync(output, { recursive: true });
+
+  using staging = mkdtempDisposableSync(path.join(output, "failure-"));
+  const file = path.join(staging.path, "fleet.log");
+  const destination = path.join(output, "last-failure.log");
+
+  appendFileSync(file, `Fleet: ${directory}\n`, { mode: 0o600 });
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith(".log")) {
+      appendFileSync(file, `\n--- ${entry.name} ---\n`);
+      appendFileSync(file, readFileSync(path.join(directory, entry.name)));
+    }
+  }
+
+  renameSync(file, destination);
+  process.stderr.write(`E2E failure logs saved in ${destination}\n`);
+}
+
 export async function startEnvironment(signal: AbortSignal, access: "open" | "owner" = "open") {
   signal.throwIfAborted();
-  const directory = mkdtempSync("/tmp/fleetfrog-e2e-");
-  const fixtures = fixturePaths(directory);
-  const children: ChildProcess[] = [];
   const dashboardPort = await freePort();
   const agentPort = await freePort();
+  const parent = access === "owner" ? sandboxDirectory() : undefined;
+  const directory = mkdtempSync(parent ? path.join(parent, "owner-") : "/tmp/fleetfrog-e2e-");
+  const logPrefix = parent ? `${path.basename(directory)}-` : "";
+  const fixtures = fixturePaths(directory);
+  const resources = new AsyncDisposableStack();
+  const children: ChildProcess[] = [];
   const url = `http://127.0.0.1:${dashboardPort}`;
   const agentUrl = `ws://127.0.0.1:${agentPort}`;
 
@@ -144,48 +184,45 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
     arguments_: readonly string[],
     childEnvironment = environment,
   ) => {
-    const logPath = path.join(directory, `${name}.log`);
-    const log = createWriteStream(logPath, { flags: "a" });
+    const logPath = path.join(parent ?? directory, `${logPrefix}${name}.log`);
+    const log = openSync(logPath, "a");
 
-    const child = spawn(executable, arguments_, {
-      cwd: repository,
-      env: childEnvironment,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    try {
+      const child = spawn(executable, arguments_, {
+        cwd: repository,
+        env: childEnvironment,
+        stdio: ["ignore", log, log],
+      });
 
-    children.push(child);
-    child.stdout.pipe(log, { end: false });
-    child.stderr.pipe(log, { end: false });
-    child.once("close", () => log.end());
-    child.once("error", (error) => log.write(`${error.message}\n`));
+      children.push(child);
+      resources.defer(() => stop(child));
+      child.once("error", (error) => appendFileSync(logPath, `${error.message}\n`));
 
-    return child;
-  };
-
-  let closing: Promise<void> | undefined;
-  let gitRemote: Awaited<ReturnType<typeof startGitRemote>> | undefined;
-  let database: ReturnType<typeof startPostgres> | undefined;
-
-  const stopOnExit = () => {
-    for (const child of children) {
-      child.kill("SIGKILL");
+      return child;
+    } finally {
+      closeSync(log);
     }
-
-    database?.kill();
   };
 
-  const close = () => {
-    closing ??= (async () => {
-      for (const child of children.toReversed()) {
-        await stop(child);
+  const close = async (outcome: "finished" | "failed" = "finished") => {
+    let failed = true;
+
+    try {
+      await resources.disposeAsync();
+      failed = outcome === "failed";
+    } finally {
+      try {
+        await flushPendingSignals();
+
+        if (!parent && failed && !signal.aborted) {
+          saveFailureLogs(directory);
+        }
+      } catch (error) {
+        process.stderr.write(`Could not save E2E logs: ${String(error)}\n`);
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
       }
-
-      database?.close();
-      process.off("exit", stopOnExit);
-      await gitRemote?.close();
-    })();
-
-    return closing;
+    }
   };
 
   try {
@@ -198,10 +235,24 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       git(copy, "remote", "set-url", "origin", git(fixtures.clone, "remote", "get-url", "origin"));
     }
 
-    gitRemote = await startGitRemote(directory);
+    const gitRemote = await startGitRemote(directory);
+    resources.defer(gitRemote.close);
     environment.GIT_SSL_CAINFO = gitRemote.certificate;
-    database = startPostgres();
+    const database = startPostgres();
+
+    const stopOnExit = () => {
+      for (const child of children) {
+        child.kill("SIGKILL");
+      }
+
+      database.kill();
+    };
+
     process.once("exit", stopOnExit);
+    resources.defer(() => {
+      database.close();
+      process.off("exit", stopOnExit);
+    });
 
     const hubEnvironment = {
       ...environment,
@@ -225,7 +276,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
         signal.throwIfAborted();
 
         if (hub.exitCode !== null || hub.signalCode !== null) {
-          throw new Error(`Hub stopped during startup. See ${directory}/hub.log`);
+          throw new Error("Hub stopped during startup.");
         }
 
         try {
@@ -240,7 +291,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
         } catch {}
 
         if (!ready && Date.now() >= deadline) {
-          throw new Error(`Hub did not start within 30 seconds. See ${directory}/hub.log`);
+          throw new Error("Hub did not start within 30 seconds.");
         }
 
         if (!ready) {
@@ -359,7 +410,14 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
 
     return { directory, url, close };
   } catch (error) {
-    await close();
-    throw new Error(`E2E environment failed. Logs and fixtures: ${directory}`, { cause: error });
+    try {
+      await close("failed");
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], "E2E startup and cleanup failed.", {
+        cause: cleanupError,
+      });
+    }
+
+    throw new Error("E2E environment failed.", { cause: error });
   }
 }
