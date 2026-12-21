@@ -8,13 +8,9 @@ import {
   DirectoryReceipt,
   GroupColor,
 } from "@fleetfrog/protocol/dashboard/projectDirectory";
-import {
-  ProjectSnapshot,
-  ProjectCommand,
-  ProjectError,
-  ProjectReceipt,
-} from "@fleetfrog/protocol/projects";
+import { ProjectSnapshot, ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
+import { ProjectError } from "./ownerClient.ts";
 import { Draft } from "./referenceDraft.ts";
 
 export const Snapshot = Schema.Struct({ ...ProjectSnapshot.fields, directory: ProjectDirectory });
@@ -23,7 +19,10 @@ export type Snapshot = typeof Snapshot.Type;
 export const Edit = UiSchema.TaggedEnum({
   Idle: {},
   Saving: {},
-  Unknown: { command: ProjectCommand },
+  Retryable: {
+    command: ProjectCommand,
+    reason: Schema.Literals(["Unavailable", "ProjectNotVisible"]),
+  },
   Applying: { receipt: ProjectReceipt },
   Waiting: { receipt: ProjectReceipt, directoryRevision: Schema.optionalKey(Schema.Int) },
   Saved: {},
@@ -158,7 +157,7 @@ export function locked(model: Model) {
     model.edit._tag === "Arranged" ||
     model.edit._tag === "Saving" ||
     model.edit._tag === "Waiting" ||
-    model.edit._tag === "Unknown"
+    model.edit._tag === "Retryable"
   );
 }
 

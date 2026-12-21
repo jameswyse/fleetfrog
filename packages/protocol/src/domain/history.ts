@@ -90,6 +90,11 @@ export const BodyWindow = Schema.Struct({
   offset: Count.check(Schema.isLessThanOrEqualTo(67108864)),
 });
 
+export const validSessionWindow = (read: {
+  readonly window?: typeof BodyWindow.Type | "latest";
+  readonly from?: number;
+}) => read.window !== "latest" || read.from === undefined;
+
 export const HistoryRead = Schema.TaggedUnion({
   Sessions: {
     project: Schema.optionalKey(projectId),
@@ -109,11 +114,7 @@ export const HistoryRead = Schema.TaggedUnion({
     window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
     from: Schema.optionalKey(ordinal),
   },
-}).check(
-  Schema.makeFilter(
-    (read) => read._tag !== "Session" || read.window !== "latest" || read.from === undefined,
-  ),
-);
+}).check(Schema.makeFilter((read) => read._tag !== "Session" || validSessionWindow(read)));
 export type HistoryRead = typeof HistoryRead.Type;
 
 const Hit = Schema.Struct({

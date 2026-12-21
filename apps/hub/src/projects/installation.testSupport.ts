@@ -7,16 +7,16 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { ChildProcess } from "effect/process";
 import { assert } from "ubqtest";
 
-import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import { makeClient, clientPath, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
-import { projectClient } from "@fleetfrog/protocol/projects";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions, sessionCookie } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { HistoryIngest } from "../history/ingest.ts";
@@ -24,9 +24,10 @@ import { StoredServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
-import { ProjectRoutes } from "./routes.ts";
+import { ClientServer } from "./clientServer.ts";
 
-import type { GrantRequest } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 export const connect = Effect.fnUntraced(function* (env: Record<string, string>) {
   const transportScope = yield* Scope.fork(yield* Scope.Scope, "parallel");
@@ -40,6 +41,27 @@ export const connect = Effect.fnUntraced(function* (env: Record<string, string>)
     Effect.provideService(McpClient.Transport, transport),
   );
 });
+
+export function execute(client: Client, { _tag, ...payload }: ProjectCommand) {
+  return client(_tag, payload);
+}
+
+const reply = Schema.fromJsonString(
+  Schema.Struct({
+    _tag: Schema.Literal("Exit"),
+    exit: Schema.TaggedUnion({
+      Success: { value: Schema.Unknown },
+      Failure: {
+        cause: Schema.NonEmptyArray(
+          Schema.TaggedUnion({
+            Fail: { error: Schema.Struct({ _tag: Schema.String }) },
+            Die: { defect: Schema.Unknown },
+          }),
+        ),
+      },
+    }),
+  }),
+);
 
 export const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -55,7 +77,7 @@ export const installation = Effect.gen(function* () {
   );
 
   const context = yield* Layer.build(
-    HttpRouter.serve(Layer.merge(ProjectRoutes, AuthRoutes), { disableLogger: true }).pipe(
+    HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(StoredServices),
       Layer.provide(database),
@@ -92,24 +114,67 @@ export const installation = Effect.gen(function* () {
       }),
     );
 
-  const grant = Effect.fnUntraced(function* (
+  const rpc = Effect.fnUntraced(function* (
     cookie: string,
-    access: "read" | "edit" | Extract<GrantRequest, { _tag: "IssueReader" }>,
+    input: unknown,
+    owner?: string,
+    authorization?: string,
   ) {
-    const response = yield* post(
-      "/rpc/projects/grants",
-      cookie,
-      typeof access === "string" ? { _tag: "IssueAll", access } : access,
+    const { _tag: tag, ...payload } = yield* Schema.decodeUnknownEffect(
+      Schema.StructWithRest(Schema.Struct({ _tag: Schema.String }), [
+        Schema.Record(Schema.String, Schema.Unknown),
+      ]),
+    )(input);
+
+    const response = yield* Effect.promise((signal) =>
+      fetch(url + clientPath, {
+        method: "POST",
+        headers: {
+          cookie,
+          ...(owner && { "x-fleetfrog-owner": owner }),
+          ...(authorization && { authorization }),
+          "content-type": "application/x-ndjson",
+        },
+        signal,
+        body: JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] }) + "\n",
+      }),
     );
 
-    const { id, token } = yield* Schema.decodeUnknownEffect(IssuedGrant)(
-      yield* Effect.promise(() => response.json()),
+    const { exit } = yield* Schema.decodeUnknownEffect(reply)(
+      yield* Effect.promise(() => response.text()),
     );
+
+    const outcome =
+      exit._tag === "Success"
+        ? "Success"
+        : exit.cause[0]._tag === "Fail"
+          ? exit.cause[0].error._tag
+          : "Defect";
+
+    return {
+      outcome,
+      value: exit._tag === "Success" ? exit.value : undefined,
+      headers: response.headers,
+    };
+  });
+
+  const grant = Effect.fnUntraced(function* (
+    cookie: string,
+    access: "read" | "edit" | Extract<GrantChange, { _tag: "IssueReader" }>,
+  ) {
+    const owner = yield* makeClient({ url, headers: { cookie } });
+
+    const { id, token } = yield* typeof access === "string"
+      ? owner("IssueGrant", { access })
+      : owner("IssueReader", { id: access.id, label: access.label, projects: access.projects });
 
     return {
       id,
       env: { FLEETFROG_HUB_URL: url, FLEETFROG_PROJECTS_TOKEN: Redacted.value(token) },
-      client: projectClient({ url, token }),
+      client: yield* makeClient({
+        url,
+        headers: { authorization: "Bearer " + Redacted.value(token) },
+      }),
     };
   });
 
@@ -117,7 +182,9 @@ export const installation = Effect.gen(function* () {
     url,
     database,
     grant,
+    rpc,
     post,
+    feed: Context.get(context, FleetFeed),
     signIn,
     users,
     history: Context.get(context, HistoryIngest),
@@ -142,25 +209,27 @@ export const installationWithMachine = Effect.gen(function* () {
   });
 
   const scan = (path: string, placement: "Repositories" | "Archive" = "Repositories") =>
-    checkouts.replace({
-      machineId,
-      checkouts: [
-        {
-          identity: { _tag: "Remote", host: "example.test", path },
-          directoryName: "backend",
-          path: "/private-path/backend",
-          originUrl: null,
-          worktree: { _tag: "Main" },
-          placement:
-            placement === "Repositories"
-              ? { _tag: "Repositories" }
-              : { _tag: "Archive", originalPath: null, archivedAt: null },
-          github: null,
-          scannedAt: now,
-          status: { _tag: "Failed", message: "Unreadable" },
-        },
-      ],
-    });
+    checkouts
+      .replace({
+        machineId,
+        checkouts: [
+          {
+            identity: { _tag: "Remote", host: "example.test", path },
+            directoryName: "backend",
+            path: "/private-path/backend",
+            originUrl: null,
+            worktree: { _tag: "Main" },
+            placement:
+              placement === "Repositories"
+                ? { _tag: "Repositories" }
+                : { _tag: "Archive", originalPath: null, archivedAt: null },
+            github: null,
+            scannedAt: now,
+            status: { _tag: "Failed", message: "Unreadable" },
+          },
+        ],
+      })
+      .pipe(Effect.andThen(hub.feed.invalidate));
 
   return { ...hub, scan, now, machineId };
 });

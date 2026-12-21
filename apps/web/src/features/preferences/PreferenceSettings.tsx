@@ -16,9 +16,8 @@ import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 export function PreferenceSettings({ title }: { readonly title: string }) {
   const themeId = useId();
   const blurId = useId();
-  const projectsId = useId();
   const owner = projectOwner(useSession());
-  const { blurPersonal, slowProjectUpdates } = usePreferences();
+  const { blurPersonal } = usePreferences();
   const { state, save } = useAutoSave();
   const change = (next: Partial<Preferences>) => void save(() => changePreferences(next));
 
@@ -58,19 +57,6 @@ export function PreferenceSettings({ title }: { readonly title: string }) {
               <Link className="font-medium text-accent-text hover:underline" to="/settings/groups">
                 Manage groups
               </Link>
-            }
-          />
-          <SettingsRow
-            title="Refresh projects every minute"
-            description="Next time you open Projects, check the hub every minute instead of every two seconds. This doesn’t scan your machines."
-            htmlFor={projectsId}
-            control={
-              <Switch
-                id={projectsId}
-                checked={slowProjectUpdates === true}
-                onChange={(checked) => change({ slowProjectUpdates: checked })}
-                aria-describedby={`${projectsId}-description`}
-              />
             }
           />
         </SettingsSection>

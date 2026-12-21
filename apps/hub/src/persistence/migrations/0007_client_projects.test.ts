@@ -8,8 +8,8 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { manageHistory } from "../../history/manage.ts";
-import { readHistory } from "../../history/read.ts";
+import { moveSession, purgeSession } from "../../history/manage.ts";
+import { readSession } from "../../history/read.ts";
 import { listGrants } from "../../projects/clientGrants.ts";
 import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
 
@@ -50,15 +50,15 @@ test(
         },
       ]);
       const read = { _tag: "Session", session } as const;
-      assert.equal(yield* readHistory({ owner, projects: [assigned] }, read), null);
-      assert.equal(yield* readHistory({ owner, projects: [project] }, read), null);
-      assert.match(yield* readHistory({ owner, projects: [assigned, project] }, read), {
+      assert.equal(yield* readSession({ owner, projects: [assigned] }, read), null);
+      assert.equal(yield* readSession({ owner, projects: [project] }, read), null);
+      assert.match(yield* readSession({ owner, projects: [assigned, project] }, read), {
         session: { project: assigned, importProject: project },
         events: [{ event: { body: "/pond" } }],
       });
-      yield* manageHistory(owner, { _tag: "Move", session, from: assigned, project });
-      assert.equal(yield* readHistory({ owner, projects: [project] }, read), null);
-      yield* manageHistory(owner, { _tag: "Purge", session });
+      yield* moveSession(owner, { _tag: "Move", session, from: assigned, project });
+      assert.equal(yield* readSession({ owner, projects: [project] }, read), null);
+      yield* purgeSession(owner, { _tag: "Purge", session });
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(
         yield* sql`select previous_projects from history_sessions where session=${session}`,

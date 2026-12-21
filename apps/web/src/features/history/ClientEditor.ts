@@ -3,8 +3,9 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
-import { ProjectError, ProjectSnapshot, projectClient } from "@fleetfrog/protocol/projects";
+import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
+import { ProjectError, asOwner } from "../privateProjects/ownerClient.ts";
 import { projectName } from "../privateProjects/projectLabels.ts";
 import { accessSummary } from "./management.ts";
 import { action, panel, primary } from "./reader.ts";
@@ -56,20 +57,25 @@ export const saveAccess = Command.make(
   "ClientEditor/save",
   { args: { owner: Schema.String, change: Schema.Redacted(GrantChange) } },
   ({ owner, change }): Effect.Effect<typeof ClientMessage.Type> => {
-    const client = projectClient({ owner });
     const input = Redacted.value(change);
     const onFailure = ({ reason }: ProjectError) => ClientMessage.Failed({ reason });
 
     return input._tag === "IssueReader"
-      ? client.issueReader(input).pipe(
+      ? asOwner(owner, (client) => {
+          const { _tag, ...payload } = input;
+
+          return client(_tag, payload);
+        }).pipe(
           Effect.match({
             onSuccess: ({ id, token }) => ClientMessage.Issued({ id, token }),
             onFailure,
           }),
         )
-      : client
-          .changeGrant(input)
-          .pipe(Effect.match({ onSuccess: () => ClientMessage.Saved(), onFailure }));
+      : asOwner(owner, (client) => {
+          const { _tag, ...payload } = input;
+
+          return client(_tag, payload);
+        }).pipe(Effect.match({ onSuccess: () => ClientMessage.Saved(), onFailure }));
   },
 );
 

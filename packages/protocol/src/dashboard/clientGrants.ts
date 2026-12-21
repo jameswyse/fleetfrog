@@ -39,13 +39,6 @@ export const GrantChange = Schema.TaggedUnion({
 });
 export type GrantChange = typeof GrantChange.Type;
 
-export const GrantRequest = Schema.Union([
-  Schema.TaggedStruct("IssueAll", { access: ClientGrant.fields.access }),
-  Schema.TaggedStruct("List", {}),
-  GrantChange,
-]);
-export type GrantRequest = typeof GrantRequest.Type;
-
 export const IssuedGrant = Schema.Struct({
   id,
   token: Schema.RedactedFromValue(Schema.NonEmptyString),

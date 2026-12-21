@@ -85,8 +85,12 @@ export class AgentSessions extends Context.Service<
       const sessions = yield* SubscriptionRef.make<ReadonlyMap<MachineId, Session>>(new Map());
       const online = SubscriptionRef.get(sessions);
 
+      const publishLastSeen = SubscriptionRef.update(sessions, (current) => current);
+
       const recordSeen = (machineId: MachineId) =>
-        machines.recordSeen(machineId).pipe(Effect.catch(logStorageFailure));
+        machines
+          .recordSeen(machineId)
+          .pipe(Effect.andThen(publishLastSeen), Effect.catch(logStorageFailure));
 
       const configuration = Effect.fn("AgentSessions.configuration")(function* (
         machineId: MachineId,

@@ -2,18 +2,25 @@ import { randomUUID } from "node:crypto";
 
 import * as InMemory from "@alchemy.run/domain/InMemory";
 import { RunWait } from "@alchemy.run/domain/Platform";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Fiber, Layer, Queue, Stream } from "effect";
+import { ClusterError, RunnerAddress } from "effect/cluster";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
+import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
 import { ProjectErasure } from "@fleetfrog/domain/Project/ProjectErasure.policy";
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 import { UserId } from "@fleetfrog/protocol/domain/user";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { domainStore, ProjectStore } from "./store.ts";
 
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
+
+const runnerUnavailable = new ClusterError.RunnerUnavailable({
+  address: new RunnerAddress.RunnerAddress({ host: "runner", port: 10000 }),
+});
 
 const owner = UserId.make(randomUUID());
 const projectId = randomUUID();
@@ -27,6 +34,321 @@ const backend = {
   key: "remote:example.test/orchard/backend",
   purpose: "Backend",
 } as const;
+
+test(
+  "a subscriber sees consecutive saved revisions even when the runner has no live transport",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(OwnerProjects, {
+          ...view,
+          history: Effect.succeed({ complete: true }),
+          watch: () => Stream.never,
+        }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+
+      const names = yield* store.watch(owner).pipe(
+        Stream.take(3),
+        Stream.mapEffect(
+          Effect.fnUntraced(function* (projects) {
+            if (!projects.length) {
+              yield* store.execute(owner, create);
+              yield* store.execute(owner, {
+                _tag: "Rename",
+                commandId: randomUUID(),
+                projectId,
+                revision: 1,
+                name: "Garden",
+              });
+            }
+
+            return projects.map((project) => project.name);
+          }),
+        ),
+        Stream.runCollect,
+        Effect.timeout("3 seconds"),
+      );
+
+      assert.deepEqual(names, [[], ["Orchard"], ["Garden"]]);
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+test(
+  "a commit after a runner failure reaches open and new subscribers without resubmission",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const records = yield* Project;
+      const runner = Context.get(yield* Layer.build(domainStore), ProjectStore);
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(Project, { ...records, send: () => Effect.die(runnerUnavailable) }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+      const names = yield* Queue.unbounded<readonly string[]>();
+      yield* store.watch(owner).pipe(
+        Stream.map((projects) => projects.map((project) => project.name)),
+        Stream.runForEach((projects) => Queue.offer(names, projects)),
+        Effect.forkScoped,
+      );
+      assert.deepEqual(yield* Queue.take(names), []);
+      assert.equal((yield* Effect.flip(store.execute(owner, create)))._tag, "ProjectsUnavailable");
+      yield* runner.execute(owner, create);
+      assert.equal((yield* store.list(owner))[0]?.name, "Orchard");
+
+      const next = yield* Stream.fromQueue(names).pipe(
+        Stream.filter((projects) => projects.length > 0),
+        Stream.runHead,
+        Effect.timeout("2 seconds"),
+      );
+
+      assert.match(next, { _tag: "Some", value: ["Orchard"] });
+      const reopened = yield* store.watch(owner).pipe(Stream.runHead);
+      assert.match(reopened, { _tag: "Some", value: [{ name: "Orchard" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+const rename = {
+  _tag: "Rename",
+  projectId,
+  revision: 1,
+  name: "Garden",
+  commandId: randomUUID(),
+} as const;
+
+const retryScenario = Effect.gen(function* () {
+  const records = yield* Project;
+  const runner = Context.get(yield* Layer.build(domainStore), ProjectStore);
+  let offline = false;
+
+  const context = yield* Layer.build(domainStore).pipe(
+    Effect.provideService(Project, {
+      ...records,
+      send: (...args) => (offline ? Effect.die(runnerUnavailable) : records.send(...args)),
+      get: (key) => (offline ? Effect.die(runnerUnavailable) : records.get(key)),
+    }),
+  );
+
+  const store = Context.get(context, ProjectStore);
+
+  const commit = (edit: ProjectCommand) =>
+    runner.execute(owner, edit).pipe(Effect.provideService(RunWait, () => Effect.die("offline")));
+
+  const loseReply = Effect.fnUntraced(function* (edit: ProjectCommand) {
+    offline = true;
+    assert.equal((yield* Effect.flip(store.execute(owner, edit)))._tag, "ProjectsUnavailable");
+    offline = false;
+  });
+
+  return {
+    store,
+    commit,
+    loseReply,
+    disconnect: () => {
+      offline = true;
+    },
+  };
+});
+
+test(
+  "a confirmed retry keeps existing and new subscriptions available during a later runner outage",
+  testEffect(() => {
+    const platform = InMemory.make({ manual: true });
+
+    return Effect.gen(function* () {
+      const { store, commit, loseReply, disconnect } = yield* retryScenario;
+      yield* loseReply(create);
+      yield* commit(create);
+      yield* platform.control.drain;
+
+      const names = yield* store.watch(owner).pipe(
+        Stream.map((projects) => projects.map((project) => project.name)),
+        Stream.interruptWhen(Effect.sleep("10 seconds")),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* store.execute(owner, create)).status, "Saved");
+      disconnect();
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(yield* Fiber.join(names), [["Orchard"]]);
+      const reopened = yield* store.watch(owner).pipe(Stream.runHead);
+      assert.match(reopened, { _tag: "Some", value: [{ name: "Orchard" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(platform.layer))));
+  }),
+);
+
+test(
+  "confirming one command still lets subscribers see another late edit on the same project",
+  testEffect(() => {
+    const platform = InMemory.make({ manual: true });
+
+    return Effect.gen(function* () {
+      const { store, commit, loseReply } = yield* retryScenario;
+      yield* loseReply(create);
+      yield* commit(create);
+      yield* platform.control.drain;
+      yield* loseReply(rename);
+
+      const names = yield* store.watch(owner).pipe(
+        Stream.map((projects) => projects.map((project) => project.name)),
+        Stream.interruptWhen(Effect.sleep("10 seconds")),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* store.execute(owner, create)).status, "Saved");
+      yield* commit(rename);
+      yield* TestClock.adjust("10 seconds");
+      assert.deepEqual(yield* Fiber.join(names), [["Orchard"], ["Garden"]]);
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(platform.layer))));
+  }),
+);
+
+test(
+  "confirming the older command last leaves the projected list readable without the aggregate",
+  testEffect(() => {
+    const platform = InMemory.make({ manual: true });
+
+    return Effect.gen(function* () {
+      const { store, commit, loseReply, disconnect } = yield* retryScenario;
+      yield* loseReply(create);
+      yield* commit(create);
+      yield* commit(rename);
+      yield* platform.control.drain;
+      assert.equal((yield* store.execute(owner, rename)).status, "Saved");
+      assert.equal((yield* store.execute(owner, create)).status, "Saved");
+      disconnect();
+      const reopened = yield* store.watch(owner).pipe(Stream.runHead);
+      assert.match(reopened, { _tag: "Some", value: [{ name: "Garden" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(platform.layer))));
+  }),
+);
+
+test(
+  "an older receipt cannot hide a later edit after its scheduled checks end",
+  testEffect(() => {
+    const platform = InMemory.make({ manual: true });
+
+    return Effect.gen(function* () {
+      const { store, commit, loseReply } = yield* retryScenario;
+      yield* loseReply(create);
+      yield* commit(create);
+      yield* platform.control.drain;
+      yield* loseReply(rename);
+      yield* commit(rename);
+      yield* TestClock.adjust("3 minutes");
+      assert.equal((yield* store.execute(owner, create)).status, "Saved");
+      assert.equal((yield* store.list(owner))[0]?.name, "Orchard");
+      const reopened = yield* store.watch(owner).pipe(Stream.runHead);
+      assert.match(reopened, { _tag: "Some", value: [{ name: "Garden" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(platform.layer))));
+  }),
+);
+
+test(
+  "retrying an unchanged edit clears the outage without waiting for a new revision",
+  testEffect(() => {
+    const platform = InMemory.make({ manual: true });
+
+    return Effect.gen(function* () {
+      const { store, commit, loseReply, disconnect } = yield* retryScenario;
+      yield* commit(create);
+      yield* platform.control.drain;
+      const duplicate = { ...create, commandId: randomUUID() };
+      yield* loseReply(duplicate);
+      assert.equal((yield* store.execute(owner, duplicate)).status, "Unchanged");
+      disconnect();
+      const reopened = yield* store.watch(owner).pipe(Stream.runHead);
+      assert.match(reopened, { _tag: "Some", value: [{ name: "Orchard" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(platform.layer))));
+  }),
+);
+
+test(
+  "a failed recheck tells subscribers to reconnect until the late commit can be read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const records = yield* Project;
+      const runner = Context.get(yield* Layer.build(domainStore), ProjectStore);
+      let offline = false;
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(Project, {
+          ...records,
+          send: () => Effect.die(runnerUnavailable),
+          get: (key) => (offline ? Effect.die(new Error("Runner read failed")) : records.get(key)),
+        }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+
+      const failure = yield* store.watch(owner).pipe(
+        Stream.runForEach(() =>
+          Effect.gen(function* () {
+            const refused = yield* store.execute(owner, create).pipe(Effect.flip, Effect.orDie);
+            assert.equal(refused._tag, "ProjectsUnavailable");
+            offline = true;
+          }),
+        ),
+        Effect.flip,
+        Effect.timeout("2 seconds"),
+      );
+
+      assert.equal(failure._tag, "ProjectsUnavailable");
+      const retry = store.watch(owner).pipe(Stream.runHead);
+      assert.equal((yield* Effect.flip(retry))._tag, "ProjectsUnavailable");
+      yield* runner.execute(owner, create);
+      offline = false;
+      assert.match(yield* retry, { _tag: "Some", value: [{ name: "Orchard" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+test(
+  "a runner outage fails the initial subscription with a retryable error",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(OwnerProjects, { ...view, history: Effect.die(runnerUnavailable) }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+      const error = yield* store.watch(owner).pipe(Stream.runHead, Effect.flip);
+      assert.equal(error._tag, "ProjectsUnavailable");
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+test(
+  "a fresh subscription reports an unavailable view without exposing its runner error",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(OwnerProjects, {
+          ...view,
+          get: () => Effect.die(new Error("Runner view failed")),
+        }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+      const error = yield* store.watch(owner).pipe(Stream.runHead, Effect.flip);
+      assert.equal(error._tag, "ProjectsUnavailable");
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
 
 test(
   "independent links survive simultaneous edits and a lost reply",
@@ -127,7 +449,7 @@ test(
       assert.equal(receipt.status, "CatchingUp");
       assert.equal(receipt.revision, 1);
       const pending = yield* Effect.flip(store.execute(owner, backend));
-      assert.match(pending, { reason: "Unavailable" });
+      assert.match(pending, { _tag: "ProjectNotVisible", projectId });
       yield* platform.control.drain;
 
       const first = yield* store
@@ -135,7 +457,10 @@ test(
         .pipe(Effect.provideService(RunWait, () => Effect.die("offline")));
 
       assert.equal(first.status, "CatchingUp");
-      assert.equal((yield* Effect.flip(store.forHistory(owner))).reason, "Unavailable");
+      assert.equal((yield* store.execute(owner, create)).revision, 1);
+      const reopened = yield* store.watch(owner).pipe(Stream.take(1), Stream.runCollect);
+      assert.equal(reopened[0]?.[0]?.links[0]?.key, backend.key);
+      assert.equal((yield* Effect.flip(store.forHistory(owner)))._tag, "ProjectsUnavailable");
       assert(yield* store.exists(owner, projectId));
       assert.equal(yield* store.exists(UserId.make(randomUUID()), projectId), false);
       yield* platform.control.drain;

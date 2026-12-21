@@ -3,27 +3,19 @@ import { randomUUID } from "node:crypto";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryReceipt, ProjectDirectory } from "@fleetfrog/protocol/dashboard/projectDirectory";
-import { ProjectError } from "@fleetfrog/protocol/projects";
 
-import { signedIn } from "./clientGrants.ts";
 import { ProjectStore } from "./store.ts";
 
-import type { HttpServerRequest } from "effect/http";
-
-import type {
-  DirectoryChange,
-  DirectoryRead,
-} from "@fleetfrog/protocol/dashboard/projectDirectory";
+import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-const conflict = new ProjectError({ reason: "Conflict" });
-const denied = new ProjectError({ reason: "Denied" });
+import type { Owner } from "./clientAuthentication.ts";
 
-export const readDirectory = Effect.fn("Directory.read")(function* (
-  owner: UserId,
-  since: number | null,
-) {
+const conflict = new Conflict();
+
+export const readDirectory = Effect.fn("Directory.read")(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
 
   const [row] = yield* sql`
@@ -33,7 +25,7 @@ export const readDirectory = Effect.fn("Directory.read")(function* (
       coalesce((select json_agg(a) from
         (select project_id as "projectId", group_id as "groupId",icon,revision
          from project_appearance where owner=${owner}) a), '[]') as appearances
-    from users where id=${owner} and directory_revision is distinct from ${since}::integer`;
+    from users where id=${owner}`;
 
   return row ? yield* Schema.decodeUnknownEffect(ProjectDirectory)(row) : null;
 });
@@ -153,20 +145,7 @@ export const forgetAppearance = Effect.fn("Directory.remove")(function* (
 });
 
 export const manageDirectory = Effect.fnUntraced(
-  function* (
-    request: HttpServerRequest.HttpServerRequest,
-    input: DirectoryChange | typeof DirectoryRead.Type,
-  ) {
-    if (request.headers.authorization !== undefined) {
-      return yield* denied;
-    }
-
-    const owner = yield* signedIn(request);
-
-    if ("since" in input) {
-      return yield* readDirectory(owner, input.since);
-    }
-
+  function* ({ owner, write }: Owner, input: DirectoryChange) {
     const store = yield* ProjectStore;
 
     if (input._tag === "SetAppearance" && !(yield* store.exists(owner, input.projectId))) {
@@ -177,9 +156,7 @@ export const manageDirectory = Effect.fnUntraced(
 
     const receipt = yield* sql.withTransaction(
       Effect.gen(function* () {
-        if ((yield* signedIn(request, "write")) !== owner) {
-          return yield* denied;
-        }
+        yield* write;
 
         return yield* changeDirectory(owner, input);
       }),

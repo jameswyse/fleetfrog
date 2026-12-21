@@ -40,7 +40,9 @@ For recovery, prepare the retained list from the actual review of machine IDs. T
 
 The [drill](../../tools/projects-cluster/recovery.sh) calls the same installer as the operator. It checks that a missing image and a short password leave setup ready for a retry. It sets up one owner, creates Orchard through an edit grant and revokes that grant. Repeating setup must keep the same service IDs, TLS certificate and gateway token. The runner must refuse to start without its gateway token.
 
-The [Projects probe](../../tools/projects-cluster/probe.mjs) compares the project with the checksum taken immediately after creation. After repeated setup, a Docker manager restart, forced runner replacement, an image upgrade and restore, the owner's original command must return its revision 1 receipt. A revoked client must receive HTTP 403 for both a read and a retry. The upgrade changes the hub image label to exercise image replacement with the same application version.
+The [Projects probe](../../tools/projects-cluster/probe.mjs) compares the project with the checksum taken immediately after creation. After repeated setup, a Docker manager restart, forced runner replacement, an image upgrade and restore, the owner's original command must return its revision 1 receipt. A revoked client must receive `Denied` for both a read and a retry. The upgrade changes the hub image label to exercise image replacement with the same application version.
+
+After a restart, the project list can be available before the runner can return the original receipt. Only the owner's replay retries on `ProjectsUnavailable`. The probe logs each delay, waits up to six times with exponential backoff and reuses the original project and command IDs.
 
 The [machine probe](../../tools/projects-cluster/machines.mjs) pairs two Rust agents using disposable homes and the dev instance. The drill inserts two synthetic sessions in Postgres. After the backup, the source revokes a second grant, purges one of the sessions and a third ID absent from the snapshot, then removes one machine. The restore moves the images from Docker's classic store to containerd with both machines still in the snapshot.
 

@@ -1,4 +1,14 @@
-import { Context, Duration, Effect, Layer, PubSub, Stream, SubscriptionRef } from "effect";
+import {
+  Cache,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Queue,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
@@ -12,12 +22,11 @@ import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
-const settleTime = Duration.millis(150);
-
 export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
+    readonly fresh: Effect.Effect<Fleet, StorageError>;
     readonly current: Effect.Effect<Fleet, StorageError>;
     readonly watch: Stream.Stream<Fleet, StorageError>;
   }
@@ -30,9 +39,8 @@ export class FleetFeed extends Context.Service<
       const agentUpdates = yield* AgentUpdates;
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
-      const invalidations = yield* PubSub.sliding<void>(1);
 
-      const current = Effect.all({
+      const fresh = Effect.all({
         machines: machines.all,
         checkouts: checkouts.all,
         online: sessions.online,
@@ -42,21 +50,46 @@ export class FleetFeed extends Context.Service<
         cleanup: SubscriptionRef.get(cleanup.settings),
       }).pipe(Effect.map(buildFleet));
 
+      const cache = yield* Cache.makeWith(() => fresh, {
+        capacity: 1,
+        timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+      });
+
+      const current = Cache.get(cache, undefined);
+      const invalidations = yield* Queue.sliding<void>(1);
+      const changes = yield* SubscriptionRef.make(0);
+
+      const invalidate = Cache.invalidate(cache, undefined).pipe(
+        Effect.andThen(Queue.offer(invalidations, undefined)),
+        Effect.asVoid,
+      );
+
+      yield* Stream.fromQueue(invalidations).pipe(
+        Stream.throttle({ cost: () => 1, units: 1, duration: "150 millis", strategy: "shape" }),
+        Stream.runForEach(() => SubscriptionRef.update(changes, (n) => n + 1)),
+        Effect.forkScoped,
+      );
+
+      yield* Stream.mergeAll(
+        [
+          sessions.changes.pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Stream.runForEach(() => invalidate),
+        Effect.forkScoped,
+      );
+
       return {
-        invalidate: PubSub.publish(invalidations, undefined).pipe(Effect.asVoid),
+        fresh,
         current,
-        watch: Stream.mergeAll(
-          [
-            Stream.fromPubSub(invalidations),
-            sessions.changes.pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
-          ],
-          { concurrency: "unbounded" },
-        ).pipe(
-          Stream.debounce(settleTime),
+        invalidate,
+        watch: SubscriptionRef.changes(changes).pipe(
           Stream.mapEffect(() => current),
+          Stream.changesWith((previous, next) => previous === next),
         ),
       };
     }),

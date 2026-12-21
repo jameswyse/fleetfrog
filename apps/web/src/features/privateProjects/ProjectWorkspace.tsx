@@ -3,7 +3,6 @@ import { useCallback } from "react";
 import { Effect, Fiber, Layer } from "effect";
 import { BrowserHost } from "effect/ui/html";
 
-import { shouldRefreshSlowly } from "#/features/preferences/preferences.ts";
 import { projectOwner } from "#/features/privateProjects/projectOwner.ts";
 import { Projects } from "#/features/privateProjects/Projects.ts";
 import { useSession } from "#/rpc/session.ts";
@@ -11,7 +10,7 @@ import { useSession } from "#/rpc/session.ts";
 function mountProjects(
   owner: string | null,
   container: HTMLDivElement | null,
-  options: { slower: boolean; groups: boolean },
+  options: { groups: boolean },
 ) {
   if (container === null || owner === null) {
     return undefined;
@@ -32,8 +31,7 @@ export function ProjectWorkspace({ groups = false }: { readonly groups?: boolean
   const owner = projectOwner(useSession());
 
   const mount = useCallback(
-    (container: HTMLDivElement | null) =>
-      mountProjects(owner, container, { slower: shouldRefreshSlowly(), groups }),
+    (container: HTMLDivElement | null) => mountProjects(owner, container, { groups }),
     [owner, groups],
   );
 

@@ -4,10 +4,11 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { ProjectError, ProjectCommand } from "@fleetfrog/protocol/projects";
+import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import { History } from "../history/History.ts";
 import { locked, Message, Page } from "./directoryModel.ts";
+import { ProjectError } from "./ownerClient.ts";
 import { Projects, save, arrange } from "./Projects.ts";
 
 const projectId = "f036d74d-b741-4c46-a7ea-cf941322049a";
@@ -208,6 +209,15 @@ test("linking an existing project checks keys and sends only the selected reposi
     .click(HtmlLocator.role("button", { name: "Link repositories" }));
   const first = pendingChange(scene);
   assert.match(first, { _tag: "Link", projectId: other, key: "remote:example.test/api" });
+  scene
+    .resolve(
+      save,
+      Message.Failed({ command: first, error: new ProjectError({ reason: "ProjectNotVisible" }) }),
+    )
+    .resolve(HtmlCommand.Focus, { found: true });
+  assert(scene.query(Locator.text("project list is catching up")));
+  scene.click(HtmlLocator.role("button", { name: "Retry" }));
+  assert.deepEqual(pendingChange(scene), first);
   scene.resolve(
     save,
     Message.Committed({

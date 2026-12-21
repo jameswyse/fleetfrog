@@ -86,11 +86,13 @@ printf '%s' "$password" | jq -Rs --arg email "$email" '{email:$email,password:.}
   curl -fsS -c "$trial/cookies" -o /dev/null --json @- "$FLEETFROG_HUB_URL/auth/login"
 unset password
 grant() {
-  curl -fsS -b "$trial/cookies" --json "$1" "$FLEETFROG_HUB_URL/rpc/projects/grants"
+  jq -c '{_tag:"Request",id:"1",headers:[],tag:._tag,payload:del(._tag)}' |
+    curl -fsS -b "$trial/cookies" -H 'Content-Type: application/x-ndjson' --data-binary @- "$FLEETFROG_HUB_URL/client" |
+    jq -e 'if .exit._tag == "Success" then .exit.value else error(.exit.cause[0].error._tag // "RPC failed") end'
 }
-grant '{"_tag":"IssueAll","access":"read"}' > "$trial/reader"
-grant '{"_tag":"IssueAll","access":"edit"}' > "$trial/editor"
-grant '{"_tag":"List"}'
+echo '{"_tag":"IssueGrant","access":"read"}' | grant > "$trial/reader"
+echo '{"_tag":"IssueGrant","access":"edit"}' | grant > "$trial/editor"
+echo '{"_tag":"ListGrants"}' | grant
 ```
 
 The list returns each client's ID, name, revision, project selection and permissions. The dashboard shows clients created by these commands as **Unnamed client** until you name them. Match each ID against the grant file. Editors always cover all projects. To limit an editor, revoke it and connect a reader.
@@ -112,7 +114,7 @@ pnpm exec node apps/hub/src/projects/cli.ts link --project-id "$project" \
 pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
 ```
 
-Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. In Profile & Settings, select Refresh projects every minute to slow these checks. Open Settings › Project groups to manage groups. Select the icon beside a project name to edit its name, icon and group. Drag a project onto a group in the sidebar to move it. Deleting a group keeps its projects. The unrelated repository stays in Repos.
+Read the project immediately through MCP. Expect two links. The dashboard receives changes as a stream while Projects is open. Open Settings › Project groups to manage groups. Select the icon beside a project name to edit its name, icon and group. Drag a project onto a group in the sidebar to move it. Deleting a group keeps its projects. The unrelated repository stays in Repos.
 
 ### Find a project by folder
 
@@ -164,10 +166,10 @@ To change or remove a reference, use `edit-reference` or `remove-reference` with
 To [try the history dashboard](codex-history.md), keep the reader grant and both linked copies until the end of that walkthrough. When you finish, in the shell that owns the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
 
 ```sh
-for client in reader editor; do
-  id="$(jq -er .id "$trial/$client")"
-  request="$(grant '{"_tag":"List"}' | jq -ce --arg id "$id" '.[] | select(.id == $id) | {_tag:"Revoke",id,revision}')"
-  grant "$request"
+for file in "$trial/reader" "$trial/editor"; do
+  echo '{"_tag":"ListGrants"}' | grant |
+    jq -c --arg id "$(jq -er .id "$file")" '.[] | select(.id == $id) | {_tag:"Revoke",id,revision}' |
+    grant
 done
 ```
 

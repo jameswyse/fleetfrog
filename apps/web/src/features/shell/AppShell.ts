@@ -95,7 +95,7 @@ export const AppShell = Html.component({
           ),
       );
 
-    const body = page(h, route, user?.id ?? null, { slower: prefs?.slowProjectUpdates === true });
+    const body = page(h, route, user?.id ?? null);
 
     const withSidebar =
       path.startsWith("/activity") ||

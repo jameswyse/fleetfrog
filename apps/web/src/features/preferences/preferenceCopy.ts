@@ -1,7 +1,7 @@
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const colorSchemeKey = "fleetfrog.colorScheme";
-const slowKey = "fleetfrog.slowProjectUpdates";
+const retiredSlowProjectUpdatesKey = "fleetfrog.slowProjectUpdates";
 const blurPersonalKey = "fleetfrog.blurPersonal";
 
 function readItem(key: string) {
@@ -25,17 +25,17 @@ function writeItem(key: string, value: string | null) {
 }
 
 export function loadCopy(): Preferences {
+  writeItem(retiredSlowProjectUpdatesKey, null);
+
   const colorScheme = readItem(colorSchemeKey);
 
   return {
     colorScheme: colorScheme === "light" || colorScheme === "dark" ? colorScheme : "system",
-    slowProjectUpdates: readItem(slowKey) === "on",
     blurPersonal: readItem(blurPersonalKey) === "on",
   } satisfies Preferences;
 }
 
-export function saveCopy({ colorScheme, blurPersonal, slowProjectUpdates }: Preferences) {
-  writeItem(slowKey, slowProjectUpdates ? "on" : null);
+export function saveCopy({ colorScheme, blurPersonal }: Preferences) {
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
 }
@@ -53,5 +53,5 @@ export function apply({ colorScheme, blurPersonal }: Preferences) {
 }
 
 export function preferenceKey(key: string | null) {
-  return key === null || key === colorSchemeKey || key === blurPersonalKey || key === slowKey;
+  return key === null || key === colorSchemeKey || key === blurPersonalKey;
 }

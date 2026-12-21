@@ -35,7 +35,7 @@ import {
   download,
 } from "./state.ts";
 
-import type { ProjectError } from "@fleetfrog/protocol/projects";
+import type { ProjectError } from "../privateProjects/ownerClient.ts";
 
 function startingModel(project: string | undefined): Model {
   return project

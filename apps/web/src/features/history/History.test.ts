@@ -11,9 +11,9 @@ import {
   SourceId,
 } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { ProjectError } from "@fleetfrog/protocol/projects";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { ProjectError } from "../privateProjects/ownerClient.ts";
 import { ClientEditor, ClientEvents } from "./ClientEditor.ts";
 import { History, HistoryView } from "./History.ts";
 import {
