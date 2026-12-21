@@ -1,9 +1,10 @@
+import { Struct } from "effect";
+import { View } from "effect/ui";
 import { Dialog as KitDialog } from "effect/ui/kit";
 import { X } from "lucide";
 
 import { Icon } from "./Icon.ts";
 
-import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export function Dialog<M, R>(
@@ -23,6 +24,27 @@ export function Dialog<M, R>(
       ? "ms-auto me-0 h-dvh max-h-dvh w-full max-w-2xl rounded-none border-s"
       : "m-auto max-h-[calc(100dvh-2rem)] w-[min(36rem,calc(100vw-2rem))] rounded-xl border";
 
+  const part = h.div.forward((node) => node.attr("style", undefined));
+
+  const portal = h.div.forward((node) => {
+    const element = View.build(node.attr("style", undefined), []);
+
+    return {
+      ...element,
+      children: element.children.map((child) =>
+        child._tag === "Element" && "data-dialog-blocker" in child.attrs
+          ? {
+              ...child,
+              attrs: {
+                ...Struct.omit(child.attrs, ["style"]),
+                class: "fixed inset-0 -z-2 select-none",
+              },
+            }
+          : child,
+      ),
+    };
+  });
+
   return KitDialog(h, {
     key: options.key,
     props: { open: options.open },
@@ -37,18 +59,22 @@ export function Dialog<M, R>(
         .children(
           p
             .portal(
-              h.div.class(
+              portal.class(
                 "fixed inset-0 m-0 h-0 w-auto max-w-none max-h-none overflow-visible border-0 bg-transparent p-0 text-inherit",
               ),
             )
             ?.children(
-              p.backdrop(h.div.class("fixed inset-0 bg-black/40")),
+              p.backdrop(
+                part.class(
+                  "fixed inset-0 select-none bg-(--scrim) data-closed:pointer-events-none",
+                ),
+              ),
               p
-                .viewport(h.div.class("fixed inset-0 flex"))
+                .viewport(part.class("fixed inset-0 flex data-closed:pointer-events-none"))
                 .children(
                   p
                     .popup(
-                      h.div.class(
+                      part.class(
                         "overflow-y-auto overscroll-contain border-line bg-surface text-ink shadow-2xl " +
                           position,
                       ),

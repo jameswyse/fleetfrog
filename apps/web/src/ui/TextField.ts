@@ -14,9 +14,11 @@ export function TextField<M>(
     element?: Html.H<M>["input"];
   },
 ) {
+  const described = options.error === undefined && options.hint !== undefined;
+
   return Field(h, {
     key: options.name,
-    props: { invalid: options.error !== undefined },
+    props: { invalid: options.error !== undefined, described },
     view: (p) =>
       p.root(h.div.class("space-y-1.5")).children(
         p.label(h.label.class("block text-sm font-medium")).children(options.label),
@@ -31,9 +33,7 @@ export function TextField<M>(
           props: { value: options.value },
           onUpdate: ({ value }) => options.onUpdate(value),
         }),
-        options.error === undefined &&
-          options.hint !== undefined &&
-          p.description(h.p.class("text-sm text-ink-muted")).children(options.hint),
+        described && p.description(h.p.class("text-sm text-ink-muted")).children(options.hint),
         p.error(h.p.class("text-sm text-danger"))?.children(options.error),
       ),
   });

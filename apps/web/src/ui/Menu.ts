@@ -1,6 +1,6 @@
 import { Popover } from "effect/ui/kit";
 
-import type { View } from "effect/ui";
+import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export const menuItemClass =
@@ -12,6 +12,8 @@ export function Menu<M, R>(
     key: string;
     label: string;
     open: boolean;
+    initialFocus?: boolean;
+    triggerRef?: Renderer.Ref<HTMLButtonElement>;
     onOpenChange: (open: boolean) => M;
     align?: "start" | "end";
     trigger: View.Children<M, R>;
@@ -21,7 +23,11 @@ export function Menu<M, R>(
 ) {
   return Popover(h, {
     key: options.key,
-    props: { open: options.open, align: options.align ?? "end" },
+    props: {
+      open: options.open,
+      initialFocus: options.initialFocus,
+      align: options.align ?? "end",
+    },
     onEmit: {
       RequestedOpen: () => options.onOpenChange(true),
       RequestedClose: () => options.onOpenChange(false),
@@ -31,7 +37,9 @@ export function Menu<M, R>(
       h.div.class("contents").children(
         p
           .trigger({
-            element: h.button.class(options.triggerClass).attr("aria-label", options.label),
+            element: (options.triggerRef ? h.button.ref(options.triggerRef) : h.button)
+              .class(options.triggerClass)
+              .attr("aria-label", options.label),
           })
           .children(options.trigger),
         p
