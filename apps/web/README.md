@@ -92,7 +92,7 @@ Prefix any e2e command with `FLEETFROG_EFFECT_UI=1` to select that build. Both e
 
 ## Run repository actions
 
-Use the `.ts` components in [actions](src/features/actions) and [branches](src/features/branches). Keep the selected targets in the page model while a dialog is open. Pass the snapshot the user chose and unmount on either event. Use a new key if the target changes without closing. The dialog owns the draft, validation, submission and retry. `Closed` dismisses it. `Started({ batchId })` means the hub accepted the batch. Read the runs to see how it finished.
+Use the `.ts` components in [actions](src/features/actions) and [branches](src/features/branches). Keep the selected targets in the page model while a dialog is open. For repository actions, keep the chosen keys and pass the latest fleet and matching repositories to the dialog. For actions on specific checkouts, worktrees or branches, pass the targets the user chose. Unmount on either event. Use a new key if the target changes without closing. The dialog owns the draft, validation, submission and retry. `Closed` dismisses it. `Started({ batchId })` means the hub accepted the batch. Read the runs to see how it finished.
 
 For example, this page opens a pull confirmation for one repository. Its parent supplies the fleet and repository from the same snapshot.
 
