@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
-import { Context, DateTime, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
+import { Context, DateTime, Effect, FileSystem, Layer, Redacted, Schema, Scope } from "effect";
 import { McpClient, McpProtocol } from "effect/ai";
 import { HttpRouter, HttpServer } from "effect/http";
 import { ChildProcess } from "effect/process";
@@ -30,16 +30,15 @@ import { ProjectRoutes } from "./routes.ts";
 import type { GrantRequest } from "@fleetfrog/protocol/dashboard/clientGrants";
 
 export const connect = Effect.fnUntraced(function* (env: Record<string, string>) {
-  return Context.get(
-    yield* Layer.build(
-      McpClient.layerStdio({
-        name: "test",
-        version: "1",
-        command: ChildProcess.make(process.execPath, ["src/projects/mcp.ts"], { env }),
-        protocol: McpProtocol.v2025_11_25,
-      }),
-    ),
-    McpClient.McpClient,
+  const transportScope = yield* Scope.fork(yield* Scope.Scope, "parallel");
+
+  const transport = yield* McpClient.stdio({
+    command: ChildProcess.make(process.execPath, ["src/projects/mcp.ts"], { env }),
+    protocol: McpProtocol.v2025_11_25,
+  }).pipe(Scope.provide(transportScope));
+
+  return yield* McpClient.make({ name: "test", version: "1" }).pipe(
+    Effect.provideService(McpClient.Transport, transport),
   );
 });
 
