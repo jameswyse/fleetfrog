@@ -50,6 +50,7 @@ export const RunningPage = Html.component({
 
 - [SessionService](src/rpc/SessionService.ts) supplies `CurrentSession`, refresh, sign-in, sign-out, method changes and user updates. Use `restore: false` for sensitive components and `Schema.Redacted` throughout password handling.
 - [Hub](src/rpc/Hub.ts) supplies `LiveFleet` and `LiveRuns`. The fleet value includes connection status, the last snapshot with its receipt time, and the outdated flag. Use `hub.request(client => client.SomeRpc(input))` for a read that should stop when the page closes. Handle domain errors inside the callback if the page needs more than the display message.
+- [OwnerClient](src/rpc/OwnerClient.ts) supplies Projects and History. Read it in a query or command layer and pass the signed-in owner to `request`, `watch`, `save` or `arrange`. A mounted test can provide `Layer.mock(OwnerClient, { watch: () => Stream.make(snapshot) })`.
 - [PreferencesService](src/features/preferences/PreferencesService.ts) supplies `CurrentPreferences` and accepts a patch through `change`.
 - [RepositoryLayoutService](src/features/projects/RepositoryLayoutService.ts) supplies `CurrentLayout`. Pass a pure layout update to `change`. The service reapplies pending edits when another tab saves a newer revision.
 

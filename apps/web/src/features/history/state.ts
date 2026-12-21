@@ -2,6 +2,7 @@ import { Effect, Redacted, Schema } from "effect";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 
+import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import {
   HistorySources,
@@ -19,7 +20,11 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { ProjectError, asOwner } from "../privateProjects/ownerClient.ts";
+import { HistoryFailure, historyFailure } from "./historyFailure.ts";
+
+import type { RpcClientError } from "effect/rpc";
+
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 
 export const ClientTask = Schema.TaggedUnion({
   Connect: { id: ClientGrant.fields.id },
@@ -60,7 +65,7 @@ export const Model = Schema.Struct({
   client: Schema.NullOr(Schema.Redacted(ClientTask)),
   change: Schema.NullOr(Schema.Redacted(SessionOrSourceChange)),
   saving: Schema.Boolean,
-  error: Schema.NullOr(ProjectError.fields.reason),
+  error: Schema.NullOr(HistoryFailure),
   saved: Schema.String,
   submission: Schema.Int,
   revision: Schema.Int,
@@ -110,22 +115,27 @@ export const Message = UiSchema.TaggedEnum({
   Cancelled: {},
   Confirmed: {},
   Saved: {},
-  Failed: { reason: ProjectError.fields.reason },
+  Failed: { reason: HistoryFailure },
   RequestedDownload: {},
   ReceivedReceipts: { receipts: Schema.Redacted(Receipts) },
   DownloadFailed: {},
 });
 export type Message = typeof Message.Type;
 
+const readHistory = <A>(
+  owner: string,
+  call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
+) => OwnerClient.use((api) => api.request(owner, call));
+
 const args = { owner: Schema.String, revision: Schema.Int };
-const options = { staleTime: "Infinity", idleTimeToLive: 0, error: ProjectError } as const;
+const options = { staleTime: "Infinity", idleTimeToLive: 0, error: ClientError } as const;
 export class Sources extends Query.Service<Sources>()("History/sources", {
   ...options,
   args,
   success: HistorySources,
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
-    asOwner(owner, (client) => client("Sources", {})),
+    readHistory(owner, (client) => client("Sources", {})),
   );
 }
 
@@ -135,7 +145,7 @@ export class Projects extends Query.Service<Projects>()("History/projects", {
   success: ProjectSnapshot,
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
-    asOwner(owner, (client) => client("ReadProjects", {})),
+    readHistory(owner, (client) => client("ReadProjects", {})),
   );
 }
 
@@ -145,7 +155,7 @@ export class Usage extends Query.Service<Usage>()("History/usage", {
   success: Schema.Array(ProjectUsage),
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
-    asOwner(owner, (client) => client("Usage", {})),
+    readHistory(owner, (client) => client("Usage", {})),
   );
 }
 
@@ -159,7 +169,7 @@ export class ClientGrants extends Query.Service<ClientGrants>()("History/grants"
   success: Schema.Array(ClientGrant),
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
-    asOwner(owner, (client) => client("ListGrants", {})),
+    readHistory(owner, (client) => client("ListGrants", {})),
   );
 }
 
@@ -171,7 +181,7 @@ export class Deletions extends Query.Service<Deletions>()("History/deletions", {
   success: Count,
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
-    asOwner(owner, (client) => client("PurgeCount", {})),
+    readHistory(owner, (client) => client("PurgeCount", {})),
   );
 }
 
@@ -187,8 +197,8 @@ export class Results extends Query.Service<Results>()("History/results", {
     const phrase = Redacted.value(text);
 
     return phrase
-      ? asOwner(owner, (client) => client("Search", { text: phrase, ...filter }))
-      : asOwner(owner, (client) => client("Sessions", filter));
+      ? readHistory(owner, (client) => client("Search", { text: phrase, ...filter }))
+      : readHistory(owner, (client) => client("Sessions", filter));
   });
 }
 export class Timeline extends Query.Service<Timeline>()("History/session", {
@@ -197,40 +207,59 @@ export class Timeline extends Query.Service<Timeline>()("History/session", {
   success: SessionPage,
 }) {
   static readonly layer = this.toLayer(({ owner, request }) =>
-    asOwner(owner, (client) => client("Session", request)),
+    readHistory(owner, (client) => client("Session", request)),
   );
 }
 
-export const save = Command.make(
-  "History/save",
-  { args: { owner: Schema.String, change: Schema.Redacted(SessionOrSourceChange) } },
-  ({ owner, change }) =>
-    asOwner(owner, (client) => {
-      const { _tag, ...input } = Redacted.value(change);
+export class SaveHistory extends Command.Service<SaveHistory>()("History/save", {
+  args: { owner: Schema.String, change: Schema.Redacted(SessionOrSourceChange) },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      OwnerClient,
+      (api) =>
+        ({ owner, change }) =>
+          api
+            .request(owner, (client) => {
+              const { _tag, ...input } = Redacted.value(change);
 
-      return Effect.gen(function* () {
-        yield* client(_tag, input);
-      });
-    }).pipe(
-      Effect.match({
-        onSuccess: () => Message.Saved(),
-        onFailure: (error) => Message.Failed({ reason: error.reason }),
-      }),
+              return Effect.gen(function* () {
+                yield* client(_tag, input);
+              });
+            })
+            .pipe(
+              Effect.match({
+                onSuccess: () => Message.Saved(),
+                onFailure: (error) => Message.Failed({ reason: historyFailure(error) }),
+              }),
+            ),
     ),
-);
+  );
+}
 
-export const readReceipts = Command.make(
-  "History/readReceipts",
-  { args: { owner: Schema.String } },
-  ({ owner }) =>
-    asOwner(owner, (client) => client("Receipts", {})).pipe(
-      Effect.match({
-        onSuccess: (receipts) => Message.ReceivedReceipts({ receipts: Redacted.make(receipts) }),
-        onFailure: ({ reason }) =>
-          reason === "Denied" ? Message.Denied() : Message.DownloadFailed(),
-      }),
+export class ReadReceipts extends Command.Service<ReadReceipts>()("History/readReceipts", {
+  args: { owner: Schema.String },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      OwnerClient,
+      (api) =>
+        ({ owner }) =>
+          api
+            .request(owner, (client) => client("Receipts", {}))
+            .pipe(
+              Effect.match({
+                onSuccess: (receipts) =>
+                  Message.ReceivedReceipts({ receipts: Redacted.make(receipts) }),
+                onFailure: (error) =>
+                  error._tag === "Denied" ? Message.Denied() : Message.DownloadFailed(),
+              }),
+            ),
     ),
-);
+  );
+}
 
 export const download = Command.make(
   "History/download",

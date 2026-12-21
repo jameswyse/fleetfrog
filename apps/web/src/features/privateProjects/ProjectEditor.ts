@@ -1,0 +1,180 @@
+import { Schema } from "effect";
+import { UiSchema, Component } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
+
+import { cancelButton } from "./cancelButton.ts";
+import { icon as glyph } from "./directoryIcons.ts";
+import {
+  Edit,
+  EditorFeedback,
+  EditorEvents,
+  editorProps,
+  Submission,
+  input,
+  primary,
+  type Snapshot,
+  Page,
+  Details,
+} from "./directoryModel.ts";
+import { IconPicker, badge } from "./IconPicker.ts";
+import { groupLabel } from "./projectLabels.ts";
+
+const Message = UiSchema.TaggedEnum({
+  ChangedIcon: { icon: DirectoryIcon },
+  ChangedFeedback: { edit: EditorFeedback },
+  Named: { name: Schema.String },
+  Cancelled: {},
+  ToggledIcons: {},
+  FinishedAppearanceSave: {},
+  ChoseGroup: { id: Schema.NullOr(Schema.String) },
+  SubmittedDetails: {},
+  RequestedDelete: {},
+});
+type Message = typeof Message.Type;
+const Model = Schema.Struct({ ...Details.fields, picking: Schema.Boolean });
+type Model = typeof Model.Type;
+
+function groupPicker(h: Html.H<Message>, model: Model, snapshot: Snapshot, blocked: boolean) {
+  return h.label.class("font-medium").children(
+    "Group",
+    h.select
+      .class(input)
+      .disabled(blocked)
+      .value(model.groupId ?? "")
+      .on("change", ({ value }) => Message.ChoseGroup({ id: value || null }))
+      .children(
+        h.option.attr("value", "").children("Ungrouped"),
+        snapshot.directory.groups.map((group) =>
+          h.option.attr("value", group.id).children(groupLabel(group)),
+        ),
+      ),
+  );
+}
+
+export const ProjectEditor = Html.component({
+  name: "ProjectEditor",
+  props: Schema.Struct({
+    ...editorProps,
+    applying: Schema.Boolean,
+    page: Schema.Union([Page.cases.Details, Page.cases.Create]),
+  }),
+  model: Model,
+  message: Message,
+  events: UiSchema.TaggedEnum({
+    RequestedDelete: {},
+    Cancelled: {},
+    Submitted: { submission: Submission },
+    ChangedFeedback: { edit: EditorFeedback },
+  }),
+  restore: false,
+  children: ({ model, props }) => ({
+    icons: Component.child(IconPicker, {
+      props: { icon: model.icon, disabled: props.blocked, fallback: "project" },
+      onEmit: (event) => event,
+    }),
+  }),
+}).make({
+  init: ({ props: { page } }) => ({
+    picking: false,
+    ...(page._tag === "Details"
+      ? {
+          name: page.originalName,
+          icon: page.originalAppearance?.icon ?? null,
+          groupId: page.originalAppearance?.groupId ?? null,
+        }
+      : { name: "", icon: null, groupId: page.groupId }),
+  }),
+  onPropsChange: (props, prev) =>
+    prev.applying && !props.applying ? Message.FinishedAppearanceSave() : undefined,
+  update: {
+    FinishedAppearanceSave: ($) => $.evolve({ picking: false }),
+    Named: ($, { name }) => $.evolve({ name }),
+    ChangedIcon: ($, { icon }) =>
+      $.evolve({ icon }).emit(EditorEvents.ChangedFeedback({ edit: Edit.Idle() })),
+    ChangedFeedback: ($, { edit }) => $.emit(EditorEvents.ChangedFeedback({ edit })),
+    Cancelled: ($) => $.emit(EditorEvents.Cancelled()),
+    ToggledIcons: ($) => $.evolve({ picking: !$.model.picking }),
+    ChoseGroup: ($, { id }) => $.evolve({ groupId: id }),
+    RequestedDelete: ($) => $.emit({ _tag: "RequestedDelete" }),
+    SubmittedDetails: ($) =>
+      $.emit(
+        EditorEvents.Submitted({
+          submission: Submission.Details({
+            name: $.model.name.trim(),
+            icon: $.model.icon,
+            groupId: $.model.groupId,
+          }),
+        }),
+      ),
+  },
+  view: (h, model) => {
+    const { snapshot, blocked, page } = h.props;
+
+    if (!snapshot) {
+      return h.div();
+    }
+
+    const creating = page._tag === "Create" && !page.created;
+
+    return h.form
+      .class("grid gap-4 text-left")
+      .on("submit", Message.SubmittedDetails())
+      .children(
+        h.label.class("font-medium").children(
+          "Project name",
+          h.input
+            .class(input)
+            .attrs({
+              name: "name",
+              required: "",
+              maxlength: "100",
+              pattern: ".*\\S.*",
+              title: "Include at least one character that isn't a space.",
+            })
+            .value(model.name)
+            .disabled(blocked)
+            .on("input", ({ value }) => Message.Named({ name: value })),
+        ),
+        groupPicker(h, model, snapshot, blocked),
+        h.div.class("rounded-xl border border-line bg-canvas/40").children(
+          h.button
+            .attr("type", "button")
+            .disabled(blocked)
+            .attr("aria-expanded", model.picking ? "true" : "false")
+            .class("flex min-h-14 w-full items-center gap-3 px-3 text-left font-medium")
+            .on("click", Message.ToggledIcons())
+            .children(
+              h.span
+                .class("grid size-9 place-items-center rounded-lg bg-accent-soft text-accent-text")
+                .children(badge(h, model.icon, "project")),
+              "Project icon",
+              h.span
+                .class("ml-auto text-accent-text")
+                .children(model.picking ? "Done" : "Choose icon"),
+              glyph(h, model.picking ? "up" : "down"),
+            ),
+          model.picking &&
+            h.div
+              .class("max-h-[42dvh] overflow-y-auto overscroll-contain border-t border-line p-3")
+              .children(h.children.icons()),
+        ),
+        h.div.class("flex flex-wrap items-center justify-end gap-2 pt-1").children(
+          page._tag === "Details" &&
+            h.button
+              .attr("type", "button")
+              .class("mr-auto min-h-9 text-danger")
+              .disabled(blocked)
+              .on("click", Message.RequestedDelete())
+              .children("Delete project"),
+          cancelButton(h, { blocked, cancelled: Message.Cancelled() }),
+          h.button
+            .class(primary)
+            .attr("type", "submit")
+            .disabled(blocked)
+            .children(creating ? "Create project" : blocked ? "Saving…" : "Save changes"),
+        ),
+      );
+  },
+});

@@ -30,12 +30,12 @@ import {
   Deletions,
   Results,
   Timeline,
-  save,
-  readReceipts,
+  SaveHistory,
+  ReadReceipts,
   download,
 } from "./state.ts";
 
-import type { ProjectError } from "../privateProjects/ownerClient.ts";
+import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 function startingModel(project: string | undefined): Model {
   return project
@@ -47,8 +47,8 @@ function denied(model: Model, project: string | undefined): Model {
   return { ...startingModel(project), revision: model.revision + 1, error: "Denied" };
 }
 
-function checkAccess(result: AsyncResult.AsyncResult<unknown, ProjectError>) {
-  return Option.exists(AsyncResult.error(result), (error) => error.reason === "Denied")
+function checkAccess(result: AsyncResult.AsyncResult<unknown, ClientError>) {
+  return Option.exists(AsyncResult.error(result), (error) => error._tag === "Denied")
     ? Message.Denied()
     : undefined;
 }
@@ -57,7 +57,7 @@ function identity({ model, props }: { model: Model; props: { owner: string } }) 
   return model.error === "Denied" ? undefined : { owner: props.owner, revision: model.revision };
 }
 
-function value<A>(query: AsyncResult.AsyncResult<A, ProjectError>) {
+function value<A>(query: AsyncResult.AsyncResult<A, ClientError>) {
   return AsyncResult.isSuccess(query) && !query.waiting ? query.value : null;
 }
 
@@ -252,7 +252,9 @@ export const HistoryView = Html.component({
 
       return !change || saving
         ? $.model
-        : $.evolve({ saving: true, error: null }).run(save.make({ owner: $.props.owner, change }));
+        : $.evolve({ saving: true, error: null }).run(
+            SaveHistory.make({ owner: $.props.owner, change }),
+          );
     },
     Failed: ($, { reason }) => {
       const { change, revision } = $.model;
@@ -311,7 +313,7 @@ export const HistoryView = Html.component({
       }).run(focusHeading);
     },
     RequestedDownload: ($) =>
-      $.evolve({ error: null, saved: "" }).run(readReceipts.make({ owner: $.props.owner })),
+      $.evolve({ error: null, saved: "" }).run(ReadReceipts.make({ owner: $.props.owner })),
     ReceivedReceipts: ($, { receipts }) => {
       if (!$.model.manage || $.model.change || $.model.client) {
         return $.model;
@@ -502,6 +504,8 @@ export const HistoryView = Html.component({
 
 export const History = HistoryView.pipe(
   Component.provide([
+    SaveHistory.layer,
+    ReadReceipts.layer,
     Sources.layer,
     Projects.layer,
     Usage.layer,
