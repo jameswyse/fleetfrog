@@ -1,4 +1,5 @@
-import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
+import type { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import type { ProjectReference, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 export function visibleSpaces(value: string) {
   return value.startsWith('"') || value !== value.trim().replace(/\s+/gu, " ")
@@ -18,4 +19,17 @@ export function projectName(snapshot: ProjectSnapshot | null, id: string) {
   const ambiguous = projects.some((p) => p.projectId !== id && p.projectId.startsWith(prefix));
 
   return `${project.name} · ${ambiguous ? id : prefix}`;
+}
+
+export function groupLabel(group: DirectoryGroup) {
+  return group.name === "Ungrouped" ? "Ungrouped · group" : group.name;
+}
+
+export function referenceContext(item: ProjectReference) {
+  return [
+    item.resource && "Resource: " + visibleSpaces(item.resource),
+    item.environment && "Environment: " + visibleSpaces(item.environment),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

@@ -1,29 +1,38 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
+import { ClientError } from "#/rpc/OwnerClient.ts";
 import {
   ProjectDirectory,
   DirectoryGroup,
   DirectoryIcon,
   DirectoryReceipt,
-  GroupColor,
+  DirectoryChange,
 } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectSnapshot, ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
-import { ProjectError } from "./ownerClient.ts";
 import { Draft } from "./referenceDraft.ts";
 
 export const Snapshot = Schema.Struct({ ...ProjectSnapshot.fields, directory: ProjectDirectory });
 export type Snapshot = typeof Snapshot.Type;
 
+export const ProjectWrite = Schema.Struct({
+  command: ProjectCommand,
+  appearance: Schema.optionalKey(DirectoryChange.cases.SetAppearance),
+  remaining: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+export type ProjectWrite = typeof ProjectWrite.Type;
+
 export const Edit = UiSchema.TaggedEnum({
   Idle: {},
+  Clipboard: { success: Schema.NullOr(Schema.Boolean) },
+  PartialLinks: {},
   Saving: {},
   Retryable: {
-    command: ProjectCommand,
+    write: ProjectWrite,
     reason: Schema.Literals(["Unavailable", "ProjectNotVisible"]),
   },
-  Applying: { receipt: ProjectReceipt },
+  PartialDetails: { text: Schema.String },
   Waiting: { receipt: ProjectReceipt, directoryRevision: Schema.optionalKey(Schema.Int) },
   Saved: {},
   Arranged: DirectoryReceipt.fields,
@@ -35,13 +44,22 @@ export const Edit = UiSchema.TaggedEnum({
   Denied: { saved: Schema.NullOr(Schema.Literals(["Created", "Renamed"])) },
 });
 
+export const EditorFeedback = Schema.Union([
+  Edit.cases.Idle,
+  Edit.cases.Problem,
+  Edit.cases.Uploading,
+]);
+
+const Feedback = Schema.Union([EditorFeedback, Edit.cases.Clipboard]);
+
 export const Page = UiSchema.TaggedEnum({
   Browse: {},
   Create: {
+    groupId: Schema.NullOr(Schema.String),
     created: Schema.optionalKey(Schema.Struct({ receipt: ProjectReceipt, name: Schema.String })),
   },
   Groups: {},
-  Group: { original: Schema.NullOr(DirectoryGroup) },
+  Group: { original: Schema.NullOr(DirectoryGroup), confirm: Schema.Boolean },
   Details: {
     revision: Schema.Int,
     originalName: Schema.String,
@@ -52,113 +70,93 @@ export const Page = UiSchema.TaggedEnum({
   },
   Delete: { revision: ProjectReceipt.fields.revision },
   LinkMany: {},
-  Repository: { linkId: Schema.String, revision: ProjectReceipt.fields.revision },
+  Repository: {
+    key: Schema.String,
+    title: Schema.String,
+    purpose: Schema.String,
+    linkId: Schema.String,
+    revision: ProjectReceipt.fields.revision,
+  },
   Reference: { value: Draft },
 });
 
-const Target = Schema.Struct({ kind: Schema.Literals(["project", "group"]), id: Schema.String });
-export type Target = typeof Target.Type;
-const Menu = Schema.Struct({ ...Target.fields, x: Schema.Number, y: Schema.Number });
+export type Page = typeof Page.Type;
+
+export const Details = Schema.Struct({
+  name: Schema.String,
+  icon: DirectoryIcon,
+  groupId: Schema.NullOr(Schema.String),
+});
+
+export const Submission = UiSchema.TaggedEnum({
+  Details: Details.fields,
+  Directory: { change: DirectoryChange },
+  Links: { keys: Schema.Array(Schema.String) },
+  Project: { command: ProjectCommand },
+});
 
 export const Model = Schema.Struct({
   projectId: Schema.NullOr(Schema.String),
   screen: Schema.Literals(["Projects", "History", "Returning"]),
   visit: Schema.Int,
-  name: Schema.String,
-  key: Schema.String,
-  purpose: Schema.String,
-
   page: Page,
-  title: Schema.String,
-  filter: Schema.String,
-  sidebar: Schema.Boolean,
-  confirm: Schema.Boolean,
-  managing: Schema.Boolean,
-  partial: Schema.Boolean,
-  expanded: Schema.Array(Schema.String),
-  selected: Schema.Array(Schema.String),
-  linking: Schema.Boolean,
-  copied: Schema.NullOr(Schema.Boolean),
   edit: Edit,
-  collapsed: Schema.Array(Schema.String),
-  icon: DirectoryIcon,
-  iconFilter: Schema.String,
-  groupId: Schema.NullOr(Schema.String),
-  color: Schema.NullOr(GroupColor),
-  repoFilter: Schema.String,
-  menu: Schema.NullOr(Menu),
-  dragging: Schema.NullOr(Schema.String),
-  dropId: Schema.NullOr(Schema.String),
-  picking: Schema.Boolean,
+  managing: Schema.Boolean,
+  pending: Schema.NullOr(
+    Schema.Union([Submission.cases.Details, Submission.cases.Directory, Submission.cases.Links]),
+  ),
+  reveal: Schema.NullOr(
+    Schema.Struct({ sequence: Schema.Int, groupId: Schema.NullOr(Schema.String) }),
+  ),
 });
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
   Received: {},
-  ToggleIcons: {},
-  ShowMenu: Menu.fields,
-  HideMenu: {},
-  Drag: { id: Schema.String },
-  DragOver: { id: Schema.NullOr(Schema.String) },
-  EndDrag: {},
-  Drop: { id: Schema.String },
-  EditProject: { id: Schema.String },
-  DeleteProject: { id: Schema.String },
-  SaveDetails: {},
-  SearchConfirmed: {},
-  ToggledGroup: { id: Schema.String },
-  ChangedIcon: { icon: DirectoryIcon },
-  SearchedIcons: { text: Schema.String },
-  PickedFile: { files: Schema.Array(Schema.instanceOf(File)) },
-  BadImage: {},
-  ChoseGroup: { id: Schema.NullOr(Schema.String) },
-  Tinted: { color: Schema.NullOr(GroupColor) },
-  SearchedRepos: { text: Schema.String },
-  SavedDirectory: DirectoryReceipt.fields,
-  FailedDirectory: { error: ProjectError },
-  SaveDirectory: {},
-  RemoveGroup: { directoryRevision: Schema.Int },
-  Selected: { projectId: Schema.String },
   OpenedHistory: {},
   ClosedHistory: {},
-  Named: { name: Schema.String },
-  Picked: { key: Schema.String },
-  Described: { purpose: Schema.String },
-  Opened: {
-    page: Page,
-    confirm: Schema.optionalKey(Schema.Boolean),
-    groupId: Schema.optionalKey(Schema.String),
-  },
-  ToggledSidebar: {},
   ToggledManagement: {},
-  Confirm: { confirm: Schema.Boolean },
-  Filtered: { filter: Schema.String },
-  ToggledCopies: { linkId: Schema.String },
-  Checked: { key: Schema.String, checked: Schema.Boolean },
-  Titled: { title: Schema.String },
-  Copy: { path: Schema.String },
-  Copied: { success: Schema.Boolean },
-  InvalidJira: {},
-  Drafted: { value: Draft },
-
-  Correct: { linkId: Schema.String },
-  Cancel: {},
-  LinkSelected: {},
-  Submit: { command: ProjectCommand },
+  Opened: { page: Page, projectId: Schema.optionalKey(Schema.String) },
+  Cancelled: {},
+  Submitted: { submission: Submission },
+  ChangedFeedback: { edit: Feedback },
   Committed: { receipt: ProjectReceipt },
-  Failed: { command: ProjectCommand, error: ProjectError },
+  Failed: { ...ProjectWrite.fields, error: ClientError },
+  SavedDirectory: { ...DirectoryReceipt.fields, receipt: Schema.optionalKey(ProjectReceipt) },
+  FailedDirectory: { error: ClientError, receipt: Schema.optionalKey(ProjectReceipt) },
 });
 export type Message = typeof Message.Type;
 
-export function locked(model: Model) {
+export const EditorEvents = UiSchema.TaggedEnum({
+  Cancelled: {},
+  Submitted: { submission: Submission },
+  ChangedFeedback: { edit: EditorFeedback },
+});
+
+export const editorProps = { snapshot: Schema.NullOr(Snapshot), blocked: Schema.Boolean };
+
+export const closed = {
+  page: Page.Browse(),
+  pending: null,
+  edit: Edit.Idle(),
+};
+
+export function locked(model: Pick<Model, "edit">) {
   return (
-    model.edit._tag === "Applying" ||
     model.edit._tag === "Uploading" ||
     model.edit._tag === "Arranged" ||
     model.edit._tag === "Saving" ||
     model.edit._tag === "Waiting" ||
     model.edit._tag === "Retryable"
   );
+}
+
+export function acceptsFeedback(model: Model, next: typeof Feedback.Type) {
+  const current = model.edit._tag;
+
+  return next._tag === "Clipboard"
+    ? current === "Idle" || current === "Saved" || current === "Clipboard"
+    : current === "Uploading" || !locked(model);
 }
 
 export function editing(model: Model) {
