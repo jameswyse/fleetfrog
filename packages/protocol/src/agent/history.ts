@@ -9,7 +9,7 @@ export { SourceId };
 
 export const HistorySourceRequest = Schema.Struct({
   source: SourceId,
-  version: Schema.optionalKey(Schema.Literal(3)),
+  version: Schema.Literal(3),
 });
 
 export const HistorySource = Schema.Struct({

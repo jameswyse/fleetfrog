@@ -21,8 +21,6 @@ pub struct ArchivedWorktree {
 pub struct ArchiveRecord {
     pub original_path: String,
     pub archived_at: Utc,
-    /// The linked worktrees that moved with it. Absent from records that predate them.
-    #[serde(default)]
     pub worktrees: Vec<ArchivedWorktree>,
 }
 
@@ -43,15 +41,72 @@ pub fn remove_archive_record(common_directory: &str) {
     let _ = std::fs::remove_file(record_path(common_directory));
 }
 
+fn migrate_record<T: serde::de::DeserializeOwned>(path: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
+
+    let Ok(original) = std::fs::File::open(path) else {
+        return Ok(());
+    };
+    let Ok(before) = std::io::read_to_string(&original) else {
+        return Ok(());
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&before) else {
+        return Ok(());
+    };
+    let Some(fields) = value.as_object_mut() else {
+        return Ok(());
+    };
+    if fields.contains_key("worktrees") {
+        return Ok(());
+    }
+    fields.insert("worktrees".into(), serde_json::json!([]));
+    if T::deserialize(&value).is_err() {
+        return Ok(());
+    }
+
+    original.lock()?;
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+        Ok(current) if current != before => return Ok(()),
+        Ok(_) => {}
+    }
+    let metadata = original.metadata()?;
+    let staged = format!("{path}.{}.tmp", crate::actions::trash::random_uuid());
+    let mut file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&staged)?;
+    let result = (|| {
+        writeln!(file, "{value}")?;
+        fchown(&file, Some(metadata.uid()), Some(metadata.gid()))?;
+        file.set_permissions(std::fs::Permissions::from_mode(metadata.mode() & 0o777))?;
+        file.sync_all()?;
+        std::fs::rename(&staged, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(staged);
+    }
+    result
+}
+
+fn read_record<T: serde::de::DeserializeOwned>(path: String) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
 /// The checkout's record, or None for one put in the archive by hand.
 pub fn read_archive_record(common_directory: &str) -> Option<ArchiveRecord> {
-    serde_json::from_str(&std::fs::read_to_string(record_path(common_directory)).ok()?).ok()
+    read_record(record_path(common_directory))
 }
 
 /// How an archived checkout came to be there, from its clone's record. A linked worktree has its
 /// own original path in the record. One put in the archive by hand has no record.
-pub fn archived_placement(location: &CheckoutLocation) -> Placement {
-    match read_archive_record(&location.common_directory) {
+pub fn archived_placement(location: &CheckoutLocation) -> Result<Placement, String> {
+    migrate_record::<ArchiveRecord>(&record_path(&location.common_directory))
+        .map_err(|error| format!("Couldn't upgrade the archive record: {error}"))?;
+    Ok(match read_archive_record(&location.common_directory) {
         None => Placement::Archive {
             original_path: None,
             archived_at: None,
@@ -67,7 +122,7 @@ pub fn archived_placement(location: &CheckoutLocation) -> Placement {
             },
             archived_at: Some(record.archived_at),
         },
-    }
+    })
 }
 
 /// Where this machine keeps trashed checkouts: application data in the home directory, which is
@@ -120,8 +175,11 @@ pub fn write_trash_item(trash: &str, item: &TrashedCheckout) -> Result<(), Strin
 }
 
 /// The item's record, or None when it isn't in the trash.
-pub fn read_trash_item(trash: &str, id: &str) -> Option<TrashedCheckout> {
-    serde_json::from_str(&std::fs::read_to_string(item_record_path(trash, id)).ok()?).ok()
+pub fn read_trash_item(trash: &str, id: &str) -> Result<Option<TrashedCheckout>, String> {
+    let path = item_record_path(trash, id);
+    migrate_record::<TrashedCheckout>(&path)
+        .map_err(|error| format!("Couldn't upgrade the trash item: {error}"))?;
+    Ok(read_record(path))
 }
 
 /// Removes the item's folder and everything in it.
@@ -140,25 +198,23 @@ pub fn forget_trash_item(trash: &str, id: &str) {
 }
 
 /// Everything in the trash, newest first. Folders without a readable record are left out.
-pub fn list_trash(trash: &str) -> Vec<TrashedCheckout> {
-    let mut items: Vec<TrashedCheckout> = std::fs::read_dir(trash)
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter_map(|entry| {
-                    let record = paths::join(
-                        &paths::join(trash, &entry.file_name().to_string_lossy()),
-                        "item.json",
-                    );
-
-                    serde_json::from_str(&std::fs::read_to_string(record).ok()?).ok()
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
+pub fn list_trash(trash: &str) -> Result<Vec<TrashedCheckout>, String> {
+    let entries = match std::fs::read_dir(trash) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("Couldn't list the trash: {error}")),
+    };
+    let mut items = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("Couldn't list the trash: {error}"))?;
+        if entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && let Some(item) = read_trash_item(trash, &entry.file_name().to_string_lossy())?
+        {
+            items.push(item);
+        }
+    }
     items.sort_by_key(|item| std::cmp::Reverse(item.trashed_at));
-    items
+    Ok(items)
 }
 
 /// Deletes a file or folder with everything in it, as `rm -rf` does, without following symbolic
@@ -185,6 +241,23 @@ pub async fn remove_tree(path: String) -> std::io::Result<()> {
 mod tests {
     use crate::test_support::Sandbox;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn unreadable_items_do_not_block_startup() {
+        let home = Sandbox::new();
+        fs::create_dir_all(home.path("broken/item.json")).unwrap();
+        assert!(super::list_trash(&home.path("")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_inaccessible_trash_is_not_reported_as_empty() {
+        let home = Sandbox::new();
+        let trash = home.path("trash");
+        assert!(super::list_trash(&trash).unwrap().is_empty());
+        fs::write(&trash, "not a directory").unwrap();
+        assert!(super::list_trash(&trash).is_err());
+    }
 
     #[test]
     fn lists_and_reads_trash_saved_before_worktrees() {
@@ -203,12 +276,63 @@ mod tests {
         )
         .unwrap();
         let trash = home.path("");
-        let items = super::list_trash(&trash);
+        assert!(
+            super::read_record::<super::TrashedCheckout>(super::item_record_path(&trash, id))
+                .is_none()
+        );
+        let interrupted = home.path(&format!("{id}/item.json.{}.tmp", std::process::id()));
+        fs::write(&interrupted, "partial").unwrap();
+        let items = super::list_trash(&trash).unwrap();
         assert_eq!(items.len(), 1);
-        let item = super::read_trash_item(&trash, id).unwrap();
+        let item = super::read_trash_item(&trash, id).unwrap().unwrap();
         assert_eq!(items[0], item);
         assert_eq!(item.original_path, "/projects/shop");
         assert_eq!(item.identity.key(), "remote:github.com/acme/shop");
         assert!(item.worktrees.is_empty());
+        let saved = fs::read(home.path(&format!("{id}/item.json"))).unwrap();
+        super::forget_trash_item(&trash, id);
+        assert!(super::list_trash(&trash).unwrap().is_empty());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&saved).unwrap()["worktrees"],
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
+    fn upgrades_archive_records_once_and_preserves_unknown_fields() {
+        let home = Sandbox::new();
+        let path = home.path("fleetfrog-archive.json");
+        let mut original = serde_json::json!({
+            "originalPath": "/src/shop",
+            "archivedAt": "2026-09-27T04:05:00.000Z",
+            "extra": "preserved"
+        });
+        fs::write(&path, original.to_string()).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(super::read_archive_record(&home.path("")).is_none());
+        super::migrate_record::<super::ArchiveRecord>(&path).unwrap();
+        let record = super::read_archive_record(&home.path("")).unwrap();
+        assert_eq!(record.original_path, "/src/shop");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        original["worktrees"] = serde_json::json!([]);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap(),
+            original
+        );
+        original["worktrees"] =
+            serde_json::json!([{"originalPath":"/src/work","archivedPath":"/archive/work"}]);
+        fs::write(&path, original.to_string()).unwrap();
+        super::migrate_record::<super::ArchiveRecord>(&path).unwrap();
+        assert_eq!(
+            super::read_archive_record(&home.path(""))
+                .unwrap()
+                .worktrees[0]
+                .original_path,
+            "/src/work"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), original.to_string());
     }
 }

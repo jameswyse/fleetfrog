@@ -220,7 +220,6 @@ function ConfigurationSection({
           }
           createFolder={
             machine.connection._tag === "Online" &&
-            machine.connection.capabilities.createsFolders &&
             machine.connection.capabilities.allowedTiers.includes("git")
               ? (path) =>
                   requestHub((client) =>

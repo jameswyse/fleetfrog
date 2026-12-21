@@ -1,4 +1,4 @@
-import { DateTime, Deferred, Effect, Exit, Fiber, Scope, Stream } from "effect";
+import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
@@ -8,6 +8,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
+import { InspectionRequests } from "./inspectionRequests.ts";
 import { TestAgentSessions } from "./testAgentSessions.ts";
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
@@ -35,10 +36,8 @@ const connectPairedStudio = AgentSessions.use((sessions) =>
   sessions.connect({
     machineId: studio,
     capabilities: {
-      actions: [],
       allowedTiers: [],
       policyReadable: true,
-      createsFolders: true,
       updatesItself: false,
     },
   }),
@@ -141,3 +140,54 @@ test(
     }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
   ),
 );
+
+for (const returned of ["/requested", "/different"]) {
+  test(
+    `inspection of /requested with a reply for ${returned}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const inspections = yield* InspectionRequests;
+        const commands = yield* connectStudio;
+
+        const pending = yield* inspections
+          .inspect({
+            machineId: studio,
+            path: "/repo",
+            worktree: "/requested",
+          })
+          .pipe(Effect.forkScoped);
+
+        const command = yield* commands.pipe(
+          Stream.filter((sent) => sent._tag === "Inspect"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+
+        yield* inspections.answer({
+          machineId: studio,
+          requestId: command.requestId,
+          result: {
+            _tag: "WorktreeInspected",
+            inspection: {
+              path: returned,
+              fingerprint: "abc",
+              branch: null,
+              locked: null,
+              missing: null,
+              changedFiles: 0,
+              untrackedFiles: 0,
+              unreachableCommits: 0,
+              caches: [],
+              ignored: { items: [], total: 0 },
+            },
+          },
+        });
+        const result = yield* Fiber.join(pending);
+        assert.equal(result._tag, returned === "/requested" ? "WorktreeInspected" : "Failed");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(InspectionRequests.layer.pipe(Layer.provideMerge(TestAgentSessions))),
+      ),
+    ),
+  );
+}

@@ -52,7 +52,16 @@ const setup = Effect.gen(function* () {
   });
 
   yield* create(project);
-  const approve = { _tag: "Approve", project, machine: machineId, folder, repository: orchard };
+
+  const approve = {
+    _tag: "Approve",
+    tool: "codex",
+    project,
+    machine: machineId,
+    folder,
+    repository: orchard,
+  };
+
   const response = yield* post(path, owner, approve);
   assert.equal(response.status, 200);
 
@@ -102,28 +111,6 @@ const approveClaude = Effect.fnUntraced(function* (hub: Effect.Success<typeof se
 });
 
 test(
-  "an older dashboard cannot list or stop sources it cannot distinguish",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const hub = yield* setup;
-      const { source } = yield* approveClaude(hub);
-      const { machineId, owner, history, post } = hub;
-      const lookup = { source, version: 3 };
-      const approval = yield* history.source(machineId, lookup);
-      assert(approval && "owner" in approval);
-      const list = { _tag: "Sources" };
-      assert.equal((yield* post(path, owner, list, approval.owner)).status, 403);
-      assert.equal(
-        (yield* post(path, owner, { _tag: "Stop", source }, approval.owner)).status,
-        403,
-      );
-      assert.equal((yield* post(path, owner, list)).status, 200);
-      assert.deepEqual(yield* history.source(machineId, lookup), approval);
-    }),
-  ),
-);
-
-test(
   "a different repository reported at the same path cannot reuse a checkout approval",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -131,7 +118,7 @@ test(
       const { history, machineId, scan, key, owner, post, approve } = hub;
       const { source } = yield* approveClaude(hub);
       const claude = { source, version: 3 };
-      const codex = { source: key.source };
+      const codex = { source: key.source, version: 3 };
       assert.match(yield* history.source(machineId, claude), { folder });
       assert.match(yield* history.source(machineId, codex), { folder });
       yield* scan("console");
@@ -151,14 +138,14 @@ test(
       assert.equal((yield* post(path, owner, approve)).status, 403);
       const replacement = { ...approve, repository: "remote:example.test/console" };
       assert.equal((yield* post(path, owner, replacement)).status, 409);
-      assert.equal((yield* post(path, owner, { _tag: "Stop", ...codex })).status, 200);
+      assert.equal((yield* post(path, owner, { _tag: "Stop", source: codex.source })).status, 200);
       const next = yield* post(path, owner, replacement);
       const saved = yield* decodeApproval(yield* Effect.promise(() => next.json()));
       assert.notEqual(saved.source, key.source);
-      assert.match(yield* history.source(machineId, saved), { folder });
+      assert.match(yield* history.source(machineId, { ...saved, version: 3 }), { folder });
 
       yield* scan("orchard");
-      assert.equal(yield* history.source(machineId, saved), null);
+      assert.equal(yield* history.source(machineId, { ...saved, version: 3 }), null);
       assert.match(yield* history.source(machineId, claude), { folder });
       assert.equal(yield* history.source(machineId, codex), null);
     }),
@@ -192,16 +179,17 @@ test(
       const retry = yield* post(path, owner, approve);
       assert.deepEqual(yield* Effect.promise(() => retry.json()), { source: key.source });
       assert.equal((yield* post(path, owner, { ...approve, repository: undefined })).status, 400);
+      assert.equal((yield* post(path, owner, { ...approve, tool: undefined })).status, 400);
       assert.equal((yield* post(path, owner, { ...approve, tool: "other" })).status, 400);
 
       const lookup = { source: claude.source };
-      assert.equal(yield* history.source(machineId, lookup), null);
+      assert.deepEqual(yield* history.source(machineId, lookup), { _tag: "Unavailable" });
       assert.match(yield* history.source(machineId, { ...lookup, version: 3 }), {
         tool: "claude-code",
         project,
         folder,
       });
-      assert.match(yield* history.source(machineId, { source: key.source }), {
+      assert.match(yield* history.source(machineId, { version: 3, source: key.source }), {
         tool: "codex",
         project,
         folder,
@@ -1471,7 +1459,7 @@ test(
       assert.deepEqual((yield* reader.client.searchHistory(search)).hits, []);
       yield* create(randomUUID());
       assert.equal((yield* post(path, owner, approve)).status, 403);
-      assert.equal(yield* history.source(machineId, { source }), null);
+      assert.equal(yield* history.source(machineId, { source, version: 3 }), null);
     }),
   ),
 );
@@ -1486,7 +1474,7 @@ test(
           sql`update history_sources set project=${randomUUID()}, folder='/older' where id=${key.source}`,
       ).pipe(Effect.provide(database));
 
-      assert.equal(yield* history.source(machineId, { source: key.source }), null);
+      assert.equal(yield* history.source(machineId, { version: 3, source: key.source }), null);
     }),
   ),
 );
@@ -1501,7 +1489,7 @@ test(
 
         const [, source] = yield* overlapWrites(
           sql`lock table checkouts in access exclusive mode`,
-          history.source(machineId, { source: key.source }),
+          history.source(machineId, { version: 3, source: key.source }),
           sql`update history_sources set active=false where id=${key.source}`,
         );
 
@@ -1614,11 +1602,13 @@ test(
           assert.equal(refused.status, 403);
         }
 
-        assert.match(yield* history.source(machineId, { source: key.source }), { folder });
-        assert.equal(yield* history.source(machineId, { source: randomUUID() }), null);
+        assert.match(yield* history.source(machineId, { version: 3, source: key.source }), {
+          folder,
+        });
+        assert.equal(yield* history.source(machineId, { version: 3, source: randomUUID() }), null);
         assert.deepEqual(
           yield* history
-            .source(machineId, { source: "AAAA1111-AAAA-4000-8000-111111111111" })
+            .source(machineId, { version: 3, source: "AAAA1111-AAAA-4000-8000-111111111111" })
             .pipe(Effect.withParentSpan(invalidTrace)),
           { _tag: "Unavailable" },
         );
@@ -1666,7 +1656,7 @@ test(
         yield* SqlClient.SqlClient.use(
           (sql) => sql`update history_sources set repository='' where id=${key.source}`,
         ).pipe(Effect.provide(database));
-        assert.deepEqual(yield* history.source(machineId, { source: key.source }), {
+        assert.deepEqual(yield* history.source(machineId, { version: 3, source: key.source }), {
           _tag: "Unavailable",
         });
       }).pipe(Effect.scoped, Effect.provide(tracing));
@@ -1811,7 +1801,7 @@ test(
         removedPaths: [],
       });
 
-      const source = yield* history.source(machineId, { source: key.source });
+      const source = yield* history.source(machineId, { version: 3, source: key.source });
       assert(source && "conflicts" in source);
       assert.deepEqual(source.conflicts, [nested]);
 
@@ -1826,7 +1816,12 @@ test(
       });
 
       assert.equal(child.status, 200);
-      const approved = yield* history.source(machineId, yield* Effect.promise(() => child.json()));
+
+      const approved = yield* history.source(machineId, {
+        ...(yield* decodeApproval(yield* Effect.promise(() => child.json()))),
+        version: 3,
+      });
+
       assert(approved && "folder" in approved);
       assert.equal(approved.folder, nested);
       assert.equal(approved.project, project);
@@ -1880,7 +1875,7 @@ test(
       const retry = yield* post(path, owner, approve);
       assert.deepEqual(yield* Effect.promise(() => retry.json()), { source: key.source });
       assert.equal((yield* post(path, owner, { _tag: "Stop", source: key.source })).status, 200);
-      assert.equal(yield* history.source(machineId, { source: key.source }), null);
+      assert.equal(yield* history.source(machineId, { version: 3, source: key.source }), null);
       const next = yield* post(path, owner, approve);
 
       const { source } = yield* decodeApproval(yield* Effect.promise(() => next.json()));
@@ -1921,7 +1916,7 @@ test(
         (yield* post(path, other, { _tag: "Permit", grant: otherGrant.id, read: true })).status,
         200,
       );
-      const original = yield* history.source(machineId, { source: key.source });
+      const original = yield* history.source(machineId, { version: 3, source: key.source });
       assert(original && "owner" in original);
 
       const copy = (cwd: string, prompt: string, event: string) => [
@@ -1950,7 +1945,7 @@ test(
       assert.match(yield* secondUsage, [{ project, input: null, unknown: 1 }]);
       yield* users.remove(original.owner);
       assert.equal((yield* Effect.flip(reader.client.readSession(read))).reason, "Denied");
-      assert.equal(yield* history.source(machineId, { source: key.source }), null);
+      assert.equal(yield* history.source(machineId, { version: 3, source: key.source }), null);
       assert.equal((yield* otherGrant.client.readSession(read)).events.length, 3);
       assert.match(yield* secondUsage, [{ project, input: null, unknown: 1 }]);
 
@@ -2366,11 +2361,11 @@ test(
         purpose: "Artwork",
       } as const;
 
-      const before = yield* history.source(machineId, { source: key.source });
+      const before = yield* history.source(machineId, { version: 3, source: key.source });
       assert(before && "conflicts" in before);
       assert.deepEqual(before.conflicts, []);
       yield* editor.client.execute(add);
-      const after = yield* history.source(machineId, { source: key.source });
+      const after = yield* history.source(machineId, { version: 3, source: key.source });
       assert(after && "conflicts" in after);
       assert.deepEqual(after.conflicts, [nested]);
       assert.equal(
@@ -2384,7 +2379,7 @@ test(
 
       const input = yield* decodeApproval(yield* Effect.promise(() => fresh.json()));
 
-      const approved = yield* history.source(machineId, input);
+      const approved = yield* history.source(machineId, { ...input, version: 3 });
       assert(approved && "conflicts" in approved);
       assert.deepEqual(approved.conflicts, [nested]);
       const alias = "/private-path";
@@ -2397,12 +2392,12 @@ test(
         target: { ...add.target, path: alias },
       });
 
-      const changed = yield* history.source(machineId, input);
+      const changed = yield* history.source(machineId, { ...input, version: 3 });
       assert(changed && "conflicts" in changed);
       assert.deepEqual(changed.conflicts, [alias, nested]);
       yield* post(path, owner, { _tag: "Stop", source: input.source });
       const reapproved = yield* post(path, owner, approve);
-      const active = yield* Effect.promise(() => reapproved.json());
+      const active = yield* decodeApproval(yield* Effect.promise(() => reapproved.json()));
       yield* editor.client.execute({
         _tag: "RemoveReference",
         projectId,
@@ -2410,7 +2405,7 @@ test(
         linkId: aliasId,
         revision: linked.revision,
       });
-      const retained = yield* history.source(machineId, active);
+      const retained = yield* history.source(machineId, { ...active, version: 3 });
       assert(retained && "conflicts" in retained);
       assert.deepEqual(retained.conflicts, [alias, nested]);
       assert.equal((yield* post(path, owner, approve)).status, 409);
@@ -2420,7 +2415,7 @@ test(
         linkId: randomUUID(),
         target: { ...add.target, path: folder },
       });
-      assert.equal(yield* history.source(machineId, active), null);
+      assert.equal(yield* history.source(machineId, { ...active, version: 3 }), null);
       assert.equal((yield* post(path, owner, approve)).status, 403);
     }),
   ),

@@ -206,7 +206,7 @@ test(
       yield* agent.ReportAction(
         {
           runId: RunId.make("00000000-0000-4000-8000-000000000001"),
-          update: { _tag: "private-update" },
+          update: { _tag: "Progress", line: "private-update" },
         },
         auth,
       );
@@ -269,10 +269,8 @@ test(
       const commands = yield* sessions.connect({
         machineId,
         capabilities: {
-          actions: [],
           allowedTiers: ["git"],
           policyReadable: true,
-          createsFolders: true,
           updatesItself: false,
         },
       });

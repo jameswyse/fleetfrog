@@ -205,7 +205,10 @@ test(
         matches: [{ projectId, links: [{ copies: [{ archived: true }] }] }],
       });
 
-      assert.equal((yield* post("/rpc/projects/grants", cookie, { revoke: id })).status, 200);
+      assert.equal(
+        (yield* post("/rpc/projects/grants", cookie, { _tag: "Revoke", id, revision: 1 })).status,
+        200,
+      );
       const refused = yield* lookup;
       assert(refused.isError);
       assert.contains(JSON.stringify(refused), "Denied");
@@ -420,7 +423,7 @@ test(
         { status: "Unchanged" },
       );
       assert.deepEqual((yield* reader.client.read).projects[0]?.references, []);
-      yield* post("/rpc/projects/grants", owner, { revoke: id });
+      yield* post("/rpc/projects/grants", owner, { _tag: "Revoke", id, revision: 1 });
       assert.contains(JSON.stringify(yield* update), "Denied");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
@@ -495,7 +498,10 @@ test(
       assert.match((yield* locate).structuredContent, {
         matches: [{ projectId: privateId, folders: [{ label: "Personal" }] }],
       });
-      assert.equal((yield* post("/rpc/projects/grants", owner, { revoke: id })).status, 200);
+      assert.equal(
+        (yield* post("/rpc/projects/grants", owner, { _tag: "Revoke", id, revision: 2 })).status,
+        200,
+      );
       assert((yield* locate).isError);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

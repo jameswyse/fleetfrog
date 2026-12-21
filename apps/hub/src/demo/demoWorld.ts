@@ -22,7 +22,7 @@ import type {
   PullRequest,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import type { ReportedMachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
@@ -635,7 +635,7 @@ export function machineInfo(
   spec: DemoMachine,
   now: DateTime.Utc,
   agentVersion: string,
-): MachineInfo {
+): ReportedMachineInfo {
   return {
     hostname: spec.hostname,
     prettyName: spec.prettyName,

@@ -43,8 +43,7 @@ export function SystemPanel({ machine }: { readonly machine: Machine }) {
     return (
       <SidePanel title="System">
         <SideDetail term="Not available">
-          This machine's agent is too old to report its system. Update the agent to see its
-          processor, memory, disk and versions.
+          This machine hasn’t reported its system details yet.
         </SideDetail>
       </SidePanel>
     );
