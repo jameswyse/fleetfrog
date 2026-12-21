@@ -31,7 +31,7 @@ The hub records each project a session visits because the same recording can con
 
 A [Claude Code session ID](https://code.claude.com/docs/en/cli-reference) can be supplied by the caller. It can match a Codex ID, so FleetFrog keeps the original ID and gives the Claude Code session a separate, stable ID. The [hub](../../apps/hub/src/history/historyIngest.ts) takes the first 16 bytes of SHA-256 over `fleetfrog:claude-code:` and the lowercase UUID, then sets the UUID version to 8 and the variant bits to `10`. Codex keeps its original ID. An existing row for a different recording blocks the write. A session's FleetFrog ID stays the same after a move, a new approval or a restore. Use it for every read and deletion receipt.
 
-Older agents can look up Codex approvals only. The current agent advertises version 3 on lookup, sends version 2 for Codex uploads and version 3 with `tool: "claude-code"` for Claude Code. The hub checks the approval against the paired machine and tool for each position request and batch.
+The agent advertises version 3 on lookup, sends version 2 for Codex uploads and version 3 with `tool: "claude-code"` for Claude Code. The hub checks the approval against the paired machine and tool for each position request and batch.
 
 ## From a file to a searchable session
 

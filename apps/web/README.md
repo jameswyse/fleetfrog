@@ -150,10 +150,8 @@ Mount `RepositoryPull` with the repository key. Pass the following `props` and h
 | `TidyBranchesDialog`           | The stash props plus `ignoredBranches`. Omit `initiallyChosen` for merged branches excluding the default, or pass an array of branch names for an explicit selection.                                 |
 | `ArchiveDialog`                | `repository`, `machine`, `receivedAt`, main `checkout`, `fromWorktree` as the linked path or `null`. Keep the machine and its snapshot timestamp live for folder changes.                             |
 | `TrashCheckoutDialog`          | `label`, `machine`, `checkout`                                                                                                                                                                        |
-| `RemoveWorktreeDialog`         | `machine`, `mainPath`, `worktree` as a path, `discardUnavailable` from `hiddenTrashReason`                                                                                                            |
+| `RemoveWorktreeDialog`         | `machine`, `mainPath`, `worktree` as a path                                                                                                                                                           |
 | `CleanUpWorktreesDialog`       | `machine`, selected `worktrees`, live `finished` from `finishedWorktrees`. Handle only `Closed`. It keeps the submitted count and flags unknown results after an interruption or unconfirmed request. |
-
-When `hiddenTrashReason(repository, machine, checkout)` returns a reason, omit both Tidy branches and the Delete button for each branch. The agent reports deleted branches only through the main checkout, so the Trash can't show them if FleetFrog lists only a linked worktree.
 
 Place `SwitchBranchMenu` with the stash props. Key it by machine and checkout path. Handle `SelectedWorktree({ path })` by navigating to that working tree and `Started({ batchId })` like the dialogs. The menu checks active runs, switches clean checkouts directly and opens `SwitchBranchDialog` for tracked changes.
 

@@ -46,7 +46,7 @@ The hub bypasses environment proxies and sends batches directly to `http://127.0
 
 Follow the [signed-in trial](projects-prototype.md) with the local viewer enabled. Keep the paired agent running and the reader grant active. [Approve a folder](codex-history.md#approve-a-folder), then [preview and import the Codex example](codex-history.md#preview-and-import-on-the-paired-machine). Under `fleetfrog-hub`, search for `HistoryBatch` to find the first upload. Search for `HistorySource` to include previews and replays.
 
-The Rust agent generates a new trace ID for each command. The hub keeps that ID and shows each request at the top of the trace. The agent sends no spans. Older agents omit trace context, so the hub groups their requests by WebSocket connection. A gap between source checks can include reading files, waiting for confirmation and checking the preview again.
+The Rust agent generates a new trace ID for each command. The hub keeps that ID and shows each request at the top of the trace. The agent sends no spans. A gap between source checks can include reading files, waiting for confirmation and checking the preview again.
 
 | What to look for                       | How to read it                                                                                                                                                                       |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
