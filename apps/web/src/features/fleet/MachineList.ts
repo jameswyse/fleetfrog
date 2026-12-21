@@ -36,7 +36,7 @@ function readings<M>(h: Html.H<M>, machine: Machine) {
       ? h.span(notReported)
       : UsageMeter(h, {
           usedShare: cpuUsedShare,
-          description: "average over the last minute",
+          description: "average across the whole machine",
           fill: normalFill,
         }),
     h.span("Memory"),
