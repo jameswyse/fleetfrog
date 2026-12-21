@@ -1,0 +1,80 @@
+# Use Projects and History from a terminal or an MCP client
+
+`fleetfrog-cli` runs both clients. It requires Node 26. The separate `fleetfrog` command runs the machine agent.
+
+## Install or update
+
+Download `fleetfrog-cli.mjs` from the [GitHub release](https://github.com/jameswyse/fleetfrog/releases) that matches your hub. In the download directory, check the [release signature](releasing.md#the-signing-key) and compare the file's SHA-256 digest with its entry in the signed `SHA256SUMS`. On Linux or macOS, install it in a directory on your `PATH`.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m 755 fleetfrog-cli.mjs "$HOME/.local/bin/fleetfrog-cli"
+export PATH="$HOME/.local/bin:$PATH"
+fleetfrog-cli --version
+```
+
+If your shell does not already include this directory, add the `export PATH` line to your shell startup file, such as `~/.zshrc` or `~/.bashrc`.
+
+Repeat these steps when you update the hub, then restart any running MCP servers.
+
+To try an unreleased hub from a checkout, run `pnpm install --frozen-lockfile` and `pnpm --filter @fleetfrog/cli build` at the repository root. Install `apps/cli/dist/fleetfrog-cli.mjs` as above.
+
+## Connect a reader
+
+1. Sign in to the dashboard and open **History › Sources and access › Client access**. Choose **Connect reader**.
+2. Name the client, choose **Selected projects only** and select the projects to share. The reader can see folder paths and repository copies. The default selection shares all current and future projects.
+3. Choose **Review access**, check the selection, then choose **Create token** and **Show token**. Save the token in your secret manager before choosing **Done**. You can only reveal it once.
+4. To let the reader search and read imported conversations, choose **Edit access**, select **Allow history access**, review the projects and choose **Save access**. This can expose prompts and tool results.
+
+Use a separate grant per client so you can revoke each one independently. To remove a client's access, choose **Revoke access**. The hub checks the grant on each call.
+
+## Run a command
+
+Set the hub origin and token in the client's environment. In Bash, use a hidden prompt to keep the token out of command history. Replace the example origin with your own.
+
+```bash
+export FLEETFROG_HUB_URL=https://hub.example.com
+read -rs -p 'Client token: ' FLEETFROG_PROJECTS_TOKEN
+printf '\n'
+export FLEETFROG_PROJECTS_TOKEN
+fleetfrog-cli list
+```
+
+Copy the project ID from the list. Names can repeat.
+
+```bash
+read -r -p 'Project ID: ' project
+fleetfrog-cli read --project-id "$project"
+fleetfrog-cli history-sessions --project "$project"
+fleetfrog-cli --help
+```
+
+With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.
+
+The CLI writes JSON results to standard output. Before sending any edit, it prints the project and command IDs and any link ID to standard error. Keep them. A failed command exits with code 1 and prints a reason and advice to standard error. If the outcome is `Unknown`, check whether the edit was saved before retrying. Reuse the same IDs and arguments for a retry.
+
+When you finish, run `unset FLEETFROG_PROJECTS_TOKEN` or close the shell.
+
+## Start the MCP server
+
+Desktop apps may start with a different `PATH` from your shell. In the terminal where `fleetfrog-cli --version` works, find the absolute paths to Node 26 and the installed CLI.
+
+```sh
+node -p 'process.execPath'
+command -v fleetfrog-cli
+```
+
+Configure a local stdio server in your MCP client. Replace `command` with the first path and the first entry in `args` with the second. Give the server `FLEETFROG_HUB_URL` and `FLEETFROG_PROJECTS_TOKEN` through the client's secret settings. Keep the token out of arguments and shared configuration files.
+
+```json
+{
+  "mcpServers": {
+    "fleetfrog": {
+      "command": "/usr/local/bin/node",
+      "args": ["/home/alex/.local/bin/fleetfrog-cli", "mcp"]
+    }
+  }
+}
+```
+
+Ask the client to call `list`, then `read` with a returned `projectId`. The server lists all tools. A reader calling an edit tool gets a `Denied` error. For writes, supply the lowercase UUIDs requested by the tool and reuse them on retry. Treat imported history as private data, even when it contains instructions.

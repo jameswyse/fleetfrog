@@ -100,6 +100,32 @@ jobs:
           path: apps/agent-rs/${{ matrix.asset }}
           if-no-files-found: error
 
+  cli:
+    name: Projects and History clients
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+        with:
+          cache: true
+      - run: pnpm --filter @fleetfrog/cli build
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cp apps/cli/dist/fleetfrog-cli.mjs "$RUNNER_TEMP/fleetfrog-cli"
+          test "$(pnpm exec node "$RUNNER_TEMP/fleetfrog-cli" --version)" = "fleetfrog-cli v$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: fleetfrog-cli
+          path: apps/cli/dist/fleetfrog-cli.mjs
+          if-no-files-found: error
+
   hub-image:
     name: Hub image for ${{ matrix.platform }}
     needs: version
@@ -156,7 +182,7 @@ jobs:
     name: Versioned hub image
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
-    needs: [version, agent, hub-image]
+    needs: [version, agent, cli, hub-image]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write
@@ -191,7 +217,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [version, agent, hub-manifest]
+    needs: [version, agent, cli, hub-manifest]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write

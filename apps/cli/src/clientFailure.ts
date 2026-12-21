@@ -1,0 +1,87 @@
+import { Schema } from "effect";
+
+import { Denied, EditRejection } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { ProjectCommand } from "@fleetfrog/protocol/projects";
+
+export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: unique symbol }>()(
+  "Invalid",
+  {},
+) {}
+export class Configuration extends Schema.TaggedError<
+  Configuration,
+  { readonly brand: unique symbol }
+>()("Configuration", {}) {}
+export class Unavailable extends Schema.TaggedError<
+  Unavailable,
+  { readonly brand: unique symbol }
+>()("Unavailable", {}) {}
+export class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()(
+  "Rejected",
+  {
+    rejection: EditRejection,
+  },
+) {}
+
+const ids = ProjectCommand.cases.Link.fields;
+
+export class Unconfirmed extends Schema.TaggedError<
+  Unconfirmed,
+  { readonly brand: unique symbol }
+>()("Unconfirmed", {
+  projectId: ids.projectId,
+  commandId: ids.commandId,
+  linkId: Schema.optionalKey(ids.linkId),
+  retry: Schema.Union([Unavailable, Denied, Rejected]),
+}) {}
+
+export type ClientFailure = Invalid | Configuration | Unavailable | Denied | Rejected | Unconfirmed;
+
+const messages = {
+  Invalid: "Check the arguments against the command or tool description.",
+  Configuration:
+    "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
+  Denied: "Access denied. Check the grant and its permissions.",
+  Unavailable:
+    "Could not confirm the result. Check the hub and retry with the same arguments and IDs.",
+  ProjectNotVisible: "The project list is catching up. Retry with the same IDs.",
+  ProjectMissing: "Project not found. Check the project ID.",
+  LinkMissing: "Link not found. Check the link ID.",
+  DuplicateLink: "This link already exists. Check the links before retrying.",
+  CommandIdReused: "Use a new command ID for a different change.",
+};
+
+function describe(error: Exclude<ClientFailure, Unconfirmed>) {
+  const reason = error._tag === "Rejected" ? error.rejection : error;
+
+  if (reason._tag === "RevisionConflict") {
+    const { expected, actual } = reason;
+
+    return {
+      reason: reason._tag,
+      expected,
+      actual,
+      message: `Expected revision ${expected}, found ${actual}. Read the latest version and retry.`,
+    };
+  }
+
+  return { reason: reason._tag, message: messages[reason._tag] };
+}
+
+export function clientFailure(error: ClientFailure) {
+  if (error._tag !== "Unconfirmed") {
+    return describe(error);
+  }
+
+  const { retry, projectId, commandId, linkId } = error;
+
+  return {
+    ...describe(retry),
+    outcome: "Unknown",
+    projectId,
+    commandId,
+    linkId,
+    ...(retry._tag === "Denied" && {
+      message: "Retry denied. Ask the owner to check whether the first change was saved.",
+    }),
+  };
+}

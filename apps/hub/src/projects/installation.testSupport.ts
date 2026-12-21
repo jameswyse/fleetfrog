@@ -29,11 +29,13 @@ import { ClientServer } from "./clientServer.ts";
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
+export const cliPath = "../cli/dist/fleetfrog-cli.mjs";
+
 export const connect = Effect.fnUntraced(function* (env: Record<string, string>) {
   const transportScope = yield* Scope.fork(yield* Scope.Scope, "parallel");
 
   const transport = yield* McpClient.stdio({
-    command: ChildProcess.make(process.execPath, ["src/projects/mcp.ts"], { env }),
+    command: ChildProcess.make(process.execPath, [cliPath, "mcp"], { env }),
     protocol: McpProtocol.v2025_11_25,
   }).pipe(Scope.provide(transportScope));
 

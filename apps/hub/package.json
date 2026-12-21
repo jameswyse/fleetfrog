@@ -12,7 +12,7 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "start": "node dist/main.mjs",
-    "test:unit": "node ../../tools/e2e/withPostgres.ts ubq",
+    "test:unit": "([ -n \"$TURBO_HASH\" ] || pnpm --filter @fleetfrog/cli build) && node ../../tools/e2e/withPostgres.ts ubq",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
