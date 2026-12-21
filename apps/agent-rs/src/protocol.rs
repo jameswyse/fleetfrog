@@ -84,6 +84,7 @@ pub enum ActionRequest {
     },
     Pull {
         path: String,
+        repository_key: String,
     },
     Clone {
         url: String,

@@ -328,7 +328,11 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
         );
 
         const runs = yield* Effect.forEach(confirmed, (target) =>
-          runFor(target, { _tag: "Pull", path: target.entry.checkout.path }),
+          runFor(target, {
+            _tag: "Pull",
+            path: target.entry.checkout.path,
+            repositoryKey: target.repository.key,
+          }),
         );
 
         return { kind: "Pull", scope: resolved.scope, runs } satisfies BatchPlan;

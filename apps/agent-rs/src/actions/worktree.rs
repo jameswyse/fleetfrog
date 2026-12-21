@@ -10,7 +10,7 @@ use crate::time::{Utc, stash_date};
 
 use super::Context;
 use super::detached::keep_detached_commits;
-use super::stashes::{stash_tip, trash_new_stash};
+use super::stashes::{stash_including_untracked, stash_tip, trash_new_stash};
 
 /// Git needs forcing twice to remove a locked worktree, and once to forget a missing one.
 fn force_flags(inspection: &WorktreeInspection) -> &'static [&'static str] {
@@ -73,32 +73,37 @@ pub async fn remove_worktree(
 
         let before = stash_tip(worktree).await?;
 
-        run_git_action(
-            GitAction::new(
-                worktree,
-                &[
-                    "stash",
-                    "push",
-                    "--include-untracked",
-                    "--message",
-                    &message,
-                ],
-                context.output,
-            ),
-            context.cancel,
-        )
-        .await?;
+        stash_including_untracked(worktree, &message, context).await?;
 
         if discard_changes {
             discarded = trash_new_stash(worktree, before.as_deref(), context).await?;
         }
     }
 
-    let saved_commits = if inspection.unreachable_commits > 0 {
-        keep_detached_commits(worktree, context).await?
-    } else {
-        0
+    let saved_commits = match (&inspection.branch, &inspection.sha) {
+        (None, Some(sha)) => keep_detached_commits(path, sha, context).await?,
+        _ => 0,
     };
+    let unchanged = crate::git::list_worktrees(path)
+        .await?
+        .into_iter()
+        .any(|record| {
+            record.path == worktree
+                && record.sha == inspection.sha
+                && record.branch == inspection.branch
+                && record.locked == inspection.locked
+                && record.prunable == inspection.missing.is_some()
+        });
+    if !unchanged {
+        if changed_files > 0 {
+            return Ok(crate::protocol::failed(if discarded {
+                "The worktree changed during cleanup. It was kept. You can restore the discarded changes from Trash."
+            } else {
+                "The worktree changed during cleanup. It was kept. Check its stashes for your changes."
+            }));
+        }
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
     let mut args = vec!["worktree", "remove"];
 
     args.extend(force_flags(&inspection));

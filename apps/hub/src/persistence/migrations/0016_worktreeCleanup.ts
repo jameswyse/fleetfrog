@@ -3,6 +3,9 @@ import { SqlClient } from "effect/sql";
 
 export const worktreeCleanup = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`update action_runs
+    set request_json = json_build_object('_tag', 'Pull', 'path', request_json::json -> 'path', 'repositoryKey', repository_key)::text
+    where request_json ~ '"_tag"[[:space:]]*:[[:space:]]*"Pull"'`;
   yield* sql`alter table action_runs alter column repository_key drop not null`;
   yield* sql`update action_runs
     set path = request_json::json ->> 'worktree',

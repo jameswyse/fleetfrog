@@ -68,9 +68,10 @@ const targets = [
   tag("Checkout", { id }),
 ];
 
-const actions = ["Fetch", "Pull", "Stash", "Discard", "Archive", "Unarchive"]
+const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
+    tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("Clone", { url, destination: path }),
     tag("Switch", { path, branch, stashChanges: false, discardChanges: false }),
     tag("Switch", { path, branch, stashChanges: true, discardChanges: false }),

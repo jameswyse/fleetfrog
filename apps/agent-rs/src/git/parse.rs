@@ -323,6 +323,7 @@ pub fn parse_worktree_list(output: &str) -> Vec<WorktreeRecord> {
                 sha: lines
                     .iter()
                     .find_map(|line| line.strip_prefix("HEAD "))
+                    .filter(|sha| sha.bytes().any(|byte| byte != b'0'))
                     .map(String::from),
                 path: path.to_string(),
                 branch: lines

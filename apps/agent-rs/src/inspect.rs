@@ -422,6 +422,16 @@ pub async fn inspect_worktree(
         .unwrap_or_default();
 
     if found.state == WorktreeState::Missing {
+        let unreadable = || {
+            GitError::Failed("Git could not read HEAD for the missing worktree. Restore its Git metadata before removing it.".into())
+        };
+        let unreachable_commits = match record.sha.as_deref() {
+            Some(sha) => count_detached_commits(path, sha)
+                .await
+                .map_err(|_| unreadable())?,
+            None if record.branch.is_some() => 0,
+            None => return Err(unreadable()),
+        };
         return Ok(Some(WorktreeInspection {
             fingerprint: digest(&[
                 "missing",
@@ -438,7 +448,7 @@ pub async fn inspect_worktree(
             locked,
             changed_files: 0,
             untracked_files: 0,
-            unreachable_commits: 0,
+            unreachable_commits,
             ignored: Capped {
                 items: Vec::new(),
                 total: 0,
@@ -493,7 +503,7 @@ pub async fn inspect_worktree(
     let (changed_files, untracked_files) = count_status(&status);
     let branch = head.trim().strip_prefix("refs/heads/").map(String::from);
     let unreachable_commits = if branch.is_none() {
-        count_detached_commits(worktree).await.unwrap_or(0)
+        count_detached_commits(worktree, commit.trim()).await?
     } else {
         0
     };

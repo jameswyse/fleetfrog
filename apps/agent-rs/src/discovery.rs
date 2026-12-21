@@ -214,24 +214,58 @@ pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) 
     .await
 }
 
-fn recovery_root(root: &str, removing: &str) -> Option<String> {
+fn surviving_path(root: &Path, removed: impl Fn(&Path) -> bool) -> Option<std::path::PathBuf> {
     let resolved = std::fs::canonicalize(root).ok()?;
-    let mut pending = vec![Path::new(root).to_owned()];
+    let mut pending = vec![root.to_owned()];
     let mut seen = HashSet::new();
     while let Some(path) = pending.pop() {
         for prefix in path.ancestors() {
             if !seen.insert(prefix.to_owned()) {
                 continue;
             }
-            if std::fs::canonicalize(prefix).ok()?.starts_with(removing) {
+            if removed(&std::fs::canonicalize(prefix).ok()?) {
                 return None;
             }
             if let Ok(target) = std::fs::read_link(prefix) {
-                pending.push(prefix.parent()?.join(target));
+                let parent = std::fs::canonicalize(prefix.parent()?).ok()?;
+                if removed(&parent.join(prefix.file_name()?)) {
+                    return None;
+                }
+                pending.push(parent.join(target));
             }
         }
     }
-    resolved.into_os_string().into_string().ok()
+    Some(resolved)
+}
+
+pub fn git_metadata_survives(checkout: &str, removing: &Path) -> bool {
+    let root = Path::new(checkout);
+    let dot_git = root.join(".git");
+    let removed = |path: &Path| {
+        let kept_by_stash = root == removing && (path == root || path.starts_with(&dot_git));
+        path.starts_with(removing) && !kept_by_stash
+    };
+    let Some(entry) = surviving_path(&dot_git, removed) else {
+        return false;
+    };
+    let admin = if entry.is_dir() {
+        entry
+    } else {
+        let Some(admin) =
+            git::git_file_target(checkout).and_then(|target| surviving_path(&target, removed))
+        else {
+            return false;
+        };
+        admin
+    };
+    let pointer = admin.join("commondir");
+    match std::fs::read_to_string(&pointer) {
+        Ok(common) => {
+            surviving_path(&pointer, removed).is_some()
+                && surviving_path(&admin.join(common.trim_end()), removed).is_some()
+        }
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound && !pointer.is_symlink(),
+    }
 }
 
 pub async fn recovery_checkout(
@@ -247,13 +281,23 @@ pub async fn recovery_checkout(
     let mut candidates = linked_worktree_paths(common_directory).await;
     candidates.push(repository.path.clone());
     candidates.retain(|path| !paths::is_within(path, removing));
-    let removing = removing.to_owned();
+    let removing = std::fs::canonicalize(removing).unwrap_or_else(|_| removing.into());
+    if surviving_path(Path::new(common_directory), |path| {
+        path.starts_with(&removing)
+    })
+    .is_none()
+    {
+        return Err(crate::process::GitError::Failed("The shared Git directory would be lost. Move it outside the worktree before removing it.".into()));
+    }
     let directories = tokio::task::spawn_blocking(move || {
         roots
             .into_iter()
-            .filter_map(|root| recovery_root(&root, &removing))
+            .filter_map(|root| surviving_path(Path::new(&root), |path| path.starts_with(&removing)))
+            .filter_map(|root| root.into_os_string().into_string().ok())
             .flat_map(|root| find_repository_directories(&root, None, Some(&candidates)))
-            .filter(|directory| candidates.contains(directory))
+            .filter(|directory| {
+                candidates.contains(directory) && git_metadata_survives(directory, &removing)
+            })
             .collect::<Vec<_>>()
     })
     .await

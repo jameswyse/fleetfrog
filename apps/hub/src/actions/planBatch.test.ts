@@ -215,7 +215,7 @@ describe("planBatch", () => {
 
         assert.deepEqual(
           plan.runs.map(({ request }) => request),
-          [{ _tag: "Pull", path: "/work/shop" }],
+          [{ _tag: "Pull", path: "/work/shop", repositoryKey: shopKey }],
         );
       }),
     ),

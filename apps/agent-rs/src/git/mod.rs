@@ -325,13 +325,14 @@ pub async fn list_worktrees(directory: &str) -> Result<Vec<WorktreeRecord>, Comm
     ))
 }
 
-/// Whether the worktree's `.git` file still leads to this repository. It stops doing so when the
-/// main checkout moves, since Git records the path.
+pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
+    let link = std::fs::read_to_string(paths::join(worktree, ".git")).ok()?;
+    let target = std::path::Path::new(link.trim_end().strip_prefix("gitdir: ")?);
+    Some(std::path::Path::new(worktree).join(target))
+}
+
 fn links_back(worktree: &str, common_directory: &str) -> bool {
-    let Ok(link) = std::fs::read_to_string(paths::join(worktree, ".git")) else {
-        return false;
-    };
-    let Some(target) = link.trim().strip_prefix("gitdir: ") else {
+    let Some(target) = git_file_target(worktree) else {
         return false;
     };
 

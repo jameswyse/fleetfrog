@@ -48,7 +48,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(1);
 /// An action resolved against this machine.
 enum Work {
     Fetch(CheckoutLocation),
-    Pull(CheckoutLocation),
+    Pull(CheckoutLocation, String),
     Switch {
         location: CheckoutLocation,
         branch: String,
@@ -332,7 +332,12 @@ impl ActionRunner {
 
         match request {
             ActionRequest::Fetch { path } => at_checkout(path, true, Work::Fetch),
-            ActionRequest::Pull { path } => at_checkout(path, true, Work::Pull),
+            ActionRequest::Pull {
+                path,
+                repository_key,
+            } => with_location(path, true, &|location| {
+                Work::Pull(location, repository_key.clone())
+            }),
             ActionRequest::Switch {
                 path,
                 branch,
@@ -489,7 +494,7 @@ impl ActionRunner {
         let folders = || shared.folders.lock().unwrap().clone();
         let result: Result<ActionOutcome, GitError> = match work {
             Work::Fetch(location) => fetch_repository(location, context).await,
-            Work::Pull(location) => pull_checkout(location, context).await,
+            Work::Pull(location, key) => pull_checkout(location, key, context).await,
             Work::Switch {
                 location,
                 branch,
@@ -629,7 +634,7 @@ impl ActionRunner {
                 None => Ok(()),
             },
             Work::Fetch(location)
-            | Work::Pull(location)
+            | Work::Pull(location, _)
             | Work::Switch { location, .. }
             | Work::Stash(location)
             | Work::Discard(location)
@@ -749,7 +754,7 @@ impl ActionRunner {
             return self.interrupted(run_id, by_owner, &output).await;
         }
 
-        let atomic = !matches!(work, Work::Fetch(_) | Work::Pull(_) | Work::Clone { .. });
+        let atomic = !matches!(work, Work::Fetch(_) | Work::Pull(..) | Work::Clone { .. });
         let never = Cancel::new();
         let context = Context {
             output: &output,

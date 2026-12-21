@@ -21,6 +21,7 @@ const empty = { items: [], total: 0 };
 const linked = { originalPath: "/work", trashedPath: "/trash/work" };
 
 const cases = [
+  [{ _tag: "Pull", path }, { repositoryKey: "remote:example.test/app" }, { _tag: "UpToDate" }, {}],
   [
     {
       _tag: "Switch",

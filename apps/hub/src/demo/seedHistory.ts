@@ -186,7 +186,7 @@ export const seedHistory = Effect.fn("seedHistory")(function* (options: {
         {
           machine,
           repository,
-          request: { _tag: "Pull", path: pathOf(repository) },
+          request: { _tag: "Pull", path: pathOf(repository), repositoryKey: repository.remote.key },
           outcome: ActionOutcome.cases.Succeeded.make({
             result: ActionResult.cases.FastForwarded.make({ commits: 16 }),
           }),
@@ -217,7 +217,7 @@ export const seedHistory = Effect.fn("seedHistory")(function* (options: {
         {
           machine,
           repository,
-          request: { _tag: "Pull", path: pathOf(repository) },
+          request: { _tag: "Pull", path: pathOf(repository), repositoryKey: repository.remote.key },
           outcome: ActionOutcome.cases.Skipped.make({
             reason: SkipReason.cases.UncommittedChanges.make({
               files: repository.main.changed.length,
@@ -244,7 +244,7 @@ export const seedHistory = Effect.fn("seedHistory")(function* (options: {
       return {
         machine,
         repository,
-        request: { _tag: "Pull", path: pathOf(repository) },
+        request: { _tag: "Pull", path: pathOf(repository), repositoryKey: repository.remote.key },
         outcome: onBranch
           ? ActionOutcome.cases.Skipped.make({
               reason: SkipReason.cases.UncommittedChanges.make({

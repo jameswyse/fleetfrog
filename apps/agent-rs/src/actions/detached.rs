@@ -1,27 +1,29 @@
-use crate::process::{CommandFailed, GitAction, GitError, run_git, run_git_action};
+use crate::process::{GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{Count, DELETED_BRANCH_PREFIX};
 use crate::time::Utc;
 
 use super::Context;
 
-/// How many commits HEAD in the worktree at `directory` holds that no branch, tag or remote has.
-pub async fn count_detached_commits(directory: &str) -> Result<Count, CommandFailed> {
+pub async fn count_detached_commits(directory: &str, sha: &str) -> Result<Count, GitError> {
     let output = run_git(
         directory,
         &[
             "rev-list",
             "--count",
-            "HEAD",
+            sha,
             "--not",
             "--branches",
             "--tags",
             "--remotes",
-            "--glob=refs/fleetfrog/*",
+            "--glob=refs/fleetfrog/deleted/*",
         ],
     )
     .await?;
 
-    Ok(output.trim().parse().unwrap_or(0))
+    output
+        .trim()
+        .parse()
+        .map_err(|_| GitError::Failed("Git could not count the detached commits.".into()))
 }
 
 /// Keeps the commits only a detached HEAD holds as a deleted branch named after its commit, such
@@ -29,18 +31,19 @@ pub async fn count_detached_commits(directory: &str) -> Result<Count, CommandFai
 /// how many commits it kept, which is 0 when every commit is on a ref already.
 pub async fn keep_detached_commits(
     directory: &str,
+    revision: &str,
     context: &Context<'_>,
 ) -> Result<Count, GitError> {
-    let commits = count_detached_commits(directory).await?;
+    let sha = run_git(directory, &["rev-parse", "--verify", revision])
+        .await?
+        .trim()
+        .to_string();
+    let commits = count_detached_commits(directory, &sha).await?;
 
     if commits == 0 {
         return Ok(0);
     }
 
-    let sha = run_git(directory, &["rev-parse", "--verify", "HEAD"])
-        .await?
-        .trim()
-        .to_string();
     let kept = format!(
         "{DELETED_BRANCH_PREFIX}{}/detached-{}",
         Utc::now().millis(),

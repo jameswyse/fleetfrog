@@ -91,7 +91,7 @@ test(
   "Pull runs only on the machine, repository and path confirmed before the scan",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { dashboard, machineId, path, key } = yield* connected;
+      const { dashboard, machineId, path, key, commands } = yield* connected;
 
       const batch = yield* dashboard.StartBatch({
         request: {
@@ -109,6 +109,14 @@ test(
         detail.runs.map(({ run }) => run.path),
         [path],
       );
+
+      const command = yield* commands.pipe(
+        Stream.filter((c) => c._tag === "RunAction"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(command.request, { _tag: "Pull", path, repositoryKey: key });
     }).pipe(Effect.scoped, Effect.provide(services)),
   ),
 );

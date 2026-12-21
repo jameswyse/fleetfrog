@@ -11,6 +11,25 @@ use crate::time::Utc;
 use super::Context;
 use super::git_actions::ref_commit;
 
+pub async fn stash_including_untracked(
+    path: &str,
+    message: &str,
+    context: &Context<'_>,
+) -> Result<(), GitError> {
+    if !crate::discovery::git_metadata_survives(path, std::path::Path::new(path)) {
+        return Err(GitError::Failed("Move the separate Git directory outside the checkout before stashing or discarding changes.".into()));
+    }
+    run_git_action(
+        GitAction::new(
+            path,
+            &["stash", "push", "--include-untracked", "--message", message],
+            context.output,
+        ),
+        context.cancel,
+    )
+    .await
+}
+
 pub async fn stash_tip(cwd: &str) -> Result<Option<String>, GitError> {
     let sha = run_git(cwd, &["stash", "list", "-1", "--format=%H"]).await?;
     let sha = sha.trim();
