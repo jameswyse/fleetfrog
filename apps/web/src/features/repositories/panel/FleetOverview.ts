@@ -1,0 +1,344 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  CircleCheck,
+  FilePen,
+  GitPullRequest,
+  Monitor,
+  TriangleAlert,
+} from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { Icon, MachineKindIcon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+
+import { cellFor, openPullRequests } from "../../projects/cellSummary.ts";
+import { Glyph, problemTones, problemWords } from "../CellContent.ts";
+import { PanelHeader } from "./PanelHeader.ts";
+import { PanelSection } from "./PanelSection.ts";
+import { ShortList } from "./ShortList.ts";
+
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { CellSummary } from "../../projects/cellSummary.ts";
+import type { RepositorySelection } from "../RepositorySelection.ts";
+
+interface FleetCell {
+  readonly repository: Repository;
+  readonly machine: Machine;
+  readonly cell: CellSummary;
+}
+
+function fleetCells(fleet: Fleet) {
+  return fleet.repositories.flatMap((repository) =>
+    fleet.machines.flatMap((machine) => {
+      const cell = cellFor(repository, machine.id);
+
+      return cell === null ? [] : [{ repository, machine, cell }];
+    }),
+  );
+}
+
+const listClassName = "-mx-1.5 space-y-0.5";
+
+function CellRow<M>(
+  h: Html.H<M>,
+  {
+    item,
+    onSelect,
+    children,
+  }: {
+    readonly item: FleetCell;
+    readonly onSelect: (selection: RepositorySelection) => M;
+    readonly children: View.Children<M, never>;
+  },
+) {
+  return h.li.key(JSON.stringify([item.repository.key, item.machine.id])).children(
+    h.button
+      .attr("type", "button")
+      .on("click", onSelect({ repository: item.repository.key, machine: item.machine.id }))
+      .class(
+        "flex w-full items-center gap-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
+      )
+      .children(
+        h.span.class("min-w-0 flex-1 truncate font-medium").children(item.repository.label),
+        h.span
+          .class("flex max-w-[35%] shrink-0 items-center gap-1.5 text-xs text-ink-muted")
+          .children(
+            MachineKindIcon(h, machineKind(item.machine), ""),
+            h.span.class("truncate").children(machineLabel(item.machine)),
+          ),
+        h.span.class("shrink-0 text-xs font-medium tabular-nums").children(children),
+      ),
+  );
+}
+
+function MachineRow<M>(
+  h: Html.H<M>,
+  { fleet, machine, admin }: { admin: boolean; readonly fleet: Fleet; readonly machine: Machine },
+) {
+  const { connection } = machine;
+  const online = connection._tag === "Online";
+
+  const repositories = fleet.repositories.filter(({ checkouts }) =>
+    checkouts.some(({ machineId }) => machineId === machine.id),
+  ).length;
+
+  const details = [
+    h.span
+      .attr("aria-hidden", "true")
+      .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
+    MachineKindIcon(h, machineKind(machine), "text-ink-muted"),
+    h.span.class("min-w-0 flex-1 truncate font-medium").children(machineLabel(machine)),
+    h.span
+      .class("shrink-0 text-xs text-ink-muted")
+      .children(
+        connection._tag === "Online" &&
+          h.span.children(
+            h.span.class("sr-only").children("Online, "),
+            plural(repositories, "repository", "repositories"),
+            machine.lastDiscoveryAt !== null && [
+              " · scanned ",
+              RelativeTime(h, { key: machine.id, props: { at: machine.lastDiscoveryAt } }),
+            ],
+          ),
+        connection._tag === "Offline" &&
+          h.span.children(
+            "Offline",
+            connection.lastSeenAt !== null && [
+              " · seen ",
+              RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
+            ],
+          ),
+      ),
+  ];
+
+  return h.li.key(machine.id).children(
+    admin
+      ? h.a
+          .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+          .class("flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-fill")
+          .children(details)
+      : h.div.class("flex items-center gap-2 px-1.5 py-1 text-sm").children(details),
+  );
+}
+
+export function FleetOverview<M>(
+  h: Html.H<M>,
+  {
+    fleet,
+    onSelect,
+    admin,
+  }: {
+    readonly admin: boolean;
+    readonly fleet: Fleet;
+    readonly onSelect: (selection: RepositorySelection) => M;
+  },
+) {
+  const { machines, repositories } = fleet;
+  const cells = fleetCells(fleet);
+  const problems = cells.filter(({ cell }) => cell.problem !== null);
+
+  const changed = cells
+    .filter(({ cell }) => cell.changes > 0)
+    .toSorted((left, right) => right.cell.changes - left.cell.changes);
+
+  const toPush = cells
+    .filter(({ cell }) => cell.ahead > 0)
+    .toSorted((left, right) => right.cell.ahead - left.cell.ahead);
+
+  const toPull = cells
+    .filter(({ cell }) => cell.behind > 0 || cell.remoteMoved)
+    .toSorted((left, right) => right.cell.behind - left.cell.behind);
+
+  const pullRequests = repositories.flatMap((repository) =>
+    openPullRequests(repository).map((pull) => ({ repository, pull })),
+  );
+
+  const online = machines.filter(({ connection }) => connection._tag === "Online").length;
+  const settled = problems.length + changed.length + toPush.length + toPull.length === 0;
+
+  return [
+    PanelHeader(h, {
+      title: "Fleet",
+      subtitle: `${plural(repositories.length, "repository", "repositories")} on ${plural(machines.length, "machine")}`,
+    }),
+    h.div.class("space-y-3 px-4 pb-6").children(
+      PanelSection(h, {
+        title: "Machines",
+        icon: Icon(h, Monitor, "size-3.5"),
+        tone: "neutral",
+        count: `${online} of ${machines.length} online`,
+        children: [
+          h.ul
+            .class(listClassName)
+            .children(machines.map((machine) => MachineRow(h, { fleet, machine, admin }))),
+        ],
+      }),
+      settled &&
+        h.p
+          .class("flex items-center gap-2.5 rounded-xl border border-line px-3 py-2.5 text-sm")
+          .children(Icon(h, CircleCheck, "text-clean"), "Everything is committed and up to date."),
+      problems.length > 0 &&
+        PanelSection(h, {
+          title: "Problems",
+          icon: Icon(h, TriangleAlert, "size-3.5"),
+          tone: "danger",
+          count: problems.length,
+          children: [
+            ShortList(h, {
+              items: problems,
+              total: problems.length,
+              noun: "problems",
+              listClassName,
+              render: (item) =>
+                CellRow(h, {
+                  item,
+                  onSelect,
+                  children: [
+                    item.cell.problem !== null &&
+                      h.span
+                        .class(`font-normal ${problemTones[item.cell.problem]}`)
+                        .children(problemWords[item.cell.problem]),
+                  ],
+                }),
+              key: "problems",
+            }),
+          ],
+        }),
+      changed.length > 0 &&
+        PanelSection(h, {
+          title: "Uncommitted changes",
+          icon: Icon(h, FilePen, "size-3.5"),
+          tone: "changes",
+          count: changed.length,
+          children: [
+            ShortList(h, {
+              items: changed,
+              total: changed.length,
+              noun: "repositories",
+              listClassName,
+              render: (item) =>
+                CellRow(h, {
+                  item,
+                  onSelect,
+                  children: [
+                    Glyph(h, {
+                      className: "text-changes",
+                      symbol: `●${item.cell.changes}`,
+                      meaning: plural(item.cell.changes, "changed file"),
+                    }),
+                  ],
+                }),
+              key: "changed",
+            }),
+          ],
+        }),
+      toPush.length > 0 &&
+        PanelSection(h, {
+          title: "To push",
+          icon: Icon(h, ArrowUp, "size-3.5"),
+          tone: "sync",
+          count: toPush.length,
+          children: [
+            ShortList(h, {
+              items: toPush,
+              total: toPush.length,
+              noun: "repositories",
+              listClassName,
+              render: (item) =>
+                CellRow(h, {
+                  item,
+                  onSelect,
+                  children: [
+                    Glyph(h, {
+                      className: "text-sync",
+                      symbol: `↑${item.cell.ahead}`,
+                      meaning: `${plural(item.cell.ahead, "commit")} to push`,
+                    }),
+                  ],
+                }),
+              key: "toPush",
+            }),
+          ],
+        }),
+      toPull.length > 0 &&
+        PanelSection(h, {
+          title: "To pull",
+          icon: Icon(h, ArrowDown, "size-3.5"),
+          tone: "sync",
+          count: toPull.length,
+          children: [
+            ShortList(h, {
+              items: toPull,
+              total: toPull.length,
+              noun: "repositories",
+              listClassName,
+              render: (item) =>
+                CellRow(h, {
+                  item,
+                  onSelect,
+                  children: [
+                    item.cell.behind > 0
+                      ? Glyph(h, {
+                          className: "text-sync",
+                          symbol: `↓${item.cell.behind}`,
+                          meaning: `${plural(item.cell.behind, "commit")} to pull`,
+                        })
+                      : Glyph(h, {
+                          className: "text-sync",
+                          symbol: "↓",
+                          meaning: "New commits on GitHub, not fetched yet",
+                        }),
+                  ],
+                }),
+              key: "toPull",
+            }),
+          ],
+        }),
+      pullRequests.length > 0 &&
+        PanelSection(h, {
+          title: "Pull requests",
+          icon: Icon(h, GitPullRequest, "size-3.5"),
+          tone: "neutral",
+          count: pullRequests.length,
+          children: [
+            ShortList(h, {
+              items: pullRequests,
+              total: pullRequests.length,
+              noun: "pull requests",
+              listClassName,
+              render: ({ repository, pull }) =>
+                h.li.key(`${repository.key}#${pull.number}`).children(
+                  h.a
+                    .attr("href", pull.url)
+                    .attr("target", "_blank")
+                    .attr("rel", "noreferrer")
+                    .class("flex items-baseline gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-fill")
+                    .children(
+                      h.span
+                        .class("min-w-0 flex-1 truncate")
+                        .children(
+                          h.span.class("text-accent-text").children("#", String(pull.number)),
+                          " ",
+                          pull.title,
+                          pull.draft && h.span.class("text-ink-muted").children(" · draft"),
+                        ),
+                      h.span
+                        .class("max-w-[40%] shrink-0 truncate text-xs text-ink-muted")
+                        .children(repository.label),
+                      h.span.class("sr-only").children(" (opens in a new tab)"),
+                    ),
+                ),
+              key: "pullRequests",
+            }),
+          ],
+        }),
+    ),
+  ];
+}
