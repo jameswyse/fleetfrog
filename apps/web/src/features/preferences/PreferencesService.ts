@@ -53,10 +53,7 @@ const makePreferences = Effect.gen(function* () {
       yield* show(next);
       yield* hub
         .request((client) => client.SetPreferences({ preferences: next }))
-        .pipe(
-          Effect.mapError((error) => error.message),
-          Effect.onError(() => show(previous)),
-        );
+        .pipe(Effect.onError(() => show(previous)));
       saveCopy(next);
 
       return undefined;

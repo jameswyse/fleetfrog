@@ -86,7 +86,7 @@ pnpm test:e2e tests/e2e/navigation.e2e.ts tests/e2e/authentication.e2e.ts
 pnpm verify
 ```
 
-Prefix any e2e command with `FLEETFROG_EFFECT_UI=1` to select that build. The full authentication suite still needs the React administration forms for setup. Check the converted screen at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
+Prefix any e2e command with `FLEETFROG_EFFECT_UI=1` to select that build. Both entries set up the first administrator through the authentication form. Check the converted screen at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
 
 ## Run repository actions
 

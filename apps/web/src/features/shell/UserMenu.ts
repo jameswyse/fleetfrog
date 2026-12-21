@@ -1,16 +1,7 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import {
-  Settings2,
-  ArrowUpRight,
-  ChevronDown,
-  UserRound,
-  LogOut,
-  Monitor,
-  Sun,
-  Moon,
-} from "lucide";
+import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
@@ -21,6 +12,7 @@ import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 import { User } from "@fleetfrog/protocol/domain/user";
 
 import { PreferencesService } from "../preferences/PreferencesService.ts";
+import { ThemePicker } from "../preferences/ThemePicker.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },
@@ -41,7 +33,8 @@ class SaveTheme extends Command.Service<SaveTheme>()("web/SaveTheme", {
       (s) => (change) =>
         s.change(change).pipe(
           Effect.match({
-            onFailure: (error) => Message.FailedTheme({ error }),
+            onFailure: (error) =>
+              Message.FailedTheme({ error: Predicate.isString(error) ? error : error.message }),
             onSuccess: () => Message.SavedTheme(),
           }),
         ),
@@ -64,12 +57,6 @@ class SignOut extends Command.Service<SignOut>()("web/SignOut", { args: {}, succ
 }
 
 const signOutLabels = { Idle: "Sign out", Pending: "Signing out…", Failed: "Retry sign-out" };
-
-const schemes = [
-  ["system", "System", Monitor],
-  ["light", "Light", Sun],
-  ["dark", "Dark", Moon],
-] as const;
 
 export const UserMenu = Html.component({
   name: "UserMenu",
@@ -142,23 +129,11 @@ export const UserMenu = Html.component({
                 .attr("id", "theme-label")
                 .class("mb-1.5 text-xs text-ink-muted")
                 .children("Theme"),
-              h.div
-                .attrs({ role: "group", "aria-labelledby": "theme-label" })
-                .class("grid grid-cols-3 gap-0.5 rounded-md bg-canvas p-0.5")
-                .children(
-                  schemes.map(([value, label, icon]) =>
-                    h.button
-                      .attrs({
-                        type: "button",
-                        "aria-pressed": colorScheme === value ? "true" : "false",
-                      })
-                      .class(
-                        "flex min-h-7 items-center justify-center gap-1.5 rounded px-2 text-xs text-ink-muted hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm",
-                      )
-                      .on("click", Message.SelectedTheme({ colorScheme: value }))
-                      .children(Icon(h, icon, "size-3.5"), label),
-                  ),
-                ),
+              ThemePicker(h, {
+                labelledBy: "theme-label",
+                colorScheme,
+                onPick: (value) => Message.SelectedTheme({ colorScheme: value }),
+              }),
               h.p
                 .attr("role", "alert")
                 .class("text-sm text-danger empty:hidden")
