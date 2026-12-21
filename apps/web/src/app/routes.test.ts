@@ -1,0 +1,70 @@
+import { Option } from "effect";
+import { assert, test } from "ubqtest";
+
+import { redirectFor } from "./redirectFor.ts";
+import { AppRoute } from "./routes.ts";
+
+function parse(url: string) {
+  return Option.getOrThrow(AppRoute.parse(url));
+}
+
+test("a signed-out activity link returns to its filters after sign-in", () => {
+  const route = parse("/activity/running?outcomes=%5B%22Failed%22%2C%22Skipped%22%5D");
+  assert.equal(route._tag, "Running");
+  assert.deepEqual(route.search, { outcomes: ["Failed", "Skipped"] });
+  const login = redirectFor(route, "SignedOut");
+  assert(login !== null);
+  const target = redirectFor(parse(login), "user");
+  assert(target !== null);
+  assert.deepEqual(parse(target), route);
+});
+
+test("a login return URL stays on this dashboard and cannot loop back to login", () => {
+  for (const redirect of ["//other.example", "https://other.example/", "/login?redirect=/"]) {
+    assert.equal(redirectFor(AppRoute.Login({ search: { redirect } }), "admin"), "/");
+  }
+});
+
+test("a signed-in owner can manage groups without administration access", () => {
+  for (const path of ["/settings/groups", "/history", "/projects"]) {
+    assert.equal(redirectFor(parse(path), "user"), null);
+    assert.equal(redirectFor(parse(path), "Open"), "/");
+  }
+
+  for (const path of ["/settings/authentication/users", "/settings/fleet/pair", "/cleanup/trash"]) {
+    assert.equal(redirectFor(parse(path), "user"), "/");
+    assert.equal(redirectFor(parse(path), "admin"), null);
+  }
+});
+
+test("the pairing form takes precedence over a machine detail route", () => {
+  assert.equal(parse("/settings/fleet/pair")._tag, "Pair");
+  const machineId = "f5e72945-9dfe-4537-9617-cd0af1b41e7c";
+  assert.deepEqual(parse("/settings/fleet/" + machineId).params, { machineId });
+});
+
+test("repository links preserve numeric and quoted search text", () => {
+  assert.deepEqual(parse("/?q=%22123%22").search, { q: "123" });
+
+  for (const q of ["123", '"123"', "true", "null", "fleetfrog"]) {
+    const href = AppRoute.Repositories.href({ search: { q } });
+    assert.deepEqual(parse(href).search, { q });
+  }
+});
+
+test("a sign-in round trip keeps the fragment on the original page", () => {
+  const login = redirectFor(parse("/history"), "SignedOut", "#content");
+  assert(login !== null);
+  assert.equal(redirectFor(parse(login), "user"), "/history#content");
+});
+
+test("a failed session lookup does not discard a private page link", () => {
+  assert.equal(redirectFor(parse("/projects"), "Unreachable"), null);
+});
+
+test("old repository links drop the retired T3 Code tab and keep the search", () => {
+  const route = parse("/?q=fleetfrog&tab=t3-code");
+  assert.equal(route._tag, "Repositories");
+  assert.deepEqual(route.search, { q: "fleetfrog" });
+  assert.deepEqual(parse("/?tab=about").search, { tab: "about" });
+});

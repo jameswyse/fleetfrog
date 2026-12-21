@@ -1,7 +1,8 @@
-import { Effect, Predicate, Schema } from "effect";
-import { Command, Component, Mount } from "effect/ui";
-import { dynamicIconImports, iconNames } from "lucide-react/dynamic";
+import { Effect, Schema } from "effect";
+import { Command } from "effect/ui";
 
+import { Icon } from "#/ui/Icon.ts";
+import { iconNames, namedIcon } from "#/ui/iconLibrary.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
 import { icon } from "./directoryIcons.ts";
@@ -10,8 +11,6 @@ import { action, input, locked, Message } from "./directoryModel.ts";
 import type { Html } from "effect/ui/html";
 
 import type { Model } from "./directoryModel.ts";
-
-const library = new Map(Object.entries(dynamicIconImports));
 
 const popular = [
   "folder",
@@ -64,60 +63,14 @@ const popular = [
   "compass",
 ];
 
-const draw = Mount.make(
-  "Directory/icon",
-  { args: { name: Schema.String } },
-  (element: SVGSVGElement, { name }) =>
-    Effect.gen(function* () {
-      const load = library.get(name);
-
-      if (load) {
-        const data = yield* Effect.tryPromise(load).pipe(Effect.option);
-
-        if (data._tag === "Some") {
-          const parts = data.value.__iconData.node.map(([tag, attrs]) => {
-            const part = document.createElementNS("http://www.w3.org/2000/svg", tag);
-
-            for (const [key, value] of Object.entries(attrs)) {
-              if (key !== "key" && (Predicate.isString(value) || Predicate.isNumber(value))) {
-                part.setAttribute(key, String(value));
-              }
-            }
-
-            return part;
-          });
-
-          element.replaceChildren(...parts);
-        }
-      }
-
-      return Component.noop;
-    }),
-);
-
 export function badge(h: Html.H<Message>, name: string | null, fallback: "project" | "folder") {
   if (name?.startsWith("data:")) {
     return h.img.class("size-5 shrink-0 rounded-sm object-contain").attrs({ src: name, alt: "" });
   }
 
-  if (!name || !library.has(name)) {
-    return icon(h, fallback);
-  }
+  const node = name ? namedIcon(name) : undefined;
 
-  return h.svg
-    .key(name)
-    .class("size-5 shrink-0")
-    .attrs({
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "2",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true",
-    })
-    .onMount(draw({ name }))
-    .children(h.path.attr("d", "M5 5h14v14H5z"));
+  return node ? Icon(h, node, "size-5") : icon(h, fallback);
 }
 
 export const readIcon = Command.make(
