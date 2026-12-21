@@ -34,10 +34,8 @@ export const machine: Machine = {
     _tag: "Online",
     since: at("2026-09-01T00:00:00Z"),
     capabilities: {
-      actions: ["Switch", "Clone", "Pull", "Discard", "Stash", "DeleteBranches"],
       allowedTiers: ["git", "cleanup"],
       policyReadable: true,
-      createsFolders: false,
       updatesItself: false,
     },
   },
@@ -151,7 +149,7 @@ export function checkoutWith(
 
 export const checkout = checkoutWith(mainGit);
 
-const featureCheckout = checkoutWith(
+export const featureCheckout = checkoutWith(
   { ...mainGit, head: { _tag: "Branch", name: "feature", upstream: null }, worktrees: [] },
   "/home/dev/Projects/shop-feature",
   { _tag: "Linked", mainPath: checkout.path },

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
 import { Button } from "#/ui/Button.ts";
@@ -11,6 +11,8 @@ import { batchResults } from "./StartBatch.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { HubRequestError } from "#/rpc/Hub.ts";
+
 export const CheckoutActionProps = Schema.Struct({
   repository: Repository,
   machine: Machine,
@@ -20,8 +22,13 @@ export const CheckoutActionProps = Schema.Struct({
 
 export const ActionEvents = UiSchema.TaggedEnum({ Closed: {}, Started: batchResults.Started });
 export const formMessages = { ...batchResults, Closed: {}, Submitted: {} };
-export const submission = { pending: Schema.Boolean, error: Schema.String };
-export const ready = { pending: false, error: "" };
+
+export const submission = {
+  pending: Schema.Boolean,
+  error: Schema.NullOr(batchResults.FailedToConfirm.error),
+};
+
+export const ready = { pending: false, error: null };
 
 export function ActionForm<M>(
   h: Html.H<M>,
@@ -31,7 +38,7 @@ export function ActionForm<M>(
     label: string | null;
     tone?: "primary" | "danger";
     pending: boolean;
-    error: string;
+    error: HubRequestError | string | null;
     disabled?: boolean;
     focusCancel?: boolean;
     onClose: M;
@@ -51,7 +58,10 @@ export function ActionForm<M>(
     content: [
       container.class("space-y-4 text-sm").children(
         options.body,
-        h.p.attr("role", "status").class("text-danger").children(options.error),
+        h.p
+          .attr("role", "status")
+          .class("text-danger")
+          .children(Predicate.isString(options.error) ? options.error : options.error?.message),
         h.div.class("flex justify-end gap-3").children(
           Button(h, { onPress: options.onClose })
             .attr("autofocus", options.focusCancel ? "" : undefined)

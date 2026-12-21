@@ -2,6 +2,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { HubRequestFailed } from "#/rpc/Hub.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
@@ -44,7 +45,7 @@ test("switch defaults to stash and only sends discard after an explicit choice a
         runs: [{ machineId: machine.id, request: { ...request, discardChanges: false } }],
       }),
     )
-    .fail(StartBatch, "Try again");
+    .fail(StartBatch, new HubRequestFailed({ message: "Try again" }));
   assert(scene.query(Locator.text("Try again")));
   scene.click(discard);
   assert.equal(scene.get(button("Discard and switch")).attrs?.type, "button");

@@ -72,10 +72,10 @@ export const SwitchBranchMenu = Html.component({
         }
 
         if (git.changed.total > 0) {
-          return $.evolve({ open: false, switching: branch, error: "" });
+          return $.evolve({ open: false, switching: branch, error: null });
         }
 
-        return $.evolve({ open: false, pending: true, error: "" }).run(
+        return $.evolve({ open: false, pending: true, error: null }).run(
           startBatch({
             _tag: "Targeted",
             runs: [
@@ -218,8 +218,8 @@ export const SwitchBranchMenu = Html.component({
             ),
           ],
         }),
-        error !== "" &&
-          h.p.attr("role", "status").class("w-full text-sm text-danger").children(error),
+        error !== null &&
+          h.p.attr("role", "status").class("w-full text-sm text-danger").children(error.message),
         switching !== null &&
           SwitchBranchDialog(h, {
             key: switching,

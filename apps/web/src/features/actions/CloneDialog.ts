@@ -23,6 +23,7 @@ const Message = UiSchema.TaggedEnum({
 
 const Model = Schema.Struct({
   ...submission,
+  error: Schema.Union([submission.error, Schema.String]),
   chosen: Schema.Array(MachineId),
   drafts: Schema.Record(Schema.String, Draft),
   problems: Schema.Record(Schema.String, Schema.String),
@@ -101,7 +102,7 @@ export const CloneDialog = Html.component({
         const first = problems[0];
 
         if (first !== undefined) {
-          return $.evolve({ problems: Object.fromEntries(problems), error: "" }).run(
+          return $.evolve({ problems: Object.fromEntries(problems), error: null }).run(
             HtmlCommand.focus(destinationRef.at(`destination-${first[0]}`), () => Component.noop),
           );
         }
@@ -115,7 +116,7 @@ export const CloneDialog = Html.component({
           return $.evolve({ problems: {}, error: "Choose at least one machine to clone onto." });
         }
 
-        return $.evolve({ pending: true, error: "", problems: {} }).run(
+        return $.evolve({ pending: true, error: null, problems: {} }).run(
           startBatch({ _tag: "Clone", repositoryKey: repository.key, targets: [head, ...rest] }),
         );
       },

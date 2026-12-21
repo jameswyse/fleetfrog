@@ -75,7 +75,7 @@ export const SwitchBranchDialog = Html.component({
           return $.model;
         }
 
-        return $.evolve({ pending: true, error: "" }).run(
+        return $.evolve({ pending: true, error: null }).run(
           startBatch({
             _tag: "Targeted",
             runs: [

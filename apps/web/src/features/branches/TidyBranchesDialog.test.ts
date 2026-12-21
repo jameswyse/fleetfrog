@@ -2,11 +2,19 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { HubRequestFailed } from "#/rpc/Hub.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 
 import { ActionEvents } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { checkout, checkoutWith, machine, mainGit, target } from "../actions/testActionTargets.ts";
+import {
+  checkout,
+  checkoutWith,
+  featureCheckout,
+  machine,
+  mainGit,
+  target,
+} from "../actions/testActionTargets.ts";
 import { TidyBranchesDialog } from "./TidyBranchesDialog.ts";
 
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -73,16 +81,22 @@ test("tidy keeps default and local branches unchecked, shows ignored and protect
     .emitted(ActionEvents.Started({ batchId }));
 });
 
-test("tidy honours an explicit selection and retains it after a refusal", () => {
+test("tidy keeps a linked worktree's selection after a refusal when its main checkout is listed", () => {
+  assert(featureCheckout.status._tag === "Read");
+  const { git } = featureCheckout.status;
+
   const scene = HtmlScene.start(TidyBranchesDialog, {
     ...target,
-    git: { ...mainGit, branches: { ...mainGit.branches, total: 8 } },
+    checkout: featureCheckout,
+    git: { ...git, branches: { ...git.branches, total: 8 } },
     ignoredBranches: [],
     initiallyChosen: ["local"],
   });
 
   assert(scene.query(Locator.text("2 branches weren't listed")));
-  scene.click(button("Delete 1 branch")).fail(StartBatch, "Try again");
+  scene
+    .click(button("Delete 1 branch"))
+    .fail(StartBatch, new HubRequestFailed({ message: "Try again" }));
   assert(HtmlLocator.checked(scene.get(local)));
   assert(scene.query(Locator.text("Try again")));
   scene.click(button("Cancel")).emitted(ActionEvents.Closed());

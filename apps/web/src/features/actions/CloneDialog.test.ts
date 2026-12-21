@@ -3,6 +3,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { HubRequestFailed } from "#/rpc/Hub.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -74,7 +75,7 @@ test("clone validates the chosen machine and focuses its invalid folder, then re
         targets: [{ machineId: other.id, destination: "/src/copy" }],
       }),
     )
-    .fail(StartBatch, "No clone source");
+    .fail(StartBatch, new HubRequestFailed({ message: "No clone source" }));
   assert(scene.query(Locator.text("No clone source")));
   const batchId = BatchId.make("aaaaaaaa-0000-4000-8000-000000000009");
   scene.click(clone).resolve(StartBatch, batchId).emitted(ActionEvents.Started({ batchId }));

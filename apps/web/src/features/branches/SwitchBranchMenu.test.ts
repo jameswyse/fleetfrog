@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
-import { Hub, LiveRuns } from "#/rpc/Hub.ts";
+import { Hub, type HubRequestError, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -40,9 +40,11 @@ const activeRun: ActionRun = {
   },
 };
 
+const refusal = new HubRequestFailed({ message: "Try again" });
+
 function layer(
   runs: RunsSnapshot,
-  response: Effect.Effect<never, string> = Effect.fail("Try again"),
+  response: Effect.Effect<never, HubRequestError> = Effect.fail(refusal),
 ) {
   return Layer.mergeAll(
     LiveRuns.toLayer(() => Stream.make(runs).pipe(Stream.concat(Stream.never))),
@@ -231,8 +233,8 @@ test(
   "closing a pending switch leaves the confirmed write running until the hub responds",
   testEffect(() =>
     Effect.gen(function* () {
-      const reply = yield* Deferred.make<never, string>();
-      const result = yield* Deferred.make<Exit.Exit<never, string>>();
+      const reply = yield* Deferred.make<never, HubRequestError>();
+      const result = yield* Deferred.make<Exit.Exit<never, HubRequestError>>();
       const git: GitStatus = { ...mainGit, changed: { items: [], total: 1 } };
 
       const play = yield* HtmlPlay.make(SwitchBranchMenu, {
@@ -253,9 +255,9 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Stash and switch" }));
       yield* play.expect(HtmlLocator.role("button", { name: "Starting…" })).toBeDisabled();
       yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-      yield* Deferred.fail(reply, "Try again");
+      yield* Deferred.fail(reply, refusal);
       const exit = yield* Deferred.await(result);
-      assert.deepEqual(exit, Exit.fail("Try again"));
+      assert.deepEqual(exit, Exit.fail(refusal));
       yield* play.expect(trigger).toBeFocused();
       assert.deepEqual(play.root.emitted, []);
     }),

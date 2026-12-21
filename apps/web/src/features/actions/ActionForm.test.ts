@@ -1,11 +1,10 @@
-import { Effect, Exit, Layer, Queue } from "effect";
+import { Effect, Exit, Layer, Queue, Scope, SubscriptionRef } from "effect";
 import { RpcClient, type RpcGroup, type RpcMessage } from "effect/rpc";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { describeCause } from "#/rpc/dashboardClient.ts";
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed, HubRequestUnconfirmed, makeHubClient } from "#/rpc/Hub.ts";
 import { DashboardRpcs, NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
@@ -25,6 +24,8 @@ import {
   repository,
   target,
 } from "./testActionTargets.ts";
+
+import type { DashboardClient } from "#/rpc/dashboardClient.ts";
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const batchId = BatchId.make("aaaaaaaa-0000-4000-8000-000000000077");
@@ -89,7 +90,7 @@ test("a refused pull keeps the original scope available for retry", () => {
   scene
     .click(pull)
     .expectExact(startBatch({ _tag: "Pull", scope }))
-    .fail(StartBatch, "Nothing to run");
+    .fail(StartBatch, new HubRequestFailed({ message: "Nothing to run" }));
   assert(scene.query(Locator.text("Nothing to run")));
   scene.click(pull).resolve(StartBatch, batchId).emitted(ActionEvents.Started({ batchId }));
 });
@@ -109,32 +110,58 @@ test("a second confirmation cannot enqueue another discard while the first is pe
   assert.equal(story.pending.length, 1);
 });
 
+const connectedDiscard = Effect.gen(function* () {
+  const connection = yield* Scope.fork(yield* Effect.scope);
+
+  const requests =
+    yield* Queue.unbounded<RpcMessage.Request<RpcGroup.Rpcs<typeof DashboardRpcs>>>();
+
+  const { client, write } = yield* RpcClient.makeNoSerialization(DashboardRpcs, {
+    onFromClient: ({ message }) =>
+      message._tag === "Request" ? Queue.offer(requests, message).pipe(Effect.asVoid) : Effect.void,
+  }).pipe(Scope.provide(connection));
+
+  const hub = makeHubClient(yield* SubscriptionRef.make<DashboardClient | null>(client));
+
+  const play = yield* HtmlPlay.make(DiscardDialog, discard).pipe(
+    Effect.provide(Layer.mock(Hub, hub)),
+  );
+
+  return { connection, requests, play, write };
+});
+
+test(
+  "losing the connection after sending discard leaves its outcome unconfirmed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { connection, requests, play } = yield* connectedDiscard;
+      yield* play.click(button("Discard 2 files"));
+      const sent = yield* Queue.take(requests);
+      assert.equal(sent.tag, "StartBatch");
+      yield* Scope.close(connection, Exit.void);
+      yield* play
+        .expect(Locator.text(new HubRequestUnconfirmed().message, { exact: true }))
+        .toExist();
+      assert.equal(play.root.model()?.error?._tag, "HubRequestUnconfirmed");
+      yield* play.expect(button("Discard 2 files")).toBeDisabled(false);
+      assert.deepEqual(play.root.emitted, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 test(
   "discard reports a batch only after the hub accepts it",
   testEffect(() =>
     Effect.gen(function* () {
-      const requests =
-        yield* Queue.unbounded<RpcMessage.Request<RpcGroup.Rpcs<typeof DashboardRpcs>>>();
+      const { requests, play, write } = yield* connectedDiscard;
 
-      const { client, write } = yield* RpcClient.makeNoSerialization(DashboardRpcs, {
-        onFromClient: ({ message }) =>
-          message._tag === "Request"
-            ? Queue.offer(requests, message).pipe(Effect.asVoid)
-            : Effect.void,
-      });
-
-      const play = yield* HtmlPlay.make(DiscardDialog, discard).pipe(
-        Effect.provide(
-          Layer.mock(Hub, {
-            request: (call) =>
-              call(client).pipe(Effect.catchCause((cause) => Effect.fail(describeCause(cause)))),
-          }),
-        ),
-      );
-
-      for (const [error, copy] of [
-        [new StorageUnavailable({}), "Try again"],
-        [new NothingToRun({}), "nothing to run"],
+      for (const [error, tag, copy] of [
+        [
+          new StorageUnavailable({}),
+          "HubRequestUnconfirmed",
+          /may have applied.*check.*try again/i,
+        ],
+        [new NothingToRun({}), "HubRequestFailed", /nothing to run/i],
       ] as const) {
         yield* play.click(button("Discard 2 files"));
         const sent = yield* Queue.take(requests);
@@ -146,7 +173,9 @@ test(
           },
         });
         yield* write({ _tag: "Exit", clientId: 0, requestId: sent.id, exit: Exit.fail(error) });
-        yield* play.expect(Locator.text(copy)).toExist();
+        yield* TestHost.settle;
+        assert.equal(play.root.model()?.error?._tag, tag);
+        assert.match(Locator.textOf(play.root.get(HtmlLocator.role("status"))), copy);
         assert.deepEqual(play.root.emitted, []);
       }
 

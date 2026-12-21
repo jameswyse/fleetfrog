@@ -1,13 +1,15 @@
 import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { BatchId, BatchRequest } from "@fleetfrog/protocol/domain/activity";
+
+const BatchError = Schema.Union([HubRequestFailed, HubRequestUnconfirmed]);
 
 export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", {
   args: { request: BatchRequest },
   success: BatchId,
-  error: Schema.String,
+  error: BatchError,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -18,7 +20,13 @@ export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", 
             .request((client) => client.StartBatch({ request }))
             .pipe(
               Effect.map(({ batchId }) => batchId),
-              Effect.tapError(() => Effect.logWarning("The hub didn't confirm the batch.")),
+              Effect.tapError((error) =>
+                Effect.logWarning(
+                  error._tag === "HubRequestFailed"
+                    ? "The batch request failed."
+                    : "The hub didn't confirm the batch.",
+                ),
+              ),
               Effect.uninterruptible,
             ),
     ),
@@ -27,7 +35,7 @@ export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", 
 
 export const batchResults = {
   Started: { batchId: BatchId },
-  FailedToConfirm: { error: Schema.String },
+  FailedToConfirm: { error: BatchError },
 };
 
 const Result = UiSchema.TaggedEnum(batchResults);

@@ -40,7 +40,7 @@ export function confirmation<P extends Schema.Codec<unknown, unknown>>(
         Submitted: ($, { request }) =>
           $.model.pending
             ? $.model
-            : $.evolve({ pending: true, error: "" }).run(startBatch(request)),
+            : $.evolve({ pending: true, error: null }).run(startBatch(request)),
         Started: ($, { batchId }) => $.emit(ActionEvents.Started({ batchId })),
         FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
       },
