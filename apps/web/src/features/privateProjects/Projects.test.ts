@@ -49,14 +49,12 @@ test("returning from sessions restores the selected project and its unfinished r
 });
 
 test("after history fails, returning to a refused project keeps the previous draft hidden", () => {
-  const name = HtmlLocator.role("textbox", { name: "Project name" });
+  const name = HtmlLocator.role("textbox", { name: "Title" });
 
   const scene = HtmlScene.start(Projects, { owner: "tester" })
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
-    .click("Edit project")
-    .resolve(HtmlCommand.Focus, { found: true })
-    .click(HtmlLocator.role("button", { name: "Rename project" }))
+    .click("Add folder")
     .resolve(HtmlCommand.Focus, { found: true })
     .type(name, "Greenhouse")
     .click("Browse sessions")
@@ -153,13 +151,16 @@ test("the directory uses custom titles and opens resources in a new tab", () => 
   );
   assert(scene.query(link(/Tools/u, "https://git/garden/tools")));
   assert(scene.query(link(/Site/u, "https://192.168.1.12/garden/site")));
-  assert.equal(scene.all(HtmlLocator.role("link")).length, 5);
-  assert(scene.query(Locator.and(Locator.tag("p"), Locator.text("github.com/garden/firmware"))));
+  assert.equal(
+    scene.all(Locator.and(HtmlLocator.role("link"), Locator.attr("target", "_blank"))).length,
+    5,
+  );
+  assert(scene.query(Locator.and(Locator.tag("p"), Locator.text("garden/firmware"))));
   assert.equal(scene.query(Locator.text("Build firmware")), undefined);
   assert.equal(scene.query(Locator.text("Prioritise work")), undefined);
   scene
     .resolve(HtmlCommand.Focus, { found: true })
-    .click("Edit project")
+    .click("Manage links")
     .resolve(HtmlCommand.Focus, { found: true })
     .click(HtmlLocator.role("button", { name: "Edit link for remote:github.com/garden/firmware" }));
   assert.equal(
@@ -249,7 +250,6 @@ test("deleting the last project waits for the directory to catch up", () => {
     .loaded("projects", one)
     .resolve(HtmlCommand.Focus, { found: true })
     .click("Edit project")
-    .resolve(HtmlCommand.Focus, { found: true })
     .click("Delete project")
     .resolve(HtmlCommand.Focus, { found: true });
 
@@ -289,11 +289,8 @@ test("deleting a project elsewhere releases the view waiting for a rename", () =
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
     .click("Edit project")
-    .resolve(HtmlCommand.Focus, { found: true })
-    .click(HtmlLocator.role("button", { name: "Rename project" }))
-    .resolve(HtmlCommand.Focus, { found: true })
     .type(HtmlLocator.role("textbox", { name: "Project name" }), "Greenhouse")
-    .click("Save name");
+    .click("Save changes");
 
   const command = pendingChange(scene);
   scene
@@ -314,7 +311,6 @@ test("a rejected deletion must be reopened before submitting again", () => {
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
     .click("Edit project")
-    .resolve(HtmlCommand.Focus, { found: true })
     .click(submit)
     .resolve(HtmlCommand.Focus, { found: true })
     .click(submit);
@@ -372,7 +368,6 @@ test("a missing delete reply offers retry until the hub confirms the conflict", 
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
     .click("Edit project")
-    .resolve(HtmlCommand.Focus, { found: true })
     .click(submit)
     .resolve(HtmlCommand.Focus, { found: true })
     .click(submit);
@@ -452,7 +447,7 @@ test("Jira project and board links retain their separate destinations", () => {
   });
 });
 
-test("a saved empty group appears before a project joins it", () => {
+test("empty groups stay out of the sidebar", () => {
   const scene = HtmlScene.start(Projects, { owner: "tester" })
     .loaded("projects", {
       ...snapshot,
@@ -464,13 +459,10 @@ test("a saved empty group appears before a project joins it", () => {
     })
     .resolve(HtmlCommand.Focus, { found: true });
 
-  assert(scene.query(HtmlLocator.role("button", { name: "Garden" })));
-  assert(scene.query(Locator.text("No projects")));
-  scene.click("Garden");
-  assert.equal(scene.query(Locator.text("No projects")), undefined);
+  assert.equal(scene.query(HtmlLocator.role("button", { name: "Garden" })), undefined);
 });
 
-test("a group save releases the editor once the new directory arrives", () => {
+test("moving a project to a group releases the editor once the new directory arrives", () => {
   const group = { id: other, revision: 1, name: "Garden", color: null, icon: null };
 
   const scene = Story.start(Projects, { owner: "tester" })
@@ -479,10 +471,9 @@ test("a group save releases the editor once the new directory arrives", () => {
       directory: { revision: 1, groups: [group], appearances: [] },
     })
     .resolve(HtmlCommand.Focus, { found: true })
-    .send(Message.Opened({ page: Page.Appearance({ revision: 0 }) }))
-    .resolve(HtmlCommand.Focus, { found: true })
+    .send(Message.EditProject({ id: other }))
     .send(Message.ChoseGroup({ id: other }))
-    .send(Message.SaveDirectory())
+    .send(Message.SaveDetails())
     .resolve(arrange, Message.SavedDirectory({ revision: 2 }))
     .resolve(HtmlCommand.Focus, { found: true });
 
@@ -513,3 +504,297 @@ test("group settings count assignments that arrived before the project list caug
 
   assert(scene.query(Locator.text("1 project")));
 });
+
+test("a new project waits for its group and icon before opening", () => {
+  const group = { id: other, revision: 1, name: "Garden", color: null, icon: null };
+  const directory = { revision: 1, groups: [group], appearances: [] };
+
+  const scene = Story.start(Projects, { owner: "tester" })
+    .loaded("projects", { ...snapshot, projects: [], directory })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .send(Message.Opened({ page: Page.Create({}) }))
+    .resolve(HtmlCommand.Focus, { found: true })
+    .send(Message.Named({ name: "Seedlings" }))
+    .send(Message.ChoseGroup({ id: other }))
+    .send(Message.ChangedIcon({ icon: "leaf" }))
+    .send(Message.SaveDetails());
+
+  const { commandId, projectId: created } = Schema.decodeUnknownSync(
+    Schema.Struct({ command: ProjectCommand.cases.Create }),
+  )(scene.pending[0]?.command.args).command;
+
+  scene.resolve(
+    save,
+    Message.Committed({ receipt: { projectId: created, commandId, revision: 1, status: "Saved" } }),
+  );
+  assert.deepEqual(scene.pending[0]?.command.args, {
+    owner: "tester",
+    change: {
+      _tag: "SetAppearance",
+      projectId: created,
+      groupId: other,
+      revision: 0,
+      icon: "leaf",
+    },
+  });
+
+  const projects = [
+    { projectId: created, name: "Seedlings", revision: 1, links: [], references: [] },
+  ];
+
+  scene
+    .resolve(arrange, Message.SavedDirectory({ revision: 2 }))
+    .resolve(HtmlCommand.Focus, { found: true })
+    .loaded("projects", { ...snapshot, projects, directory });
+  assert(locked(scene.model));
+  scene
+    .loaded("projects", {
+      ...snapshot,
+      projects,
+      directory: {
+        revision: 2,
+        groups: [group],
+        appearances: [{ projectId: created, groupId: other, revision: 1, icon: "leaf" }],
+      },
+    })
+    .resolve(HtmlCommand.Focus, { found: true });
+  assert.equal(scene.model.projectId, created);
+  assert.equal(scene.model.page._tag, "Browse");
+});
+
+test("dropping a project into a group preserves its icon and checks the current revision", () => {
+  const scene = Story.start(Projects, { owner: "tester" })
+    .loaded("projects", {
+      ...snapshot,
+      directory: {
+        revision: 3,
+        groups: [{ id: other, name: "Garden", icon: null, color: null, revision: 1 }],
+        appearances: [{ projectId, revision: 2, icon: "leaf", groupId: null }],
+      },
+    })
+    .resolve(HtmlCommand.Focus, { found: true });
+
+  scene.send(Message.Drag({ id: projectId })).send(Message.Drop({ id: other }));
+  assert.deepEqual(scene.pending[0]?.command.args, {
+    owner: "tester",
+    change: { _tag: "SetAppearance", projectId, icon: "leaf", revision: 2, groupId: other },
+  });
+});
+
+test("cancelling group deletion from the menu preserves the uploaded icon", () => {
+  const group = {
+    id: other,
+    revision: 1,
+    name: "Garden",
+    color: "green",
+    icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAAAA",
+  } as const;
+
+  const scene = HtmlScene.start(Projects, { owner: "tester", groups: true })
+    .loaded("projects", {
+      ...snapshot,
+      directory: { revision: 1, groups: [group], appearances: [] },
+    })
+    .resolve(HtmlCommand.Focus, { found: true })
+    .keydown(HtmlLocator.role("button", { name: /^Garden/ }), "F10", { shift: true })
+    .click("Delete group")
+    .resolve(HtmlCommand.Focus, { found: true })
+    .click("Cancel");
+
+  assert(scene.query(Locator.attr("src", group.icon)));
+});
+
+for (const rename of [false, true]) {
+  test(
+    rename
+      ? "renaming during a retry preserves the pending icon"
+      : "retrying with a different icon opens the project once it appears",
+    () => {
+      const scene = Story.start(Projects, { owner: "tester" })
+        .loaded("projects", snapshot)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .send(Message.Opened({ page: Page.Create({}) }))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .send(Message.Named({ name: "Seedlings" }))
+        .send(Message.ChangedIcon({ icon: "leaf" }))
+        .send(Message.SaveDetails());
+
+      const { commandId, projectId: created } = Schema.decodeUnknownSync(
+        Schema.Struct({ command: ProjectCommand.cases.Create }),
+      )(scene.pending[0]?.command.args).command;
+
+      scene
+        .resolve(
+          save,
+          Message.Committed({
+            receipt: { commandId, projectId: created, revision: 1, status: "CatchingUp" },
+          }),
+        )
+        .resolve(
+          arrange,
+          Message.FailedDirectory({ error: new ProjectError({ reason: "Unavailable" }) }),
+        )
+        .resolve(HtmlCommand.Focus, { found: true })
+        .loaded("projects", snapshot);
+      assert.equal(scene.model.edit._tag, "Problem");
+      scene.send(Message.ChangedIcon({ icon: "rocket" })).loaded("projects", snapshot);
+
+      if (rename) {
+        scene.send(Message.Named({ name: "Shoots" }));
+      }
+
+      scene.send(Message.SaveDetails());
+
+      if (rename) {
+        const { command } = Schema.decodeUnknownSync(
+          Schema.Struct({ command: ProjectCommand.cases.Rename }),
+        )(scene.pending[0]?.command.args);
+
+        assert.equal(command.projectId, created);
+        scene.resolve(
+          save,
+          Message.Committed({
+            receipt: {
+              projectId: created,
+              commandId: command.commandId,
+              revision: 2,
+              status: "CatchingUp",
+            },
+          }),
+        );
+      }
+
+      assert.deepEqual(scene.pending[0]?.command.args, {
+        owner: "tester",
+        change: {
+          _tag: "SetAppearance",
+          projectId: created,
+          revision: 0,
+          groupId: null,
+          icon: "rocket",
+        },
+      });
+
+      const directory = {
+        revision: 1,
+        groups: [],
+        appearances: [{ projectId: created, revision: 1, groupId: null, icon: "rocket" }],
+      };
+
+      scene
+        .resolve(arrange, Message.SavedDirectory({ revision: 1 }))
+        .resolve(HtmlCommand.Focus, { found: true })
+        .loaded("projects", { ...snapshot, directory });
+      assert(locked(scene.model));
+      scene
+        .loaded("projects", {
+          ...snapshot,
+          directory,
+          projects: [
+            ...snapshot.projects,
+            {
+              projectId: created,
+              name: rename ? "Shoots" : "Seedlings",
+              revision: rename ? 2 : 1,
+              links: [],
+              references: [],
+            },
+          ],
+        })
+        .resolve(HtmlCommand.Focus, { found: true });
+      assert.equal(scene.model.projectId, created);
+      assert.equal(scene.model.page._tag, "Browse");
+      assert(!locked(scene.model));
+    },
+  );
+}
+
+for (const path of [
+  "software/projects/APP/list",
+  "software/c/projects/APP/issues?filter=mine",
+  "core/projects/APP/summary",
+]) {
+  test("link a Jira project from " + path, () => {
+    const scene = HtmlScene.start(Projects, { owner: "tester" })
+      .loaded("projects", snapshot)
+      .resolve(HtmlCommand.Focus, { found: true })
+      .click("Add service")
+      .resolve(HtmlCommand.Focus, { found: true })
+      .type(HtmlLocator.role("textbox", { name: "Title" }), "Review")
+      .type(
+        HtmlLocator.role("textbox", { name: "Jira project or board URL" }),
+        "https://garden.atlassian.net/jira/" + path,
+      )
+      .click("Save service");
+
+    assert.match(pendingChange(scene), {
+      _tag: "AddReference",
+      target: { _tag: "JiraProject", site: "garden.atlassian.net", key: "APP" },
+    });
+  });
+}
+
+for (const create of [false, true]) {
+  test(
+    create
+      ? "reset after a lost reply checks the newly created project's appearance"
+      : "reset after a lost reply checks the edited project's appearance",
+    () => {
+      const scene = Story.start(Projects, { owner: "tester" })
+        .loaded("projects", snapshot)
+        .resolve(HtmlCommand.Focus, { found: true });
+
+      if (create) {
+        scene
+          .send(Message.Opened({ page: Page.Create({}) }))
+          .resolve(HtmlCommand.Focus, { found: true })
+          .send(Message.Named({ name: "Seedlings" }));
+      } else {
+        scene.send(Message.EditProject({ id: projectId }));
+      }
+
+      scene.send(Message.ChangedIcon({ icon: "leaf" })).send(Message.SaveDetails());
+      let id = projectId;
+
+      if (create) {
+        const { command } = Schema.decodeUnknownSync(
+          Schema.Struct({ command: ProjectCommand.cases.Create }),
+        )(scene.pending[0]?.command.args);
+
+        id = command.projectId;
+        scene.resolve(
+          save,
+          Message.Committed({
+            receipt: { projectId: id, commandId: command.commandId, revision: 1, status: "Saved" },
+          }),
+        );
+      }
+
+      scene
+        .resolve(
+          arrange,
+          Message.FailedDirectory({ error: new ProjectError({ reason: "Unavailable" }) }),
+        )
+        .resolve(HtmlCommand.Focus, { found: true })
+        .loaded("projects", {
+          ...snapshot,
+          directory: {
+            revision: 1,
+            groups: [],
+            appearances: [{ projectId: id, revision: 1, groupId: null, icon: "leaf" }],
+          },
+        })
+        .send(Message.ChangedIcon({ icon: null }))
+        .send(Message.SaveDetails());
+      assert.deepEqual(scene.pending[0]?.command.args, {
+        owner: "tester",
+        change: { _tag: "SetAppearance", projectId: id, revision: 0, groupId: null, icon: null },
+      });
+      scene.resolve(
+        arrange,
+        Message.FailedDirectory({ error: new ProjectError({ reason: "Conflict" }) }),
+      );
+      assert.equal(scene.model.edit._tag, "Problem");
+    },
+  );
+}

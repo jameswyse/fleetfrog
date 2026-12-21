@@ -24,7 +24,8 @@ export const Edit = UiSchema.TaggedEnum({
   Idle: {},
   Saving: {},
   Unknown: { command: ProjectCommand },
-  Waiting: { receipt: ProjectReceipt },
+  Applying: { receipt: ProjectReceipt },
+  Waiting: { receipt: ProjectReceipt, directoryRevision: Schema.optionalKey(Schema.Int) },
   Saved: {},
   Arranged: DirectoryReceipt.fields,
   Problem: { text: Schema.String },
@@ -32,21 +33,33 @@ export const Edit = UiSchema.TaggedEnum({
   Unchanged: {},
   Conflict: {},
   Invalid: {},
-  Denied: {},
+  Denied: { saved: Schema.NullOr(Schema.Literals(["Created", "Renamed"])) },
 });
 
 export const Page = UiSchema.TaggedEnum({
   Browse: {},
-  Create: {},
+  Create: {
+    created: Schema.optionalKey(Schema.Struct({ receipt: ProjectReceipt, name: Schema.String })),
+  },
   Groups: {},
   Group: { original: Schema.NullOr(DirectoryGroup) },
-  Appearance: { revision: Schema.Int },
+  Details: {
+    revision: Schema.Int,
+    originalName: Schema.String,
+    appearanceRevision: Schema.Int,
+    originalAppearance: Schema.NullOr(
+      Schema.Struct({ icon: DirectoryIcon, groupId: Schema.NullOr(Schema.String) }),
+    ),
+  },
   Delete: { revision: ProjectReceipt.fields.revision },
-  Rename: { revision: ProjectReceipt.fields.revision },
   LinkMany: {},
   Repository: { linkId: Schema.String, revision: ProjectReceipt.fields.revision },
   Reference: { value: Draft },
 });
+
+const Target = Schema.Struct({ kind: Schema.Literals(["project", "group"]), id: Schema.String });
+export type Target = typeof Target.Type;
+const Menu = Schema.Struct({ ...Target.fields, x: Schema.Number, y: Schema.Number });
 
 export const Model = Schema.Struct({
   projectId: Schema.NullOr(Schema.String),
@@ -66,7 +79,7 @@ export const Model = Schema.Struct({
   expanded: Schema.Array(Schema.String),
   selected: Schema.Array(Schema.String),
   linking: Schema.Boolean,
-  copied: Schema.String,
+  copied: Schema.NullOr(Schema.Boolean),
   edit: Edit,
   collapsed: Schema.Array(Schema.String),
   icon: DirectoryIcon,
@@ -74,11 +87,25 @@ export const Model = Schema.Struct({
   groupId: Schema.NullOr(Schema.String),
   color: Schema.NullOr(GroupColor),
   repoFilter: Schema.String,
+  menu: Schema.NullOr(Menu),
+  dragging: Schema.NullOr(Schema.String),
+  dropId: Schema.NullOr(Schema.String),
+  picking: Schema.Boolean,
 });
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
   Received: {},
+  ToggleIcons: {},
+  ShowMenu: Menu.fields,
+  HideMenu: {},
+  Drag: { id: Schema.String },
+  DragOver: { id: Schema.NullOr(Schema.String) },
+  EndDrag: {},
+  Drop: { id: Schema.String },
+  EditProject: { id: Schema.String },
+  DeleteProject: { id: Schema.String },
+  SaveDetails: {},
   SearchConfirmed: {},
   ToggledGroup: { id: Schema.String },
   ChangedIcon: { icon: DirectoryIcon },
@@ -98,7 +125,11 @@ export const Message = UiSchema.TaggedEnum({
   Named: { name: Schema.String },
   Picked: { key: Schema.String },
   Described: { purpose: Schema.String },
-  Opened: { page: Page },
+  Opened: {
+    page: Page,
+    confirm: Schema.optionalKey(Schema.Boolean),
+    groupId: Schema.optionalKey(Schema.String),
+  },
   ToggledSidebar: {},
   ToggledManagement: {},
   Confirm: { confirm: Schema.Boolean },
@@ -107,7 +138,7 @@ export const Message = UiSchema.TaggedEnum({
   Checked: { key: Schema.String, checked: Schema.Boolean },
   Titled: { title: Schema.String },
   Copy: { path: Schema.String },
-  Copied: { notice: Schema.String },
+  Copied: { success: Schema.Boolean },
   InvalidJira: {},
   Drafted: { value: Draft },
 
@@ -122,6 +153,7 @@ export type Message = typeof Message.Type;
 
 export function locked(model: Model) {
   return (
+    model.edit._tag === "Applying" ||
     model.edit._tag === "Uploading" ||
     model.edit._tag === "Arranged" ||
     model.edit._tag === "Saving" ||

@@ -58,7 +58,11 @@ export function draft(reference?: ProjectReference): Draft {
 
 const jiraPattern = /^https:\/\/([a-z0-9.-]+)(\/[^?#\s]*)(?:\?([^#\s]*))?(?:#[^\s]*)?$/iu;
 const projectPath = /^\/browse\/([a-z][a-z0-9_]*)\/?$/iu;
-const boardPath = /^\/jira\/software\/(?:c\/)?projects\/[a-z0-9_]+\/boards\/([0-9]+)\/?$/iu;
+
+const jiraView =
+  /^\/jira\/(?:software|core|servicedesk)\/(?:c\/)?projects\/([a-z][a-z0-9_]*)(?:\/(.*))?$/iu;
+
+const boardPath = /^boards(?:\/([0-9]+))?(?:\/|$)/iu;
 
 export function jiraTarget(value: string) {
   const url = jiraPattern.exec(value.trim());
@@ -69,16 +73,18 @@ export function jiraTarget(value: string) {
 
   const site = url[1]?.toLowerCase();
   const path = url[2] ?? "";
-  const project = projectPath.exec(path);
+  const view = jiraView.exec(path);
+  const board = boardPath.exec(view?.[2] ?? "");
 
   const boardId =
-    path === "/secure/RapidBoard.jspa"
-      ? new URLSearchParams(url[3]).get("rapidView")
-      : boardPath.exec(path)?.[1];
+    path === "/secure/RapidBoard.jspa" ? new URLSearchParams(url[3]).get("rapidView") : board?.[1];
 
-  const target = project
-    ? { _tag: "JiraProject", site, key: project[1]?.toUpperCase() }
-    : { _tag: "JiraBoard", site, boardId };
+  const key = projectPath.exec(path)?.[1] ?? view?.[1];
+
+  const target =
+    key && !board
+      ? { _tag: "JiraProject", site, key: key.toUpperCase() }
+      : { _tag: "JiraBoard", site, boardId };
 
   return Schema.is(ReferenceTarget)(target) ? target : null;
 }

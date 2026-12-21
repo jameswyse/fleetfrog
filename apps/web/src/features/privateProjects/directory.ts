@@ -135,13 +135,7 @@ function repositoryRow(h: Html.H<Message>, model: Model, link: ProjectLink) {
           .class("inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas")
           .attr("title", providerName)
           .children(host?.logo ? mark(h, logoPaths[host.logo], "text-ink") : icon(h, "folder")),
-        resource(
-          h,
-          title,
-          remote ? remote.host + "/" + remote.path : link.key,
-          remote?.href,
-          providerName,
-        ),
+        resource(h, title, remote?.path ?? link.key, remote?.href, providerName),
         model.managing &&
           editButton(
             h,
@@ -323,33 +317,21 @@ export function directory(
 }
 
 export function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
-  const blocked = locked(model) || (editing(model) && model.page._tag !== "Groups");
+  const blocked = locked(model) || editing(model);
 
   return h.nav.attr("aria-label", "Project directory").children(
-    h.div.class("flex min-h-14 items-center gap-0.5 px-4 md:px-5").children(
+    h.div.class("flex items-center gap-1 px-3 py-3").children(
       h.button
-        .class("flex min-h-10 items-center gap-2 font-semibold md:hidden")
-        .attr("aria-expanded", model.sidebar ? "true" : "false")
+        .class(subtle + " md:hidden")
+        .attrs({
+          "aria-expanded": model.sidebar ? "true" : "false",
+          "aria-label": "Project list",
+        })
         .on("click", Message.ToggledSidebar())
-        .children("Projects", icon(h, "down")),
-      h.span.class("hidden font-semibold md:block").children("Projects"),
-      h.button
-        .class(subtle + " ml-auto")
-        .attrs({ "aria-label": "Manage groups", title: "Manage groups" })
-        .disabled(blocked)
-        .on("click", Message.Opened({ page: Page.Groups() }))
-        .children(icon(h, "groups")),
-      h.button
-        .class(subtle)
-        .attrs({ "aria-label": "Create project", title: "Create project" })
-        .disabled(blocked)
-        .on("click", Message.Opened({ page: Page.Create() }))
-        .children(icon(h, "plus")),
-    ),
-    h.div.class((model.sidebar ? "" : "hidden ") + "space-y-3 px-3 pb-4 md:block").children(
+        .children(icon(h, model.sidebar ? "up" : "down")),
       h.label
         .class(
-          "mx-1 flex min-h-9 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 text-ink-muted focus-within:ring-2 focus-within:ring-accent",
+          "flex min-w-0 flex-1 min-h-9 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 text-ink-muted focus-within:ring-2 focus-within:ring-accent",
         )
         .children(
           icon(h, "search"),
@@ -363,7 +345,15 @@ export function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
             .value(model.filter)
             .on("input", ({ value }) => Message.Filtered({ filter: value })),
         ),
-      groupedProjects(h, model, snapshot, { blocked }),
+      h.button
+        .class(subtle)
+        .attrs({ "aria-label": "Create project", title: "Create project" })
+        .disabled(blocked)
+        .on("click", Message.Opened({ page: Page.Create({}) }))
+        .children(icon(h, "plus")),
     ),
+    h.div
+      .class((model.sidebar ? "" : "hidden ") + "pb-4 md:block")
+      .children(groupedProjects(h, model, snapshot, { blocked })),
   );
 }

@@ -26,6 +26,7 @@ import { Route as AppCleanupTrashRouteImport } from './routes/_app/cleanup/trash
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsCleanupRouteImport } from './routes/_app/settings/cleanup'
 import { Route as AppSettingsScanningRouteImport } from './routes/_app/settings/scanning'
+import { Route as AppSettingsGroupsRouteImport } from './routes/_app/settings_.groups'
 import { Route as AppSettingsAuthenticationIndexRouteImport } from './routes/_app/settings/authentication/index'
 import { Route as AppSettingsAuthenticationOidcRouteImport } from './routes/_app/settings/authentication/oidc'
 import { Route as AppSettingsAuthenticationUsersRouteImport } from './routes/_app/settings/authentication/users'
@@ -119,6 +120,11 @@ const AppSettingsScanningRoute = AppSettingsScanningRouteImport.update({
   path: '/scanning',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSettingsGroupsRoute = AppSettingsGroupsRouteImport.update({
+  id: '/settings_/groups',
+  path: '/settings/groups',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsAuthenticationIndexRoute =
   AppSettingsAuthenticationIndexRouteImport.update({
     id: '/authentication/',
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/cleanup/trash': typeof AppCleanupTrashRoute
   '/settings/cleanup': typeof AppSettingsCleanupRoute
   '/settings/scanning': typeof AppSettingsScanningRoute
+  '/settings/groups': typeof AppSettingsGroupsRoute
   '/activity/': typeof AppActivityIndexRoute
   '/cleanup/': typeof AppCleanupIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
@@ -203,6 +210,7 @@ export interface FileRoutesByTo {
   '/cleanup/trash': typeof AppCleanupTrashRoute
   '/settings/cleanup': typeof AppSettingsCleanupRoute
   '/settings/scanning': typeof AppSettingsScanningRoute
+  '/settings/groups': typeof AppSettingsGroupsRoute
   '/activity': typeof AppActivityIndexRoute
   '/cleanup': typeof AppCleanupIndexRoute
   '/settings': typeof AppSettingsIndexRoute
@@ -231,6 +239,7 @@ export interface FileRoutesById {
   '/_app/cleanup/trash': typeof AppCleanupTrashRoute
   '/_app/settings/cleanup': typeof AppSettingsCleanupRoute
   '/_app/settings/scanning': typeof AppSettingsScanningRoute
+  '/_app/settings_/groups': typeof AppSettingsGroupsRoute
   '/_app/activity/': typeof AppActivityIndexRoute
   '/_app/cleanup/': typeof AppCleanupIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
@@ -259,6 +268,7 @@ export interface FileRouteTypes {
     | '/cleanup/trash'
     | '/settings/cleanup'
     | '/settings/scanning'
+    | '/settings/groups'
     | '/activity/'
     | '/cleanup/'
     | '/settings/'
@@ -282,6 +292,7 @@ export interface FileRouteTypes {
     | '/cleanup/trash'
     | '/settings/cleanup'
     | '/settings/scanning'
+    | '/settings/groups'
     | '/activity'
     | '/cleanup'
     | '/settings'
@@ -309,6 +320,7 @@ export interface FileRouteTypes {
     | '/_app/cleanup/trash'
     | '/_app/settings/cleanup'
     | '/_app/settings/scanning'
+    | '/_app/settings_/groups'
     | '/_app/activity/'
     | '/_app/cleanup/'
     | '/_app/settings/'
@@ -448,6 +460,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsScanningRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/_app/settings_/groups': {
+      id: '/_app/settings_/groups'
+      path: '/settings/groups'
+      fullPath: '/settings/groups'
+      preLoaderRoute: typeof AppSettingsGroupsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/authentication/': {
       id: '/_app/settings/authentication/'
       path: '/authentication'
@@ -577,6 +596,7 @@ interface AppRouteChildren {
   AppProjectsRoute: typeof AppProjectsRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppIndexRoute: typeof AppIndexRoute
+  AppSettingsGroupsRoute: typeof AppSettingsGroupsRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -587,6 +607,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProjectsRoute: AppProjectsRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppIndexRoute: AppIndexRoute,
+  AppSettingsGroupsRoute: AppSettingsGroupsRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

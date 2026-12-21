@@ -65,7 +65,7 @@ In Settings, open Fleet, choose Pair a machine and create a pairing code. Run th
 
 ## Hand Orchard to a fresh client
 
-In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In Edit project, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
+In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In Manage links, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
 
 ### Limit a reader to Orchard
 
@@ -117,7 +117,7 @@ pnpm exec node apps/hub/src/projects/cli.ts link --project-id "$project" \
 pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
 ```
 
-Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. In Profile & Settings, select Refresh projects every minute to slow these checks. Manage groups there or from the Projects sidebar. Select the icon beside a project name to change its icon or move it to a group. Deleting a group keeps its projects. The unrelated repository stays in Repos.
+Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. In Profile & Settings, select Refresh projects every minute to slow these checks. Open Settings › Project groups to manage groups. Select the icon beside a project name to edit its name, icon and group. Drag a project onto a group in the sidebar to move it. Deleting a group keeps its projects. The unrelated repository stays in Repos.
 
 ### Find a project by folder
 

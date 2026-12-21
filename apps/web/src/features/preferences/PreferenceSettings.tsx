@@ -55,11 +55,7 @@ export function PreferenceSettings({ title }: { readonly title: string }) {
             title="Project groups"
             description="Organise your projects across devices."
             control={
-              <Link
-                className="font-medium text-accent-text hover:underline"
-                to="/projects"
-                search={{ groups: 1 }}
-              >
+              <Link className="font-medium text-accent-text hover:underline" to="/settings/groups">
                 Manage groups
               </Link>
             }

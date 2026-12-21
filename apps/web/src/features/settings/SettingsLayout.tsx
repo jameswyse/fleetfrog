@@ -1,6 +1,7 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import {
   BlocksIcon,
+  FolderTreeIcon,
   BrushCleaningIcon,
   CircleFadingArrowUpIcon,
   KeyRoundIcon,
@@ -12,7 +13,9 @@ import {
   UsersIcon,
 } from "lucide-react";
 
+import { projectOwner } from "#/features/privateProjects/projectOwner.ts";
 import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
+import { useSession } from "#/rpc/session.ts";
 import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
 import { plural } from "#/ui/plural.ts";
 import {
@@ -27,6 +30,8 @@ import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { outdatedT3Code } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 
 import { t3CodeNeedsAttention } from "./integrations/t3CodeHealth.ts";
+
+import type { ReactNode } from "react";
 
 function UpdateAvailableIcon({ label }: { readonly label: string }) {
   return (
@@ -119,12 +124,22 @@ function IntegrationLinks() {
   );
 }
 
-export function SettingsLayout() {
+export function SettingsLayout({ children }: { readonly children?: ReactNode }) {
+  const owner = projectOwner(useSession());
+
   return (
     <SidebarLayout
       sidebar={
         <nav aria-label="Settings" className="px-3 py-4">
           <ul className="space-y-0.5">
+            {owner && (
+              <li>
+                <Link to="/settings/groups" className={sidebarLinkClass}>
+                  <FolderTreeIcon />
+                  Project groups
+                </Link>
+              </li>
+            )}
             <li>
               <Link to="/settings/scanning" className={sidebarLinkClass}>
                 <RefreshCwIcon />
@@ -180,7 +195,7 @@ export function SettingsLayout() {
         </nav>
       }
     >
-      <Outlet />
+      {children ?? <Outlet />}
     </SidebarLayout>
   );
 }
