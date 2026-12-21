@@ -10,11 +10,15 @@ if (pnpmPath === undefined) {
 }
 
 const controller = new AbortController();
-const interrupt = () => controller.abort("SIGINT");
-const terminate = () => controller.abort("SIGTERM");
+let runner: ReturnType<typeof spawn> | undefined;
 
-process.once("SIGINT", interrupt);
-process.once("SIGTERM", terminate);
+function interrupt(signal: NodeJS.Signals) {
+  controller.abort(signal);
+  runner?.kill(signal);
+}
+
+process.on("SIGINT", interrupt);
+process.on("SIGTERM", interrupt);
 
 let environment: Awaited<ReturnType<typeof startEnvironment>> | undefined;
 
@@ -26,39 +30,37 @@ try {
     controller.signal,
   );
   environment = await startEnvironment(controller.signal);
+  controller.signal.throwIfAborted();
   process.stdout.write(`E2E dashboard: ${environment.url}\n`);
-  process.stdout.write(`E2E sandbox retained at: ${environment.directory}\n`);
+  process.stdout.write(`Temporary E2E sandbox: ${environment.directory}\n`);
 
   if (process.argv.includes("--serve")) {
-    process.stdout.write("Press Ctrl+C to stop the test hub and agent. The files will be kept.\n");
+    process.stdout.write("Press Ctrl+C to stop the fleet and remove the sandbox.\n");
     await once(controller.signal, "abort");
   } else {
-    const runner = spawn(pnpmPath, ["exec", "e2e", "run", ...process.argv.slice(2)], {
+    runner = spawn("e2e", ["run", ...process.argv.slice(2)], {
       env: {
         ...process.env,
         FLEETFROG_E2E_DIR: environment.directory,
         FLEETFROG_E2E_URL: environment.url,
         E2E_TELEMETRY_DISABLED: "1",
       },
+      detached: true,
       stdio: "inherit",
-      signal: controller.signal,
     });
 
-    const code = await new Promise<number | null>((resolve, reject) => {
-      runner.once("error", reject);
-      runner.once("exit", resolve);
-    });
-
-    process.exitCode = code ?? 1;
+    await once(runner, "exit");
+    process.exitCode = runner.exitCode ?? 1;
   }
 } catch (error) {
   if (!controller.signal.aborted) {
+    process.exitCode = 1;
     throw error;
   }
 } finally {
+  await environment?.close(process.exitCode ? "failed" : "finished");
   process.removeListener("SIGINT", interrupt);
-  process.removeListener("SIGTERM", terminate);
-  await environment?.close();
+  process.removeListener("SIGTERM", interrupt);
 
   if (controller.signal.aborted) {
     process.exitCode = controller.signal.reason === "SIGINT" ? 130 : 143;
