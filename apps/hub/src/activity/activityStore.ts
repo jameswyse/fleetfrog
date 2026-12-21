@@ -37,7 +37,7 @@ const RunRow = Schema.Struct({
   batch_id: BatchId,
   machine_id: MachineId,
   machine_name: Schema.String,
-  repository_key: RepositoryKey,
+  repository_key: Schema.NullOr(RepositoryKey),
   repository_name: Schema.String,
   path: Schema.String,
   request_json: JsonColumn(ActionRequest),
@@ -132,7 +132,7 @@ export interface NewRun {
   readonly id: RunId;
   readonly machineId: MachineId;
   readonly machineName: string;
-  readonly repositoryKey: RepositoryKey;
+  readonly repositoryKey: RepositoryKey | null;
   readonly repositoryName: string;
   readonly path: string;
   readonly request: ActionRequest;
@@ -227,21 +227,18 @@ export class ActivityStore extends Context.Service<
         }));
       });
 
-      const settleBatch = (runId: RunId, at: DateTime.Utc) =>
-        sql`update action_batches set finished_at = ${DateTime.formatIso(at)}
+      const settleBatch = (runId: RunId) =>
+        sql`update action_batches set finished_at = (
+              select max(finished_at) from action_runs where batch_id = action_batches.id
+            )
             where id = (select batch_id from action_runs where id = ${runId})
-              and finished_at is null
               and not exists (
                 select 1 from action_runs
                 where batch_id = action_batches.id and ${sql.in("status", activeStatuses)}
               )`;
 
-      const unfinishedRun = ({ runId, machineId }: UnfinishedRun) =>
-        sql.and([
-          sql`id = ${runId}`,
-          sql`machine_id = ${machineId}`,
-          sql.in("status", activeStatuses),
-        ]);
+      const matchingRun = ({ runId, machineId }: UnfinishedRun, statuses: ReadonlyArray<string>) =>
+        sql.and([sql`id = ${runId}`, sql`machine_id = ${machineId}`, sql.in("status", statuses)]);
 
       return {
         createBatch: Effect.fn("ActivityStore.createBatch")(function* (batch) {
@@ -277,10 +274,12 @@ export class ActivityStore extends Context.Service<
         }, sql.withTransaction),
         markStarted: Effect.fn("ActivityStore.markStarted")(({ at, ...run }) =>
           sql`update action_runs set status = 'Running', started_at = ${DateTime.formatIso(at)}
-              where ${unfinishedRun(run)} returning id`.pipe(Effect.map((rows) => rows.length > 0)),
+              where ${matchingRun(run, activeStatuses)} returning id`.pipe(
+            Effect.map((rows) => rows.length > 0),
+          ),
         ),
         markProgress: Effect.fn("ActivityStore.markProgress")(({ line, ...run }) =>
-          sql`update action_runs set progress = ${line} where ${unfinishedRun(run)} returning id`.pipe(
+          sql`update action_runs set progress = ${line} where ${matchingRun(run, activeStatuses)} returning id`.pipe(
             Effect.map((rows) => rows.length > 0),
           ),
         ),
@@ -290,17 +289,18 @@ export class ActivityStore extends Context.Service<
           at,
           ...run
         }) {
+          const target = matchingRun(run, [...activeStatuses, "Interrupted"]);
           yield* sql`select id from action_batches
-              where id = (select batch_id from action_runs where ${unfinishedRun(run)}) for update`;
+              where id = (select batch_id from action_runs where ${target}) for update`;
 
           const updated = yield* sql`update action_runs
                   set status = ${outcome._tag}, outcome_json = ${encodeOutcome(outcome)},
                       output_json = ${encodeOutput(output)}, progress = null,
                       finished_at = ${DateTime.formatIso(at)}
-                  where ${unfinishedRun(run)} returning id`;
+                  where ${target} returning id`;
 
           if (updated.length > 0) {
-            yield* settleBatch(run.runId, at);
+            yield* settleBatch(run.runId);
           }
 
           return updated.length > 0;

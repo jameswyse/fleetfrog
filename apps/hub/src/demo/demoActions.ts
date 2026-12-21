@@ -209,6 +209,7 @@ export function inspect(
         path: tree.path,
         missing: null,
         branch: tree.head,
+        sha: branchTip(repository, tree.head)?.sha ?? null,
         locked: null,
         changedFiles: tree.changed.length,
         untrackedFiles: tree.untracked.length,
@@ -361,6 +362,22 @@ export function planAction(options: {
   readonly now: DateTime.Utc;
 }): PlannedAction {
   const { world, machine, request, now } = options;
+
+  function trashBranch(repository: SimRepository, branch: SimRepository["branches"][number]) {
+    const tip = branch.commits[0];
+
+    removeItem(repository.branches, branch);
+    repository.deletedBranches.unshift({
+      record: {
+        name: branch.name,
+        ref: `refs/fleetfrog/deleted/${DateTime.toEpochMillis(now)}/${branch.name}`,
+        sha: tip?.sha ?? "",
+        subject: tip?.subject ?? "",
+        deletedAt: now,
+      },
+      branch,
+    });
+  }
 
   return ActionRequest.match(request, {
     Fetch: ({ path }) => {
@@ -644,24 +661,12 @@ export function planAction(options: {
         progress: [...doomed].map((name) => `Deleted branch ${name}`),
         apply: () => {
           for (const branch of repository.branches.filter(({ name }) => doomed.has(name))) {
-            const tip = branch.commits[0];
-
-            removeItem(repository.branches, branch);
-            repository.deletedBranches.unshift({
-              record: {
-                name: branch.name,
-                ref: `refs/fleetfrog/deleted/${DateTime.toEpochMillis(now)}/${branch.name}`,
-                sha: tip?.sha ?? "",
-                subject: tip?.subject ?? "",
-                deletedAt: now,
-              },
-              branch,
-            });
+            trashBranch(repository, branch);
           }
         },
       });
     },
-    RemoveWorktree: ({ path, worktree, fingerprint, discardChanges }) => {
+    RemoveWorktree: ({ path, worktree, fingerprint, discardChanges, deleteBranch }) => {
       const found = locate(machine, path);
 
       if (found === null) {
@@ -673,6 +678,15 @@ export function planAction(options: {
 
       if (tree === undefined) {
         return skip(SkipReason.cases.NoSuchWorktree.make({}));
+      }
+
+      const branch = repository.branches.find((candidate) => candidate.name === tree.head);
+
+      if (
+        deleteBranch !== null &&
+        (deleteBranch.name !== tree.head || branch?.commits[0]?.sha !== deleteBranch.sha)
+      ) {
+        return skip(SkipReason.cases.ChangedSinceInspection.make({}));
       }
 
       if (fingerprint !== worktreeFingerprintOf(tree)) {
@@ -687,6 +701,7 @@ export function planAction(options: {
 
       return succeed(
         ActionResult.cases.WorktreeRemoved.make({
+          branchDeleted: deleteBranch !== null,
           stashedFiles: 0,
           discardedFiles: files,
           savedCommits: 0,
@@ -696,6 +711,10 @@ export function planAction(options: {
           millis: 900,
           apply: () => {
             removeItem(repository.linked, tree);
+
+            if (deleteBranch !== null && branch !== undefined) {
+              trashBranch(repository, branch);
+            }
           },
         },
       );

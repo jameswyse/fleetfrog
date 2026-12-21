@@ -181,6 +181,7 @@ test("commands require explicit targets and permissions", () => {
     "worktree",
     "stashChanges",
     "discardChanges",
+    "deleteBranch",
     "discardUniqueWork",
   ]);
 });
@@ -191,6 +192,7 @@ test("the hub rejects incomplete machine, scan and action reports", () => {
       "Connect",
       ["capabilities", "updatesItself", "agentRuntime", "system", "model", "kind", "hypervisor"],
     ],
+    ["ReportInspection", ["sha"]],
     ["ReportUsage", ["purgeableBytes", "memoryUsedBytes"]],
     [
       "Report",
@@ -215,6 +217,7 @@ test("the hub rejects incomplete machine, scan and action reports", () => {
         "discardedFiles",
         "savedCommits",
         "deletedIgnored",
+        "branchDeleted",
         "skipped",
         "worktrees",
         "missing",

@@ -21,7 +21,7 @@ const button = (name: string) => HtmlLocator.role("button", { name });
 const local = HtmlLocator.role("checkbox", { name: /^local/ });
 const main = HtmlLocator.role("checkbox", { name: /^main/ });
 
-test("tidy withholds deletion when the linked worktree's main checkout isn't listed", () => {
+test("tidy allows deletion when the linked worktree's main checkout isn't listed", () => {
   const linked = checkoutWith(mainGit, "/work/shop", {
     _tag: "Linked",
     mainPath: "/outside/shop",
@@ -37,14 +37,11 @@ test("tidy withholds deletion when the linked worktree's main checkout isn't lis
 
   const story = Story.start(TidyBranchesDialog, props);
   story.send({ _tag: "Submitted" });
-  assert.equal(story.pending.length, 0);
-
+  assert.equal(story.pending.length, 1);
   const scene = HtmlScene.start(TidyBranchesDialog, props);
-  assert.equal(scene.query(HtmlLocator.role("button", { name: /^Delete / })), undefined);
-  assert.equal(scene.query(local), undefined);
-  assert(scene.query(Locator.text("main checkout at /outside/shop")));
-  assert.equal(scene.query(Locator.text("where you can restore them")), undefined);
-  scene.click(Locator.text("Close", { exact: true })).emitted(ActionEvents.Closed());
+  assert(scene.query(HtmlLocator.role("button", { name: /^Delete / })));
+  assert(HtmlLocator.checked(scene.get(local)));
+  assert(scene.query(Locator.text("where you can restore them")));
 });
 
 test("tidy keeps default and local branches unchecked, shows ignored and protected branches, and submits only selected SHAs", () => {

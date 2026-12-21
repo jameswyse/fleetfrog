@@ -13,7 +13,7 @@ use crate::time::{Utc, stash_date};
 
 use super::Context;
 use super::detached::keep_detached_commits;
-use super::stashes::{stash_tip, trash_new_stash};
+use super::stashes::{stash_including_untracked, stash_tip, trash_new_stash};
 
 /// Why a pull would skip this checkout, or None when it can go ahead. A pull only fast-forwards,
 /// so the checkout must be on a branch with an upstream, with nothing to push and no changes to
@@ -116,16 +116,35 @@ pub async fn fetch_repository(
 /// fetch and again after it, so changes made meanwhile still stop the pull.
 pub async fn pull_checkout(
     location: &CheckoutLocation,
+    repository_key: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    if let Some(reason) = pull_blocker(&git::read_git_status(location).await?) {
+    let checked_status = async || {
+        let status = git::read_git_status(location).await;
+        let confirmed = git::locate_checkout(&location.path)
+            .await
+            .is_some_and(|live| {
+                live.path == location.path
+                    && live.common_directory == location.common_directory
+                    && live.identity.key() == repository_key
+            });
+        if !confirmed {
+            return Ok(None);
+        }
+        status.map(Some)
+    };
+    let Some(before) = checked_status().await? else {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    };
+    if let Some(reason) = pull_blocker(&before) {
         return Ok(skipped(reason));
     }
 
     fetch_all(location, context).await?;
 
-    let status = git::read_git_status(location).await?;
-
+    let Some(status) = checked_status().await? else {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    };
     if let Some(reason) = pull_blocker(&status) {
         return Ok(skipped(reason));
     }
@@ -282,7 +301,7 @@ pub async fn switch_branch(
     }
 
     let saved_commits = if status.head == Head::Detached {
-        keep_detached_commits(&location.path, context).await?
+        keep_detached_commits(&location.path, "HEAD", context).await?
     } else {
         0
     };
@@ -325,21 +344,7 @@ pub async fn stash_changes(
 
     let message = format!("Stashed from FleetFrog on {}", stash_date(Utc::now()));
 
-    run_git_action(
-        GitAction::new(
-            &location.path,
-            &[
-                "stash",
-                "push",
-                "--include-untracked",
-                "--message",
-                &message,
-            ],
-            context.output,
-        ),
-        context.cancel,
-    )
-    .await?;
+    stash_including_untracked(&location.path, &message, context).await?;
 
     Ok(succeeded(ActionResult::Stashed {
         files: status.changed.total + status.untracked.total,
@@ -359,21 +364,7 @@ pub async fn discard_changes(
     let message = format!("Discarded from FleetFrog on {}", stash_date(Utc::now()));
     let before = stash_tip(&location.path).await?;
 
-    run_git_action(
-        GitAction::new(
-            &location.path,
-            &[
-                "stash",
-                "push",
-                "--include-untracked",
-                "--message",
-                &message,
-            ],
-            context.output,
-        ),
-        context.cancel,
-    )
-    .await?;
+    stash_including_untracked(&location.path, &message, context).await?;
 
     if !trash_new_stash(&location.path, before.as_deref(), context).await? {
         return Ok(failed(NOTHING_DISCARDED));

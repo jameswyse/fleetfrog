@@ -149,7 +149,7 @@ test(
 );
 
 test(
-  "linked-only clones keep parked branches visible and withhold every way to delete them",
+  "linked-only clones support tidy and discard through the linked checkout",
   testEffect(() =>
     Effect.gen(function* () {
       const linked = {
@@ -172,11 +172,10 @@ test(
       });
 
       yield* play.expect(Locator.text("local", { exact: true })).toExist();
-      assert.equal(play.root.query(button("Tidy branches…")), undefined);
-      yield* play.expect(button(/^Delete /)).toBeAbsent();
+      yield* play.expect(button("Tidy branches…")).toExist();
+      yield* play.expect(button("Delete local…")).toExist();
       yield* play.click(button("More actions for this checkout"));
-      assert.equal(play.root.get(button("Discard changes…")).attrs?.disabled, "");
-      yield* play.expect(Locator.text("so the Trash couldn't show what you discard")).toExist();
+      assert.equal(play.root.get(button("Discard changes…")).attrs?.disabled, undefined);
     }).pipe(Effect.provide(layer)),
   ),
 );

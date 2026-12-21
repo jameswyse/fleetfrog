@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 import { TrashId } from "./trash.ts";
 
 export const Tier = Schema.Literals(["git", "cleanup", "update"]);
@@ -27,7 +28,7 @@ export type TrashTarget = typeof TrashTarget.Type;
 
 export const ActionRequest = Schema.TaggedUnion({
   Fetch: { path: Schema.String },
-  Pull: { path: Schema.String },
+  Pull: { path: Schema.String, repositoryKey: RepositoryKey },
   Clone: { url: Schema.String, destination: Schema.String },
   Switch: {
     path: Schema.String,
@@ -44,6 +45,7 @@ export const ActionRequest = Schema.TaggedUnion({
   RemoveWorktree: {
     path: Schema.String,
     worktree: Schema.String,
+    deleteBranch: Schema.NullOr(BranchAtCommit),
     fingerprint: Schema.String,
     discardChanges: Schema.Boolean,
   },
@@ -193,6 +195,7 @@ export const ActionResult = Schema.TaggedUnion({
     worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })),
   },
   WorktreeRemoved: {
+    branchDeleted: Schema.Boolean,
     stashedFiles: Count,
     discardedFiles: Count,
     savedCommits: Count,

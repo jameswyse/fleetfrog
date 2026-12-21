@@ -356,6 +356,18 @@ impl Scanner {
             .cloned()
     }
 
+    pub fn worktree_repository(&self, path: &str, worktree: &str) -> Option<CheckoutLocation> {
+        self.locate(path).or_else(|| {
+            let linked = self.locate(worktree)?;
+            match &linked.worktree {
+                crate::protocol::Worktree::Linked { main_path } if main_path == path => {
+                    Some(linked)
+                }
+                _ => None,
+            }
+        })
+    }
+
     /// Rereads every worktree of one repository after an action changed it, asking GitHub again so
     /// its default branch compares against what was just fetched.
     pub async fn rescan_repository(&self, common_directory: &str) -> Result<(), String> {

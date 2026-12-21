@@ -3,7 +3,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { Context, DateTime, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { EmailTaken, LastAdmin, UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import {
+  CannotChangeOwnRole,
+  EmailTaken,
+  LastAdmin,
+  RoleManagedByGroup,
+  UserNotFound,
+} from "@fleetfrog/protocol/dashboard/rpcs";
 import { AvatarMediaType, Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -151,9 +157,15 @@ export class UserStore extends Context.Service<
       readonly email: Email;
       readonly displayName: string;
       readonly role: Role;
+      readonly actorId: UserId | null;
     }) => Effect.Effect<
       { readonly roleChanged: boolean },
-      StorageError | UserNotFound | EmailTaken | LastAdmin
+      | StorageError
+      | UserNotFound
+      | EmailTaken
+      | LastAdmin
+      | RoleManagedByGroup
+      | CannotChangeOwnRole
     >;
     readonly setPasswordHash: (update: {
       readonly userId: UserId;
@@ -235,6 +247,10 @@ export class UserStore extends Context.Service<
           ),
         );
 
+      const rolesManagedByGroup = auth.current.pipe(
+        Effect.map(({ provider, oidc }) => provider && oidc !== null && oidc.adminGroup !== null),
+      );
+
       const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
       const describing = (settings: AuthSettings) => ({
@@ -288,7 +304,7 @@ export class UserStore extends Context.Service<
             }),
           ),
         ),
-        update: Effect.fn("UserStore.update")(({ userId, email, displayName, role }) =>
+        update: Effect.fn("UserStore.update")(({ userId, email, displayName, role, actorId }) =>
           write(
             Effect.gen(function* () {
               const record = yield* find(userId);
@@ -297,11 +313,17 @@ export class UserStore extends Context.Service<
                 return yield* new EmailTaken();
               }
 
-              if (
-                record.role === "admin" &&
-                role !== "admin" &&
-                (yield* otherAdmins(userId)) === 0
-              ) {
+              const roleChanged = record.role !== role;
+
+              if (roleChanged && (yield* rolesManagedByGroup)) {
+                return yield* new RoleManagedByGroup();
+              }
+
+              if (roleChanged && actorId === userId) {
+                return yield* new CannotChangeOwnRole();
+              }
+
+              if (roleChanged && record.role === "admin" && (yield* otherAdmins(userId)) === 0) {
                 return yield* new LastAdmin();
               }
 
@@ -310,7 +332,7 @@ export class UserStore extends Context.Service<
                 where id = ${userId}
               `;
 
-              return { roleChanged: record.role !== role };
+              return { roleChanged };
             }),
           ),
         ),

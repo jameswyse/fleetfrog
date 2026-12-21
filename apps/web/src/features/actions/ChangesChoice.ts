@@ -17,17 +17,13 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 export const ChangesHandling = Schema.Literals(["Stash", "Discard"]);
 export type ChangesHandling = typeof ChangesHandling.Type;
 
-export function discardOption(
-  result: AsyncResult.AsyncResult<SessionState>,
-  machine: Machine,
-  unavailable: string | null,
-) {
+export function discardOption(result: AsyncResult.AsyncResult<SessionState>, machine: Machine) {
   const offered =
     AsyncResult.isSuccess(result) &&
     (result.value._tag === "Open" ||
       (result.value._tag === "SignedIn" && mayRun(result.value.user.role, actionTiers.Discard)));
 
-  const blocked = machineBlocker(machine, "Discard") ?? unavailable;
+  const blocked = machineBlocker(machine, "Discard");
 
   return { offered, blocked, allowed: offered && blocked === null };
 }

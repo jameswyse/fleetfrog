@@ -17,7 +17,6 @@ import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import {
   discardSkipReason,
-  hiddenTrashReason,
   machineBlocker,
   pullSkipReason,
   stashSkipReason,
@@ -101,10 +100,7 @@ function confirmation<M>(
   const linked = checkout.worktree._tag === "Linked" ? checkout.worktree.mainPath : null;
 
   if (kind === "stash" || kind === "discard") {
-    if (
-      checkout.status._tag !== "Read" ||
-      (kind === "discard" && hiddenTrashReason(repository, machine, checkout) !== null)
-    ) {
+    if (checkout.status._tag !== "Read") {
       return null;
     }
 
@@ -148,7 +144,6 @@ function confirmation<M>(
               machine,
               mainPath: linked,
               worktree: checkout.path,
-              discardUnavailable: hiddenTrashReason(repository, machine, checkout),
             },
             onEmit,
           });
@@ -188,19 +183,28 @@ export const CheckoutActions = Html.component({
           ? closed
           : closed.run(HtmlCommand.focus(trigger, () => Component.noop));
       },
-      RequestedAction: ($, { action }) =>
-        $.model.pending
-          ? $.model
-          : $.evolve({ pending: true, error: null }).run(
-              startBatch({
-                _tag: action,
-                scope: {
-                  _tag: "Checkout",
-                  machineId: $.props.machine.id,
-                  path: $.props.checkout.path,
+      RequestedAction: ($, { action }) => {
+        if ($.model.pending) {
+          return $.model;
+        }
+
+        const { machine, checkout, repository } = $.props;
+        const scope = { _tag: "Checkout", machineId: machine.id, path: checkout.path } as const;
+
+        return $.evolve({ pending: true, error: null }).run(
+          startBatch(
+            action === "Fetch"
+              ? { _tag: action, scope }
+              : {
+                  _tag: action,
+                  scope,
+                  targets: [
+                    { machineId: machine.id, path: checkout.path, repositoryKey: repository.key },
+                  ],
                 },
-              }),
-            ),
+          ),
+        );
+      },
       Started: ($) => $.evolve(ready),
       FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
       RequestedCancel: ($, { runId }) =>
@@ -227,8 +231,7 @@ export const CheckoutActions = Html.component({
       const git = checkout.status._tag === "Read" ? checkout.status.git : null;
       const hasChanges = git !== null && git.changed.total + git.untracked.total > 0;
       const stashBlocked = stashSkipReason(machine, checkout);
-      const hiddenTrash = hiddenTrashReason(repository, machine, checkout);
-      const discardBlocked = discardSkipReason(machine, checkout) ?? hiddenTrash;
+      const discardBlocked = discardSkipReason(machine, checkout);
       const linked = checkout.worktree._tag === "Linked" ? checkout.worktree.mainPath : null;
       const main = archiveTarget(h.props);
 

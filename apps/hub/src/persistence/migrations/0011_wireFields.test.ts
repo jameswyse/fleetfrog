@@ -21,8 +21,15 @@ const empty = { items: [], total: 0 };
 const linked = { originalPath: "/work", trashedPath: "/trash/work" };
 
 const cases = [
+  [{ _tag: "Pull", path }, { repositoryKey: "remote:example.test/app" }, { _tag: "UpToDate" }, {}],
   [
-    { _tag: "Switch", path, branch: "release", stashChanges: false, discardChanges: true },
+    {
+      _tag: "Switch",
+      path: "/src/escaped\u0000",
+      branch: "release",
+      stashChanges: false,
+      discardChanges: true,
+    },
     {},
     { _tag: "Switched", branch: "release", stashedFiles: 0, savedCommits: 0, discardedFiles: 3 },
     {},
@@ -35,9 +42,27 @@ const cases = [
   ],
   [
     { _tag: "RemoveWorktree", path, worktree: "/branch", fingerprint: "abc" },
-    { discardChanges: false },
+    { discardChanges: false, deleteBranch: null },
     { _tag: "WorktreeRemoved" },
-    { stashedFiles: 0, discardedFiles: 0, savedCommits: 0, deletedIgnored: 0 },
+    {
+      stashedFiles: 0,
+      discardedFiles: 0,
+      savedCommits: 0,
+      deletedIgnored: 0,
+      branchDeleted: false,
+    },
+  ],
+  [
+    { _tag: "RemoveWorktree", path, worktree: "/branch-2", fingerprint: "abc" },
+    { discardChanges: false, deleteBranch: null },
+    { _tag: "WorktreeRemoved" },
+    {
+      stashedFiles: 0,
+      discardedFiles: 0,
+      savedCommits: 0,
+      deletedIgnored: 0,
+      branchDeleted: false,
+    },
   ],
   [
     { _tag: "Delete", path, fingerprint: "def" },
@@ -147,7 +172,7 @@ const upgrade = upgradedTestDatabase(
       const id = randomUUID();
       yield* sql`insert into action_batches(id,kind,scope_json,requested_at) values (${id},${request._tag},'{"_tag":"All"}',${at})`;
       yield* sql`insert into action_runs(id,batch_id,machine_id,machine_name,repository_key,repository_name,path,request_json,status,outcome_json,finished_at)
-  values (${id},${id},${machine},'studio','remote:example.test/app','app',${String(index)},${JSON.stringify(request)},'Succeeded',${JSON.stringify({ _tag: "Succeeded", result })},${at})`;
+  values (${id},${id},${machine},'studio','remote:example.test/app','app',${request._tag === "RemoveWorktree" ? path : String(index)},${JSON.stringify(request)},'Succeeded',${JSON.stringify({ _tag: "Succeeded", result })},${at})`;
     }
   }),
 );
@@ -188,7 +213,8 @@ test(
       const runs = yield* activity.latestRuns;
 
       for (const [index, [request, flags, result, fields]] of cases.entries()) {
-        const run = runs.find((item) => item.path === String(index));
+        const target = request._tag === "RemoveWorktree" ? request.worktree : String(index);
+        const run = runs.find((item) => item.path === target);
         assert(run?.state._tag === "Finished");
         assert.deepEqual<unknown>(run.request, { ...request, ...flags });
         assert.deepEqual<unknown>(run.state.outcome, {

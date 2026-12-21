@@ -408,25 +408,47 @@ pub async fn inspect_worktree(
     else {
         return Ok(None);
     };
-    let locked = git::list_worktrees(path)
+    let Some(record) = git::list_worktrees(path)
         .await?
         .into_iter()
         .find(|listed| listed.path == worktree)
-        .and_then(|record| record.locked);
-    let locked_text = locked.clone().unwrap_or_default();
+    else {
+        return Ok(None);
+    };
+    let locked = record.locked;
+    let locked_text = locked
+        .as_ref()
+        .map(|reason| format!("locked {reason}"))
+        .unwrap_or_default();
 
     if found.state == WorktreeState::Missing {
+        let unreadable = || {
+            GitError::Failed("Git could not read HEAD for the missing worktree. Restore its Git metadata before removing it.".into())
+        };
+        let unreachable_commits = match record.sha.as_deref() {
+            Some(sha) => count_detached_commits(path, sha)
+                .await
+                .map_err(|_| unreadable())?,
+            None if record.branch.is_some() => 0,
+            None => return Err(unreadable()),
+        };
         return Ok(Some(WorktreeInspection {
-            fingerprint: digest(&["missing", &locked_text]),
+            fingerprint: digest(&[
+                "missing",
+                &locked_text,
+                record.sha.as_deref().unwrap_or_default(),
+                record.branch.as_deref().unwrap_or_default(),
+            ]),
+            sha: record.sha,
             path: worktree.to_string(),
             missing: Some(MissingWorktree {
                 parent_missing: std::fs::symlink_metadata(paths::dirname(worktree)).is_err(),
             }),
-            branch: found.branch,
+            branch: record.branch,
             locked,
             changed_files: 0,
             untracked_files: 0,
-            unreachable_commits: 0,
+            unreachable_commits,
             ignored: Capped {
                 items: Vec::new(),
                 total: 0,
@@ -436,6 +458,15 @@ pub async fn inspect_worktree(
     }
 
     if found.state == WorktreeState::Broken {
+        if let Ok(current) = run_git(
+            worktree,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .await
+            && current.trim_end() != common_directory
+        {
+            return Err(GitError::Failed("This worktree path now belongs to another repository. Refresh the fleet before removing it.".into()));
+        }
         run_git_action(
             GitAction::quiet(path, &["worktree", "repair", worktree]),
             stop,
@@ -470,8 +501,9 @@ pub async fn inspect_worktree(
     parts.extend(ignored.caches.iter().map(String::as_str));
 
     let (changed_files, untracked_files) = count_status(&status);
-    let unreachable_commits = if found.branch.is_none() {
-        count_detached_commits(worktree).await.unwrap_or(0)
+    let branch = head.trim().strip_prefix("refs/heads/").map(String::from);
+    let unreachable_commits = if branch.is_none() {
+        count_detached_commits(worktree, commit.trim()).await?
     } else {
         0
     };
@@ -480,7 +512,8 @@ pub async fn inspect_worktree(
         fingerprint: digest(&parts),
         path: worktree.to_string(),
         missing: None,
-        branch: found.branch,
+        branch,
+        sha: (!commit.trim().is_empty()).then(|| commit.trim().to_string()),
         locked,
         changed_files,
         untracked_files,

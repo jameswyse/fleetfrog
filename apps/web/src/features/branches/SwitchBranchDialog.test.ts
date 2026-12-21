@@ -12,7 +12,7 @@ import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { checkout, machine } from "../actions/testActionTargets.ts";
 import { SwitchBranchDialog } from "./SwitchBranchDialog.ts";
 
-const props = { machine, checkout, branch: "local", changedFiles: 2, discardUnavailable: null };
+const props = { machine, checkout, branch: "local", changedFiles: 2 };
 
 const session = {
   _tag: "Open",
@@ -63,15 +63,13 @@ test("switch defaults to stash and only sends discard after an explicit choice a
     .emitted(ActionEvents.Started({ batchId }));
 });
 
-test("switch hides discard without permission and explains why a worktree cannot use Trash", () => {
+test("switch hides discard without permission", () => {
   const scene = HtmlScene.start(SwitchBranchDialog, {
     ...props,
-    discardUnavailable: "Trash is hidden",
   }).loaded("session", { _tag: "Loading" });
 
   assert.equal(scene.query(discard), undefined);
   scene.loaded("session", session);
-  assert.equal(scene.get(discard).attrs?.disabled, "");
-  assert(scene.query(Locator.text("Trash is hidden")));
+  assert.equal(scene.get(discard).attrs?.disabled, undefined);
   scene.click(button("Cancel")).emitted(ActionEvents.Closed());
 });

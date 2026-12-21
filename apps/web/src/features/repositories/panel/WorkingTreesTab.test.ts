@@ -68,6 +68,7 @@ test("a suggested pull runs on the worktree that is behind even when a different
   scene.click(button("Pull")).expectExact(
     startBatch({
       _tag: "Pull",
+      targets: [{ machineId: machine.id, repositoryKey: repository.key, path: feature.path }],
       scope: { _tag: "Checkout", machineId: machine.id, path: feature.path },
     }),
   );
@@ -159,13 +160,17 @@ test("clean-up keeps the chosen worktree but withdraws its merge evidence after 
     ...initial,
     repository: { ...repository, checkouts: initial.repository.checkouts.slice(1) },
   });
-  assert.deepEqual(review(), { machine, worktrees: target, finished: [] });
-  assert.equal(scene.query(button("Clean up…")), undefined);
+  assert.deepEqual(review(), { machine, worktrees: target, finished: target });
+  assert(
+    scene.query(
+      Locator.inside(Locator.attr("aria-label", "Suggested actions"), button("Clean up…")),
+    ),
+  );
   scene.props(props);
   assert.deepEqual(review(), { machine, worktrees: target, finished: [] });
 });
 
-test("a tidy confirmation on a linked worktree rechecks whether Trash can still show deleted branches", () => {
+test("tidy keeps the linked worktree selected when the main checkout disappears", () => {
   const linked = { machineId: machine.id, checkout: featureCheckout };
   const unreadable = { ...checkout, status: { _tag: "Failed", message: "busy" } as const };
 

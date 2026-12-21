@@ -84,7 +84,21 @@ describe("ActivityStore", () => {
         });
 
         const sent = newRun({ machineId: studio, path: "/b" });
-        const { batchId } = yield* recordBatch(0, [offline, sent]);
+
+        const replayed = newRun({
+          machineId: laptop,
+          path: "/replayed",
+          outcome: { _tag: "Interrupted" },
+        });
+
+        const { batchId } = yield* recordBatch(0, [offline, sent, replayed]);
+        yield* store.markFinished({
+          runId: replayed.id,
+          machineId: laptop,
+          outcome: fetched,
+          output: [],
+          at: at(3),
+        });
         const run = { runId: sent.id, machineId: studio };
 
         assert.deepEqual(
@@ -104,8 +118,8 @@ describe("ActivityStore", () => {
 
         assert.deepEqual(yield* store.activeBatches, []);
         assert.match((yield* store.batch(batchId)).batch, {
-          finishedAt: at(2),
-          counts: { MachineOffline: 1, Succeeded: 1, Queued: 0, Running: 0 },
+          finishedAt: at(3),
+          counts: { MachineOffline: 1, Succeeded: 2, Queued: 0, Running: 0 },
         });
       }).pipe(Effect.provide(TestStore)),
     ),

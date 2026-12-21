@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Deferred, Effect, Fiber, Layer, Option } from "effect";
-import { Headers, HttpRouter, HttpServerRequest } from "effect/http";
+import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -141,6 +141,69 @@ test(
       );
 
       assert.equal(response.status, 401);
+    }).pipe(
+      Effect.provide(services),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "password setup explains when an existing account cannot be promoted by the hub",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+
+      const owner = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      const account = yield* users.create({
+        email: Email.make("test@example.com"),
+        displayName: "Test",
+        role: "user",
+        passwordHash: null,
+      });
+
+      yield* auth.update((current) => ({
+        ...current,
+        provider: true,
+        oidc: {
+          providerName: "SSO",
+          issuerUrl: "https://issuer.example.test",
+          clientId: "dashboard",
+          clientSecret: "secret",
+          dashboardUrl: "https://dashboard.example.test",
+          adminGroup: "operators",
+          requiredGroup: null,
+        },
+      }));
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(owner.id));
+
+      const response = yield* handler.pipe(
+        post(
+          "methods",
+          {
+            _tag: "EnablePasswords",
+            email: account.email,
+            displayName: account.displayName,
+            password: randomUUID(),
+          },
+          cookie,
+        ),
+      );
+
+      assert.equal(response.status, 409);
+      const message = yield* Effect.promise(() => HttpServerResponse.toWeb(response).text());
+      assert(message.includes("admin group"));
+      assert.equal((yield* auth.methods).passwords, false);
+      assert.equal((yield* users.find(account.id)).role, "user");
     }).pipe(
       Effect.provide(services),
       Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),

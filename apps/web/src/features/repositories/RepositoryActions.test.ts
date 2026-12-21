@@ -222,7 +222,14 @@ test(
       const sent = yield* Queue.take(requests);
       assert.equal(sent.tag, "StartBatch");
       assert.deepEqual(sent.payload, {
-        request: { _tag: "Pull", scope: { _tag: "Repository", repositoryKey: repository.key } },
+        request: {
+          _tag: "Pull",
+          targets: [
+            { machineId: machine.id, repositoryKey: repository.key, path: "/work/shop" },
+            { machineId: machine.id, repositoryKey: repository.key, path: "/src/shop" },
+          ],
+          scope: { _tag: "Repository", repositoryKey: repository.key },
+        },
       });
       yield* write({
         _tag: "Exit",

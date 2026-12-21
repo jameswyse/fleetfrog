@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { folderName } from "#/ui/folderName.ts";
 import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-import { hiddenTrashReason, machineBlocker } from "../../actions/actionAvailability.ts";
+import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { CheckoutActionProps, submission, ready } from "../../actions/ActionForm.ts";
 import { StartBatch, batchResults, startBatch } from "../../actions/StartBatch.ts";
 import { TidyBranchesDialog } from "../../branches/TidyBranchesDialog.ts";
@@ -51,13 +51,9 @@ const TreeMessage = UiSchema.TaggedEnum({
   ClosedDialog: {},
 });
 
-function finishedWorktrees(
-  clones: ReadonlyArray<CloneOutline>,
-  repository: Repository,
-  machine: Machine,
-) {
+function finishedWorktrees(clones: ReadonlyArray<CloneOutline>) {
   return clones.flatMap((clone) =>
-    clone.anchor === null || hiddenTrashReason(repository, machine, clone.anchor.checkout) !== null
+    clone.anchor === null
       ? []
       : clone.linked.flatMap(({ path, branch, git, lifecycle }) =>
           lifecycle._tag !== "Finished" ||
@@ -115,6 +111,9 @@ export const WorkingTreesTab = Html.component({
           : $.evolve({ pending: true, error: null }).run(
               startBatch({
                 _tag: "Pull",
+                targets: [
+                  { machineId: $.props.machine.id, repositoryKey: $.props.repository.key, path },
+                ],
                 scope: { _tag: "Checkout", machineId: $.props.machine.id, path },
               }),
             ),
@@ -140,7 +139,7 @@ export const WorkingTreesTab = Html.component({
         machineBlocker(machine, "RemoveWorktree") === null &&
         machineBlocker(machine, "DeleteBranches") === null;
 
-      const finished = finishedWorktrees(clones, repository, machine);
+      const finished = finishedWorktrees(clones);
 
       const cleanUp = (worktrees: typeof finished) =>
         canClean && worktrees.length > 0
@@ -234,7 +233,7 @@ export const WorkingTreesTab = Html.component({
             Remove: ({ mainPath, worktree }) =>
               RemoveWorktreeDialog(h, {
                 key: "remove",
-                props: { machine, mainPath, worktree, discardUnavailable: null },
+                props: { machine, mainPath, worktree },
                 onEmit: { Closed: close, Started: close },
               }),
             Tidy: (props) =>

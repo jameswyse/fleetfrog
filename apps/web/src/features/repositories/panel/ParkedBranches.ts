@@ -2,7 +2,7 @@ import { GitBranch, Trash2 } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
-import { hiddenTrashReason, machineBlocker } from "../../actions/actionAvailability.ts";
+import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { BranchState } from "../../branches/BranchState.ts";
 import {
   branchesInOtherWorktrees,
@@ -31,11 +31,7 @@ function branchTidying({
 }) {
   const { anchor } = clone;
 
-  if (
-    anchor === null ||
-    hiddenTrashReason(repository, machine, anchor.checkout) !== null ||
-    machineBlocker(machine, "DeleteBranches") !== null
-  ) {
+  if (anchor === null || machineBlocker(machine, "DeleteBranches") !== null) {
     return null;
   }
 

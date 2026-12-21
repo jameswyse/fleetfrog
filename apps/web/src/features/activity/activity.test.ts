@@ -378,12 +378,12 @@ test(
         ...run,
         id: RunId.make("aaaaaaaa-0000-4000-8000-000000000002"),
         path: featureCheckout.path,
-        request: { _tag: "Pull", path: featureCheckout.path },
+        request: { _tag: "Pull", repositoryKey: repository.key, path: featureCheckout.path },
         state: { _tag: "Queued" },
       };
 
       const { play, requests } = yield* openRunningBatch(pull, [
-        { ...run, request: { _tag: "Pull", path: checkout.path } },
+        { ...run, request: { _tag: "Pull", repositoryKey: repository.key, path: checkout.path } },
         queued,
       ]);
 

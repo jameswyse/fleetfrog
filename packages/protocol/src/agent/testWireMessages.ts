@@ -68,15 +68,28 @@ const targets = [
   tag("Checkout", { id }),
 ];
 
-const actions = ["Fetch", "Pull", "Stash", "Discard", "Archive", "Unarchive"]
+const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
   .map((name) => tag(name, { path }))
   .concat([
+    tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
     tag("Clone", { url, destination: path }),
     tag("Switch", { path, branch, stashChanges: false, discardChanges: false }),
     tag("Switch", { path, branch, stashChanges: true, discardChanges: false }),
     tag("DeleteBranches", { path, branches: [{ name: branch, sha }] }),
-    tag("RemoveWorktree", { path, worktree, fingerprint, discardChanges: false }),
-    tag("RemoveWorktree", { path, worktree, fingerprint, discardChanges: true }),
+    tag("RemoveWorktree", {
+      path,
+      worktree,
+      fingerprint,
+      deleteBranch: { name: branch, sha },
+      discardChanges: false,
+    }),
+    tag("RemoveWorktree", {
+      path,
+      worktree,
+      fingerprint,
+      deleteBranch: null,
+      discardChanges: true,
+    }),
     tag("DropStashes", { path, stashes: [{ index: 1, sha }] }),
     tag("Trash", { path, fingerprint, removeCaches: true }),
     tag("Delete", { path, fingerprint, discardUniqueWork: false }),
@@ -297,7 +310,7 @@ const results = [
   }),
   tag("Archived", { path, worktrees: moved }),
   tag("Unarchived", { path, worktrees: moved }),
-  tag("WorktreeRemoved", { ...counts, deletedIgnored: 1 }),
+  tag("WorktreeRemoved", { ...counts, deletedIgnored: 1, branchDeleted: true }),
   tag("StashesDropped", { stashes: 2, missing: 1 }),
   tag("Trashed", { freedBytes: 10 }),
   tag("Deleted"),
@@ -349,6 +362,7 @@ const inspectionCases = [
 const worktreeInspection = {
   ...basics,
   path: worktree,
+  sha,
   branch: null,
   locked: "fixture lock",
   missing: null,
@@ -425,6 +439,7 @@ export const wireMessages = {
         inspection: {
           fingerprint,
           path: worktree,
+          sha: null,
           branch,
           locked: null,
           missing: { parentMissing: true },

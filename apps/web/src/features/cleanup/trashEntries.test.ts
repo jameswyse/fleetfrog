@@ -109,6 +109,33 @@ const fleet: Fleet = {
 };
 
 describe("trashEntries", () => {
+  test("lists shared refs once per clone and restores through a listed checkout", () => {
+    const [repo] = fleet.repositories;
+    assert(repo);
+    const [main] = repo.checkouts;
+    assert(main);
+
+    const linked = (path: string) => ({
+      ...main,
+      checkout: {
+        ...main.checkout,
+        path,
+        worktree: { _tag: "Linked", mainPath: main.checkout.path } as const,
+      },
+    });
+
+    const entries = (checkouts: typeof repo.checkouts) =>
+      trashEntries({ ...fleet, repositories: [{ ...repo, checkouts }] });
+
+    assert.equal(entries([main, linked("/a"), linked("/b")]).length, 2);
+    assert.deepEqual(
+      entries([linked("/a")]).map(({ target }) => target),
+      [
+        { _tag: "Stash", path: "/a", ref: "refs/fleetfrog/stashes/2/0" },
+        { _tag: "Branch", path: "/a", ref: "refs/fleetfrog/deleted/1/old" },
+      ],
+    );
+  });
   test("lists deleted branches and dropped stashes, most recently deleted first", () => {
     assert.deepEqual(
       trashEntries(fleet).map(({ target }) => target),

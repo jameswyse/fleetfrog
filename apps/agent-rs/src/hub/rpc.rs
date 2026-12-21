@@ -400,7 +400,11 @@ impl HubClient {
     }
 
     /// Sends a request and waits for its result.
-    pub async fn call(&self, request: AgentRequest) -> Result<Value, RpcError> {
+    pub async fn call(
+        &self,
+        request: impl std::borrow::Borrow<AgentRequest>,
+    ) -> Result<Value, RpcError> {
+        let request = request.borrow();
         let terminal = matches!(
             request,
             AgentRequest::ReportAction {
@@ -408,7 +412,7 @@ impl HubClient {
                 ..
             } | AgentRequest::ReportUpdateFailure { .. }
         );
-        let mut result = self.call_once(&request).await;
+        let mut result = self.call_once(request).await;
         let mut delay = Duration::from_secs(1);
         while terminal
             && result
@@ -420,7 +424,7 @@ impl HubClient {
                 () = self.stop_retries.cancelled() => break,
                 next = async {
                     tokio::time::sleep(delay).await;
-                    self.call_once(&request).await
+                    self.call_once(request).await
                 } => result = next,
             }
             delay = (delay * 2).min(Duration::from_secs(15));

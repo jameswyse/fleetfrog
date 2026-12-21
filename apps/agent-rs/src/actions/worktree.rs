@@ -1,13 +1,16 @@
+use super::archive::Folders;
+use super::git_actions::delete_branches;
+use crate::discovery::recovery_checkout;
 use crate::inspect::inspect_worktree;
 use crate::process::{GitAction, GitError, run_git_action};
 use crate::protocol::{
-    ActionOutcome, ActionResult, SkipReason, WorktreeInspection, skipped, succeeded,
+    ActionOutcome, ActionResult, BranchAtCommit, SkipReason, WorktreeInspection, skipped, succeeded,
 };
 use crate::time::{Utc, stash_date};
 
 use super::Context;
 use super::detached::keep_detached_commits;
-use super::stashes::{stash_tip, trash_new_stash};
+use super::stashes::{stash_including_untracked, stash_tip, trash_new_stash};
 
 /// Git needs forcing twice to remove a locked worktree, and once to forget a missing one.
 fn force_flags(inspection: &WorktreeInspection) -> &'static [&'static str] {
@@ -20,26 +23,37 @@ fn force_flags(inspection: &WorktreeInspection) -> &'static [&'static str] {
     }
 }
 
-/// Removes a linked worktree of the main checkout at `path`, keeping its branch, if it still
-/// matches the inspection the dashboard showed. Its changes and untracked files are stashed first,
-/// or moved to the trash with `discard_changes`, and commits only its detached HEAD holds go to
-/// the trash, so only its ignored files are lost. One whose folder is gone is only forgotten, and a
-/// locked one is unlocked, both as the dashboard warned.
 pub async fn remove_worktree(
-    path: &str,
-    common_directory: &str,
+    folders: &Folders,
+    repository: &crate::git::CheckoutLocation,
     worktree: &str,
     fingerprint: &str,
     discard_changes: bool,
+    delete_branch: Option<&BranchAtCommit>,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
+    let survivor = recovery_checkout(
+        repository,
+        worktree,
+        &folders.roots,
+        folders.archive_folder.as_deref(),
+    )
+    .await?;
+    let path = &survivor.path;
     let Some(inspection) =
-        inspect_worktree(path, common_directory, worktree, context.cancel).await?
+        inspect_worktree(path, &repository.common_directory, worktree, context.cancel).await?
     else {
         return Ok(skipped(SkipReason::NoSuchWorktree));
     };
 
     if inspection.fingerprint != fingerprint {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+
+    if let Some(target) = delete_branch
+        && (inspection.branch.as_ref() != Some(&target.name)
+            || inspection.sha.as_ref() != Some(&target.sha))
+    {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
 
@@ -59,37 +73,58 @@ pub async fn remove_worktree(
 
         let before = stash_tip(worktree).await?;
 
-        run_git_action(
-            GitAction::new(
-                worktree,
-                &[
-                    "stash",
-                    "push",
-                    "--include-untracked",
-                    "--message",
-                    &message,
-                ],
-                context.output,
-            ),
-            context.cancel,
-        )
-        .await?;
+        stash_including_untracked(worktree, &message, context).await?;
 
         if discard_changes {
             discarded = trash_new_stash(worktree, before.as_deref(), context).await?;
         }
     }
 
-    let saved_commits = if inspection.unreachable_commits > 0 {
-        keep_detached_commits(worktree, context).await?
-    } else {
-        0
+    let saved_commits = match (&inspection.branch, &inspection.sha) {
+        (None, Some(sha)) => keep_detached_commits(path, sha, context).await?,
+        _ => 0,
     };
+    let unchanged = crate::git::list_worktrees(path)
+        .await?
+        .into_iter()
+        .any(|record| {
+            record.path == worktree
+                && record.sha == inspection.sha
+                && record.branch == inspection.branch
+                && record.locked == inspection.locked
+                && record.prunable == inspection.missing.is_some()
+        });
+    if !unchanged {
+        if changed_files > 0 {
+            return Ok(crate::protocol::failed(if discarded {
+                "The worktree changed during cleanup. It was kept. You can restore the discarded changes from Trash."
+            } else {
+                "The worktree changed during cleanup. It was kept. Check its stashes for your changes."
+            }));
+        }
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
     let mut args = vec!["worktree", "remove"];
 
     args.extend(force_flags(&inspection));
     args.push(worktree);
     run_git_action(GitAction::new(path, &args, context.output), context.cancel).await?;
+
+    let branch_deleted = if let Some(target) = delete_branch {
+        match delete_branches(&survivor, std::slice::from_ref(target), context).await {
+            Ok(ActionOutcome::Succeeded { .. }) => true,
+            Ok(_) => false,
+            Err(error) => {
+                crate::log::warning(
+                    "Removed the worktree but could not move its branch to the Trash",
+                    format!("{error:?}"),
+                );
+                false
+            }
+        }
+    } else {
+        false
+    };
 
     let (stashed_files, discarded_files) = match (discard_changes, discarded) {
         (false, _) => (changed_files, 0),
@@ -98,6 +133,7 @@ pub async fn remove_worktree(
     };
 
     Ok(succeeded(ActionResult::WorktreeRemoved {
+        branch_deleted,
         stashed_files,
         discarded_files,
         saved_commits,

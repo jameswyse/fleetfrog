@@ -359,6 +359,10 @@ test(
       assert.deepEqual(sent.payload, {
         request: {
           _tag: "Pull",
+          targets: [
+            { machineId: machine.id, repositoryKey: pullShop.key, path: "/work/shop" },
+            { machineId: machine.id, repositoryKey: pullShop.key, path: "/src/shop" },
+          ],
           scope: { _tag: "Repositories", groupName: "Tools", repositoryKeys: [pullShop.key] },
         },
       });

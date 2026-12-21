@@ -87,7 +87,10 @@ pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
     let main_path = if main {
         toplevel.clone()
     } else {
-        paths::dirname(&common_directory)
+        common_directory
+            .strip_suffix("/.git")
+            .unwrap_or(&common_directory)
+            .to_owned()
     };
     let worktree = if main {
         Worktree::Main
@@ -322,13 +325,14 @@ pub async fn list_worktrees(directory: &str) -> Result<Vec<WorktreeRecord>, Comm
     ))
 }
 
-/// Whether the worktree's `.git` file still leads to this repository. It stops doing so when the
-/// main checkout moves, since Git records the path.
+pub fn git_file_target(worktree: &str) -> Option<std::path::PathBuf> {
+    let link = std::fs::read_to_string(paths::join(worktree, ".git")).ok()?;
+    let target = std::path::Path::new(link.trim_end().strip_prefix("gitdir: ")?);
+    Some(std::path::Path::new(worktree).join(target))
+}
+
 fn links_back(worktree: &str, common_directory: &str) -> bool {
-    let Ok(link) = std::fs::read_to_string(paths::join(worktree, ".git")) else {
-        return false;
-    };
-    let Some(target) = link.trim().strip_prefix("gitdir: ") else {
+    let Some(target) = git_file_target(worktree) else {
         return false;
     };
 
@@ -420,10 +424,7 @@ pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, C
     let branches = parse::parse_branches(&branch_output);
     let refs = parse::parse_refs(&ref_output);
     let branch_items = read_branch_tips(location, branches.items, &refs).await?;
-    // Every worktree shares the clone's refs and worktree list, so only the main worktree reports
-    // them.
-    let main = location.worktree == Worktree::Main;
-    let worktrees = if main {
+    let worktrees = if location.worktree == Worktree::Main {
         read_linked_worktrees(&location.path, &location.common_directory).await?
     } else {
         Vec::new()
@@ -465,8 +466,8 @@ pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, C
                 .map(String::from)
                 .unwrap_or(default_ref)
         }),
-        deleted_branches: capped(if main { deleted } else { Vec::new() }),
-        dropped_stashes: capped(if main { dropped_stashes } else { Vec::new() }),
+        deleted_branches: capped(deleted),
+        dropped_stashes: capped(dropped_stashes),
         worktrees,
         last_fetched_at,
     })

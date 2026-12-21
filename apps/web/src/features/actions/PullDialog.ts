@@ -20,6 +20,13 @@ export const PullDialog = confirmation(
   (h, { fleet, scope }) => {
     const targets = pullTargets(fleet, scope);
     const runnable = targets.filter(({ skip }) => skip === null);
+
+    const [first, ...rest] = runnable.map(({ machine, repository, checkout }) => ({
+      machineId: machine.id,
+      repositoryKey: repository.key,
+      path: checkout.path,
+    }));
+
     const skipped = targets.filter(({ skip }) => skip !== null);
     const machineCount = new Set(runnable.map(({ machine }) => machine.id)).size;
 
@@ -57,11 +64,11 @@ export const PullDialog = confirmation(
           ),
       ],
       action:
-        runnable.length === 0
+        first === undefined
           ? null
           : {
               label: `Pull ${plural(runnable.length, "checkout")}`,
-              request: { _tag: "Pull", scope },
+              request: { _tag: "Pull", scope, targets: [first, ...rest] },
             },
     };
   },

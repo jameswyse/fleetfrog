@@ -135,8 +135,8 @@ describe("planBatch", () => {
         );
 
         assert.deepEqual(
-          plan.runs.map(({ machine: target, request, outcome }) => ({
-            machine: target.id,
+          plan.runs.map(({ machineId: target, request, outcome }) => ({
+            machine: target,
             request,
             outcome: outcomeName(outcome),
           })),
@@ -172,7 +172,19 @@ describe("planBatch", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const plan = yield* planBatch(
-          { _tag: "Pull", scope: { _tag: "Machine", machineId: online.id } },
+          {
+            _tag: "Pull",
+            targets: [
+              {
+                machineId: online.id,
+                repositoryKey: shopKey,
+                path: "/home/dev/Projects/shop-feature",
+              },
+              { machineId: online.id, repositoryKey: shopKey, path: "/home/dev/Projects/shop" },
+              { machineId: online.id, repositoryKey: shopKey, path: "/home/dev/scratch/shop" },
+            ],
+            scope: { _tag: "Machine", machineId: online.id },
+          },
           onEveryMachine,
         );
 
@@ -186,11 +198,15 @@ describe("planBatch", () => {
   );
 
   test(
-    "a repository pull includes both checkouts after a second clone is scanned",
+    "a repository pull excludes a second clone scanned after confirmation",
     testEffect(() =>
       Effect.gen(function* () {
         const plan: BatchPlan = yield* planBatch(
-          { _tag: "Pull", scope: { _tag: "Repository", repositoryKey: shopKey } },
+          {
+            _tag: "Pull",
+            targets: [{ machineId: online.id, repositoryKey: shopKey, path: "/work/shop" }],
+            scope: { _tag: "Repository", repositoryKey: shopKey },
+          },
           fleetWith([
             { machineId: online.id, checkout: checkout("/work/shop") },
             { machineId: online.id, checkout: checkout("/src/shop") },
@@ -199,10 +215,7 @@ describe("planBatch", () => {
 
         assert.deepEqual(
           plan.runs.map(({ request }) => request),
-          [
-            { _tag: "Pull", path: "/work/shop" },
-            { _tag: "Pull", path: "/src/shop" },
-          ],
+          [{ _tag: "Pull", path: "/work/shop", repositoryKey: shopKey }],
         );
       }),
     ),
@@ -287,6 +300,9 @@ describe("planBatch", () => {
         const pull = yield* planBatch(
           {
             _tag: "Pull",
+            targets: [
+              { machineId: online.id, repositoryKey: docsKey, path: "/home/dev/Projects/docs" },
+            ],
             scope: {
               _tag: "Repositories",
               groupName: "Work",
@@ -366,6 +382,7 @@ describe("planBatch", () => {
         assert.equal(
           yield* failure(noOrigin, {
             _tag: "Pull",
+            targets: [{ machineId: online.id, repositoryKey: shopKey, path: "/gone" }],
             scope: { _tag: "Checkout", machineId: online.id, path: "/gone" },
           }),
           "NothingToRun",
@@ -434,6 +451,11 @@ describe("planBatch", () => {
 
         const fleet: Fleet = {
           ...fleetWith([{ machineId: online.id, checkout: checkout("/home/dev/Projects/shop") }]),
+          machines: [
+            machine(online.id, {
+              capabilities: { ...everything, allowedTiers: ["git", "cleanup"] },
+            }),
+          ],
           archive: [
             {
               key: shopKey,
@@ -447,30 +469,28 @@ describe("planBatch", () => {
 
         const plan = (request: TargetedRun["request"]) =>
           planBatch({ _tag: "Targeted", runs: [{ machineId: online.id, request }] }, fleet).pipe(
-            Effect.map(({ runs }) => runs.map(({ path }) => path)),
-            Effect.catchTag("NothingToRun", () => Effect.succeed("nothing to run")),
+            Effect.map(({ runs }) => runs.map(({ path, outcome }) => [path, outcomeName(outcome)])),
           );
 
         assert.deepEqual(yield* plan({ _tag: "Unarchive", path: "/home/dev/Archive/shop" }), [
-          "/home/dev/Archive/shop",
+          ["/home/dev/Archive/shop", null],
         ]);
-        assert.equal(
-          yield* plan({ _tag: "Unarchive", path: "/home/dev/Projects/shop" }),
-          "nothing to run",
-        );
-        assert.equal(
-          yield* plan({ _tag: "Stash", path: "/home/dev/Archive/shop" }),
-          "nothing to run",
-        );
+        assert.deepEqual(yield* plan({ _tag: "Unarchive", path: "/home/dev/Projects/shop" }), [
+          ["/home/dev/Projects/shop", "Failed"],
+        ]);
+        assert.deepEqual(yield* plan({ _tag: "Stash", path: "/home/dev/Archive/shop" }), [
+          ["/home/dev/Archive/shop", "Failed"],
+        ]);
         assert.deepEqual(
           yield* plan({
             _tag: "RemoveWorktree",
             path: "/home/dev/Archive/shop",
             worktree: "/w",
+            deleteBranch: null,
             fingerprint: "f",
             discardChanges: false,
           }),
-          ["/home/dev/Archive/shop"],
+          [["/w", null]],
         );
       }),
     ),
@@ -513,15 +533,15 @@ describe("planBatch", () => {
         );
 
         assert.deepEqual(
-          plan.runs.map(({ path, repository }) => [path, repository.label]),
-          [["/home/dev/Projects/old", "old"]],
-        );
-        assert.equal(
-          yield* planBatch({ _tag: "Targeted", runs: [purge(gone)] }, fleet).pipe(
-            Effect.flip,
-            Effect.map(({ _tag }) => _tag),
-          ),
-          "NothingToRun",
+          plan.runs.map(({ path, repositoryName, outcome }) => [
+            path,
+            repositoryName,
+            outcomeName(outcome),
+          ]),
+          [
+            [gone, "Missing trash item", "NotInTrash"],
+            ["/home/dev/Projects/old", "old", "NotAllowed"],
+          ],
         );
       }),
     ),

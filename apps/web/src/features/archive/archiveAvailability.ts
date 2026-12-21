@@ -35,6 +35,8 @@ function roots(machine: Machine) {
 const unusableFolderReason =
   "The Archive folder holds one of this machine's repository folders, so the agent ignores it";
 
+const notFolderProblem = "Something other than a folder is at this path";
+
 function archiveFolderUsable(machine: Machine) {
   return (
     machine.archiveFolder !== null &&
@@ -74,6 +76,10 @@ export function planArchive(options: {
     return { _tag: "NeedsFolder", problem: null };
   }
 
+  if (machine.archiveFolderStatus === "NotFolder") {
+    return { _tag: "NeedsFolder", problem: notFolderProblem };
+  }
+
   if (!archiveFolderUsable(machine)) {
     return { _tag: "NeedsFolder", problem: unusableFolderReason };
   }
@@ -88,11 +94,20 @@ export function planArchive(options: {
       roots: roots(machine),
     });
 
+  const destination = destinationOf(checkout.path);
+
+  if (isWithin(destination, checkout.path)) {
+    return {
+      _tag: "Blocked",
+      reason: "The Archive folder is inside this checkout",
+    };
+  }
+
   return {
     _tag: "Ready",
-    destination: destinationOf(checkout.path),
+    destination,
     worktrees: linkedWorktrees(checkout)
-      .filter(({ path }) => !isWithin(path, checkout.path))
+      .filter(({ path, state }) => state === "Present" && !isWithin(path, checkout.path))
       .map(({ path }) => ({ from: path, to: destinationOf(path) })),
   };
 }

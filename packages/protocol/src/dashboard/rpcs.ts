@@ -92,6 +92,16 @@ export class LastAdmin extends Schema.TaggedError<LastAdmin, { readonly brand: u
   {},
 ) {}
 
+export class RoleManagedByGroup extends Schema.TaggedError<
+  RoleManagedByGroup,
+  { readonly brand: unique symbol }
+>()("RoleManagedByGroup", {}) {}
+
+export class CannotChangeOwnRole extends Schema.TaggedError<
+  CannotChangeOwnRole,
+  { readonly brand: unique symbol }
+>()("CannotChangeOwnRole", {}) {}
+
 export class WrongPassword extends Schema.TaggedError<
   WrongPassword,
   { readonly brand: unique symbol }
@@ -316,7 +326,13 @@ export const UserRpcs = RpcGroup.make(
   }),
   Rpc.make("UpdateUser", {
     payload: { userId: UserId, email: Email, displayName: DisplayName, role: Role },
-    error: Schema.Union([UserNotFound, EmailTaken, LastAdmin]),
+    error: Schema.Union([
+      UserNotFound,
+      EmailTaken,
+      LastAdmin,
+      RoleManagedByGroup,
+      CannotChangeOwnRole,
+    ]),
   }),
   Rpc.make("SetUserPassword", {
     payload: { userId: UserId, password: Password },

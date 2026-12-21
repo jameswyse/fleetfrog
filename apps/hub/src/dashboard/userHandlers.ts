@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { UserRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { CurrentViewer, UserRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { hashPassword } from "../auth/passwords.ts";
@@ -25,13 +25,18 @@ export const UserHandlers = UserRpcs.toLayer(
             .pipe(Effect.flatMap(users.describe));
         }).pipe(rpcStorage),
       UpdateUser: (update) =>
-        users.update(update).pipe(
-          Effect.flatMap(({ roleChanged }) =>
-            roleChanged ? dashboardSessions.endForUser(update.userId) : Effect.void,
-          ),
-          sql.withTransaction,
-          rpcStorage,
-        ),
+        Effect.gen(function* () {
+          const viewer = yield* CurrentViewer;
+
+          return yield* users
+            .update({ ...update, actorId: viewer._tag === "SignedIn" ? viewer.userId : null })
+            .pipe(
+              Effect.flatMap(({ roleChanged }) =>
+                roleChanged ? dashboardSessions.endForUser(update.userId) : Effect.void,
+              ),
+              sql.withTransaction,
+            );
+        }).pipe(rpcStorage),
       SetUserPassword: ({ userId, password }) =>
         hashPassword(password).pipe(
           Effect.flatMap((hash) =>

@@ -21,7 +21,6 @@ const props = {
   machine,
   worktree: worktree.path,
   mainPath: worktree.mainPath,
-  discardUnavailable: null,
 };
 
 const session = {
@@ -51,6 +50,7 @@ test("worktree changes default to stash and discarding requires a permitted choi
     "6 ignored files or folders",
     "settings",
     "and 1 more",
+    "another worktree of this clone",
     "git stash pop",
   ]) {
     assert(scene.query(Locator.text(text)));
@@ -111,14 +111,13 @@ test("an inspection for a whole checkout cannot authorise a worktree removal", (
 });
 
 test(
-  "hidden Trash keeps discard disabled when the inspection finds changes",
+  "discard is available when the inspection finds changes",
   testEffect(() =>
     Effect.gen(function* () {
       const { layer, next, write } = yield* connectedHub;
 
       const play = yield* HtmlPlay.make(RemoveWorktreeDialog, {
         ...props,
-        discardUnavailable: "Trash hidden",
       }).pipe(
         Effect.provide(
           Layer.merge(layer, CurrentSession.toLayer(Effect.succeed(() => Stream.make(session)))),
@@ -138,8 +137,7 @@ test(
         exit: Exit.succeed({ _tag: "WorktreeInspected", inspection: dirty }),
       });
       yield* TestHost.settle;
-      yield* play.expect(discard).toBeDisabled();
-      yield* play.expect(Locator.text("Trash hidden")).toExist();
+      assert.equal(play.root.get(discard).attrs?.disabled, undefined);
       yield* pressEscape;
       assert.deepEqual(play.root.emitted, [ActionEvents.Closed()]);
     }).pipe(Effect.provide(TestHost.layer())),

@@ -5,7 +5,6 @@ import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Stream } from "e
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
-import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
@@ -121,16 +120,7 @@ export class ActionDispatcher extends Context.Service<
               scope: plan.scope,
               requestedAt: yield* DateTime.now,
               requestedBy,
-              runs: Arr.map(runs, (run) => ({
-                id: run.id,
-                machineId: run.machine.id,
-                machineName: machineLabel(run.machine),
-                repositoryKey: run.repository.key,
-                repositoryName: run.repository.label,
-                path: run.path,
-                request: run.request,
-                outcome: run.outcome,
-              })),
+              runs,
             });
 
             for (const run of runs) {
@@ -139,11 +129,11 @@ export class ActionDispatcher extends Context.Service<
               }
 
               const sessionId = yield* sessions.send(
-                run.machine.id,
+                run.machineId,
                 HubCommand.cases.RunAction.make({ runId: run.id, request: run.request }),
               );
 
-              dispatched.set(run.id, { machineId: run.machine.id, sessionId });
+              dispatched.set(run.id, { machineId: run.machineId, sessionId });
             }
 
             yield* Queue.offer(dispatchedBatches, undefined);

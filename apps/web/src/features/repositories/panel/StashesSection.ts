@@ -7,7 +7,7 @@ import { plural } from "#/ui/plural.ts";
 import { Stash } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel, Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import { hiddenTrashReason, machineBlocker } from "../../actions/actionAvailability.ts";
+import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { CheckoutActionProps } from "../../actions/ActionForm.ts";
 import { confirmation } from "../../actions/confirmation.ts";
 import { activeRunFor } from "../../actions/runLookup.ts";
@@ -102,9 +102,7 @@ export const StashesSection = Html.component({
     const runs = runsOf(h.queries.runs);
     const setDropping = (stashes: typeof Stashes.Type) => Message.RequestedDrop({ stashes });
 
-    const blocked =
-      hiddenTrashReason(h.props.repository, machine, checkout) ??
-      machineBlocker(machine, "DropStashes");
+    const blocked = machineBlocker(machine, "DropStashes");
 
     const busy = activeRunFor(runs, { machineId: machine.id, checkout }) !== undefined;
     const known = git.stashes.items.filter(isKnown);

@@ -14,23 +14,23 @@ import { cloneSource, expandHome } from "@fleetfrog/protocol/domain/cloneDestina
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey as keyOfRepository } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
-import type {
-  ActionKind,
-  ActionOutcome,
-  ActionRequest,
-  TargetedRequest,
-} from "@fleetfrog/protocol/domain/action";
+import type { ActionKind, ActionRequest, TargetedRequest } from "@fleetfrog/protocol/domain/action";
 import type { BatchScope, RepositoryClone, TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine, MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
-export interface PlannedRun {
-  readonly machine: Machine;
-  readonly repository: Repository;
-  readonly path: string;
-  readonly request: ActionRequest;
-  readonly outcome: ActionOutcome | null;
+import type { NewRun } from "../activity/activityStore.ts";
+
+type PlannedRun = Omit<NewRun, "id">;
+
+function labels(machine: Machine, repository: Repository) {
+  return {
+    machineId: machine.id,
+    machineName: machineLabel(machine),
+    repositoryKey: repository.key,
+    repositoryName: repository.label,
+  };
 }
 
 export interface BatchPlan {
@@ -72,6 +72,18 @@ function targetOf(targeted: TargetedRequest) {
       ? { _tag: "Trashed", id: target.id }
       : { _tag: "Path", path: target.path }
   ) satisfies RequestTarget;
+}
+
+function unavailable(request: TargetedRequest): NewRun["outcome"] {
+  if (targetOf(request)._tag === "Trashed") {
+    return { _tag: "Skipped", reason: { _tag: "NotInTrash" } };
+  }
+
+  if (request._tag === "RemoveWorktree") {
+    return { _tag: "Skipped", reason: { _tag: "NoSuchWorktree" } };
+  }
+
+  return { _tag: "Failed", message: "The checkout is no longer available for this action." };
 }
 
 export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest, fleet: Fleet) {
@@ -176,8 +188,7 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
     const machine = yield* findMachine(target.entry.machineId);
 
     return {
-      machine,
-      repository: target.repository,
+      ...labels(machine, target.repository),
       path: target.entry.checkout.path,
       request: actionRequest,
       outcome: actionBlocker(machine, actionRequest._tag),
@@ -198,8 +209,7 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
     }
 
     return {
-      machine,
-      repository,
+      ...labels(machine, repository),
       path: expandHome(destination.trim(), machine.info.homeDirectory),
       request: { _tag: "Clone", url, destination: destination.trim() },
       outcome: actionBlocker(machine, "Clone"),
@@ -264,15 +274,15 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
     if (others.length === 0) {
       return {
         _tag: "Checkout",
-        machineName: machineLabel(only.machine),
-        repositoryName: only.repository.label,
+        machineName: only.machineName,
+        repositoryName: only.repositoryName,
         path: only.path,
       } satisfies BatchScope;
     }
 
     return (
-      runs.every(({ machine }) => machine.id === only.machine.id)
-        ? { _tag: "Machine", machineName: machineLabel(only.machine) }
+      runs.every(({ machineId }) => machineId === only.machineId)
+        ? { _tag: "Machine", machineName: only.machineName }
         : { _tag: "All" }
     ) satisfies BatchScope;
   };
@@ -302,12 +312,27 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
 
         return { kind: "Fetch", scope: resolved.scope, runs: runs.flat() } satisfies BatchPlan;
       }),
-    Pull: ({ scope }) =>
+    Pull: ({ scope, targets }) =>
       Effect.gen(function* () {
         const resolved = yield* resolveScope(scope, "Pull");
 
-        const runs = yield* Effect.forEach(resolved.targets, (target) =>
-          runFor(target, { _tag: "Pull", path: target.entry.checkout.path }),
+        const key = (machineId: MachineId, repositoryKey: Repository["key"], path: string) =>
+          JSON.stringify([machineId, repositoryKey, path]);
+
+        const requested = new Set(
+          targets.map(({ machineId, repositoryKey, path }) => key(machineId, repositoryKey, path)),
+        );
+
+        const confirmed = resolved.targets.filter(({ repository, entry }) =>
+          requested.has(key(entry.machineId, repository.key, entry.checkout.path)),
+        );
+
+        const runs = yield* Effect.forEach(confirmed, (target) =>
+          runFor(target, {
+            _tag: "Pull",
+            path: target.entry.checkout.path,
+            repositoryKey: target.repository.key,
+          }),
         );
 
         return { kind: "Pull", scope: resolved.scope, runs } satisfies BatchPlan;
@@ -335,33 +360,53 @@ export const planBatch = Effect.fn("planBatch")(function* (request: BatchRequest
           scope: {
             _tag: "Group",
             groupName,
-            repositories: new Set(runs.map(({ repository }) => repository.key)).size,
+            repositories: new Set(runs.map(({ repositoryKey }) => repositoryKey)).size,
           },
           runs,
         } satisfies BatchPlan;
       }),
-    Targeted: ({ runs }) =>
-      Effect.gen(function* () {
-        const kind = runs[0].request._tag;
+    Targeted: ({ runs }) => {
+      const kind = runs[0].request._tag;
 
-        const planned = yield* Effect.forEach(
-          runs,
-          ({ machineId, request: targeted }: TargetedRun) =>
-            Effect.gen(function* () {
-              const machine = yield* findMachine(machineId);
-              const target = locate(machine, targeted);
+      const planned = runs.map(({ machineId, request: targeted }: TargetedRun): PlannedRun => {
+        const machine = machines.get(machineId);
 
-              return Option.map(target, (found) => ({
-                machine,
-                ...found,
-                request: targeted,
-                outcome: actionBlocker(machine, kind, requestTier(targeted)),
-              }));
-            }),
-        ).pipe(Effect.map((found) => found.flatMap((run) => Option.toArray(run))));
+        const found =
+          machine === undefined ? undefined : Option.getOrUndefined(locate(machine, targeted));
 
-        return { kind, scope: targetedScope(planned), runs: planned };
-      }),
+        if (machine !== undefined && found !== undefined) {
+          return {
+            ...labels(machine, found.repository),
+            path: targeted._tag === "RemoveWorktree" ? targeted.worktree : found.path,
+            request: targeted,
+            outcome: actionBlocker(machine, kind, requestTier(targeted)),
+          };
+        }
+
+        const target = targetOf(targeted);
+        const trashed = target._tag === "Trashed";
+
+        return {
+          machineId,
+          machineName: machine === undefined ? "Removed machine" : machineLabel(machine),
+          repositoryKey: null,
+          repositoryName: trashed ? "Missing trash item" : "Missing checkout",
+          path:
+            targeted._tag === "RemoveWorktree"
+              ? targeted.worktree
+              : trashed
+                ? target.id
+                : target.path,
+          request: targeted,
+          outcome:
+            machine === undefined
+              ? { _tag: "Failed", message: "This machine is no longer in the fleet." }
+              : unavailable(targeted),
+        };
+      });
+
+      return Effect.succeed({ kind, scope: targetedScope(planned), runs: planned });
+    },
   });
 
   const { runs } = plan;

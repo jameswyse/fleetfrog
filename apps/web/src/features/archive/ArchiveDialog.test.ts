@@ -38,7 +38,7 @@ test("archiving from a worktree previews every move and submits only the main ch
   const scene = HtmlScene.start(ArchiveDialog, configured);
 
   for (const text of [
-    "all its worktrees",
+    "its main checkout",
     "/Users/dev/Archive/shop",
     "/Users/dev/Archive/shop-feature",
     "/Users/dev/Archive/shop-orphan",
