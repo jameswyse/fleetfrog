@@ -6,7 +6,7 @@ An agent run with `FLEETFROG_INSTANCE` set, such as `dev`, is a separate instanc
 
 ## Build and install
 
-For a new machine, follow the [release installation instructions](../../README.md#add-a-machine). If you are replacing the TypeScript agent, build from source as shown below so you can check the pairing first. The release installer can restart an existing service as soon as it installs the binary.
+For a released hub, follow the [installation instructions](../../README.md#add-a-machine). For a source build, use the same revision as the hub.
 
 Building needs a Rust toolchain (`rustup` installs one) as well as pnpm. pnpm resolves and vendors the crates, so run `pnpm install` before building:
 
@@ -15,15 +15,12 @@ pnpm install
 pnpm --filter @fleetfrog/agent-rs build
 ```
 
-Run the following commands as the account that will run the service. If you are replacing the TypeScript agent, keep the same account and `FLEETFROG_INSTANCE` setting for every command. For example, run `export FLEETFROG_INSTANCE=dev` for an instance named `dev`. Leave the variable unset for the default instance.
+Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_INSTANCE` setting for every command. For a new machine, [pair the agent](../../docs/hosting.md#pair-a-machine) using `apps/agent-rs/dist/fleetfrog` in place of `fleetfrog`. Check the pairing and start the service.
 
 ```sh
 apps/agent-rs/dist/fleetfrog status
+apps/agent-rs/dist/fleetfrog service install
 ```
-
-If the machine was already paired, check that the hub, machine ID and allowed actions match before continuing. If the pairing is missing, check the account and instance name first. Only a new machine needs `apps/agent-rs/dist/fleetfrog pair ffp1_…`.
-
-Run `apps/agent-rs/dist/fleetfrog service install` to install or replace the service. The Rust agent reuses the existing pairing, policy, audit log, archive records and trash.
 
 Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent-rs/dist/fleetfrog service install` again to restart it.
 

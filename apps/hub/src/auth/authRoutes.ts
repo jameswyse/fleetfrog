@@ -1,4 +1,13 @@
-import { Duration, Effect, Layer, Option, Result, Schema, SubscriptionRef } from "effect";
+import {
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  SubscriptionRef,
+} from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import {
@@ -14,6 +23,12 @@ import { Email, isSignInOn } from "@fleetfrog/protocol/domain/user";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { clientAddress, tailscaleIdentity } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
+import {
+  httpStorage,
+  isStorageError,
+  logStorageFailure,
+  type StorageError,
+} from "../persistence/storageFailure.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -24,7 +39,10 @@ import { checkPassword, hashPassword } from "./passwords.ts";
 import { ProviderIconStore } from "./providerIcon.ts";
 import { UserStore } from "./userStore.ts";
 
+import type { Cookies, HttpBody } from "effect/http";
+
 import type { SignInMethods } from "@fleetfrog/protocol/dashboard/auth";
+import type { EmailTaken, LastAdmin, UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { AuthSettings, SignInSwitches, UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { OidcFailure, OidcIntent } from "./oidcSignIn.ts";
@@ -45,6 +63,33 @@ function cookieOptions(request: HttpServerRequest.HttpServerRequest) {
 }
 
 const forbidden = HttpServerResponse.text("Forbidden.", { status: 403 });
+
+function authResponse<R>(
+  effect: Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    | StorageError
+    | UserNotFound
+    | EmailTaken
+    | LastAdmin
+    | Cookies.CookiesError
+    | HttpBody.HttpBodyError,
+    R
+  >,
+) {
+  return effect.pipe(
+    httpStorage,
+    Effect.catchTag(["UserNotFound", "EmailTaken", "LastAdmin"], () =>
+      Effect.succeed(
+        HttpServerResponse.text("The account changed. Refresh and try again.", { status: 409 }),
+      ),
+    ),
+    Effect.catchTag(["CookiesError", "HttpBodyError"], (error) =>
+      Effect.logError("Could not build the sign-in response", error._tag).pipe(
+        Effect.as(HttpServerResponse.empty({ status: 500 })),
+      ),
+    ),
+  );
+}
 
 const decodeEmail = Schema.decodeUnknownOption(Email);
 
@@ -76,7 +121,7 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
     return Session.cases.SignedOut.make({ methods });
   }
 
-  const user = yield* users.find(userId).pipe(Effect.flatMap(users.describe), Effect.orDie);
+  const user = yield* users.find(userId).pipe(Effect.flatMap(users.describe));
 
   return Session.cases.SignedIn.make({
     methods,
@@ -122,7 +167,7 @@ const session = HttpRouter.add(
     }
 
     return response;
-  }).pipe(Effect.orDie),
+  }).pipe(authResponse),
 );
 
 const login = HttpRouter.add(
@@ -149,6 +194,7 @@ const login = HttpRouter.add(
     }
 
     const { email, password } = body.value;
+    const user = yield* users.findByEmail(email);
     const attempt = { email, address: Option.getOrElse(clientAddress(request), () => "") };
     const wait = yield* throttle.reserve(attempt);
 
@@ -161,8 +207,6 @@ const login = HttpRouter.add(
       );
     }
 
-    const user = yield* users.findByEmail(email);
-
     const valid = yield* checkPassword({
       password,
       hash: Option.match(user, { onNone: () => null, onSome: (found) => found.passwordHash }),
@@ -173,6 +217,7 @@ const login = HttpRouter.add(
     }
 
     const sessions = yield* DashboardSessions;
+    yield* throttle.succeeded(attempt);
     const verified = user.value;
 
     const token = yield* auth.modifyEffect((latest) =>
@@ -189,10 +234,8 @@ const login = HttpRouter.add(
       return yield* failureJson(LoginFailure.cases.InvalidCredentials.make({}), { status: 401 });
     }
 
-    yield* throttle.succeeded(attempt);
-
     return yield* signedInResponse({ userId: verified.id, token });
-  }).pipe(Effect.orDie),
+  }).pipe(authResponse),
 );
 
 const logout = HttpRouter.add(
@@ -206,7 +249,7 @@ const logout = HttpRouter.add(
       return forbidden;
     }
 
-    const viewer = yield* sessions.viewer(request.headers).pipe(Effect.option);
+    const viewer = yield* sessions.optionalViewer(request.headers);
 
     if (Option.isSome(viewer) && viewer.value._tag === "SignedIn") {
       yield* sessions.end(viewer.value.sessionHash);
@@ -217,7 +260,7 @@ const logout = HttpRouter.add(
       sessionCookie,
       cookieOptions(request),
     );
-  }).pipe(Effect.orDie),
+  }).pipe(authResponse),
 );
 
 function refuse(reason: string) {
@@ -296,10 +339,12 @@ const tailscaleSignIn = HttpRouter.add(
       )
       .pipe(Effect.result);
 
-    return Result.isFailure(result)
-      ? refuse(result.failure)
-      : yield* signedInResponse(result.success);
-  }).pipe(Effect.orDie),
+    if (Result.isFailure(result)) {
+      return Predicate.isString(result.failure) ? refuse(result.failure) : yield* result.failure;
+    }
+
+    return yield* signedInResponse(result.success);
+  }).pipe(authResponse),
 );
 
 const noOtherWayIn = "Turn on another way of signing in first, or turn sign-in off.";
@@ -362,7 +407,7 @@ const changeMethods = HttpRouter.add(
       return forbidden;
     }
 
-    const viewer = yield* sessions.viewer(request.headers).pipe(Effect.option);
+    const viewer = yield* sessions.optionalViewer(request.headers);
 
     if (Option.isNone(viewer) || viewerRole(viewer.value) !== "admin") {
       return forbidden;
@@ -392,7 +437,13 @@ const changeMethods = HttpRouter.add(
 
     const turnOn = Effect.fnUntraced(function* <R>(
       method: keyof SignInSwitches,
-      prepare: (latest: AuthSettings) => Effect.Effect<UserId | null, string, R>,
+      prepare: (
+        latest: AuthSettings,
+      ) => Effect.Effect<
+        UserId | null,
+        string | StorageError | EmailTaken | LastAdmin | UserNotFound,
+        R
+      >,
     ) {
       const enabled = yield* auth
         .modifyEffect((latest) =>
@@ -401,7 +452,9 @@ const changeMethods = HttpRouter.add(
               return yield* Effect.fail(forbidden);
             }
 
-            const userId = yield* prepare(latest).pipe(Effect.mapError(refuse));
+            const userId = yield* prepare(latest).pipe(
+              Effect.mapError((error) => (Predicate.isString(error) ? refuse(error) : error)),
+            );
 
             if (!isSignInOn(latest)) {
               yield* sessions.endAll;
@@ -416,7 +469,9 @@ const changeMethods = HttpRouter.add(
         .pipe(Effect.result);
 
       if (Result.isFailure(enabled)) {
-        return enabled.failure;
+        return HttpServerResponse.isHttpServerResponse(enabled.failure)
+          ? enabled.failure
+          : yield* enabled.failure;
       }
 
       return enabled.success === null ? yield* current : yield* signedInResponse(enabled.success);
@@ -434,7 +489,7 @@ const changeMethods = HttpRouter.add(
               return [forbidden, latest] as const;
             }
 
-            const self = yield* users.find(signedIn.userId).pipe(Effect.orDie);
+            const self = yield* users.find(signedIn.userId);
 
             const reason = lockoutReason(latest, self, method, {
               tailscaleAvailable: config.dashboardSocket !== null,
@@ -459,27 +514,30 @@ const changeMethods = HttpRouter.add(
 
     switch (change._tag) {
       case "TurnOff": {
-        if (auth.requiresSignIn) {
-          return refuse("This hub stores private projects. Keep sign-in on.");
-        }
-
-        const turnedOff = yield* auth.modifyEffect((latest) =>
+        const refusal = yield* auth.modifyEffect((latest) =>
           Effect.gen(function* () {
             if (!(yield* stillAuthorised)) {
-              return [false, latest] as const;
+              return [forbidden, latest] as const;
+            }
+
+            if (yield* auth.requiresSignIn) {
+              return [
+                refuse("This hub stores private projects. Keep sign-in on."),
+                latest,
+              ] as const;
             }
 
             yield* sessions.endAll;
 
             return [
-              true,
+              null,
               { ...latest, passwords: false, provider: false, tailscale: false },
             ] as const;
           }),
         );
 
-        if (!turnedOff) {
-          return forbidden;
+        if (refusal !== null) {
+          return refusal;
         }
 
         return yield* HttpServerResponse.expireCookie(
@@ -497,28 +555,24 @@ const changeMethods = HttpRouter.add(
             const existing = yield* users.findByEmail(change.email);
 
             if (Option.isNone(existing)) {
-              const user = yield* users
-                .create({
-                  email: change.email,
-                  displayName: change.displayName,
-                  role: "admin",
-                  passwordHash,
-                })
-                .pipe(Effect.orDie);
+              const user = yield* users.create({
+                email: change.email,
+                displayName: change.displayName,
+                role: "admin",
+                passwordHash,
+              });
 
               return isSignInOn(latest) ? null : user.id;
             }
 
             const userId = existing.value.id;
-            yield* users
-              .update({
-                userId,
-                email: change.email,
-                displayName: change.displayName,
-                role: "admin",
-              })
-              .pipe(Effect.orDie);
-            yield* users.setPasswordHash({ userId, passwordHash }).pipe(Effect.orDie);
+            yield* users.update({
+              userId,
+              email: change.email,
+              displayName: change.displayName,
+              role: "admin",
+            });
+            yield* users.setPasswordHash({ userId, passwordHash });
 
             if (signedIn !== null) {
               yield* sessions.endForUser(userId, { except: signedIn.sessionHash });
@@ -586,24 +640,20 @@ const changeMethods = HttpRouter.add(
         return unknown;
       }
     }
-  }).pipe(Effect.orDie),
+  }).pipe(authResponse),
 );
 
 const oidcStateCookie = "fleetfrog_oidc_state";
 
-function failed({ intent, kind, detail }: Pick<OidcFailure, "intent" | "kind" | "detail">) {
+function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind" | "detail">) {
   const page = intent === "Activate" ? "/settings/authentication" : "/login";
 
   return Effect.logWarning("Sign-in through the provider didn't work").pipe(
-    Effect.annotateLogs({ intent, kind, reason: detail }),
+    Effect.annotateLogs({ intent, kind }),
     Effect.as(
       HttpServerResponse.redirect(`${page}?${new URLSearchParams({ failure: kind }).toString()}`),
     ),
   );
-}
-
-function logSignInFailure() {
-  return Effect.logError("Sign-in through the provider failed.");
 }
 
 const toProvider = Effect.fnUntraced(function* (request: {
@@ -644,7 +694,7 @@ const oidcStart = HttpRouter.add(
       intent: "SignIn",
       redirect: localPath(new URL(request.url, "http://hub").searchParams.get("redirect")),
     });
-  }).pipe(Effect.orDie, Effect.tapCause(logSignInFailure)),
+  }).pipe(authResponse),
 );
 
 const oidcActivate = HttpRouter.add(
@@ -655,8 +705,8 @@ const oidcActivate = HttpRouter.add(
     const auth = yield* AuthSettingsStore;
 
     const viewer = yield* DashboardSessions.use((sessions) =>
-      sessions.viewer(request.headers),
-    ).pipe(Effect.option);
+      sessions.optionalViewer(request.headers),
+    );
 
     if (
       isCrossOrigin(request) ||
@@ -668,7 +718,7 @@ const oidcActivate = HttpRouter.add(
     }
 
     return yield* toProvider({ intent: "Activate", redirect: "/settings/authentication" });
-  }).pipe(Effect.orDie, Effect.tapCause(logSignInFailure)),
+  }).pipe(authResponse),
 );
 
 const oidcCallback = HttpRouter.add(
@@ -690,7 +740,16 @@ const oidcCallback = HttpRouter.add(
     const finished = yield* provider.finish({ url: request.url }).pipe(Effect.result);
 
     if (Result.isFailure(finished)) {
-      return yield* failed(finished.failure);
+      return yield* isStorageError(finished.failure)
+        ? logStorageFailure(finished.failure).pipe(
+            Effect.as(
+              HttpServerResponse.text(
+                "The hub couldn't access its data. Return to the FleetFrog page where you started and try again.",
+                { status: 503 },
+              ),
+            ),
+          )
+        : failed(finished.failure);
     }
 
     const { token, redirect } = finished.success;
@@ -706,7 +765,7 @@ const oidcCallback = HttpRouter.add(
       ...cookieOptions(request),
       path: "/auth/oidc",
     });
-  }).pipe(Effect.orDie, Effect.tapCause(logSignInFailure)),
+  }).pipe(authResponse),
 );
 
 const avatars = HttpRouter.add(
@@ -730,7 +789,7 @@ const avatars = HttpRouter.add(
           },
         }),
     });
-  }),
+  }).pipe(httpStorage),
 );
 
 const providerIcon = HttpRouter.add(
@@ -754,7 +813,7 @@ const providerIcon = HttpRouter.add(
           },
         }),
     });
-  }),
+  }).pipe(httpStorage),
 );
 
 export const AuthRoutes = Layer.mergeAll(

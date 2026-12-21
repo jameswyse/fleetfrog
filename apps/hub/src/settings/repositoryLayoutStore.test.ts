@@ -28,7 +28,8 @@ describe("RepositoryLayoutStore", () => {
 
         assert.equal(results.filter(Result.isSuccess).length, 1);
         const conflict = results.find(Result.isFailure);
-        assert.deepEqual(conflict?.failure.current, yield* layouts.get(null));
+        assert(conflict?.failure._tag === "RepositoryLayoutChanged");
+        assert.deepEqual(conflict.failure.current, yield* layouts.get(null));
       }).pipe(Effect.provide(Fresh)),
     ),
   );
@@ -43,6 +44,7 @@ describe("RepositoryLayoutStore", () => {
 
         const conflict = yield* layouts.save(null, defaultRepositoryLayout, 0).pipe(Effect.flip);
 
+        assert(conflict._tag === "RepositoryLayoutChanged");
         assert.deepEqual(conflict.current, { layout: pinned, revision: 1 });
         assert.deepEqual(yield* layouts.get(null), { layout: pinned, revision: 1 });
       }).pipe(Effect.provide(Fresh)),

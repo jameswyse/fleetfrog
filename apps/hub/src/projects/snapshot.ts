@@ -2,11 +2,10 @@ import { DateTime, Order } from "effect";
 
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
-
-import type { SavedProject } from "./model.ts";
 
 export function snapshot(
   saved: readonly SavedProject[],

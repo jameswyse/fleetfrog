@@ -17,7 +17,7 @@ import { DashboardHandlers } from "./dashboard/dashboardHandlers.ts";
 import { demoMachines } from "./demo/demoFleetData.ts";
 import { machineInfo } from "./demo/demoWorld.ts";
 import { HubServices } from "./hubServices.ts";
-import { HubTracing } from "./hubTracing.ts";
+import { diagnostic, HubTracing } from "./hubTracing.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { testHubConfig } from "./testHubConfig.ts";
 import { readSpans, traceReceiver } from "./traceReceiver.testSupport.ts";
@@ -112,8 +112,13 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { bodies, tracing } = yield* traceReceiver;
+      yield* Effect.void.pipe(
+        Effect.withSpan("RenameMachine", { kind: "server" }),
+        Effect.provide(tracing),
+      );
       yield* Effect.die(new Error("private-input")).pipe(
-        Effect.withSpan("RenameMachine", {
+        Effect.withSpan("RenamedOperation", {
+          ...diagnostic("rename"),
           kind: "server",
           parent: Tracer.externalSpan({ traceId: "private-trace", spanId: "private-parent" }),
         }),
@@ -121,7 +126,8 @@ test(
         Effect.provide(tracing),
       );
       const body = bodies.join("");
-      assert(body.includes("RenameMachine"));
+      assert(body.includes("RenamedOperation"));
+      assert(!body.includes("RenameMachine"));
       assert(!/private-|exception|stacktrace/.test(body));
     }),
   ),
@@ -187,7 +193,10 @@ test(
       };
 
       yield* Effect.forEach([Effect.void, Effect.interrupt], (operation) =>
-        operation.pipe(Effect.withSpan("History.request", { attributes }), Effect.exit),
+        operation.pipe(
+          Effect.withSpan("History.request", { ...diagnostic("historyRequest"), attributes }),
+          Effect.exit,
+        ),
       ).pipe(Effect.provide(tracing));
       assert.deepEqual(
         readSpans(bodies).map((span) => span.name),
@@ -221,7 +230,10 @@ test(
 
       assert(server.address._tag !== "UnixPathAddress");
       const tracing = tracingWith({ FLEETFROG_TRACE_PORT: String(server.address.port) });
-      yield* Effect.void.pipe(Effect.withSpan("History.request"), Effect.provide(tracing));
+      yield* Effect.void.pipe(
+        Effect.withSpan("History.request", diagnostic("historyRequest")),
+        Effect.provide(tracing),
+      );
       assert.equal(attempts, 2);
     }),
   ),

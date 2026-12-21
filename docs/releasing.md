@@ -1,6 +1,6 @@
 # Releasing
 
-FleetFrog is in beta, so versions stay below 1.0. Every package shares one version, which [changesets](https://github.com/changesets/changesets) bumps.
+Every package shares one version, which [changesets](https://github.com/changesets/changesets) bumps.
 
 Agents update to their hub's version and never past it, so every release ships the hub image and the agent binaries together, even when only one of them changed. `fleetfrog update` and the dashboard's update buttons download the agent from the GitHub release named after the hub's version.
 
@@ -14,7 +14,7 @@ Describe each change people will notice in a changeset, naming the packages it c
 pnpm changeset --patch @fleetfrog/web -m 'Centre rows in the repository grid.'
 ```
 
-Choose `minor` for a change that breaks something, such as a protocol change that needs the hub updated before the agents or a change to how the hub or agent stores data. Choose `patch` for everything else. Changesets raises every package to the highest bump among the pending changesets.
+Use `major` for breaking changes, `minor` for new features and `patch` for fixes. Changesets raises every package to the highest bump among the pending changesets.
 
 ## Releasing a version
 
@@ -24,13 +24,14 @@ Merging it releases the version. The workflow then:
 
 1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, and for macOS on Apple silicon. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself.
 2. Builds the hub image for `linux/amd64` and `linux/arm64`.
-3. Once every build passes, tags the image `ghcr.io/jameswyse/fleetfrog-hub` with the full version and the minor version. PostgreSQL releases leave `latest` on the SQLite image so existing Compose installations can still start. Keep PostgreSQL releases on a separate minor line from `0.11`, which the Compose files and demo use.
-4. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its `v0.1.3` tag, with the three agent binaries, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
-5. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
+3. Once every build passes, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
+4. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its version tag, such as `v1.0.0`, with the three agent binaries, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
+5. Tags the same image digest with the minor version, such as `1.0`, and `latest`.
+6. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
-The workflow publishes PostgreSQL releases by version with `--latest=false`. Keep GitHub's `releases/latest` on the same SQLite release as the default hub image. The [website](../apps/site/README.md) and existing SQLite pairing screens use that link to install agents. The release workflow supplies `VITE_FLEETFROG_RELEASE_VERSION` when it builds the image. The pairing screen offers that installer and agent only when the connected hub reports the same version. For a source build, [build the agent from the same revision](hosting.md#pair-a-trial-agent-alongside-0x).
+The workflow marks the GitHub release as Latest. The [website](../apps/site/README.md) links to its binaries. [Hosting](hosting.md) pins the hub image to the checkout tag and the dashboard pins the installer and agent to the hub version. Check that the first Version packages pull request sets every package to `1.0.0` before merging it.
 
-Before publishing another SQLite patch, update both the default hub image and the GitHub release marked Latest together. The PostgreSQL workflow leaves both unchanged.
+If image tagging or the website update fails after the GitHub release exists, rerun the failed promotion job before publishing another release.
 
 If a build fails, push a fix to `main` without a changeset. That push releases the same version, since it has no GitHub release yet. Rerunning the failed jobs also works when the failure was temporary.
 
@@ -40,12 +41,12 @@ The workflow attests where each binary and the image came from. Check them with 
 
 ```sh
 gh attestation verify fleetfrog-linux-x86_64 --repo jameswyse/fleetfrog
-gh attestation verify oci://ghcr.io/jameswyse/fleetfrog-hub:0.1.3 --repo jameswyse/fleetfrog
+gh attestation verify oci://ghcr.io/jameswyse/fleetfrog-hub:1.0.0 --repo jameswyse/fleetfrog
 ```
 
 ## The signing key
 
-Each release signs its `SHA256SUMS` with an OpenSSH ed25519 key, in the namespace `fleetfrog-release`. The install script and the agent check that signature before they trust the checksums, so someone who can replace a release's files still can't make them install another binary. Releases from before 0.5.3 aren't signed, and the install script skips the check when `FLEETFROG_VERSION` names one of them.
+Each release signs its `SHA256SUMS` with an OpenSSH ed25519 key, in the namespace `fleetfrog-release`. The install command trusts the installer it downloads from GitHub. The installer and the agent verify the signature before using the checksums to check a downloaded binary.
 
 The private key is the repository secret `RELEASE_SIGNING_KEY`, which holds the contents of the private key file. The public key is:
 
@@ -53,7 +54,7 @@ The private key is the repository secret `RELEASE_SIGNING_KEY`, which holds the 
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse
 ```
 
-It's embedded in [`install.sh`](../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent-rs/src/update/signature.rs`](../apps/agent-rs/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret fails the release before anything is published.
+It's embedded in [`install.sh`](../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent-rs/src/update/signature.rs`](../apps/agent-rs/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret stops the GitHub release and leaves the moving image tags unchanged.
 
 Keep a backup of the private key. If it's lost, agents already installed can't check a release signed with a new key, so they can't update themselves until they're installed again with the install script that carries the new key.
 

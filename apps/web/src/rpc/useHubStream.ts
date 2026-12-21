@@ -2,9 +2,8 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { Cause, Effect, Fiber, Result, Stream } from "effect";
 
-import { describeCause, useHubClient } from "./hubConnection.ts";
-
-import type { DashboardClient, DashboardError } from "./hubConnection.ts";
+import { describeCause, type DashboardClient, type DashboardError } from "./dashboardClient.ts";
+import { useHubClient } from "./hubConnection.ts";
 
 export type StreamState<A> =
   | { readonly _tag: "Loading" }

@@ -1,23 +1,92 @@
-import { InMemory } from "@alchemy.run/domain/InMemory";
-import { Cause, Context, Effect, Layer, Option, Schedule } from "effect";
+import { hash } from "node:crypto";
 
+import { InMemory } from "@alchemy.run/domain/InMemory";
+import { Cause, Context, Effect, Layer, Option, Schedule, Struct } from "effect";
+
+import { AddReference } from "@fleetfrog/domain/Project/AddReference.command";
+import { CorrectRepository } from "@fleetfrog/domain/Project/CorrectRepository.command";
+import { CreateProject } from "@fleetfrog/domain/Project/CreateProject.command";
+import { DeleteProject } from "@fleetfrog/domain/Project/DeleteProject.command";
+import { EditReference } from "@fleetfrog/domain/Project/EditReference.command";
+import { EraseProject } from "@fleetfrog/domain/Project/EraseProject.rewrite";
+import { LinkRepository } from "@fleetfrog/domain/Project/LinkRepository.command";
+import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
+import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
+import { projectKey } from "@fleetfrog/domain/Project/Project.id";
+import { RemoveReference } from "@fleetfrog/domain/Project/RemoveReference.command";
+import { RenameProject } from "@fleetfrog/domain/Project/RenameProject.command";
+import { UnlinkRepository } from "@fleetfrog/domain/Project/UnlinkRepository.command";
+import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
+import { ProjectVisible } from "@fleetfrog/domain/ProjectVisible.context";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
 import { HubConfig } from "../hubConfig.ts";
-import {
-  EditProject,
-  Handlers,
-  OwnerProjects,
-  ProjectRecord,
-  Projects,
-  pathLinkId,
-  projectKey,
-} from "./model.ts";
+import { diagnostic } from "../hubTracing.ts";
+import { clusterLayer } from "./cluster.ts";
 
+import type { CommandIdReused } from "@alchemy.run/domain";
+
+import type { DuplicateLink } from "@fleetfrog/domain/Project/DuplicateLink.rejection";
+import type { LinkMissing } from "@fleetfrog/domain/Project/LinkMissing.rejection";
+import type { ProjectMissing } from "@fleetfrog/domain/Project/ProjectMissing.rejection";
+import type { RevisionConflict } from "@fleetfrog/domain/Project/RevisionConflict.rejection";
+import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
-import type { SavedProject } from "./model.ts";
+const ownerKey = (owner: UserId) => hash("sha256", owner);
+export type EditFailure =
+  | ProjectError
+  | CommandIdReused
+  | ProjectMissing
+  | LinkMissing
+  | DuplicateLink
+  | RevisionConflict;
+
+function commandFor(user: UserId, edit: ProjectCommand) {
+  const address = { owner: ownerKey(user), projectId: edit.projectId };
+
+  switch (edit._tag) {
+    case "Create":
+      return new CreateProject({ ...address, name: edit.name });
+    case "Delete":
+      return new DeleteProject({ ...address, revision: edit.revision });
+    case "Rename":
+      return new RenameProject({ ...address, name: edit.name, revision: edit.revision });
+    case "Link":
+      return new LinkRepository({
+        ...address,
+        link: Struct.omit(edit, ["_tag", "projectId", "commandId"]),
+      });
+    case "Correct":
+      return new CorrectRepository({
+        ...address,
+        revision: edit.revision,
+        link: Struct.omit(edit, ["_tag", "projectId", "commandId", "revision"]),
+      });
+    case "Unlink":
+      return new UnlinkRepository({ ...address, revision: edit.revision, linkId: edit.linkId });
+    case "AddReference":
+      return new AddReference({
+        ...address,
+        reference: Struct.omit(edit, ["_tag", "projectId", "commandId"]),
+      });
+    case "EditReference":
+      return new EditReference({
+        ...address,
+        revision: edit.revision,
+        reference: Struct.omit(edit, ["_tag", "projectId", "commandId", "revision"]),
+      });
+    case "RemoveReference":
+      return new RemoveReference({ ...address, revision: edit.revision, linkId: edit.linkId });
+
+    default: {
+      const exhaustive: never = edit;
+
+      return exhaustive;
+    }
+  }
+}
 
 export class ProjectStore extends Context.Service<
   ProjectStore,
@@ -28,22 +97,21 @@ export class ProjectStore extends Context.Service<
     readonly execute: (
       owner: UserId,
       edit: ProjectCommand,
-    ) => Effect.Effect<ProjectReceipt, ProjectError>;
+    ) => Effect.Effect<ProjectReceipt, EditFailure>;
   }
 >()("fleetfrog/ProjectStore") {}
 
 const unavailable = new ProjectError({ reason: "Unavailable" });
-const conflict = new ProjectError({ reason: "Conflict" });
 
 export const domainStore = Layer.effect(ProjectStore)(
   Effect.gen(function* () {
-    const records = yield* ProjectRecord;
+    const records = yield* Project;
     const view = yield* OwnerProjects;
 
     const list = Effect.fn("Projects.list")(
       function* (owner: UserId) {
         const { complete } = yield* view.history;
-        const projects = yield* view.get(owner).pipe(Effect.mapError(() => unavailable));
+        const projects = yield* view.get(ownerKey(owner)).pipe(Effect.mapError(() => unavailable));
 
         if (!complete) {
           return yield* unavailable;
@@ -58,7 +126,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       list,
       exists: Effect.fn("Projects.exists")(
         function* (owner, projectId) {
-          const current = yield* records.get(projectKey(owner, projectId));
+          const current = yield* records.get(projectKey(ownerKey(owner), projectId));
 
           return current !== null && current !== "deleted";
         },
@@ -76,7 +144,7 @@ export const domainStore = Layer.effect(ProjectStore)(
           yield* Effect.forEach(
             projects,
             Effect.fnUntraced(function* ({ projectId, revision }) {
-              const current = yield* records.get(projectKey(owner, projectId));
+              const current = yield* records.get(projectKey(ownerKey(owner), projectId));
 
               return yield* current !== "deleted" && current?.revision === revision
                 ? Effect.void
@@ -90,42 +158,49 @@ export const domainStore = Layer.effect(ProjectStore)(
         Effect.timeout("5 seconds"),
         Effect.mapError(() => unavailable),
       ),
-      execute: Effect.fn("Projects.commit")(function* (owner, edit) {
+      execute: Effect.fn(
+        "Projects.commit",
+        diagnostic("commit"),
+      )(function* (owner, edit) {
         const { projectId, commandId } = edit;
 
-        const pathId = pathLinkId(edit);
+        const send = records.send(commandFor(owner, edit), { commandId });
 
-        if (pathId) {
-          const current = yield* records.get(projectKey(owner, projectId));
+        const receipt = yield* send.pipe(
+          Effect.provideService(ProjectVisible, false),
+          Effect.catchTag("ProjectNotVisible", () =>
+            Effect.gen(function* () {
+              if (!(yield* list(owner)).some((item) => item.projectId === projectId)) {
+                return yield* unavailable;
+              }
 
-          if (!current || current === "deleted") {
-            return yield* conflict;
-          }
-
-          if (
-            current.awaitingFirstPath &&
-            (edit._tag === "EditReference" ||
-              !current.references.some(({ linkId }) => linkId === pathId)) &&
-            !current.retired.includes(pathId) &&
-            !(yield* list(owner)).some((item) => item.projectId === projectId)
-          ) {
-            return yield* unavailable;
-          }
-        }
-
-        const receipt = yield* records
-          .send(new EditProject({ owner, edit }), { commandId })
-          .pipe(Effect.mapError(() => conflict));
+              return yield* send.pipe(
+                Effect.provideService(ProjectVisible, true),
+                Effect.catchTag("ProjectNotVisible", () => Effect.fail(unavailable)),
+              );
+            }),
+          ),
+        );
 
         const saved = { projectId, commandId, revision: receipt.version };
 
-        if (receipt.events.length === 0) {
+        if (edit._tag !== "Delete" && receipt.events.length === 0) {
           return { ...saved, status: "Unchanged" as const };
         }
 
-        const status = yield* view.get(owner, { atLeast: receipt, timeout: "2 seconds" }).pipe(
+        const status = yield* Effect.gen(function* () {
+          yield* view.get(ownerKey(owner), { atLeast: receipt, timeout: "2 seconds" });
+
+          if (edit._tag === "Delete") {
+            yield* records.rewritten({
+              stream: receipt.stream,
+              rewriteId: EraseProject.rewriteName,
+              changed: receipt.version,
+            });
+          }
+        }).pipe(
           Effect.timeout("2 seconds"),
-          Effect.withSpan("Projects.view"),
+          Effect.withSpan("Projects.view", diagnostic("step")),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterrupts(cause),
             () => Effect.fail(unavailable),
@@ -148,7 +223,7 @@ export const configuredStore = Layer.unwrap(
 
     const platform =
       projects === "cluster"
-        ? (yield* Effect.promise(() => import("./cluster.ts"))).clusterLayer
+        ? clusterLayer
         : Projects.layer(Handlers).pipe(Layer.provide(InMemory));
 
     return domainStore.pipe(Layer.provide(platform));

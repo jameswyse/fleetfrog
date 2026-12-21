@@ -1,6 +1,6 @@
 # Import and search synthetic Codex and Claude Code history
 
-Use a fresh v1 test installation with Projects enabled, a paired test machine and a linked checkout. Keep the machine's home, agent config and both sets of session files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
+Use a fresh v1 test installation with a paired test machine and a linked checkout. Keep the machine's home, agent config and both sets of session files in a private disposable directory. Use a signed-in owner's cookie file and a dedicated Projects reader grant. The [Projects walkthrough](projects-prototype.md) shows how to obtain both.
 
 Run these Bash commands from the checkout root. Set `trial` to the absolute path of the private directory, `FLEETFROG_HUB_URL` to the hub origin and `project` to the selected project ID. Keep the cookie file and grant JSON at `$trial/cookies` and `$trial/reader`.
 
@@ -41,7 +41,7 @@ The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-read
 
 ## Preview and import on the paired machine
 
-After a hub upgrade, [rebuild the trial agent](../hosting.md#pair-a-trial-agent-alongside-0x) before uploading. Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
+After a hub upgrade, [rebuild the trial agent](../../apps/agent-rs/README.md#build-and-install) before uploading. Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
 
 ```sh
 test -n "${trial:?Set trial to the private directory}"

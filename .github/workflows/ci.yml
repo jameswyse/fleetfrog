@@ -13,6 +13,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  invariants:
+    name: Project invariants
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1
+      - run: pnpm --filter @fleetfrog/domain test:invariants
+
   verify:
     name: Verify
     runs-on: ubuntu-24.04
@@ -31,6 +42,42 @@ jobs:
         with:
           workspaces: apps/agent-rs -> target
       - run: pnpm verify --concurrency=1
+
+  e2e:
+    name: Deterministic e2e
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+        working-directory: apps/agent-rs
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/agent-rs -> target
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm test:e2e:deterministic
+      - name: Save browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: deterministic-e2e-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .e2e/runs/*/summary.md
+            .e2e/runs/*/results/**
+            /tmp/fleetfrog-e2e-*/hub.log
+            /tmp/fleetfrog-e2e-*/agent.log
+            /tmp/fleetfrog-e2e-*/second-agent.log
 
   agents-macos:
     name: Agents on macOS

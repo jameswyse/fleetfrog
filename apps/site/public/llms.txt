@@ -2,39 +2,22 @@
 
 > FleetFrog is a free, open-source (MIT), self-hosted dashboard for the computers you develop on. An agent on each machine finds its Git repositories and reports their state to a hub, and the dashboard shows every repository against every machine: branch, uncommitted and untracked changes, stashes, commits to push or pull, and open pull requests.
 
-FleetFrog answers questions such as "what have I left uncommitted or unpushed on my other machines?" and "which machines are behind on this repository?" without checking each machine by hand. From the dashboard you can also fetch, pull, clone, switch branches and stash on any machine. It is in early beta, so expect breaking changes between 0.x versions.
+FleetFrog answers questions such as "what have I left uncommitted or unpushed on my other machines?" and "which machines are behind on this repository?" without checking each machine by hand. From the dashboard you can also fetch, pull, clone, switch branches and stash on any machine.
 
 How it fits together:
 
-- The hub serves the dashboard on port 7420 and runs in Docker. Its image, `ghcr.io/jameswyse/fleetfrog-hub`, is published for `linux/amd64` and `linux/arm64`.
-- The agent is a single Rust binary for Linux on x86-64 or ARM64 and macOS on Apple silicon. It needs Git, reads pull requests through the GitHub CLI when `gh` is signed in, and connects to the hub on port 7421 over TLS after pairing.
+- FleetFrog v1 runs the hub, Projects runner and PostgreSQL 17 on a dedicated Linux host with a private, single-node Docker Swarm. The dashboard uses an HTTPS proxy to port 17420. The hub image, `ghcr.io/jameswyse/fleetfrog-hub`, is published for `linux/amd64` and `linux/arm64`.
+- The agent is a single Rust binary for Linux on x86-64 or ARM64 and macOS on Apple silicon. It needs Git, reads pull requests through the GitHub CLI when `gh` is signed in, and connects to the hub on port 17421 over TLS after pairing.
 - The hub never sends commands. It asks for a named action on a checkout the agent reported, and the agent decides whether to run it. Each machine's owner can deny Git actions, cleanup or updates, and the agent keeps a local audit log the hub can't change.
-- Sign-in is off on a new hub. It supports email and password, OpenID Connect providers such as Authentik, and Tailscale. The hub can run on a tailnet with Tailscale Serve.
+- Sign in with the owner account created during installation. The hub supports email and password and OpenID Connect.
 
-Try it without installing anything:
+Follow the [hosting guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/hosting.md) for a fresh installation, backups, upgrades and recovery. Use the same release for the hub, dashboard and agents. Open Settings › Fleet › Pair a machine and run the install and pairing commands on that machine. Run `fleetfrog service install` to keep the agent running.
 
-```sh
-docker run --rm -p 7420:7420 -e FLEETFROG_DEMO=1 ghcr.io/jameswyse/fleetfrog-hub:0.11
-```
-
-Run the SQLite hub, then install the agent on each machine and pair it from Settings › Fleet:
-
-```sh
-curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.yaml
-docker compose up -d
-curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
-fleetfrog pair ffp1_…
-fleetfrog service install
-```
-
-## Docs
-
-- [README](https://raw.githubusercontent.com/jameswyse/fleetfrog/main/README.md): setup, configuration, Tailscale, sign-in, adding machines, updating, actions and building from source
-- [Compose file](https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.yaml): runs the hub with Docker Compose
-- [Tailscale Compose file](https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.tailscale.yaml): runs the hub on a tailnet with a Tailscale sidecar
+To try a simulated fleet, run `pnpm install --frozen-lockfile` and `pnpm demo` from a v1 checkout with pnpm, Rustup and Docker. The demo starts a temporary PostgreSQL database and prints a local dashboard address.
 
 ## Project
 
+- [README](https://github.com/jameswyse/fleetfrog/blob/website/README.md): setup, sign-in, adding machines, actions and development
 - [GitHub repository](https://github.com/jameswyse/fleetfrog): source code, issues and discussions
 - [Releases](https://github.com/jameswyse/fleetfrog/releases): agent binaries and what changed in each version
 - [Website](https://fleetfrog.dev/)

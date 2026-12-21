@@ -76,13 +76,15 @@ fn hub_replies_match_the_agent_decoders() {
     for (tag, examples) in MESSAGES.iter() {
         for error in &examples.error {
             let exit = json!({"_tag":"Failure","cause":[{"_tag":"Fail","error":error}]});
+            let failure = error["_tag"].as_str().unwrap();
             if tag == "Pair" {
-                assert!(matches!(
-                    credentials(&exit),
-                    Err(PairError::InvalidPairingCode)
-                ));
+                match (failure, credentials(&exit)) {
+                    ("InvalidPairingCode", Err(PairError::InvalidPairingCode))
+                    | ("StorageUnavailable", Err(PairError::StorageUnavailable)) => {}
+                    _ => panic!("unexpected Pair response for {failure}"),
+                }
             } else {
-                assert!(read_exit(&exit).unwrap_err().is_tagged("Unauthorised"));
+                assert!(read_exit(&exit).unwrap_err().is_tagged(failure));
             }
         }
         for reply in &examples.success {

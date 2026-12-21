@@ -17,6 +17,7 @@ import { clear, keep, set, transitionUpdate, withUpdate } from "./updateTransiti
 import type { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
 import type { UpdateTransition } from "./updateTransitions.ts";
 
 export class AgentUpdates extends Context.Service<
@@ -26,7 +27,7 @@ export class AgentUpdates extends Context.Service<
     readonly updates: SubscriptionRef.SubscriptionRef<ReadonlyMap<MachineId, AgentUpdate>>;
     readonly start: (
       machineId: MachineId,
-    ) => Effect.Effect<void, MachineNotFound | AgentNotUpdatable>;
+    ) => Effect.Effect<void, StorageError | MachineNotFound | AgentNotUpdatable>;
     readonly fail: (failure: {
       readonly machineId: MachineId;
       readonly version: string;
@@ -55,7 +56,7 @@ export class AgentUpdates extends Context.Service<
         updates,
         start: Effect.fn("AgentUpdates.start")(function* (machineId) {
           const record = yield* machines.find(machineId);
-          const agent = (yield* SubscriptionRef.get(sessions.online)).get(machineId);
+          const agent = (yield* sessions.online).get(machineId);
           const since = yield* DateTime.now;
           const claim = AgentUpdate.cases.Updating.make({ version: targetVersion, since });
 
@@ -105,7 +106,7 @@ export class AgentUpdates extends Context.Service<
           );
         }),
         fail: Effect.fn("AgentUpdates.fail")(({ machineId, version, message }) =>
-          Effect.logWarning(`The agent couldn't update to ${version}: ${message}`).pipe(
+          Effect.logWarning("The agent couldn't update.").pipe(
             Effect.annotateLogs({ machineId }),
             Effect.andThen(
               transition(machineId, (update) =>

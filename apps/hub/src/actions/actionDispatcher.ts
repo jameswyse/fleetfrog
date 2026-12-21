@@ -1,15 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  Array as Arr,
-  Context,
-  DateTime,
-  Effect,
-  Layer,
-  Queue,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Array as Arr, Context, DateTime, Effect, Layer, Queue, Stream } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
@@ -34,6 +25,7 @@ import type { Actor, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { UnfinishedRun } from "../activity/activityStore.ts";
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 export class ActionDispatcher extends Context.Service<
   ActionDispatcher,
@@ -43,14 +35,14 @@ export class ActionDispatcher extends Context.Service<
       requestedBy: Actor,
     ) => Effect.Effect<
       BatchId,
-      MachineNotFound | RepositoryNotFound | NothingToRun | NoCloneSource
+      StorageError | MachineNotFound | RepositoryNotFound | NothingToRun | NoCloneSource
     >;
-    readonly cancel: (target: CancelTarget) => Effect.Effect<void>;
+    readonly cancel: (target: CancelTarget) => Effect.Effect<void, StorageError>;
     readonly receive: (report: {
       readonly machineId: MachineId;
       readonly runId: RunId;
       readonly update: ActionUpdate;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
   }
 >()("fleetfrog/ActionDispatcher") {
   static readonly layer = Layer.effect(this)(
@@ -86,7 +78,7 @@ export class ActionDispatcher extends Context.Service<
       );
 
       const interruptLostRuns = Effect.gen(function* () {
-        const online = yield* SubscriptionRef.get(sessions.online);
+        const online = yield* sessions.online;
 
         const lost = [...dispatched].filter(
           ([, { machineId, sessionId }]) => online.get(machineId)?.sessionId !== sessionId,
@@ -110,7 +102,7 @@ export class ActionDispatcher extends Context.Service<
       });
 
       const dispatchedBatches = yield* Queue.sliding<void>(1);
-      yield* SubscriptionRef.changes(sessions.online).pipe(
+      yield* sessions.changes.pipe(
         Stream.merge(Stream.fromQueue(dispatchedBatches)),
         Stream.runForEach(() => interruptLostRuns),
         watchDatabase,

@@ -18,6 +18,8 @@ import { PollingSettings } from "../domain/polling.ts";
 import { Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
+import { RequestTrace } from "../domain/requestTrace.ts";
+import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { IntegrationSettings } from "../domain/t3Code.ts";
 import { InspectionResult } from "../domain/trash.ts";
 import {
@@ -70,7 +72,9 @@ export class Forbidden extends Schema.TaggedError<Forbidden, { readonly brand: u
 export class DashboardAuthentication extends RpcMiddleware.Service<
   DashboardAuthentication,
   { provides: CurrentViewer }
->()("fleetfrog/DashboardAuthentication", { error: Schema.Union([NotSignedIn, Forbidden]) }) {}
+>()("fleetfrog/DashboardAuthentication", {
+  error: Schema.Union([NotSignedIn, Forbidden, StorageUnavailable]),
+}) {}
 
 export class UserNotFound extends Schema.TaggedError<
   UserNotFound,
@@ -202,7 +206,7 @@ export const PairingOffer = Schema.Struct({
 });
 export type PairingOffer = typeof PairingOffer.Type;
 
-export class DashboardRpcs extends RpcGroup.make(
+export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: Fleet, stream: true }).annotate(Access, "user"),
   Rpc.make("Refresh", { payload: { target: RefreshTarget }, error: MachineNotFound }).annotate(
     Access,
@@ -211,7 +215,9 @@ export class DashboardRpcs extends RpcGroup.make(
   Rpc.make("RenameMachine", {
     payload: { machineId: MachineId, customName: Schema.NullOr(Schema.NonEmptyString) },
     error: MachineNotFound,
-  }),
+  })
+    .annotate(RequestTrace, "rename")
+    .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("SetMachineKind", {
     payload: { machineId: MachineId, kind: Schema.NullOr(MachineKind) },
     error: MachineNotFound,
@@ -247,6 +253,9 @@ export class DashboardRpcs extends RpcGroup.make(
     error: Schema.Union([MachineNotFound, InvalidArchiveFolder]),
   }),
   Rpc.make("CreatePairingOffer", { success: PairingOffer, error: TailscaleServeUnavailable }),
+).middleware(DashboardAuthentication);
+
+export const ActivityRpcs = RpcGroup.make(
   Rpc.make("StartBatch", {
     payload: { request: BatchRequest },
     success: Schema.Struct({ batchId: BatchId }),
@@ -274,6 +283,9 @@ export class DashboardRpcs extends RpcGroup.make(
     error: BatchNotFound,
     stream: true,
   }).annotate(Access, "user"),
+).middleware(DashboardAuthentication);
+
+export const AccountRpcs = RpcGroup.make(
   Rpc.make("UpdateProfile", {
     payload: { displayName: DisplayName },
     success: User,
@@ -299,6 +311,9 @@ export class DashboardRpcs extends RpcGroup.make(
     payload: { currentPassword: PasswordAttempt, newPassword: Password },
     error: Schema.Union([NotSignedIn, WrongPassword, TooManyAttempts]),
   }).annotate(Access, "user"),
+).middleware(DashboardAuthentication);
+
+export const UserRpcs = RpcGroup.make(
   Rpc.make("WatchUsers", { success: Schema.Array(User), stream: true }),
   Rpc.make("CreateUser", {
     payload: {
@@ -322,6 +337,9 @@ export class DashboardRpcs extends RpcGroup.make(
     payload: { userId: UserId },
     error: Schema.Union([UserNotFound, LastAdmin]),
   }),
+).middleware(DashboardAuthentication);
+
+export const AuthenticationRpcs = RpcGroup.make(
   Rpc.make("WatchAuthSettings", { success: AuthSettingsView, stream: true }),
   Rpc.make("SetGravatar", { payload: { enabled: Schema.Boolean } }),
   Rpc.make("SetProviderIcon", {
@@ -329,4 +347,11 @@ export class DashboardRpcs extends RpcGroup.make(
     error: InvalidIcon,
   }),
   Rpc.make("SetOidcSettings", { payload: { settings: OidcInput }, error: ProviderRejected }),
-).middleware(DashboardAuthentication) {}
+).middleware(DashboardAuthentication);
+
+export class DashboardRpcs extends FleetRpcs.merge(
+  ActivityRpcs,
+  AccountRpcs,
+  UserRpcs,
+  AuthenticationRpcs,
+) {}
