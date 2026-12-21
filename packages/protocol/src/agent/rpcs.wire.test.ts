@@ -193,7 +193,7 @@ test("the hub rejects incomplete machine, scan and action reports", () => {
       ["capabilities", "updatesItself", "agentRuntime", "system", "model", "kind", "hypervisor"],
     ],
     ["ReportInspection", ["sha"]],
-    ["ReportUsage", ["purgeableBytes", "memoryUsedBytes"]],
+    ["ReportUsage", ["cpuUsedShare", "purgeableBytes", "memoryUsedBytes"]],
     [
       "Report",
       [

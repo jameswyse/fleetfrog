@@ -1,3 +1,4 @@
+use crate::cpu_usage::CpuUsage;
 use crate::discovery::root_path;
 use crate::paths;
 use crate::process::run_tool;
@@ -633,8 +634,8 @@ async fn read_disk(folder: &str) -> Option<Disk> {
     })
 }
 
-/// Disk space for the home directory's file system, memory in use and the load average, now.
-pub async fn read_system_usage() -> SystemUsage {
+pub async fn read_system_usage(cpu: &CpuUsage) -> SystemUsage {
+    let cpu_used_share = cpu.share_since_last_read().await;
     let mut load = [0f64; 3];
 
     // SAFETY: `getloadavg` writes at most three samples.
@@ -643,6 +644,7 @@ pub async fn read_system_usage() -> SystemUsage {
     }
 
     SystemUsage {
+        cpu_used_share,
         disk: read_disk(&paths::home()).await,
         memory_used_bytes: read_memory_used().await,
         load_average: load,

@@ -8,13 +8,12 @@ import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { SideDetail, SidePanel } from "../settings/SettingsSection.ts";
 import {
-  describeDisk,
   describeProcessorCount,
+  describeUsage,
   formatMemory,
-  formatMemoryInUse,
   shortProcessorName,
 } from "./systemFormat.ts";
-import { LoadPills, UsageBar } from "./SystemMeters.ts";
+import { CpuBar, LoadPills, UsageBar } from "./SystemMeters.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -88,20 +87,8 @@ export function SystemPanel<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
           })
         : null;
 
-  const memory =
-    usage === null || usage.memoryUsedBytes === null || system.memoryBytes === 0
-      ? [
-          formatMemory(system.memoryBytes),
-          " ",
-          h.span.class("text-ink-muted").children("· use not reported yet"),
-        ]
-      : [
-          UsageBar(h, {
-            used: formatMemoryInUse(usage.memoryUsedBytes),
-            total: formatMemory(system.memoryBytes),
-            usedShare: usage.memoryUsedBytes / system.memoryBytes,
-          }),
-        ];
+  const described = usage && describeUsage(usage, system);
+  const { cpuUsedShare = null, memory = null, disk = null } = described ?? {};
 
   return SidePanel(h, {
     title: "System",
@@ -123,13 +110,24 @@ export function SystemPanel<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
           h.span.class("text-ink-muted").children(`· ${describeProcessorCount(system)}`),
         ],
       }),
-      SideDetail(h, { term: "Memory", children: memory }),
+      SideDetail(h, {
+        term: "Memory",
+        children: memory
+          ? [UsageBar(h, memory)]
+          : [
+              formatMemory(system.memoryBytes),
+              " ",
+              h.span.class("text-ink-muted").children("· use not reported yet"),
+            ],
+      }),
       SideDetail(h, {
         term: "Disk",
+        children: [disk ? UsageBar(h, disk) : "Not reported yet"],
+      }),
+      SideDetail(h, {
+        term: "CPU",
         children: [
-          usage === null || usage.disk === null || usage.disk.totalBytes === 0
-            ? "Not reported yet"
-            : UsageBar(h, describeDisk(usage.disk)),
+          cpuUsedShare === null ? "Not reported yet" : CpuBar(h, { usedShare: cpuUsedShare }),
         ],
       }),
       SideDetail(h, {
@@ -156,13 +154,7 @@ export function SystemPanel<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
       usage !== null &&
         h.p
           .class("text-xs text-ink-muted")
-          .children(
-            machine.connection._tag === "Offline"
-              ? "Memory, disk and load last measured"
-              : "Memory, disk and load measured",
-            " ",
-            RelativeTime(h, { props: { at: usage.sampledAt } }),
-          ),
+          .children("Usage last reported ", RelativeTime(h, { props: { at: usage.sampledAt } })),
     ],
   });
 }

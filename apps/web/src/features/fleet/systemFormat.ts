@@ -1,4 +1,5 @@
 import { plural } from "#/ui/plural.ts";
+import { diskUsedBytes, usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import type { SystemInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 
@@ -19,7 +20,7 @@ export function formatMemory(bytes: number): string {
   return `${wholeNumber.format(bytes / 1024 ** 3)} GB`;
 }
 
-export function formatMemoryInUse(bytes: number): string {
+function formatMemoryInUse(bytes: number) {
   return `${oneDecimal.format(bytes / 1024 ** 3)} GB`;
 }
 
@@ -31,19 +32,34 @@ export function formatDiskSize(bytes: number): string {
     : `${wholeNumber.format(bytes / 1000 ** 3)} GB`;
 }
 
-export function describeDisk(disk: NonNullable<SystemUsage["disk"]>) {
-  const usedBytes = Math.max(0, disk.totalBytes - disk.freeBytes - disk.purgeableBytes);
+export function describeUsage(usage: SystemUsage, system: SystemInfo) {
+  const { memoryUsedBytes, disk } = usage;
+  const shares = usageShares(usage, system);
 
   return {
-    used: formatDiskSize(usedBytes),
-    total: formatDiskSize(disk.totalBytes),
-    usedShare: usedBytes / disk.totalBytes,
-    purgeable:
-      disk.purgeableBytes === 0
+    cpuUsedShare: shares.cpu,
+    memory:
+      memoryUsedBytes === null || shares.memory === null
         ? null
         : {
-            amount: formatDiskSize(disk.purgeableBytes),
-            share: disk.purgeableBytes / disk.totalBytes,
+            used: formatMemoryInUse(memoryUsedBytes),
+            total: formatMemory(system.memoryBytes),
+            usedShare: shares.memory,
+          },
+    disk:
+      disk === null || shares.disk === null
+        ? null
+        : {
+            used: formatDiskSize(diskUsedBytes(disk)),
+            total: formatDiskSize(disk.totalBytes),
+            usedShare: shares.disk,
+            purgeable:
+              disk.purgeableBytes === 0
+                ? null
+                : {
+                    amount: formatDiskSize(disk.purgeableBytes),
+                    share: disk.purgeableBytes / disk.totalBytes,
+                  },
           },
   };
 }

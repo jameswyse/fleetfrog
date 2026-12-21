@@ -799,6 +799,7 @@ pub struct Disk {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemUsage {
+    pub cpu_used_share: Option<f64>,
     pub disk: Option<Disk>,
     pub memory_used_bytes: Option<u64>,
     pub load_average: [f64; 3],
