@@ -7,7 +7,7 @@ import { linkedFolders } from "@fleetfrog/protocol/projects";
 
 import { projectName, visibleSpaces } from "../privateProjects/projectLabels.ts";
 import { action, panel, primary, row, toolName } from "./reader.ts";
-import { Message, readReceipts } from "./state.ts";
+import { Message, ReadReceipts } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -406,7 +406,7 @@ export function confirmation(
 }
 
 export function deletionReceipts(h: H, model: Model) {
-  const pending = h.isRunning(readReceipts);
+  const pending = h.isRunning(ReadReceipts);
   const button = h.button.class(action);
 
   return h.section

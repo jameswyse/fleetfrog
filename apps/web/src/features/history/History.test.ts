@@ -1,9 +1,11 @@
-import { Deferred, Effect, Redacted } from "effect";
+import { Deferred, Effect, Layer, Redacted } from "effect";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   ExecutorCallId,
   NativeSessionId,
@@ -13,7 +15,6 @@ import {
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { ProjectError } from "../privateProjects/ownerClient.ts";
 import { ClientEditor, ClientEvents } from "./ClientEditor.ts";
 import { History, HistoryView } from "./History.ts";
 import {
@@ -25,7 +26,8 @@ import {
   Projects,
   refreshUsage,
   Results,
-  save,
+  SaveHistory,
+  ReadReceipts,
   Sources,
   Timeline,
   Usage,
@@ -54,7 +56,9 @@ test(
       assert.equal(HtmlLocator.value(picker), "");
       yield* play.expect(HtmlLocator.role("button", { name: "Back to project" })).toBeAbsent();
       yield* play.expect(HtmlLocator.role("heading", { name: "Session history" })).toBeFocused();
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(
+      Effect.provide([TestHost.layer(), Layer.mock(OwnerClient, { request: () => Effect.never })]),
+    ),
   ),
 );
 
@@ -193,7 +197,7 @@ const row = HtmlLocator.role("button", { name: /Find the pump/ });
 test("losing access while browsing removes the prompt preview and the search form", () => {
   const scene = browseFromUsage().loaded("results", { sessions: [session], before: null });
   assert(scene.query(row));
-  scene.loadFailed("deletions", new ProjectError({ reason: "Denied" }));
+  scene.loadFailed("deletions", new Denied());
   assert.equal(scene.query(row), undefined);
   assert.equal(scene.query(field), undefined);
   assert(scene.query(HtmlLocator.role("alert")));
@@ -223,9 +227,7 @@ test(
       assert(scene.query(back));
       scene.type(field, "Unfinished question").click(row).resolve(focusHeading, { found: true });
       assert.equal(scene.query(back), undefined);
-      scene
-        .loadFailed("timeline", new ProjectError({ reason: "Denied" }))
-        .resolve(focusHeading, { found: true });
+      scene.loadFailed("timeline", new Denied()).resolve(focusHeading, { found: true });
       assert.equal(scene.query(field), undefined);
       assert(scene.query(back));
       scene
@@ -323,6 +325,8 @@ test(
 
       const view = HistoryView.pipe(
         Component.provide([
+          SaveHistory.layer,
+          ReadReceipts.layer,
           Sources.toLayer(() => Effect.succeed([])),
           ClientGrants.toLayer(() => Effect.succeed([])),
           Projects.toLayer(() => Effect.succeed(projects)),
@@ -396,7 +400,9 @@ test(
       assert(play.root.query(HtmlLocator.role("heading", { name: "Events 1 to 5 of 5" })));
       yield* play.expect(HtmlLocator.role("button", { name: "Next part" })).toBeAbsent();
       assert(play.root.query(HtmlLocator.role("button", { name: "Back to sessions" })));
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(
+      Effect.provide([TestHost.layer(), Layer.mock(OwnerClient, { request: () => Effect.never })]),
+    ),
   ),
 );
 
@@ -454,7 +460,7 @@ test("moving a session requires a different project", () => {
     .loaded("projects", { ...projects, projects: projects.projects.slice(0, 1) })
     .loaded("timeline", movable);
   assert.equal(scene.query(Locator.text("Move session")), undefined);
-  scene.loadFailed("projects", new ProjectError({ reason: "Unavailable" }));
+  scene.loadFailed("projects", new ProjectsUnavailable());
   assert.equal(scene.query(moveTarget), undefined);
   assert(scene.query(HtmlLocator.role("button", { name: "Back to sessions" })));
 });
@@ -474,7 +480,7 @@ test("a move names both projects and waits for the recording before showing the 
 
   scene
     .click(commitMove)
-    .resolve(save.make({ owner: "tester", change }), Message.Saved())
+    .resolve(SaveHistory.make({ owner: "tester", change }), Message.Saved())
     .resolve(focusHeading, { found: true });
   assert.equal(scene.query(originalTitle), undefined);
   scene
@@ -519,7 +525,7 @@ for (const reason of ["Conflict", "Unavailable"] as const) {
     const scene = chooseDestination();
     scene
       .click(commitMove)
-      .resolve(save, Message.Failed({ reason }))
+      .resolve(SaveHistory, Message.Failed({ reason }))
       .resolve(focusHeading, { found: true });
     assert.equal(scene.query(commitMove), undefined);
     assert.equal(scene.query(originalTitle), undefined);
@@ -532,7 +538,7 @@ for (const reason of ["Conflict", "Unavailable"] as const) {
       .click(moveTarget)
       .resolve(focusHeading, { found: true })
       .click(commitMove)
-      .resolve(save, Message.Saved())
+      .resolve(SaveHistory, Message.Saved())
       .resolve(focusHeading, { found: true });
     assert.equal(scene.query(commitMove), undefined);
   });
@@ -710,7 +716,7 @@ test("a Codex approval leaves the same checkout available for Claude Code", () =
 
   scene
     .click(approve)
-    .resolve(save.make({ owner: "tester", change }), Message.Saved())
+    .resolve(SaveHistory.make({ owner: "tester", change }), Message.Saved())
     .resolve(focusHeading, { found: true })
     .loaded("projects", snapshot)
     .loaded("grants", [])
@@ -725,7 +731,7 @@ test("a Codex approval leaves the same checkout available for Claude Code", () =
     .resolve(focusHeading, { found: true })
     .click(stop)
     .resolve(
-      save.make({
+      SaveHistory.make({
         owner: "tester",
         change: Redacted.make({ _tag: "Stop", source: SourceId.make(project) } as const),
       }),
@@ -760,7 +766,7 @@ test("the first reader's recovery notice survives a failed client list and retry
     .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("sources", [])
-    .loadFailed("grants", new ProjectError({ reason: "Unavailable" }))
+    .loadFailed("grants", new ProjectsUnavailable())
     .click("Retry")
     .resolve(focusHeading, { found: true })
     .loaded("projects", projects)

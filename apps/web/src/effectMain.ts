@@ -3,6 +3,8 @@ import { FetchHttpClient } from "effect/http";
 import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
+
 import { App } from "./app/App.ts";
 import { AppRoute } from "./app/routes.ts";
 import {
@@ -27,6 +29,7 @@ const services = Layer.merge(PreferencesService.layer, RepositoryLayoutService.l
 );
 
 const dashboard = Layer.mergeAll(
+  OwnerClient.layer,
   pollingLayer,
   CurrentSession.layer,
   LiveFleet.layer,

@@ -1,13 +1,14 @@
+import { Schema, Effect } from "effect";
+import { UiSchema, Command } from "effect/ui";
+import { Html } from "effect/ui/html";
+
 import { gitHost, logoPaths } from "#/ui/gitHost.ts";
 
 import { repositoryTarget, serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
-import { Message, Page, action, subtle, locked, editing } from "./directoryModel.ts";
-import { groupedProjects } from "./groups.ts";
-import { visibleSpaces } from "./projectLabels.ts";
+import { Page, Edit, Snapshot, action, subtle } from "./directoryModel.ts";
+import { visibleSpaces, referenceContext } from "./projectLabels.ts";
 import { draft, serviceKind } from "./referenceDraft.ts";
-
-import type { Html } from "effect/ui/html";
 
 import type {
   Project,
@@ -17,7 +18,32 @@ import type {
   ProjectSnapshot,
 } from "@fleetfrog/protocol/projects";
 
-import type { Model, Snapshot } from "./directoryModel.ts";
+const Events = UiSchema.TaggedEnum({
+  Opened: { page: Page },
+  ChangedFeedback: { edit: Edit.cases.Clipboard },
+});
+
+const Message = UiSchema.TaggedEnum({
+  Opened: { page: Page },
+  ToggledCopies: { linkId: Schema.String },
+  RequestedCopy: { path: Schema.String },
+  Copied: { success: Schema.Boolean },
+});
+type Message = typeof Message.Type;
+type Model = {
+  readonly expanded: readonly string[];
+  readonly managing: boolean;
+  readonly blocked: boolean;
+};
+
+const copyPath = Command.make("Projects/copy", { args: { path: Schema.String } }, ({ path }) =>
+  Effect.tryPromise(() => navigator.clipboard.writeText(path)).pipe(
+    Effect.match({
+      onSuccess: () => Message.Copied({ success: true }),
+      onFailure: () => Message.Copied({ success: false }),
+    }),
+  ),
+);
 
 const observed = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
 
@@ -25,7 +51,7 @@ function copyButton(h: Html.H<Message>, path: string) {
   return h.button
     .class(subtle)
     .attrs({ "aria-label": "Copy path " + path, title: "Copy path" })
-    .on("click", Message.Copy({ path }))
+    .on("click", Message.RequestedCopy({ path }))
     .children(icon(h, "copy"));
 }
 
@@ -140,8 +166,16 @@ function repositoryRow(h: Html.H<Message>, model: Model, link: ProjectLink) {
           editButton(
             h,
             "link for " + link.key,
-            Message.Correct({ linkId: link.linkId }),
-            locked(model),
+            Message.Opened({
+              page: Page.Repository({
+                linkId: link.linkId,
+                revision: link.revision,
+                title: link.title ?? "",
+                key: link.key,
+                purpose: link.purpose,
+              }),
+            }),
+            model.blocked,
           ),
         h.div.class("max-sm:ml-11 max-sm:w-full").children(
           count === 0
@@ -169,15 +203,6 @@ function repositoryRow(h: Html.H<Message>, model: Model, link: ProjectLink) {
     );
 }
 
-export function referenceContext(item: ProjectReference) {
-  return [
-    item.resource && "Resource: " + visibleSpaces(item.resource),
-    item.environment && "Environment: " + visibleSpaces(item.environment),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 function referenceRow(
   h: Html.H<Message>,
   model: Model,
@@ -194,7 +219,7 @@ function referenceRow(
       h,
       [label, identifier, scope].filter(Boolean).join(" · "),
       Message.Opened({ page: Page.Reference({ value: draft(item) }) }),
-      locked(model),
+      model.blocked,
     );
 
   const li = h.li.key(item.linkId).class(row);
@@ -248,12 +273,7 @@ function referenceRow(
   );
 }
 
-export function directory(
-  h: Html.H<Message>,
-  model: Model,
-  project: Project,
-  snapshot: ProjectSnapshot,
-) {
+function directory(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
   const services = project.references.filter((item) => item.target._tag !== "Folder");
   const folders = project.references.filter((item) => item.target._tag === "Folder");
   const { managing } = model;
@@ -281,7 +301,7 @@ export function directory(
             (managing || !rows.length) &&
               h.button
                 .class(action)
-                .disabled(locked(model))
+                .disabled(model.blocked)
                 .on("click", Message.Opened({ page }))
                 .children(icon(h, "plus"), add),
           ),
@@ -316,44 +336,37 @@ export function directory(
   );
 }
 
-export function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
-  const blocked = locked(model) || editing(model);
+export const ProjectLinks = Html.component({
+  name: "ProjectLinks",
+  props: Schema.Struct({
+    projectId: Schema.String,
+    snapshot: Schema.NullOr(Snapshot),
+    managing: Schema.Boolean,
+    blocked: Schema.Boolean,
+  }),
+  model: Schema.Array(Schema.String),
+  message: Message,
+  events: Events,
+  restore: false,
+}).make({
+  init: () => [],
+  update: {
+    Opened: ($, { page }) => $.emit(Events.Opened({ page })),
+    ToggledCopies: ($, { linkId }) =>
+      $.model.includes(linkId) ? $.model.filter((id) => id !== linkId) : [...$.model, linkId],
+    RequestedCopy: ($, { path }) =>
+      $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success: null }) })).run(
+        copyPath.make({ path }),
+      ),
+    Copied: ($, { success }) =>
+      $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success }) })),
+  },
+  view: (h, expanded) => {
+    const { snapshot, projectId, managing, blocked } = h.props;
+    const project = snapshot?.projects.find((p) => p.projectId === projectId);
 
-  return h.nav.attr("aria-label", "Project directory").children(
-    h.div.class("flex items-center gap-1 px-3 py-3").children(
-      h.button
-        .class(subtle + " md:hidden")
-        .attrs({
-          "aria-expanded": model.sidebar ? "true" : "false",
-          "aria-label": "Project list",
-        })
-        .on("click", Message.ToggledSidebar())
-        .children(icon(h, model.sidebar ? "up" : "down")),
-      h.label
-        .class(
-          "flex min-w-0 flex-1 min-h-9 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 text-ink-muted focus-within:ring-2 focus-within:ring-accent",
-        )
-        .children(
-          icon(h, "search"),
-          h.input
-            .class("w-full min-w-0 bg-transparent text-base text-ink outline-none sm:text-sm")
-            .attrs({
-              type: "search",
-              "aria-label": "Search projects",
-              placeholder: "Search projects",
-            })
-            .value(model.filter)
-            .on("input", ({ value }) => Message.Filtered({ filter: value })),
-        ),
-      h.button
-        .class(subtle)
-        .attrs({ "aria-label": "Create project", title: "Create project" })
-        .disabled(blocked)
-        .on("click", Message.Opened({ page: Page.Create({}) }))
-        .children(icon(h, "plus")),
-    ),
-    h.div
-      .class((model.sidebar ? "" : "hidden ") + "pb-4 md:block")
-      .children(groupedProjects(h, model, snapshot, { blocked })),
-  );
-}
+    return snapshot && project
+      ? directory(h, { expanded, managing, blocked }, project, snapshot)
+      : h.div();
+  },
+});
