@@ -23,14 +23,16 @@ test(
   "an open project watch receives a new directory group without a project edit",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { rpc, signIn, url } = yield* installation;
+      const { signIn, url } = yield* installation;
       const cookie = yield* signIn("owner");
       const client = yield* makeClient({ url, headers: { cookie } });
 
       const snapshots = yield* client("WatchProjects", {}).pipe(
         Stream.take(2),
         Stream.tap((snapshot) =>
-          snapshot.directory?.groups.length === 0 ? rpc(cookie, create) : Effect.void,
+          snapshot.directory?.groups.length === 0
+            ? client("CreateGroup", { name: create.name, color: create.color, icon: create.icon })
+            : Effect.void,
         ),
         Stream.runCollect,
       );

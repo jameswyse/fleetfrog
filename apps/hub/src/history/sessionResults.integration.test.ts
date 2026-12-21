@@ -42,13 +42,23 @@ test(
 );
 
 test(
-  "replaying the first chunk returns the same import position",
+  "replaying the first chunk preserves the import position and the unfinished result",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, start } = yield* resultBatch;
+      const { history, machineId, start, reader, read } = yield* resultBatch;
       const first = yield* history.append(machineId, start);
       assert(first._tag === "Position");
       assert.deepEqual(yield* history.append(machineId, start), first);
+
+      const completed = yield* history.append(machineId, {
+        ...start,
+        position: first.position,
+        pieces: ['after replay"}\n', correction, usage, usage],
+      });
+
+      assert(completed._tag === "Position");
+      const page = yield* reader.client("Session", read);
+      assert.match(page.events[2]?.event, { kind: "result", call: "one", body: "after replay" });
     }),
   ),
 );
@@ -115,11 +125,12 @@ const completeResult = Effect.gen(function* () {
 });
 
 test(
-  "replaying the final batch returns the completed position",
+  "replaying the final batch preserves the completed position and session totals",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, finish, done } = yield* completeResult;
+      const { history, machineId, finish, done, reader, read } = yield* completeResult;
       assert.deepEqual(yield* history.append(machineId, finish), done);
+      assert.deepEqual((yield* reader.client("Session", read)).usage, { ...counts, unresolved: 0 });
     }),
   ),
 );
