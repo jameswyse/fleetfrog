@@ -12,7 +12,7 @@ import {
   requireIsolatedTrash,
   selectedWorkingTree,
   switchMenuItem,
-} from "./support.ts";
+} from "./testFleet.ts";
 
 import type { App, Screen } from "e2e";
 

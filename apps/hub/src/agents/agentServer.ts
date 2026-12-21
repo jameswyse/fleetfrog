@@ -13,7 +13,7 @@ import { nodeServer } from "../http/nodeServer.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { AgentCertificate } from "../pairing/agentCertificate.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
-import { AgentAuthenticationLive } from "./agentAuthentication.ts";
+import { AgentAuthenticationLive } from "./agentAuthenticationLive.ts";
 import { AgentHandlers } from "./agentHandlers.ts";
 
 const maximumBodyBytes = ByteSize.kibibytes(64);

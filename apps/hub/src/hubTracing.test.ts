@@ -10,9 +10,9 @@ import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { AgentAuthenticationLive } from "./agents/agentAuthentication.ts";
+import { AgentAuthenticationLive } from "./agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "./agents/agentHandlers.ts";
-import { DashboardAuthenticationLive } from "./auth/dashboardAuthentication.ts";
+import { DashboardAuthenticationLive } from "./auth/dashboardAuthenticationLive.ts";
 import { DashboardHandlers } from "./dashboard/dashboardHandlers.ts";
 import { demoMachines } from "./demo/demoFleetData.ts";
 import { machineInfo } from "./demo/demoWorld.ts";

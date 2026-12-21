@@ -8,7 +8,7 @@ import { InvalidPairingCode } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { HubConfig } from "../hubConfig.ts";
 import { AgentCertificate } from "./agentCertificate.ts";
-import { readTailnetAgentUrl } from "./tailscaleServe.ts";
+import { readTailnetAgentUrl } from "./readTailnetAgentUrl.ts";
 
 import type { PairingOffer, TailscaleServeUnavailable } from "@fleetfrog/protocol/dashboard/rpcs";
 

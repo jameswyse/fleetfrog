@@ -15,7 +15,7 @@ import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
-import { requireOwner } from "./clientAuthentication.ts";
+import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";

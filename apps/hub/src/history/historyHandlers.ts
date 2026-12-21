@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { requireOwner } from "../client/clientAuthentication.ts";
+import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { historyProjects, selectedProjectsExist } from "../projects/projectAccess.ts";
 import { projectSnapshot } from "../projects/projectSnapshot.ts";

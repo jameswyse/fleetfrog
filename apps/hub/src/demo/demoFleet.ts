@@ -7,7 +7,7 @@ import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { AgentAuthenticationLive } from "../agents/agentAuthentication.ts";
+import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { MachineStore } from "../machines/machineStore.ts";

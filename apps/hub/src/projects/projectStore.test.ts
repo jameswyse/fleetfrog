@@ -17,7 +17,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { domainStore, ProjectStore } from "./projectStore.ts";
 import { testLostCommit } from "./testLostCommit.ts";
 
-import type { Owner } from "../client/clientAuthentication.ts";
+import type { Owner } from "../client/clientAuthenticationLive.ts";
 
 const runnerUnavailable = new ClusterError.RunnerUnavailable({
   address: new RunnerAddress.RunnerAddress({ host: "runner", port: 10000 }),

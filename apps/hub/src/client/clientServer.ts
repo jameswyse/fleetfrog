@@ -8,7 +8,7 @@ import { ClientRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { diagnostic } from "../hubTracing.ts";
-import { ClientAuthenticationLive } from "./clientAuthentication.ts";
+import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { ProjectHandlers } from "./projectHandlers.ts";
 
 export const ClientServer = Layer.effectDiscard(

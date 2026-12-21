@@ -10,7 +10,7 @@ import { RpcSerialization, RpcServer } from "effect/rpc";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
-import { DashboardAuthenticationLive } from "../auth/dashboardAuthentication.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";

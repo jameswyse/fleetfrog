@@ -13,7 +13,7 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-import type { Owner } from "./clientAuthentication.ts";
+import type { Owner } from "./clientAuthenticationLive.ts";
 
 const conflict = new Conflict();
 const denied = new Denied();

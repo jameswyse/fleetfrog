@@ -1,6 +1,6 @@
 import { assert, describe, test } from "ubqtest";
 
-import { agentUrlFromServeConfig } from "./tailscaleServe.ts";
+import { agentUrlFromServeConfig } from "./readTailnetAgentUrl.ts";
 
 describe("agentUrlFromServeConfig", () => {
   test("picks the HTTPS port that forwards to the agent port", () => {

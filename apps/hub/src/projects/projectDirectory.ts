@@ -12,7 +12,7 @@ import { ProjectStore } from "./projectStore.ts";
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-import type { Owner } from "../client/clientAuthentication.ts";
+import type { Owner } from "../client/clientAuthenticationLive.ts";
 
 const conflict = new Conflict();
 
