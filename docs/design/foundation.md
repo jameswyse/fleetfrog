@@ -21,6 +21,8 @@ James made decisions 1 to 6, 9 and 10. Decisions 7 and 8 are planning defaults t
 
 ## Findings
 
+The findings describe `v1` as it was reviewed, and their links point to the code at commit `139fee5`. The workstreams below have since changed or removed some of it.
+
 ### 1. Project events are snapshots, not facts
 
 The [model](https://github.com/jameswyse/fleetfrog/blob/a1e2c90/apps/hub/src/projects/model.ts) has one `EditProject` command wrapping a nine-way union, one `ProjectChanged` event carrying the whole project and one `EditConflict` rejection with no fields. The [store](https://github.com/jameswyse/fleetfrog/blob/a1e2c90/apps/hub/src/projects/store.ts) folds `EditConflict` and `CommandIdReused` into the same conflict. Domain's modelling guide lists all three as smells.
@@ -31,30 +33,30 @@ Related gaps in the same model: a rule about view lag, `awaitingFirstPath`, sits
 
 ### 2. The hub has no transactional view of which projects exist
 
-Nothing connects Domain to the hub's tables, so the hub compensates by hand. Deleting a project and removing its appearance are separate steps in the [routes](../../apps/hub/src/projects/routes.ts). Setting an appearance checks the project before its transaction, again after it, then undoes itself in the [directory](../../apps/hub/src/projects/directory.ts). Saving a grant makes one runner round trip per newly selected project in [clientGrants.ts](../../apps/hub/src/projects/clientGrants.ts). The store's `forHistory` rereads every aggregate because it can't trust its own view, and treats an empty list as unavailable.
+Nothing connects Domain to the hub's tables, so the hub compensates by hand. Deleting a project and removing its appearance are separate steps in the [routes](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/projects/routes.ts). Setting an appearance checks the project before its transaction, again after it, then undoes itself in the [directory](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/projects/directory.ts). Saving a grant makes one runner round trip per newly selected project in [clientGrants.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/projects/clientGrants.ts). The store's `forHistory` rereads every aggregate because it can't trust its own view, and treats an empty list as unavailable.
 
 A Domain projection into one hub-owned table of owner, project ID and revision turns those checks into joins inside the transaction that already locks the grant.
 
 ### 3. The client API is hand-written in a third style
 
-The dashboard and agent use Effect RPC with authentication middleware and typed errors. Sign-in uses raw routes. V1 added `/rpc/*` as a third style: a null body means "read", history reads and writes share one endpoint through a union, grant requests are told apart with `"list" in change`, every failure is one error with four reasons and an empty body, and business functions take the raw `HttpServerRequest`. The client in [projects.ts](../../packages/protocol/src/projects.ts) is raw `fetch` with hand-rolled trace propagation.
+The dashboard and agent use Effect RPC with authentication middleware and typed errors. Sign-in uses raw routes. V1 added `/rpc/*` as a third style: a null body means "read", history reads and writes share one endpoint through a union, grant requests are told apart with `"list" in change`, every failure is one error with four reasons and an empty body, and business functions take the raw `HttpServerRequest`. The client in [projects.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/packages/protocol/src/projects.ts) is raw `fetch` with hand-rolled trace propagation.
 
 The vision's "same operations under the same permissions" needs one schema-first definition, a middleware that provides the caller and clients derived from it.
 
 ### 4. Storage failures are defects, and new code fails silently
 
-Hub production code has 87 `orDie` calls, and store signatures such as [machineStore.ts](../../apps/hub/src/machines/machineStore.ts) hide the failure. Other code then recovers from those defects: [rpcErrors.ts](../../apps/hub/src/persistence/rpcErrors.ts) catches them to redact the message, [watchDatabase.ts](../../apps/hub/src/persistence/watchDatabase.ts) turns them back into failures to retry, and the project routes and [history ingest](../../apps/hub/src/history/ingest.ts) convert any defect to "Unavailable".
+Hub production code has 87 `orDie` calls, and store signatures such as [machineStore.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/machines/machineStore.ts) hide the failure. Other code then recovers from those defects: [rpcErrors.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/persistence/rpcErrors.ts) catches them to redact the message, [watchDatabase.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/persistence/watchDatabase.ts) turns them back into failures to retry, and the project routes and [history ingest](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/history/ingest.ts) convert any defect to "Unavailable".
 
 An unavailable database is an expected failure, and [v1.md](v1.md#what-belongs-in-domain) asks for those to stay typed. Separately, `src/projects` and `src/history` contain no log statements, so a bug in history ingest becomes "Unavailable" on every retry with nothing written anywhere.
 
 ### 5. Smaller Effect problems
 
-- The [CLI](../../apps/hub/src/projects/cli.ts) is both a library and an executable and switches on `import.meta.main` eleven times. Its errors are plain objects. The CLI and MCP server sit in hub source and aren't built or shipped.
+- The [CLI](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/projects/cli.ts) is both a library and an executable and switches on `import.meta.main` eleven times. Its errors are plain objects. The CLI and MCP server sit in hub source and aren't built or shipped.
 - Projects was a service that could be absent, with dynamic imports, a branch for a missing store and a build-time flag.
 - Each open Projects tab polls every two seconds. Each poll authorises twice, round-trips to the runner and rebuilds the fleet from full-table reads, because `FleetFeed.current` isn't cached.
 - History ingest puts a string in the error channel.
-- Startup validation goes through `Effect.die` in [database.ts](../../apps/hub/src/persistence/database.ts) and [authSettingsStore.ts](../../apps/hub/src/auth/authSettingsStore.ts).
-- The [tracing allowlist](../../apps/hub/src/hubTracing.ts) matches span names that other modules own, including Domain's internal ones.
+- Startup validation goes through `Effect.die` in [database.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/persistence/database.ts) and [authSettingsStore.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/auth/authSettingsStore.ts).
+- The [tracing allowlist](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/hub/src/hubTracing.ts) matches span names that other modules own, including Domain's internal ones.
 - The web's `DashboardError` union is maintained by hand.
 - `AgentSessions` keeps a `Map` beside a `SubscriptionRef` that it republishes by hand.
 - One handler layer serves all 34 dashboard RPCs from more than 20 services.
@@ -62,7 +64,7 @@ An unavailable database is an expected failure, and [v1.md](v1.md#what-belongs-i
 
 ### 6. The dashboard is two apps
 
-React and TanStack Router own the shell, sign-in and every older page through module-level singletons in [hubConnection.ts](../../apps/web/src/rpc/hubConnection.ts). Effect UI mounts as separate runtimes inside two routes. About 17,000 lines of React remain across the repository grid, settings, cleanup, activity, actions, branches and account.
+React and TanStack Router own the shell, sign-in and every older page through module-level singletons in [hubConnection.ts](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/web/src/rpc/hubConnection.ts). Effect UI mounts as separate runtimes inside two routes. About 17,000 lines of React remain across the repository grid, settings, cleanup, activity, actions, branches and account.
 
 In the Effect UI pages, `Projects` is one component of 1,777 lines with a 28-field model and 48 messages. `projectClient({ owner })` is built in 13 places, so no Layer can replace the client. Message names mix imperatives with the past-tense facts the Effect UI guide asks for.
 
@@ -86,13 +88,13 @@ The test approach is the strongest part of the repository: 402 TypeScript tests,
 
 ### 9. The T3 Code integration reads private state
 
-The agent's [T3 reader](../../apps/agent-rs/src/t3code/mod.rs) opens T3 Code's SQLite database, its `server-runtime.json` and its provider caches, and the protocol tracks T3's migration number to detect drift. Projects, threads, discovery and the busy-thread warning all rest on that reading. The agent also updates the desktop app through the T3 server's own WebSocket protocol.
+The agent's [T3 reader](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/apps/agent-rs/src/t3code/mod.rs) opens T3 Code's SQLite database, its `server-runtime.json` and its provider caches, and the protocol tracks T3's migration number to detect drift. Projects, threads, discovery and the busy-thread warning all rest on that reading. The agent also updates the desktop app through the T3 server's own WebSocket protocol.
 
 T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, `t3 update`, an MCP server whose address `t3 mcp url` prints, and the descriptor at `/.well-known/t3/environment`. They don't cover what those features need. The CLI lists threads for one project at a time without a checkout path, nothing lists projects, and the MCP server needs an interactive sign-in on each machine, which an unattended agent can't do.
 
 ### 10. Compatibility with version 0
 
-Commit `a1e2c90` kept version 0 alive beside v1. The Compose files pin the `0.11` SQLite image, the [release workflow](../../.github/workflows/release.yml) leaves `latest` on that image and publishes v1 with `--latest=false`, and the pairing screen offers an install command only when a build-time release version matches. The wire types carry 48 decoding defaults in the protocol package and 9 `serde(default)` attributes in the agent, many of them for fields an older peer omits.
+Commit `a1e2c90` kept version 0 alive beside v1. The Compose files pin the `0.11` SQLite image, the [release workflow](https://github.com/jameswyse/fleetfrog/blob/139fee5b199914b918a37258dba82b714c1b345b/.github/workflows/release.yml) leaves `latest` on that image and publishes v1 with `--latest=false`, and the pairing screen offers an install command only when a build-time release version matches. The wire types carry 48 decoding defaults in the protocol package and 9 `serde(default)` attributes in the agent, many of them for fields an older peer omits.
 
 ## Conventions these fixes establish
 

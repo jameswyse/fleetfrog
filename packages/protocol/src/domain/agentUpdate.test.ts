@@ -26,8 +26,6 @@ describe("canUpdateAgent", () => {
         policyReadable: true,
         createsFolders: true,
         updatesItself: true,
-        updatesT3Code: false,
-        updatesT3CodeApp: false,
         ...capabilities,
       },
     }),

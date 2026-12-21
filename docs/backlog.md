@@ -24,10 +24,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Git actions
 
-- **Automatic pull.** Pull the default branch periodically, as T3 Code does, only when the working tree is clean. Skip checkouts that T3 Code already pulls automatically.
+- **Automatic pull.** Pull the default branch periodically only when the working tree is clean.
 - **Scheduled fetching.** An opt-in setting. Phase 2 leaves it out because it runs network operations with the user's credentials without being asked.
 - **Fast-forwarding other branches.** Pull updates only checked-out branches. Branches not checked out anywhere could be fast-forwarded too.
-- **Open in editor.** Open a checkout in VS Code, Cursor, Zed or T3 Code. Dropped from phase 2 because links open on the viewing device and Remote-SSH needs an SSH host for each machine. T3 Code registers `t3code://`, but only as its own window's origin and a sign-in callback, not as a link that opens a folder or thread.
+- **Open in editor.** Open a checkout in VS Code, Cursor or Zed. Dropped from phase 2 because links open on the viewing device and Remote-SSH needs an SSH host for each machine.
 
 ## Tidying with Jev
 
@@ -48,17 +48,13 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Trash on another disk.** The trash lives in the home directory, so moving a checkout on another disk to the trash fails. A trash folder on each disk would need its own records.
 - **Restoring a branch's upstream.** A branch restored from the trash comes back without its upstream, because deleting it also removes its settings.
 
-## T3 Code
-
-- **Connection expiry warnings.** A session T3 Code issues from a pairing link lasts 30 days and doesn't renew while in use, so a device's connection to a T3 Code server stops working without warning. The agent already reads T3 Code's database, whose `auth_sessions` table records each session's client label, expiry and revocation. The T3 Code integration page could warn before a connection expires, such as "MacBook Pro's connection to Mini expires in 5 days". Reports would carry labels and dates only, never credentials.
-
 ## Agent capabilities
 
-Agents have the `git`, `cleanup`, `update` and `t3code` tiers.
+Agents have the `git`, `cleanup` and `update` tiers.
 
 - **`scripts` tier.** Install dependencies and run repository scripts, tests and dev servers. Commands come from the repository, such as `package.json` scripts, never from the hub.
 - **`files` tier.** Detect missing environment files and required keys, allowing deliberate differences between machines. Later, transfer selected environment and config files on request. Routine reports carry key names only, never values.
-- **`machine` tier.** Install and update tooling such as Cursor, Codex, Claude, Node.js, pnpm and Rust, and install T3 Code, through agent recipes with pinned sources and verified checksums. The `t3code` tier already updates T3 Code. The hub states the outcome it wants. Eventually, provision a new machine from scratch.
+- **`machine` tier.** Install and update tooling such as Cursor, Codex, Claude, Node.js, pnpm and Rust through agent recipes with pinned sources and verified checksums. The hub states the outcome it wants. Eventually, provision a new machine from scratch.
 - **Signed high-risk actions.** Machine-tier actions are signed with a passkey on the user's device and checked against a key pinned at pairing, so a compromised hub can't run them.
 - **End-to-end encrypted file sync.** Agents encrypt synced secrets for each other, so the hub relays values it can't read.
 

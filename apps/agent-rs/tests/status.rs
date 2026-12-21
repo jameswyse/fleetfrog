@@ -13,6 +13,6 @@ fn keeps_the_pairing_and_implicit_cleanup_denial_from_an_older_agent() {
     assert!(status.contains("wss://hub.example.test/agent"));
     assert!(status.contains("0f8fad5b-d9cb-469f-a165-70867728950e"));
     assert!(status.contains("pinned at pairing"));
-    assert!(status.contains("Allowed actions: git, update, t3code ("));
+    assert!(status.contains("Allowed actions: git, update ("));
     assert!(!status.contains("fixture-only"));
 }

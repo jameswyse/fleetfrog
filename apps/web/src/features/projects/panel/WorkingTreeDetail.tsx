@@ -1,10 +1,8 @@
-import { BotIcon, GitPullRequestIcon, TriangleAlertIcon } from "lucide-react";
+import { GitPullRequestIcon, TriangleAlertIcon } from "lucide-react";
 
 import { PathText } from "#/ui/PathText.tsx";
 import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
-import { busyThreads } from "../../t3Code/t3CodeLookup.ts";
-import { busyThreadsSentence } from "../../t3Code/T3CodeNotices.tsx";
 import { CheckoutActions } from "./CheckoutActions.tsx";
 import { CountPill, sectionTitleClass } from "./ListSection.tsx";
 import { Fact, Facts, ShortList } from "./PanelSection.tsx";
@@ -174,7 +172,6 @@ export function WorkingTreeDetail({
 }) {
   const { git, problem } = tree;
   const head = git?.head ?? null;
-  const threads = busyThreads(machine, [checkout.path]);
 
   const pullRequest =
     head?._tag === "Branch"
@@ -200,14 +197,6 @@ export function WorkingTreeDetail({
         <p className="flex items-start gap-2 px-3 py-2 text-sm text-danger">
           <TriangleAlertIcon aria-hidden="true" className="mt-0.5 shrink-0" />
           <span className="min-w-0 break-words">{problemText(problem)}</span>
-        </p>
-      )}
-      {threads.length > 0 && (
-        <p className="flex items-start gap-2 bg-sync-soft px-3 py-2 text-sm">
-          <BotIcon aria-hidden="true" className="mt-0.5 shrink-0 text-sync" />
-          <span className="min-w-0 break-words">
-            {busyThreadsSentence({ threads, where: "here" })}
-          </span>
         </p>
       )}
       <div className="px-3 py-2.5">

@@ -178,34 +178,6 @@ test("[deterministic] archive folder validates paths and creates a missing direc
     .toBe(fixtures.archive);
 });
 
-test("[deterministic] T3 Code switches save and dependent options follow enablement", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  await app.open("/settings/integrations/t3-code");
-  const read = screen.getByRole("switch", { name: "Read T3 Code", exact: true });
-
-  const discovery = screen.getByRole("switch", {
-    name: "Find repositories through T3 Code",
-    exact: true,
-  });
-
-  await expect(discovery).toBeDisabled();
-  await read.click();
-  await discovery.click();
-  await expect
-    .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-    .toEqual({ enabled: true, discoverProjects: true });
-  await browser.reload();
-  await expect(discovery).toBeChecked();
-  await discovery.click();
-  await read.click();
-  await expect
-    .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-    .toEqual({ enabled: false, discoverProjects: false });
-});
-
 test("[deterministic] pairing codes rotate, pair a temporary agent and remove its machine", async ({
   app,
   screen,

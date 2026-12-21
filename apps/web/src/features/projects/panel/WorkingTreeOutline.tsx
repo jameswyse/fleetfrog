@@ -1,24 +1,15 @@
 import { useId, useState } from "react";
 
-import {
-  BotIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  FolderGit2Icon,
-  GitForkIcon,
-} from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, GitForkIcon } from "lucide-react";
 
 import { useMayRun } from "#/rpc/session.ts";
 import { Chip } from "#/ui/Chip.tsx";
 import { folderName } from "#/ui/folderName.ts";
 import { plural } from "#/ui/plural.ts";
-import { RelativeTime } from "#/ui/RelativeTime.tsx";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { SyncGlyphs } from "../../branches/BranchState.tsx";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.tsx";
-import { threadsByUrgency } from "../../t3Code/t3CodeLookup.ts";
-import { threadStateWords } from "../../t3Code/T3CodeNotices.tsx";
 import { Glyph } from "../CellContent.tsx";
 import { workingTreesOf } from "../workingTrees.ts";
 import { CountPill, ListCard, ListSection } from "./ListSection.tsx";
@@ -33,38 +24,6 @@ const presenceWords = {
   Missing: "Folder gone",
   Broken: "Link broken",
 } satisfies Record<WorkingTree["presence"], string | null>;
-
-function ThreadLine({ machine, tree }: { readonly machine: Machine; readonly tree: WorkingTree }) {
-  const [latest, ...older] = threadsByUrgency(machine, tree.path);
-
-  if (latest === undefined) {
-    return <span className="truncate">{folderName(tree.path)}</span>;
-  }
-
-  const state = threadStateWords[latest.state];
-
-  return (
-    <>
-      <BotIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="sr-only">T3 Code thread: </span>
-      {state !== null && <span className="shrink-0 font-medium text-sync">{state} ·</span>}
-      <span className="min-w-0 truncate">{latest.title}</span>
-      {state === null && (
-        <span className="shrink-0">
-          · <RelativeTime at={latest.updatedAt} />
-        </span>
-      )}
-      {older.length > 0 && (
-        <span
-          className="shrink-0 rounded-full bg-chip px-1.5 tabular-nums"
-          title={plural(older.length, "other thread")}
-        >
-          +{older.length}
-        </span>
-      )}
-    </>
-  );
-}
 
 function problemChip(problem: NonNullable<WorkingTree["problem"]>) {
   switch (problem._tag) {
@@ -152,7 +111,7 @@ function TreeRow({
           <TreeLabel tree={tree} />
         </span>
         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-muted">
-          <ThreadLine machine={machine} tree={tree} />
+          <span className="truncate">{folderName(tree.path)}</span>
         </span>
       </span>
       <StatusChips tree={tree} />

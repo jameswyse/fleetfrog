@@ -15,9 +15,7 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
-import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import { T3CodeUpdates } from "../t3Code/t3CodeUpdates.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
 
@@ -31,14 +29,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const polling = yield* PollingStore;
-    const integrations = yield* IntegrationsStore;
     const cleanup = yield* CleanupStore;
     const offers = yield* PairingOffers;
     const activity = yield* ActivityFeed;
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
-    const t3CodeUpdates = yield* T3CodeUpdates;
 
     const recordChange = (event: HubEvent) =>
       dashboardActor.pipe(Effect.flatMap((by) => activity.recordEvent(event, by)));
@@ -130,14 +126,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
           });
         }).pipe(commitMachineChange(sessions.disconnect(machineId)), rpcStorage),
       UpdateAgent: ({ machineId }) => updates.start(machineId).pipe(rpcStorage),
-      UpdateT3Code: ({ machineId }) => t3CodeUpdates.start(machineId).pipe(rpcStorage),
       UpdatePolling: ({ polling: next }) =>
         polling
           .update(next, recordChange({ _tag: "PollingChanged", polling: next }))
-          .pipe(rpcStorage),
-      UpdateIntegrations: ({ integrations: next }) =>
-        integrations
-          .update(next, recordChange({ _tag: "IntegrationsChanged", integrations: next }))
           .pipe(rpcStorage),
       UpdateCleanup: ({ cleanup: next }) =>
         cleanup

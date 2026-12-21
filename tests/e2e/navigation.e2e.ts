@@ -43,7 +43,7 @@ test("[deterministic] checkout panel deep link and Escape restore grid focus", a
   const url = await browser.url();
   expect(url).toContain("repo=");
   expect(url).toContain("machine=");
-  await app.open(`/${new URL(url).search}&tab=t3-code`);
+  await app.open(`/${new URL(url).search}&tab=unknown`);
   await expect(screen.getByRole("tab", { name: "Working trees", selected: true })).toBeVisible();
   await browser.reload();
   await expect(screen.getByRole("button", { name: "Stash", exact: true })).toBeVisible();
@@ -100,8 +100,6 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/settings", "Scanning"],
     ["/settings/fleet", "Fleet"],
     ["/settings/scanning", "Scanning"],
-    ["/settings/integrations", "Integrations"],
-    ["/settings/integrations/t3-code", "T3 Code"],
     ["/settings/authentication", "Authentication"],
     ["/settings/authentication/users", "Users"],
     ["/settings/authentication/oidc", "OpenID Connect"],

@@ -13,8 +13,6 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { ChangesChoice } from "../actions/ChangesChoice.tsx";
 import { StashPopInstructions } from "../actions/StashPopInstructions.tsx";
 import { useStartBatch } from "../actions/useStartBatch.ts";
-import { busyThreads, worktreeThread } from "../t3Code/t3CodeLookup.ts";
-import { BusyThreadsNotice, WorktreeThreadNote } from "../t3Code/T3CodeNotices.tsx";
 import { worktreeInspectionFrom } from "./worktreeInspection.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -184,8 +182,6 @@ export function RemoveWorktreeDialog({
 
   const inspection = state._tag === "Ready" ? state.inspection : null;
 
-  const agents = busyThreads(machine, [worktree]);
-
   const discarding =
     handling === "Discard" &&
     inspection !== null &&
@@ -201,15 +197,6 @@ export function RemoveWorktreeDialog({
     <Dialog title="Remove this worktree?" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <p className="font-mono text-[13px] break-all text-ink-muted">{worktree}</p>
-        {agents.length > 0 ? (
-          <BusyThreadsNotice
-            threads={agents}
-            where="in this worktree"
-            consequence={`Removing it ${discarding ? "discards" : "stashes"} the changes it's making and deletes the folder it works in.`}
-          />
-        ) : (
-          <WorktreeThreadNote thread={worktreeThread(machine, worktree)} />
-        )}
         {state._tag === "Checking" && (
           <p role="status" className="flex items-center gap-2 text-ink-muted">
             <Spinner />

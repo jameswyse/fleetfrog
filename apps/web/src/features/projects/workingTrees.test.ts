@@ -11,55 +11,11 @@ import type {
   MergedPullRequest,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
-import type { T3CodeThread } from "@fleetfrog/protocol/domain/t3Code";
 
 const at = DateTime.makeUnsafe("2026-10-20T00:00:00Z");
 const none = { items: [], total: 0 };
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 const main = "/Users/dev/Projects/shop";
-
-function machineWith(threads: ReadonlyArray<T3CodeThread> = []) {
-  return {
-    id: studio,
-    info: {
-      hostname: "studio",
-      prettyName: null,
-      platform: "darwin",
-      homeDirectory: "/Users/dev",
-      agentVersion: "0.0.0",
-      agentRuntime: "node",
-      githubCli: { _tag: "Unavailable", reason: "" },
-      system: null,
-    },
-    customName: null,
-    customKind: null,
-    connection: { _tag: "Offline", lastSeenAt: null },
-    discoveryRoots: [],
-    archiveFolder: null,
-    archiveFolderStatus: null,
-    lastDiscoveryAt: null,
-    lastStatusAt: null,
-    pairedAt: at,
-    usage: null,
-    update: null,
-    t3CodeUpdate: null,
-    trash: [],
-    t3Code: {
-      database: "/Users/dev/.t3/userdata/state.sqlite",
-      reading: {
-        _tag: "Read",
-        schema: { migration: 54, name: "ProjectionThreadsAutoSettleDisabledAt" },
-        projects: [],
-        threads,
-        threadCount: threads.length,
-        unreadRecords: 0,
-      },
-      server: null,
-      providers: [],
-    },
-  } satisfies Machine;
-}
 
 function branch(name: string, options: { readonly sha?: string; readonly merged?: boolean } = {}) {
   return {
@@ -159,7 +115,6 @@ const mergedFix = {
 describe("outlineCell", () => {
   test("nests each clone's worktrees under it and parks only branches no working tree has checked out", () => {
     const outline = outlineCell({
-      machine: machineWith(),
       ignoredBranches: [],
       entries: [
         entry(main, {
@@ -202,7 +157,6 @@ describe("outlineCell", () => {
 
   test("outlines a clone whose main checkout FleetFrog doesn't list from its linked worktrees", () => {
     const [clone] = outlineCell({
-      machine: machineWith(),
       ignoredBranches: [],
       entries: [entry("/Users/dev/wt/header", { branch: "fix/header", main })],
     });
@@ -216,7 +170,6 @@ describe("outlineCell", () => {
 
   test("finishes a clean worktree once its pull request merged at the branch's tip", () => {
     const [clone] = outlineCell({
-      machine: machineWith(),
       ignoredBranches: [],
       entries: [
         entry(main, { branch: "main" }),
@@ -234,7 +187,6 @@ describe("outlineCell", () => {
 
   test("finishes a clean worktree merged into the default branch once its remote branch is gone", () => {
     const [clone] = outlineCell({
-      machine: machineWith(),
       ignoredBranches: [],
       entries: [
         entry(main, { branch: "main" }),
@@ -254,7 +206,6 @@ describe("outlineCell", () => {
 
   test("only suspects a worktree is finished when its remote branch is gone without a matching merge", () => {
     const [clone] = outlineCell({
-      machine: machineWith(),
       ignoredBranches: [],
       entries: [
         entry(main, { branch: "main" }),
@@ -270,7 +221,7 @@ describe("outlineCell", () => {
     assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "RemoteGone" });
   });
 
-  test("keeps a merged worktree active while it has changes or T3 Code is working in it", () => {
+  test("keeps a merged worktree active while it has changes", () => {
     const finishedButDirty = entry("/Users/dev/wt/header", {
       branch: "fix/header",
       main,
@@ -279,38 +230,19 @@ describe("outlineCell", () => {
       git: { untracked: { items: ["notes.md"], total: 1 } },
     });
 
-    const finishedButBusy = entry("/Users/dev/wt/search", {
-      branch: "feat/search",
-      main,
-      upstream: { gone: true },
-      git: { branches: { items: [branch("feat/search", { merged: true })], total: 1 } },
-    });
-
     const [clone] = outlineCell({
-      machine: machineWith([
-        {
-          id: "t1",
-          title: "Polish search",
-          path: "/Users/dev/wt/search",
-          worktree: true,
-          state: "Working",
-          archived: false,
-          updatedAt: at,
-        },
-      ]),
       ignoredBranches: [],
-      entries: [entry(main, { branch: "main" }), finishedButDirty, finishedButBusy],
+      entries: [entry(main, { branch: "main" }), finishedButDirty],
     });
 
     assert.deepEqual(
       clone?.linked.map(({ lifecycle }) => lifecycle._tag),
-      ["Active", "Active"],
+      ["Active"],
     );
   });
 
   test("never finishes a worktree on a branch the cleanup settings ignore", () => {
     const [clone] = outlineCell({
-      machine: machineWith(),
       ignoredBranches: ["fix/header"],
       entries: [
         entry(main, { branch: "main" }),
