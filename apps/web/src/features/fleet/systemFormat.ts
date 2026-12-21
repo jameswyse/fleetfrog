@@ -1,4 +1,5 @@
 import { plural } from "#/ui/plural.ts";
+import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import type { SystemInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 
@@ -19,7 +20,7 @@ export function formatMemory(bytes: number): string {
   return `${wholeNumber.format(bytes / 1024 ** 3)} GB`;
 }
 
-export function formatMemoryInUse(bytes: number): string {
+function formatMemoryInUse(bytes: number) {
   return `${oneDecimal.format(bytes / 1024 ** 3)} GB`;
 }
 
@@ -31,13 +32,33 @@ export function formatDiskSize(bytes: number): string {
     : `${wholeNumber.format(bytes / 1000 ** 3)} GB`;
 }
 
-export function describeDisk(disk: NonNullable<SystemUsage["disk"]>) {
-  const usedBytes = Math.max(0, disk.totalBytes - disk.freeBytes - disk.purgeableBytes);
+export function describeMemory(usage: SystemUsage, system: SystemInfo) {
+  const { memoryUsedBytes } = usage;
+  const { memory: usedShare } = usageShares(usage, system);
+
+  if (memoryUsedBytes === null || usedShare === null) {
+    return null;
+  }
 
   return {
-    used: formatDiskSize(usedBytes),
+    used: formatMemoryInUse(memoryUsedBytes),
+    total: formatMemory(system.memoryBytes),
+    usedShare,
+  };
+}
+
+export function describeDisk(usage: SystemUsage, system: SystemInfo) {
+  const { disk } = usage;
+  const { disk: usedShare } = usageShares(usage, system);
+
+  if (disk === null || usedShare === null) {
+    return null;
+  }
+
+  return {
+    used: formatDiskSize(usedShare * disk.totalBytes),
     total: formatDiskSize(disk.totalBytes),
-    usedShare: usedBytes / disk.totalBytes,
+    usedShare,
     purgeable:
       disk.purgeableBytes === 0
         ? null

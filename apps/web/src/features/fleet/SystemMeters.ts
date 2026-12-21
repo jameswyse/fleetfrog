@@ -10,28 +10,31 @@ const usageFills = [
   { from: 0, fill: "fill-clean", softFill: "fill-clean/40", soft: "bg-clean/40" },
 ] as const;
 
+type UsageFill = (typeof usageFills)[number];
+
+export const normalFill: UsageFill = usageFills[2];
+
 interface Purgeable {
   readonly amount: string;
   readonly share: number;
 }
 
-const clamp = (share: number) => Math.min(1, Math.max(0, share));
-
-const usageFill = (share: number) => usageFills.find(({ from }) => share >= from) ?? usageFills[2];
+const usageFill = (share: number) => usageFills.find(({ from }) => share >= from) ?? normalFill;
 
 function Bar<M>(
   h: Html.H<M>,
   {
     share,
-    purgeableShare,
+    purgeableShare = 0,
+    fill: { fill, softFill },
     className,
   }: {
     readonly share: number;
-    readonly purgeableShare: number;
+    readonly purgeableShare?: number;
+    readonly fill: UsageFill;
     readonly className: string;
   },
 ) {
-  const { fill, softFill } = usageFill(share);
   const total = share + purgeableShare;
   const visible = Math.min(1, total);
   const fillWidth = total === 0 ? 0 : (visible * share * 100) / total;
@@ -92,17 +95,27 @@ export function UsageBar<M>(
     readonly purgeable?: Purgeable | null;
   },
 ) {
-  const share = clamp(usedShare);
-
   return h.div.children(
     h.div
       .class("flex items-baseline justify-between gap-3")
       .children(
         h.span.children(used, " ", h.span.class("text-ink-muted").children(`of ${total}`)),
-        h.span.class("text-ink-muted tabular-nums").children(`${percent.format(share)} used`),
+        h.span.class("text-ink-muted tabular-nums").children(`${percent.format(usedShare)} used`),
       ),
-    Bar(h, { share, purgeableShare: purgeable?.share ?? 0, className: "mt-1.5" }),
-    purgeable !== null && PurgeableKey(h, { purgeable, share }),
+    Bar(h, {
+      share: usedShare,
+      purgeableShare: purgeable?.share ?? 0,
+      fill: usageFill(usedShare),
+      className: "mt-1.5",
+    }),
+    purgeable !== null && PurgeableKey(h, { purgeable, share: usedShare }),
+  );
+}
+
+export function CpuBar<M>(h: Html.H<M>, { usedShare }: { readonly usedShare: number }) {
+  return h.div.children(
+    h.span.class("tabular-nums").children(`${percent.format(usedShare)} used`),
+    Bar(h, { share: usedShare, fill: normalFill, className: "mt-1.5" }),
   );
 }
 
@@ -112,20 +125,20 @@ export function UsageMeter<M>(
     usedShare,
     description,
     purgeableShare = 0,
+    fill = usageFill(usedShare),
   }: {
     readonly usedShare: number;
     readonly description: string;
     readonly purgeableShare?: number;
+    readonly fill?: UsageFill;
   },
 ) {
-  const share = clamp(usedShare);
-
   return h.div
     .attr("title", description)
     .class("flex items-center gap-2")
     .children(
-      Bar(h, { share, purgeableShare, className: "w-16 shrink-0" }),
-      h.span.class("tabular-nums").children(percent.format(share)),
+      Bar(h, { share: usedShare, purgeableShare, fill, className: "w-16 shrink-0" }),
+      h.span.class("tabular-nums").children(percent.format(usedShare)),
       h.span.class("sr-only").children(`, ${description}`),
     );
 }
