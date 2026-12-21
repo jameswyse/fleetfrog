@@ -15,7 +15,7 @@ import { save, SaveState, SaveStatus } from "../SaveState.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { LiveAuth } from "./liveAccess.ts";
 import { Method, MethodDialog } from "./MethodDialog.ts";
-import { UserDialog } from "./UserDialogs.ts";
+import { UserDialog } from "./UserDialog.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedSetup: {},

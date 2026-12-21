@@ -4,16 +4,6 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { ClientEditor } from "./ClientEditor.ts";
-import { confirmation, management, clientAccess, deletionReceipts } from "./management.ts";
-import {
-  action,
-  eventPage,
-  resultCount,
-  searchForm,
-  searchResults,
-  timeline,
-  totals,
-} from "./reader.ts";
 import {
   Message,
   Model,
@@ -33,7 +23,17 @@ import {
   SaveHistory,
   ReadReceipts,
   download,
-} from "./state.ts";
+} from "./historyModel.ts";
+import { confirmation, management, clientAccess, deletionReceipts } from "./management.ts";
+import {
+  action,
+  eventPage,
+  resultCount,
+  searchForm,
+  searchResults,
+  timeline,
+  totals,
+} from "./reader.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 

@@ -12,7 +12,7 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { UserDialog, SaveUser } from "./UserDialogs.ts";
+import { UserDialog, SaveUser } from "./UserDialog.ts";
 import { UsersSettings } from "./UsersSettings.ts";
 
 test("a refused user change keeps the dialog open and ready for correction", () => {
