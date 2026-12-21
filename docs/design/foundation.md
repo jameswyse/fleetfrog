@@ -1,0 +1,134 @@
+# V1 foundation review and plan
+
+Reviewed on 21/12/2026 at commit `a1e2c90`. The hub's original core is sound, idiomatic Effect. Services are `Context.Service` with static layers, config goes through `Config`, Schema decodes every boundary, and hub production code has no `throw`, `process.env`, casts or non-null assertions. What v1 added on top works and is well tested, but isn't yet in a form to build the [vision](vision.md) on: Projects on Alchemy Domain, the client API behind the CLI and MCP server, and a dashboard that is part React and part Effect UI.
+
+This document records the findings, the decisions made the same day, the conventions the fixes establish and the workstreams that make them.
+
+## Decisions
+
+1. Remodel the project events now. Existing project logs aren't migrated, so a v1 trial installation resets its projects.
+2. The client API is Effect RPC over HTTP.
+3. The runner may write one hub-owned table of projects. A bake-off settles the design first, because it changes the boundary [v1.md](v1.md#one-database) set between the runner and the hub's schema.
+4. "Project" means only a project an owner creates. The fleet inventory's unit is a repository, with no project concept of its own. The repository grid stays.
+5. A repository no longer links to a T3 project. Its T3 icon and label and the T3 Code tab go. Machine-level T3 Code status and updates, discovery through T3 and the warning before acting on a checkout with busy threads stay until the T3 integration is removed separately.
+6. Remove React. The whole dashboard is Effect UI.
+7. Projects is always on. `FLEETFROG_PROJECTS` only selects the store: `cluster` by default, or `memory` for tests, development and the demo. Projects still need a signed-in owner.
+8. Deleting a project erases its names, folder paths and account IDs from the Domain log.
+
+James made decisions 1 to 4 and 6. The scope of decision 5 and decisions 7 and 8 are planning defaults that he can change.
+
+## Findings
+
+### 1. Project events are snapshots, not facts
+
+The [model](../../apps/hub/src/projects/model.ts) has one `EditProject` command wrapping a nine-way union, one `ProjectChanged` event carrying the whole project and one `EditConflict` rejection with no fields. The [store](../../apps/hub/src/projects/store.ts) folds `EditConflict` and `CommandIdReused` into the same conflict. Domain's modelling guide lists all three as smells.
+
+The log can't answer what [v1.md](v1.md#what-belongs-in-domain) says Domain is for: what the owner asked to change and why an edit was refused. Every change to the project's shape becomes a change to an existing event, which has already needed a decoding default. Event schemas are expensive to change once installations hold data, so this comes first.
+
+Related gaps in the same model: a rule about view lag, `awaitingFirstPath`, sits in the store outside `decide`. The stories never assert a rejection. No `Verify` invariants exist. The model shares a folder with hosting, routes and clients instead of following Domain's layout of one kind-suffixed file per block.
+
+### 2. The hub has no transactional view of which projects exist
+
+Nothing connects Domain to the hub's tables, so the hub compensates by hand. Deleting a project and removing its appearance are separate steps in the [routes](../../apps/hub/src/projects/routes.ts). Setting an appearance checks the project before its transaction, again after it, then undoes itself in the [directory](../../apps/hub/src/projects/directory.ts). Saving a grant makes one runner round trip per newly selected project in [clientGrants.ts](../../apps/hub/src/projects/clientGrants.ts). The store's `forHistory` rereads every aggregate because it can't trust its own view, and treats an empty list as unavailable.
+
+A Domain projection into one hub-owned table of owner, project ID and revision turns those checks into joins inside the transaction that already locks the grant.
+
+### 3. The client API is hand-written in a third style
+
+The dashboard and agent use Effect RPC with authentication middleware and typed errors. Sign-in uses raw routes. V1 added `/rpc/*` as a third style: a null body means "read", history reads and writes share one endpoint through a union, grant requests are told apart with `"list" in change`, every failure is one error with four reasons and an empty body, and business functions take the raw `HttpServerRequest`. The client in [projects.ts](../../packages/protocol/src/projects.ts) is raw `fetch` with hand-rolled trace propagation.
+
+The vision's "same operations under the same permissions" needs one schema-first definition, a middleware that provides the caller and clients derived from it.
+
+### 4. Storage failures are defects, and new code fails silently
+
+Hub production code has 87 `orDie` calls, and store signatures such as [machineStore.ts](../../apps/hub/src/machines/machineStore.ts) hide the failure. Other code then recovers from those defects: [rpcErrors.ts](../../apps/hub/src/persistence/rpcErrors.ts) catches them to redact the message, [watchDatabase.ts](../../apps/hub/src/persistence/watchDatabase.ts) turns them back into failures to retry, and the project routes and [history ingest](../../apps/hub/src/history/ingest.ts) convert any defect to "Unavailable".
+
+An unavailable database is an expected failure, and [v1.md](v1.md#what-belongs-in-domain) asks for those to stay typed. Separately, `src/projects` and `src/history` contain no log statements, so a bug in history ingest becomes "Unavailable" on every retry with nothing written anywhere.
+
+### 5. Smaller Effect problems
+
+- The [CLI](../../apps/hub/src/projects/cli.ts) is both a library and an executable and switches on `import.meta.main` eleven times. Its errors are plain objects. The CLI and MCP server sit in hub source and aren't built or shipped.
+- `ActiveProjects` is a service whose value can be null, with dynamic imports, `store === null` branches and a build-time `VITE_FLEETFROG_PROJECTS` flag.
+- Each open Projects tab polls every two seconds. Each poll authorises twice, round-trips to the runner and rebuilds the fleet from full-table reads, because `FleetFeed.current` isn't cached.
+- History ingest puts a string in the error channel.
+- Startup validation goes through `Effect.die` in [database.ts](../../apps/hub/src/persistence/database.ts) and [authSettingsStore.ts](../../apps/hub/src/auth/authSettingsStore.ts).
+- The [tracing allowlist](../../apps/hub/src/hubTracing.ts) matches span names that other modules own, including Domain's internal ones.
+- The web's `DashboardError` union is maintained by hand.
+- `AgentSessions` keeps a `Map` beside a `SubscriptionRef` that it republishes by hand.
+- One handler layer serves all 34 dashboard RPCs from more than 20 services.
+- Sign-in routes each end in a blanket `Effect.orDie`.
+
+### 6. The dashboard is two apps
+
+React and TanStack Router own the shell, sign-in and every older page through module-level singletons in [hubConnection.ts](../../apps/web/src/rpc/hubConnection.ts). Effect UI mounts as separate runtimes inside two routes. About 17,000 lines of React remain across the repository grid, settings, cleanup, activity, actions, branches and account.
+
+In the Effect UI pages, `Projects` is one component of 1,777 lines with a 28-field model and 48 messages. `projectClient({ owner })` is built in 13 places, so no Layer can replace the client. Message names mix imperatives with the past-tense facts the Effect UI guide asks for.
+
+### 7. Names and folders
+
+- "Project" means two things: the older repository row in the fleet grid and the new Projects.
+- `apps/hub/src/projects` holds the Domain model, the store, the routes for projects, history, grants and the directory, the CLI, the MCP server, the Alchemy stack and history's 2,425-line integration test.
+- Two naming generations sit side by side. `machineStore.ts` names its main export. `model.ts`, `store.ts`, `active.ts`, `manage.ts` and `read.ts` don't. Test support is named three ways.
+- The protocol package's root `projects.ts` mixes schemas, an error, helpers and the HTTP client.
+- `apps/agent-rs` keeps its suffix now that Rust is the only agent. Hub unit tests and the demo start Postgres through `tools/e2e/withPostgres.ts`.
+
+### 8. Gaps in the tests
+
+The test approach is the strongest part of the repository: 402 TypeScript tests, the hub's against real Postgres, a real HTTP server and real CLI and MCP processes. Three gaps remain.
+
+- The Rust and TypeScript wire types are mirrored by hand with no shared fixtures. Only the local e2e suite runs both together.
+- No browser test covers Projects or History, and the e2e suite doesn't run in CI.
+- The history scenarios assert many behaviours per test, so a failing name doesn't say which one broke.
+
+## Conventions these fixes establish
+
+- **Names.** `project` means an owner-created project. The fleet inventory's unit is a `repository`.
+- **Files.** A file is named after its main export, as in `machineStore.ts`. Test support is named `test<Thing>.ts`. The Domain model keeps one kind-suffixed file per block.
+- **Failures.** A store keeps `SqlError` and `SchemaError` in its signature. Each edge, an RPC handler group or an HTTP route, maps them once to an error its client can act on, and logs the cause before converting it. A defect means a bug, and nothing recovers from one.
+- **APIs.** An API is a schema-first RPC group. Middleware provides the caller. Handlers decode, call a service and map errors. Business functions take domain inputs, never a request.
+- **Domain.** One command per intent, past-tense events that state what changed, and rejections that carry what the client needs to respond. Rules live in `decide`.
+- **Dashboard.** Effect UI only, in one runtime. One component per concern. Services arrive through Layers. Messages are past-tense facts. Shared primitives wrap `effect/ui/kit`.
+- **Features.** A shipped feature is unconditional. No build-time feature flags.
+- **Tests.** Test through the seam a caller uses, against real Postgres. Agent wire types are checked from both languages against shared fixtures.
+
+## Workstreams
+
+Each workstream is one thread in its own worktree, on a branch named `foundation/<name>`, with one pull request against `v1`.
+
+| Workstream          | Outcome                                                                                                | Findings | Starts after                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------- |
+| `repositories`      | The old project concept is renamed to repository across hub, protocol and agent, without its T3 link.  | 7        |                                 |
+| `storage-failures`  | Storage failures stay typed to the edge and every boundary logs. The older code's smaller problems go. | 4, 5     |                                 |
+| `domain-model`      | Projects records facts, in `packages/domain`. Projects is always on.                                   | 1, 5     |                                 |
+| `wire-fixtures`     | Rust and TypeScript check the agent wire types against shared golden messages.                         | 8        |                                 |
+| `e2e`               | The deterministic browser suite runs in CI and covers Projects and History.                            | 8        |                                 |
+| `effect-ui-app`     | An Effect UI shell, router, services and primitives that can host every page.                          | 6        |                                 |
+| `client-api`        | One RPC definition serves the dashboard, CLI and MCP server, with a streamed read.                     | 3, 5     | `domain-model`                  |
+| `ui-actions`        | The shared action dialogs, branch controls and run progress are Effect UI.                             | 6        | `effect-ui-app`, `repositories` |
+| `ui-settings-fleet` | Fleet, scanning, cleanup, integration and group settings are Effect UI.                                | 6        | `effect-ui-app`, `repositories` |
+| `ui-access`         | Authentication, users, account and preferences are Effect UI.                                          | 6        | `effect-ui-app`                 |
+| `projection`        | The hub reads which projects exist from one table in its own transactions.                             | 2        | `client-api`                    |
+| `cli-app`           | The CLI and MCP server are their own built app with typed errors.                                      | 5        | `client-api`                    |
+| `ui-projects`       | Projects is split into components, uses a client service and reads from a stream.                      | 5, 6     | `client-api`, `effect-ui-app`   |
+| `ui-repositories`   | The repository grid is Effect UI.                                                                      | 6        | `ui-actions`                    |
+| `ui-repository`     | The repository panel is Effect UI.                                                                     | 6        | `ui-actions`                    |
+| `ui-cleanup`        | Cleanup, archive, trash and activity pages are Effect UI.                                              | 6        | `ui-actions`                    |
+| `ui-flip`           | Effect UI is the only entry. React, TanStack Router and the old pages are deleted.                     | 6        | Every `ui-*` workstream         |
+| `organisation`      | The remaining moves and names, including `apps/agent` and history owning its tests.                    | 7, 8     | `projection`, `cli-app`         |
+
+A review of the whole branch follows the last merge. It repeats the original review's checks and looks for anything the workstreams missed or introduced.
+
+### Ownership while the work runs
+
+Workstreams run in parallel, so each owns an area and makes only compile fixes outside it.
+
+- `repositories` owns names for the old project concept in the hub, protocol, agent and docs. In `apps/web` it makes the smallest edits that keep the React grid working, because `ui-repositories` rewrites it.
+- `storage-failures` owns failure handling in the hub outside `apps/hub/src/projects`.
+- `domain-model` owns `packages/domain` and the project store. It keeps the current HTTP surface working. `client-api` then owns that surface, the protocol package's API definitions and history's routes.
+- Web workstreams own `apps/web`. Until `ui-flip`, React stays the default entry and new Effect UI files sit beside the React files they replace.
+- `ui-flip` renames `features/privateProjects` to `features/projects` once the old folder is gone.
+
+## Outside this plan
+
+- The install needs an isolated single-node Swarm because of how Alchemy beta.88 builds the runner. [v1.md](v1.md#single-host-deployment) records this as open.
+- V1 rests on Effect 4.2, the experimental `effect/ui` and a beta Alchemy. They're pinned exactly, which manages the risk without removing it.
