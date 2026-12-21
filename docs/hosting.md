@@ -78,7 +78,7 @@ Alchemy has a ten-minute limit per deployment including the runner build. Swarm 
 
 ## Pair a machine
 
-Sign in as the owner and open **Settings › Fleet › Pair a machine**. On the machine you want to add, use the account that owns the checkouts. Install Git, curl and OpenSSH, then run the install command from the dashboard. It pins the installer and binary to the hub release. Add `~/.local/bin` to your `PATH` if needed.
+Sign in as the owner and open **Fleet › Pair a machine**. On the machine you want to add, use the account that owns the checkouts. Install Git, curl and OpenSSH, then run the install command from the dashboard. It pins the installer and binary to the hub release. Add `~/.local/bin` to your `PATH` if needed.
 
 For a source build, skip the download. [Build the agent](../apps/agent/README.md#build-and-install) from the hub's revision and use `apps/agent/dist/fleetfrog` in place of `fleetfrog`.
 
@@ -169,7 +169,7 @@ Existing source approvals cover Codex only. Approve Claude Code separately and c
 
 Keep the existing pairing. In the original account, check `fleetfrog status` with the instance's usual `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings. Update only instances paired to this hub.
 
-For a release, use the install command from **Settings › Fleet › Pair a machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
+For a release, use the install command from **Fleet › Pair a machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
 
 - For a custom configuration directory, preserve the service definition and environment. Point the original supervisor at the new binary and restart it, or use `fleetfrog run` in the original environment.
 - For a standard service, run `fleetfrog service install` with the instance name set for a named service or unset for the default service.
@@ -213,7 +213,7 @@ Before allowing agents to reconnect, verify the agent TLS certificate and truste
 
 If the hostname changed, keep the old endpoint offline. Verify the new dashboard address and certificate before removing obsolete pairings. Stop each affected v1 agent. In its original account, restore the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings it ran with. Check that they select the intended v1 pairing.
 
-Create a code in **Settings › Fleet › Pair a machine** and run the pairing command with the installed binary in that shell. This replaces that instance's pairing and assigns it a new machine ID. Resume the original service or run `fleetfrog run` in that shell. The generated service does not carry a custom `FLEETFROG_CONFIG_DIR`.
+Create a code in **Fleet › Pair a machine** and run the pairing command with the installed binary in that shell. This replaces that instance's pairing and assigns it a new machine ID. Resume the original service or run `fleetfrog run` in that shell. The generated service does not carry a custom `FLEETFROG_CONFIG_DIR`.
 
 Confirm a retained machine reports and a removed machine stays blocked. With a fresh owner sign-in, read Projects, search for a retained session and confirm purged sessions stay absent.
 

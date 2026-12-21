@@ -4,7 +4,7 @@ import { AppRoute } from "./routes.ts";
 
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
-const adminPath = /^\/(settings|cleanup)(\/|$)/u;
+const adminPath = /^\/(settings|fleet|cleanup)(\/|$)/u;
 
 export function redirectFor(
   route: AppRoute,

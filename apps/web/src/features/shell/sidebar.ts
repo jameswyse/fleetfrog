@@ -1,13 +1,10 @@
 import {
   Archive,
   BrushCleaning,
-  CircleFadingArrowUp,
   CirclePlay,
   FolderTree,
   History,
   KeyRound,
-  Layers,
-  Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -16,21 +13,20 @@ import {
 
 import { AppRoute } from "#/app/routes.ts";
 import { Spinner } from "#/ui/Button.ts";
-import { Icon, MachineKindIcon } from "#/ui/Icon.ts";
-import { plural } from "#/ui/plural.ts";
+import { Icon } from "#/ui/Icon.ts";
 import {
   sidebarLinkClass,
   sidebarSubmenuClass,
   sidebarSubmenuItemClass,
 } from "#/ui/SidebarLayout.ts";
-import { agentBehindHub, agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
-import { machineKind, machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import { HistoryFilters } from "../activity/HistoryFilters.ts";
 import { trashEntries } from "../cleanup/trashEntries.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
+
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 export function sidebar<M>(
   h: Html.H<M>,
@@ -122,13 +118,6 @@ export function sidebar<M>(
     );
   }
 
-  const update = (label: string) => [
-    Icon(h, CircleFadingArrowUp, "text-changes"),
-    h.span.class("sr-only").children(", " + label),
-  ];
-
-  const behind = fleet ? agentsBehindHub(fleet) : 0;
-
   return nav(
     "Settings",
     owner !== null && link("top", AppRoute.Groups.href(), "Project groups", Icon(h, FolderTree)),
@@ -143,35 +132,6 @@ export function sidebar<M>(
       [
         link("sub", AppRoute.Users.href(), "Users", Icon(h, Users)),
         link("sub", AppRoute.Oidc.href(), "OpenID Connect", Icon(h, ShieldCheck)),
-      ],
-    ),
-    link(
-      "top",
-      AppRoute.Fleet.href(),
-      "Fleet",
-      Icon(h, Layers),
-      behind ? update(plural(behind, "agent update") + " available") : [],
-      [
-        ...(fleet?.machines ?? []).map((machine) => {
-          const online = machine.connection._tag === "Online";
-
-          return link(
-            "sub",
-            AppRoute.Machine.href({ params: { machineId: machine.id } }),
-            machineLabel(machine),
-            MachineKindIcon(h, machineKind(machine)),
-            [
-              ...(fleet && agentBehindHub(machine, fleet.hubVersion)
-                ? update("agent update available")
-                : []),
-              h.span
-                .attr("aria-hidden", "true")
-                .class("size-2 rounded-full " + (online ? "bg-clean" : "bg-ink-muted/60")),
-              h.span.class("sr-only").children(online ? ", online" : ", offline"),
-            ],
-          );
-        }),
-        link("sub", AppRoute.Pair.href(), "Pair a machine", Icon(h, Plus)),
       ],
     ),
   );

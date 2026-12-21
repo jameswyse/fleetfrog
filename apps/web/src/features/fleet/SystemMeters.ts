@@ -1,4 +1,4 @@
-import { formatLoad, percent } from "../settings/fleet/systemFormat.ts";
+import { formatLoad, percent } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -145,11 +145,9 @@ export function LoadPills<M>(
   {
     loadAverage,
     cores,
-    labels,
   }: {
     readonly loadAverage: SystemUsage["loadAverage"];
     readonly cores: number;
-    readonly labels: "Labelled" | "Bare";
   },
 ) {
   const [one, five, fifteen] = loadAverage;
@@ -160,7 +158,7 @@ export function LoadPills<M>(
     ["15 min", fifteen],
   ] as const;
 
-  return h.ul.class(`flex gap-1.5 ${labels === "Labelled" ? "flex-wrap" : ""}`).children(
+  return h.ul.class("grid grid-cols-3 gap-1.5").children(
     windows.map(([window, load]) => {
       const { level, tone } =
         loadLevels.find(({ below }) => load / Math.max(1, cores) < below) ?? loadLevels[2];
@@ -168,9 +166,9 @@ export function LoadPills<M>(
       return h.li
         .key(window)
         .attr("title", `${window}: ${formatLoad(load)} across ${cores} processors, ${level}`)
-        .class(`inline-flex items-baseline gap-1.5 rounded-full border px-2 py-px text-xs ${tone}`)
+        .class(`flex flex-col items-center rounded-md border px-1 py-0.5 text-xs ${tone}`)
         .children(
-          h.span.class(labels === "Labelled" ? "opacity-75" : "sr-only").children(window),
+          h.span.class("opacity-75").children(window),
           h.span.class("font-medium tabular-nums").children(formatLoad(load)),
           h.span.class("sr-only").children(`, ${level}`),
         );

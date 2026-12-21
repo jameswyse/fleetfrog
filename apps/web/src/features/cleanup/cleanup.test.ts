@@ -144,7 +144,7 @@ test("Archive and Trash distinguish a missing snapshot from empty lists", () => 
   assert(archive.query(Locator.text("Nothing is archived")));
   assert.equal(
     archive.get(HtmlLocator.role("link", { name: "Set an Archive folder" })).attrs?.href,
-    "/settings/fleet",
+    "/fleet",
   );
   assert(bin.query(Locator.text("The trash is empty")));
   assert.equal(bin.query(button("Empty the trash")), undefined);

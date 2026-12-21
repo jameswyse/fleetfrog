@@ -5,9 +5,7 @@ import { HistoryPage } from "#/features/activity/HistoryPage.ts";
 import { RunningPage } from "#/features/activity/RunningPage.ts";
 import { ArchivePage } from "#/features/cleanup/ArchivePage.ts";
 import { TrashPage } from "#/features/cleanup/TrashPage.ts";
-import { FleetSettings } from "#/features/fleet/FleetSettings.ts";
-import { MachineSettings } from "#/features/fleet/MachineSettings.ts";
-import { PairMachine } from "#/features/fleet/PairMachine.ts";
+import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
 import { History } from "#/features/history/History.ts";
 import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
 import { AuthenticationSettings } from "#/features/settings/access/AuthenticationSettings.ts";
@@ -26,6 +24,9 @@ const Projects = Component.lazy("Projects", () =>
 
 export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, revision: number) {
   const key = `${revision}:${AppRoute.printPath(current)}`;
+
+  const fleet = (route: typeof FleetRoute.Type) =>
+    FleetPage(h, { key: `${revision}:fleet`, props: { route } });
 
   const projects = () =>
     owner === null
@@ -58,9 +59,9 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
     Users: (route) => UsersSettings(h, { key, props: { route } }),
     Oidc: (route) => OidcSettings(h, { key, props: { route } }),
-    Fleet: (route) => FleetSettings(h, { key, props: { route } }),
-    Machine: (route) => MachineSettings(h, { key, props: { route } }),
-    Pair: (route) => PairMachine(h, { key, props: { route } }),
+    Fleet: fleet,
+    Machine: fleet,
+    Pair: fleet,
 
     Projects: projects,
     Groups: projects,

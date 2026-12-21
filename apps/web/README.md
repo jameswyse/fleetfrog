@@ -10,7 +10,7 @@ Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects`, `/hi
 
 ## Work on a page
 
-1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Put the page's components, commands and tests alongside it. The fleet inventory lives in `features/repositories` and owner-created projects in `features/projects`. Fleet lives in `features/fleet` even while its links are under Settings.
+1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Put the page's components, commands and tests alongside it. The fleet inventory lives in `features/repositories` and owner-created projects in `features/projects`. The machine list, pairing and machine settings live in `features/fleet`.
 2. Declare the component's props with a one-route subset. The shell supplies the route, document title, sidebar and access checks. [redirectFor.ts](src/app/redirectFor.ts) handles redirects, including the signed-in exception for project groups. The hub enforces permissions.
 3. Read search values from props. Build links with `AppRoute.Running.href({ search })` and issue `Router.patchSearch` for in-place edits. The page key includes the path, so editing the search keeps the page mounted. Leaving a signed-in account clears its drafts, including on Authentication. First-admin setup stays mounted as the dashboard moves from open access to signed in. Use `rel="external"` for same-origin links that must load a document, such as sign-in through a provider.
 

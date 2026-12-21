@@ -4,14 +4,15 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { CleanupChange, updateIgnoredBranches } from "@fleetfrog/protocol/domain/cleanup";
 
 import { listEntry } from "../listEntry.ts";
 import { save, SaveState, SaveStatus } from "../SaveState.ts";
-import { currentSnapshot, settingsFleet, waitingForHub } from "../settingsFleet.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 
 const whitespace = /\s/;
@@ -189,7 +190,7 @@ export const CleanupSettings = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["CleanupSettings"]) }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { fleet: settingsFleet },
+  queries: { fleet: fleetQuery },
 }).make({
   init: () => null,
   update: () => null,

@@ -31,7 +31,7 @@ test("a newly paired machine replaces the install command and gets focus", () =>
   assert(scene.query(Locator.text("FLEETFROG_VERSION=1.1.0")));
   scene.loaded("fleet", live(fleet)).resolve(HtmlCommand.Focus, { found: true });
   assert(scene.query(HtmlLocator.role("link", { name: "Open studio" })));
-  assert(scene.query(Locator.attr("href", "/settings/fleet/" + machine.id)));
+  assert(scene.query(Locator.attr("href", "/fleet/" + machine.id)));
   assert.equal(scene.query(Locator.tag("code")), undefined);
 });
 

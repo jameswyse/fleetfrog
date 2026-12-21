@@ -153,6 +153,24 @@ test(
 );
 
 test(
+  "losing admin access closes pairing and removes Fleet from navigation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, session } = yield* dashboard(AppRoute.Pair());
+      const create = HtmlLocator.role("button", { name: "Create pairing code" });
+      const fleetLink = HtmlLocator.role("link", { name: /^Fleet\b/ });
+      yield* SubscriptionRef.set(session, signedIn("admin"));
+      yield* play.expect(create).toExist();
+      yield* play.expect(fleetLink).toExist();
+      yield* SubscriptionRef.set(session, signedIn("user"));
+      yield* play.expect(HtmlLocator.role("heading", { name: "Repos" })).toExist();
+      yield* play.expect(create).toBeAbsent();
+      assert.equal(play.root.query(fleetLink), undefined);
+    }),
+  ),
+);
+
+test(
   "a name submitted on blur reaches the account after navigation",
   testEffect(() =>
     Effect.gen(function* () {

@@ -4,17 +4,15 @@ import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
-import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
-import { agentInstallCommand } from "../settings/fleet/agentInstaller.ts";
-import { currentFleet, settingsFleet } from "../settings/settingsFleet.ts";
-import { SettingsSection } from "../settings/SettingsSection.ts";
+import { agentInstallCommand } from "./agentInstaller.ts";
 
 const openMachine = Html.ref("open-machine", "a");
 const Secret = Schema.Redacted(Schema.String);
@@ -217,7 +215,7 @@ export const PairMachine = Html.component({
   restore: false,
   queries: {
     now: { query: Now, args: () => ({}), onChange: () => PairMessage.CheckedTime() },
-    fleet: { ...settingsFleet, onChange: () => PairMessage.ReceivedFleet() },
+    fleet: { ...fleetQuery, onChange: () => PairMessage.ReceivedFleet() },
   },
 })
   .make({
@@ -323,42 +321,37 @@ export const PairMachine = Html.component({
       const machine = fleet?.machines.find((item) => item.id === model.paired);
       const waiting = model.pairing._tag === "Active" ? "Waiting for the machine to pair…" : "";
 
-      return SidebarPage(h, {
-        title: "Pair a machine",
-        parents: [{ label: "Fleet", href: AppRoute.Fleet.href() }],
-        content: [
-          SettingsSection(h, {
-            title: "New machine",
-            children: [
-              h.div.class("space-y-4 px-5 py-5 text-sm").children(
-                machine === undefined
-                  ? instructions(h, model, fleet && agentInstallCommand(fleet.hubVersion))
-                  : null,
-                h.p
-                  .attr("role", "status")
-                  .class(machine === undefined ? "text-ink-muted" : "")
-                  .children(
-                    machine !== undefined &&
-                      h.span.class("font-semibold").children(machineLabel(machine)),
-                    machine !== undefined
-                      ? " is paired. Its repositories appear on the Repos page after its first scan."
-                      : model.pairing._tag === "Expired"
-                        ? "This code has expired. Create a new code to pair."
-                        : waiting,
-                  ),
-                machine !== undefined &&
-                  h.a
-                    .ref(openMachine)
-                    .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
-                    .class(
-                      "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
-                    )
-                    .children("Open " + machineLabel(machine)),
-              ),
-            ],
-          }),
-        ],
-      });
+      return h.div.class("mx-auto w-full max-w-2xl space-y-5").children(
+        h.h2
+          .attrs({ tabindex: "-1", autofocus: "" })
+          .class("text-2xl font-semibold tracking-tight")
+          .children("Pair a machine"),
+        h.div.class("space-y-4 rounded-xl border border-line bg-surface p-5").children(
+          machine === undefined
+            ? instructions(h, model, fleet && agentInstallCommand(fleet.hubVersion))
+            : null,
+          h.p
+            .attr("role", "status")
+            .class(machine === undefined ? "text-ink-muted" : "")
+            .children(
+              machine !== undefined &&
+                h.span.class("font-semibold").children(machineLabel(machine)),
+              machine !== undefined
+                ? " is paired. Its repositories appear on the Repos page after its first scan."
+                : model.pairing._tag === "Expired"
+                  ? "This code has expired. Create a new code to pair."
+                  : waiting,
+            ),
+          machine !== undefined &&
+            h.a
+              .ref(openMachine)
+              .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+              .class(
+                "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+              )
+              .children("Open " + machineLabel(machine)),
+        ),
+      );
     },
   })
   .pipe(Component.provide(Layer.mergeAll(CreateOffer.layer, CopyCommand.layer, Now.layer)));
