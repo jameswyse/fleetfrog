@@ -74,7 +74,7 @@ function machineRows<M>(h: Html.H<M>, fleet: Fleet, route: AppRoute, filter: str
 
   return h.div
     .class(
-      "max-h-80 space-y-1 overflow-y-auto px-3 pb-4 md:max-h-[max(12rem,calc(100dvh-16rem))] md:overscroll-contain lg:max-h-[max(12rem,calc(100dvh-11rem))]",
+      "relative max-h-80 space-y-1 overflow-y-auto px-3 pb-4 md:max-h-[max(12rem,calc(100dvh-16rem))] md:overscroll-contain lg:max-h-[max(12rem,calc(100dvh-11rem))]",
     )
     .children(
       h.p

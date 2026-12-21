@@ -96,7 +96,7 @@ main() {
   mv -f "$download" "$install_dir/fleetfrog"
   echo "Installed the FleetFrog agent $installed at $install_dir/fleetfrog."
 
-  echo "For a new pairing, open Settings › Fleet › Pair a machine. To update an existing agent, restart its service."
+  echo "For a new pairing, open Fleet › Pair a machine. To update an existing agent, restart its service."
 
   case ":$PATH:" in
     *":$install_dir:"*) ;;

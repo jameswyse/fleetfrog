@@ -261,7 +261,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     defaultBranch: "main",
     history: [
       "feat(web): group repositories into sections",
-      "feat(hub): show agent updates in Settings › Fleet",
+      "feat(hub): show agent updates in Fleet",
       "chore(deps): upgrade dependencies, Node.js and pnpm",
       "fix(web): keep the grid's header in view while scrolling",
       "feat(agent): stash changes before switching branches",

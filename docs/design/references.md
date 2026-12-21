@@ -36,7 +36,7 @@ To inspect live spans, [start the viewer](#start-the-local-trace-viewer) and run
 FLEETFROG_TRACE_PORT=14318 pnpm dev:demo
 ```
 
-Open the dashboard URL printed by Vite. The other Vite URL serves the website. Open **Settings**, select a machine under **Fleet**, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record.
+Open the dashboard URL printed by Vite. The other Vite URL serves the website. Open **Fleet**, select a machine, change **Display name** and press Enter. Look for `RenameMachine` under `fleetfrog-hub`. Its child spans show the session check, lookup, write and activity record.
 
 Jaeger can mark a rename or project edit **Incomplete** when the caller passes a parent ID but only the hub exports spans. Check the hub operation and its children in the timeline.
 
