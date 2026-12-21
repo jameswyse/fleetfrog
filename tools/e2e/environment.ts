@@ -143,14 +143,30 @@ function saveFailureLogs(directory: string) {
 
 export async function startEnvironment(signal: AbortSignal, access: "open" | "owner" = "open") {
   signal.throwIfAborted();
+  const resources = new AsyncDisposableStack();
+  const children: ChildProcess[] = [];
+  const database = startPostgres();
+
+  const stopOnExit = () => {
+    for (const child of children) {
+      child.kill("SIGKILL");
+    }
+
+    database.kill();
+  };
+
+  process.once("exit", stopOnExit);
+  resources.defer(() => {
+    database.close();
+    process.off("exit", stopOnExit);
+  });
+
   const dashboardPort = await freePort();
   const agentPort = await freePort();
   const parent = access === "owner" ? fleetDirectory() : undefined;
   const directory = parent ? mkdtempSync(path.join(parent, "owner-")) : createFleetDirectory();
   const logPrefix = parent ? `${path.basename(directory)}-` : "";
   const fixtures = fixturePaths(directory);
-  const resources = new AsyncDisposableStack();
-  const children: ChildProcess[] = [];
   const url = `http://127.0.0.1:${dashboardPort}`;
   const agentUrl = `ws://127.0.0.1:${agentPort}`;
 
@@ -233,21 +249,6 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
     const gitRemote = await startGitRemote(directory);
     resources.defer(gitRemote.close);
     environment.GIT_SSL_CAINFO = gitRemote.certificate;
-    const database = startPostgres();
-
-    const stopOnExit = () => {
-      for (const child of children) {
-        child.kill("SIGKILL");
-      }
-
-      database.kill();
-    };
-
-    process.once("exit", stopOnExit);
-    resources.defer(() => {
-      database.close();
-      process.off("exit", stopOnExit);
-    });
 
     const hubEnvironment = {
       ...environment,
