@@ -1,0 +1,301 @@
+import { Effect, Equal, Layer, Schema, Stream } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { Folder, X } from "lucide";
+
+import { Hub } from "#/rpc/Hub.ts";
+import { Chip } from "#/ui/Chip.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
+import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
+import { Machine, type FolderStatus } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { listEntry } from "../settings/listEntry.ts";
+import { afterReport, latest } from "../settings/submittedValues.ts";
+import { SaveState } from "../settings/useAutoSave.ts";
+import { canCreate, saveFolder, CreateFolder, FolderCreation, Creation } from "./CreateFolder.ts";
+
+interface FolderNote {
+  readonly text: string;
+  readonly problem: boolean;
+}
+
+function folderNote(status: FolderStatus | null | undefined, repositories: number) {
+  if (status === undefined || status === null) {
+    return { text: "Not checked yet", problem: false } satisfies FolderNote;
+  }
+
+  if (status === "Folder") {
+    const text =
+      repositories === 0 ? "No repositories" : plural(repositories, "repository", "repositories");
+
+    return { text, problem: false };
+  }
+
+  return {
+    text: status === "Missing" ? "Not found" : "Not a folder",
+    problem: true,
+  } satisfies FolderNote;
+}
+
+function additionProblem(path: string, paths: ReadonlyArray<string>) {
+  if (!path.startsWith("/") && !path.startsWith("~")) {
+    return "Enter a full path, or one starting with ~.";
+  }
+
+  return paths.includes(path) ? `${path} is already in the list.` : null;
+}
+
+const input = Html.ref("new-folder", "input");
+const Paths = Schema.Array(Schema.String);
+
+const Model = Schema.Struct({
+  draft: Schema.String,
+  problem: Schema.NullOr(Schema.String),
+  submitted: Schema.Array(Paths),
+  saving: Schema.Boolean,
+  creations: Schema.Record(Schema.String, Creation),
+});
+
+export const FolderMessage = UiSchema.TaggedEnum({
+  ChangedDraft: { value: Schema.String },
+  SubmittedFolder: {},
+  RemovedFolder: { path: Schema.String },
+  SelectedDefault: { path: Schema.String },
+  ReceivedRoots: { unchanged: Schema.Boolean },
+  FinishedSaving: {
+    state: SaveState,
+    added: Schema.NullOr(Schema.String),
+    creating: Schema.NullOr(Schema.String),
+  },
+  RequestedCreation: { path: Schema.String },
+  FinishedCreation: FolderCreation.fields,
+});
+
+export class SaveRoots extends Command.Service<SaveRoots>()("web/SaveRoots", {
+  args: {
+    machineId: MachineId,
+    roots: Paths,
+    added: Schema.NullOr(Schema.String),
+    create: Schema.NullOr(Schema.String),
+  },
+  success: FolderMessage,
+  stream: true,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) =>
+        ({ machineId, roots, added, create }) =>
+          saveFolder(
+            hub,
+            machineId,
+            hub.request((client) => client.SetDiscoveryRoots({ machineId, roots })),
+            create,
+          ).pipe(
+            Stream.map((result) =>
+              result._tag === "FinishedSaving"
+                ? FolderMessage.FinishedSaving({ ...result, added })
+                : result,
+            ),
+          ),
+    ),
+  );
+}
+const saved = (machine: Machine) => machine.discoveryRoots.map((root) => root.path);
+
+const pathsFor = (machine: Machine, model: typeof Model.Type) =>
+  latest(model.submitted, saved(machine));
+
+const Props = Schema.Struct({
+  machine: Machine,
+  receivedAt: Schema.DateTimeUtc,
+  repositoryPaths: Schema.Array(Paths),
+});
+
+function row(
+  h: Html.H<typeof FolderMessage.Type>,
+  model: typeof Model.Type,
+  { machine, repositoryPaths }: typeof Props.Type,
+  path: string,
+  index: number,
+) {
+  const status = machine.discoveryRoots.find((root) => root.path === path)?.status;
+  const folder = expandHome(path, machine.info.homeDirectory);
+  const creation = model.creations[path];
+
+  const count = repositoryPaths.filter((checkouts) =>
+    checkouts.some((checkout) => isWithin(checkout, folder)),
+  ).length;
+
+  const note = folderNote(status, count);
+  const creating = status !== "Folder" && creation !== undefined && creation._tag !== "Failed";
+
+  return h.li
+    .key(path)
+    .class("flex min-h-11 items-center gap-3 px-3 py-1.5 text-sm")
+    .children(
+      Icon(h, Folder, "size-4 text-ink-muted"),
+      h.span
+        .class("min-w-0 flex-1")
+        .children(
+          h.span.attr("title", path).class("block truncate font-mono text-[13px]").children(path),
+          creation?._tag === "Failed" &&
+            h.span
+              .attr("role", "alert")
+              .class("block text-xs text-danger")
+              .children(creation.message),
+        ),
+      h.span
+        .class(
+          "whitespace-nowrap " + (note.problem && !creating ? "text-changes" : "text-ink-muted"),
+        )
+        .children(creating ? (creation._tag === "Creating" ? "Creating…" : "Created") : note.text),
+      status === "Missing" &&
+        canCreate(machine, "git") &&
+        !creating &&
+        h.button
+          .attrs({ type: "button", "aria-label": "Create " + path })
+          .disabled(model.saving)
+          .on("click", FolderMessage.RequestedCreation({ path }))
+          .class("rounded-md px-2 py-1 text-xs text-accent-text hover:bg-surface-raised")
+          .children("Create"),
+      index === 0
+        ? Chip(h, "neutral").children("Default")
+        : h.button
+            .attrs({ type: "button", "aria-label": "Make " + path + " the default" })
+            .disabled(model.saving)
+            .on("click", FolderMessage.SelectedDefault({ path }))
+            .class(
+              "rounded-md px-2 py-1 text-xs text-ink-muted hover:bg-surface-raised hover:text-ink",
+            )
+            .children("Make default"),
+      h.button
+        .attrs({ type: "button", "aria-label": "Remove " + path, title: "Remove" })
+        .disabled(model.saving)
+        .on("click", FolderMessage.RemovedFolder({ path }))
+        .class(
+          "grid size-8 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-danger",
+        )
+        .children(Icon(h, X)),
+    );
+}
+
+export const RepositoryFolders = Html.component({
+  name: "RepositoryFolders",
+  props: Props,
+  model: Model,
+  message: FolderMessage,
+  events: SaveState,
+  restore: false,
+})
+  .make({
+    init: () => ({ draft: "", problem: null, submitted: [], saving: false, creations: {} }),
+    onPropsChange: ({ machine }, prev) =>
+      FolderMessage.ReceivedRoots({ unchanged: Equal.equals(saved(machine), saved(prev.machine)) }),
+    update: ($, message) => {
+      const { machine } = $.props;
+      const machineId = machine.id;
+      const paths = pathsFor(machine, $.model);
+
+      const update = (roots: ReadonlyArray<string>, added: string | null) => {
+        if ($.model.saving) {
+          return $.model;
+        }
+
+        const change = $.evolve({
+          saving: true,
+          submitted: [...$.model.submitted, roots],
+          problem: null,
+          draft: added === null ? $.model.draft : "",
+        })
+          .emit(SaveState.Saving())
+          .run(
+            SaveRoots.make({
+              machineId,
+              roots,
+              added,
+              create: canCreate(machine, "git") ? added : null,
+            }),
+          );
+
+        return added === null ? change.run(HtmlCommand.focus(input, () => Component.noop)) : change;
+      };
+
+      const create = (path: string) =>
+        $.evolve({
+          saving: false,
+          creations: { ...$.model.creations, [path]: Creation.Creating() },
+        }).run(Command.map(CreateFolder.make({ machineId, path }), FolderMessage.FinishedCreation));
+
+      return FolderMessage.match(message, {
+        ChangedDraft: ({ value }) => $.evolve({ draft: value, problem: null }),
+        ReceivedRoots: (report) =>
+          $.evolve({
+            submitted: afterReport($.model.submitted, saved(machine), {
+              unchanged: report.unchanged,
+              pending: $.model.saving ? 1 : 0,
+            }),
+          }),
+        SubmittedFolder: () => {
+          const path = $.model.draft.trim();
+          const problem = path === "" ? "Enter a folder to add." : additionProblem(path, paths);
+
+          return problem === null
+            ? update([...paths, path], path)
+            : $.evolve({ problem }).run(HtmlCommand.focus(input, () => Component.noop));
+        },
+        RemovedFolder: ({ path }) =>
+          update(
+            paths.filter((other) => other !== path),
+            null,
+          ),
+        SelectedDefault: ({ path }) =>
+          update([path, ...paths.filter((other) => other !== path)], null),
+        FinishedSaving: ({ state, added, creating }) => {
+          if (state._tag === "Failed") {
+            return $.evolve({
+              saving: false,
+              submitted: $.model.submitted.slice(0, -1),
+              draft: $.model.draft || added || "",
+            }).emit(state);
+          }
+
+          return $.evolve({
+            saving: false,
+            ...(creating !== null && {
+              creations: { ...$.model.creations, [creating]: Creation.Creating() },
+            }),
+          }).emit(state);
+        },
+        RequestedCreation: ({ path }) =>
+          canCreate(machine, "git") && !$.model.saving ? create(path) : $.model,
+        FinishedCreation: ({ path, creation }) =>
+          $.evolve({ creations: { ...$.model.creations, [path]: creation } }),
+      });
+    },
+    view: (h, model) => {
+      const paths = pathsFor(h.props.machine, model);
+
+      return h.div.class("rounded-lg border border-line").children(
+        h.ul.class("divide-y divide-line").children(
+          paths.length === 0 &&
+            h.li
+              .class("px-3 py-2.5 text-sm text-ink-muted")
+              .children("No folders yet, so the agent finds no repositories."),
+          paths.map((path, index) => row(h, model, h.props, path, index)),
+        ),
+        listEntry(h, {
+          ...model,
+          id: "new-folder-" + h.props.machine.id,
+          label: "New repository folder",
+          placeholder: "Add a folder, such as ~/Code",
+          input: h.input.ref(input),
+          onInput: (value) => FolderMessage.ChangedDraft({ value }),
+          onSubmit: FolderMessage.SubmittedFolder(),
+        }),
+      );
+    },
+  })
+  .pipe(Component.provide(Layer.merge(SaveRoots.layer, CreateFolder.layer)));
