@@ -14,10 +14,10 @@ How it fits together:
 Try it without installing anything:
 
 ```sh
-docker run --rm -p 7420:7420 -e FLEETFROG_DEMO=1 ghcr.io/jameswyse/fleetfrog-hub:latest
+docker run --rm -p 7420:7420 -e FLEETFROG_DEMO=1 ghcr.io/jameswyse/fleetfrog-hub:0.11
 ```
 
-Run the hub, then install the agent on each machine and pair it from Settings › Fleet:
+Run the SQLite hub, then install the agent on each machine and pair it from Settings › Fleet:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.yaml

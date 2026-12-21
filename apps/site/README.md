@@ -9,7 +9,7 @@ pnpm --filter @fleetfrog/site build
 pnpm --filter @fleetfrog/site preview
 ```
 
-The download links point at the latest GitHub release, so they never need updating.
+The download links and the structured data use GitHub's `releases/latest`. Keep that release on the same SQLite version as the default Compose image. PostgreSQL releases have separate versioned downloads.
 
 For search engines and AI assistants, `public/` holds `robots.txt`, `sitemap.xml` and `llms.txt`, and `index.html` describes FleetFrog in JSON-LD structured data. Update `llms.txt` and the JSON-LD when the README changes what FleetFrog does or how to install it, and add each new page to `sitemap.xml`.
 

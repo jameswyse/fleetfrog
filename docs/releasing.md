@@ -24,13 +24,13 @@ Merging it releases the version. The workflow then:
 
 1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, and for macOS on Apple silicon. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself.
 2. Builds the hub image for `linux/amd64` and `linux/arm64`.
-3. Once every build passes, tags the image `ghcr.io/jameswyse/fleetfrog-hub` with the version, such as `0.1.3`, its minor version, such as `0.1`, and `latest`.
+3. Once every build passes, tags the image `ghcr.io/jameswyse/fleetfrog-hub` with the full version and the minor version. PostgreSQL releases leave `latest` on the SQLite image so existing Compose installations can still start. Keep PostgreSQL releases on a separate minor line from `0.11`, which the Compose files and demo use.
 4. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its `v0.1.3` tag, with the three agent binaries, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
 5. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
-Releases are never marked as pre-releases, because `releases/latest` skips them and the install script downloads from there.
+The workflow publishes PostgreSQL releases by version with `--latest=false`. Keep GitHub's `releases/latest` on the same SQLite release as the default hub image. The [website](../apps/site/README.md) and existing SQLite pairing screens use that link to install agents. The release workflow supplies `VITE_FLEETFROG_RELEASE_VERSION` when it builds the image. The pairing screen offers that installer and agent only when the connected hub reports the same version. For a source build, [build the agent from the same revision](hosting.md#pair-a-trial-agent-alongside-0x).
 
-The website's download links point at `releases/latest`, so the website offers the new binaries as soon as the workflow creates the release. [`apps/site`](../apps/site/README.md) explains how it's deployed.
+Before publishing another SQLite patch, update both the default hub image and the GitHub release marked Latest together. The PostgreSQL workflow leaves both unchanged.
 
 If a build fails, push a fix to `main` without a changeset. That push releases the same version, since it has no GitHub release yet. Rerunning the failed jobs also works when the failure was temporary.
 

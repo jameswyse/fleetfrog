@@ -15,6 +15,7 @@ RUN chmod -R u=rwX,go=rX .
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter @fleetfrog/hub... --filter @fleetfrog/web...
 ARG VITE_FLEETFROG_PROJECTS
+ARG VITE_FLEETFROG_RELEASE_VERSION
 RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm --filter @fleetfrog/hub deploy --prod --legacy /deploy

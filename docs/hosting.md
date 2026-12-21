@@ -52,7 +52,7 @@ Alchemy has a ten-minute limit per deployment including the runner build. Swarm 
 
 ## Pair a trial agent alongside 0.x
 
-Leave the installed agent and its service alone. The dashboard's bare `fleetfrog pair` command can replace the default pairing. A [named agent instance](../apps/agent-rs/README.md) separates credentials and policy but still shares checkouts, archive records and trash within the account.
+Leave the installed agent and its service alone. Use the pairing code with the agent you built. Running `fleetfrog pair` without a named instance can replace the default pairing. A [named agent instance](../apps/agent-rs/README.md) separates credentials and policy but still shares checkouts, archive records and trash within the account.
 
 Use a disposable account with a fresh home, a separate checkout of the same v1 revision and only disposable project folders. Build the [Rust agent](../apps/agent-rs/README.md#build-and-install) there. In the v1 dashboard, open **Settings › Fleet › Pair a machine**. At the Bash prompt below paste only the string beginning with `ffp1_`.
 

@@ -219,21 +219,23 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
   await app.open("/settings/fleet/pair");
   await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
 
-  const readCommand = async () =>
-    (await browser.locator("code").allTextContents()).find((text) =>
-      text.includes("fleetfrog pair "),
-    ) ?? "";
+  const readInvitation = async () =>
+    (await browser.locator("code").allTextContents()).find((text) => text.startsWith("ffp1_"));
 
-  await expect.poll(readCommand).toContain("fleetfrog pair ");
-  const first = await readCommand();
+  await expect.poll(async () => (await readInvitation()) !== undefined).toBe(true);
+  const first = await readInvitation();
   await screen.getByRole("button", { name: "New code", exact: true }).click();
-  await expect.poll(readCommand).not.toBe(first);
-  const command = await readCommand();
-  const invitation = command.split("fleetfrog pair ")[1]?.trim();
-  expect(invitation).toBeTruthy();
+  await expect
+    .poll(async () => {
+      const current = await readInvitation();
+
+      return current !== undefined && current !== first;
+    })
+    .toBe(true);
+  const invitation = await readInvitation();
 
   if (invitation === undefined) {
-    throw new Error("The pairing command has no invitation.");
+    throw new Error("The dashboard has no pairing code.");
   }
 
   execFileSync(path.resolve("apps/agent-rs/dist/fleetfrog"), ["pair", invitation], {

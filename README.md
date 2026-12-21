@@ -14,12 +14,14 @@ FleetFrog is in early beta, so expect rough edges and breaking changes between 0
   <img alt="The FleetFrog dashboard. Repositories run down the side and five machines across the top, and each cell shows a checkout's branch, uncommitted changes and commits to push or pull. A side panel summarises the fleet." src="docs/images/screenshot-light.webp">
 </picture>
 
+The demo and Compose instructions below use FleetFrog 0.11 with SQLite. For v1, follow the [PostgreSQL hosting guide](docs/hosting.md) or [run a development hub](#develop). Keep your existing SQLite volume separate.
+
 ## Try the demo
 
 To look around before you install anything, run the hub in demo mode. It shows five simulated machines and their repositories, and fetching, pulling, cloning and the other actions change the simulated repositories. The hub keeps nothing and doesn't accept agents in demo mode.
 
 ```sh
-docker run --rm -p 7420:7420 -e FLEETFROG_DEMO=1 ghcr.io/jameswyse/fleetfrog-hub:latest
+docker run --rm -p 7420:7420 -e FLEETFROG_DEMO=1 ghcr.io/jameswyse/fleetfrog-hub:0.11
 ```
 
 Open `http://localhost:7420`.
@@ -38,7 +40,7 @@ Or run the image directly:
 ```sh
 docker run -d --name fleetfrog-hub --restart unless-stopped \
   -p 7420:7420 -p 7421:7421 -v fleetfrog-data:/data \
-  ghcr.io/jameswyse/fleetfrog-hub:latest
+  ghcr.io/jameswyse/fleetfrog-hub:0.11
 ```
 
 Open `http://<hub-address>:7420`. Agents connect on port `7421` over TLS using a certificate the hub generates on first start. The database and certificate live in the `fleetfrog-data` volume.
@@ -56,7 +58,7 @@ Open `http://<hub-address>:7420`. Agents connect on port `7421` over TLS using a
 | `FLEETFROG_AUTH_MODE`        | unset         | Set to `none` to turn sign-in off whatever the settings say, if you're locked out.                                               |
 | `FLEETFROG_DEMO`             | unset         | Set to `1` to show a simulated fleet instead of your machines. The hub keeps nothing and doesn't accept agents.                  |
 
-With Compose, `FLEETFROG_VERSION` picks the image tag, such as `0.1` to take only patch releases of 0.1. It defaults to `latest`.
+Compose defaults to `0.11` so updates stay on the SQLite release line. Set `FLEETFROG_VERSION` to a full version such as `0.11.4` to pin the hub to that patch.
 
 ## Run on Tailscale
 
@@ -97,7 +99,7 @@ People without a picture get their Gravatar, which each viewer's browser fetches
 
 ## Add a machine
 
-The agent is a single binary for Linux on x86-64 or ARM, and for macOS on Apple silicon. It needs Git, and it reads pull requests through the GitHub CLI when `gh` is signed in. Install it on each machine:
+The agent is a single binary for Linux on x86-64 or ARM, and for macOS on Apple silicon. It needs Git, and it reads pull requests through the GitHub CLI when `gh` is signed in. Install the agent version that matches your hub. For the SQLite hub above, run this on each machine.
 
 ```sh
 curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
@@ -115,6 +117,8 @@ fleetfrog service install
 Pairing checks the hub's certificate against the fingerprint in the pairing string before sending anything. `service install` keeps the agent running as a systemd user service on Linux or a launchd agent on macOS. On Linux, run `loginctl enable-linger` to keep it running while you are logged out. `fleetfrog run` runs the agent in the foreground and `fleetfrog status` shows how it is paired.
 
 ## Update
+
+Older Compose files use `latest`, which stays on SQLite. Moving to PostgreSQL requires a [separate installation](docs/hosting.md).
 
 Update the hub before the agents, because an older hub can't read every report from a newer agent.
 

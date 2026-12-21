@@ -26,7 +26,7 @@ services:
     #   - "7420:7420"
 
   hub:
-    image: ghcr.io/jameswyse/fleetfrog-hub:${FLEETFROG_VERSION:-latest}
+    image: ghcr.io/jameswyse/fleetfrog-hub:${FLEETFROG_VERSION:-0.11}
     restart: unless-stopped
     # Shares the sidecar's network, where Tailscale Serve reaches the agent port on localhost.
     network_mode: service:tailscale
