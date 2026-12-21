@@ -56,25 +56,6 @@ impl Tier {
     }
 }
 
-/// Every action this agent knows, in the protocol's order.
-pub const ACTION_KINDS: [&str; 15] = [
-    "Fetch",
-    "Pull",
-    "Clone",
-    "Switch",
-    "Stash",
-    "Discard",
-    "DeleteBranches",
-    "RemoveWorktree",
-    "DropStashes",
-    "Archive",
-    "Unarchive",
-    "Trash",
-    "Delete",
-    "Restore",
-    "Purge",
-];
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BranchAtCommit {
     pub name: String,
@@ -111,9 +92,7 @@ pub enum ActionRequest {
     Switch {
         path: String,
         branch: String,
-        #[serde(default)]
         stash_changes: bool,
-        #[serde(default)]
         discard_changes: bool,
     },
     Stash {
@@ -130,7 +109,6 @@ pub enum ActionRequest {
         path: String,
         worktree: String,
         fingerprint: String,
-        #[serde(default)]
         discard_changes: bool,
     },
     DropStashes {
@@ -151,7 +129,6 @@ pub enum ActionRequest {
     Delete {
         path: String,
         fingerprint: String,
-        #[serde(default)]
         discard_unique_work: bool,
     },
     Restore {
@@ -345,14 +322,12 @@ pub enum ActionUpdate {
     },
 }
 
-#[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
-    pub actions: Vec<&'static str>,
     pub allowed_tiers: Vec<Tier>,
     pub policy_readable: bool,
-    pub creates_folders: bool,
     /// Whether the hub may send `Update`. Only release builds can replace themselves.
     pub updates_itself: bool,
 }
@@ -637,7 +612,6 @@ pub struct TrashedCheckout {
     pub last_commit: Option<Commit>,
     pub trashed_at: Utc,
     pub size_bytes: Count,
-    #[serde(default)]
     pub worktrees: Vec<TrashedWorktree>,
 }
 
@@ -834,7 +808,7 @@ pub struct MachineInfo {
     pub agent_version: String,
     pub agent_runtime: &'static str,
     pub github_cli: GithubCli,
-    pub system: Option<SystemInfo>,
+    pub system: SystemInfo,
 }
 
 // Hub commands and reports.
@@ -854,7 +828,7 @@ pub struct AgentSchedule {
 pub struct Configuration {
     pub discovery_roots: Vec<String>,
     pub schedule: AgentSchedule,
-    #[serde(default)]
+    #[serde(deserialize_with = "Option::deserialize")]
     pub archive_folder: Option<String>,
 }
 
@@ -878,7 +852,7 @@ pub enum HubCommand {
     Inspect {
         request_id: String,
         path: String,
-        #[serde(default)]
+        #[serde(deserialize_with = "Option::deserialize")]
         worktree: Option<String>,
     },
     /// Replaces the agent with the release of `version`, the hub's own, then restarts on it.
@@ -938,11 +912,11 @@ mod tests {
     }
 
     #[test]
-    fn decodes_commands_with_their_defaults() {
+    fn decodes_explicit_command_choices() {
         let command: HubCommand = serde_json::from_value(json!({
             "_tag": "RunAction",
             "runId": "r",
-            "request": {"_tag": "Switch", "path": "/p", "branch": "b"}
+            "request": {"_tag": "Switch", "path": "/p", "branch": "b", "stashChanges":false, "discardChanges":false}
         }))
         .unwrap();
 
@@ -976,7 +950,7 @@ mod tests {
 
         let configure: HubCommand = serde_json::from_value(json!({
             "_tag": "Configure",
-            "discoveryRoots": ["~/Projects"],
+            "discoveryRoots": ["~/Projects"], "archiveFolder":null,
             "schedule": {"statusSeconds": 30, "discoverySeconds": 1800, "githubSeconds": 900}
         }))
         .unwrap();
@@ -1030,10 +1004,9 @@ mod tests {
     }
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum HistoryTool {
-    #[default]
     Codex,
     ClaudeCode,
 }
@@ -1042,7 +1015,6 @@ pub enum HistoryTool {
 #[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct HistorySource {
-    #[serde(default)]
     pub tool: HistoryTool,
     pub owner: String,
     pub account: String,

@@ -22,8 +22,8 @@ use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::log;
 use crate::machine::{read_machine_info, read_system_usage};
 use crate::protocol::{
-    ACTION_KINDS, ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli,
-    HubCommand, Tier, failed,
+    ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli, HubCommand, Tier,
+    failed,
 };
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
@@ -53,17 +53,14 @@ pub enum AgentStopped {
     },
 }
 
-/// Every action this agent knows, with the tiers its policy allows. A damaged policy allows none.
 fn read_capabilities() -> AgentCapabilities {
     let policy = load_policy();
 
     AgentCapabilities {
-        actions: ACTION_KINDS.to_vec(),
         policy_readable: policy.is_ok(),
         allowed_tiers: policy
             .map(|policy| policy.allowed_tiers)
             .unwrap_or_default(),
-        creates_folders: true,
         updates_itself: update::UPDATES_ITSELF,
     }
 }
@@ -86,7 +83,6 @@ enum SessionEnd {
     Updated(PathBuf),
 }
 
-/// A command from a newer hub that this agent can't read.
 #[derive(Debug, PartialEq, Eq)]
 struct Unreadable {
     tag: String,
@@ -94,8 +90,6 @@ struct Unreadable {
     run_id: Option<String>,
 }
 
-/// Reads a command from the hub. A newer hub may send one this agent can't read, which is skipped
-/// instead of ending the connection.
 fn read_command(received: Value) -> Result<HubCommand, Unreadable> {
     let unreadable = |received: &Value| Unreadable {
         tag: received
@@ -268,7 +262,7 @@ impl Session {
                 if let Some(run_id) = unreadable.run_id {
                     let update = ActionUpdate::Finished {
                         outcome: failed(
-                            "This machine's agent can't read the request. Update the agent.",
+                            "The action request is invalid. Refresh the dashboard and try again.",
                         ),
                         output: Vec::new(),
                     };
@@ -611,6 +605,10 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
         Err(error) => log::warning("Could not record the policy's defaults", error.message),
     }
 
+    if let Err(error) = crate::store::list_trash(&default_trash_directory()) {
+        log::warning("Could not prepare the trash", error);
+    }
+
     let mut delay = FIRST_RETRY_DELAY;
 
     loop {
@@ -642,20 +640,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skips_commands_it_cannot_read() {
-        let newer_action = json!({"_tag": "RunAction", "runId": "r1", "request": {"_tag": "Teleport", "path": "/p"}});
-        let newer_command = json!({"_tag": "Defragment"});
+    fn rejects_invalid_commands_and_identifies_runs_to_fail() {
+        let invalid_action = json!({"_tag": "RunAction", "runId": "r1", "request": {"_tag": "Teleport", "path": "/p"}});
+        let invalid_command = json!({"_tag": "Defragment"});
         let empty_branches = json!({"_tag": "RunAction", "runId": "r2", "request": {"_tag": "DeleteBranches", "path": "/p", "branches": []}});
 
         assert_eq!(
-            read_command(newer_action).unwrap_err(),
+            read_command(invalid_action).unwrap_err(),
             Unreadable {
                 tag: "RunAction".into(),
                 run_id: Some("r1".into())
             }
         );
         assert_eq!(
-            read_command(newer_command).unwrap_err(),
+            read_command(invalid_command).unwrap_err(),
             Unreadable {
                 tag: "Defragment".into(),
                 run_id: None

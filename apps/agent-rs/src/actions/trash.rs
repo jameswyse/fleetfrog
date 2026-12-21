@@ -260,7 +260,7 @@ pub async fn restore_checkout(
     id: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let Some(item) = store::read_trash_item(trash, id) else {
+    let Some(item) = store::read_trash_item(trash, id).map_err(GitError::Failed)? else {
         return Ok(skipped(SkipReason::NotInTrash));
     };
     let trashed = store::item_checkout_path(trash, id);
@@ -300,7 +300,7 @@ pub async fn purge_checkout(
     id: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let Some(item) = store::read_trash_item(trash, id) else {
+    let Some(item) = store::read_trash_item(trash, id).map_err(GitError::Failed)? else {
         return Ok(skipped(SkipReason::NotInTrash));
     };
 

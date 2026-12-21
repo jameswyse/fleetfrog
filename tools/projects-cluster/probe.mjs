@@ -79,7 +79,10 @@ if (phase === "owner") {
       "Expected a secure session cookie",
     );
     const cookie = login.headers.getSetCookie()[0].split(";")[0];
-    const grant = await (await post(grants, { access: "edit" }, { cookie })).json();
+
+    const grant = await (
+      await post(grants, { _tag: "IssueAll", access: "edit" }, { cookie })
+    ).json();
 
     const command = {
       _tag: "Create",
@@ -99,13 +102,17 @@ if (phase === "owner") {
       initial.name === command.name && initial.revision === 1,
       "Initial project did not match",
     );
-    await post(grants, { revoke: grant.id }, { cookie });
-    const later = await (await post(grants, { access: "edit" }, { cookie })).json();
+    await post(grants, { _tag: "Revoke", id: grant.id, revision: 1 }, { cookie });
+
+    const later = await (
+      await post(grants, { _tag: "IssueAll", access: "edit" }, { cookie })
+    ).json();
+
     await post(projects, null, { authorization: "Bearer " + later.token });
     process.stdout.write(JSON.stringify({ cookie, token: grant.token, command, later, password }));
   } else if (phase === "revoke") {
     const { cookie, later, command } = JSON.parse(input);
-    await post(grants, { revoke: later.id }, { cookie });
+    await post(grants, { _tag: "Revoke", id: later.id, revision: 1 }, { cookie });
     await post(projects, null, { authorization: "Bearer " + later.token }, 403);
     const hits = await searchRecovery(cookie, command.projectId);
     assert.equal(hits.length, 2);

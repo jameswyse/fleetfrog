@@ -35,7 +35,6 @@ export function archiveFolderCreator(
   machine: Machine,
 ): ((path: string) => Promise<HubResult<FolderOutcome>>) | null {
   return machine.connection._tag === "Online" &&
-    machine.connection.capabilities.createsFolders &&
     machine.connection.capabilities.allowedTiers.includes("cleanup")
     ? (path) =>
         requestHub((client) => client.CreateRepositoryFolder({ machineId: machine.id, path }))

@@ -154,21 +154,11 @@ export const manageGrants = Effect.fnUntraced(
 
     const sql = yield* SqlClient.SqlClient;
 
-    if ("list" in change || ("_tag" in change && change._tag === "List")) {
-      const clients = yield* listGrants(yield* signedIn(request));
-
-      if ("list" in change) {
-        if (clients.some((client) => client.label !== null)) {
-          return yield* conflict;
-        }
-
-        return clients.map(({ id, access, historyRead }) => ({ id, access, historyRead }));
-      }
-
-      return clients;
-    }
-
     const owner = yield* signedIn(request);
+
+    if (change._tag === "List") {
+      return yield* listGrants(owner);
+    }
 
     if ("projects" in change) {
       yield* validateSelection(owner, change);
@@ -180,23 +170,22 @@ export const manageGrants = Effect.fnUntraced(
           return yield* denied;
         }
 
-        if ("revoke" in change || ("_tag" in change && change._tag === "Revoke")) {
-          const id = "revoke" in change ? change.revoke : change.id;
+        if (change._tag === "Revoke") {
+          const [removed] =
+            yield* sql`delete from project_grants where owner=${owner} and id=${change.id}
+            and revision=${change.revision} returning id`;
 
-          const [removed] = yield* sql`delete from project_grants where owner=${owner} and id=${id}
-            ${"revision" in change ? sql`and revision=${change.revision}` : sql``} returning id`;
-
-          if (!removed && "revision" in change) {
+          if (!removed) {
             return yield* conflict;
           }
 
-          return { id };
+          return { id: change.id };
         }
 
         const selected =
           "projects" in change && change.projects !== "all" ? change.projects.toSorted() : null;
 
-        if ("_tag" in change && change._tag === "Update") {
+        if (change._tag === "Update") {
           if (change.historyRead) {
             yield* checkHistoryAccess();
           }
@@ -213,10 +202,10 @@ export const manageGrants = Effect.fnUntraced(
           return { id: change.id };
         }
 
-        const id = "id" in change ? change.id : randomUUID();
+        const id = change._tag === "IssueAll" ? randomUUID() : change.id;
         const token = randomBytes(32).toString("base64url");
-        const access = "access" in change ? change.access : "read";
-        const label = "label" in change ? change.label : null;
+        const access = change._tag === "IssueAll" ? change.access : "read";
+        const label = change._tag === "IssueAll" ? null : change.label;
 
         const [created] =
           yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids)

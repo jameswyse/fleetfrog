@@ -36,7 +36,7 @@ const input =
 const number = new Intl.NumberFormat();
 type H = Html.H<Message>;
 
-export function toolName(tool: typeof HistoryTool.Type = "codex") {
+export function toolName(tool: typeof HistoryTool.Type) {
   return tool === "claude-code" ? "Claude Code" : "Codex";
 }
 
@@ -130,7 +130,7 @@ function tokens(h: H, usage: Counts | ProjectUsage | NonNullable<Usage["claude"]
 }
 
 function tokensByModel(h: H, name: string, rows: ProjectUsage["byModel"]) {
-  if (!rows?.length) {
+  if (rows.length === 0) {
     return null;
   }
 
@@ -624,10 +624,6 @@ function sessionProjects(
   id: Request["session"],
   { project, importProject, requiredProjects }: (typeof SessionPage.Type)["session"],
 ) {
-  if (!importProject) {
-    return null;
-  }
-
   const others = data?.projects.filter((p) => p.projectId !== project) ?? [];
 
   const propose = (destination: string) =>
@@ -640,8 +636,7 @@ function sessionProjects(
       h.p
         .class("text-ink-muted")
         .children(`Originally imported into ${projectName(data, importProject)}`),
-    requiredProjects &&
-      requiredProjects.length > 1 &&
+    requiredProjects.length > 1 &&
       h.p
         .class("text-ink-muted")
         .children(
@@ -707,7 +702,6 @@ export function timeline(
             h.code.attr("dir", "ltr").class("text-xs").children(request.session),
           ),
           session.tool === "claude-code" &&
-            session.nativeSession &&
             h.p.children(
               "Claude Code session ID ",
               h.code.attr("dir", "ltr").class("text-xs").children(session.nativeSession),

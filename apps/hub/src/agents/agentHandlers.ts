@@ -1,7 +1,6 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Stream } from "effect";
 
 import { AgentRpcs, CurrentMachine, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
-import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
@@ -13,8 +12,6 @@ import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
-
-const isActionUpdate = Schema.is(ActionUpdate);
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -79,24 +76,9 @@ export const AgentHandlers = AgentRpcs.toLayer(
           machines.recordUsage({ machineId: id, usage }).pipe(Effect.andThen(feed.invalidate)),
         ).pipe(rpcStorage),
       ReportAction: ({ runId, update }) =>
-        CurrentMachine.use(({ id }) => {
-          if (isActionUpdate(update)) {
-            return dispatcher.receive({ machineId: id, runId, update });
-          }
-
-          return update._tag === "Finished" && "output" in update
-            ? dispatcher.receive({
-                machineId: id,
-                runId,
-                update: ActionUpdate.cases.Finished.make({
-                  outcome: ActionOutcome.cases.Failed.make({
-                    message: "The agent reported an outcome this hub can't read. Update the hub.",
-                  }),
-                  output: update.output,
-                }),
-              })
-            : Effect.logWarning("Ignored an action update this hub can't read.");
-        }).pipe(rpcStorage),
+        CurrentMachine.use(({ id }) => dispatcher.receive({ machineId: id, runId, update })).pipe(
+          rpcStorage,
+        ),
       ReportFolder: ({ requestId, outcome }) =>
         CurrentMachine.use(({ id }) => folders.answer({ machineId: id, requestId, outcome })),
       ReportInspection: ({ requestId, result }) =>

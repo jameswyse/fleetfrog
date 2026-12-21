@@ -1,16 +1,11 @@
-import { Context, Effect, Schema } from "effect";
+import { Context, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
-import {
-  ActionRequest,
-  ActionUpdate,
-  AdvertisedCapabilities,
-  AgentCapabilities,
-} from "../domain/action.ts";
+import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
-import { MachineInfo, SystemUsage } from "../domain/machine.ts";
+import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
@@ -44,9 +39,7 @@ export const HubCommand = Schema.TaggedUnion({
   Configure: {
     discoveryRoots: Schema.Array(Schema.String),
     schedule: AgentSchedule,
-    archiveFolder: Schema.NullOr(Schema.String).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
+    archiveFolder: Schema.NullOr(Schema.String),
   },
   Refresh: {},
   RunAction: { runId: RunId, request: ActionRequest },
@@ -55,18 +48,11 @@ export const HubCommand = Schema.TaggedUnion({
   Inspect: {
     requestId: Schema.String,
     path: Schema.String,
-    worktree: Schema.NullOr(Schema.String).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
+    worktree: Schema.NullOr(Schema.String),
   },
   Update: { version: Schema.String },
 });
 export type HubCommand = typeof HubCommand.Type;
-
-export const ReceivedCommand = Schema.Union([
-  HubCommand,
-  Schema.Struct({ _tag: Schema.String, runId: Schema.optionalKey(RunId) }),
-]);
 
 export const ReportedRoot = Schema.Struct({ path: ReportedText, status: FolderStatus });
 export type ReportedRoot = typeof ReportedRoot.Type;
@@ -74,7 +60,7 @@ export type ReportedRoot = typeof ReportedRoot.Type;
 export const ScanReport = Schema.TaggedUnion({
   Discovery: {
     checkouts: ReportedList(Checkout),
-    roots: ReportedList(ReportedRoot).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+    roots: ReportedList(ReportedRoot),
     completedAt: Schema.DateTimeUtc,
   },
   Trash: { items: ReportedList(TrashedCheckout) },
@@ -86,21 +72,15 @@ export const ScanReport = Schema.TaggedUnion({
 });
 export type ScanReport = typeof ScanReport.Type;
 
-export const ReceivedUpdate = Schema.Union([
-  ActionUpdate,
-  Schema.TaggedStruct("Finished", { output: ReportedList(ReportedText) }),
-  Schema.Struct({ _tag: Schema.String }),
-]);
-
 export class AgentRpcs extends RpcGroup.make(
   Rpc.make("Connect", {
-    payload: { info: MachineInfo, capabilities: AdvertisedCapabilities },
-    success: ReceivedCommand,
+    payload: { info: ReportedMachineInfo, capabilities: AgentCapabilities },
+    success: HubCommand,
     stream: true,
   }),
   Rpc.make("Report", { payload: { report: ScanReport } }),
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
-  Rpc.make("ReportAction", { payload: { runId: RunId, update: ReceivedUpdate } }),
+  Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
   Rpc.make("ReportUsage", { payload: { usage: SystemUsage } }),
   Rpc.make("ReportInspection", {

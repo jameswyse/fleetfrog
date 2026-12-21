@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 
-import { MachineId, MachineInfo } from "../domain/machine.ts";
+import { MachineId, ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 
@@ -14,7 +14,7 @@ export class PairingRpcs extends RpcGroup.make(
   Rpc.make("Pair", {
     payload: {
       code: Schema.String,
-      info: MachineInfo,
+      info: ReportedMachineInfo,
       suggestedRoots: ReportedList(ReportedText),
     },
     success: Schema.Struct({ machineId: MachineId, token: Schema.String }),

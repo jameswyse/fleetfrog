@@ -86,6 +86,7 @@ test("a project opens its session list and starts the next search in the same pr
 test("model rows separate unattributed tokens from a named model and keep zero distinct from unknown", () => {
   const totals = {
     project,
+    byModel: [],
     sessions: 2,
     unknown: 0,
     incomplete: 0,
@@ -142,6 +143,7 @@ function browseFromUsage() {
     .loaded("usage", [
       {
         project,
+        byModel: [],
         sessions: 1,
         unknown: 0,
         incomplete: 0,
@@ -172,6 +174,10 @@ test("browsing from project usage keeps an unfinished search when the list close
 
 const session = {
   project,
+  tool: "codex" as const,
+  importProject: project,
+  requiredProjects: [project] as const,
+  nativeSession: NativeSessionId.make("8c3ac697-0521-4fb3-bf84-b676eadb4710"),
   session: SessionId.make("8c3ac697-0521-4fb3-bf84-b676eadb4710"),
   startedAt: "2026-03-17T01:02:03.000Z",
   folder: "/work/pond",
@@ -442,9 +448,8 @@ function chooseDestination() {
   return scene;
 }
 
-test("moving a session requires an updated hub and a different project", () => {
+test("moving a session requires a different project", () => {
   const scene = openLongSession();
-  assert.equal(scene.query(moveTarget), undefined);
   scene
     .loaded("projects", { ...projects, projects: projects.projects.slice(0, 1) })
     .loaded("timeline", movable);

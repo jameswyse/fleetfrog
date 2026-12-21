@@ -32,7 +32,12 @@ test(
       }
 
       assert.equal(
-        (yield* post("/rpc/projects/grants", cookie, { access: "edit" }, expected)).status,
+        (yield* post(
+          "/rpc/projects/grants",
+          cookie,
+          { _tag: "IssueAll", access: "edit" },
+          expected,
+        )).status,
         403,
       );
 
@@ -75,7 +80,12 @@ test(
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
           yield* sql`alter table project_installation rename to offline_installation`;
-          const write = yield* post("/rpc/projects/grants", cookie, { access: "edit" });
+
+          const write = yield* post("/rpc/projects/grants", cookie, {
+            _tag: "IssueAll",
+            access: "edit",
+          });
+
           assert.equal(write.status, 503);
           assert(logs.join("").includes("SqlError"));
           assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 503);
@@ -105,7 +115,7 @@ test(
       const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
         overlapWrites(
           sql`delete from dashboard_sessions`,
-          post("/rpc/projects/grants", cookie, { access: "edit" }),
+          post("/rpc/projects/grants", cookie, { _tag: "IssueAll", access: "edit" }),
         ),
       ).pipe(Effect.provide(database));
 
@@ -124,7 +134,7 @@ test(
       const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
         overlapWrites(
           sql`lock table settings, users in share row exclusive mode`,
-          post("/rpc/projects/grants", cookie, { access: "edit" }),
+          post("/rpc/projects/grants", cookie, { _tag: "IssueAll", access: "edit" }),
           sql`delete from dashboard_sessions`,
         ),
       ).pipe(Effect.provide(database));
@@ -143,11 +153,17 @@ test(
       const cookie = yield* signIn("owner");
       const { id } = yield* grant(cookie, "read");
       yield* grant(yield* signIn("other"), "edit");
-      assert.equal((yield* post(path, cookie, { access: "edit", revoke: id })).status, 400);
-      assert.equal((yield* post(path, cookie, { revoke: id.toUpperCase() })).status, 400);
-      const response = yield* post(path, cookie, { list: true });
+      assert.equal(
+        (yield* post(path, cookie, { _tag: "IssueAll", access: "edit", revoke: id })).status,
+        400,
+      );
+      assert.equal(
+        (yield* post(path, cookie, { _tag: "Revoke", id: id.toUpperCase(), revision: 1 })).status,
+        400,
+      );
+      const response = yield* post(path, cookie, { _tag: "List" });
       assert.deepEqual(yield* Effect.promise(() => response.json()), [
-        { id, access: "read", historyRead: false },
+        { id, access: "read", historyRead: false, projects: "all", label: null, revision: 1 },
       ]);
     }),
   ),
@@ -182,7 +198,11 @@ test(
         Stream.runForEach(() =>
           Effect.gen(function* () {
             deliveries++;
-            assert.equal((yield* post("/rpc/projects/grants", cookie, { revoke: id })).status, 200);
+            assert.equal(
+              (yield* post("/rpc/projects/grants", cookie, { _tag: "Revoke", id, revision: 1 }))
+                .status,
+              200,
+            );
           }),
         ),
         Effect.flip,
