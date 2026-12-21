@@ -24,9 +24,6 @@ export type SessionOrSourceChange = typeof SessionOrSourceChange.Type;
 
 const writes = { ...changes, Permit: { grant: id, read: Schema.Boolean } };
 
-export const HistoryChange = Schema.TaggedUnion(writes);
-export type HistoryChange = typeof HistoryChange.Type;
-
 export const ManageHistory = Schema.TaggedUnion({
   ...writes,
   Sources: {},

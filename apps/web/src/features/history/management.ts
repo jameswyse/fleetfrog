@@ -6,8 +6,8 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { linkedFolders } from "@fleetfrog/protocol/projects";
 
 import { projectName, visibleSpaces } from "../projects/projectLabels.ts";
+import { Message, ReadReceipts } from "./historyModel.ts";
 import { action, panel, primary, row, toolName } from "./reader.ts";
-import { Message, ReadReceipts } from "./state.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -15,7 +15,7 @@ import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { SessionOrSourceChange, HistorySources } from "@fleetfrog/protocol/dashboard/history";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import type { ClientTask, Model } from "./state.ts";
+import type { ClientTask, Model } from "./historyModel.ts";
 
 type H = Html.H<Message>;
 

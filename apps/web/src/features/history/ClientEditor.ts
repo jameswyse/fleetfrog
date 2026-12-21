@@ -8,9 +8,9 @@ import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { projectName } from "../projects/projectLabels.ts";
 import { HistoryFailure, historyFailure } from "./historyFailure.ts";
+import { ClientTask } from "./historyModel.ts";
 import { accessSummary } from "./management.ts";
 import { action, panel, primary } from "./reader.ts";
-import { ClientTask } from "./state.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";

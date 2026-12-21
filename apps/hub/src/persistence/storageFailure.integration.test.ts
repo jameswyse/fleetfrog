@@ -10,20 +10,20 @@ import { RunId } from "@fleetfrog/protocol/domain/activity";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { AgentAuthenticationLive } from "./agents/agentAuthenticationLive.ts";
-import { AgentHandlers } from "./agents/agentHandlers.ts";
-import { AgentSessions } from "./agents/agentSessions.ts";
-import { AuthRoutes } from "./auth/authRoutes.ts";
-import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
-import { DashboardAuthenticationLive } from "./auth/dashboardAuthenticationLive.ts";
-import { DashboardHandlers } from "./dashboard/dashboardHandlers.ts";
-import { demoMachines } from "./demo/demoFleetData.ts";
-import { machineInfo } from "./demo/demoWorld.ts";
-import { HubServices } from "./hubServices.ts";
-import { MachineStore } from "./machines/machineStore.ts";
-import { PairingHandlers } from "./pairing/pairingHandlers.ts";
-import { CleanupStore } from "./settings/cleanupStore.ts";
-import { testHubConfig } from "./testHubConfig.ts";
+import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
+import { AgentHandlers } from "../agents/agentHandlers.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
+import { AuthRoutes } from "../auth/authRoutes.ts";
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
+import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
+import { demoMachines } from "../demo/demoFleetData.ts";
+import { machineInfo } from "../demo/demoWorld.ts";
+import { HubServices } from "../hubServices.ts";
+import { MachineStore } from "../machines/machineStore.ts";
+import { PairingHandlers } from "../pairing/pairingHandlers.ts";
+import { CleanupStore } from "../settings/cleanupStore.ts";
+import { testHubConfig } from "../testHubConfig.ts";
 
 const services = Layer.mergeAll(
   RpcSerialization.layerJson,

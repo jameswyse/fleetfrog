@@ -67,8 +67,7 @@ export const SystemUsage = Schema.Struct({
 });
 export type SystemUsage = typeof SystemUsage.Type;
 
-export const AgentRuntime = Schema.Literals(["node", "rust"]);
-export type AgentRuntime = typeof AgentRuntime.Type;
+const AgentRuntime = Schema.Literals(["node", "rust"]);
 
 export const MachineInfo = Schema.Struct({
   hostname: ReportedText,

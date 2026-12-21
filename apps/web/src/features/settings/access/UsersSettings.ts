@@ -18,7 +18,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { SettingsSection } from "../SettingsSection.ts";
 import { LiveAuth, LiveUsers } from "./liveAccess.ts";
-import { UserAction, UserDialog } from "./UserDialogs.ts";
+import { UserAction, UserDialog } from "./UserDialog.ts";
 
 const actions = Html.ref("UserActions", "button");
 const add = Html.ref("AddUser", "button");

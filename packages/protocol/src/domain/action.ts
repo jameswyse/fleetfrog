@@ -9,12 +9,12 @@ import { TrashId } from "./trash.ts";
 export const Tier = Schema.Literals(["git", "cleanup", "update"]);
 export type Tier = typeof Tier.Type;
 
-export const RefName = Schema.String.check(
+const RefName = Schema.String.check(
   Schema.isMaxLength(1024),
   Schema.makeFilter((name) => /^[^\s\p{C}-][^\s\p{C}]*$/u.test(name) || "must be a ref name"),
 );
 
-export const maximumListedItems = 1000;
+const maximumListedItems = 1000;
 
 export const BranchAtCommit = Schema.Struct({ name: RefName, sha: Schema.String });
 export type BranchAtCommit = typeof BranchAtCommit.Type;

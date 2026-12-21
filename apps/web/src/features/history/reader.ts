@@ -3,7 +3,7 @@ import { DateTime, Option, Redacted } from "effect";
 import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { projectName, visibleSpaces } from "../projects/projectLabels.ts";
-import { Message, part, toolHeading } from "./state.ts";
+import { Message, part, toolHeading } from "./historyModel.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -19,7 +19,7 @@ import type {
 } from "@fleetfrog/protocol/domain/history";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import type { Model, Request, Search } from "./state.ts";
+import type { Model, Request, Search } from "./historyModel.ts";
 
 export const action =
   "min-h-10 rounded-md px-3 font-medium text-accent-text hover:bg-accent-soft disabled:opacity-60";

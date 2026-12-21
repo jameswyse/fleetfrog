@@ -31,7 +31,7 @@ import {
   Sources,
   Timeline,
   Usage,
-} from "./state.ts";
+} from "./historyModel.ts";
 
 const project = "f036d74d-b741-4c46-a7ea-cf941322049a";
 const draftProject = "55d465aa-9bad-4101-9980-137910dc4934";

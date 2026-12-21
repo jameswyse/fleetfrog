@@ -28,7 +28,7 @@ export const maximumBatchRuns = 1000;
 
 export const maximumGroupNameLength = 100;
 
-export const GroupName = Schema.String.check(Schema.isMaxLength(maximumGroupNameLength));
+const GroupName = Schema.String.check(Schema.isMaxLength(maximumGroupNameLength));
 
 export const ActionScope = Schema.TaggedUnion({
   Checkout: { machineId: MachineId, path: Schema.String },
@@ -87,7 +87,7 @@ export const BatchRequest = Schema.TaggedUnion({
 });
 export type BatchRequest = typeof BatchRequest.Type;
 
-export function batchKind(request: BatchRequest): ActionKind {
+function batchKind(request: BatchRequest): ActionKind {
   if (request._tag === "Targeted") {
     return request.runs[0].request._tag;
   }

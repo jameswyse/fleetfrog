@@ -3,8 +3,8 @@ import { Schema } from "effect";
 import { Count } from "./count.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 
-export const maximumRepositoryGroups = 100;
-export const maximumGroupedRepositories = 1000;
+const maximumRepositoryGroups = 100;
+const maximumGroupedRepositories = 1000;
 
 export const RepositoryGroupId = Schema.String.pipe(
   Schema.check(Schema.isUUID()),
@@ -14,7 +14,7 @@ export type RepositoryGroupId = typeof RepositoryGroupId.Type;
 
 export const maximumRepositoryGroupNameLength = 60;
 
-export const RepositoryGroupName = Schema.Trim.check(
+const RepositoryGroupName = Schema.Trim.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(maximumRepositoryGroupNameLength),
 );
