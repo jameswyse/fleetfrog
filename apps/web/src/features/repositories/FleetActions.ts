@@ -6,11 +6,12 @@ import { ArrowDownToLine, ChevronDown, CloudDownload, FolderSearch, Settings } f
 import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
-import { Icon, MachineKindIcon } from "#/ui/Icon.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { RefreshTarget } from "@fleetfrog/protocol/dashboard/rpcs";
-import { Fleet, Machine, machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
@@ -135,7 +136,7 @@ export const FleetActions = Html.component({
               h.span
                 .attr("aria-hidden", "true")
                 .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
-              MachineKindIcon(h, machineKind(machine), "text-ink-muted"),
+              MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
               h.span.class("min-w-0 truncate font-semibold").attr("title", label).children(label),
               h.span.class("sr-only").children(online ? ", online" : ", offline"),
               Icon(

@@ -7,13 +7,14 @@ import { Archive } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
-import { Icon, MachineKindIcon } from "#/ui/Icon.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
-import { Machine, machineKind, machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
@@ -94,7 +95,7 @@ const ArchivedRow = Html.component({
               .children(
                 h.span.class("font-medium").children(label),
                 h.span.class("text-ink-muted").children("on"),
-                MachineKindIcon(h, machineKind(machine)),
+                MachineGlyph(h, { key: machine.id + checkout.path, machine }),
                 h.span.children(machineLabel(machine)),
               ),
             h.p.class("font-mono text-xs break-all text-ink-muted").children(checkout.path),

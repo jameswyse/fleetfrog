@@ -1,6 +1,6 @@
-import { maximumAvatarBytes } from "@fleetfrog/protocol/domain/user";
+import { maximumImageBytes } from "@fleetfrog/protocol/domain/uploadedImage";
 
-import type { UploadedAvatar } from "./userStore.ts";
+import type { ImageMediaType, UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 
 const signatures = {
   "image/png": (data) =>
@@ -9,8 +9,8 @@ const signatures = {
   "image/webp": (data) =>
     new TextDecoder().decode(data.subarray(0, 4)) === "RIFF" &&
     new TextDecoder().decode(data.subarray(8, 12)) === "WEBP",
-} satisfies Record<UploadedAvatar["mediaType"], (data: Uint8Array) => boolean>;
+} satisfies Record<ImageMediaType, (data: Uint8Array) => boolean>;
 
-export function isAvatarImage({ mediaType, data }: UploadedAvatar): boolean {
-  return data.byteLength <= maximumAvatarBytes && signatures[mediaType](data);
+export function isSupportedImage({ mediaType, data }: UploadedImage): boolean {
+  return data.byteLength <= maximumImageBytes && signatures[mediaType](data);
 }

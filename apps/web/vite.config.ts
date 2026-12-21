@@ -12,6 +12,7 @@ export default defineConfig({
       "/client": { target: hubUrl },
       "/auth": { target: hubUrl },
       "/avatars": { target: hubUrl },
+      "/machine-icons": { target: hubUrl },
     },
   },
 });

@@ -11,7 +11,8 @@ import {
   RoleManagedByGroup,
   UserNotFound,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import { AvatarMediaType, Role, UserId } from "@fleetfrog/protocol/domain/user";
+import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
+import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { isStorageError, type StorageError } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -39,9 +40,7 @@ const UserRow = Schema.Struct({
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(UserRow));
 
-const decodeAvatars = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ media_type: AvatarMediaType, data: Schema.Uint8Array })),
-);
+const decodeAvatars = Schema.decodeUnknownEffect(Schema.Array(UploadedImage));
 
 export interface UserRecord {
   readonly id: UserId;
@@ -73,11 +72,6 @@ export interface TailnetUser {
   readonly email: Email;
   readonly name: string;
   readonly admin: boolean;
-}
-
-export interface UploadedAvatar {
-  readonly mediaType: AvatarMediaType;
-  readonly data: Uint8Array;
 }
 
 function toRecord(row: typeof UserRow.Type) {
@@ -178,9 +172,9 @@ export class UserStore extends Context.Service<
     }) => Effect.Effect<void, StorageError | UserNotFound>;
     readonly setAvatar: (update: {
       readonly userId: UserId;
-      readonly avatar: UploadedAvatar | null;
+      readonly avatar: UploadedImage | null;
     }) => Effect.Effect<void, StorageError | UserNotFound>;
-    readonly findAvatar: (id: string) => Effect.Effect<Option.Option<UploadedAvatar>, StorageError>;
+    readonly findAvatar: (id: string) => Effect.Effect<Option.Option<UploadedImage>, StorageError>;
     readonly remove: (
       userId: UserId,
       endSessions: Effect.Effect<void, StorageError>,
@@ -397,13 +391,9 @@ export class UserStore extends Context.Service<
           ),
         ),
         findAvatar: Effect.fn("UserStore.findAvatar")((id) =>
-          sql`select media_type, data from user_avatars where id = ${id} limit 1`.pipe(
+          sql`select media_type as "mediaType", data from user_avatars where id = ${id} limit 1`.pipe(
             Effect.flatMap(decodeAvatars),
-            Effect.map(([row]) =>
-              Option.fromUndefinedOr(row).pipe(
-                Option.map(({ media_type, data }) => ({ mediaType: media_type, data })),
-              ),
-            ),
+            Effect.map(([avatar]) => Option.fromUndefinedOr(avatar)),
           ),
         ),
         remove: Effect.fn("UserStore.remove")(function* (userId, endSessions) {

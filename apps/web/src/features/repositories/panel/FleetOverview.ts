@@ -9,10 +9,11 @@ import {
 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Icon, MachineKindIcon } from "#/ui/Icon.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { Glyph, problemTones, problemWords } from "../CellContent.ts";
 import { cellFor, openPullRequests } from "../cellSummary.ts";
@@ -49,10 +50,12 @@ const listClassName = "-mx-1.5 space-y-0.5";
 function CellRow<M>(
   h: Html.H<M>,
   {
+    section,
     item,
     onSelect,
     children,
   }: {
+    readonly section: string;
     readonly item: FleetCell;
     readonly onSelect: (selection: RepositorySelection) => M;
     readonly children: View.Children<M, never>;
@@ -70,7 +73,10 @@ function CellRow<M>(
         h.span
           .class("flex max-w-[35%] shrink-0 items-center gap-1.5 text-xs text-ink-muted")
           .children(
-            MachineKindIcon(h, machineKind(item.machine), ""),
+            MachineGlyph(h, {
+              key: JSON.stringify([section, item.repository.key, item.machine.id]),
+              machine: item.machine,
+            }),
             h.span.class("truncate").children(machineLabel(item.machine)),
           ),
         h.span.class("shrink-0 text-xs font-medium tabular-nums").children(children),
@@ -93,7 +99,7 @@ function MachineRow<M>(
     h.span
       .attr("aria-hidden", "true")
       .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
-    MachineKindIcon(h, machineKind(machine), "text-ink-muted"),
+    MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
     h.span.class("min-w-0 flex-1 truncate font-medium").children(machineLabel(machine)),
     h.span
       .class("shrink-0 text-xs text-ink-muted")
@@ -198,6 +204,7 @@ export function FleetOverview<M>(
               listClassName,
               render: (item) =>
                 CellRow(h, {
+                  section: "problems",
                   item,
                   onSelect,
                   children: [
@@ -225,6 +232,7 @@ export function FleetOverview<M>(
               listClassName,
               render: (item) =>
                 CellRow(h, {
+                  section: "changed",
                   item,
                   onSelect,
                   children: [
@@ -253,6 +261,7 @@ export function FleetOverview<M>(
               listClassName,
               render: (item) =>
                 CellRow(h, {
+                  section: "toPush",
                   item,
                   onSelect,
                   children: [
@@ -281,6 +290,7 @@ export function FleetOverview<M>(
               listClassName,
               render: (item) =>
                 CellRow(h, {
+                  section: "toPull",
                   item,
                   onSelect,
                   children: [

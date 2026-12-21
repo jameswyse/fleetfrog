@@ -1,7 +1,12 @@
 import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { FleetRpcs, InvalidArchiveFolder, RefreshTarget } from "@fleetfrog/protocol/dashboard/rpcs";
+import {
+  FleetRpcs,
+  InvalidArchiveFolder,
+  InvalidImage,
+  RefreshTarget,
+} from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -11,6 +16,7 @@ import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
@@ -70,8 +76,16 @@ export const FleetHandlers = FleetRpcs.toLayer(
             to: machineLabel({ ...before, customName: rename.customName }),
           });
         }).pipe(commitMachineChange(), rpcStorage),
-      SetMachineKind: (update) =>
-        machines.setKind(update).pipe(Effect.andThen(feed.invalidate), rpcStorage),
+      SetMachineIcon: (update) =>
+        Effect.gen(function* () {
+          if (update.icon?._tag === "Upload" && !isSupportedImage(update.icon.image)) {
+            return yield* new InvalidImage();
+          }
+
+          yield* machines.setIcon(update);
+
+          return yield* feed.invalidate;
+        }).pipe(rpcStorage),
       SetDiscoveryRoots: (update) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(update.machineId);

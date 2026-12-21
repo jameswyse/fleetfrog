@@ -125,7 +125,7 @@ export function buildFleet(sources: {
       id: record.id,
       info: record.info,
       customName: record.customName,
-      customKind: record.customKind,
+      customIcon: record.customIcon,
       connection:
         agent === undefined
           ? Connection.cases.Offline.make({ lastSeenAt: record.lastSeenAt })

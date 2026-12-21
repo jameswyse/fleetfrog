@@ -1,20 +1,21 @@
+import { createHash } from "node:crypto";
+
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
-import {
-  MachineId,
-  MachineInfo,
-  MachineKind,
-  SystemUsage,
-} from "@fleetfrog/protocol/domain/machine";
+import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { SqlError } from "effect/sql";
+
+import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -24,7 +25,7 @@ const MachineRow = Schema.Struct({
   id: MachineId,
   info_json: JsonColumn(MachineInfo),
   custom_name: Schema.NullOr(Schema.String),
-  custom_kind: Schema.NullOr(MachineKind),
+  custom_icon_json: Schema.NullOr(JsonColumn(MachineIcon)),
   discovery_roots_json: JsonColumn(Schema.Array(Schema.String)),
   archive_folder: Schema.NullOr(Schema.String),
   root_statuses_json: JsonColumn(Schema.Array(ReportedRoot)),
@@ -40,7 +41,7 @@ export interface MachineRecord {
   readonly id: MachineId;
   readonly info: MachineInfo;
   readonly customName: string | null;
-  readonly customKind: MachineKind | null;
+  readonly customIcon: MachineIcon | null;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -53,11 +54,24 @@ export interface MachineRecord {
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
+const decodeImages = Schema.decodeUnknownEffect(Schema.Array(UploadedImage));
+const encodeIcon = Schema.encodeSync(JsonColumn(MachineIcon));
 const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
 const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
+
+function toSaved(choice: MachineIconChoice) {
+  if (choice._tag !== "Upload") {
+    return { icon: choice, image: null };
+  }
+
+  const { image } = choice;
+  const id = createHash("sha256").update(image.data).digest("hex");
+
+  return { icon: MachineIcon.cases.Image.make({ id }), image };
+}
 
 export class MachineStore extends Context.Service<
   MachineStore,
@@ -96,10 +110,11 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly customName: string | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
-    readonly setKind: (update: {
+    readonly setIcon: (update: {
       readonly machineId: MachineId;
-      readonly kind: MachineKind | null;
+      readonly icon: MachineIconChoice | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly findImage: (id: string) => Effect.Effect<Option.Option<UploadedImage>, StorageError>;
     readonly setDiscoveryRoots: (update: {
       readonly machineId: MachineId;
       readonly roots: ReadonlyArray<string>;
@@ -127,7 +142,7 @@ export class MachineStore extends Context.Service<
               id: row.id,
               info: row.info_json,
               customName: row.custom_name,
-              customKind: row.custom_kind,
+              customIcon: row.custom_icon_json,
               discoveryRoots: row.discovery_roots_json,
               archiveFolder: row.archive_folder,
               rootStatuses: row.root_statuses_json,
@@ -220,10 +235,28 @@ export class MachineStore extends Context.Service<
             sql`update machines set custom_name = ${customName} where id = ${machineId} returning id`,
           ),
         ),
-        setKind: Effect.fn("MachineStore.setKind")(({ machineId, kind }) =>
-          updateOne(
+        setIcon: Effect.fn("MachineStore.setIcon")(function* ({ machineId, icon }) {
+          const saved = icon === null ? null : toSaved(icon);
+
+          yield* updateOne(
             machineId,
-            sql`update machines set custom_kind = ${kind} where id = ${machineId} returning id`,
+            sql`update machines set custom_icon_json = ${saved && encodeIcon(saved.icon)} where id = ${machineId} returning id`,
+          );
+          yield* sql`delete from machine_images where machine_id = ${machineId}`;
+
+          if (saved?.image) {
+            yield* sql`insert into machine_images ${sql.insert({
+              machine_id: machineId,
+              id: saved.icon.id,
+              media_type: saved.image.mediaType,
+              data: saved.image.data,
+            })}`;
+          }
+        }, sql.withTransaction),
+        findImage: Effect.fn("MachineStore.findImage")((id) =>
+          sql`select media_type as "mediaType", data from machine_images where id = ${id} limit 1`.pipe(
+            Effect.flatMap(decodeImages),
+            Effect.map(([image]) => Option.fromUndefinedOr(image)),
           ),
         ),
         setDiscoveryRoots: Effect.fn("MachineStore.setDiscoveryRoots")(({ machineId, roots }) =>

@@ -19,6 +19,7 @@ import { nodeServer } from "../http/nodeServer.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { MachineImageRoute } from "../machines/machineImageRoute.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
@@ -90,6 +91,7 @@ export const DashboardServer = Layer.unwrap(
     const api = Layer.mergeAll(
       rpc,
       AuthRoutes,
+      MachineImageRoute,
       ClientServer,
       securityHeaders({ scriptHashes }),
       bodyLimit(maximumBodyBytes),

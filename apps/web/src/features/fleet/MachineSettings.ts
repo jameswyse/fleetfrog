@@ -4,9 +4,9 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { MachineKindIcon } from "#/ui/Icon.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { Machine, machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { MachineActions, RemovalEvent } from "./MachineActions.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
@@ -57,11 +57,7 @@ export const MachineSettings = Html.component({
       h.div
         .class("flex items-center gap-3")
         .children(
-          h.div
-            .class(
-              "grid size-12 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text",
-            )
-            .children(MachineKindIcon(h, machineKind(machine), "size-7")),
+          MachineArt(h, { key: machine.id, machine, className: "w-20" }),
           h.div.children(
             h.h2
               .attrs({ tabindex: "-1", autofocus: "" })

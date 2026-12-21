@@ -1,13 +1,13 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { Check, ChevronDown } from "lucide";
 
 import { Hub } from "#/rpc/Hub.ts";
-import { Icon, MachineKindIcon, machineKindLabels } from "#/ui/Icon.ts";
-import { Menu, menuItemClass } from "#/ui/Menu.ts";
-import { Fleet, Machine, machineKind } from "@fleetfrog/protocol/domain/fleet";
-import { MachineId, MachineKind } from "@fleetfrog/protocol/domain/machine";
+import { Button } from "#/ui/Button.ts";
+import { Dialog } from "#/ui/Dialog.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { save, SaveState, SaveStatus } from "../settings/SaveState.ts";
 import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
@@ -15,12 +15,7 @@ import { afterReport, latest } from "../settings/submittedValues.ts";
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
 
-const Field = Schema.Literals(["name", "kind", "roots", "archive"]);
-
-const Change = Schema.TaggedUnion({
-  Name: { customName: Schema.NullOr(Schema.String) },
-  Kind: { kind: Schema.NullOr(MachineKind) },
-});
+const Field = Schema.Literals(["name", "roots", "archive"]);
 
 const input = Html.ref("display-name", "input");
 
@@ -29,73 +24,32 @@ const Message = UiSchema.TaggedEnum({
   ReceivedName: { unchanged: Schema.Boolean },
   PressedEnter: {},
   LeftName: {},
-  ChangedMenu: { open: Schema.Boolean },
-  SelectedKind: { kind: Schema.NullOr(MachineKind) },
+  PressedChangeIcon: {},
+  ClosedIconPicker: {},
   ChangedSave: { field: Field, state: SaveState },
 });
 
-class SaveMachine extends Command.Service<SaveMachine>()("web/SaveMachine", {
-  args: { machineId: MachineId, change: Change },
+const LazyIconPicker = Component.lazy("MachineIconPicker", () =>
+  import("./MachineIconPicker.ts").then((module) => module.MachineIconPicker),
+);
+
+class RenameMachine extends Command.Service<RenameMachine>()("web/RenameMachine", {
+  args: { machineId: MachineId, customName: Schema.NullOr(Schema.String) },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
-      (hub) =>
-        ({ machineId, change }) =>
-          save(
-            hub.write((client) =>
-              change._tag === "Name"
-                ? client.RenameMachine({ machineId, customName: change.customName })
-                : client.SetMachineKind({ machineId, kind: change.kind }),
-            ),
-          ).pipe(
-            Effect.map((state) =>
-              Message.ChangedSave({ field: change._tag === "Name" ? "name" : "kind", state }),
-            ),
-          ),
+      (hub) => (rename) =>
+        save(hub.write((client) => client.RenameMachine(rename))).pipe(
+          Effect.map((state) => Message.ChangedSave({ field: "name", state })),
+        ),
     ),
   );
 }
 
-function MachineKindPicker(h: Html.H<typeof Message.Type>, machine: Machine, open: boolean) {
-  const current = machineKind(machine);
-  const detected = machine.info.system?.kind ?? null;
-
-  return Menu(h, {
-    key: "kind",
-    initialFocus: false,
-    label: "Icon: " + machineKindLabels[current],
-    open,
-    onOpenChange: (value) => Message.ChangedMenu({ open: value }),
-    triggerClass:
-      "inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-canvas px-3 text-sm hover:bg-surface-raised",
-    trigger: [
-      MachineKindIcon(h, current, "size-4 text-ink-muted"),
-      machineKindLabels[current],
-      Icon(h, ChevronDown, "size-4 text-ink-muted"),
-    ],
-    content: MachineKind.literals.map((kind) =>
-      h.button
-        .key(kind)
-        .attrs({ type: "button", "aria-pressed": kind === current ? "true" : "false" })
-        .class(menuItemClass)
-        .on("click", Message.SelectedKind({ kind: kind === detected ? null : kind }))
-        .children(
-          MachineKindIcon(h, kind, "size-4"),
-          h.span.class("flex-1").children(machineKindLabels[kind]),
-          kind === detected && h.span.class("text-xs text-ink-muted").children("detected"),
-          h.span
-            .class("grid size-4 place-items-center")
-            .children(kind === current && Icon(h, Check, "size-4")),
-        ),
-    ),
-  });
-}
-
 const Saves = Schema.Struct({
   name: SaveState,
-  kind: SaveState,
   roots: SaveState,
   archive: SaveState,
 });
@@ -118,7 +72,7 @@ export const MachineConfiguration = Html.component({
   model: Schema.Struct({
     name: Schema.NullOr(Schema.String),
     submitted: Schema.Array(Schema.String),
-    open: Schema.Boolean,
+    choosingIcon: Schema.Boolean,
     saves: Saves,
   }),
   message: Message,
@@ -127,10 +81,9 @@ export const MachineConfiguration = Html.component({
     init: () => ({
       name: null,
       submitted: [],
-      open: false,
+      choosingIcon: false,
       saves: {
         name: SaveState.Idle(),
-        kind: SaveState.Idle(),
         roots: SaveState.Idle(),
         archive: SaveState.Idle(),
       },
@@ -162,18 +115,10 @@ export const MachineConfiguration = Html.component({
               name: null,
               submitted: [...$.model.submitted, name],
               saves: { ...$.model.saves, name: SaveState.Saving() },
-            }).run(
-              SaveMachine.make({
-                machineId: machine.id,
-                change: { _tag: "Name", customName: name || null },
-              }),
-            );
+            }).run(RenameMachine.make({ machineId: machine.id, customName: name || null }));
       },
-      ChangedMenu: ($, { open }) => $.evolve({ open }),
-      SelectedKind: ($, { kind }) =>
-        $.evolve({ open: false, saves: { ...$.model.saves, kind: SaveState.Saving() } }).run(
-          SaveMachine.make({ machineId: $.props.machine.id, change: { _tag: "Kind", kind } }),
-        ),
+      PressedChangeIcon: ($) => $.evolve({ choosingIcon: true }),
+      ClosedIconPicker: ($) => $.evolve({ choosingIcon: false }),
       ChangedSave: ($, { field, state }) =>
         $.evolve({
           saves: { ...$.model.saves, [field]: state },
@@ -230,8 +175,31 @@ export const MachineConfiguration = Html.component({
           }),
           SettingsRow(h, {
             title: "Icon",
-            description: "Detected from the hardware unless you choose another.",
-            control: MachineKindPicker(h, machine, model.open),
+            description: "Matched to the hardware unless you choose another.",
+            control: h.div.class("flex items-center gap-3").children(
+              MachineArt(h, { key: "icon", machine, className: "w-11" }),
+              Button(h, { onPress: Message.PressedChangeIcon() }).children("Change icon"),
+              Dialog(h, {
+                key: "icon-picker",
+                title: "Icon for " + machineLabel(machine),
+                open: model.choosingIcon,
+                onClose: Message.ClosedIconPicker(),
+                content: [
+                  LazyIconPicker(h, {
+                    props: { machine },
+                    onEmit: { Closed: () => Message.ClosedIconPicker() },
+                    fallback: ({ _tag }) =>
+                      h.p
+                        .class("py-16 text-center text-ink-muted")
+                        .children(
+                          _tag === "Failure"
+                            ? "Unable to load the icons. Close this and try again."
+                            : "Loading icons…",
+                        ),
+                  }),
+                ],
+              }),
+            ),
           }),
           SettingsRow(h, {
             title: "Repository folders",
@@ -261,4 +229,4 @@ export const MachineConfiguration = Html.component({
       });
     },
   })
-  .pipe(Component.provide(SaveMachine.layer));
+  .pipe(Component.provide(RenameMachine.layer));

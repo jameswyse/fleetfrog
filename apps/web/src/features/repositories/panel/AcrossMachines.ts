@@ -1,8 +1,9 @@
 import { GitPullRequest, Monitor } from "lucide";
 
-import { Icon, HostIcon, MachineKindIcon } from "#/ui/Icon.ts";
+import { Icon, HostIcon } from "#/ui/Icon.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
@@ -29,7 +30,7 @@ function MachineLine<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }
       h.span
         .attr("aria-hidden", "true")
         .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
-      MachineKindIcon(h, machineKind(machine), "text-ink-muted"),
+      MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
       h.span.class("min-w-0 truncate font-medium").children(machineLabel(machine)),
       h.span
         .class(online ? "sr-only" : "text-xs text-ink-muted")

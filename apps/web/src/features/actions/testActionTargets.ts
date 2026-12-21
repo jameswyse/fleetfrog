@@ -29,7 +29,7 @@ export const machine: Machine = {
     system: null,
   },
   customName: null,
-  customKind: null,
+  customIcon: null,
   connection: {
     _tag: "Online",
     since: at("2026-09-01T00:00:00Z"),

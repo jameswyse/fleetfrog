@@ -3,7 +3,7 @@ import { Duration, Effect, Option } from "effect";
 import {
   CurrentViewer,
   AccountRpcs,
-  InvalidAvatar,
+  InvalidImage,
   ManagedByProvider,
   NotSignedIn,
   TooManyAttempts,
@@ -12,10 +12,10 @@ import {
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
-import { isAvatarImage } from "../auth/isAvatarImage.ts";
 import { LoginThrottle } from "../auth/loginThrottle.ts";
 import { checkPassword, hashPassword } from "../auth/passwords.ts";
 import { UserStore } from "../auth/userStore.ts";
+import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
@@ -68,8 +68,8 @@ export const AccountHandlers = AccountRpcs.toLayer(
             return yield* new ManagedByProvider();
           }
 
-          if (avatar !== null && !isAvatarImage(avatar)) {
-            return yield* new InvalidAvatar();
+          if (avatar !== null && !isSupportedImage(avatar)) {
+            return yield* new InvalidImage();
           }
 
           yield* users.setAvatar({ userId: record.id, avatar }).pipe(missingUserAsSignedOut);
