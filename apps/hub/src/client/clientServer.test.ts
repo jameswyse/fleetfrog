@@ -206,7 +206,7 @@ test(
           Effect.flip(
             client("Create", { commandId: randomUUID(), projectId: randomUUID(), name: "Garden" }),
           ),
-          users.remove(viewer.userId).pipe(Effect.orDie),
+          users.remove(viewer.userId, sessions.endForUser(viewer.userId)).pipe(Effect.orDie),
         ),
       ).pipe(Effect.provide(database));
 

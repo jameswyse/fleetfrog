@@ -77,24 +77,26 @@ export class AuthSettingsStore extends Context.Service<
           auth_json: encodeAuth(auth),
         })} on conflict (id) do update set auth_json = excluded.auth_json`;
 
-      const modifyEffect = <A, R, E>(
-        change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
-      ) =>
-        SubscriptionRef.modifySomeEffect(settings, () =>
-          Effect.gen(function* () {
-            yield* sql`lock table settings, users in share row exclusive mode`;
-            const latest = yield* current;
-            const [result, next] = yield* change(latest);
+      const modifyEffect = Effect.fn("AuthSettingsStore.modifyEffect")(
+        <A, R, E>(
+          change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
+        ) =>
+          SubscriptionRef.modifySomeEffect(settings, () =>
+            Effect.gen(function* () {
+              yield* sql`lock table settings, users in share row exclusive mode`;
+              const latest = yield* current;
+              const [result, next] = yield* change(latest);
 
-            if (next === latest) {
-              return [result, Option.none()] as const;
-            }
+              if (next === latest) {
+                return [result, Option.none()] as const;
+              }
 
-            yield* save(next);
+              yield* save(next);
 
-            return [result, Option.some(next)] as const;
-          }).pipe(sql.withTransaction),
-        ).pipe(Effect.uninterruptible, Effect.withSpan("AuthSettingsStore.modify"));
+              return [result, Option.some(next)] as const;
+            }).pipe(sql.withTransaction),
+          ).pipe(Effect.uninterruptible),
+      );
 
       const modify = <A>(change: (current: AuthSettings) => readonly [A, AuthSettings]) =>
         modifyEffect((latest) => Effect.succeed(change(latest)));

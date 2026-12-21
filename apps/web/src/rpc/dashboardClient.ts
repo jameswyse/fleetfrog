@@ -36,6 +36,8 @@ const failureMessages = {
   Forbidden: "Only admins can do that.",
   UserNotFound: "That user no longer exists.",
   EmailTaken: "Another user already has that email address.",
+  ProjectsUnavailable:
+    "Some project deletions may have finished or still be in progress. Try deleting the user again.",
   LastAdmin: "The hub needs at least one admin. Make someone else an admin first.",
   RoleManagedByGroup: "The provider's admin group sets roles, so change them there.",
   CannotChangeOwnRole: "You can't change your own role.",

@@ -71,7 +71,7 @@ test(
       const session = yield* SessionService;
       yield* currentUser;
       current = { ...signedIn, user: { ...signedIn.user, id: crypto.randomUUID() } };
-      yield* session.refresh;
+      yield* session.refresh();
       assert.equal((yield* session.current)._tag, "AccountChanged");
     }).pipe(
       Effect.provide(

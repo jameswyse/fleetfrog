@@ -48,7 +48,7 @@ export function securityHeaders(options: { readonly scriptHashes: ReadonlyArray<
             contentSecurityPolicy(requestHost(request), options.scriptHashes),
           "x-content-type-options": "nosniff",
           "x-frame-options": "DENY",
-          "referrer-policy": "no-referrer",
+          "referrer-policy": "same-origin",
           "cross-origin-opener-policy": "same-origin",
         });
       }),

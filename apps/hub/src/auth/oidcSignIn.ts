@@ -2,11 +2,13 @@ import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect"
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
-import { Email, isHttpUrl, isSignInOn, OidcSettings } from "@fleetfrog/protocol/domain/user";
+import { Email, isHttpUrl, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 import { UserStore } from "./userStore.ts";
+
+import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -27,13 +29,17 @@ export class OidcFailure extends Schema.TaggedError<
 const pendingLifetime = Duration.minutes(10);
 const maximumPending = 1000;
 
-interface Pending {
-  readonly intent: OidcIntent;
-  readonly redirect: string;
+export type OidcStart = { readonly redirect: string } & (
+  | { readonly intent: "SignIn" }
+  | { readonly intent: "Activate"; readonly sessionHash: string | null }
+);
+
+type Pending = OidcStart & {
+  readonly settings: OidcSettings;
   readonly verifier: string;
   readonly nonce: string;
   readonly startedAt: number;
-}
+};
 
 const Claims = Schema.Struct({
   sub: Schema.String,
@@ -84,13 +90,16 @@ export class OidcSignIn extends Context.Service<
   OidcSignIn,
   {
     readonly check: (settings: OidcSettings) => Effect.Effect<void, OidcFailure>;
-    readonly start: (request: {
-      readonly intent: OidcIntent;
-      readonly redirect: string;
-    }) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure | StorageError>;
-    readonly finish: (callback: { readonly url: string }) => Effect.Effect<
+    readonly start: (
+      request: OidcStart,
+    ) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure | StorageError>;
+    readonly finish: (callback: {
+      readonly url: string;
+      readonly state: string;
+      readonly viewer: Effect.Effect<Option.Option<Viewer>, StorageError>;
+    }) => Effect.Effect<
       {
-        readonly token: string;
+        readonly token: string | null;
         readonly redirect: string;
       },
       OidcFailure | StorageError,
@@ -148,7 +157,7 @@ export class OidcSignIn extends Context.Service<
       return {
         check: Effect.fn("OidcSignIn.check")((settings) => discover(settings), Effect.asVoid),
         start: Effect.fn("OidcSignIn.start")(
-          function* ({ intent, redirect }) {
+          function* (request) {
             const settings = yield* configured;
             const config = yield* discover(settings);
             const now = yield* Clock.currentTimeMillis;
@@ -166,7 +175,7 @@ export class OidcSignIn extends Context.Service<
               }
             }
 
-            pending.set(state, { intent, redirect, verifier, nonce, startedAt: now });
+            pending.set(state, { ...request, settings, verifier, nonce, startedAt: now });
 
             while (pending.size > maximumPending) {
               pending.delete(pending.keys().next().value ?? state);
@@ -186,28 +195,31 @@ export class OidcSignIn extends Context.Service<
           },
           (effect, { intent }) => effect.pipe(during(intent)),
         ),
-        finish: Effect.fn("OidcSignIn.finish")(function* ({ url }) {
-          const settings = yield* configured;
-          const config = yield* discover(settings);
-          const current = new URL(url, settings.dashboardUrl);
-          const state = current.searchParams.get("state") ?? "";
+        finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, viewer }) {
           const started = pending.get(state);
-          const now = yield* Clock.currentTimeMillis;
-
           pending.delete(state);
 
-          if (
-            started === undefined ||
-            now - started.startedAt > Duration.toMillis(pendingLifetime)
-          ) {
+          if (started === undefined) {
             return yield* failure("Expired", "That sign-in took too long or was already used.");
           }
 
-          if (started.intent === "SignIn" && !(yield* auth.methods).provider) {
-            return yield* failure("ProviderOff", "Signing in through a provider is off.");
-          }
-
           return yield* Effect.gen(function* () {
+            const settings = yield* configured;
+            const now = yield* Clock.currentTimeMillis;
+
+            if (
+              !sameProvider(settings, started.settings) ||
+              now - started.startedAt > Duration.toMillis(pendingLifetime)
+            ) {
+              return yield* failure("Expired", "Sign-in expired or settings changed. Try again.");
+            }
+
+            if (started.intent === "SignIn" && !(yield* auth.methods).provider) {
+              return yield* failure("ProviderOff", "Signing in through a provider is off.");
+            }
+
+            const config = yield* discover(settings);
+            const current = new URL(url, settings.dashboardUrl);
             const providerError = current.searchParams.get("error_description");
 
             if (providerError !== null) {
@@ -288,9 +300,26 @@ export class OidcSignIn extends Context.Service<
                   auth.overridden ||
                   latest.oidc === null ||
                   !sameProvider(settings, latest.oidc) ||
-                  (activating ? isSignInOn(latest) : !latest.provider)
+                  (activating ? latest.provider : !latest.provider)
                 ) {
                   return yield* failure("Expired", "Sign-in settings changed. Try again.");
+                }
+
+                let admin = null;
+
+                if (started.intent === "Activate") {
+                  const session = Option.getOrNull(yield* viewer);
+
+                  if (
+                    session === null ||
+                    (session._tag === "SignedIn"
+                      ? session.role !== "admin" || session.sessionHash !== started.sessionHash
+                      : started.sessionHash !== null)
+                  ) {
+                    return yield* failure("Expired", "Your session changed. Try again.");
+                  }
+
+                  admin = session._tag === "SignedIn" ? session.userId : null;
                 }
 
                 const { user, roleChanged } = yield* users
@@ -314,13 +343,17 @@ export class OidcSignIn extends Context.Service<
                     ),
                   );
 
-                if (activating) {
+                if (admin !== null) {
+                  if (user.id !== admin) {
+                    return yield* failure("WrongAdminAccount", "Sign in with your admin account.");
+                  }
+                } else if (activating) {
                   yield* sessions.endAll;
                 } else if (roleChanged) {
                   yield* sessions.endForUser(user.id);
                 }
 
-                const token = yield* sessions.start(user.id);
+                const token = admin === null ? yield* sessions.start(user.id) : null;
 
                 return [
                   { token, redirect: started.redirect },

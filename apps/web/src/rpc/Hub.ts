@@ -202,7 +202,7 @@ const makeHub = Effect.gen(function* () {
   );
 
   const reconnect = Effect.andThen(
-    session.refresh,
+    session.refresh(),
     Effect.flatMap(session.current, (current) =>
       viewer(current) === null ? Effect.never : connect,
     ),

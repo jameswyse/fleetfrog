@@ -5,7 +5,7 @@ import { signInFailureMessage } from "./signInFailures.ts";
 test("explains a failure the hub sends", () => {
   assert.equal(
     signInFailureMessage("Expired"),
-    "That sign-in took too long or was already used. Try again.",
+    "That sign-in expired, was already used or no longer matches your settings. Try again.",
   );
 });
 

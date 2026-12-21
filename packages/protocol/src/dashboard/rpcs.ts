@@ -33,6 +33,7 @@ import {
   User,
   UserId,
 } from "../domain/user.ts";
+import { ProjectsUnavailable } from "./clientRpcs.ts";
 
 export const Access = Context.Reference<Role>("fleetfrog/Access", { defaultValue: () => "admin" });
 
@@ -340,7 +341,7 @@ export const UserRpcs = RpcGroup.make(
   }),
   Rpc.make("DeleteUser", {
     payload: { userId: UserId },
-    error: Schema.Union([UserNotFound, LastAdmin]),
+    error: Schema.Union([UserNotFound, LastAdmin, ProjectsUnavailable]),
   }),
 ).middleware(DashboardAuthentication);
 
@@ -351,7 +352,11 @@ export const AuthenticationRpcs = RpcGroup.make(
     payload: { icon: Schema.NullOr(Schema.Uint8Array) },
     error: InvalidIcon,
   }),
-  Rpc.make("SetOidcSettings", { payload: { settings: OidcInput }, error: ProviderRejected }),
+  Rpc.make("SetOidcSettings", {
+    payload: { settings: OidcInput },
+    success: Schema.Struct({ turnedOff: Schema.Boolean }),
+    error: ProviderRejected,
+  }),
 ).middleware(DashboardAuthentication);
 
 export class DashboardRpcs extends FleetRpcs.merge(

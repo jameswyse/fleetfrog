@@ -4,9 +4,9 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { sessionFailure, signInFailureMessage } from "#/features/account/signInFailures.ts";
+import { signInFailureMessage } from "#/features/account/signInFailures.ts";
 import { Hub } from "#/rpc/Hub.ts";
-import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { isSignInOn } from "@fleetfrog/protocol/domain/user";
@@ -22,30 +22,10 @@ const Message = UiSchema.TaggedEnum({
   RequestedChange: { method: Method },
   ClosedDialog: {},
   ChangedProvider: { wanted: Schema.Boolean },
-  RequestedProvider: {},
-  ProviderFinished: { state: SaveState },
   ChangedGravatar: { enabled: Schema.Boolean },
   GravatarFinished: { state: SaveState },
 });
 
-class EnableProvider extends Command.Service<EnableProvider>()("web/EnableProvider", {
-  args: {},
-  success: SaveState,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      SessionService,
-      (session) => () =>
-        session.changeMethods({ _tag: "EnableProvider" }).pipe(
-          Effect.match({
-            onFailure: (error) =>
-              SaveState.Failed({ message: sessionFailure(error, "changeMethods") }),
-            onSuccess: () => SaveState.Saved(),
-          }),
-        ),
-    ),
-  );
-}
 class SaveGravatar extends Command.Service<SaveGravatar>()("web/SaveGravatar", {
   args: { enabled: Schema.Boolean },
   success: SaveState,
@@ -61,7 +41,6 @@ export const AuthenticationSettings = Html.component({
   model: Schema.Struct({
     asking: Schema.NullOr(Schema.Union([Method, Schema.Literal("Setup")])),
     wanted: Schema.Boolean,
-    provider: SaveState,
     gravatar: SaveState,
   }),
   message: Message,
@@ -75,7 +54,6 @@ export const AuthenticationSettings = Html.component({
     init: () => ({
       asking: null,
       wanted: false,
-      provider: SaveState.Idle(),
       gravatar: SaveState.Idle(),
     }),
     update: {
@@ -83,11 +61,6 @@ export const AuthenticationSettings = Html.component({
       RequestedChange: ($, { method }) => $.evolve({ asking: method }),
       ClosedDialog: ($) => $.evolve({ asking: null }),
       ChangedProvider: ($, { wanted }) => $.evolve({ wanted }),
-      RequestedProvider: ($) =>
-        $.evolve({ provider: SaveState.Saving() }).run(
-          Command.map(EnableProvider.make({}), (state) => Message.ProviderFinished({ state })),
-        ),
-      ProviderFinished: ($, { state }) => $.evolve({ provider: state }),
       ChangedGravatar: ($, { enabled }) =>
         $.evolve({ gravatar: SaveState.Saving() }).run(
           Command.map(SaveGravatar.make({ enabled }), (state) =>
@@ -143,7 +116,7 @@ export const AuthenticationSettings = Html.component({
           return ask(passwords || tailscale ? "DisableProvider" : "TurnOff");
         }
 
-        return signInOn ? Message.RequestedProvider() : ask("ActivateProvider");
+        return ask("ActivateProvider");
       };
 
       return SidebarPage(h, {
@@ -166,7 +139,6 @@ export const AuthenticationSettings = Html.component({
               .children("OpenID Connect is still off. ", failure),
           SettingsSection(h, {
             title: "Sign-in methods",
-            status: SaveStatus(h, { state: model.provider }),
             children: [
               SettingsRow(h, {
                 title: "Email and password",
@@ -203,7 +175,6 @@ export const AuthenticationSettings = Html.component({
                     descriptionId: "provider-description",
                     checked: provider || wanted,
                     disabled: overridden,
-                    readOnly: model.provider._tag === "Saving",
                     onToggle: toggleProvider,
                   }),
                 ),
@@ -285,4 +256,4 @@ export const AuthenticationSettings = Html.component({
       });
     },
   })
-  .pipe(Component.provide([LiveAuth.layer, EnableProvider.layer, SaveGravatar.layer]));
+  .pipe(Component.provide([LiveAuth.layer, SaveGravatar.layer]));
