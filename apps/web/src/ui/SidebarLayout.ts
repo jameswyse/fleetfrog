@@ -9,9 +9,9 @@ export const sidebarSubmenuClass = "ms-[17px] mt-0.5 space-y-0.5";
 export const sidebarSubmenuItemClass =
   "relative ps-3 before:absolute before:start-0 before:top-0 before:-bottom-0.5 before:w-px before:bg-line last:before:hidden after:absolute after:start-0 after:top-0 after:h-[18px] after:w-2.5 after:rounded-es-md after:border-s after:border-b after:border-line first:before:-top-2.5 first:after:-top-2.5 first:after:h-[28px]";
 
-export function SidebarLayout<M, Body extends View.Content<M, unknown> | null>(
+export function SidebarLayout<M, R, Body extends View.Content<M, unknown> | null>(
   h: Html.H<M>,
-  sidebar: View.Content<M>,
+  sidebar: View.Content<M, R>,
   content: Body,
 ) {
   return h.div

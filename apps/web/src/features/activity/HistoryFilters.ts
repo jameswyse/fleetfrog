@@ -1,0 +1,212 @@
+import { Schema } from "effect";
+import { Command, Router, UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { AppRoute } from "#/app/routes.ts";
+import { MachineKindIcon } from "#/ui/Icon.ts";
+import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
+import { Fleet, machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+
+import { outcomeKinds, outcomeLabels } from "../actions/actionCopy.ts";
+import { StatusDot } from "./RunCountChips.ts";
+
+const Message = UiSchema.TaggedEnum({
+  ChangedMachines: { values: Schema.Array(MachineId) },
+  ChangedRepositories: { values: Schema.Array(RepositoryKey) },
+  ChangedOutcomes: { values: Schema.Array(OutcomeKind) },
+  ChangedQuery: { query: Schema.String },
+  ToggledFilters: {},
+  ClearedAll: {},
+});
+
+type Msg = typeof Message.Type;
+
+function choiceGroup<Value extends string>(
+  h: Html.H<Msg>,
+  options: {
+    legend: string;
+    choices: ReadonlyArray<{
+      value: Value;
+      label: string;
+      icon?: View.Content<Msg>;
+      marker?: View.Content<Msg>;
+    }>;
+    selected: readonly Value[];
+    onChange: (values: readonly Value[]) => Msg;
+    empty: string;
+    search?: View.Content<Msg>;
+  },
+) {
+  const { legend, choices, selected, onChange, empty, search } = options;
+
+  return h.fieldset.class("min-w-0").children(
+    h.legend
+      .class(
+        "mb-1 flex w-full items-baseline justify-between gap-2 px-2.5 text-xs font-medium text-ink-muted",
+      )
+      .children(
+        legend,
+        selected.length > 0 && h.span.class("font-normal").children(`${selected.length} selected`),
+      ),
+    search,
+    h.ul.class("max-h-80 space-y-px overflow-y-auto").children(
+      choices.length === 0 && h.li.class("px-2.5 py-1.5 text-sm text-ink-muted").children(empty),
+      choices.map(({ value, label, icon, marker }) =>
+        h.li.key(value).children(
+          h.label
+            .class(
+              "flex min-h-8 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink has-checked:text-ink",
+            )
+            .children(
+              h.input
+                .attr("type", "checkbox")
+                .class("size-4 shrink-0 accent-accent")
+                .checked(selected.includes(value))
+                .on("change", ({ checked }) =>
+                  onChange(
+                    checked ? [...selected, value] : selected.filter((item) => item !== value),
+                  ),
+                ),
+              icon,
+              h.span.attr("title", label).class("min-w-0 flex-1 truncate").children(label),
+              marker,
+            ),
+        ),
+      ),
+    ),
+  );
+}
+
+const toggleClass =
+  "rounded-md px-2 py-1 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink";
+
+export const HistoryFilters = Html.component({
+  name: "HistoryFilters",
+  props: Schema.Struct({ route: AppRoute.subset(["Activity"]), fleet: Schema.NullOr(Fleet) }),
+  model: Schema.Struct({ query: Schema.String, shown: Schema.Boolean }),
+  message: Message,
+  restore: false,
+}).make({
+  init: () => ({ query: "", shown: false }),
+  update: {
+    ChangedMachines: ($, { values }) =>
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, {
+          machines: values.length ? values : undefined,
+        }).pipe(Command.asNoop),
+      ),
+    ChangedRepositories: ($, { values }) =>
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, {
+          repositories: values.length ? values : undefined,
+        }).pipe(Command.asNoop),
+      ),
+    ChangedOutcomes: ($, { values }) =>
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, {
+          outcomes: values.length ? values : undefined,
+        }).pipe(Command.asNoop),
+      ),
+    ChangedQuery: ($, { query }) => $.evolve({ query }),
+    ToggledFilters: ($) => $.evolve({ shown: !$.model.shown }),
+    ClearedAll: ($) =>
+      $.evolve({ query: "" }).run(
+        Router.patchSearch(AppRoute, $.props.route, {
+          machines: undefined,
+          repositories: undefined,
+          outcomes: undefined,
+        }).pipe(Command.asNoop),
+      ),
+  },
+  view: (h, { query, shown }) => {
+    const { route, fleet } = h.props;
+    const { machines = [], repositories = [], outcomes = [] } = route.search;
+    const needle = query.trim().toLocaleLowerCase();
+
+    const all = fleet ? [...fleet.archive, ...fleet.repositories] : [];
+    const names = new Map(all.map(({ key, name }) => [key, name]));
+
+    const choices = Array.from(names, ([value, label]) => ({ value, label }))
+      .filter(
+        ({ value, label }) =>
+          repositories.includes(value) || label.toLocaleLowerCase().includes(needle),
+      )
+      .toSorted((a, b) => a.label.localeCompare(b.label));
+
+    return h.section
+      .attr("aria-labelledby", "history-filters")
+      .class("border-t border-line px-3 py-4")
+      .children(
+        h.div.class("flex min-h-8 items-center gap-2 ps-2.5 md:mb-3").children(
+          h.h2
+            .attr("id", "history-filters")
+            .class("me-auto text-sm font-medium")
+            .children("Filters"),
+          machines.length + repositories.length + outcomes.length > 0 &&
+            h.button
+              .attr("type", "button")
+              .class(toggleClass)
+              .on("click", Message.ClearedAll())
+              .children("Clear all"),
+          h.button
+            .attrs({
+              type: "button",
+              "aria-expanded": shown ? "true" : "false",
+              "aria-controls": "history-filter-lists",
+            })
+            .class(toggleClass + " md:hidden")
+            .on("click", Message.ToggledFilters())
+            .children(shown ? "Hide" : "Show"),
+        ),
+        h.div
+          .attr("id", "history-filter-lists")
+          .class(`mt-3 space-y-5 md:mt-0 md:block ${shown ? "" : "hidden"}`)
+          .children(
+            choiceGroup(h, {
+              legend: "Outcome",
+              choices: outcomeKinds.map((value) => ({
+                value,
+                label: outcomeLabels[value],
+                marker: StatusDot(h, value),
+              })),
+              selected: outcomes,
+              onChange: (values) => Message.ChangedOutcomes({ values }),
+              empty: "No outcomes",
+            }),
+            choiceGroup(h, {
+              legend: "Machine",
+              choices: (fleet?.machines ?? []).map((machine) => ({
+                value: machine.id,
+                label: machineLabel(machine),
+                icon: MachineKindIcon(h, machineKind(machine), "text-ink-muted"),
+              })),
+              selected: machines,
+              onChange: (values) => Message.ChangedMachines({ values }),
+              empty: "No machines are paired",
+            }),
+            choiceGroup(h, {
+              legend: "Repository",
+              choices,
+              selected: repositories,
+              onChange: (values) => Message.ChangedRepositories({ values }),
+              empty: needle === "" ? "No repositories yet" : "No repositories match",
+              search: h.input
+                .attrs({
+                  type: "search",
+                  placeholder: "Find a repository",
+                  "aria-label": "Find a repository",
+                  autocomplete: "off",
+                  spellcheck: "false",
+                })
+                .value(query)
+                .on("input", ({ value }) => Message.ChangedQuery({ query: value }))
+                .class(
+                  "mb-1 min-h-8 w-full rounded-md border border-line bg-canvas px-2.5 text-sm",
+                ),
+            }),
+          ),
+      );
+  },
+});
