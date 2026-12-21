@@ -209,8 +209,6 @@ fn rust_variants_have_examples() {
     covered::<Head>(reports, "report.checkouts.status.git.head._tag");
     covered::<Operation>(reports, "report.checkouts.status.git.operation");
     covered::<WorktreeState>(reports, "report.checkouts.status.git.worktrees.state");
-    covered::<T3CodeReading>(reports, "report.status.reading._tag");
-    covered::<T3CodeThreadState>(reports, "report.status.reading.threads.state");
     let actions = &MESSAGES["ReportAction"].payload;
     covered::<ActionUpdate>(actions, "update._tag");
     covered::<ActionOutcome>(actions, "update.outcome._tag");
@@ -220,7 +218,6 @@ fn rust_variants_have_examples() {
     let inspections = &MESSAGES["ReportInspection"].payload;
     covered::<InspectionResult>(inspections, "result._tag");
     covered::<RemoteCheck>(inspections, "result.inspection.remote._tag");
-    covered::<T3CodeUpdateOutcome>(&MESSAGES["ReportT3CodeUpdate"].payload, "outcome._tag");
     covered::<HistoryTool>(&MESSAGES["HistorySource"].success, "tool");
     covered::<HistoryReply>(&MESSAGES["HistoryBatch"].success, "_tag");
 }

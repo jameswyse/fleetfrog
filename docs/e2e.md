@@ -47,18 +47,18 @@ Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings 
 
 Each run also prints its retained `/tmp/fleetfrog-e2e-*` directory. Inspect the repositories, agent data, and `hub.log`, `agent.log`, and `second-agent.log` there. Docker discards the private PostgreSQL 17 database when the run ends. The sandbox files remain.
 
-Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. T3 Code reads a fixture database, and agent self-updates are denied. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
+Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 
 ## Coverage and new tests
 
 Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. History tests grant a reader access, approve a Codex source and search a [synthetic session](../apps/agent-rs/tests/fixtures/codex.jsonl) imported by the paired agent.
 
-The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, local OIDC, and T3 Code discovery and busy-thread warnings. Assertions check real Git state, files, and persisted settings.
+The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
 
 Live GitHub data, Tailscale, external identity providers, and release downloads and agent self-updates are outside this suite. Keep unit tests for algorithms, schemas, migrations, policy rules, and platform-specific behaviour.
 
 Add `.e2e.ts` files under `tests/e2e/`. Tag names with `[deterministic]` or `[agent]`. Use explicit locators for stable browser flows and `agent.act` for model-driven goals. Check the resulting state, not just successful clicks.
 
-Add isolated repositories in [tools/e2e/repositories.ts](../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication and integration settings even after failures. The initial discovery count is derived from the fixture list.
+Add isolated repositories in [tools/e2e/repositories.ts](../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication settings even after failures. The initial discovery count is derived from the fixture list.
 
 List the current tests with `rg '^test(Owner)?[(]' tests/e2e`.

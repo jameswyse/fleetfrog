@@ -55,7 +55,6 @@ export function CellPanel({
     cell === null
       ? []
       : outlineCell({
-          machine,
           entries: cell.entries,
           ignoredBranches: fleet.cleanup.ignoredBranches,
         });

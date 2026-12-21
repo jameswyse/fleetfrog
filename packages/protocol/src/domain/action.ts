@@ -1,11 +1,11 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import { Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
 import { TrashId } from "./trash.ts";
 
-export const Tier = Schema.Literals(["git", "cleanup", "update", "t3code"]);
+export const Tier = Schema.Literals(["git", "cleanup", "update"]);
 export type Tier = typeof Tier.Type;
 
 export const RefName = Schema.String.check(
@@ -129,8 +129,6 @@ export const AgentCapabilities = Schema.Struct({
   allowedTiers: Schema.Array(Tier),
   policyReadable: Schema.Boolean,
   updatesItself: Schema.Boolean,
-  updatesT3Code: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
-  updatesT3CodeApp: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
 

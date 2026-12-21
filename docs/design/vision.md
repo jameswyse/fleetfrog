@@ -22,7 +22,7 @@ You can follow the same links yourself. Start with the printed part, a spike in 
 
 ## Getting organised
 
-Start with an empty list of projects. Pairing a machine can populate the fleet inventory. The owner decides which projects exist and what belongs in them. Existing folders, Git repositories, instructions and T3 projects are available to consult when useful. Nothing needs sorting before you can start.
+Start with an empty list of projects. Pairing a machine can populate the fleet inventory. The owner decides which projects exist and what belongs in them. Existing folders, Git repositories and instructions are available to consult when useful. Nothing needs sorting before you can start.
 
 Add a project when you next work on it. Give it a name, link whatever you need for the task and leave the rest for later. Once you choose a repository, FleetFrog can show where you already have copies. Decide which arrangements to keep and what to tidy. Saving the project leaves every machine as it was.
 
@@ -77,13 +77,13 @@ Keep the skill source and tests portable. Existing Git repositories and evaluati
 | Tool                       | Responsibility                                                                                                                      |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | FleetFrog                  | Projects, searchable history, usage, artefacts, fleet inventory and the settings you choose to share.                               |
-| T3 Code or another client  | Conversations, agent execution, delegation and interactive approvals. It can consume project settings directly or through an agent. |
+| Agent client               | Conversations, agent execution, delegation and interactive approvals. It can consume project settings directly or through an agent. |
 | Executor, when connected   | Tool access, accounts and approvals. It exposes FleetFrog to agents and can supply evidence about tool calls.                       |
 | Existing development tools | Git history, editable files, builds, renders, deployments and machine provisioning.                                                 |
 
-Configuration flows out to clients. Observations can flow back when useful. Choose one writer per setting so two sync tools never compete. For example, T3 can keep syncing checkouts while FleetFrog manages shared skills. Changing clients leaves the project and its recorded history intact.
+Configuration flows out to clients. Observations can flow back when useful. Choose one writer per setting so two sync tools never compete. For example, a client can keep syncing checkouts while FleetFrog manages shared skills. Changing clients leaves the project and its recorded history intact.
 
-Someone with two laptops should be able to pair them, create a project and inspect supported history without setting up T3, Executor, an inference gateway or a separate observability service. The CLI should let an agent look up a project, check a machine, retrieve evidence and publish a file directly. Executor adds those same capabilities to the tools it already serves.
+Someone with two laptops should be able to pair them, create a project and inspect supported history without setting up Executor, an inference gateway or a separate observability service. The CLI should let an agent look up a project, check a machine, retrieve evidence and publish a file directly. Executor adds those same capabilities to the tools it already serves.
 
 ## Privacy and portability
 

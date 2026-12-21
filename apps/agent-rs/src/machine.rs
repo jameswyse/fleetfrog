@@ -399,7 +399,6 @@ fn sysctl_number<T: Default + Copy>(name: &str) -> Option<T> {
     (result == 0).then_some(value)
 }
 
-/// The machine's kind for its icon, detected as T3 Code does. None without a usable signal.
 async fn read_kind(model: Option<&MachineModel>, hypervisor: Option<&str>) -> Option<MachineKind> {
     if is_mac() {
         // Intel Macs have no marketing name, but their model identifier shares its prefix.

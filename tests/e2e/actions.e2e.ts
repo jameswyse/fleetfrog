@@ -85,17 +85,11 @@ test("[deterministic] clone validates destination and creates a real checkout on
   await dialog.getByRole("button", { name: /^Clone/ }).click();
   await expect(dialog).toBeHidden();
   const checkout = path.join(fixtures.secondProjects, "clone-project");
+  const readme = path.join(checkout, "README.md");
   await expect
-    .poll(() => {
-      try {
-        return git(checkout, "branch", "--show-current");
-        // oxlint-disable-next-line wyse/no-swallowed-errors -- The clone hasn't created the checkout yet.
-      } catch {
-        return null;
-      }
-    })
-    .toBe("main");
-  expect(readFileSync(path.join(checkout, "README.md"), "utf8")).toBe("clone-project\n");
+    .poll(() => (existsSync(readme) ? readFileSync(readme, "utf8") : null))
+    .toBe("clone-project\n");
+  expect(git(checkout, "branch", "--show-current")).toBe("main");
   expect(git(checkout, "rev-parse", "HEAD")).toBe(git(fixtures.clone, "rev-parse", "HEAD"));
   await expect(
     screen

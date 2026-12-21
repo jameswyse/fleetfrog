@@ -1,6 +1,3 @@
-//! Finding the checkouts under the discovery roots, the T3 Code paths and the Archive
-//! folder.
-
 use std::collections::HashSet;
 
 use futures_util::StreamExt;
@@ -145,13 +142,9 @@ pub async fn repository_checkouts(
     locate_all(std::iter::once(main.to_string()).chain(worktrees), archive).await
 }
 
-/// Finds every checkout under the discovery roots, at the T3 Code paths and in the Archive
-/// folder, plus the linked worktrees of each, wherever they live. The Archive folder is left out of
-/// the discovery roots it's in.
 pub async fn discover_checkouts(
     roots: &[String],
     archive_folder: Option<&str>,
-    t3_project_paths: &[String],
 ) -> Result<Vec<CheckoutLocation>, String> {
     let archive = archive_path(archive_folder, roots);
     let mut directories = Vec::new();
@@ -159,8 +152,6 @@ pub async fn discover_checkouts(
     for root in roots {
         directories.extend(find_in_background(root_path(root), archive.clone()).await);
     }
-
-    directories.extend(t3_project_paths.iter().cloned());
 
     let archived = match &archive {
         None => Vec::new(),

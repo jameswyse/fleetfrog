@@ -8,8 +8,6 @@ import { MachineId, MachineInfo, MachineKind, SystemUsage } from "./machine.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
-import { IntegrationSettings, T3CodeStatus } from "./t3Code.ts";
-import { T3CodeReleases, T3CodeUpdate } from "./t3CodeUpdate.ts";
 import { TrashedCheckout } from "./trash.ts";
 
 export const Connection = Schema.TaggedUnion({
@@ -48,9 +46,7 @@ export const Machine = Schema.Struct({
   pairedAt: Schema.DateTimeUtc,
   usage: Schema.NullOr(SystemUsage),
   trash: Schema.Array(TrashedCheckout),
-  t3Code: Schema.NullOr(T3CodeStatus),
   update: Schema.NullOr(AgentUpdate),
-  t3CodeUpdate: Schema.NullOr(T3CodeUpdate),
 });
 export type Machine = typeof Machine.Type;
 
@@ -71,12 +67,10 @@ export type Repository = typeof Repository.Type;
 
 export const Fleet = Schema.Struct({
   hubVersion: Schema.String,
-  t3CodeReleases: T3CodeReleases,
   machines: Schema.Array(Machine),
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
   polling: PollingSettings,
-  integrations: IntegrationSettings,
   cleanup: CleanupSettings,
 });
 export type Fleet = typeof Fleet.Type;

@@ -16,10 +16,8 @@ use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
 use crate::protocol::{
     AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot, ScanReport,
-    T3CodeAgentSettings, T3CodeReading, T3CodeStatus,
 };
 use crate::store;
-use crate::t3code;
 use crate::time::Utc;
 
 const READ_CONCURRENCY: usize = 4;
@@ -40,8 +38,6 @@ struct State {
     locations: Vec<CheckoutLocation>,
     /// Each checkout's content as last reported, by path.
     sent: HashMap<String, String>,
-    /// What was last sent about T3 Code, so an unchanged reading isn't resent every pass.
-    sent_t3code: Option<String>,
 }
 
 pub struct Scanner {
@@ -120,28 +116,6 @@ impl Scanner {
             .map_err(|error| format!("Couldn't list the trash: {error}"))??;
 
         self.report(ScanReport::Trash { items }).await
-    }
-
-    async fn read_integration(
-        &self,
-        settings: Option<T3CodeAgentSettings>,
-    ) -> Option<T3CodeStatus> {
-        settings?;
-        Some(t3code::read_t3code(&t3code::database_path()).await)
-    }
-
-    async fn report_integration(&self, read: Option<T3CodeStatus>) -> Result<(), String> {
-        let Some(read) = read else {
-            return Ok(());
-        };
-        let status = serde_json::to_string(&read).expect("T3 Code's status encodes as JSON");
-
-        if self.state.lock().unwrap().sent_t3code.as_ref() != Some(&status) {
-            self.report(ScanReport::T3Code { status: read }).await?;
-            self.state.lock().unwrap().sent_t3code = Some(status);
-        }
-
-        Ok(())
     }
 
     async fn read_checkout(
@@ -279,24 +253,12 @@ impl Scanner {
         roots: &[String],
         archive_folder: Option<&str>,
         github_maximum_age: Duration,
-        t3code: Option<T3CodeAgentSettings>,
     ) -> Result<(), String> {
         let Some(_pass) = self.begin(PassKind::Discovery).await else {
             return Ok(());
         };
 
-        let integration = self.read_integration(t3code).await;
-        let t3_project_paths: Vec<String> = match (&t3code, &integration) {
-            (Some(settings), Some(read)) if settings.discover_projects => match &read.reading {
-                T3CodeReading::Read { projects, .. } => projects
-                    .iter()
-                    .map(|project| project.path.clone())
-                    .collect(),
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
-        };
-        let found = discover_checkouts(roots, archive_folder, &t3_project_paths).await?;
+        let found = discover_checkouts(roots, archive_folder).await?;
 
         // Actions can find the checkouts at once, while their status is still being read.
         self.state.lock().unwrap().locations = found.clone();
@@ -319,17 +281,12 @@ impl Scanner {
         })
         .await?;
         self.state.lock().unwrap().sent = keys;
-        self.report_trash().await?;
-        self.report_integration(integration).await
+        self.report_trash().await
     }
 
     /// Rereads known checkouts and reports only those that changed or disappeared. Archived
     /// checkouts are only checked for, since nothing works on them.
-    pub async fn status(
-        &self,
-        github_maximum_age: Duration,
-        t3code: Option<T3CodeAgentSettings>,
-    ) -> Result<(), String> {
+    pub async fn status(&self, github_maximum_age: Duration) -> Result<(), String> {
         let Some(_pass) = self.begin(PassKind::Status).await else {
             return Ok(());
         };
@@ -378,16 +335,7 @@ impl Scanner {
             state.sent.extend(keys);
         }
 
-        let integration = self.read_integration(t3code).await;
-
-        self.report_integration(integration).await
-    }
-
-    pub async fn rescan_t3code(&self, settings: Option<T3CodeAgentSettings>) -> Result<(), String> {
-        let _pass = self.pass.lock().await;
-        let integration = self.read_integration(settings).await;
-
-        self.report_integration(integration).await
+        Ok(())
     }
 
     /// Waits until the first discovery walk has found the checkouts.

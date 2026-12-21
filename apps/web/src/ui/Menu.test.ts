@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { Component } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test, isMatch } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -63,6 +63,18 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "First" }));
       yield* play.expect(trigger).toBeFocused();
       assert.equal(play.root.get(trigger).attrs?.["aria-expanded"], "false");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "open menus render without static style attributes blocked by the hub",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(Picker, {});
+      yield* play.click(HtmlLocator.role("button", { name: "Choose" }));
+      yield* play.expect(HtmlLocator.role("button", { name: "First" })).toExist();
+      assert.equal(play.root.all(Locator.attr("style")).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

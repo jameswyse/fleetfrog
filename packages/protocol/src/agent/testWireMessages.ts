@@ -11,7 +11,7 @@ const at = "2026-01-01T00:00:00.000Z";
 const version = "1.2.3";
 const url = "https://git.example.invalid/fixture/repo";
 const secondId = "00000000-0000-4000-8000-000000000003";
-const tiers = ["git", "cleanup", "update", "t3code"];
+const tiers = ["git", "cleanup", "update"];
 const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
 const fileStates = [".", "M", "T", "A", "D", "R", "C", "U"];
 const worktreeStates = ["Present", "Missing", "Broken"];
@@ -90,8 +90,6 @@ const capabilities = {
   allowedTiers: tiers,
   policyReadable: true,
   updatesItself: true,
-  updatesT3Code: true,
-  updatesT3CodeApp: false,
 };
 
 const configuration = {
@@ -100,11 +98,10 @@ const configuration = {
 };
 
 const stream = [
-  tag("Configure", { ...configuration, archiveFolder: null, t3Code: null }),
+  tag("Configure", { ...configuration, archiveFolder: null }),
   tag("Configure", {
     ...configuration,
     archiveFolder: "/fixture/archive",
-    t3Code: { discoverProjects: true },
   }),
   tag("Refresh"),
   ...actions.map(run),
@@ -113,7 +110,6 @@ const stream = [
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree }),
   tag("Update", { version }),
-  tag("UpdateT3Code", { version }),
 ];
 
 const Pair = rpc(
@@ -225,24 +221,6 @@ const trash = {
   sizeBytes: 180,
 };
 
-const schema = { migration: 1, name: "fixture" };
-const server = { version, startedAt: at, port: 1234 };
-
-const t3 = (reading: WireFields, fields: WireFields = {}) =>
-  tag("T3Code", { status: { database: "/fixture/db", reading, ...fields } });
-
-const projects = [{ id: "0", title: "fixture", path }];
-
-const threads = ["Working", "Waiting", "Idle"].map((state, n) => ({
-  id: String(n),
-  title: "fixture",
-  path,
-  worktree: false,
-  state,
-  archived: false,
-  updatedAt: at,
-}));
-
 const reported = (report: unknown) => ({ report });
 
 const Report = rpc(
@@ -262,12 +240,6 @@ const Report = rpc(
         { ...trash, worktrees: [{ originalPath: worktree, trashedPath: "/fixture/trash" }] },
         { ...trash, id: secondId, identity: rootIdentity, worktrees: [] },
       ],
-    }),
-    t3(tag("NotFound"), { server: null, providers: [] }),
-    t3(tag("Unreadable", { message, schema }), { server: null, providers: [] }),
-    t3(tag("Read", { schema, projects, threads, threadCount: 3, unreadRecords: 0 }), {
-      server: { ...server, serviceManaged: true },
-      providers: [{ name: "fixture", version, latestVersion: null, ready: true, signedIn: false }],
     }),
   ].map(reported),
 );
@@ -491,7 +463,4 @@ export const wireMessages = {
   Heartbeat: rpc([null]),
   TargetVersion: rpc([null], [{ version }]),
   ReportUpdateFailure: rpc([{ version, message }]),
-  ReportT3CodeUpdate: rpc(
-    [tag("Updated"), tag("Failed", { message })].map((outcome) => ({ version, outcome })),
-  ),
 };

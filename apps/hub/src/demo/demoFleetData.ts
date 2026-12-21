@@ -1,6 +1,5 @@
 import type { Operation } from "@fleetfrog/protocol/domain/checkout";
 import type { MachineKind, Platform } from "@fleetfrog/protocol/domain/machine";
-import type { T3CodeThreadState } from "@fleetfrog/protocol/domain/t3Code";
 
 export type DemoMachineKey = "macbook" | "studio" | "workstation" | "homelab" | "devbox";
 
@@ -30,7 +29,6 @@ export interface DemoMachine {
   readonly home: string;
   readonly roots: Readonly<Record<DemoRoot, string>>;
   readonly archive: string | null;
-  readonly t3Code: boolean;
   readonly gitVersion: string;
   readonly nodeVersion: string | null;
   readonly trash: ReadonlyArray<DemoTrashedCheckout>;
@@ -50,12 +48,6 @@ export type DemoRemote =
   | { readonly _tag: "Remote"; readonly host: string; readonly path: string }
   | { readonly _tag: "Local"; readonly rootCommit: string };
 
-export interface DemoThread {
-  readonly title: string;
-  readonly state: T3CodeThreadState;
-  readonly minutesAgo: number;
-}
-
 export interface DemoBranch {
   readonly name: string;
   readonly commits: ReadonlyArray<string>;
@@ -70,7 +62,6 @@ export interface DemoWorktree {
   readonly folder: string;
   readonly branch: DemoBranch;
   readonly changes?: ReadonlyArray<string>;
-  readonly threads?: ReadonlyArray<DemoThread>;
 }
 
 export interface DemoCheckout {
@@ -82,7 +73,6 @@ export interface DemoCheckout {
   readonly changes?: ReadonlyArray<string>;
   readonly stashes?: ReadonlyArray<string>;
   readonly operation?: Operation;
-  readonly threads?: ReadonlyArray<DemoThread>;
   readonly worktrees?: ReadonlyArray<DemoWorktree>;
   readonly fetchedMinutesAgo?: number;
   readonly archivedDaysAgo?: number;
@@ -104,7 +94,6 @@ export interface DemoRepository {
   readonly folder: string;
   readonly root: DemoRoot;
   readonly defaultBranch: string;
-  readonly t3Title: string | null;
   readonly history: ReadonlyArray<string>;
   readonly minutesBetweenCommits: number;
   readonly latestMinutesAgo: number;
@@ -151,7 +140,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     home: "/Users/kit",
     roots: { repositories: "/Users/kit/Projects", work: "/Users/kit/Work" },
     archive: "/Users/kit/Archive",
-    t3Code: true,
     gitVersion: "2.51.1",
     nodeVersion: "26.11.1",
     trash: [
@@ -186,7 +174,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     home: "/Users/kit",
     roots: { repositories: "/Users/kit/Projects", work: "/Users/kit/Work" },
     archive: "/Users/kit/Archive",
-    t3Code: true,
     gitVersion: "2.51.1",
     nodeVersion: "26.11.1",
     trash: [],
@@ -211,7 +198,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     home: "/home/kit",
     roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: "/home/kit/archive",
-    t3Code: true,
     gitVersion: "2.51.0",
     nodeVersion: "26.11.1",
     trash: [],
@@ -236,7 +222,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     home: "/home/kit",
     roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: null,
-    t3Code: false,
     gitVersion: "2.47.3",
     nodeVersion: null,
     trash: [],
@@ -261,7 +246,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     home: "/home/kit",
     roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: "/home/kit/archive",
-    t3Code: true,
     gitVersion: "2.43.0",
     nodeVersion: "26.11.1",
     trash: [],
@@ -275,10 +259,8 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "fleetfrog",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "FleetFrog",
     history: [
       "feat(web): group repositories into sections",
-      "fix(agent): read T3 Code's schema at migration 60",
       "feat(hub): show agent updates in Settings › Fleet",
       "chore(deps): upgrade dependencies, Node.js and pnpm",
       "fix(web): keep the grid's header in view while scrolling",
@@ -332,7 +314,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
           ".M apps/hub/src/main.ts",
           "?? apps/hub/src/demo/demoFleetData.ts",
         ],
-        threads: [{ title: "Add a demo mode to the hub", state: "Working", minutesAgo: 1 }],
         worktrees: [
           {
             folder: "fleetfrog-sticky-header",
@@ -341,20 +322,15 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
               commits: ["fix(web): keep the grid's header in view while scrolling"],
               minutesAgo: 3 * hour,
             },
-            threads: [{ title: "Fix the grid's sticky header", state: "Idle", minutesAgo: 170 }],
           },
           {
-            folder: "t3-4f2a9c1e",
+            folder: "update-banner",
             branch: {
               name: "fix/update-banner",
               commits: ["fix(web): hide the update banner once agents update"],
               minutesAgo: 2 * day,
               upstream: "Gone",
             },
-            threads: [
-              { title: "Hide the update banner", state: "Idle", minutesAgo: 2 * day },
-              { title: "Review: update banner", state: "Idle", minutesAgo: 2 * day },
-            ],
           },
           {
             folder: "fleetfrog-trash-sizes",
@@ -364,17 +340,15 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
               minutesAgo: 4 * day,
               upstream: "Gone",
             },
-            threads: [{ title: "Show Trash sizes", state: "Idle", minutesAgo: 4 * day }],
           },
           {
-            folder: "t3-9b77e0d3",
+            folder: "virtual-grid",
             branch: {
               name: "spike/virtual-grid",
               commits: ["spike(web): virtualise the grid's rows"],
               minutesAgo: 6 * day,
               upstream: "Gone",
             },
-            threads: [{ title: "Try a virtualised grid", state: "Idle", minutesAgo: 6 * day }],
           },
         ],
         deletedBranches: [{ name: "spike/sqlite-wal", daysAgo: 2 }],
@@ -392,7 +366,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "api",
     root: "work",
     defaultBranch: "main",
-    t3Title: "Lilypad API",
     history: [
       "Retry webhook deliveries with backoff",
       "Add an index for invoices by customer",
@@ -414,10 +387,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
           minutesAgo: 35,
         },
         changes: [".M src/webhooks/deliver.ts", ".M src/webhooks/deliver.test.ts"],
-        threads: [
-          { title: "Cap webhook retries at a day", state: "Waiting", minutesAgo: 4 },
-          { title: "Explain the invoice index", state: "Idle", minutesAgo: 2 * day },
-        ],
         fetchedMinutesAgo: 20,
       },
       studio: { unfetched: 2, fetchedMinutesAgo: 9 * hour },
@@ -437,7 +406,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "web",
     root: "work",
     defaultBranch: "main",
-    t3Title: "Lilypad Web",
     history: [
       "Show plan limits on the billing page",
       "Fix focus order in the invite dialog",
@@ -477,7 +445,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
           "?? src/checkout/OrderSummary.test.tsx",
           "?? src/checkout/addresses.ts",
         ],
-        threads: [{ title: "Redesign the checkout flow", state: "Working", minutesAgo: 1 }],
         fetchedMinutesAgo: 45,
       },
       devbox: { fetchedMinutesAgo: 30 },
@@ -489,7 +456,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "mobile",
     root: "work",
     defaultBranch: "main",
-    t3Title: "Lilypad Mobile",
     history: [
       "Bump build number for 3.2.1",
       "Handle expired sessions on resume",
@@ -531,7 +497,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "design-system",
     root: "work",
     defaultBranch: "main",
-    t3Title: "Design System",
     history: [
       "Publish 4.12.0",
       "Add a compact size to Select",
@@ -561,7 +526,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "ops-runbooks",
     root: "work",
     defaultBranch: "main",
-    t3Title: null,
     history: [
       "Add a runbook for queue backlogs",
       "Update on-call escalation contacts",
@@ -580,7 +544,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "terraform-modules",
     root: "work",
     defaultBranch: "main",
-    t3Title: null,
     history: [
       "Pin the AWS provider to 6.x",
       "Add lifecycle rules to log buckets",
@@ -608,7 +571,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "astro",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Astro",
     history: [
       "fix: preserve trailing slashes in redirects",
       "feat(content): faster collection loading",
@@ -628,7 +590,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "bun",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Bun",
     history: [
       "Faster `bun install` lockfile parsing",
       "fix(node:http): handle aborted requests",
@@ -648,7 +609,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "effect",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Effect",
     history: [
       "fix(Stream): interrupt the upstream on timeout",
       "feat(Schema): add Schema.TemplateLiteralParser",
@@ -688,7 +648,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "excalidraw",
     root: "repositories",
     defaultBranch: "master",
-    t3Title: "Excalidraw",
     history: [
       "feat: snap arrows to element midpoints",
       "fix: text wrapping in containers",
@@ -721,7 +680,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "oxc",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Oxc",
     history: [
       "perf(lexer): skip whitespace with SIMD",
       "feat(linter): add no-useless-spread",
@@ -752,30 +710,8 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
           ".M tasks/benchmark/benches/lexer.rs",
           "?? crates/oxc_parser/src/lexer/simd_neon.rs",
         ],
-        threads: [{ title: "Vectorise the lexer's hot loop", state: "Working", minutesAgo: 1 }],
         fetchedMinutesAgo: 70,
       },
-    },
-  },
-  {
-    key: "t3code",
-    remote: github("pingdotgg/t3code"),
-    folder: "t3code",
-    root: "repositories",
-    defaultBranch: "main",
-    t3Title: "T3 Code",
-    history: [
-      "Show provider status in settings",
-      "Keep thread snapshots in a window",
-      "Fix worktree cleanup on archive",
-    ],
-    minutesBetweenCommits: 5 * hour,
-    latestMinutesAgo: 3 * hour,
-    checkouts: {
-      macbook: { fetchedMinutesAgo: 20 },
-      studio: { fetchedMinutesAgo: 40 },
-      workstation: { fetchedMinutesAgo: 70 },
-      devbox: { behind: 2, fetchedMinutesAgo: 30 },
     },
   },
   {
@@ -784,7 +720,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "tailwindcss",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Tailwind CSS",
     history: [
       "Support `@variant` inside `@utility`",
       "Fix sorting of arbitrary properties",
@@ -803,7 +738,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "router",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "TanStack Router",
     history: [
       "fix: preserve search params on redirect",
       "feat: typed route masks",
@@ -822,7 +756,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "vite",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Vite",
     history: [
       "fix(css): keep import order for lazy chunks",
       "feat(env): support `envPrefix` arrays",
@@ -862,7 +795,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "home-assistant-core",
     root: "repositories",
     defaultBranch: "dev",
-    t3Title: "Home Assistant",
     history: [
       "Add energy sensors to the Shelly integration",
       "Bump aiohttp to 3.13",
@@ -881,7 +813,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "immich",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Immich",
     history: [
       "feat: faster thumbnail generation",
       "fix(web): album sharing for partners",
@@ -899,7 +830,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "homelab",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Homelab",
     history: [
       "Move Immich to its own VM",
       "Back up Postgres nightly",
@@ -923,7 +853,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "dotfiles",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "dotfiles",
     history: [
       "Use zoxide for cd",
       "Add a Ghostty theme",
@@ -946,7 +875,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "recipe-box",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Recipe Box",
     history: ["Scale ingredients by servings", "Import recipes from a URL", "Add a shopping list"],
     minutesBetweenCommits: 3 * day,
     latestMinutesAgo: 5 * day,
@@ -970,7 +898,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "pondhopper.dev",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: "Blog",
     history: [
       "Post: one dashboard for every machine",
       "Add an RSS feed",
@@ -1006,7 +933,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "nvim-config",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: null,
     history: ["Switch to blink.cmp", "Map <leader>gs to lazygit", "Format on save with conform"],
     minutesBetweenCommits: 6 * day,
     latestMinutesAgo: 4 * day,
@@ -1022,7 +948,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "advent-of-code",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: null,
     history: ["Day 12 part 2", "Day 12 part 1", "Day 11", "Day 10 with a flood fill"],
     minutesBetweenCommits: day,
     latestMinutesAgo: 300 * day,
@@ -1045,7 +970,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "scratch",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: null,
     history: ["Try the new Temporal API", "Benchmark JSON parsers", "Sketch a CRDT counter"],
     minutesBetweenCommits: 9 * day,
     latestMinutesAgo: 6 * day,
@@ -1068,7 +992,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "portfolio-2022",
     root: "repositories",
     defaultBranch: "main",
-    t3Title: null,
     history: ["Add case studies", "Dark mode", "First version"],
     minutesBetweenCommits: 20 * day,
     latestMinutesAgo: 700 * day,
@@ -1082,7 +1005,6 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "legacy-admin",
     root: "work",
     defaultBranch: "master",
-    t3Title: null,
     history: ["Remove the reports page", "Upgrade to Rails 7.1", "Add audit log"],
     minutesBetweenCommits: 30 * day,
     latestMinutesAgo: 200 * day,
@@ -1115,7 +1037,6 @@ export const demoLayout: DemoLayout = {
         "effect",
         "excalidraw",
         "oxc",
-        "t3code",
         "tailwindcss",
         "tanstack-router",
         "vite",

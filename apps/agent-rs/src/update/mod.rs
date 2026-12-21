@@ -15,7 +15,6 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use ring::rand::SecureRandom;
 use serde_json::Value;
 use url::Url;
 
@@ -43,15 +42,6 @@ const SIGNATURE: &str = "SHA256SUMS.sig";
 /// The start of the download's name, as `install.sh` names it. The rest is random, and the file is
 /// created new, so nothing can plant a file or link there first.
 const DOWNLOAD_PREFIX: &str = ".fleetfrog.download.";
-
-fn random_suffix() -> String {
-    let mut bytes = [0u8; 8];
-
-    ring::rand::SystemRandom::new()
-        .fill(&mut bytes)
-        .expect("the system has randomness");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 /// A version's first three numbers, or zeros when it doesn't start with them.
 fn version_numbers(version: &str) -> [u64; 3] {
@@ -116,14 +106,6 @@ fn listed_checksum<'a>(sums: &'a str, asset: &str) -> Option<&'a str> {
     })
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 async fn download(version: &str, name: &str) -> Result<Vec<u8>, String> {
     let url = Url::parse(&format!("{RELEASES}/v{version}/{name}"))
         .map_err(|error| format!("Could not form the address of {name}: {error}"))?;
@@ -149,7 +131,7 @@ struct Download {
 
 impl Download {
     fn write(directory: &Path, contents: &[u8]) -> Result<Download, String> {
-        let path = directory.join(format!("{DOWNLOAD_PREFIX}{}", random_suffix()));
+        let path = directory.join(format!("{DOWNLOAD_PREFIX}{}", crate::random_suffix()));
         let failed = |error: std::io::Error| {
             if error.kind() == std::io::ErrorKind::PermissionDenied {
                 format!(
@@ -254,7 +236,7 @@ pub async fn install(version: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("FleetFrog {version} lists no checksum for {asset}."))?;
     let binary = download(version, asset).await?;
 
-    if sha256_hex(&binary) != checksum {
+    if crate::sha256_hex(&binary) != checksum {
         return Err(format!(
             "The download of {asset} doesn't match the checksum FleetFrog {version} lists, so it wasn't installed."
         ));

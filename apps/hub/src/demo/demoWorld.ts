@@ -5,7 +5,6 @@ import { DateTime } from "effect";
 import { CheckoutStatus, Head, Placement, Worktree } from "@fleetfrog/protocol/domain/checkout";
 import { GithubCli } from "@fleetfrog/protocol/domain/machine";
 import { repositoryKey, RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { supportedT3CodeSchema, T3CodeReading } from "@fleetfrog/protocol/domain/t3Code";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 
 import { demoGithubLogin } from "./demoFleetData.ts";
@@ -25,7 +24,6 @@ import type {
 } from "@fleetfrog/protocol/domain/checkout";
 import type { ReportedMachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import type { T3CodeStatus, T3CodeThreadState } from "@fleetfrog/protocol/domain/t3Code";
 import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import type {
@@ -63,20 +61,12 @@ export interface SimBranch {
   readonly merged: boolean;
 }
 
-export interface SimThread {
-  readonly id: string;
-  readonly title: string;
-  state: T3CodeThreadState;
-  updatedAt: DateTime.Utc;
-}
-
 export interface SimTree {
   path: string;
   head: string;
   changed: Array<ChangedFile>;
   untracked: Array<string>;
   operation: Operation | null;
-  readonly threads: Array<SimThread>;
 }
 
 export interface SimStash {
@@ -109,14 +99,11 @@ export interface SimTrashEntry {
   readonly repository: SimRepository;
 }
 
-export const demoT3CodeReleases = { stable: "0.9.4", nightly: null, preview: null } as const;
-
 export interface SimMachine {
   readonly spec: DemoMachine;
   readonly repositories: Array<SimRepository>;
   readonly trash: Array<SimTrashEntry>;
   archiveFolder: string | null;
-  t3CodeVersion: string;
 }
 
 export interface DemoWorld {
@@ -256,20 +243,6 @@ function parseChanges(changes: ReadonlyArray<string>) {
   return { changed, untracked };
 }
 
-function createThreads(
-  key: string,
-  path: string,
-  threads: DemoCheckout["threads"],
-  now: DateTime.Utc,
-) {
-  return (threads ?? []).map((thread) => ({
-    id: uuidFrom(key, path, thread.title),
-    title: thread.title,
-    state: thread.state,
-    updatedAt: minutesBefore(now, thread.minutesAgo),
-  }));
-}
-
 function sizeOf(folder: string) {
   return (40 + (Number.parseInt(digest(folder).slice(0, 4), 16) % 900)) * mebibyte;
 }
@@ -309,7 +282,6 @@ function createRepository(
     head: spec.branch?.name ?? repository.defaultBranch,
     ...parseChanges(spec.changes ?? []),
     operation: spec.operation ?? null,
-    threads: createThreads(key, mainPath, spec.threads, now),
   };
 
   const linked = (spec.worktrees ?? []).map((worktree) => {
@@ -320,7 +292,6 @@ function createRepository(
       head: worktree.branch.name,
       ...parseChanges(worktree.changes ?? []),
       operation: null,
-      threads: createThreads(key, path, worktree.threads, now),
     };
   });
 
@@ -409,7 +380,6 @@ export function emptyRepository(options: {
       changed: [],
       untracked: [],
       operation: null,
-      threads: [],
     },
     linked: [],
     sizeBytes: sizeOf(remote.spec.folder),
@@ -428,7 +398,6 @@ function trashedRepository(
       folder: item.folder,
       root: "repositories",
       defaultBranch: item.branch,
-      t3Title: null,
       history: [item.subject],
       minutesBetweenCommits: 60,
       latestMinutesAgo: item.committedDaysAgo * 24 * 60,
@@ -488,9 +457,6 @@ export function buildWorld(options: {
     }),
     trash: machine.trash.map((item) => trashedRepository(machine, item, now)),
     archiveFolder: machine.archive,
-    t3CodeVersion: ["devbox", "macbook"].includes(machine.key)
-      ? "0.9.3"
-      : demoT3CodeReleases.stable,
   }));
 
   return { remotes, machines };
@@ -659,77 +625,6 @@ export function renderCheckouts(machine: SimMachine, now: DateTime.Utc): Array<C
       };
     });
   });
-}
-
-function t3ProjectsOf(machine: SimMachine) {
-  return machine.repositories.flatMap((repository) => {
-    const { t3Title } = repository.remote.spec;
-
-    return t3Title === null || repository.placement._tag !== "Repositories"
-      ? []
-      : [{ repository, t3Title, main: repository.main }];
-  });
-}
-
-export function renderT3Code(machine: SimMachine, now: DateTime.Utc): T3CodeStatus | null {
-  const { spec } = machine;
-
-  if (!spec.t3Code) {
-    return null;
-  }
-
-  const projects = t3ProjectsOf(machine).map(({ repository, t3Title, main }) => ({
-    id: uuidFrom(spec.key, "project", repository.remote.spec.key),
-    title: t3Title,
-    path: main.path,
-  }));
-
-  const threads = machine.repositories.flatMap((repository) =>
-    treesOf(repository).flatMap((tree) =>
-      tree.threads.map((thread) => ({
-        id: thread.id,
-        title: thread.title,
-        path: tree.path,
-        worktree: tree !== repository.main,
-        state: thread.state,
-        archived: false,
-        updatedAt: thread.updatedAt,
-      })),
-    ),
-  );
-
-  return {
-    database: `${spec.home}/.t3/userdata/state.sqlite`,
-    reading: T3CodeReading.cases.Read.make({
-      schema: supportedT3CodeSchema,
-      projects,
-      threads,
-      threadCount: threads.length,
-      unreadRecords: 0,
-    }),
-    server: {
-      version: machine.t3CodeVersion,
-      startedAt: DateTime.subtract(now, { hours: 9 }),
-      port: 3773,
-      serviceManaged: spec.platform === "linux",
-    },
-    providers: [
-      {
-        name: "Codex",
-        version: "0.141.0",
-        latestVersion: null,
-        ready: true,
-        signedIn: true,
-      },
-      {
-        name: "Claude",
-        version: "2.4.11",
-        latestVersion: spec.key === "devbox" ? "2.4.13" : null,
-        ready: true,
-        signedIn: true,
-      },
-    ],
-  };
 }
 
 export function renderTrash(machine: SimMachine): Array<TrashedCheckout> {

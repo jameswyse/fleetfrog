@@ -68,7 +68,7 @@ const cases = [
 ] as const;
 
 const upgrade = upgradedTestDatabase(
-  "0010_wireFields",
+  "0011_wireFields",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 

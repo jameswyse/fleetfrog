@@ -20,18 +20,16 @@ pub enum Tier {
     Git,
     Cleanup,
     Update,
-    T3Code,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 4] = [Tier::Git, Tier::Cleanup, Tier::Update, Tier::T3Code];
+    pub const ALL: [Tier; 3] = [Tier::Git, Tier::Cleanup, Tier::Update];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Tier::Git => "git",
             Tier::Cleanup => "cleanup",
             Tier::Update => "update",
-            Tier::T3Code => "t3code",
         }
     }
 
@@ -41,7 +39,6 @@ impl Tier {
             Tier::Git => "Git actions",
             Tier::Cleanup => "Cleanup actions",
             Tier::Update => "Agent updates",
-            Tier::T3Code => "T3 Code updates",
         }
     }
 
@@ -50,7 +47,7 @@ impl Tier {
     /// machines as they were.
     pub fn allowed_by_default(self) -> bool {
         match self {
-            Tier::Git | Tier::Cleanup | Tier::Update | Tier::T3Code => true,
+            Tier::Git | Tier::Cleanup | Tier::Update => true,
         }
     }
 
@@ -333,8 +330,6 @@ pub struct AgentCapabilities {
     pub policy_readable: bool,
     /// Whether the hub may send `Update`. Only release builds can replace themselves.
     pub updates_itself: bool,
-    pub updates_t3_code: bool,
-    pub updates_t3_code_app: bool,
 }
 
 // Checkouts.
@@ -816,93 +811,6 @@ pub struct MachineInfo {
     pub system: SystemInfo,
 }
 
-// T3 Code.
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-pub struct T3CodeSchema {
-    pub migration: i64,
-    pub name: String,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct T3CodeProject {
-    pub id: String,
-    pub title: String,
-    pub path: String,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum T3CodeThreadState {
-    Working,
-    Waiting,
-    Idle,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct T3CodeThread {
-    pub id: String,
-    pub title: String,
-    pub path: String,
-    pub worktree: bool,
-    pub state: T3CodeThreadState,
-    pub archived: bool,
-    pub updated_at: Utc,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "_tag", rename_all_fields = "camelCase")]
-pub enum T3CodeReading {
-    NotFound,
-    Unreadable {
-        message: String,
-        schema: Option<T3CodeSchema>,
-    },
-    Read {
-        schema: T3CodeSchema,
-        projects: Vec<T3CodeProject>,
-        threads: Vec<T3CodeThread>,
-        thread_count: Count,
-        unread_records: Count,
-    },
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct T3CodeServer {
-    pub version: Option<String>,
-    pub started_at: Utc,
-    pub port: i64,
-    pub service_managed: bool,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct T3CodeProvider {
-    pub name: String,
-    pub version: Option<String>,
-    pub latest_version: Option<String>,
-    pub ready: bool,
-    pub signed_in: bool,
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-pub struct T3CodeStatus {
-    pub database: String,
-    pub reading: T3CodeReading,
-    pub server: Option<T3CodeServer>,
-    pub providers: Vec<T3CodeProvider>,
-}
-
 // Hub commands and reports.
 
 #[cfg_attr(test, derive(Serialize))]
@@ -915,13 +823,6 @@ pub struct AgentSchedule {
 }
 
 #[cfg_attr(test, derive(Serialize))]
-#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct T3CodeAgentSettings {
-    pub discover_projects: bool,
-}
-
-#[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Configuration {
@@ -929,8 +830,6 @@ pub struct Configuration {
     pub schedule: AgentSchedule,
     #[serde(deserialize_with = "Option::deserialize")]
     pub archive_folder: Option<String>,
-    #[serde(default)]
-    pub t3_code: Option<T3CodeAgentSettings>,
 }
 
 #[cfg_attr(test, derive(Serialize))]
@@ -960,17 +859,6 @@ pub enum HubCommand {
     Update {
         version: String,
     },
-    UpdateT3Code {
-        version: String,
-    },
-}
-
-#[cfg_attr(test, derive(Deserialize))]
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "_tag")]
-pub enum T3CodeUpdateOutcome {
-    Updated,
-    Failed { message: String },
 }
 
 #[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
@@ -985,9 +873,6 @@ pub enum ScanReport {
     Trash {
         items: Vec<TrashedCheckout>,
     },
-    T3Code {
-        status: T3CodeStatus,
-    },
     Status {
         changed: Vec<Checkout>,
         removed_paths: Vec<String>,
@@ -999,46 +884,6 @@ pub enum ScanReport {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn names_the_t3_code_tier() {
-        assert_eq!(Tier::parse("t3code"), Some(Tier::T3Code));
-        assert_eq!(serde_json::to_value(Tier::T3Code).unwrap(), json!("t3code"));
-        assert_eq!(Tier::T3Code.plural_name(), "T3 Code updates");
-        assert!(Tier::T3Code.allowed_by_default());
-    }
-
-    #[test]
-    fn reads_and_reports_t3_code_updates() {
-        assert!(matches!(
-            serde_json::from_value::<HubCommand>(
-                json!({"_tag": "UpdateT3Code", "version": "0.0.46-nightly.20261012.3021"})
-            ),
-            Ok(HubCommand::UpdateT3Code { version }) if version == "0.0.46-nightly.20261012.3021"
-        ));
-        assert_eq!(
-            serde_json::to_value(T3CodeUpdateOutcome::Updated).unwrap(),
-            json!({"_tag": "Updated"})
-        );
-        assert_eq!(
-            serde_json::to_value(T3CodeUpdateOutcome::Failed {
-                message: "T3 Code is already updating.".into()
-            })
-            .unwrap(),
-            json!({"_tag": "Failed", "message": "T3 Code is already updating."})
-        );
-        assert_eq!(
-            serde_json::to_value(AgentCapabilities {
-                allowed_tiers: vec![Tier::T3Code],
-                policy_readable: true,
-                updates_itself: false,
-                updates_t3_code: true,
-                updates_t3_code_app: true,
-            })
-            .unwrap(),
-            json!({"allowedTiers": ["t3code"], "policyReadable": true, "updatesItself": false, "updatesT3Code": true, "updatesT3CodeApp": true})
-        );
-    }
 
     #[test]
     fn encodes_tagged_unions_as_effect_does() {
@@ -1106,20 +951,13 @@ mod tests {
         let configure: HubCommand = serde_json::from_value(json!({
             "_tag": "Configure",
             "discoveryRoots": ["~/Projects"], "archiveFolder":null,
-            "schedule": {"statusSeconds": 30, "discoverySeconds": 1800, "githubSeconds": 900},
-            "t3Code": {"discoverProjects": true}
+            "schedule": {"statusSeconds": 30, "discoverySeconds": 1800, "githubSeconds": 900}
         }))
         .unwrap();
 
         match configure {
             HubCommand::Configure(configuration) => {
                 assert_eq!(configuration.archive_folder, None);
-                assert_eq!(
-                    configuration.t3_code,
-                    Some(T3CodeAgentSettings {
-                        discover_projects: true,
-                    })
-                );
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -1252,10 +1090,6 @@ pub enum AgentRequest {
     ReportUpdateFailure {
         version: String,
         message: String,
-    },
-    ReportT3CodeUpdate {
-        version: String,
-        outcome: T3CodeUpdateOutcome,
     },
 }
 

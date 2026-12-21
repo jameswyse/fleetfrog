@@ -24,8 +24,6 @@ describe("canUpdateAgent", () => {
         allowedTiers: ["update"],
         policyReadable: true,
         updatesItself: true,
-        updatesT3Code: false,
-        updatesT3CodeApp: false,
         ...capabilities,
       },
     }),

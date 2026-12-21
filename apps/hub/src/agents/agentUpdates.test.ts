@@ -21,8 +21,6 @@ const capabilities = (updatesItself: boolean) =>
     allowedTiers: ["update"],
     policyReadable: true,
     updatesItself,
-    updatesT3Code: false,
-    updatesT3CodeApp: false,
   }) satisfies AgentCapabilities;
 
 const connectStudio = Effect.fnUntraced(function* (options: {
