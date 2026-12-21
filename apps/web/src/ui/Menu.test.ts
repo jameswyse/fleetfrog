@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
-import { Html } from "effect/ui/html";
+import { Component } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 import { assert, test, isMatch } from "ubqtest";
@@ -8,6 +9,8 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { Menu } from "./Menu.ts";
 
+const triggerRef = Html.ref("Picker", "button");
+
 const Picker = Html.component({
   name: "Picker",
   props: Schema.Struct({ initialFocus: Schema.optionalKey(Schema.Boolean) }),
@@ -15,17 +18,19 @@ const Picker = Html.component({
   message: Schema.Boolean,
 }).make({
   init: () => false,
-  update: (_, open) => open,
+  update: ($, open) =>
+    open ? true : $.set(false).run(HtmlCommand.focus(triggerRef, () => Component.noop)),
   view: (h, open) =>
     Menu(h, {
       ...h.props,
       key: "picker",
+      triggerRef,
       label: "Choose",
       open,
       onOpenChange: (next) => next,
       trigger: ["Choose"],
       triggerClass: "",
-      content: [h.button("First")],
+      content: [h.button.on("click", false).children("First")],
     }),
 });
 
@@ -47,3 +52,17 @@ for (const [props, initialFocus] of [
     ),
   );
 }
+
+test(
+  "a picker can return focus to its trigger after choosing an item",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(Picker, {});
+      const trigger = HtmlLocator.role("button", { name: "Choose" });
+      yield* play.click(trigger);
+      yield* play.click(HtmlLocator.role("button", { name: "First" }));
+      yield* play.expect(trigger).toBeFocused();
+      assert.equal(play.root.get(trigger).attrs?.["aria-expanded"], "false");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
