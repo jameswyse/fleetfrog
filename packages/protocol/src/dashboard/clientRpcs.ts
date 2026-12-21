@@ -12,7 +12,8 @@ import {
 } from "../domain/history.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
-import { ProjectCommand, ProjectReceipt, ProjectSnapshot } from "../projects.ts";
+import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
+import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
   HistorySources,
@@ -91,7 +92,7 @@ export const LiveProjects = Schema.Struct({
 
 const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
 
-export const ClientRpcs = RpcGroup.make(
+export const ProjectRpcs = RpcGroup.make(
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
   Rpc.make("WatchProjects", {
     payload: {},
@@ -185,57 +186,60 @@ export const ClientRpcs = RpcGroup.make(
     success: GrantReceipt,
     error: Conflict,
   }),
+).middleware(ClientAuthentication);
+
+export const HistoryRpcs = RpcGroup.make(
+  Rpc.make("Sessions", {
+    payload: Struct.omit(read.Sessions.fields, ["_tag"]),
+    success: SessionList,
+  }),
+  Rpc.make("Search", {
+    payload: Struct.omit(read.Search.fields, ["_tag"]),
+    success: SearchResults,
+  }),
+  Rpc.make("Usage", {
+    payload: Struct.omit(read.Usage.fields, ["_tag"]),
+    success: Schema.Array(ProjectUsage),
+  }),
+  Rpc.make("Session", { payload: session, success: SessionPage }),
+  Rpc.make("Approve", {
+    payload: Struct.omit(manage.Approve.fields, ["_tag"]),
+    success: SourceReceipt,
+    error: changeError,
+  }),
+  Rpc.make("Stop", {
+    payload: Struct.omit(manage.Stop.fields, ["_tag"]),
+    success: SourceReceipt,
+  }),
+  Rpc.make("Permit", {
+    payload: Struct.omit(manage.Permit.fields, ["_tag"]),
+    success: PermitReceipt,
+  }),
+  Rpc.make("Move", {
+    payload: Struct.omit(manage.Move.fields, ["_tag"]),
+    success: MoveReceipt,
+    error: changeError,
+  }),
+  Rpc.make("Purge", {
+    payload: Struct.omit(manage.Purge.fields, ["_tag"]),
+    success: PurgeReceipt,
+  }),
+  Rpc.make("Sources", {
+    payload: Struct.omit(manage.Sources.fields, ["_tag"]),
+    success: HistorySources,
+  }),
+  Rpc.make("Receipts", {
+    payload: Struct.omit(manage.Receipts.fields, ["_tag"]),
+    success: Schema.Array(PurgeReceipt),
+  }),
+  Rpc.make("PurgeCount", {
+    payload: Struct.omit(manage.PurgeCount.fields, ["_tag"]),
+    success: Count,
+  }),
 )
-  .merge(
-    RpcGroup.make(
-      Rpc.make("Sessions", {
-        payload: Struct.omit(read.Sessions.fields, ["_tag"]),
-        success: SessionList,
-      }),
-      Rpc.make("Search", {
-        payload: Struct.omit(read.Search.fields, ["_tag"]),
-        success: SearchResults,
-      }),
-      Rpc.make("Usage", {
-        payload: Struct.omit(read.Usage.fields, ["_tag"]),
-        success: Schema.Array(ProjectUsage),
-      }),
-      Rpc.make("Session", { payload: session, success: SessionPage }),
-      Rpc.make("Approve", {
-        payload: Struct.omit(manage.Approve.fields, ["_tag"]),
-        success: SourceReceipt,
-        error: changeError,
-      }),
-      Rpc.make("Stop", {
-        payload: Struct.omit(manage.Stop.fields, ["_tag"]),
-        success: SourceReceipt,
-      }),
-      Rpc.make("Permit", {
-        payload: Struct.omit(manage.Permit.fields, ["_tag"]),
-        success: PermitReceipt,
-      }),
-      Rpc.make("Move", {
-        payload: Struct.omit(manage.Move.fields, ["_tag"]),
-        success: MoveReceipt,
-        error: changeError,
-      }),
-      Rpc.make("Purge", {
-        payload: Struct.omit(manage.Purge.fields, ["_tag"]),
-        success: PurgeReceipt,
-      }),
-      Rpc.make("Sources", {
-        payload: Struct.omit(manage.Sources.fields, ["_tag"]),
-        success: HistorySources,
-      }),
-      Rpc.make("Receipts", {
-        payload: Struct.omit(manage.Receipts.fields, ["_tag"]),
-        success: Schema.Array(PurgeReceipt),
-      }),
-      Rpc.make("PurgeCount", {
-        payload: Struct.omit(manage.PurgeCount.fields, ["_tag"]),
-        success: Count,
-      }),
-    ).annotateRpcs(RequestTrace, "history"),
-  )
-  .annotateRpcs(Rpc.ParseOptions, { onExcessProperty: "error" })
+  .annotateRpcs(RequestTrace, "history")
   .middleware(ClientAuthentication);
+
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs).annotateRpcs(Rpc.ParseOptions, {
+  onExcessProperty: "error",
+});

@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import { openCheckout } from "./support.ts";
+import { openCheckout } from "./testFleet.ts";
 
 test("[deterministic] search shortcut, empty results and URL survive reload", async ({
   app,

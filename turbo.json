@@ -55,9 +55,9 @@
       "inputs": [
         "$TURBO_ROOT$/packages/protocol/package.json",
         "$TURBO_ROOT$/packages/protocol/src/agent/testWireMessages.ts",
-        "$TURBO_ROOT$/tools/e2e/localDocker.ts",
-        "$TURBO_ROOT$/tools/e2e/postgres.ts",
-        "$TURBO_ROOT$/tools/e2e/withPostgres.ts",
+        "$TURBO_ROOT$/tools/database/localDockerArgs.ts",
+        "$TURBO_ROOT$/tools/database/startPostgres.ts",
+        "$TURBO_ROOT$/tools/database/withPostgres.ts",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json"

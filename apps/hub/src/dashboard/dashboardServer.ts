@@ -10,16 +10,16 @@ import { RpcSerialization, RpcServer } from "effect/rpc";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
-import { DashboardAuthenticationLive } from "../auth/dashboardAuthentication.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { ClientServer } from "../client/clientServer.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";
+import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { nodeServer } from "../http/nodeServer.ts";
-import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
-import { ClientServer } from "../projects/clientServer.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(

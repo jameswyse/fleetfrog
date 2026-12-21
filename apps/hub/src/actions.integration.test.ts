@@ -9,10 +9,10 @@ import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { AgentAuthenticationLive } from "./agents/agentAuthentication.ts";
+import { AgentAuthenticationLive } from "./agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "./agents/agentHandlers.ts";
 import { AgentSessions } from "./agents/agentSessions.ts";
-import { DashboardAuthenticationLive } from "./auth/dashboardAuthentication.ts";
+import { DashboardAuthenticationLive } from "./auth/dashboardAuthenticationLive.ts";
 import { DashboardHandlers } from "./dashboard/dashboardHandlers.ts";
 import { demoMachines, demoRepositories } from "./demo/demoFleetData.ts";
 import { machineInfo, buildWorld, renderCheckouts } from "./demo/demoWorld.ts";

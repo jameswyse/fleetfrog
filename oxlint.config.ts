@@ -9,7 +9,7 @@ export default createLintConfig({
   node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],
   effect: true,
-  env: ["tools/e2e/**", "tools/demo/**"],
+  env: ["tools/database/**", "tools/e2e/**", "tools/demo/**"],
   boundaries: [
     {
       files: ["packages/protocol/src/**"],
@@ -54,7 +54,7 @@ export default createLintConfig({
       rules: { "wyse/no-generic-file-suffix": "off" },
     },
     {
-      files: ["apps/hub/src/projects/runner.ts", "apps/hub/src/projects/alchemy.run.ts"],
+      files: ["apps/hub/src/projects/projectRunner.ts", "apps/hub/src/projects/alchemy.run.ts"],
       rules: { "import/no-default-export": "off" },
     },
   ],

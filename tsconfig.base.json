@@ -23,7 +23,11 @@
         "name": "@effect/language-service",
         "overrides": [
           {
-            "include": ["**/src/projects/*.ts", "**/apps/web/src/**/*.ts"],
+            "include": [
+              "**/src/projects/*.ts",
+              "**/client-tests/src/testCli.ts",
+              "**/apps/web/src/**/*.ts"
+            ],
             "options": { "diagnosticSeverity": { "experimentalApiUsage": "suggestion" } }
           }
         ],

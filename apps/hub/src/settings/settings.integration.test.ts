@@ -5,7 +5,7 @@ import { assert, test } from "ubqtest";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { DashboardAuthenticationLive } from "../auth/dashboardAuthentication.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
 import { HubServices } from "../hubServices.ts";
 import { testHubConfig } from "../testHubConfig.ts";

@@ -17,7 +17,7 @@ import { ActivityStore } from "../../activity/activityStore.ts";
 import { CheckoutStore } from "../../catalogue/checkoutStore.ts";
 import { MachineStore } from "../../machines/machineStore.ts";
 import { RepositoryLayoutStore } from "../../settings/repositoryLayoutStore.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 

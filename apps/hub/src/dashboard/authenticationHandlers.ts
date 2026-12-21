@@ -9,7 +9,7 @@ import { AuthSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { OidcSignIn } from "../auth/oidcSignIn.ts";
-import { fetchProviderIcon, iconType, ProviderIconStore } from "../auth/providerIcon.ts";
+import { fetchProviderIcon, iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 
 const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);

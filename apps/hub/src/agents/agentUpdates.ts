@@ -12,13 +12,13 @@ import { Connection } from "@fleetfrog/protocol/domain/fleet";
 import packageJson from "../../package.json" with { type: "json" };
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
-import { clear, keep, set, transitionUpdate, withUpdate } from "./updateTransitions.ts";
+import { clear, keep, set, transitionUpdate, withUpdate } from "./transitionUpdate.ts";
 
 import type { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
-import type { UpdateTransition } from "./updateTransitions.ts";
+import type { UpdateTransition } from "./transitionUpdate.ts";
 
 export class AgentUpdates extends Context.Service<
   AgentUpdates,

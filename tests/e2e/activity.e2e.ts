@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect, type Screen } from "e2e";
 
-import { openCheckout } from "./support.ts";
+import { openCheckout } from "./testFleet.ts";
 
 async function showFilters(screen: Screen) {
   const filters = screen.getByRole("region", { name: "Filters", exact: true });

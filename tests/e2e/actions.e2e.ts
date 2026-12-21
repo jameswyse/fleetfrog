@@ -7,7 +7,7 @@ import { Effect } from "effect";
 
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
 import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot, openCheckout, switchBranch, switchMenuItem } from "./support.ts";
+import { fleetSnapshot, openCheckout, switchBranch, switchMenuItem } from "./testFleet.ts";
 
 const directory = sandboxDirectory();
 const fixtures = fixturePaths(directory);

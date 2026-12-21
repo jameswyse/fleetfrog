@@ -20,7 +20,7 @@ import {
 import { viewerRole } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Email, isSignInOn } from "@fleetfrog/protocol/domain/user";
 
-import { isCrossOrigin } from "../http/sameOrigin.ts";
+import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { clientAddress, tailscaleIdentity } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
 import {
@@ -36,7 +36,7 @@ import { DashboardSessions, sessionCookie, sessionCookieLifetime } from "./dashb
 import { LoginThrottle } from "./loginThrottle.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
 import { checkPassword, hashPassword } from "./passwords.ts";
-import { ProviderIconStore } from "./providerIcon.ts";
+import { ProviderIconStore } from "./providerIconStore.ts";
 import { UserStore } from "./userStore.ts";
 
 import type { Cookies, HttpBody } from "effect/http";

@@ -4,6 +4,10 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./testInstallation": "./src/client/testInstallation.ts",
+    "./testHistory": "./src/history/testHistory.ts"
+  },
   "scripts": {
     "build": "tsdown",
     "dev": "FLEETFROG_PROJECTS=${FLEETFROG_PROJECTS:-memory} FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=${FLEETFROG_DATA_DIR:-../../data/v1} node --watch src/main.ts",
@@ -12,7 +16,7 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "start": "node dist/main.mjs",
-    "test:unit": "([ -n \"$TURBO_HASH\" ] || pnpm --filter @fleetfrog/cli build) && node ../../tools/e2e/withPostgres.ts ubq",
+    "test:unit": "node ../../tools/database/withPostgres.ts ubq",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

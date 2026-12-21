@@ -7,7 +7,7 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { DashboardAuthenticationLive } from "../auth/dashboardAuthentication.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";

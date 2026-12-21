@@ -7,8 +7,8 @@ import { assert, test } from "ubqtest";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { readDirectory } from "../../projects/directory.ts";
-import { upgradedTestDatabase } from "./upgradedTestDatabase.ts";
+import { readDirectory } from "../../projects/projectDirectory.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 
