@@ -3,19 +3,17 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
-import { Button } from "#/ui/Button.ts";
-import { Dialog } from "#/ui/Dialog.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
-import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { save, SaveState, SaveStatus } from "../settings/SaveState.ts";
 import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
 import { afterReport, latest } from "../settings/submittedValues.ts";
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
+import { MachineIconControl } from "./MachineIconControl.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
 
-const Field = Schema.Literals(["name", "roots", "archive"]);
+const Field = Schema.Literals(["name", "icon", "roots", "archive"]);
 
 const input = Html.ref("display-name", "input");
 
@@ -24,14 +22,8 @@ const Message = UiSchema.TaggedEnum({
   ReceivedName: { unchanged: Schema.Boolean },
   PressedEnter: {},
   LeftName: {},
-  PressedChangeIcon: {},
-  ClosedIconPicker: {},
   ChangedSave: { field: Field, state: SaveState },
 });
-
-const LazyIconPicker = Component.lazy("MachineIconPicker", () =>
-  import("./MachineIconPicker.ts").then((module) => module.MachineIconPicker),
-);
 
 class RenameMachine extends Command.Service<RenameMachine>()("web/RenameMachine", {
   args: { machineId: MachineId, customName: Schema.NullOr(Schema.String) },
@@ -50,6 +42,7 @@ class RenameMachine extends Command.Service<RenameMachine>()("web/RenameMachine"
 
 const Saves = Schema.Struct({
   name: SaveState,
+  icon: SaveState,
   roots: SaveState,
   archive: SaveState,
 });
@@ -72,7 +65,6 @@ export const MachineConfiguration = Html.component({
   model: Schema.Struct({
     name: Schema.NullOr(Schema.String),
     submitted: Schema.Array(Schema.String),
-    choosingIcon: Schema.Boolean,
     saves: Saves,
   }),
   message: Message,
@@ -81,9 +73,9 @@ export const MachineConfiguration = Html.component({
     init: () => ({
       name: null,
       submitted: [],
-      choosingIcon: false,
       saves: {
         name: SaveState.Idle(),
+        icon: SaveState.Idle(),
         roots: SaveState.Idle(),
         archive: SaveState.Idle(),
       },
@@ -117,8 +109,6 @@ export const MachineConfiguration = Html.component({
               saves: { ...$.model.saves, name: SaveState.Saving() },
             }).run(RenameMachine.make({ machineId: machine.id, customName: name || null }));
       },
-      PressedChangeIcon: ($) => $.evolve({ choosingIcon: true }),
-      ClosedIconPicker: ($) => $.evolve({ choosingIcon: false }),
       ChangedSave: ($, { field, state }) =>
         $.evolve({
           saves: { ...$.model.saves, [field]: state },
@@ -176,30 +166,11 @@ export const MachineConfiguration = Html.component({
           SettingsRow(h, {
             title: "Icon",
             description: "Matched to the hardware unless you choose another.",
-            control: h.div.class("flex items-center gap-3").children(
-              MachineArt(h, { key: "icon", machine, className: "w-11" }),
-              Button(h, { onPress: Message.PressedChangeIcon() }).children("Change icon"),
-              Dialog(h, {
-                key: "icon-picker",
-                title: "Icon for " + machineLabel(machine),
-                open: model.choosingIcon,
-                onClose: Message.ClosedIconPicker(),
-                content: [
-                  LazyIconPicker(h, {
-                    props: { machine },
-                    onEmit: { Closed: () => Message.ClosedIconPicker() },
-                    fallback: ({ _tag }) =>
-                      h.p
-                        .class("py-16 text-center text-ink-muted")
-                        .children(
-                          _tag === "Failure"
-                            ? "Unable to load the icons. Close this and try again."
-                            : "Loading icons…",
-                        ),
-                  }),
-                ],
-              }),
-            ),
+            control: MachineIconControl(h, {
+              key: "icon",
+              props: { machine },
+              onEmit: (state) => Message.ChangedSave({ field: "icon", state }),
+            }),
           }),
           SettingsRow(h, {
             title: "Repository folders",

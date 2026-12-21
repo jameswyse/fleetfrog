@@ -87,7 +87,6 @@
   --danger-soft: light-dark(var(--red-94), var(--red-26));
   --clean: light-dark(var(--green-52), var(--green-78));
   --logo-frog: light-dark(var(--green-61), var(--green-81));
-  /* Service logos are drawn for a light background, so they keep one in dark mode. */
   --logo-tile: light-dark(var(--neutral-97), var(--neutral-91));
   --bitbucket: light-dark(var(--atlassian-48), var(--atlassian-69));
 

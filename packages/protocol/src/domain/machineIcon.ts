@@ -10,6 +10,8 @@ const named = {
   Logo: { name: IconName },
 };
 
+export const NamedMachineIcon = Schema.TaggedUnion(named);
+
 export const MachineIcon = Schema.TaggedUnion({ ...named, Image: { id: Schema.String } });
 export type MachineIcon = typeof MachineIcon.Type;
 

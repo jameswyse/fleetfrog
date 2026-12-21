@@ -59,40 +59,39 @@ export const SymbolGrid = Html.component({
         )
         .disabled(disabled)
         .on("input", ({ value }) => Message.SearchedSymbols({ text: value })),
-      h.div
-        .class(
-          "grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1 rounded-xl border border-line bg-surface p-2",
-        )
-        .children(
-          matches.slice(0, shown).map((name) =>
-            h.label
-              .key(name)
-              .class(
-                "grid min-h-10 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-canvas has-checked:bg-accent-soft has-checked:text-accent-text has-checked:ring-1 has-checked:ring-accent focus-within:outline-2",
-              )
-              .attr("title", name)
-              .children(
-                h.input
-                  .class("sr-only")
-                  .attrs({ type: "radio", name: "icon", "aria-label": name })
-                  .checked(selected === name)
-                  .disabled(disabled)
-                  .on("change", () => Message.ChoseSymbol({ name })),
-                Icon(h, namedIcon(name) ?? Server, "size-5"),
-              ),
+      matches.length > 0 &&
+        h.div
+          .class(
+            "grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1 rounded-xl border border-line bg-surface p-2",
+          )
+          .children(
+            matches.slice(0, shown).map((name) =>
+              h.label
+                .key(name)
+                .class(
+                  "grid min-h-10 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-canvas has-checked:bg-accent-soft has-checked:text-accent-text has-checked:ring-1 has-checked:ring-accent focus-within:outline-2",
+                )
+                .attr("title", name)
+                .children(
+                  h.input
+                    .class("sr-only")
+                    .attrs({ type: "radio", name: "icon", "aria-label": name })
+                    .checked(selected === name)
+                    .disabled(disabled)
+                    .on("change", () => Message.ChoseSymbol({ name })),
+                  Icon(h, namedIcon(name) ?? Server, "size-5"),
+                ),
+            ),
           ),
-          !matches.length &&
-            h.p.class("col-span-full p-3 text-ink-muted").children("No matching icons."),
-        ),
       h.p
         .attr("role", "status")
         .class("text-xs text-ink-muted")
         .children(
-          query
-            ? matches.length > shown
-              ? `Showing the first ${shown} results. Refine your search for more.`
-              : ""
-            : "Search the full library by name.",
+          !query && "Search the full library by name.",
+          !matches.length && "No icons match. Try a shorter word.",
+          query &&
+            matches.length > shown &&
+            `Showing the first ${shown} results. Refine your search for more.`,
         ),
     );
   },
