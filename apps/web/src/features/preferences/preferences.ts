@@ -7,6 +7,7 @@ import type { HubResult } from "#/rpc/hubConnection.ts";
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const colorSchemeKey = "fleetfrog.colorScheme";
+const slowKey = "fleetfrog.slowProjectUpdates";
 const blurPersonalKey = "fleetfrog.blurPersonal";
 
 function readItem(key: string) {
@@ -29,16 +30,18 @@ function writeItem(key: string, value: string | null) {
   } catch {}
 }
 
-function loadCopy() {
+function loadCopy(): Preferences {
   const colorScheme = readItem(colorSchemeKey);
 
   return {
     colorScheme: colorScheme === "light" || colorScheme === "dark" ? colorScheme : "system",
+    slowProjectUpdates: readItem(slowKey) === "on",
     blurPersonal: readItem(blurPersonalKey) === "on",
   } satisfies Preferences;
 }
 
-function saveCopy({ colorScheme, blurPersonal }: Preferences) {
+function saveCopy({ colorScheme, blurPersonal, slowProjectUpdates }: Preferences) {
+  writeItem(slowKey, slowProjectUpdates ? "on" : null);
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
 }
@@ -55,13 +58,15 @@ function apply({ colorScheme, blurPersonal }: Preferences) {
   root.toggleAttribute("data-blur-personal", blurPersonal);
 }
 
-let preferences = loadCopy();
+let saved = loadCopy();
+let preferences = saved;
 const listeners = new Set<() => void>();
 
 function show(next: Preferences) {
   if (
     next.colorScheme === preferences.colorScheme &&
-    next.blurPersonal === preferences.blurPersonal
+    next.blurPersonal === preferences.blurPersonal &&
+    next.slowProjectUpdates === preferences.slowProjectUpdates
   ) {
     return;
   }
@@ -81,29 +86,54 @@ function subscribe(listener: () => void) {
 }
 
 export function startPreferences(): void {
+  let previous: Preferences | undefined;
   onSessionChange((state) => {
-    if (state._tag === "Known" && state.session._tag !== "SignedOut") {
-      saveCopy(state.session.preferences);
-      show(state.session.preferences);
+    if (
+      state._tag === "Known" &&
+      state.session._tag !== "SignedOut" &&
+      previous !== state.session.preferences
+    ) {
+      previous = state.session.preferences;
+      saved = state.session.preferences;
+      saveCopy(saved);
+      show(saved);
     }
   });
 
   window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === colorSchemeKey || event.key === blurPersonalKey) {
-      show(loadCopy());
+    if (
+      event.key === null ||
+      event.key === colorSchemeKey ||
+      event.key === blurPersonalKey ||
+      event.key === slowKey
+    ) {
+      saved = loadCopy();
+      show(saved);
     }
   });
+}
+
+export function shouldRefreshSlowly() {
+  return preferences.slowProjectUpdates === true;
 }
 
 export function usePreferences(): Preferences {
   return useSyncExternalStore(subscribe, () => preferences);
 }
 
-export function changePreferences(change: Partial<Preferences>): Promise<HubResult<void>> {
+export async function changePreferences(change: Partial<Preferences>): Promise<HubResult<void>> {
   const next = { ...preferences, ...change };
 
-  saveCopy(next);
   show(next);
 
-  return requestHub((client) => client.SetPreferences({ preferences: next }));
+  const result = await requestHub((client) => client.SetPreferences({ preferences: next }));
+
+  if (result._tag === "Success") {
+    saved = next;
+    saveCopy(saved);
+  } else if (preferences === next) {
+    show(saved);
+  }
+
+  return result;
 }

@@ -1,7 +1,8 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
+import { projectOwner } from "#/features/privateProjects/projectOwner.ts";
 import { knownFleet, useHub } from "#/rpc/hubConnection.ts";
-import { useRole } from "#/rpc/session.ts";
+import { useRole, useSession } from "#/rpc/session.ts";
 
 import { repositoryMatches } from "./checkoutSummary.ts";
 import { projectPanelId, ProjectPanel } from "./panel/ProjectPanel.tsx";
@@ -38,6 +39,7 @@ function EmptyState({
 export function ProjectsPage() {
   const hub = useHub();
   const role = useRole();
+  const owner = projectOwner(useSession());
   const search = useSearch({ from: "/_app/" });
   const navigate = useNavigate({ from: "/" });
   const filter = search.filter ?? "all";
@@ -138,7 +140,7 @@ export function ProjectsPage() {
       }}
     >
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6">
-        <h1 className="sr-only">Projects</h1>
+        <h1 className="sr-only">{owner === null ? "Projects" : "Repos"}</h1>
         <ProjectToolbar hub={hub} repositories={repositories} filter={filter} query={query} />
         {repositories.length === 0 && (
           <EmptyState title="Waiting for the first scan" level={2}>

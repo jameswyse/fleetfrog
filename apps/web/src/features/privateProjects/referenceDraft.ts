@@ -1,22 +1,13 @@
 import { Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { ProjectReceipt } from "@fleetfrog/protocol/projects";
+import { ProjectReceipt, ReferenceTarget } from "@fleetfrog/protocol/projects";
 
-import type {
-  ProjectCommand,
-  ProjectReference,
-  ReferenceTarget,
-} from "@fleetfrog/protocol/projects";
+import { serviceTarget } from "./destinations.ts";
 
-export const kinds = {
-  Folder: "Working folder",
-  JiraBoard: "Jira board",
-  SentryProject: "Sentry project",
-  AwsAccount: "AWS account",
-} satisfies Record<ReferenceTarget["_tag"], string>;
+import type { ProjectCommand, ProjectReference } from "@fleetfrog/protocol/projects";
 
-export const Kind = Schema.Literals(["Folder", "JiraBoard", "SentryProject", "AwsAccount"]);
+const Kind = Schema.Literals(["Folder", "Jira", "SentryProject", "AwsAccount"]);
 
 export const Draft = Schema.Struct({
   editing: Schema.NullOr(
@@ -29,8 +20,7 @@ export const Draft = Schema.Struct({
   environment: Schema.String,
   machineId: Schema.String,
   path: Schema.String,
-  site: Schema.String,
-  boardId: Schema.String,
+  jiraUrl: Schema.String,
   organization: Schema.String,
   projectId: Schema.String,
   accountId: Schema.String,
@@ -38,20 +28,26 @@ export const Draft = Schema.Struct({
 });
 export type Draft = typeof Draft.Type;
 
+export function serviceKind(target: Exclude<ReferenceTarget, { _tag: "Folder" }>) {
+  return target._tag === "JiraProject" || target._tag === "JiraBoard" ? "Jira" : target._tag;
+}
+
 export function draft(reference?: ProjectReference): Draft {
   const target = reference?.target;
 
   return {
     editing: reference ? { linkId: reference.linkId, revision: reference.revision } : null,
-    kind: target?._tag ?? "Folder",
+    kind: target && target._tag !== "Folder" ? serviceKind(target) : "Folder",
     label: reference?.label ?? "",
     purpose: reference?.purpose ?? "",
     resource: reference?.resource ?? "",
     environment: reference?.environment ?? "",
     machineId: "",
     path: "",
-    site: "",
-    boardId: "",
+    jiraUrl:
+      target?._tag === "JiraBoard" || target?._tag === "JiraProject"
+        ? serviceTarget(target).href
+        : "",
     organization: "",
     projectId: "",
     accountId: "",
@@ -60,15 +56,41 @@ export function draft(reference?: ProjectReference): Draft {
   };
 }
 
-function targetOf(value: Draft): ReferenceTarget {
-  const { kind, machineId, path, site, boardId, organization, projectId, accountId, region } =
-    value;
+const jiraPattern = /^https:\/\/([a-z0-9.-]+)(\/[^?#\s]*)(?:\?([^#\s]*))?(?:#[^\s]*)?$/iu;
+const projectPath = /^\/browse\/([a-z][a-z0-9_]*)\/?$/iu;
+const boardPath = /^\/jira\/software\/(?:c\/)?projects\/[a-z0-9_]+\/boards\/([0-9]+)\/?$/iu;
+
+export function jiraTarget(value: string) {
+  const url = jiraPattern.exec(value.trim());
+
+  if (!url) {
+    return null;
+  }
+
+  const site = url[1]?.toLowerCase();
+  const path = url[2] ?? "";
+  const project = projectPath.exec(path);
+
+  const boardId =
+    path === "/secure/RapidBoard.jspa"
+      ? new URLSearchParams(url[3]).get("rapidView")
+      : boardPath.exec(path)?.[1];
+
+  const target = project
+    ? { _tag: "JiraProject", site, key: project[1]?.toUpperCase() }
+    : { _tag: "JiraBoard", site, boardId };
+
+  return Schema.is(ReferenceTarget)(target) ? target : null;
+}
+
+function targetOf(value: Draft): ReferenceTarget | null {
+  const { kind, machineId, path, jiraUrl, organization, projectId, accountId, region } = value;
 
   switch (kind) {
     case "Folder":
       return { _tag: kind, machineId, path };
-    case "JiraBoard":
-      return { _tag: kind, site, boardId };
+    case "Jira":
+      return jiraTarget(jiraUrl);
     case "SentryProject":
       return { _tag: kind, organization, projectId };
     case "AwsAccount":
@@ -82,15 +104,21 @@ function targetOf(value: Draft): ReferenceTarget {
   }
 }
 
-export function saveReference(projectId: string, value: Draft): ProjectCommand {
+export function saveReference(projectId: string, value: Draft): ProjectCommand | null {
   const { editing, label, purpose, resource, environment } = value;
+
+  const target = targetOf(value);
+
+  if (!target) {
+    return null;
+  }
 
   const common = {
     commandId: SecureRandom.uuidV4Unsafe(),
     projectId,
     label: label.trim(),
     purpose: purpose.trim(),
-    target: targetOf(value),
+    target,
     ...(resource.trim() && { resource: resource.trim() }),
     ...(environment.trim() && { environment: environment.trim() }),
   };

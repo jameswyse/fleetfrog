@@ -1,19 +1,24 @@
 import { useCallback } from "react";
 
-import { createFileRoute, redirect } from "@tanstack/react-router";
-import { Effect, Fiber, Layer } from "effect";
+import { createFileRoute, redirect, useSearch } from "@tanstack/react-router";
+import { Effect, Fiber, Layer, Schema } from "effect";
 import { BrowserHost } from "effect/ui/html";
 
+import { shouldRefreshSlowly } from "#/features/preferences/preferences.ts";
 import { projectOwner } from "#/features/privateProjects/projectOwner.ts";
 import { Projects } from "#/features/privateProjects/Projects.ts";
 import { settledSession, useSession } from "#/rpc/session.ts";
 
-function mountProjects(owner: string | null, container: HTMLDivElement | null) {
+function mountProjects(
+  owner: string | null,
+  container: HTMLDivElement | null,
+  options: { slower: boolean; groups: boolean },
+) {
   if (container === null || owner === null) {
     return undefined;
   }
 
-  const app = BrowserHost.mount(Projects, { owner }, container).pipe(
+  const app = BrowserHost.mount(Projects, { owner, ...options }, container).pipe(
     Layer.launch,
     Effect.withTracerEnabled(false),
     Effect.runFork,
@@ -27,9 +32,12 @@ function mountProjects(owner: string | null, container: HTMLDivElement | null) {
 function ProjectsRoute() {
   const owner = projectOwner(useSession());
 
+  const groups = useSearch({ from: "/_app/projects" }).groups === 1;
+
   const mount = useCallback(
-    (container: HTMLDivElement | null) => mountProjects(owner, container),
-    [owner],
+    (container: HTMLDivElement | null) =>
+      mountProjects(owner, container, { slower: shouldRefreshSlowly(), groups }),
+    [owner, groups],
   );
 
   return owner === null ? null : (
@@ -41,6 +49,9 @@ function ProjectsRoute() {
 }
 
 export const Route = createFileRoute("/_app/projects")({
+  validateSearch: Schema.toStandardSchemaV1(
+    Schema.Struct({ groups: Schema.optionalKey(Schema.Number) }),
+  ),
   beforeLoad: async () => {
     if (projectOwner(await settledSession()) === null) {
       throw redirect({ to: "/", replace: true });

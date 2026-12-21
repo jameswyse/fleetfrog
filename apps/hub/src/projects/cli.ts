@@ -144,7 +144,7 @@ const reference = {
 };
 
 const targetHelp = import.meta.main
-  ? ' Supply --target as JSON with "_tag" and string fields. Use Folder with machineId and absolute path, JiraBoard with site hostname and boardId, SentryProject with organization slug and projectId, or AwsAccount with accountId and optional region.'
+  ? ' Supply --target as JSON with "_tag" and string fields. Use Folder with machineId and absolute path, JiraProject with site hostname and key, JiraBoard with site hostname and boardId, SentryProject with organization slug and projectId, or AwsAccount with accountId and optional region.'
   : " Use a hostname for a Jira site and a slug for a Sentry organization.";
 
 export const operations = [

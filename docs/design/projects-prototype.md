@@ -38,7 +38,7 @@ Restart the hub in the same shell with Projects enabled.
 FLEETFROG_PROJECTS=memory pnpm exec node apps/hub/src/main.ts
 ```
 
-Sign in again if asked. Projects starts empty. Inventory still opens the original grid.
+Sign in again if asked. Projects starts empty. Repos still opens the original grid.
 
 ## Pair a disposable machine
 
@@ -61,11 +61,11 @@ fleetfrog() {
 }
 ```
 
-In Settings, open Fleet, choose Pair a machine and create a pairing code. Run the displayed `fleetfrog pair` command in the second shell using the function above. Run `fleetfrog deny update` and then `fleetfrog run`. Check that Inventory finds three repositories. Projects should still be empty.
+In Settings, open Fleet, choose Pair a machine and create a pairing code. Run the displayed `fleetfrog pair` command in the second shell using the function above. Run `fleetfrog deny update` and then `fleetfrog run`. Check that Repos finds three repositories. Projects should still be empty.
 
 ## Hand Orchard to a fresh client
 
-In Projects, enter Orchard and press Enter. Choose backend, enter Membership API as its purpose and select Link repository. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
+In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In Edit project, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
 
 ### Limit a reader to Orchard
 
@@ -117,11 +117,11 @@ pnpm exec node apps/hub/src/projects/cli.ts link --project-id "$project" \
 pnpm exec node apps/hub/src/projects/cli.ts read --project-id "$project"
 ```
 
-Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. In the sidebar, open Project updates and select Refresh every minute to slow the updates while reading. The unrelated repository stays in Inventory.
+Read the project immediately through MCP. Expect two links. The open dashboard checks for changes every two seconds. In Profile & Settings, select Refresh projects every minute to slow these checks. Manage groups there or from the Projects sidebar. Select the icon beside a project name to change its icon or move it to a group. Deleting a group keeps its projects. The unrelated repository stays in Repos.
 
 ### Find a project by folder
 
-In Projects, open Find projects by folder. Select the test machine and paste the full path to `backend-release/src`. Expect Orchard, its Membership API link and the release worktree. The main checkout is a different copy. The parent `Projects` folder alone should match nothing.
+Use the CLI to look up `backend-release/src` on the test machine. Expect Orchard, its Membership API link and the release worktree. The main checkout is a different copy. The parent `Projects` folder alone should match nothing.
 
 In the shell where you ran `link` and `read`, use the machine ID from `list` to make the same query.
 
@@ -136,7 +136,7 @@ Call `locate` through MCP with `machineId` and `path`. Each client checks the ow
 
 Check a copy's observation time and archive status before using it. A stored folder can still match after the machine is removed. The dashboard marks it Unavailable and `locate` returns `null` for `machine`.
 
-If another project links the backend, both projects appear in `matches`, each with its own ID and purpose. The dashboard keeps your current project until you select Show. To try this before importing history, remove the extra link afterwards. Use `unlink` with the second project's ID and the link's ID and revision from `read`. History approval requires a checkout linked to only one project.
+If another project links the backend, both projects appear in `matches`, each with its own ID and purpose. To try this before importing history, remove the extra link afterwards. Use `unlink` with the second project's ID and the link's ID and revision from `read`. History approval requires a checkout linked to only one project.
 
 ### Check the project references
 

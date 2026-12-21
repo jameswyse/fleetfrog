@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 
 import { GrantRequest } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { HistoryChange, ManageHistory } from "@fleetfrog/protocol/dashboard/history";
+import { DirectoryRead, DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import { ProjectCommand, ProjectError } from "@fleetfrog/protocol/projects";
 
@@ -13,6 +14,7 @@ import { readHistory } from "../history/read.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { ActiveProjects } from "./active.ts";
 import { authorize, manageGrants, signedIn } from "./clientGrants.ts";
+import { forgetAppearance, manageDirectory } from "./directory.ts";
 import { snapshot } from "./snapshot.ts";
 import { ProjectStore } from "./store.ts";
 
@@ -162,6 +164,19 @@ const history = post(
   ),
 );
 
+const directory = post(
+  "/rpc/projects/directory",
+  "Projects.directory",
+  Effect.fnUntraced(function* (request) {
+    const input = yield* HttpServerRequest.schemaBodyJson(
+      Schema.Union([DirectoryRead, DirectoryChange]),
+      { onExcessProperty: "error" },
+    ).pipe(Effect.mapError(() => invalid));
+
+    return yield* manageDirectory(request, input);
+  }),
+);
+
 const operations = post(
   "/rpc/projects",
   "Projects.operation",
@@ -177,7 +192,11 @@ const operations = post(
         return yield* denied;
       }
 
-      return yield* store.execute(yield* signedIn(request, "write"), input);
+      const owner = yield* signedIn(request, "write");
+      const receipt = yield* store.execute(owner, input);
+      yield* forgetAppearance(owner, input.projectId);
+
+      return receipt;
     }
 
     const { owner, access } = yield* authorize(request);
@@ -211,7 +230,7 @@ export const ProjectRoutes = Layer.unwrap(
       return Layer.empty;
     }
 
-    return Layer.mergeAll(grants, operations, history).pipe(
+    return Layer.mergeAll(grants, operations, history, directory).pipe(
       HttpRouter.provideRequest(Layer.succeed(ProjectStore, projects)),
     );
   }),

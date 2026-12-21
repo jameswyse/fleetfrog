@@ -45,6 +45,12 @@ export function repositoryTarget(key: string) {
 
 export function serviceTarget(target: Exclude<ReferenceTarget, { _tag: "Folder" }>) {
   switch (target._tag) {
+    case "JiraProject": {
+      const id = target.site + "/browse/" + target.key;
+
+      return { id, href: "https://" + id };
+    }
+
     case "JiraBoard":
       return {
         id: target.site + " · Board " + target.boardId,

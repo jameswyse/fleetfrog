@@ -1,9 +1,24 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
-import { ProjectCommand, ProjectError, ProjectReceipt } from "@fleetfrog/protocol/projects";
+import {
+  ProjectDirectory,
+  DirectoryGroup,
+  DirectoryIcon,
+  DirectoryReceipt,
+  GroupColor,
+} from "@fleetfrog/protocol/dashboard/projectDirectory";
+import {
+  ProjectSnapshot,
+  ProjectCommand,
+  ProjectError,
+  ProjectReceipt,
+} from "@fleetfrog/protocol/projects";
 
 import { Draft } from "./referenceDraft.ts";
+
+export const Snapshot = Schema.Struct({ ...ProjectSnapshot.fields, directory: ProjectDirectory });
+export type Snapshot = typeof Snapshot.Type;
 
 export const Edit = UiSchema.TaggedEnum({
   Idle: {},
@@ -11,18 +26,21 @@ export const Edit = UiSchema.TaggedEnum({
   Unknown: { command: ProjectCommand },
   Waiting: { receipt: ProjectReceipt },
   Saved: {},
+  Arranged: DirectoryReceipt.fields,
+  Problem: { text: Schema.String },
+  Uploading: {},
   Unchanged: {},
   Conflict: {},
   Invalid: {},
   Denied: {},
 });
 
-const LocationInput = { machineId: Schema.String, path: Schema.String };
-
 export const Page = UiSchema.TaggedEnum({
   Browse: {},
   Create: {},
-  Import: {},
+  Groups: {},
+  Group: { original: Schema.NullOr(DirectoryGroup) },
+  Appearance: { revision: Schema.Int },
   Delete: { revision: ProjectReceipt.fields.revision },
   Rename: { revision: ProjectReceipt.fields.revision },
   LinkMany: {},
@@ -31,7 +49,6 @@ export const Page = UiSchema.TaggedEnum({
 });
 
 export const Model = Schema.Struct({
-  location: Schema.Struct(LocationInput),
   projectId: Schema.NullOr(Schema.String),
   screen: Schema.Literals(["Projects", "History", "Returning"]),
   visit: Schema.Int,
@@ -43,24 +60,39 @@ export const Model = Schema.Struct({
   title: Schema.String,
   filter: Schema.String,
   sidebar: Schema.Boolean,
-  menu: Schema.Boolean,
   confirm: Schema.Boolean,
   managing: Schema.Boolean,
   partial: Schema.Boolean,
+  expanded: Schema.Array(Schema.String),
   selected: Schema.Array(Schema.String),
-  importing: Schema.Boolean,
+  linking: Schema.Boolean,
   copied: Schema.String,
   edit: Edit,
-  slower: Schema.Boolean,
+  collapsed: Schema.Array(Schema.String),
+  icon: DirectoryIcon,
+  iconFilter: Schema.String,
+  groupId: Schema.NullOr(Schema.String),
+  color: Schema.NullOr(GroupColor),
+  repoFilter: Schema.String,
 });
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
   Received: {},
-  ToggledRefresh: {},
+  SearchConfirmed: {},
+  ToggledGroup: { id: Schema.String },
+  ChangedIcon: { icon: DirectoryIcon },
+  SearchedIcons: { text: Schema.String },
+  PickedFile: { files: Schema.Array(Schema.instanceOf(File)) },
+  BadImage: {},
+  ChoseGroup: { id: Schema.NullOr(Schema.String) },
+  Tinted: { color: Schema.NullOr(GroupColor) },
+  SearchedRepos: { text: Schema.String },
+  SavedDirectory: DirectoryReceipt.fields,
+  FailedDirectory: { error: ProjectError },
+  SaveDirectory: {},
+  RemoveGroup: { directoryRevision: Schema.Int },
   Selected: { projectId: Schema.String },
-  ChangedLocation: LocationInput,
-  OpenedMatch: { projectId: Schema.String },
   OpenedHistory: {},
   ClosedHistory: {},
   Named: { name: Schema.String },
@@ -69,13 +101,14 @@ export const Message = UiSchema.TaggedEnum({
   Opened: { page: Page },
   ToggledSidebar: {},
   ToggledManagement: {},
-  Menu: { open: Schema.Boolean },
   Confirm: { confirm: Schema.Boolean },
   Filtered: { filter: Schema.String },
+  ToggledCopies: { linkId: Schema.String },
   Checked: { key: Schema.String, checked: Schema.Boolean },
   Titled: { title: Schema.String },
   Copy: { path: Schema.String },
   Copied: { notice: Schema.String },
+  InvalidJira: {},
   Drafted: { value: Draft },
 
   Correct: { linkId: Schema.String },
@@ -89,7 +122,11 @@ export type Message = typeof Message.Type;
 
 export function locked(model: Model) {
   return (
-    model.edit._tag === "Saving" || model.edit._tag === "Waiting" || model.edit._tag === "Unknown"
+    model.edit._tag === "Uploading" ||
+    model.edit._tag === "Arranged" ||
+    model.edit._tag === "Saving" ||
+    model.edit._tag === "Waiting" ||
+    model.edit._tag === "Unknown"
   );
 }
 

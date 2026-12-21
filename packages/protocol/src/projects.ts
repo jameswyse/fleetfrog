@@ -9,6 +9,12 @@ import {
   PurgeReceipt,
   SourceReceipt,
 } from "./dashboard/history.ts";
+import {
+  DirectoryReceipt,
+  ProjectDirectory,
+  type DirectoryChange,
+  type DirectoryRead,
+} from "./dashboard/projectDirectory.ts";
 import { isWithin } from "./domain/cloneDestination.ts";
 import { Count } from "./domain/count.ts";
 import { ProjectUsage, SearchResults, SessionList, SessionPage } from "./domain/history.ts";
@@ -50,10 +56,19 @@ export const ProjectLocation = Schema.Struct({
 });
 export type ProjectLocation = typeof ProjectLocation.Type;
 
+const jiraSite = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(referencePatterns.site),
+);
+
 export const ReferenceTarget = Schema.TaggedUnion({
   Folder: ProjectLocation.fields,
+  JiraProject: {
+    site: jiraSite,
+    key: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{0,99}$/u)),
+  },
   JiraBoard: {
-    site: Schema.String.check(Schema.isMaxLength(253), Schema.isPattern(referencePatterns.site)),
+    site: jiraSite,
     boardId: numericId,
   },
   SentryProject: { organization: slug, projectId: numericId },
@@ -68,7 +83,7 @@ const reference = {
   linkId: Id,
   target: ReferenceTarget,
   label: Name,
-  purpose: Name,
+  purpose: link.purpose,
   resource: Schema.optionalKey(Name),
   environment: Schema.optionalKey(Name),
 };
@@ -187,7 +202,14 @@ export function projectClient(
 ) {
   const request = Effect.fn("Projects.request")(function* <A>(
     schema: Schema.Decoder<A>,
-    body: ProjectCommand | HistoryRead | ManageHistory | GrantRequest | null,
+    body:
+      | ProjectCommand
+      | HistoryRead
+      | ManageHistory
+      | GrantRequest
+      | DirectoryChange
+      | typeof DirectoryRead.Type
+      | null,
     route = "projects",
   ) {
     const span =
@@ -239,6 +261,9 @@ export function projectClient(
     read,
     watch: (interval: "2 seconds" | "1 minute" = "2 seconds") =>
       Stream.fromEffectSchedule(read, Schedule.spaced(interval)),
+    directory: (since: number | null) =>
+      request(Schema.NullOr(ProjectDirectory), { since }, "projects/directory"),
+    arrange: (change: DirectoryChange) => request(DirectoryReceipt, change, "projects/directory"),
     historyUsage: (input: Omit<Extract<HistoryRead, { _tag: "Usage" }>, "_tag"> = {}) =>
       request(Schema.Array(ProjectUsage), { _tag: "Usage", ...input }, "history"),
     historyReceipts: request(Schema.Array(PurgeReceipt), { _tag: "Receipts" }, "history"),

@@ -10,7 +10,7 @@
  * problem, and green is clean. Status colours always travel with a symbol or a label.
  *
  * Project colours are the exception: the colours T3 Code offers for project icons, as it draws
- * them. They mean only what their owner picked them to, and colour nothing but those icons.
+ * them. They mean only what their owner picked them to, and can tint the group behind them.
  */
 :root {
   color-scheme: light dark;
@@ -223,4 +223,43 @@
   .rise-in {
     animation: rise-in 500ms cubic-bezier(0.2, 0, 0, 1) both;
   }
+}
+
+[data-color="rose"] {
+  --group-color: var(--project-rose);
+}
+
+[data-color="orange"] {
+  --group-color: var(--project-orange);
+}
+
+[data-color="amber"] {
+  --group-color: var(--project-amber);
+}
+
+[data-color="green"] {
+  --group-color: var(--project-green);
+}
+
+[data-color="teal"] {
+  --group-color: var(--project-teal);
+}
+
+[data-color="blue"] {
+  --group-color: var(--project-blue);
+}
+
+[data-color="violet"] {
+  --group-color: var(--project-violet);
+}
+
+[data-color="pink"] {
+  --group-color: var(--project-pink);
+}
+
+.project-group {
+  background-color: color-mix(in srgb, var(--group-color, transparent) 10%, transparent);
+}
+.group-mark {
+  color: var(--group-color, inherit);
 }

@@ -25,7 +25,7 @@ const navigation = [
   { to: "/settings", label: "Settings", adminOnly: true },
 ] as const;
 
-const inventory = { to: "/", label: "Inventory", adminOnly: false } as const;
+const repos = { to: "/", label: "Repos", adminOnly: false } as const;
 const projects = { to: "/projects", label: "Projects", adminOnly: false } as const;
 const history = { to: "/history", label: "History", adminOnly: false } as const;
 
@@ -89,8 +89,8 @@ export function AppShell() {
 
   const links =
     owner === null
-      ? [{ ...inventory, label: "Projects" }, ...navigation]
-      : [projects, inventory, history, ...navigation];
+      ? [{ ...repos, label: "Projects" }, ...navigation]
+      : [projects, repos, history, ...navigation];
 
   const role = useRole();
   const router = useRouter();

@@ -1,12 +1,13 @@
-import { Html } from "effect/ui/html";
-
 import { gitHost, logoPaths } from "#/ui/gitHost.ts";
 
 import { repositoryTarget, serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
 import { Message, Page, action, subtle, locked, editing } from "./directoryModel.ts";
-import { projectName, visibleSpaces } from "./projectLabels.ts";
-import { draft } from "./referenceDraft.ts";
+import { groupedProjects } from "./groups.ts";
+import { visibleSpaces } from "./projectLabels.ts";
+import { draft, serviceKind } from "./referenceDraft.ts";
+
+import type { Html } from "effect/ui/html";
 
 import type {
   Project,
@@ -16,9 +17,8 @@ import type {
   ProjectSnapshot,
 } from "@fleetfrog/protocol/projects";
 
-import type { Model } from "./directoryModel.ts";
+import type { Model, Snapshot } from "./directoryModel.ts";
 
-export const chooser = Html.ref("Create or import project", "button");
 const observed = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
 
 function copyButton(h: Html.H<Message>, path: string) {
@@ -31,7 +31,7 @@ function copyButton(h: Html.H<Message>, path: string) {
 
 const controlCharacter = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 
-export function copyRow(h: Html.H<Message>, copy: ProjectCopy) {
+function copyRow(h: Html.H<Message>, copy: ProjectCopy) {
   const multiline = controlCharacter.test(copy.path);
 
   return h.li
@@ -44,13 +44,13 @@ export function copyRow(h: Html.H<Message>, copy: ProjectCopy) {
           .children(copy.online ? "Online" : "Offline"),
       ),
       h.div
-        .class("space-y-1")
+        .class("min-w-0 space-y-1")
         .children(
           h.div
             .class("flex items-center gap-2")
             .children(
               h.code
-                .class("whitespace-pre-wrap text-[13px]")
+                .class("min-w-0 whitespace-pre-wrap text-[13px]")
                 .children(multiline ? JSON.stringify(copy.path) : copy.path),
               !multiline && copyButton(h, copy.path),
             ),
@@ -123,59 +123,55 @@ function repositoryRow(h: Html.H<Message>, model: Model, link: ProjectLink) {
 
   const count = link.copies.length;
 
+  const expanded = model.expanded.includes(link.linkId);
+  const providerName = host?.name ?? (link.key.startsWith("root:") ? "Local" : "Git");
+
   return h.li
     .key(link.linkId)
-    .class("grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 px-4 py-3.5 sm:px-5")
+    .class("px-4 py-3 sm:px-5")
     .children(
-      h.div
-        .class(
-          "col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 lg:gap-x-5 sm:col-span-1",
-        )
-        .children(
-          h.span
-            .class(provider + " max-sm:w-full")
-            .children(
-              host?.logo ? mark(h, logoPaths[host.logo], "text-ink") : icon(h, "folder"),
-              host?.name ?? (link.key.startsWith("root:") ? "Local" : "Git"),
-            ),
-          resource(
-            h,
-            title,
-            remote ? remote.host + "/" + remote.path : link.key,
-            remote?.href,
-            host?.name,
-          ),
+      h.div.class("flex flex-wrap items-center gap-x-3 sm:gap-x-5").children(
+        h.span
+          .class("inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas")
+          .attr("title", providerName)
+          .children(host?.logo ? mark(h, logoPaths[host.logo], "text-ink") : icon(h, "folder")),
+        resource(
+          h,
+          title,
+          remote ? remote.host + "/" + remote.path : link.key,
+          remote?.href,
+          providerName,
         ),
-      model.managing &&
-        h.div
-          .class("col-start-3 row-start-1 sm:col-start-2")
-          .children(
-            editButton(
-              h,
-              "link for " + link.key,
-              Message.Correct({ linkId: link.linkId }),
-              locked(model),
-            ),
+        model.managing &&
+          editButton(
+            h,
+            "link for " + link.key,
+            Message.Correct({ linkId: link.linkId }),
+            locked(model),
           ),
-
-      count === 0
-        ? h.span
-            .class("row-start-2 mt-1 text-xs text-ink-muted sm:col-start-3 sm:row-start-1 sm:mt-0")
-            .children("No known copies")
-        : h.details.class("group contents").children(
-            h.summary
-              .attr("aria-label", `${count} ${count === 1 ? "copy" : "copies"} of ${title}`)
-              .class(
-                "row-start-2 flex min-h-9 cursor-pointer list-none items-center gap-1 justify-self-start rounded-md text-[13px] text-ink-muted hover:text-accent-text sm:col-start-3 sm:row-start-1 sm:px-2",
-              )
-              .children(
-                count === 1 ? "1 copy" : String(count) + " copies",
-                h.span.class("group-open:rotate-180").children(icon(h, "down")),
-              ),
-            h.ul
-              .class("col-span-full mt-2 divide-y divide-line border-t border-line")
-              .children(link.copies.map((copy) => copyRow(h, copy))),
-          ),
+        h.div.class("max-sm:ml-11 max-sm:w-full").children(
+          count === 0
+            ? h.span.class("text-xs text-ink-muted").children("No known copies")
+            : h.button
+                .class(
+                  "group flex min-h-9 items-center gap-1 rounded-md text-[13px] text-ink-muted hover:text-accent-text sm:px-2",
+                )
+                .attrs({
+                  "aria-label": `${count} ${count === 1 ? "copy" : "copies"} of ${title}`,
+                  "aria-expanded": expanded ? "true" : "false",
+                })
+                .on("click", Message.ToggledCopies({ linkId: link.linkId }))
+                .children(
+                  count === 1 ? "1 copy" : String(count) + " copies",
+                  h.span.class("group-aria-expanded:rotate-180").children(icon(h, "down")),
+                ),
+        ),
+      ),
+      expanded &&
+        count > 0 &&
+        h.ul
+          .class("mt-2 min-w-0 divide-y divide-line border-t border-line sm:ml-13")
+          .children(link.copies.map((copy) => copyRow(h, copy))),
     );
 }
 
@@ -241,7 +237,7 @@ function referenceRow(
     );
   }
 
-  const brand = serviceMarks[target._tag];
+  const brand = serviceMarks[serviceKind(target)];
   const { id, href } = serviceTarget(target);
 
   return li.children(
@@ -315,7 +311,7 @@ export function directory(
       "Services",
       services.map((item) => referenceRow(h, model, item, snapshot)),
       "Add service",
-      Page.Reference({ value: { ...draft(), kind: "JiraBoard" } }),
+      Page.Reference({ value: { ...draft(), kind: "Jira" } }),
     ),
     section(
       "Working folders",
@@ -326,112 +322,48 @@ export function directory(
   );
 }
 
-export function sidebar(h: Html.H<Message>, model: Model, snapshot: ProjectSnapshot) {
-  const blocked = locked(model) || editing(model);
-  const query = model.filter.trim().toLowerCase();
-  const matches = snapshot.projects.filter((p) => p.name.toLowerCase().includes(query));
+export function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
+  const blocked = locked(model) || (editing(model) && model.page._tag !== "Groups");
 
-  const choice = (name: string, page: typeof Page.Type) =>
-    h.button
-      .class("block min-h-10 w-full rounded-md px-3 text-left hover:bg-accent-soft")
-      .disabled(blocked)
-      .on("click", Message.Opened({ page }))
-      .children(name);
-
-  return h.nav
-    .attr("aria-label", "Project directory")
-    .on("keydown", ({ key }) =>
-      model.menu && key === "Escape" ? Message.Menu({ open: false }) : undefined,
-    )
-    .children(
-      h.div.class("flex min-h-14 items-center justify-between gap-2 px-4 md:px-5").children(
-        h.button
-          .class("flex min-h-10 items-center gap-2 font-semibold md:hidden")
-          .attr("aria-expanded", model.sidebar ? "true" : "false")
-          .on("click", Message.ToggledSidebar())
-          .children("Projects", icon(h, "down")),
-        h.span.class("hidden font-semibold md:block").children("Projects"),
-        h.button
-          .ref(chooser)
-          .class(subtle)
-          .attrs({
-            "aria-label": "Create or import project",
-            "aria-expanded": model.menu ? "true" : "false",
-            title: "Create or import project",
-          })
-          .disabled(blocked)
-          .on("click", Message.Menu({ open: !model.menu }))
-          .children(icon(h, "plus")),
-      ),
-      model.menu &&
-        h.div
-          .class("mx-3 mb-3 rounded-lg border border-line bg-surface p-1 shadow-sm")
-          .children(
-            choice("Create project", Page.Create()),
-            choice("Import from inventory", Page.Import()),
-          ),
-      h.div.class((model.sidebar ? "" : "hidden ") + "space-y-3 px-3 pb-4 md:block").children(
-        h.label
-          .class(
-            "mx-1 flex min-h-9 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 text-ink-muted focus-within:ring-2 focus-within:ring-accent",
-          )
-          .children(
-            icon(h, "search"),
-            h.input
-              .class("w-full min-w-0 bg-transparent text-base text-ink outline-none sm:text-sm")
-              .attrs({
-                type: "search",
-                "aria-label": "Search projects",
-                placeholder: "Search projects",
-              })
-              .value(model.filter)
-              .on("input", ({ value }) => Message.Filtered({ filter: value })),
-          ),
-        h.div.class("max-h-64 space-y-1 overflow-y-auto md:max-h-[calc(100dvh-14rem)]").children(
-          !matches.length &&
-            query !== "" &&
-            h.p.class("px-2 py-3 text-ink-muted").children("No matching projects."),
-          matches.map((p) => {
-            const active =
-              p.projectId === model.projectId &&
-              model.page._tag !== "Create" &&
-              model.page._tag !== "Import";
-
-            const duplicate = snapshot.projects.some(
-              (other) => other.name === p.name && other.projectId !== p.projectId,
-            );
-
-            return h.button
-              .key(p.projectId)
-              .class(
-                "flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left disabled:opacity-70 " +
-                  (active ? "bg-accent-soft font-medium text-accent-text" : "hover:bg-canvas"),
-              )
-              .attrs({ "aria-current": active ? "page" : undefined })
-              .disabled(blocked)
-              .on("click", Message.Selected({ projectId: p.projectId }))
-              .children(
-                icon(h, "project"),
-                duplicate ? projectName(snapshot, p.projectId) : p.name,
-              );
-          }),
+  return h.nav.attr("aria-label", "Project directory").children(
+    h.div.class("flex min-h-14 items-center gap-0.5 px-4 md:px-5").children(
+      h.button
+        .class("flex min-h-10 items-center gap-2 font-semibold md:hidden")
+        .attr("aria-expanded", model.sidebar ? "true" : "false")
+        .on("click", Message.ToggledSidebar())
+        .children("Projects", icon(h, "down")),
+      h.span.class("hidden font-semibold md:block").children("Projects"),
+      h.button
+        .class(subtle + " ml-auto")
+        .attrs({ "aria-label": "Manage groups", title: "Manage groups" })
+        .disabled(blocked)
+        .on("click", Message.Opened({ page: Page.Groups() }))
+        .children(icon(h, "groups")),
+      h.button
+        .class(subtle)
+        .attrs({ "aria-label": "Create project", title: "Create project" })
+        .disabled(blocked)
+        .on("click", Message.Opened({ page: Page.Create() }))
+        .children(icon(h, "plus")),
+    ),
+    h.div.class((model.sidebar ? "" : "hidden ") + "space-y-3 px-3 pb-4 md:block").children(
+      h.label
+        .class(
+          "mx-1 flex min-h-9 items-center gap-2 rounded-md border border-line bg-canvas px-2.5 text-ink-muted focus-within:ring-2 focus-within:ring-accent",
+        )
+        .children(
+          icon(h, "search"),
+          h.input
+            .class("w-full min-w-0 bg-transparent text-base text-ink outline-none sm:text-sm")
+            .attrs({
+              type: "search",
+              "aria-label": "Search projects",
+              placeholder: "Search projects",
+            })
+            .value(model.filter)
+            .on("input", ({ value }) => Message.Filtered({ filter: value })),
         ),
-        h.details
-          .class("px-3 text-xs text-ink-muted")
-          .children(
-            h.summary.class("cursor-pointer py-2 font-medium").children("Project updates"),
-            h.label
-              .class("flex min-h-9 items-center gap-2")
-              .children(
-                h.input
-                  .attr("type", "checkbox")
-                  .checked(model.slower)
-                  .disabled(blocked)
-                  .on("change", Message.ToggledRefresh()),
-                "Refresh every minute",
-              ),
-            h.p.children("Otherwise, projects update every 2 seconds."),
-          ),
-      ),
-    );
+      groupedProjects(h, model, snapshot, { blocked }),
+    ),
+  );
 }
