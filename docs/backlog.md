@@ -29,6 +29,11 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Fast-forwarding other branches.** Pull updates only checked-out branches. Branches not checked out anywhere could be fast-forwarded too.
 - **Open in editor.** Open a checkout in VS Code, Cursor or Zed. Dropped from phase 2 because links open on the viewing device and Remote-SSH needs an SSH host for each machine.
 
+## Dashboard writes
+
+- **Patch the remaining settings.** Polling and cleanup settings send only the fields that changed. Preferences (`SetPreferences`), OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two tabs edit the same record, the later save silently undoes the earlier one.
+- **One save for a project edit.** The project editor renames a project, then sets its icon and group in a second request. A reload between the two loses the icon and group. The dialog warns when the second request fails. A single request could apply both on the hub.
+
 ## Tidying with Jev
 
 [Jev](https://typesafe.ai/) from TypeSafe AI answers typed questions about a given state with a choice and a calibrated confidence. It would run on the hub, which holds the single API key. One rule applies to every use: Jev can add caution or suggest actions, but it never removes a check. The agent's Git checks still decide whether an action is safe, because commit messages, branch names and file names come from repositories and could be written to steer the model. Requests send repository names, paths, branch names and commit subjects to TypeSafe, never file contents or environment values.

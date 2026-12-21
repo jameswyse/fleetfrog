@@ -143,6 +143,15 @@ Each workstream is one thread in its own worktree, on a branch named `foundation
 
 A review of the whole branch follows the last merge. It repeats the original review's checks and looks for anything the workstreams missed or introduced.
 
+The review on 22/12/2026, at `a7c2c6ca`, found the problems these workstreams fix:
+
+| Workstream       | Outcome                                                                                                             |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `agent-safety`   | Checkout and worktree actions never delete or relink a repository they didn't inspect.                              |
+| `hub-fixes`      | A sign-in settings change can't lock admins out, deleting an account erases its projects, and hub errors are typed. |
+| `tidy`           | Dead protocol code goes, and tests and files sit where their names say.                                             |
+| `test-hardening` | Hub integration tests finish well inside their limit, and browser tests wait for what they read.                    |
+
 ### Ownership while the work runs
 
 Workstreams run in parallel, so each owns an area and makes only compile fixes outside it.
