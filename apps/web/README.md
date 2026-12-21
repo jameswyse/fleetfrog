@@ -142,6 +142,8 @@ Mount `RepositoryPull` with the repository key. For each dialog, pass the follow
 | `SwitchBranchDialog`           | `machine`, `checkout`, `branch`, `changedFiles` from `git.changed.total`, `discardUnavailable` from `hiddenTrashReason`                                               |
 | `TidyBranchesDialog`           | The stash props plus `ignoredBranches`. Omit `initiallyChosen` for merged branches excluding the default, or pass an array of branch names for an explicit selection. |
 
+When `hiddenTrashReason(repository, machine, checkout)` returns a reason, omit both Tidy branches and the Delete button for each branch. The agent reports deleted branches only through the main checkout, so the Trash can't show them if FleetFrog lists only a linked worktree.
+
 Place `SwitchBranchMenu` with the stash props. Key it by machine and checkout path. Handle `SelectedWorktree({ path })` by navigating to that working tree and `Started({ batchId })` like the dialogs. The menu checks active runs, switches clean checkouts directly and opens `SwitchBranchDialog` for tracked changes.
 
 For an action without a dialog, import `StartBatch`, `batchResults` and `startBatch` from [StartBatch.ts](src/features/actions/StartBatch.ts). Spread `...batchResults` into the page's `UiSchema.TaggedEnum` and provide `Component.provide(StartBatch.layer)`. Issue `$.evolve({ pending: true, error: "" }).run(startBatch(request))` once for a `BatchRequest`. Ignore repeat submissions while pending. Clear pending on both `Started({ batchId })` and `FailedToConfirm({ error })`. Show the error as supplied. If the connection drops, the hub may already have started the batch. Dismissing the dialog lets the request finish, but only a mounted caller receives the result.

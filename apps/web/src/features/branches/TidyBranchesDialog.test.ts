@@ -1,5 +1,5 @@
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
@@ -12,6 +12,32 @@ import { TidyBranchesDialog } from "./TidyBranchesDialog.ts";
 const button = (name: string) => HtmlLocator.role("button", { name });
 const local = HtmlLocator.role("checkbox", { name: /^local/ });
 const main = HtmlLocator.role("checkbox", { name: /^main/ });
+
+test("tidy withholds deletion when the linked worktree's main checkout isn't listed", () => {
+  const linked = checkoutWith(mainGit, "/work/shop", {
+    _tag: "Linked",
+    mainPath: "/outside/shop",
+  });
+
+  const props = {
+    ...target,
+    checkout: linked,
+    repository: { ...target.repository, checkouts: [{ machineId: machine.id, checkout: linked }] },
+    initiallyChosen: ["local"],
+    ignoredBranches: [],
+  };
+
+  const story = Story.start(TidyBranchesDialog, props);
+  story.send({ _tag: "Submitted" });
+  assert.equal(story.pending.length, 0);
+
+  const scene = HtmlScene.start(TidyBranchesDialog, props);
+  assert.equal(scene.query(HtmlLocator.role("button", { name: /^Delete / })), undefined);
+  assert.equal(scene.query(local), undefined);
+  assert(scene.query(Locator.text("main checkout at /outside/shop")));
+  assert.equal(scene.query(Locator.text("where you can restore them")), undefined);
+  scene.click(Locator.text("Close", { exact: true })).emitted(ActionEvents.Closed());
+});
 
 test("tidy keeps default and local branches unchecked, shows ignored and protected branches, and submits only selected SHAs", () => {
   const scene = HtmlScene.start(TidyBranchesDialog, { ...target, ignoredBranches: ["behind"] });
