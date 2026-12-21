@@ -17,7 +17,8 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "test:unit": "ubq",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "wire:messages": "node --print \"JSON.stringify(require('./src/agent/testWireMessages.ts').wireMessages, null, 2)\""
   },
   "dependencies": {
     "effect": "catalog:"

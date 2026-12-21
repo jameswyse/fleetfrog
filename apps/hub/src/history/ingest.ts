@@ -9,7 +9,7 @@ import {
   HistoryPosition,
   HistoryReply,
   HistorySource,
-  SourceId,
+  HistorySourceRequest,
 } from "@fleetfrog/protocol/agent/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -21,14 +21,13 @@ import { ActiveProjects } from "../projects/active.ts";
 import { snapshot } from "../projects/snapshot.ts";
 import { sourceExclusions } from "./manage.ts";
 
+import type { SourceId } from "@fleetfrog/protocol/agent/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const denied = HistoryReply.cases.Denied.make({});
 const held = HistoryReply.cases.Held.make({});
 
-const decodeSourceRequest = Schema.decodeUnknownOption(
-  Schema.Struct({ source: SourceId, version: Schema.optionalKey(Schema.Literal(3)) }),
-);
+const decodeSourceRequest = Schema.decodeUnknownOption(HistorySourceRequest);
 
 class InvalidSource extends Schema.TaggedError<InvalidSource, { readonly brand: unique symbol }>()(
   "InvalidSource",

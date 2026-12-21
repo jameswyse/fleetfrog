@@ -19,6 +19,7 @@ use url::Url;
 
 use crate::config::AgentConfig;
 use crate::process::Cancel;
+use crate::protocol::{ActionUpdate, AgentRequest};
 
 use super::{hub_endpoint, tls};
 use crate::http::open_stream;
@@ -97,11 +98,12 @@ pub struct HubClient {
     state: Arc<Mutex<State>>,
     /// Cancelled once the socket drops.
     pub dropped: Cancel,
+    pub stop_retries: Cancel,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 /// How a response's exit reads: its value, or why it failed.
-fn read_exit(exit: &Value) -> Result<Value, RpcError> {
+pub(crate) fn read_exit(exit: &Value) -> Result<Value, RpcError> {
     if exit.get("_tag").and_then(Value::as_str) == Some("Success") {
         return Ok(exit.get("value").cloned().unwrap_or(Value::Null));
     }
@@ -357,6 +359,7 @@ impl HubClient {
             trace_parent: None,
             outgoing,
             state,
+            stop_retries: dropped.child(),
             dropped,
             tasks: Mutex::new(vec![pinger, writer, reader]),
         })
@@ -367,12 +370,7 @@ impl HubClient {
         self
     }
 
-    fn send_request(
-        &self,
-        tag: &str,
-        payload: Option<Value>,
-        pending: Pending,
-    ) -> Result<(), RpcError> {
+    fn send_request(&self, request: &AgentRequest, pending: Pending) -> Result<(), RpcError> {
         let mut state = self.state.lock().unwrap();
 
         if state.closed {
@@ -380,14 +378,7 @@ impl HubClient {
         }
 
         let id = state.next_id;
-        // Effect's JSON codec writes a request without a payload as null.
-        let mut request = json!({
-            "_tag": "Request",
-            "id": id,
-            "tag": tag,
-            "payload": payload.unwrap_or(Value::Null),
-            "headers": [],
-        });
+        let mut request = request.message(id);
 
         if let Some(parent) = &self.trace_parent {
             request["traceId"] = json!(parent.trace_id);
@@ -402,43 +393,50 @@ impl HubClient {
             .map_err(|_| RpcError::Disconnected)
     }
 
-    /// Sends a request and waits for its result.
-    pub async fn call(&self, tag: &str, payload: Option<Value>) -> Result<Value, RpcError> {
+    async fn call_once(&self, request: &AgentRequest) -> Result<Value, RpcError> {
         let (reply, result) = oneshot::channel();
-
-        self.send_request(tag, payload, Pending::Call(reply))?;
+        self.send_request(request, Pending::Call(reply))?;
         result.await.unwrap_or(Err(RpcError::Disconnected))
     }
 
-    pub async fn report_outcome(&self, tag: &str, payload: Value) -> Result<Value, RpcError> {
-        let first = self.call(tag, Some(payload.clone())).await;
-        if !first
-            .as_ref()
-            .is_err_and(|error| error.is_tagged("StorageUnavailable"))
+    /// Sends a request and waits for its result.
+    pub async fn call(&self, request: AgentRequest) -> Result<Value, RpcError> {
+        let terminal = matches!(
+            request,
+            AgentRequest::ReportAction {
+                update: ActionUpdate::Finished { .. },
+                ..
+            } | AgentRequest::ReportT3CodeUpdate { .. }
+                | AgentRequest::ReportUpdateFailure { .. }
+        );
+        let mut result = self.call_once(&request).await;
+        let mut delay = Duration::from_secs(1);
+        while terminal
+            && result
+                .as_ref()
+                .is_err_and(|error| error.is_tagged("StorageUnavailable"))
         {
-            return first;
+            tokio::select! {
+                biased;
+                () = self.stop_retries.cancelled() => break,
+                next = async {
+                    tokio::time::sleep(delay).await;
+                    self.call_once(&request).await
+                } => result = next,
+            }
+            delay = (delay * 2).min(Duration::from_secs(15));
         }
-
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        let retried = self.call(tag, Some(payload)).await;
-        if retried
-            .as_ref()
-            .is_err_and(|error| error.is_tagged("StorageUnavailable"))
-        {
-            self.dropped.cancel();
-        }
-        retried
+        result
     }
 
     /// Sends a streaming request, whose values and end arrive on the returned channel.
     pub fn stream(
         &self,
-        tag: &str,
-        payload: Value,
+        request: AgentRequest,
     ) -> Result<mpsc::UnboundedReceiver<StreamItem>, RpcError> {
         let (items, received) = mpsc::unbounded_channel();
 
-        self.send_request(tag, Some(payload), Pending::Stream(items))?;
+        self.send_request(&request, Pending::Stream(items))?;
 
         Ok(received)
     }
@@ -469,36 +467,68 @@ mod tests {
             token: "test".into(),
             certificate_pem: None,
         };
+        let (sent, retry) = oneshot::channel();
         let hub = tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
             let failure = json!({"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"StorageUnavailable"}}]});
-            for exit in [
-                failure.clone(),
-                json!({"_tag":"Success"}),
-                failure.clone(),
-                failure,
+            for (update, exit) in [
+                ("Started", failure.clone()),
+                ("Finished", failure.clone()),
+                ("Finished", failure.clone()),
+                ("Finished", json!({"_tag":"Success"})),
+                ("Finished", failure),
             ] {
                 let frame = socket.next().await.unwrap().unwrap();
                 let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
                 assert_eq!(request["tag"], "ReportAction");
                 assert_eq!(request["payload"]["runId"], "r1");
+                assert_eq!(request["payload"]["update"]["_tag"], update);
                 let reply = json!({"_tag":"Exit","requestId":request["id"],"exit":exit});
                 socket.send(Message::text(reply.to_string())).await.unwrap();
             }
-            socket.next().await;
+            let frame = socket.next().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            assert_eq!(request["tag"], "ReportAction");
+            sent.send(()).unwrap();
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                assert_eq!(text.as_str(), r#"{"_tag":"Ping"}"#);
+                socket
+                    .send(Message::text(r#"{"_tag":"Pong"}"#))
+                    .await
+                    .unwrap();
+            }
         });
         let client = HubClient::connect(&config).await.unwrap();
-        let report = || {
-            client.report_outcome(
-                "ReportAction",
-                json!({"runId":"r1","update":{"_tag":"Finished"}}),
-            )
+        let report = |update| {
+            client.call(AgentRequest::ReportAction {
+                run_id: "r1".into(),
+                update,
+            })
         };
-        report().await.unwrap();
+        let finished = ActionUpdate::Finished {
+            outcome: crate::protocol::ActionOutcome::Cancelled,
+            output: Vec::new(),
+        };
+        assert!(
+            report(ActionUpdate::Started)
+                .await
+                .unwrap_err()
+                .is_tagged("StorageUnavailable")
+        );
+        report(finished.clone()).await.unwrap();
         assert!(!client.dropped.is_cancelled());
-        assert!(report().await.unwrap_err().is_tagged("StorageUnavailable"));
-        assert!(client.dropped.is_cancelled());
+        let pending = report(finished);
+        tokio::pin!(pending);
+        tokio::select! {
+            received = retry => received.unwrap(),
+            result = &mut pending => panic!("report ended before retry: {result:?}"),
+        }
+        client.stop_retries.cancel();
+        let stopped = tokio::time::timeout(Duration::from_secs(1), pending)
+            .await
+            .unwrap();
+        assert!(stopped.unwrap_err().is_tagged("StorageUnavailable"));
         client.close().await;
         hub.await.unwrap();
     }

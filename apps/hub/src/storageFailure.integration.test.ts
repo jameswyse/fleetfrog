@@ -1,4 +1,4 @@
-import { DateTime, Effect, Layer, Logger, SubscriptionRef } from "effect";
+import { DateTime, Effect, Layer, Logger, Stream, SubscriptionRef } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer, RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
@@ -11,6 +11,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AgentAuthenticationLive } from "./agents/agentAuthentication.ts";
 import { AgentHandlers } from "./agents/agentHandlers.ts";
+import { AgentSessions } from "./agents/agentSessions.ts";
 import { AuthRoutes } from "./auth/authRoutes.ts";
 import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "./auth/dashboardAuthentication.ts";
@@ -252,4 +253,58 @@ test(
       assert.deepEqual(yield* current, cleanup);
     }).pipe(Effect.provide(services)),
   ),
+);
+
+test(
+  "a confirmed folder creation survives a failed activity write",
+  liveEffect(() => {
+    const logs: string[] = [];
+    const logger = Logger.layer([Logger.map(Logger.formatJson, (line) => logs.push(line))]);
+
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const dashboard = yield* RpcTest.makeClient(DashboardRpcs);
+      const pairing = yield* RpcTest.makeClient(PairingRpcs);
+      const agent = yield* RpcTest.makeClient(AgentRpcs);
+      const path = "/private-folder";
+
+      const { machineId, token } = yield* pairing.Pair({
+        ...(yield* pairingInput),
+        suggestedRoots: [path],
+      });
+
+      const sessions = yield* AgentSessions;
+
+      const commands = yield* sessions.connect({
+        machineId,
+        capabilities: {
+          actions: [],
+          allowedTiers: ["git"],
+          policyReadable: true,
+          createsFolders: true,
+          updatesItself: false,
+          updatesT3Code: false,
+          updatesT3CodeApp: false,
+        },
+      });
+
+      yield* commands.pipe(
+        Stream.runForEach((command) =>
+          command._tag === "CreateFolder"
+            ? agent.ReportFolder(
+                { requestId: command.requestId, outcome: { _tag: "Created" } },
+                { headers: { authorization: "Bearer " + token } },
+              )
+            : Effect.void,
+        ),
+        Effect.forkScoped,
+      );
+
+      yield* sql`alter table hub_events rename to offline_events`;
+      const outcome = yield* dashboard.CreateProjectFolder({ machineId, path });
+      assert.equal(outcome._tag, "Created");
+      assert(logs.some((line) => line.includes("SqlError")));
+      assert(!logs.join("").includes(path));
+    }).pipe(Effect.scoped, Effect.provide([services, logger]));
+  }),
 );

@@ -11,7 +11,6 @@ use std::time::Duration;
 use std::panic::AssertUnwindSafe;
 
 use futures_util::FutureExt;
-use serde_json::json;
 use tokio::sync::Semaphore;
 
 use crate::audit::{self, AuditEntry};
@@ -23,8 +22,8 @@ use crate::output::ActionOutput;
 use crate::paths::{self, DestinationCheck};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{
-    ActionOutcome, ActionRequest, ActionResult, ActionUpdate, BranchAtCommit, InspectionResult,
-    Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed, skipped,
+    ActionOutcome, ActionRequest, ActionResult, ActionUpdate, AgentRequest, BranchAtCommit,
+    InspectionResult, Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed, skipped,
 };
 use crate::scanner::Scanner;
 
@@ -211,14 +210,15 @@ impl ActionRunner {
     }
 
     async fn send(&self, run_id: &str, update: ActionUpdate) {
-        let payload = json!({ "runId": run_id, "update": update });
-        let result = match update {
-            ActionUpdate::Finished { .. } => {
-                self.0.client.report_outcome("ReportAction", payload).await
-            }
-            _ => self.0.client.call("ReportAction", Some(payload)).await,
-        };
-        if let Err(error) = result {
+        if let Err(error) = self
+            .0
+            .client
+            .call(AgentRequest::ReportAction {
+                run_id: run_id.into(),
+                update,
+            })
+            .await
+        {
             crate::log::warning("Could not report an action", error);
         }
     }
@@ -697,12 +697,15 @@ impl ActionRunner {
         };
         // The repository lock is taken first, so a queued action never holds a network slot.
         let lock = self.lock_for(&lock_key);
-        let Some(_repository) = unless_cancelled(cancel, lock.lock()).await else {
+        let Some(repository) = unless_cancelled(cancel, lock.lock()).await else {
             return self.interrupted(run_id, by_owner, &output).await;
         };
-        let _slot = if network {
+        let slot = if network {
             match unless_cancelled(cancel, self.0.slots.clone().acquire_owned()).await {
-                None => return self.interrupted(run_id, by_owner, &output).await,
+                None => {
+                    drop(repository);
+                    return self.interrupted(run_id, by_owner, &output).await;
+                }
                 Some(permit) => permit.ok(),
             }
         } else {
@@ -710,6 +713,7 @@ impl ActionRunner {
         };
 
         if let Some((reason, outcome)) = policy_refusal(tier) {
+            drop((slot, repository));
             return self.refuse(run_id, request, reason, outcome).await;
         }
 
@@ -721,6 +725,7 @@ impl ActionRunner {
 
         // An action that can't stop part-way can still be stopped before it starts.
         if cancel.is_cancelled() {
+            drop((slot, repository));
             return self.interrupted(run_id, by_owner, &output).await;
         }
 
@@ -735,8 +740,7 @@ impl ActionRunner {
             _ = self.report_progress(run_id, &output) => unreachable!("progress reports never end"),
         };
 
-        drop(_slot);
-        drop(_repository);
+        drop((slot, repository));
 
         let Ok(outcome) = performed else {
             return self.interrupted(run_id, by_owner, &output).await;

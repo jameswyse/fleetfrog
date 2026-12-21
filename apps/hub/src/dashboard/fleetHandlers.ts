@@ -13,7 +13,7 @@ import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
-import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
@@ -106,7 +106,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
               machineId,
               machineName: machineLabel(machine),
               path,
-            });
+            }).pipe(
+              Effect.catch(logStorageFailure),
+              Effect.annotateLogs({ event: "ProjectFolderCreated", machineId }),
+            );
           }
 
           return outcome;
