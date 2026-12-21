@@ -101,7 +101,7 @@ If the backup must exclude a project's Domain log, have the owner confirm erasur
 
 If the owner no longer has the request or cannot confirm `Saved`, treat the backup as potentially containing the project. Older backups and separately retained session history can still contain project details.
 
-Stop client writes first. Use the same checkout and lockfile as the installation and a fresh backup directory. The command stops both applications, keeps Postgres running for the dump and leaves the applications offline.
+Stop client writes first. Use the same checkout and lockfile as the installation and a fresh backup directory. The command checks for free space before it touches anything. It saves the hub and runner images first, then stops both applications, keeps Postgres running for the dump and leaves the applications offline. If any step fails, it removes the incomplete backup and starts the applications again if they were running.
 
 ```sh
 pnpm exec bash tools/hosting/host.sh backup "$PRIVATE/backup"
@@ -115,37 +115,22 @@ If resuming the source, run `start`, verify it and then `publish`.
 
 ## Upgrade within v1
 
-Take a stopped backup with the installed checkout. Keep that checkout for recovery. Leave the services stopped and use a clean checkout of the new version on the same machine, with the same manager and installation directory. Check the release notes for migration requirements.
+Prepare the new version while the installed one keeps running. Use a clean checkout of the new version on the same machine, with the same manager and installation directory. Keep the installed checkout for recovery. Check the release notes for migration requirements.
 
 ```sh
 pnpm install --frozen-lockfile
 ```
 
-Repeat the [hub image step](#prepare-the-manager) from the new checkout to replace the local `fleetfrog-hub:v1` tag. Keep the same `DOCKER_HOST` and `FLEETFROG_STATE` settings.
+Repeat the [hub image step](#prepare-the-manager) from the new checkout to replace the local `fleetfrog-hub:v1` tag. Keep the same `DOCKER_HOST` and `FLEETFROG_STATE` settings. The running services keep the image they started with.
+
+Then take a [stopped backup](#back-up-both-applications) with the installed checkout. Leave the services stopped and upgrade from the new checkout.
 
 ```sh
 pnpm exec bash tools/hosting/host.sh upgrade
 pnpm exec bash tools/hosting/host.sh check
 ```
-
-### Reset a v1 trial's old Projects log
-
-The upgrade stops if it finds the old snapshot log. This version cannot migrate that log. A memory trial resets its projects when the hub restarts. For a cluster trial, keep the stopped backup and confirm that the hub and runner are both stopped. Run the following only on the dedicated trial manager after the old log warning. It **erases all projects and runner state**. The hub keeps its users, grants, machines and imported history.
-
-```sh
-pnpm exec docker service ls
-pnpm exec docker exec "$(pnpm exec docker ps -q --filter label=com.docker.swarm.service.name=postgres)" \
-  psql -X -v ON_ERROR_STOP=1 -U postgres -d fleetfrog -1 \
-  -c 'DROP SCHEMA runner CASCADE; CREATE SCHEMA runner AUTHORIZATION fleetfrog_runner;'
-pnpm exec bash tools/hosting/host.sh upgrade
-pnpm exec bash tools/hosting/host.sh check
-```
-
-Recreate projects and links with fresh IDs. Review grant selections and history approvals before publishing. Reusing a name does not reconnect earlier history or permissions. Older backups still contain the original project names, paths and account IDs.
 
 ### Check the upgrade
-
-If the command reports pending project updates, it stopped before changing the installation. Run `start` from the installed checkout and keep the manager private. Wait for the last saved projects and edits to appear. Take another stopped backup in a new directory, then retry the upgrade from the new checkout.
 
 On the first start after migration 0014, the hub uses the runner's list for each owner and checks every listed project against its current state. It saves the projects and marks the import complete in one transaction. Projects stays unavailable until that succeeds. If it remains unavailable, check the runner and database before publishing. An interrupted import retries automatically. A pending edit can also block access to a project and source approval for that owner. Check the hub log for the project ID and let the hub retry. Never clear a pending command by hand.
 

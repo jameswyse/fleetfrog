@@ -243,6 +243,23 @@ if (phase === "owner") {
   } else if (phase === "checkpoint") {
     const { cookie, command } = JSON.parse(input);
     process.stdout.write(digest(await readProject(cookie, command.projectId)));
+  } else if (phase === "rename") {
+    const { cookie, command } = JSON.parse(input);
+    const { name, revision } = await readProject(cookie, command.projectId);
+
+    const edit = {
+      projectId: command.projectId,
+      commandId: randomUUID(),
+      name: name + " Labs",
+      revision,
+    };
+
+    const receipt = await rpc("Rename", edit, { cookie });
+
+    assert.equal(receipt.status, "Saved");
+    assert.equal(receipt.revision, revision + 1);
+    const renamed = await readProject(cookie, command.projectId);
+    assert.equal(renamed.name, edit.name);
   } else {
     assert.equal(phase, "verify");
     const { cookie, token, command } = JSON.parse(input);
