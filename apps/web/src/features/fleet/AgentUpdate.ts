@@ -100,7 +100,7 @@ export class UpdateAgents extends Command.Service<UpdateAgents>()("web/UpdateAge
 }
 
 function changelogUrl(hubVersion: string) {
-  return `https://github.com/jameswyse/fleetfrog/blob/v${hubVersion}/apps/agent-rs/CHANGELOG.md`;
+  return `https://github.com/jameswyse/fleetfrog/blob/v${hubVersion}/apps/agent/CHANGELOG.md`;
 }
 
 function describeVersion(machine: Machine, hubVersion: string) {

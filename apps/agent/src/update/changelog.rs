@@ -1,5 +1,5 @@
 //! What changed in the agent between two versions, from the changelog changesets writes to
-//! `apps/agent-rs/CHANGELOG.md`: a `## <version>` section for each release, with entries such as
+//! `apps/agent/CHANGELOG.md`: a `## <version>` section for each release, with entries such as
 //! `- Fix … ([#36](https://github.com/…))`, or `- de5e2e6: Fix …` in older releases, under a
 //! heading for each kind of change, and continuation lines indented.
 
@@ -21,12 +21,12 @@ pub struct Release {
 
 /// The changelog as released with `version`, on GitHub's site, for people to read.
 pub fn page_url(version: &str) -> String {
-    format!("https://github.com/jameswyse/fleetfrog/blob/v{version}/apps/agent-rs/CHANGELOG.md")
+    format!("https://github.com/jameswyse/fleetfrog/blob/v{version}/apps/agent/CHANGELOG.md")
 }
 
 pub async fn fetch(version: &str) -> Result<String, String> {
     let url = Url::parse(&format!(
-        "https://raw.githubusercontent.com/jameswyse/fleetfrog/v{version}/apps/agent-rs/CHANGELOG.md"
+        "https://raw.githubusercontent.com/jameswyse/fleetfrog/v{version}/apps/agent/CHANGELOG.md"
     ))
     .map_err(|error| error.to_string())?;
     let body = http::get(&url).await.map_err(|error| error.to_string())?;
@@ -168,7 +168,7 @@ pub fn summarise(releases: &[Release], limit: usize) -> (Vec<String>, usize) {
 mod tests {
     use super::*;
 
-    const CHANGELOG: &str = "# @fleetfrog/agent-rs
+    const CHANGELOG: &str = "# @fleetfrog/agent
 
 ## 0.4.0
 

@@ -292,7 +292,7 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2
 
-  apps/agent-rs: {}
+  apps/agent: {}
 
   apps/cli:
     devDependencies:

@@ -35,7 +35,7 @@ import {
 import type { ChildProcess } from "node:child_process";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
-export const agentBinary = path.join(repository, "apps/agent-rs/dist/fleetfrog");
+export const agentBinary = path.join(repository, "apps/agent/dist/fleetfrog");
 
 export async function freePort(): Promise<number> {
   const server = createServer();

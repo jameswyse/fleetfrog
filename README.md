@@ -90,15 +90,15 @@ The agent also needs a Rust toolchain, which `rustup` installs. pnpm vendors the
 
 ```sh
 pnpm install
-pnpm --filter @fleetfrog/agent-rs build
-apps/agent-rs/dist/fleetfrog --version
+pnpm --filter @fleetfrog/agent build
+apps/agent/dist/fleetfrog --version
 ```
 
 A build from source never updates itself, so a release can't replace your own changes. Pull and build again to update it.
 
 ## Develop
 
-Install Git, [pnpm](https://pnpm.io/installation) 12.24.0, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent-rs/rust-toolchain.toml`.
+Install Git, [pnpm](https://pnpm.io/installation) 12.24.0, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent/rust-toolchain.toml`.
 
 Start with a fresh PostgreSQL 17 database. As the database administrator, run these commands in the new database using `psql`. The password prompt keeps the password out of shell history.
 
@@ -126,15 +126,15 @@ Open the dashboard URL printed by Vite, normally `http://localhost:5173`. Vite p
 To populate the dashboard, build the native agent in another terminal:
 
 ```sh
-pnpm --filter @fleetfrog/agent-rs build
+pnpm --filter @fleetfrog/agent build
 ```
 
 In the dashboard, open **Settings › Fleet › Pair a machine** and create a pairing code. Use only the part of the pairing command beginning with `ffp1_` in place of `<pairing-string>`.
 
 ```sh
 export FLEETFROG_INSTANCE=dev
-apps/agent-rs/dist/fleetfrog pair <pairing-string>
-apps/agent-rs/dist/fleetfrog run
+apps/agent/dist/fleetfrog pair <pairing-string>
+apps/agent/dist/fleetfrog run
 ```
 
 Choose repository folders under the machine's settings. The `dev` instance has separate pairing, policy, and logs, so it can run alongside an installed agent. Both instances still act on the same files and share trash. For disposable repositories, use `pnpm test:e2e:serve` instead.

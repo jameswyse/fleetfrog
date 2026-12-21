@@ -1,7 +1,7 @@
 ---
 "@fleetfrog/hub": major
 "@fleetfrog/web": major
-"@fleetfrog/agent-rs": major
+"@fleetfrog/agent": major
 "@fleetfrog/site": major
 ---
 

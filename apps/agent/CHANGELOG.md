@@ -1,4 +1,4 @@
-# @fleetfrog/agent-rs
+# @fleetfrog/agent
 
 ## 0.11.4
 

@@ -4,7 +4,7 @@ Every package shares one version, which [changesets](https://github.com/changese
 
 Agents update to their hub's version and never past it, so every release ships the hub image and the agent binaries together, even when only one of them changed. `fleetfrog update` and the dashboard's update buttons download the agent from the GitHub release named after the hub's version.
 
-To show what changed, `fleetfrog update` reads `apps/agent-rs/CHANGELOG.md` at the hub's version tag from GitHub and lists each `## <version>` section after the installed version. The dashboard links to the same file. Updates still work if the changelog moves or changes format, but `fleetfrog update` can no longer list the changes, and a move also breaks the dashboard's link.
+To show what changed, `fleetfrog update` reads `apps/agent/CHANGELOG.md` at the hub's version tag from GitHub and lists each `## <version>` section after the installed version. The dashboard links to the same file. Updates still work if the changelog moves or changes format, but `fleetfrog update` can no longer list the changes, and a move also breaks the dashboard's link.
 
 ## Versions
 
@@ -54,7 +54,7 @@ The private key is the repository secret `RELEASE_SIGNING_KEY`, which holds the 
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse
 ```
 
-It's embedded in [`install.sh`](../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent-rs/src/update/signature.rs`](../apps/agent-rs/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret stops the GitHub release and leaves the moving image tags unchanged.
+It's embedded in [`install.sh`](../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent/src/update/signature.rs`](../apps/agent/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret stops the GitHub release and leaves the moving image tags unchanged.
 
 Keep a backup of the private key. If it's lost, agents already installed can't check a release signed with a new key, so they can't update themselves until they're installed again with the install script that carries the new key.
 

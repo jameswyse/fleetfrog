@@ -25,7 +25,7 @@ let environment: Awaited<ReturnType<typeof startEnvironment>> | undefined;
 try {
   await runCommand(
     pnpmPath,
-    ["build", "--filter=@fleetfrog/web", "--filter=@fleetfrog/agent-rs"],
+    ["build", "--filter=@fleetfrog/web", "--filter=@fleetfrog/agent"],
     process.env,
     controller.signal,
   );

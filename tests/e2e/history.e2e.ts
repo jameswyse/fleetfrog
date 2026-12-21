@@ -11,7 +11,7 @@ import { button, createProject, linkRepository, testOwner } from "./testOwner.ts
 function importCodex(directory: string, source: string) {
   const home = path.join(directory, "codex");
   mkdirSync(path.join(home, "sessions"), { recursive: true });
-  const log = readFileSync("apps/agent-rs/tests/fixtures/codex.jsonl", "utf8");
+  const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
   writeFileSync(
     path.join(home, "sessions/example.jsonl"),
     log.replaceAll("/orchard/api", fixturePaths(directory).clean),
