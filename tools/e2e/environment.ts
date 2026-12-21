@@ -210,12 +210,12 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       FLEETFROG_DATABASE_URL: database.url,
     };
 
-    const startHub = async (env: NodeJS.ProcessEnv) => {
+    const startHub = async () => {
       const hub = start(
         "hub",
         process.execPath,
         ["--import", "./tools/e2e/testHubFetch.ts", "apps/hub/src/main.ts"],
-        env,
+        hubEnvironment,
       );
 
       const deadline = Date.now() + 30_000;
@@ -252,7 +252,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       return hub;
     };
 
-    const hub = await startHub(hubEnvironment);
+    const hub = await startHub();
 
     await withDashboard(
       url,
@@ -364,7 +364,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       }
 
       await stop(hub);
-      await startHub(hubEnvironment);
+      await startHub();
     }
 
     return { directory, url, close };
