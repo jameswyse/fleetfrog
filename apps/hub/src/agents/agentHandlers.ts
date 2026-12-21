@@ -6,7 +6,6 @@ import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { ProjectIconStore } from "../catalogue/projectIconStore.ts";
 import { HistoryIngest } from "../history/ingest.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { T3CodeUpdates } from "../t3Code/t3CodeUpdates.ts";
@@ -15,7 +14,6 @@ import { AgentUpdates } from "./agentUpdates.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 
-const isScanReport = Schema.is(ScanReport);
 const isActionUpdate = Schema.is(ActionUpdate);
 
 export const AgentHandlers = AgentRpcs.toLayer(
@@ -24,7 +22,6 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const checkouts = yield* CheckoutStore;
-    const icons = yield* ProjectIconStore;
     const feed = yield* FleetFeed;
     const dispatcher = yield* ActionDispatcher;
     const folders = yield* FolderRequests;
@@ -50,10 +47,6 @@ export const AgentHandlers = AgentRpcs.toLayer(
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;
 
-          if (!isScanReport(report)) {
-            return yield* Effect.logWarning(`Ignored a report this hub can't read: ${report._tag}`);
-          }
-
           yield* ScanReport.match(report, {
             Discovery: ({ checkouts: inventory, roots, completedAt }) =>
               checkouts
@@ -69,7 +62,6 @@ export const AgentHandlers = AgentRpcs.toLayer(
               machines
                 .recordT3Code({ machineId: id, status })
                 .pipe(Effect.andThen(t3CodeUpdates.reported({ machineId: id, status }))),
-            ProjectIcons: ({ icons: files }) => icons.replace({ machineId: id, icons: files }),
             Status: ({ changed, removedPaths, completedAt }) =>
               checkouts
                 .apply({ machineId: id, changed, removedPaths })

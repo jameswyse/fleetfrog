@@ -8,7 +8,7 @@ import { MachineId, MachineInfo, MachineKind, SystemUsage } from "./machine.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
-import { IntegrationSettings, ProjectIcon, T3CodeStatus } from "./t3Code.ts";
+import { IntegrationSettings, T3CodeStatus } from "./t3Code.ts";
 import { T3CodeReleases, T3CodeUpdate } from "./t3CodeUpdate.ts";
 import { TrashedCheckout } from "./trash.ts";
 
@@ -65,7 +65,6 @@ export const Repository = Schema.Struct({
   identity: RepositoryIdentity,
   name: Schema.String,
   label: Schema.String,
-  icon: Schema.NullOr(ProjectIcon),
   checkouts: Schema.Array(MachineCheckout),
 });
 export type Repository = typeof Repository.Type;

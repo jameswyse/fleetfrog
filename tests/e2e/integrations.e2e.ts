@@ -23,10 +23,9 @@ test("[deterministic] T3 Code projects, threads and busy-action confirmation com
 
   try {
     await screen.getByRole("switch", { name: "Read T3 Code", exact: true }).click();
-    await screen.getByRole("switch", { name: "Project names and icons", exact: true }).click();
     await expect
       .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-      .toEqual({ enabled: true, projectAppearance: true, discoverProjects: false });
+      .toEqual({ enabled: true, discoverProjects: false });
     await withDashboard(url, (client) => client.Refresh({ target: { _tag: "All" } }));
     await expect
       .poll(async () =>
@@ -38,17 +37,18 @@ test("[deterministic] T3 Code projects, threads and busy-action confirmation com
       )
       .toEqual(["E2E T3 project", "E2E non-Git project"]);
     await expect(
-      screen.getByRole("heading", { name: "Projects without a repository", exact: true }),
+      screen.getByRole("heading", { name: "T3 Code projects without a repository", exact: true }),
     ).toBeVisible();
     await expect.poll(() => browser.locator("main").textContent()).toContain("E2E non-Git project");
     await app.open("/");
     await screen
       .getByRole("searchbox", { name: "Search repositories", exact: true })
       .fill("t3-project");
-    const row = screen.getByRole("row", { name: /^E2E T3 project / });
+    const row = screen.getByRole("row", { name: /^t3-project / });
     await expect(row).toContainText("Working");
     await row.getByRole("button", { name: /main/ }).click();
     await expect(screen.getByRole("complementary")).toContainText("E2E coding thread");
+    await expect(screen.getByRole("tab", { name: /T3 Code/ })).toHaveCount(0);
     await switchBranch(screen, "feature/e2e");
 
     const dialog = screen.getByRole("dialog", {
@@ -67,7 +67,7 @@ test("[deterministic] T3 Code projects, threads and busy-action confirmation com
       client
         .UpdateIntegrations({
           integrations: {
-            t3Code: { enabled: false, projectAppearance: false, discoverProjects: false },
+            t3Code: { enabled: false, discoverProjects: false },
           },
         })
         .pipe(Effect.asVoid),
@@ -76,7 +76,7 @@ test("[deterministic] T3 Code projects, threads and busy-action confirmation com
   }
 });
 
-test("[deterministic] T3 Code discovers a real checkout outside the configured project folders", async ({
+test("[deterministic] T3 Code discovers a real checkout outside the configured repository folders", async ({
   app,
   screen,
 }) => {
@@ -86,21 +86,15 @@ test("[deterministic] T3 Code discovers a real checkout outside the configured p
   git(checkout, "init", "--initial-branch=main");
   git(checkout, "config", "user.name", "FleetFrog E2E");
   git(checkout, "config", "user.email", "e2e@example.test");
-  writeFileSync(path.join(checkout, "README.md"), "Outside the project folders\n");
+  writeFileSync(path.join(checkout, "README.md"), "Outside the repository folders\n");
   git(checkout, "add", ".");
   git(checkout, "commit", "-m", "T3 discovery fixture");
   const database = new DatabaseSync(path.join(directory, "t3code/userdata/statev2.sqlite"));
 
   try {
     database
-      .prepare("INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL, 0, ?, NULL)")
-      .run(
-        "e2e-outside",
-        "E2E external project",
-        checkout,
-        JSON.stringify({ kind: "lucide", name: "sparkles", color: "amber" }),
-        new Date().toISOString(),
-      );
+      .prepare("INSERT INTO projection_projects VALUES (?, ?, ?, NULL)")
+      .run("e2e-outside", "E2E external project", checkout);
   } finally {
     database.close();
   }
@@ -116,22 +110,21 @@ test("[deterministic] T3 Code discovers a real checkout outside the configured p
   try {
     await app.open("/settings/integrations/t3-code");
     await screen.getByRole("switch", { name: "Read T3 Code", exact: true }).click();
-    await screen.getByRole("switch", { name: "Project names and icons", exact: true }).click();
     await screen
-      .getByRole("switch", { name: "Find projects outside project folders", exact: true })
+      .getByRole("switch", { name: "Find repositories through T3 Code", exact: true })
       .click();
     await expect
       .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-      .toEqual({ enabled: true, projectAppearance: true, discoverProjects: true });
+      .toEqual({ enabled: true, discoverProjects: true });
     await withDashboard(url, (client) => client.Refresh({ target: { _tag: "All" } }));
     await expect.poll(hasCheckout).toBe(true);
     await app.open("/");
     await screen
       .getByRole("searchbox", { name: "Search repositories", exact: true })
       .fill("t3-outside-project");
-    await expect(screen.getByRole("row", { name: /^E2E external project / })).toBeVisible();
+    await expect(screen.getByRole("row", { name: /^t3-outside-project / })).toBeVisible();
     expect(readFileSync(path.join(checkout, "README.md"), "utf8")).toBe(
-      "Outside the project folders\n",
+      "Outside the repository folders\n",
     );
     expect(git(checkout, "status", "--porcelain")).toBe("");
   } finally {
@@ -139,7 +132,7 @@ test("[deterministic] T3 Code discovers a real checkout outside the configured p
       Effect.gen(function* () {
         yield* client.UpdateIntegrations({
           integrations: {
-            t3Code: { enabled: false, projectAppearance: false, discoverProjects: false },
+            t3Code: { enabled: false, discoverProjects: false },
           },
         });
         yield* client.Refresh({ target: { _tag: "All" } });

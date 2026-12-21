@@ -54,7 +54,7 @@ function checkout(path: string, identity: RepositoryIdentity) {
     originUrl: null,
     directoryName: path.split("/").at(-1) ?? path,
     worktree: { _tag: "Main" },
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     status: { _tag: "Failed", message: "not read in this test" },
     github: null,
     scannedAt: pairedAt,
@@ -158,7 +158,7 @@ describe("buildFleet", () => {
     );
   });
 
-  test("labels a repository with its owner only when another shares its name", () => {
+  test("adds the owner and then the host only when repository labels would collide", () => {
     const remote = (host: string, path: string) =>
       ({
         _tag: "Remote",
@@ -189,6 +189,14 @@ describe("buildFleet", () => {
           machineId: laptop,
           checkout: checkout("/home/dev/shop", remote("github.com", "acme/shop")),
         },
+        {
+          machineId: laptop,
+          checkout: checkout("/home/dev/mirror", remote("github.acme.test", "acme/shop")),
+        },
+        {
+          machineId: laptop,
+          checkout: checkout("/home/dev/site", remote("github.com", "acme/site")),
+        },
       ],
       hubVersion: "0.1.0",
       updates: new Map(),
@@ -207,7 +215,9 @@ describe("buildFleet", () => {
         ["DHF", "airteamaus/DHF"],
         ["dhf", "dhf (abc1234)"],
         ["dhf", "jameswyse/dhf"],
-        ["shop", "shop"],
+        ["shop", "github.acme.test/acme/shop"],
+        ["shop", "github.com/acme/shop"],
+        ["site", "site"],
       ],
     );
   });
@@ -216,20 +226,6 @@ describe("buildFleet", () => {
     const shop: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/shop" };
     const site: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/site" };
     const blog: RepositoryIdentity = { _tag: "Remote", host: "github.com", path: "acme/blog" };
-
-    const project = (options: {
-      readonly title: string;
-      readonly path: string;
-      readonly updatedAt: string;
-      readonly icon?: T3CodeProject["icon"];
-    }) => ({
-      id: options.title,
-      title: options.title,
-      path: options.path,
-      icon: options.icon ?? null,
-      autoPull: false,
-      updatedAt: DateTime.makeUnsafe(options.updatedAt),
-    });
 
     const withProjects = (
       id: MachineId,
@@ -257,20 +253,11 @@ describe("buildFleet", () => {
       buildFleet({
         machines: [
           withProjects(laptop, "laptop", [
-            project({
-              title: "Storefront",
-              path: "/home/dev/shop",
-              updatedAt: "2026-09-03T00:00:00Z",
-              icon: { _tag: "Lucide", name: "store", color: "amber" },
-            }),
-            project({ title: "Blog", path: "/home/dev/site", updatedAt: "2026-09-01T00:00:00Z" }),
+            { id: "shop", title: "Storefront", path: "/home/dev/shop" },
+            { id: "site", title: "Blog", path: "/home/dev/site" },
           ]),
           withProjects(desktop, "desktop", [
-            project({
-              title: "Shop",
-              path: "/home/dev/code/shop",
-              updatedAt: "2026-09-02T00:00:00Z",
-            }),
+            { id: "shop", title: "Shop", path: "/home/dev/code/shop" },
           ]),
         ],
         checkouts: [
@@ -289,22 +276,9 @@ describe("buildFleet", () => {
         integrations,
       });
 
-    test("names each repository after its most recently changed project, keeping names apart", () => {
-      const fleet = build(defaultIntegrationSettings);
-
-      assert.deepEqual(
-        fleet.repositories.map(({ label, icon }) => [label, icon]),
-        [
-          ["blog", null],
-          ["Blog (site)", null],
-          ["Storefront", { _tag: "Lucide", name: "store", color: "amber" }],
-        ],
-      );
-    });
-
-    test("leaves names, icons and machines' readings alone while it's off", () => {
+    test("hides machine readings while it's off", () => {
       const fleet = build({
-        t3Code: { enabled: false, projectAppearance: true, discoverProjects: true },
+        t3Code: { enabled: false, discoverProjects: true },
       });
 
       assert.deepEqual(
@@ -317,10 +291,8 @@ describe("buildFleet", () => {
       );
     });
 
-    test("keeps repository names while project names and icons are turned off", () => {
-      const fleet = build({
-        t3Code: { enabled: true, projectAppearance: false, discoverProjects: true },
-      });
+    test("keeps repository names and sort order when T3 Code reports titles", () => {
+      const fleet = build(defaultIntegrationSettings);
 
       assert.deepEqual(
         fleet.repositories.map(({ label }) => label),

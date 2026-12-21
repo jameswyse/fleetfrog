@@ -168,16 +168,6 @@ pub fn relative(from: &str, to: &str) -> String {
     parts.join("/")
 }
 
-/// The file's extension including its dot, or empty, as `path.extname` does.
-pub fn extname(path: &str) -> String {
-    let name = basename(path);
-
-    match name.rfind('.') {
-        Some(index) if index > 0 => name[index..].to_string(),
-        _ => String::new(),
-    }
-}
-
 /// Expands a leading `~` against the machine's home directory.
 pub fn expand_home(path: &str, home: &str) -> String {
     if path == "~" {
@@ -292,11 +282,11 @@ pub enum ArchiveFolderCheck {
     Valid(String),
     NotAbsolute,
     Hidden,
-    /// The archive would hold a project folder, which discovery would then stop searching.
-    ContainsProjectFolder,
+    /// The archive would hold a repository folder, which discovery would then stop searching.
+    ContainsRepositoryFolder,
 }
 
-/// Checks the Archive folder against this machine's project folders. Returns it expanded.
+/// Checks the Archive folder against this machine's repository folders. Returns it expanded.
 pub fn check_archive_folder(folder: &str, home: &str, roots: &[String]) -> ArchiveFolderCheck {
     let path = match check_folder_path(folder, home) {
         FolderPathCheck::Valid(path) => path,
@@ -308,7 +298,7 @@ pub fn check_archive_folder(folder: &str, home: &str, roots: &[String]) -> Archi
         .iter()
         .any(|candidate| is_within(&expand_home(candidate, home), &path))
     {
-        ArchiveFolderCheck::ContainsProjectFolder
+        ArchiveFolderCheck::ContainsRepositoryFolder
     } else {
         ArchiveFolderCheck::Valid(path)
     }
@@ -319,7 +309,7 @@ fn last_segment(path: &str) -> &str {
 }
 
 /// Where archiving the checkout at `path` moves it: the same path below the Archive folder as it
-/// has below its project folder, or its folder name when it's in none of them.
+/// has below its repository folder, or its folder name when it's in none of them.
 pub fn archive_destination(path: &str, archive: &str, home: &str, roots: &[String]) -> String {
     let root = roots
         .iter()
@@ -338,8 +328,8 @@ pub fn archive_destination(path: &str, archive: &str, home: &str, roots: &[Strin
 }
 
 /// Where unarchiving the checkout at `path` moves it: back where it was archived from when that is
-/// still inside a project folder, or else the same path below the first project folder as it has
-/// below the Archive folder. None when the machine has no project folders.
+/// still inside a repository folder, or else the same path below the first repository folder as it has
+/// below the Archive folder. None when the machine has no repository folders.
 pub fn unarchive_destination(
     path: &str,
     original_path: Option<&str>,
@@ -386,8 +376,6 @@ mod tests {
         assert_eq!(basename("/a/b/"), "b");
         assert_eq!(relative("/a/b", "/a/b/c/d"), "c/d");
         assert_eq!(relative("/a/b", "/a/x"), "../x");
-        assert_eq!(extname("/a/favicon.SVG"), ".SVG");
-        assert_eq!(extname("/a/.hidden"), "");
     }
 
     #[test]
@@ -469,7 +457,7 @@ mod tests {
         );
         assert_eq!(
             check_archive_folder("~", "/h", &roots),
-            ArchiveFolderCheck::ContainsProjectFolder
+            ArchiveFolderCheck::ContainsRepositoryFolder
         );
     }
 }

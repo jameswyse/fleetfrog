@@ -1,16 +1,16 @@
 import { summariseCheckout } from "./checkoutSummary.ts";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
-import type {
-  ProjectGroup,
-  ProjectLayout,
-  ProjectSort,
-} from "@fleetfrog/protocol/domain/projectLayout";
 import type { RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import type {
+  RepositoryGroup,
+  RepositoryLayout,
+  RepositorySort,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 
 export type ProjectSection =
   | { readonly _tag: "Pinned" }
-  | { readonly _tag: "Group"; readonly group: ProjectGroup }
+  | { readonly _tag: "Group"; readonly group: RepositoryGroup }
   | { readonly _tag: "Owner"; readonly owner: string; readonly identity: RepositoryIdentity }
   | { readonly _tag: "Rest"; readonly title: string };
 
@@ -69,11 +69,11 @@ const sortKeys = {
   name: () => 0,
   updated: (repository) => -(latestCommitAt(repository) ?? 0),
   attention: attentionRank,
-} satisfies Record<ProjectSort, (repository: Repository) => number>;
+} satisfies Record<RepositorySort, (repository: Repository) => number>;
 
 export function sortRepositories(
   repositories: ReadonlyArray<Repository>,
-  sort: ProjectSort,
+  sort: RepositorySort,
 ): ReadonlyArray<Repository> {
   const keyOf = sortKeys[sort];
   const keys = new Map(repositories.map((repository) => [repository.key, keyOf(repository)]));
@@ -101,30 +101,30 @@ function ownerSectionId(identity: RepositoryIdentity) {
     : "owner:none";
 }
 
-export function groupSectionId(group: Pick<ProjectGroup, "id">): string {
+export function groupSectionId(group: Pick<RepositoryGroup, "id">): string {
   return `group:${group.id}`;
 }
 
 export const pinnedSectionId = "pinned";
 
 export function groupOf(
-  layout: ProjectLayout,
+  layout: RepositoryLayout,
   repository: Pick<Repository, "key">,
-): ProjectGroup | null {
+): RepositoryGroup | null {
   return layout.groups.find(({ repositories }) => repositories.includes(repository.key)) ?? null;
 }
 
 export const restSectionId = "rest";
 
 export function homeSectionId(
-  layout: ProjectLayout,
+  layout: RepositoryLayout,
   repository: Pick<Repository, "identity">,
 ): string {
   return layout.groupByOwner ? ownerSectionId(repository.identity) : restSectionId;
 }
 
 export function sectionIdOf(
-  layout: ProjectLayout,
+  layout: RepositoryLayout,
   repository: Pick<Repository, "key" | "identity">,
 ): string {
   if (layout.pinned.includes(repository.key)) {
@@ -184,7 +184,7 @@ function ownerSections(repositories: ReadonlyArray<Repository>) {
 
 export function arrangeProjects(options: {
   readonly repositories: ReadonlyArray<Repository>;
-  readonly layout: ProjectLayout;
+  readonly layout: RepositoryLayout;
   readonly matches: (repository: Repository) => boolean;
   readonly filtering: boolean;
   readonly searching: boolean;

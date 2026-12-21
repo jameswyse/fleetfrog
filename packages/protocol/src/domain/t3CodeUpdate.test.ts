@@ -35,7 +35,6 @@ function status(options: {
       projects: [],
       threads: (options.threads ?? []).map((state, index) => ({
         id: `thread-${index}`,
-        projectId: "project",
         title: "Thread",
         path: "/home/dev/Projects/shop",
         worktree: false,

@@ -19,7 +19,7 @@ import { useStartBatch } from "../actions/useStartBatch.ts";
 import { GroupDialog } from "./GroupDialog.tsx";
 import { moveToGroup, setPinned } from "./layoutChanges.ts";
 import { groupOf } from "./projectLayout.ts";
-import { changeProjectLayout, useProjectLayout } from "./projectLayoutStore.ts";
+import { changeRepositoryLayout, useRepositoryLayout } from "./projectLayoutStore.ts";
 
 import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
 
@@ -32,7 +32,7 @@ export function RepositoryActions({
 }) {
   const [dialog, setDialog] = useState<"pull" | "clone" | "group" | null>(null);
   const { start, pending, failure } = useStartBatch();
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const pinned = layout.pinned.includes(repository.key);
   const current = groupOf(layout, repository);
 
@@ -81,7 +81,7 @@ export function RepositoryActions({
               icon={pinned ? <PinOffIcon /> : <PinIcon />}
               onClick={() => {
                 close();
-                void changeProjectLayout((previous) =>
+                void changeRepositoryLayout((previous) =>
                   setPinned(previous, repository.key, !pinned),
                 );
               }}
@@ -101,7 +101,7 @@ export function RepositoryActions({
                     aria-pressed={member}
                     onClick={() => {
                       close();
-                      void changeProjectLayout((previous) =>
+                      void changeRepositoryLayout((previous) =>
                         moveToGroup(previous, repository.key, member ? null : group.id),
                       );
                     }}

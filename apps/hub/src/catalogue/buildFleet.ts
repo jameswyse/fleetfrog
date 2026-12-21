@@ -1,5 +1,3 @@
-import { DateTime } from "effect";
-
 import { Connection } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -9,7 +7,7 @@ import type { Fleet, MachineCheckout, Repository } from "@fleetfrog/protocol/dom
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import type { IntegrationSettings, T3CodeProject } from "@fleetfrog/protocol/domain/t3Code";
+import type { IntegrationSettings } from "@fleetfrog/protocol/domain/t3Code";
 import type { T3CodeReleases, T3CodeUpdate } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 
 import type { OnlineAgent } from "../agents/agentSessions.ts";
@@ -38,104 +36,48 @@ function repositoryName(checkouts: CheckoutGroup) {
   );
 }
 
-function qualifier(identity: Repository["identity"]) {
+function qualifiedName({ name, identity }: Pick<Repository, "name" | "identity">) {
   if (identity._tag === "RootCommit") {
-    return identity.sha.slice(0, 7);
+    return `${name} (${identity.sha.slice(0, 7)})`;
   }
 
   const owner = identity.path.split("/").slice(0, -1);
 
-  return (owner.at(-1) === "_git" ? owner.slice(0, -1) : owner).join("/");
+  if (owner.at(-1) === "_git") {
+    owner.pop();
+  }
+
+  return [...owner, name].join("/");
 }
 
 function labelsFor(repositories: ReadonlyArray<Omit<Repository, "label">>) {
-  const counts = new Map<string, number>();
+  const byName = Map.groupBy(repositories, ({ name }) => name.toLowerCase());
 
-  for (const { name } of repositories) {
-    counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
-  }
+  const byLabel = Map.groupBy(repositories, (repository) =>
+    byName.get(repository.name.toLowerCase())?.length === 1
+      ? repository.name
+      : qualifiedName(repository),
+  );
 
-  return new Map(
-    repositories.map(({ key, identity, name }) => {
-      if ((counts.get(name.toLowerCase()) ?? 0) < 2) {
-        return [key, name];
-      }
+  const labels = new Map<RepositoryKey, string>();
 
-      return [
+  for (const [label, matches] of byLabel) {
+    for (const { key, identity } of matches) {
+      labels.set(
         key,
-        identity._tag === "Remote"
-          ? `${qualifier(identity)}/${name}`
-          : `${name} (${qualifier(identity)})`,
-      ];
-    }),
-  );
-}
-
-function t3CodeProjects(
-  machines: ReadonlyArray<MachineRecord>,
-  checkouts: ReadonlyArray<MachineCheckout>,
-) {
-  const byMachine = new Map(
-    machines.map((machine) => [
-      machine.id,
-      new Map(
-        machine.t3Code?.reading._tag === "Read"
-          ? machine.t3Code.reading.projects.map((project) => [project.path, project])
-          : [],
-      ),
-    ]),
-  );
-
-  const chosen = new Map<RepositoryKey, T3CodeProject>();
-
-  for (const { machineId, checkout } of checkouts) {
-    const project = byMachine.get(machineId)?.get(checkout.path);
-    const key = repositoryKey(checkout.identity);
-    const current = chosen.get(key);
-
-    if (
-      project !== undefined &&
-      (current === undefined || DateTime.isGreaterThan(project.updatedAt, current.updatedAt))
-    ) {
-      chosen.set(key, project);
+        matches.length > 1 && identity._tag === "Remote"
+          ? `${identity.host}/${identity.path}`
+          : label,
+      );
     }
   }
 
-  return chosen;
-}
-
-function withProjectTitles(
-  labels: ReadonlyMap<RepositoryKey, string>,
-  projects: ReadonlyMap<RepositoryKey, T3CodeProject>,
-) {
-  const shown = new Map(
-    [...labels].map(([key, label]) => [key, projects.get(key)?.title ?? label] as const),
-  );
-
-  const counts = new Map<string, number>();
-
-  for (const label of shown.values()) {
-    counts.set(label.toLowerCase(), (counts.get(label.toLowerCase()) ?? 0) + 1);
-  }
-
-  return new Map(
-    [...shown].map(([key, label]) => {
-      const title = projects.get(key)?.title;
-
-      return [
-        key,
-        title !== undefined && (counts.get(label.toLowerCase()) ?? 0) > 1
-          ? `${title} (${labels.get(key) ?? label})`
-          : label,
-      ];
-    }),
-  );
+  return labels;
 }
 
 function groupRepositories(
   checkouts: ReadonlyArray<MachineCheckout>,
   labels: ReadonlyMap<RepositoryKey, string>,
-  projects: ReadonlyMap<RepositoryKey, T3CodeProject>,
 ) {
   const groups = new Map<RepositoryKey, CheckoutGroup>();
 
@@ -161,14 +103,10 @@ function groupRepositories(
     .map((repository) => ({
       ...repository,
       label: labels.get(repository.key) ?? repository.name,
-      icon: projects.get(repository.key)?.icon ?? null,
     }))
     .toSorted(
       (left, right) =>
-        collator.compare(
-          projects.get(left.key)?.title ?? left.name,
-          projects.get(right.key)?.title ?? right.name,
-        ) || collator.compare(left.label, right.label),
+        collator.compare(left.name, right.name) || collator.compare(left.label, right.label),
     );
 }
 
@@ -217,26 +155,16 @@ export function buildFleet(sources: {
     };
   });
 
-  const projects =
-    t3Code.enabled && t3Code.projectAppearance
-      ? t3CodeProjects(sources.machines, sources.checkouts)
-      : new Map<RepositoryKey, T3CodeProject>();
-
-  const labels = withProjectTitles(
-    labelsFor(groupRepositories(sources.checkouts, new Map(), new Map())),
-    projects,
-  );
+  const labels = labelsFor(groupRepositories(sources.checkouts, new Map()));
 
   const repositories = groupRepositories(
-    sources.checkouts.filter(({ checkout }) => checkout.placement._tag === "Projects"),
+    sources.checkouts.filter(({ checkout }) => checkout.placement._tag === "Repositories"),
     labels,
-    projects,
   );
 
   const archive = groupRepositories(
     sources.checkouts.filter(({ checkout }) => checkout.placement._tag === "Archive"),
     labels,
-    projects,
   );
 
   return {

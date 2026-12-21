@@ -97,11 +97,11 @@ export function describeIssue(issue: T3CodeIssue): string {
   if (issue._tag === "UnreadRecords") {
     const each = issue.machines.length > 1 ? " each" : "";
 
-    return `FleetFrog couldn't read ${plural(issue.count, "record")}${each} in T3 Code on ${names}, so some projects, threads or icons are missing. T3 Code has probably changed how it stores them, and FleetFrog needs updating.`;
+    return `FleetFrog couldn't read ${plural(issue.count, "record")}${each} in T3 Code on ${names}. Some details may be missing. Check for a FleetFrog update.`;
   }
 
   const age = issue.direction === "Newer" ? "a newer" : "an older";
   const remedy = issue.direction === "Newer" ? "FleetFrog needs updating" : "update T3 Code";
 
-  return `T3 Code on ${names} uses ${age} database schema (migration ${issue.schema.migration}) than FleetFrog was built for (migration ${supportedT3CodeSchema.migration}). This is usually fine. If projects, threads or icons look wrong, ${remedy}.`;
+  return `T3 Code on ${names} uses ${age} database schema (migration ${issue.schema.migration}) than FleetFrog was built for (migration ${supportedT3CodeSchema.migration}). This is usually fine. If projects or threads look wrong, ${remedy}.`;
 }

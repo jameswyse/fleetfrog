@@ -4,15 +4,18 @@ import { Effect, Schema } from "effect";
 
 import { requestHub } from "#/rpc/hubConnection.ts";
 import { onSessionChange } from "#/rpc/session.ts";
-import { SavedProjectLayout, unsavedProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
+import {
+  SavedRepositoryLayout,
+  unsavedRepositoryLayout,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import type { HubResult } from "#/rpc/hubConnection.ts";
-import type { ProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
+import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-type LayoutChange = (layout: ProjectLayout) => ProjectLayout;
+type LayoutChange = (layout: RepositoryLayout) => RepositoryLayout;
 
 const maximumAttempts = 5;
-const SavedBroadcast = Schema.Struct({ owner: Schema.String, saved: SavedProjectLayout });
+const SavedBroadcast = Schema.Struct({ owner: Schema.String, saved: SavedRepositoryLayout });
 const decodeBroadcast = Schema.decodeUnknownOption(Schema.toCodecJson(SavedBroadcast));
 const encodeBroadcast = Schema.encodeSync(Schema.toCodecJson(SavedBroadcast));
 
@@ -23,9 +26,9 @@ const switchedViewer: HubResult<void> = {
 
 let owner: string | null = null;
 let generation = 0;
-let confirmed: SavedProjectLayout = unsavedProjectLayout;
+let confirmed: SavedRepositoryLayout = unsavedRepositoryLayout;
 let pending: ReadonlyArray<LayoutChange> = [];
-let shown: ProjectLayout = confirmed.layout;
+let shown: RepositoryLayout = confirmed.layout;
 let queue: Promise<unknown> = Promise.resolve();
 let channel: BroadcastChannel | null = null;
 const listeners = new Set<() => void>();
@@ -44,7 +47,7 @@ function refresh() {
   }
 }
 
-function confirm(saved: SavedProjectLayout, settled?: LayoutChange) {
+function confirm(saved: SavedRepositoryLayout, settled?: LayoutChange) {
   if (saved.revision >= confirmed.revision) {
     confirmed = saved;
   }
@@ -72,9 +75,9 @@ async function persist(change: LayoutChange, startedIn: number) {
     const layout = change(base.layout);
 
     const result = await requestHub((client) =>
-      client.SetProjectLayout({ layout, revision: base.revision }).pipe(
+      client.SetRepositoryLayout({ layout, revision: base.revision }).pipe(
         Effect.map(({ revision }) => ({ _tag: "Saved", saved: { layout, revision } }) as const),
-        Effect.catchTag("ProjectLayoutChanged", ({ current }) =>
+        Effect.catchTag("RepositoryLayoutChanged", ({ current }) =>
           Effect.succeed({ _tag: "Changed", saved: current } as const),
         ),
       ),
@@ -114,7 +117,7 @@ async function persist(change: LayoutChange, startedIn: number) {
   }
 }
 
-export function startProjectLayout(): void {
+export function startRepositoryLayout(): void {
   onSessionChange((state) => {
     if (state._tag !== "Known" || state.session._tag === "SignedOut") {
       return;
@@ -124,20 +127,20 @@ export function startProjectLayout(): void {
     const viewer = session._tag === "SignedIn" ? session.user.id : "open";
 
     if (viewer === owner) {
-      confirm(session.projectLayout);
+      confirm(session.repositoryLayout);
 
       return;
     }
 
     owner = viewer;
     generation += 1;
-    confirmed = session.projectLayout;
+    confirmed = session.repositoryLayout;
     pending = [];
     refresh();
   });
 
   if ("BroadcastChannel" in window) {
-    channel = new BroadcastChannel("fleetfrog.projectLayout");
+    channel = new BroadcastChannel("fleetfrog.repositoryLayout");
 
     channel.addEventListener("message", (event: MessageEvent<unknown>) => {
       const message = decodeBroadcast(event.data);
@@ -149,11 +152,11 @@ export function startProjectLayout(): void {
   }
 }
 
-export function useProjectLayout(): ProjectLayout {
+export function useRepositoryLayout(): RepositoryLayout {
   return useSyncExternalStore(subscribe, () => shown);
 }
 
-export function changeProjectLayout(change: LayoutChange): Promise<HubResult<void>> {
+export function changeRepositoryLayout(change: LayoutChange): Promise<HubResult<void>> {
   const startedIn = generation;
 
   pending = [...pending, change];

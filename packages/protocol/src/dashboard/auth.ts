@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { Preferences } from "../domain/preferences.ts";
-import { SavedProjectLayout } from "../domain/projectLayout.ts";
+import { SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { DisplayName, Email, Password, PasswordAttempt, User } from "../domain/user.ts";
 
 export const TailscaleIdentity = Schema.Struct({
@@ -20,13 +20,13 @@ export const SignInMethods = Schema.Struct({
 export type SignInMethods = typeof SignInMethods.Type;
 
 export const Session = Schema.TaggedUnion({
-  Open: { preferences: Preferences, projectLayout: SavedProjectLayout },
+  Open: { preferences: Preferences, repositoryLayout: SavedRepositoryLayout },
   SignedOut: { methods: SignInMethods },
   SignedIn: {
     methods: SignInMethods,
     user: User,
     preferences: Preferences,
-    projectLayout: SavedProjectLayout,
+    repositoryLayout: SavedRepositoryLayout,
   },
 });
 export type Session = typeof Session.Type;

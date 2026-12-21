@@ -9,10 +9,10 @@ import { cleanupEntry, selectedWorkingTree } from "./support.ts";
 
 const fixtures = fixturePaths(sandboxDirectory());
 
-test("[agent] search the project grid", async ({ app, agent, screen }) => {
+test("[agent] search the repository grid", async ({ app, agent, screen }) => {
   await app.open("/");
   await expect(screen.getByRole("row", { name: /agent-switch-project/ })).toBeVisible();
-  await agent.act("Use the search field to filter the Projects grid to agent-switch-project.");
+  await agent.act("Use the search field to filter the repository grid to agent-switch-project.");
   await expect(screen.getByRole("searchbox", { name: "Search repositories" })).toHaveValue(
     "agent-switch-project",
   );
@@ -45,7 +45,9 @@ test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) 
   expect(
     git(path.join(fixtures.archive, "agent-archive-project"), "branch", "--show-current"),
   ).toBe("main");
-  await agent.act("Unarchive agent-archive-project so it returns to its original project folder.");
+  await agent.act(
+    "Unarchive agent-archive-project so it returns to its original repository folder.",
+  );
   await app.open("/cleanup/archive");
   await expect(screen.getByText(/Checkouts in each machine's Archive folder/)).toBeVisible();
   await expect(entry).toBeHidden();

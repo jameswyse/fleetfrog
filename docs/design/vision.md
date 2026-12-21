@@ -42,15 +42,15 @@ The library keeps versions of published artefacts, including reports, sites, doc
 
 ## What the fleet tells you
 
-Keep the project and machine grid. Let people choose what each cell shows.
+Keep the repository grid on Repos. Let people choose what each cell shows.
 
-| View      | What you can learn                                                                                             |
-| --------- | -------------------------------------------------------------------------------------------------------------- |
-| Readiness | Which machines can work on this project, which tool or skill is missing and which differences are intentional? |
-| Activity  | Where is work running or waiting, and when did each machine last report?                                       |
-| Usage     | Which model, account and client consumed the tokens, and what came out of the work?                            |
-| Storage   | Where are the source files, outputs and backups? Would tidying a checkout remove the only copy?                |
-| Git       | Which checkouts have local work, outstanding pushes or branches to clean up?                                   |
+| View      | What you can learn                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| Readiness | Which machines have the tools and skills this repository needs? Which differences are intentional? |
+| Activity  | Where is work running or waiting, and when did each machine last report?                           |
+| Usage     | Which model, account and client consumed the tokens, and what came out of the work?                |
+| Storage   | Where are the source files, outputs and backups? Would tidying a checkout remove the only copy?    |
+| Git       | Which checkouts have local work, outstanding pushes or branches to clean up?                       |
 
 The same setup can support a laptop for reviewing work, a Mac for CAD and a Linux machine for builds. You can fix a specific mismatch, review a proposed configuration change or ask your existing agent to handle it. FleetFrog leaves operating system provisioning and arbitrary command execution to other tools.
 

@@ -180,7 +180,7 @@ export const Worktree = Schema.TaggedUnion({
 export type Worktree = typeof Worktree.Type;
 
 export const Placement = Schema.TaggedUnion({
-  Projects: {},
+  Repositories: {},
   Archive: {
     originalPath: Schema.NullOr(ReportedText),
     archivedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -196,9 +196,7 @@ export const Checkout = Schema.Struct({
   ),
   directoryName: ReportedText,
   worktree: Worktree,
-  placement: Placement.pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(Placement.cases.Projects.make({}))),
-  ),
+  placement: Placement,
   status: CheckoutStatus,
   github: Schema.NullOr(GithubState),
   scannedAt: Schema.DateTimeUtc,

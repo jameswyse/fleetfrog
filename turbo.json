@@ -59,6 +59,8 @@
     "test:unit": {
       "dependsOn": ["^transit", "typegen"],
       "inputs": [
+        "$TURBO_ROOT$/packages/protocol/package.json",
+        "$TURBO_ROOT$/packages/protocol/src/agent/testWireMessages.ts",
         "$TURBO_ROOT$/tools/e2e/localDocker.ts",
         "$TURBO_ROOT$/tools/e2e/postgres.ts",
         "$TURBO_ROOT$/tools/e2e/withPostgres.ts",

@@ -18,7 +18,7 @@ pub struct ParsedStatus {
     pub stash_count: Count,
 }
 
-const FILE_STATES: [&str; 8] = [".", "M", "T", "A", "D", "R", "C", "U"];
+pub(crate) const FILE_STATES: [&str; 8] = [".", "M", "T", "A", "D", "R", "C", "U"];
 
 fn file_state(code: Option<char>) -> &'static str {
     code.and_then(|code| {
