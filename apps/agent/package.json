@@ -1,5 +1,5 @@
 {
-  "name": "@fleetfrog/agent-rs",
+  "name": "@fleetfrog/agent",
   "version": "0.11.4",
   "private": true,
   "description": "The FleetFrog agent for Linux and macOS.",

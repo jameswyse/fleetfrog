@@ -39,7 +39,7 @@ The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-read
 
 ## Preview and import on the paired machine
 
-After a hub upgrade, [rebuild the trial agent](../../apps/agent-rs/README.md#build-and-install) before uploading. Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
+After a hub upgrade, [rebuild the trial agent](../../apps/agent/README.md#build-and-install) before uploading. Leave the test agent connected. In another terminal, use the same private `trial` directory and the returned `source_id`. Set `folder` to the approved path. The commands below create a synthetic log and an archived copy.
 
 ```sh
 test -n "${trial:?Set trial to the private directory}"
@@ -47,10 +47,10 @@ export FLEETFROG_INSTANCE=dev HOME="$trial/machine" FLEETFROG_CONFIG_DIR="$trial
 export CODEX_HOME="$trial/codex"
 mkdir -p "$CODEX_HOME/sessions" "$CODEX_HOME/archived_sessions"
 jq -c --arg folder "$folder" 'if .payload.cwd then .payload.cwd=$folder else . end' \
-  apps/agent-rs/tests/fixtures/codex.jsonl > "$CODEX_HOME/sessions/example.jsonl"
+  apps/agent/tests/fixtures/codex.jsonl > "$CODEX_HOME/sessions/example.jsonl"
 gzip -c "$CODEX_HOME/sessions/example.jsonl" > "$CODEX_HOME/archived_sessions/copy.jsonl.gz"
-apps/agent-rs/dist/fleetfrog history preview "$source_id"
-apps/agent-rs/dist/fleetfrog history import "$source_id"
+apps/agent/dist/fleetfrog history preview "$source_id"
+apps/agent/dist/fleetfrog history import "$source_id"
 ```
 
 Check the destination, account, tool, project, folder and exclusions. Expect one active session and one duplicate. The preview sends the source ID and the agent's supported history version to the hub. It keeps the local files on the machine. Type `import` to upload the matching history once. Filtering can miss secrets. A normal agent run leaves collection off.
@@ -133,13 +133,13 @@ test -n "${trial:?Set trial to the private directory}"
 export FLEETFROG_INSTANCE=dev HOME="$trial/machine" FLEETFROG_CONFIG_DIR="$trial/config"
 export CLAUDE_CONFIG_DIR="$trial/claude"
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/orchard"
-fixture=apps/agent-rs/tests/fixtures/claude-code.jsonl
+fixture=apps/agent/tests/fixtures/claude-code.jsonl
 native="$(jq -ser 'map(select(.type == "user"))[0].sessionId' "$fixture")"
 jq -c --arg folder "$folder" \
   'walk(if type == "string" and startswith("/orchard/api") then $folder + ltrimstr("/orchard/api") else . end)' \
   "$fixture" > "$CLAUDE_CONFIG_DIR/projects/orchard/$native.jsonl"
-apps/agent-rs/dist/fleetfrog history preview "$claude_source"
-apps/agent-rs/dist/fleetfrog history import "$claude_source"
+apps/agent/dist/fleetfrog history preview "$claude_source"
+apps/agent/dist/fleetfrog history import "$claude_source"
 ```
 
 Expect one active Claude Code session. Confirm the destination, tool and folder before typing `import`. FleetFrog checks for subagent work when you preview and again when you confirm. It skips those sessions, thinking blocks and attachments. If a session starts a subagent after the final check, the hub keeps the history you confirmed. Later imports skip that session. An image-only tool result keeps its link to the call and shows `[omitted]` in place of the image. It checks the working folders and recognised file paths in tool calls. Commands and results can still mention other folders or contain private data.

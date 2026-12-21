@@ -54,7 +54,7 @@ Agents use sandbox configuration, discovery roots, archives, and Linux trash sto
 
 ## Coverage and new tests
 
-Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. History tests grant a reader access, approve a Codex source and search a [synthetic session](../apps/agent-rs/tests/fixtures/codex.jsonl) imported by the paired agent.
+Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. History tests grant a reader access, approve a Codex source and search a [synthetic session](../apps/agent/tests/fixtures/codex.jsonl) imported by the paired agent.
 
 The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
 

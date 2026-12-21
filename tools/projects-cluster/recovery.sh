@@ -3,7 +3,7 @@ source tools/hosting/test-managers.sh
 source tools/hosting/services.sh
 
 archive=${2:?Supply the hub image archive}
-[[ -s $archive && -x apps/agent-rs/dist/fleetfrog ]] || fail "Build the hub image and Rust agent first."
+[[ -s $archive && -x apps/agent/dist/fleetfrog ]] || fail "Build the hub image and Rust agent first."
 
 host() {
   bash tools/hosting/host.sh "$@"
@@ -18,7 +18,7 @@ machines() {
 }
 
 copy_agent() {
-  docker exec -i "$(task_id Hub)" sh -ec 'umask 077; cat > /tmp/fleetfrog; chmod 700 /tmp/fleetfrog' < apps/agent-rs/dist/fleetfrog
+  docker exec -i "$(task_id Hub)" sh -ec 'umask 077; cat > /tmp/fleetfrog; chmod 700 /tmp/fleetfrog' < apps/agent/dist/fleetfrog
 }
 
 run_agent() {

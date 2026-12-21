@@ -207,7 +207,7 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
     throw new Error("The dashboard has no pairing command.");
   }
 
-  execFileSync(path.resolve("apps/agent-rs/dist/fleetfrog"), ["pair", invitation], {
+  execFileSync(path.resolve("apps/agent/dist/fleetfrog"), ["pair", invitation], {
     env: inheritedEnvironment({
       FLEETFROG_INSTANCE: "e2e",
       FLEETFROG_CONFIG_DIR: path.join(directory, "paired-agent-config"),

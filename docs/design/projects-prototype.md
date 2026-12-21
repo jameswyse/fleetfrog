@@ -23,7 +23,7 @@ export FLEETFROG_HUB_URL=http://127.0.0.1:17420
 export FLEETFROG_DATA_DIR="$trial/hub" FLEETFROG_WEB_ROOT="$PWD/apps/web/dist"
 unset FLEETFROG_AUTH_MODE FLEETFROG_DEMO FLEETFROG_AGENT_URL FLEETFROG_AGENT_TLS FLEETFROG_TRACE_PORT
 pnpm install --frozen-lockfile
-pnpm --filter @fleetfrog/agent-rs build
+pnpm --filter @fleetfrog/agent build
 pnpm --filter @fleetfrog/web build
 ```
 
@@ -52,7 +52,7 @@ done
 git -C "$trial/machine/Projects/backend" worktree add -b release ../backend-release
 fleetfrog() {
   env -i PATH="$PATH" HOME="$trial/machine" FLEETFROG_INSTANCE=dev FLEETFROG_CONFIG_DIR="$trial/config" \
-    GIT_CONFIG_NOSYSTEM=1 "$PWD/apps/agent-rs/dist/fleetfrog" "$@"
+    GIT_CONFIG_NOSYSTEM=1 "$PWD/apps/agent/dist/fleetfrog" "$@"
 }
 ```
 
