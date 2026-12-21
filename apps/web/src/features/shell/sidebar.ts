@@ -26,6 +26,7 @@ import {
 import { agentBehindHub, agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineKind, machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 
+import { HistoryFilters } from "../activity/HistoryFilters.ts";
 import { trashEntries } from "../cleanup/trashEntries.ts";
 
 import type { View } from "effect/ui";
@@ -75,26 +76,29 @@ export function sidebar<M>(
   if (route._tag === "Activity" || route._tag === "Running") {
     const { batch: _, ...search } = route.search;
 
-    return nav(
-      "Activity",
-      link(
-        "top",
-        AppRoute.Running.href({ search }),
-        "Running",
-        Icon(h, CirclePlay),
-        batches > 0
-          ? [
-              h.span
-                .class("flex items-center gap-1.5 text-xs text-sync tabular-nums")
-                .children(
-                  Spinner(h),
-                  String(batches),
-                  h.span.class("sr-only").children(" in progress"),
-                ),
-            ]
-          : [],
+    return h.div.children(
+      nav(
+        "Activity",
+        link(
+          "top",
+          AppRoute.Running.href({ search }),
+          "Running",
+          Icon(h, CirclePlay),
+          batches > 0
+            ? [
+                h.span
+                  .class("flex items-center gap-1.5 text-xs text-sync tabular-nums")
+                  .children(
+                    Spinner(h),
+                    String(batches),
+                    h.span.class("sr-only").children(" in progress"),
+                  ),
+              ]
+            : [],
+        ),
+        link("top", AppRoute.Activity.href({ search }), "History", Icon(h, History)),
       ),
-      link("top", AppRoute.Activity.href({ search }), "History", Icon(h, History)),
+      route._tag === "Activity" && HistoryFilters(h, { props: { route, fleet } }),
     );
   }
 

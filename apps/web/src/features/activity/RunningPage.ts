@@ -1,3 +1,155 @@
-import { placeholder } from "#/app/placeholder.ts";
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Html } from "effect/ui/html";
 
-export const RunningPage = placeholder("Running");
+import { AppRoute } from "#/app/routes.ts";
+import { LiveRuns } from "#/rpc/Hub.ts";
+import { Spinner } from "#/ui/Button.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { SidebarPage } from "#/ui/SidebarLayout.ts";
+
+import { describeActiveRun, describeBatch } from "../actions/actionCopy.ts";
+import { BatchDetailPanel } from "./BatchDetailPanel.ts";
+import { CancelButton } from "./CancelButton.ts";
+import { RunCountChips } from "./RunCountChips.ts";
+
+import type { ActionBatch, ActionRun } from "@fleetfrog/protocol/domain/activity";
+
+function runningBatch<M>(
+  h: Html.H<M>,
+  batch: ActionBatch,
+  runs: readonly ActionRun[],
+  href: string,
+) {
+  const total = Object.values(batch.counts).reduce((sum, count) => sum + count, 0);
+  const finished = total - batch.counts.Queued - batch.counts.Running;
+  const titleId = `batch-${batch.id}`;
+
+  const ordered = runs.toSorted(
+    (left, right) => Number(right.state._tag === "Running") - Number(left.state._tag === "Running"),
+  );
+
+  return h.section
+    .key(batch.id)
+    .attr("aria-labelledby", titleId)
+    .class("overflow-hidden rounded-xl border border-line bg-surface")
+    .children(
+      h.div.class("flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4").children(
+        h.div.class("min-w-0 flex-1").children(
+          h.h2
+            .attr("id", titleId)
+            .class("text-sm font-medium")
+            .children(
+              h.a
+                .attr("href", href)
+                .class("underline-offset-2 hover:underline")
+                .children(describeBatch(batch)),
+            ),
+          h.div
+            .class("mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-muted")
+            .children(
+              h.span.children(
+                "Started ",
+                RelativeTime(h, { key: batch.id, props: { at: batch.requestedAt } }),
+                batch.requestedBy !== null && ` by ${batch.requestedBy.name}`,
+              ),
+              RunCountChips(h, batch.counts),
+            ),
+        ),
+        CancelButton(h, { key: batch.id, props: { target: { _tag: "Batch", batchId: batch.id } } }),
+      ),
+      h.progress
+        .attrs({
+          "aria-labelledby": titleId,
+          max: String(total),
+          value: String(finished),
+          "aria-valuetext": `${finished} of ${total} finished`,
+        })
+        .class(
+          "block h-1 w-full appearance-none border-0 bg-line [&::-moz-progress-bar]:bg-sync [&::-webkit-progress-bar]:bg-line [&::-webkit-progress-value]:bg-sync motion-safe:[&::-webkit-progress-value]:transition-[width]",
+        ),
+      h.ul.class("divide-y divide-line").children(
+        ordered.map((run) =>
+          h.li
+            .key(run.id)
+            .class(
+              "flex min-h-11 items-center gap-x-3 gap-y-1 px-5 py-1.5 text-sm max-sm:flex-wrap",
+            )
+            .children(
+              run.state._tag === "Running"
+                ? Spinner(h, "text-sync")
+                : h.span
+                    .attr("aria-hidden", "true")
+                    .class("size-3 shrink-0 rounded-full border-2 border-line"),
+              h.span
+                .class("shrink-0 font-medium max-sm:min-w-0 max-sm:flex-1 max-sm:wrap-anywhere")
+                .children(
+                  run.repositoryName,
+                  h.span.class("font-normal text-ink-muted").children(" on "),
+                  run.machineName,
+                ),
+              h.span
+                .class(
+                  "min-w-0 flex-1 truncate text-ink-muted max-sm:order-last max-sm:basis-full max-sm:ps-6",
+                )
+                .children(describeActiveRun(run)),
+              CancelButton(h, {
+                key: run.id,
+                props: {
+                  target: { _tag: "Run", runId: run.id },
+                  subject: `${run.repositoryName} on ${run.machineName}`,
+                },
+              }),
+            ),
+        ),
+      ),
+    );
+}
+
+export const RunningPage = Html.component({
+  name: "RunningPage",
+  props: Schema.Struct({ route: AppRoute.subset(["Running"]) }),
+  model: Schema.Null,
+  message: Schema.Never,
+  queries: { runs: { query: LiveRuns, args: () => ({}) } },
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) => {
+    const { route } = h.props;
+    const { batch: _, ...filters } = route.search;
+    const { runs } = h.queries;
+
+    const { activeBatches, active } = AsyncResult.isSuccess(runs)
+      ? runs.value
+      : { activeBatches: [], active: [] };
+
+    return SidebarPage(h, {
+      title: "Running",
+      content: [
+        activeBatches.length === 0 &&
+          h.div
+            .class("rounded-xl border border-dashed border-line px-5 py-12 text-center text-sm")
+            .children(
+              h.p.class("font-medium").children("Nothing is running"),
+              h.p
+                .class("mt-1 text-ink-muted")
+                .children("Fetches, pulls and clones appear here until they finish."),
+              h.a
+                .attr("href", AppRoute.Activity.href({ search: filters }))
+                .class("mt-4 inline-block text-accent-text hover:underline")
+                .children("See the history"),
+            ),
+        ...activeBatches.map((batch) =>
+          runningBatch(
+            h,
+            batch,
+            active.filter((run) => run.batchId === batch.id),
+            AppRoute.Running.href({ search: { ...filters, batch: batch.id } }),
+          ),
+        ),
+        BatchDetailPanel(h, route),
+      ],
+    });
+  },
+});
