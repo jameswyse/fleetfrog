@@ -1460,6 +1460,45 @@ async fn purge_and_restore_refuse_a_replacement_in_a_trashed_worktree_folder() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn permanent_deletion_protects_a_bare_clone_under_a_non_utf8_path() {
+    use crate::actions::{Context, trash};
+    use std::os::unix::ffi::OsStrExt;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let clone = home.path("main/vendor/bare");
+    git(
+        &main.path,
+        &["clone", "--bare", "--local", &main.path, &clone],
+    )
+    .await;
+    let folder = std::path::Path::new(&main.path).join(std::ffi::OsStr::from_bytes(b"vendor-\xff"));
+    fs::rename(home.path("main/vendor"), &folder).unwrap();
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+        .await
+        .unwrap();
+    let result = trash::delete_checkout(
+        &main,
+        &inspection.fingerprint,
+        true,
+        Fetch::NotAllowed,
+        &context,
+    )
+    .await
+    .unwrap();
+    assert!(folder.join("bare/HEAD").is_file(), "{result:?}");
+    assert!(inspection.deletion_problem.unwrap().contains("bare"));
+    assert!(matches!(
+        result,
+        crate::protocol::ActionOutcome::Failed { .. }
+    ));
+}
+
 #[tokio::test]
 async fn a_nested_bare_clone_does_not_prevent_removing_an_unrelated_cache() {
     use crate::actions::{Context, trash};
@@ -2012,6 +2051,8 @@ async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
     use crate::actions::{Context, trash};
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
+    let nested = home.path("main/nested");
+    git(&main.path, &["worktree", "add", "-b", "nested", &nested]).await;
     let trash = home.path("trash");
     fs::create_dir_all(home.path("volume/data")).unwrap();
     std::os::unix::fs::symlink("volume/data", &trash).unwrap();
@@ -2026,7 +2067,20 @@ async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
         trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
             .await
             .unwrap();
-        let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+        let mut item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+        let saved = &mut item.worktrees[0].trashed_path;
+        *saved = saved.replacen(&home.path("volume/data"), &trash, 1);
+        if !restore {
+            let registration =
+                std::path::Path::new(&crate::store::item_checkout_path(&trash, &item.id))
+                    .join(".git/worktrees/linked/gitdir");
+            fs::write(registration, format!("{saved}/.git\n")).unwrap();
+        }
+        fs::write(
+            home.path(&format!("trash/{}/item.json", item.id)),
+            serde_json::to_vec(&item).unwrap(),
+        )
+        .unwrap();
         let result = if restore {
             trash::restore_checkout(&trash, &item.id, &context).await
         } else {
@@ -2042,6 +2096,8 @@ async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
                 git(&linked.path, &["branch", "--show-current"]).await,
                 "topic"
             );
+            assert_eq!(git(&nested, &["branch", "--show-current"]).await, "nested");
+            git(&main.path, &["worktree", "remove", &nested]).await;
         }
         assert!(!std::path::Path::new(&item.worktrees[0].trashed_path).exists());
     }

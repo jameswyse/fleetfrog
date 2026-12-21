@@ -61,7 +61,6 @@ fn move_folder(moved: &MovedFolder) -> MoveResult {
 pub struct CheckoutMove {
     pub main: MovedFolder,
     pub separate: Vec<MovedFolder>,
-    pub worktrees: Vec<LinkedWorktree>,
     links: Vec<WorktreeLink>,
 }
 
@@ -216,10 +215,28 @@ pub async fn plan_checkout_move(
     path: &str,
     common_directory: &str,
     destination: &str,
-    mut worktree_destination: impl FnMut(&str) -> Option<String>,
+    worktree_destination: impl FnMut(&str) -> Option<String>,
     when_taken: WhenTaken,
 ) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
     let linked = git::read_linked_worktrees(path, common_directory).await?;
+    plan_with_worktrees(
+        path,
+        common_directory,
+        &linked,
+        destination,
+        worktree_destination,
+        when_taken,
+    )
+}
+
+pub(super) fn plan_with_worktrees(
+    path: &str,
+    common_directory: &str,
+    linked: &[LinkedWorktree],
+    destination: &str,
+    mut worktree_destination: impl FnMut(&str) -> Option<String>,
+    when_taken: WhenTaken,
+) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
     let mut wanted = Vec::new();
     let mut links = Vec::new();
 
@@ -240,7 +257,7 @@ pub async fn plan_checkout_move(
             });
         }
     }
-    git::check_broken_worktrees(path, &linked)?;
+    git::check_broken_worktrees(path, linked)?;
     wanted.sort_by_key(|folder| folder.from.len());
 
     let main = match place(destination, &[], when_taken) {
@@ -273,7 +290,6 @@ pub async fn plan_checkout_move(
         },
         links,
         separate,
-        worktrees: linked,
     }))
 }
 

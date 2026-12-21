@@ -1,3 +1,5 @@
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::actions::detached::count_detached_commits;
@@ -280,8 +282,8 @@ fn capped(mut items: Vec<SizedPath>) -> Capped<SizedPath> {
     Capped { items, total }
 }
 
-pub async fn repository_paths(path: &str) -> Result<Vec<String>, CommandFailed> {
-    let markers = crate::process::run_tool(
+pub async fn repository_paths(path: &str) -> Result<Vec<PathBuf>, CommandFailed> {
+    let markers = crate::process::run_tool_bytes(
         "find",
         path,
         &[
@@ -291,33 +293,35 @@ pub async fn repository_paths(path: &str) -> Result<Vec<String>, CommandFailed> 
     )
     .await?;
     Ok(markers
-        .split_terminator('\0')
+        .split(|byte| *byte == 0)
         .filter_map(|marker| {
-            let folder = paths::join(path, &paths::dirname(marker));
-            if marker.ends_with("/HEAD") {
-                let root = std::path::Path::new(&folder);
-                if !root.join("objects").is_dir() || !root.join("refs").is_dir() {
-                    return None;
-                }
+            let marker = Path::new(std::ffi::OsStr::from_bytes(
+                marker.strip_prefix(b"./").unwrap_or(marker),
+            ));
+            let folder = Path::new(path).join(marker.parent()?);
+            if marker.ends_with("HEAD")
+                && (!folder.join("objects").is_dir() || !folder.join("refs").is_dir())
+            {
+                return None;
             }
             Some(folder)
         })
         .collect())
 }
 
-pub async fn nested_repository(path: &str) -> Result<Option<String>, CommandFailed> {
+pub async fn nested_repository(path: &str) -> Result<Option<PathBuf>, CommandFailed> {
     Ok(repository_paths(path)
         .await?
         .into_iter()
-        .find(|root| root != path))
+        .find(|root| root != Path::new(path)))
 }
 
 async fn checkout_repositories(
     path: &str,
     worktrees: &[crate::protocol::LinkedWorktree],
-) -> Result<Vec<String>, CommandFailed> {
+) -> Result<Vec<PathBuf>, CommandFailed> {
     let mut nested = repository_paths(path).await?;
-    nested.retain(|root| root != path);
+    nested.retain(|root| root != Path::new(path));
     for tree in worktrees
         .iter()
         .filter(|tree| tree.state == WorktreeState::Present)
@@ -332,7 +336,8 @@ async fn checkout_repositories(
     Ok(nested)
 }
 
-pub fn nested_repository_problem(path: &str) -> String {
+pub fn nested_repository_problem(path: impl AsRef<Path>) -> String {
+    let path = path.as_ref().display();
     format!(
         "This folder contains a nested repository at {path}. Move the repository out before deleting the folder or emptying the trash."
     )
@@ -375,7 +380,7 @@ pub async fn checkout_contents(
         Ok(nested) => {
             ignored.caches.retain(|cache| {
                 let folder = paths::resolve(&location.path, cache);
-                if nested.iter().any(|root| paths::is_within(root, &folder)) {
+                if nested.iter().any(|root| root.starts_with(&folder)) {
                     ignored.other.push(cache.clone());
                     return false;
                 }
@@ -383,7 +388,7 @@ pub async fn checkout_contents(
             });
             nested
                 .first()
-                .map(|path| nested_repository_problem(path))
+                .map(nested_repository_problem)
                 .or_else(|| unavailable_worktree_problem(worktrees))
         }
         Err(error) => {
@@ -645,7 +650,9 @@ pub async fn inspect_worktree(
                 && paths::is_within(&tree.path, worktree)
         }) {
             Some(broken) => Some(broken.path.clone()),
-            None => nested_repository(worktree).await?,
+            None => nested_repository(worktree)
+                .await?
+                .map(|path| path.display().to_string()),
         },
         ignored: capped(other),
         caches: sized(&ignored.caches, &cache_sizes),
