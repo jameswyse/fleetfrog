@@ -54,6 +54,19 @@ jobs:
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - run: pnpm test:e2e:deterministic
+      - name: Save browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: deterministic-e2e-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .e2e/runs/*/summary.md
+            .e2e/runs/*/results/*/trace.md
+            /tmp/fleetfrog-e2e-*/hub.log
+            /tmp/fleetfrog-e2e-*/agent.log
+            /tmp/fleetfrog-e2e-*/second-agent.log
 
   agents-macos:
     name: Agents on macOS

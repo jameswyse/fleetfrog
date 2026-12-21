@@ -41,6 +41,8 @@ Recorded agent actions can replay without model calls. Use `--no-cache` for fres
 
 ## Inspect results
 
+If the CI job fails, download `deterministic-e2e-<attempt>` from the workflow run. It keeps the Markdown report, failure traces and fleet logs for seven days, provided the run got far enough to write them.
+
 Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings are in `.e2e/cache/`. Both are ignored by Git.
 
 Each run also prints its retained `/tmp/fleetfrog-e2e-*` directory. Inspect the repositories, agent data, and `hub.log`, `agent.log`, and `second-agent.log` there. Docker discards the private PostgreSQL 17 database when the run ends. The sandbox files remain.
