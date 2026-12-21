@@ -28,7 +28,7 @@ Source builds can't update themselves. To update a running service, pull the new
 
 Add a crate with `pnpm add crate:<name>` in this folder. pnpm writes `Cargo.toml` and `Cargo.lock`, applies the workspace's minimum release age, and links the crates from its store into `.pnpm/`, which `.cargo/config.toml` points Cargo at.
 
-Run `pnpm test:unit` in this folder to test the agent. The tests create temporary Git repositories and T3 Code databases and use sample GitHub responses. They need no GitHub login or local T3 Code installation. Run `pnpm verify` at the repository root to check the whole workspace.
+Run `pnpm test:unit` in this folder to test the agent. The tests create temporary Git repositories and use sample GitHub responses. They need no GitHub login. Run `pnpm verify` at the repository root to check the whole workspace.
 
 ## Runtime behaviour
 

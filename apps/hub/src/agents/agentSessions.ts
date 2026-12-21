@@ -23,7 +23,6 @@ import {
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { watchDatabase } from "../persistence/watchDatabase.ts";
-import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 
 import type { Cause, Scope } from "effect";
@@ -82,7 +81,6 @@ export class AgentSessions extends Context.Service<
     Effect.gen(function* () {
       const machines = yield* MachineStore;
       const polling = yield* PollingStore;
-      const integrations = yield* IntegrationsStore;
       const presence = yield* DashboardPresence;
       const sessions = new Map<MachineId, Session>();
       const online = yield* SubscriptionRef.make<ReadonlyMap<MachineId, OnlineAgent>>(new Map());
@@ -104,7 +102,6 @@ export class AgentSessions extends Context.Service<
         const machine = yield* machines.find(machineId);
         const settings = yield* SubscriptionRef.get(polling.settings);
         const watching = (yield* SubscriptionRef.get(presence.watchers)) > 0;
-        const { t3Code } = yield* SubscriptionRef.get(integrations.settings);
 
         return HubCommand.cases.Configure.make({
           discoveryRoots: machine.discoveryRoots,
@@ -114,7 +111,6 @@ export class AgentSessions extends Context.Service<
             githubSeconds: settings.githubSeconds,
           },
           archiveFolder: machine.archiveFolder,
-          t3Code: t3Code.enabled ? { discoverProjects: t3Code.discoverProjects } : null,
         });
       });
 
@@ -159,7 +155,6 @@ export class AgentSessions extends Context.Service<
         [
           Stream.fromQueue(missedChanges),
           SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
-          SubscriptionRef.changes(integrations.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(presence.watchers).pipe(
             Stream.map((count) => count > 0),
             Stream.changes,

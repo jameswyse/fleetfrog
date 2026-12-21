@@ -23,11 +23,10 @@ use crate::log;
 use crate::machine::{read_machine_info, read_system_usage};
 use crate::protocol::{
     ACTION_KINDS, ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli,
-    HubCommand, T3CodeUpdateOutcome, Tier, failed,
+    HubCommand, Tier, failed,
 };
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
-use crate::t3code::update as t3code_update;
 use crate::update;
 
 /// Sent every `heartbeatSeconds`. The hub ends a connection that goes quiet.
@@ -66,8 +65,6 @@ fn read_capabilities() -> AgentCapabilities {
             .unwrap_or_default(),
         creates_folders: true,
         updates_itself: update::UPDATES_ITSELF,
-        updates_t3_code: true,
-        updates_t3_code_app: true,
     }
 }
 
@@ -231,7 +228,6 @@ impl Session {
                 &current.discovery_roots,
                 current.archive_folder.as_deref(),
                 Duration::from_secs(current.schedule.github_seconds),
-                current.t3_code,
             )
             .await;
 
@@ -250,10 +246,7 @@ impl Session {
     async fn status(&self, current: &Configuration) {
         match self
             .scanner
-            .status(
-                Duration::from_secs(current.schedule.github_seconds),
-                current.t3_code,
-            )
+            .status(Duration::from_secs(current.schedule.github_seconds))
             .await
         {
             Ok(()) => self.schedule.lock().unwrap().last_status = Some(Instant::now()),
@@ -302,7 +295,6 @@ impl Session {
                     let changed = schedule.configuration.as_ref().is_none_or(|current| {
                         current.discovery_roots != next.discovery_roots
                             || current.archive_folder != next.archive_folder
-                            || current.t3_code != next.t3_code
                     });
 
                     *self.folders.lock().unwrap() = Folders {
@@ -367,72 +359,6 @@ impl Session {
                 }));
             }
             HubCommand::Update { version } => self.update(version),
-            HubCommand::UpdateT3Code { version } => self.update_t3code(version),
-        }
-    }
-
-    fn update_t3code(self: &Arc<Self>, version: String) {
-        let session = self.clone();
-
-        log::info(&format!("Updating T3 Code to {version}"));
-        tokio::spawn(async move {
-            let Ok(_updating) = t3code_update::UPDATING.try_lock() else {
-                let message = t3code_update::ALREADY_UPDATING.to_string();
-
-                return session.report_t3code_update(&version, Err(message)).await;
-            };
-            let updated = match t3code_update::update(&version).await {
-                Err(message) => return session.report_t3code_update(&version, Err(message)).await,
-                Ok(updated) => updated,
-            };
-
-            session.report_t3code_update(&updated.version, Ok(())).await;
-
-            if session.client.dropped.is_cancelled() {
-                return;
-            }
-
-            t3code_update::restarted(&updated).await;
-
-            let settings = session
-                .schedule
-                .lock()
-                .unwrap()
-                .configuration
-                .as_ref()
-                .and_then(|configuration| configuration.t3_code);
-
-            if let Err(error) = session.scanner.rescan_t3code(settings).await {
-                log::warning("Could not report T3 Code after updating it", error);
-            }
-        });
-    }
-
-    async fn report_t3code_update(&self, version: &str, updated: Result<(), String>) {
-        let outcome = match updated {
-            Ok(()) => {
-                log::info(&format!("Updated T3 Code to {version}"));
-                T3CodeUpdateOutcome::Updated
-            }
-            Err(message) => {
-                log::warning(&format!("Could not update T3 Code to {version}"), &message);
-                T3CodeUpdateOutcome::Failed { message }
-            }
-        };
-
-        if self.client.dropped.is_cancelled() {
-            return;
-        }
-
-        if let Err(error) = self
-            .client
-            .call(AgentRequest::ReportT3CodeUpdate {
-                version: version.into(),
-                outcome,
-            })
-            .await
-        {
-            log::warning("Could not report the T3 Code update", error);
         }
     }
 

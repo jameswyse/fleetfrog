@@ -7,8 +7,6 @@ import { plural } from "#/ui/plural.ts";
 import { ChangesChoice } from "../actions/ChangesChoice.tsx";
 import { StashPopInstructions } from "../actions/StashPopInstructions.tsx";
 import { useStartBatch } from "../actions/useStartBatch.ts";
-import { busyThreads } from "../t3Code/t3CodeLookup.ts";
-import { BusyThreadsNotice } from "../t3Code/T3CodeNotices.tsx";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -64,11 +62,6 @@ export function SwitchBranchDialog({
           }
           discard="They go to the Trash instead of the Stashes list."
           unavailable={discardUnavailable}
-        />
-        <BusyThreadsNotice
-          threads={busyThreads(machine, [checkout.path])}
-          where="in this checkout"
-          consequence={`Switching ${discarding ? "discards" : "stashes"} the changes it's making and changes the files under it to another branch's.`}
         />
         <p role="status" className="text-danger">
           {failure}

@@ -39,11 +39,9 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
-import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
-import { T3CodeUpdates } from "../t3Code/t3CodeUpdates.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
 
 import type { UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -59,7 +57,6 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
     const polling = yield* PollingStore;
-    const integrations = yield* IntegrationsStore;
     const cleanup = yield* CleanupStore;
     const offers = yield* PairingOffers;
     const dispatcher = yield* ActionDispatcher;
@@ -67,7 +64,6 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
-    const t3CodeUpdates = yield* T3CodeUpdates;
     const users = yield* UserStore;
     const preferences = yield* PreferencesStore;
     const repositoryLayouts = yield* RepositoryLayoutStore;
@@ -218,17 +214,10 @@ export const DashboardHandlers = DashboardRpcs.toLayer(
           });
         }),
       UpdateAgent: ({ machineId }) => updates.start(machineId),
-      UpdateT3Code: ({ machineId }) => t3CodeUpdates.start(machineId),
       UpdatePolling: ({ polling: settings }) =>
         polling
           .update(settings)
           .pipe(Effect.andThen(recordChange({ _tag: "PollingChanged", polling: settings }))),
-      UpdateIntegrations: ({ integrations: settings }) =>
-        integrations
-          .update(settings)
-          .pipe(
-            Effect.andThen(recordChange({ _tag: "IntegrationsChanged", integrations: settings })),
-          ),
       UpdateCleanup: ({ cleanup: settings }) =>
         cleanup
           .update(settings)

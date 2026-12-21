@@ -182,8 +182,6 @@ struct ReadPolicy {
     policy: AgentPolicy,
     /// Tiers that took their default because the file didn't decide them.
     defaulted: Vec<Tier>,
-    /// Whether the file needs writing to record every decision: it's missing, predates the
-    /// denied list or leaves a tier undecided.
     incomplete: bool,
 }
 
@@ -228,7 +226,15 @@ fn decide(file: Option<&PolicyFile>) -> ReadPolicy {
     }
 
     ReadPolicy {
-        incomplete: !defaulted.is_empty() || file.is_none_or(|file| file.denied_tiers.is_none()),
+        incomplete: !defaulted.is_empty()
+            || file.is_none_or(|file| {
+                file.denied_tiers.is_none()
+                    || file
+                        .allowed_tiers
+                        .iter()
+                        .chain(file.denied_tiers.iter().flatten())
+                        .any(|tier| tier == "t3code")
+            }),
         policy: AgentPolicy { allowed_tiers },
         defaulted,
     }
@@ -253,6 +259,19 @@ pub fn load_policy() -> Result<AgentPolicy, ConfigUnavailable> {
     read_policy().map(|read| read.policy)
 }
 
+fn lock_policy_directory() -> Result<std::fs::File, ConfigUnavailable> {
+    let directory = config_directory();
+    let unavailable = |error: std::io::Error| ConfigUnavailable {
+        path: directory.clone(),
+        message: describe_io(&error),
+    };
+
+    create_private_directory(&directory).map_err(unavailable)?;
+    let handle = std::fs::File::open(&directory).map_err(unavailable)?;
+    handle.lock().map_err(unavailable)?;
+    Ok(handle)
+}
+
 fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
     let file = policy_path();
     let unavailable = |error: std::io::Error| ConfigUnavailable {
@@ -273,7 +292,6 @@ fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
     })
     .expect("the policy encodes as JSON");
 
-    create_private_directory(&config_directory()).map_err(unavailable)?;
     std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -308,6 +326,7 @@ fn audit_defaults(defaulted: &[Tier], policy: &AgentPolicy) {
 /// Writes each tier the policy doesn't decide into it at its default, so a later change to that
 /// default leaves this machine as it is. Returns the tiers that took their default.
 pub fn record_policy_defaults() -> Result<Vec<Tier>, ConfigUnavailable> {
+    let _lock = lock_policy_directory()?;
     let read = read_policy()?;
 
     if read.incomplete {
@@ -326,6 +345,7 @@ pub struct PolicyChange {
 /// Allows and denies tiers, then saves and records the policy only if that changed it. A damaged
 /// policy allows nothing, so the change starts from nothing and replaces it.
 pub fn change_policy(allow: &[Tier], deny: &[Tier]) -> Result<PolicyChange, ConfigUnavailable> {
+    let _lock = lock_policy_directory()?;
     let current = read_policy().ok();
     let replaced_damaged = current.is_none();
     let (policy, defaulted, incomplete) = match current {
@@ -380,18 +400,15 @@ mod tests {
     fn keeps_denials_from_files_written_before_the_denied_list() {
         let read = read(r#"{"allowedTiers":["git"]}"#);
 
-        assert_eq!(
-            read.policy.allowed_tiers,
-            vec![Tier::Git, Tier::Update, Tier::T3Code]
-        );
-        assert_eq!(read.defaulted, vec![Tier::Update, Tier::T3Code]);
+        assert_eq!(read.policy.allowed_tiers, vec![Tier::Git, Tier::Update]);
+        assert_eq!(read.defaulted, vec![Tier::Update]);
         assert!(read.incomplete);
     }
 
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","t3code","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -403,14 +420,8 @@ mod tests {
     fn gives_undecided_tiers_their_defaults() {
         let read = read(r#"{"allowedTiers":[],"deniedTiers":["git"]}"#);
 
-        assert_eq!(
-            read.policy.allowed_tiers,
-            vec![Tier::Cleanup, Tier::Update, Tier::T3Code]
-        );
-        assert_eq!(
-            read.defaulted,
-            vec![Tier::Cleanup, Tier::Update, Tier::T3Code]
-        );
+        assert_eq!(read.policy.allowed_tiers, vec![Tier::Cleanup, Tier::Update]);
+        assert_eq!(read.defaulted, vec![Tier::Cleanup, Tier::Update]);
         assert!(read.incomplete);
 
         let missing = decide(None);
@@ -420,12 +431,16 @@ mod tests {
     }
 
     #[test]
-    fn allows_t3_code_updates_on_machines_that_decided_every_earlier_tier() {
-        let read = read(r#"{"allowedTiers":["git"],"deniedTiers":["cleanup","update"]}"#);
-
-        assert_eq!(read.policy.allowed_tiers, vec![Tier::Git, Tier::T3Code]);
-        assert_eq!(read.defaulted, vec![Tier::T3Code]);
-        assert!(read.incomplete);
+    fn retires_the_t3_code_tier_without_changing_other_decisions() {
+        for file in [
+            r#"{"allowedTiers":["git","t3code"],"deniedTiers":["cleanup","update"]}"#,
+            r#"{"allowedTiers":["git"],"deniedTiers":["cleanup","update","t3code"]}"#,
+        ] {
+            let read = read(file);
+            assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
+            assert!(read.defaulted.is_empty());
+            assert!(read.incomplete);
+        }
     }
 
     #[test]

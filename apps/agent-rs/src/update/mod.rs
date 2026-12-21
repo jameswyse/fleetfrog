@@ -116,14 +116,6 @@ fn listed_checksum<'a>(sums: &'a str, asset: &str) -> Option<&'a str> {
     })
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
 async fn download(version: &str, name: &str) -> Result<Vec<u8>, String> {
     let url = Url::parse(&format!("{RELEASES}/v{version}/{name}"))
         .map_err(|error| format!("Could not form the address of {name}: {error}"))?;
@@ -254,7 +246,7 @@ pub async fn install(version: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("FleetFrog {version} lists no checksum for {asset}."))?;
     let binary = download(version, asset).await?;
 
-    if sha256_hex(&binary) != checksum {
+    if crate::sha256_hex(&binary) != checksum {
         return Err(format!(
             "The download of {asset} doesn't match the checksum FleetFrog {version} lists, so it wasn't installed."
         ));

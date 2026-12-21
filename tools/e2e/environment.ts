@@ -133,7 +133,6 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       FLEETFROG_AGENT_TLS: "none",
       FLEETFROG_WEB_ROOT: path.join(repository, "apps/web/dist"),
       XDG_DATA_HOME: path.join(directory, "agent-data"),
-      T3CODE_HOME: path.join(directory, "t3code"),
       GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),
       GIT_CONFIG_NOSYSTEM: "1",
       GIT_TERMINAL_PROMPT: "0",
@@ -278,10 +277,6 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
               FLEETFROG_CONFIG_DIR: path.join(directory, `${target.prefix}-config`),
               XDG_DATA_HOME: path.join(directory, `${target.prefix}-data`),
               XDG_STATE_HOME: path.join(directory, `${target.prefix}-state`),
-              T3CODE_HOME: path.join(
-                directory,
-                target.prefix === "agent" ? "t3code" : "second-t3code",
-              ),
             };
 
             const offer = yield* client.CreatePairingOffer();
@@ -316,11 +311,6 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
             start(target.prefix, agentBinary, ["run"], targetEnvironment);
           }
 
-          yield* client.UpdateIntegrations({
-            integrations: {
-              t3Code: { enabled: false, discoverProjects: false },
-            },
-          });
           yield* client.UpdatePolling({
             polling: {
               idleStatusSeconds: 5,

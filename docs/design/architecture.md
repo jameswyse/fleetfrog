@@ -71,7 +71,7 @@ The hub reads references from unsuccessful calls and the error's call log. It ig
 
 ## Counting and deleting history
 
-Calculate usage centrally. A repeated delivery and a repeated charge are different problems. [Codex can report per-response usage and cumulative counts](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/provider/Drivers/codexUsage.ts#L242-L279). [Claude can repeat usage across content blocks](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/provider/Drivers/claudeUsage.ts#L15-L25). Reconcile within the owner's history using reliable source IDs. Show unresolved overlap separately. Search results must never multiply the usage total.
+Calculate usage centrally. A repeated delivery and a repeated charge are different problems. Codex can report per-response usage and cumulative counts. Claude can repeat usage across content blocks. Reconcile within the owner's history using reliable source IDs. Show unresolved overlap separately. Search results must never multiply the usage total.
 
 A Codex session can switch models. FleetFrog uses the model recorded for a response when it counts a new request directly, or when the last response explains the increase in both cumulative counts. Any known cache and reasoning counts must also fit. A repeated counter adds nothing. A larger jump can include earlier responses from another model, so the hub leaves that increase unattributed. If later counts contradict a partial breakdown, the affected tokens return to the unattributed total.
 
@@ -93,7 +93,7 @@ Keep approved history until the owner purges it or an administrator deletes the 
 
 ## What to prove before expanding
 
-Test the Rust agent and hub together against the [Codex and Claude Code examples](codex-history.md). Test archived and compressed logs, retries, revocation, private search, project reassignment, deletion and restoring a backup. Compare token totals against known examples and use T3 as a cross-check.
+Test the Rust agent and hub together against the [Codex and Claude Code examples](codex-history.md). Test archived and compressed logs, retries, revocation, private search, project reassignment, deletion and restoring a backup. Compare token totals against known examples.
 
 Measure disk use, search time, the [agent authentication lookup](../../apps/hub/src/agents/agentAuthentication.ts), heartbeat gaps and dashboard latency while importing over an actual agent connection. The database trial tested a synthetic lookup separately. It did not exercise message decoding, the socket or competition for hub connections. One Mac held about 7.7 GB of candidate files including archives. This was before project filtering and deduplication. It does not predict database size.
 

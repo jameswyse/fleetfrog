@@ -40,8 +40,6 @@ const connectPairedStudio = AgentSessions.use((sessions) =>
       policyReadable: true,
       createsFolders: true,
       updatesItself: false,
-      updatesT3Code: false,
-      updatesT3CodeApp: false,
     },
   }),
 );

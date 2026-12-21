@@ -26,8 +26,6 @@ import { ArchiveDialog } from "../../archive/ArchiveDialog.tsx";
 import { SwitchBranchMenu } from "../../branches/SwitchBranchMenu.tsx";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.tsx";
 import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.tsx";
-import { BusyCheckoutDialog } from "../../t3Code/BusyCheckoutDialog.tsx";
-import { busyThreads } from "../../t3Code/t3CodeLookup.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -45,9 +43,7 @@ export function CheckoutActions({
   readonly checkout: Checkout;
   readonly onShowWorkingTree: (path: string) => void;
 }) {
-  const [dialog, setDialog] = useState<"pull" | "stash" | "discard" | "archive" | "trash" | null>(
-    null,
-  );
+  const [dialog, setDialog] = useState<"stash" | "discard" | "archive" | "trash" | null>(null);
 
   const runs = useRuns();
   const { start, pending, failure } = useStartBatch();
@@ -81,7 +77,6 @@ export function CheckoutActions({
   const mayClean = useMayRun("Trash");
   const trashBlocked = machineBlocker(machine, linked === null ? "Trash" : "RemoveWorktree");
   const scope = { _tag: "Checkout", machineId: machine.id, path: checkout.path } as const;
-  const agents = busyThreads(machine, [checkout.path]);
   const shown = active ?? recent;
 
   return (
@@ -100,7 +95,7 @@ export function CheckoutActions({
         <Button
           size="compact"
           disabled={pullBlocked !== null || active !== undefined || pending}
-          onClick={() => (agents.length > 0 ? setDialog("pull") : start({ _tag: "Pull", scope }))}
+          onClick={() => start({ _tag: "Pull", scope })}
         >
           Pull
         </Button>
@@ -223,18 +218,6 @@ export function CheckoutActions({
           </span>
         )}
       </p>
-      {dialog === "pull" && (
-        <BusyCheckoutDialog
-          title={`Pull ${repository.label} while T3 Code is working?`}
-          threads={agents}
-          consequence="Pulling changes files under it, and its agent may not notice before it carries on."
-          confirmLabel="Pull anyway"
-          pending={pending}
-          failure={failure}
-          onConfirm={() => start({ _tag: "Pull", scope }, () => setDialog(null))}
-          onClose={() => setDialog(null)}
-        />
-      )}
       {dialog === "stash" && git !== null && (
         <StashDialog
           repository={repository}
