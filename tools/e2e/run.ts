@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-import { runCommand, startEnvironment } from "./environment.ts";
+import { runCommand, startEnvironment, webBuildEnvironment } from "./environment.ts";
 
 const pnpmPath = process.env.npm_execpath;
 
@@ -22,7 +22,7 @@ try {
   await runCommand(
     pnpmPath,
     ["build", "--filter=@fleetfrog/web", "--filter=@fleetfrog/agent-rs"],
-    process.env,
+    webBuildEnvironment,
     controller.signal,
   );
   environment = await startEnvironment(controller.signal);

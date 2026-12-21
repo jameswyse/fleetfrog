@@ -1,10 +1,10 @@
-# Local end-to-end tests
+# End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. Both kinds run separately from `pnpm verify` and CI.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e job](../.github/workflows/ci.yml) runs `pnpm test:e2e:deterministic` on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
 
 ## Set up
 
-Complete the [development prerequisites](../README.md#develop). The full suite requires Linux and OpenSSL. From the repository root, install Chromium:
+Complete the [development prerequisites](../README.md#develop). The full suite requires Linux, OpenSSL and `script` from util-linux. The History test uses `script` to confirm an import in a terminal. From the repository root, install Chromium:
 
 ```sh
 pnpm install
@@ -35,7 +35,7 @@ pnpm test:e2e:serve                  # Explore the test dashboard manually
 
 Each command builds the app and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `--serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
-Tests share a sandbox and run with one worker. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
+Tests run with one worker. Most share a sandbox. Each Projects and History test starts its own fleet, enables password sign-in and restarts the hub with an in-memory project store. This keeps private data separate from tests that turn off sign-in. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
 
@@ -45,11 +45,13 @@ Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings 
 
 Each run also prints its retained `/tmp/fleetfrog-e2e-*` directory. Inspect the repositories, agent data, and `hub.log`, `agent.log`, and `second-agent.log` there. Docker discards the private PostgreSQL 17 database when the run ends. The sandbox files remain.
 
-Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. T3 Code reads a fixture database, and agent self-updates are denied. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
+Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. T3 Code reads a fixture database, and agent self-updates are denied. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 
 ## Coverage and new tests
 
-The suite covers project navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, local OIDC, and T3 Code discovery and busy-thread warnings. Assertions check real Git state, files, and persisted settings.
+Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. History tests grant a reader access, approve a Codex source and search a [synthetic session](../apps/agent-rs/tests/fixtures/codex.jsonl) imported by the paired agent.
+
+The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, local OIDC, and T3 Code discovery and busy-thread warnings. Assertions check real Git state, files, and persisted settings.
 
 Live GitHub data, Tailscale, external identity providers, and release downloads and agent self-updates are outside this suite. Keep unit tests for algorithms, schemas, migrations, policy rules, and platform-specific behaviour.
 
@@ -57,4 +59,4 @@ Add `.e2e.ts` files under `tests/e2e/`. Tag names with `[deterministic]` or `[ag
 
 Add isolated repositories in [tools/e2e/repositories.ts](../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication and integration settings even after failures. The initial discovery count is derived from the fixture list.
 
-List the current tests with `rg '^test[(]' tests/e2e`.
+List the current tests with `rg '^test(Owner)?[(]' tests/e2e`.
