@@ -119,7 +119,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm install` downloads the Node version pinned in `package.json`. Use `pnpm exec node` for scripts so they use that version.
+`pnpm install` downloads the Node version pinned in `package.json`. Use `pnpm exec node` for scripts so they use that version. If `pnpm exec node --version` still shows an older version after an upgrade, run `pnpm install --force` once.
 
 Open the dashboard URL printed by Vite, normally `http://localhost:5173`. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its agent TLS certificate in `./data/v1` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
 
