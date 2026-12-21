@@ -12,7 +12,7 @@ import {
 
 import { AgentUpdateChip } from "./AgentUpdate.ts";
 import { ConnectionStatus, describeHardware, repositoryCount } from "./MachineStatus.ts";
-import { describeDisk, describeMemory, describeProcessorCount } from "./systemFormat.ts";
+import { describeUsage } from "./systemFormat.ts";
 import { normalFill, UsageMeter } from "./SystemMeters.ts";
 
 import type { Html } from "effect/ui/html";
@@ -27,17 +27,16 @@ function readings<M>(h: Html.H<M>, machine: Machine) {
     return null;
   }
 
-  const memory = describeMemory(usage, system);
-  const disk = describeDisk(usage, system);
+  const { cpuUsedShare, memory, disk } = describeUsage(usage, system);
 
   return h.div.class("grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1").children(
     h.span.class("col-span-2").children("Last reported usage"),
     h.span("CPU"),
-    usage.cpuUsedShare === null
+    cpuUsedShare === null
       ? h.span(notReported)
       : UsageMeter(h, {
-          usedShare: usage.cpuUsedShare,
-          description: "average across " + describeProcessorCount(system),
+          usedShare: cpuUsedShare,
+          description: "average over the last minute",
           fill: normalFill,
         }),
     h.span("Memory"),

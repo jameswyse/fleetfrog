@@ -72,7 +72,6 @@ fn read_ticks() -> Option<SystemTicks> {
         deprecated,
         reason = "libc points to the mach2 crate, which would be a new dependency for one function"
     )]
-    // SAFETY: `mach_host_self` takes no arguments and returns a send right to the host port.
     static HOST: LazyLock<libc::mach_port_t> = LazyLock::new(|| unsafe { libc::mach_host_self() });
 
     let mut load = libc::host_cpu_load_info {
@@ -80,7 +79,6 @@ fn read_ticks() -> Option<SystemTicks> {
     };
     let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
 
-    // SAFETY: `host_statistics` writes at most `count` integers, which is the struct's length.
     let result = unsafe {
         libc::host_statistics(
             *HOST,

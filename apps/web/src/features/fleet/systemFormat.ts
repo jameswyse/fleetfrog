@@ -1,5 +1,5 @@
 import { plural } from "#/ui/plural.ts";
-import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
+import { diskUsedBytes, usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import type { SystemInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 
@@ -32,39 +32,34 @@ export function formatDiskSize(bytes: number): string {
     : `${wholeNumber.format(bytes / 1000 ** 3)} GB`;
 }
 
-export function describeMemory(usage: SystemUsage, system: SystemInfo) {
-  const { memoryUsedBytes } = usage;
-  const { memory: usedShare } = usageShares(usage, system);
-
-  if (memoryUsedBytes === null || usedShare === null) {
-    return null;
-  }
+export function describeUsage(usage: SystemUsage, system: SystemInfo) {
+  const { memoryUsedBytes, disk } = usage;
+  const shares = usageShares(usage, system);
 
   return {
-    used: formatMemoryInUse(memoryUsedBytes),
-    total: formatMemory(system.memoryBytes),
-    usedShare,
-  };
-}
-
-export function describeDisk(usage: SystemUsage, system: SystemInfo) {
-  const { disk } = usage;
-  const { disk: usedShare } = usageShares(usage, system);
-
-  if (disk === null || usedShare === null) {
-    return null;
-  }
-
-  return {
-    used: formatDiskSize(usedShare * disk.totalBytes),
-    total: formatDiskSize(disk.totalBytes),
-    usedShare,
-    purgeable:
-      disk.purgeableBytes === 0
+    cpuUsedShare: shares.cpu,
+    memory:
+      memoryUsedBytes === null || shares.memory === null
         ? null
         : {
-            amount: formatDiskSize(disk.purgeableBytes),
-            share: disk.purgeableBytes / disk.totalBytes,
+            used: formatMemoryInUse(memoryUsedBytes),
+            total: formatMemory(system.memoryBytes),
+            usedShare: shares.memory,
+          },
+    disk:
+      disk === null || shares.disk === null
+        ? null
+        : {
+            used: formatDiskSize(diskUsedBytes(disk)),
+            total: formatDiskSize(disk.totalBytes),
+            usedShare: shares.disk,
+            purgeable:
+              disk.purgeableBytes === 0
+                ? null
+                : {
+                    amount: formatDiskSize(disk.purgeableBytes),
+                    share: disk.purgeableBytes / disk.totalBytes,
+                  },
           },
   };
 }

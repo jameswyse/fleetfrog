@@ -8,9 +8,8 @@ import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { SideDetail, SidePanel } from "../settings/SettingsSection.ts";
 import {
-  describeDisk,
-  describeMemory,
   describeProcessorCount,
+  describeUsage,
   formatMemory,
   shortProcessorName,
 } from "./systemFormat.ts";
@@ -88,9 +87,8 @@ export function SystemPanel<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
           })
         : null;
 
-  const memory = usage && describeMemory(usage, system);
-  const disk = usage && describeDisk(usage, system);
-  const cpuUsedShare = usage?.cpuUsedShare ?? null;
+  const described = usage && describeUsage(usage, system);
+  const { cpuUsedShare = null, memory = null, disk = null } = described ?? {};
 
   return SidePanel(h, {
     title: "System",
@@ -156,13 +154,7 @@ export function SystemPanel<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
       usage !== null &&
         h.p
           .class("text-xs text-ink-muted")
-          .children(
-            machine.connection._tag === "Offline"
-              ? "CPU, memory, disk and load last measured"
-              : "CPU, memory, disk and load measured",
-            " ",
-            RelativeTime(h, { props: { at: usage.sampledAt } }),
-          ),
+          .children("Usage last reported ", RelativeTime(h, { props: { at: usage.sampledAt } })),
     ],
   });
 }
