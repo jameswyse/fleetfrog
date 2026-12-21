@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { ProjectsPage } from "#/features/projects/ProjectsPage.tsx";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -11,7 +11,9 @@ const ProjectsSearch = Schema.Struct({
   repo: Schema.optionalKey(RepositoryKey),
   machine: Schema.optionalKey(MachineId),
   path: Schema.optionalKey(Schema.String),
-  tab: Schema.optionalKey(Schema.Literals(["t3-code", "about"])),
+  tab: Schema.optional(Schema.Literal("about")).pipe(
+    Schema.catchDecoding(() => Effect.succeed(Option.some(undefined))),
+  ),
 });
 
 export const Route = createFileRoute("/_app/")({

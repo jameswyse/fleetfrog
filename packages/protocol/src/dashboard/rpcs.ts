@@ -16,8 +16,8 @@ import { Fleet, FolderOutcome } from "../domain/fleet.ts";
 import { MachineId, MachineKind } from "../domain/machine.ts";
 import { PollingSettings } from "../domain/polling.ts";
 import { Preferences } from "../domain/preferences.ts";
-import { ProjectLayout, SavedProjectLayout } from "../domain/projectLayout.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
+import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { IntegrationSettings } from "../domain/t3Code.ts";
@@ -59,10 +59,10 @@ export class NotSignedIn extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("NotSignedIn", {}) {}
 
-export class ProjectLayoutChanged extends Schema.TaggedError<
-  ProjectLayoutChanged,
+export class RepositoryLayoutChanged extends Schema.TaggedError<
+  RepositoryLayoutChanged,
   { readonly brand: unique symbol }
->()("ProjectLayoutChanged", { current: SavedProjectLayout }) {}
+>()("RepositoryLayoutChanged", { current: SavedRepositoryLayout }) {}
 
 export class Forbidden extends Schema.TaggedError<Forbidden, { readonly brand: unique symbol }>()(
   "Forbidden",
@@ -226,7 +226,7 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
     error: MachineNotFound,
   }),
-  Rpc.make("CreateProjectFolder", {
+  Rpc.make("CreateRepositoryFolder", {
     payload: { machineId: MachineId, path: Schema.NonEmptyString },
     success: FolderOutcome,
     error: MachineNotFound,
@@ -302,10 +302,10 @@ export const AccountRpcs = RpcGroup.make(
     payload: { preferences: Preferences },
     error: NotSignedIn,
   }).annotate(Access, "user"),
-  Rpc.make("SetProjectLayout", {
-    payload: { layout: ProjectLayout, revision: Count },
+  Rpc.make("SetRepositoryLayout", {
+    payload: { layout: RepositoryLayout, revision: Count },
     success: Schema.Struct({ revision: Count }),
-    error: Schema.Union([NotSignedIn, ProjectLayoutChanged]),
+    error: Schema.Union([NotSignedIn, RepositoryLayoutChanged]),
   }).annotate(Access, "user"),
   Rpc.make("ChangePassword", {
     payload: { currentPassword: PasswordAttempt, newPassword: Password },

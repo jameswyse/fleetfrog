@@ -24,10 +24,10 @@ import { GroupCloneDialog } from "./GroupCloneDialog.tsx";
 import { GroupDialog } from "./GroupDialog.tsx";
 import { deleteGroup, placeGroup } from "./layoutChanges.ts";
 import { sectionTitle } from "./projectLayout.ts";
-import { changeProjectLayout, useProjectLayout } from "./projectLayoutStore.ts";
+import { changeRepositoryLayout, useRepositoryLayout } from "./projectLayoutStore.ts";
 
 import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
-import type { ProjectGroup } from "@fleetfrog/protocol/domain/projectLayout";
+import type { RepositoryGroup } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import type { ProjectSection } from "./projectLayout.ts";
 
@@ -35,10 +35,10 @@ function DeleteGroupDialog({
   group,
   onClose,
 }: {
-  readonly group: ProjectGroup;
+  readonly group: RepositoryGroup;
   readonly onClose: () => void;
 }) {
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const [failure, setFailure] = useState<string | null>(null);
   const [deleting, startDeleting] = useTransition();
   const destination = layout.groupByOwner ? "their owners' sections" : "Ungrouped";
@@ -61,7 +61,7 @@ function DeleteGroupDialog({
             disabled={deleting}
             onClick={() =>
               startDeleting(async () => {
-                const result = await changeProjectLayout((current) =>
+                const result = await changeRepositoryLayout((current) =>
                   deleteGroup(current, group.id),
                 );
 
@@ -94,7 +94,7 @@ export function SectionActions({
   readonly repositories: ReadonlyArray<Repository>;
   readonly live: boolean;
 }) {
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const [dialog, setDialog] = useState<SectionDialog | null>(null);
   const fetching = useStartBatch();
   const title = sectionTitle(section);
@@ -180,7 +180,7 @@ export function SectionActions({
                   disabled={above === undefined}
                   onClick={() => {
                     if (above !== undefined) {
-                      void changeProjectLayout((current) =>
+                      void changeRepositoryLayout((current) =>
                         placeGroup(current, group.id, { side: "Before", targetId: above.id }),
                       );
                     }
@@ -193,7 +193,7 @@ export function SectionActions({
                   disabled={below === undefined}
                   onClick={() => {
                     if (below !== undefined) {
-                      void changeProjectLayout((current) =>
+                      void changeRepositoryLayout((current) =>
                         placeGroup(current, group.id, { side: "After", targetId: below.id }),
                       );
                     }

@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Schedule, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -8,7 +8,6 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { ProjectIconStore } from "../catalogue/projectIconStore.ts";
 import { HubServices } from "../hubServices.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { DemoFleet } from "./demoFleet.ts";
@@ -30,7 +29,7 @@ const fullyReported = (fleet: Fleet) =>
   fleet.machines.every(
     (machine) => machine.connection._tag === "Online" && machine.lastDiscoveryAt !== null,
   ) &&
-  fleet.repositories.some(({ icon }) => icon !== null);
+  fleet.repositories.length > 0;
 
 function upstreamOf({ checkout }: MachineCheckout) {
   const { status } = checkout;
@@ -88,7 +87,7 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
 
 describe("DemoFleet", () => {
   test(
-    "reports every demo machine and its projects through the agent protocol",
+    "reports every demo machine and its repositories through the agent protocol",
     liveEffect(() =>
       Effect.gen(function* () {
         const fleet = yield* fleetWhere(fullyReported);
@@ -97,27 +96,7 @@ describe("DemoFleet", () => {
           fleet.machines.map(machineLabel),
           demoMachines.map((machine) => machine.prettyName ?? machine.hostname),
         );
-        assert.equal(
-          fleet.repositories.some(({ icon }) => icon === null),
-          true,
-        );
         assert.greaterThan(fleet.archive.length, 0);
-
-        const images = fleet.repositories.flatMap(({ icon }) =>
-          icon?._tag === "Image" ? [icon.id] : [],
-        );
-
-        assert.greaterThan(images.length, 0);
-
-        const stored = yield* ProjectIconStore.use((store) =>
-          Effect.forEach(images, store.find).pipe(
-            Effect.filterOrFail((found) => found.every(Option.isSome)),
-            Effect.retry(Schedule.spaced("20 millis")),
-            Effect.timeout("5 seconds"),
-          ),
-        );
-
-        assert.equal(stored.length, images.length);
       }).pipe(Effect.provide(DemoHub)),
     ),
   );

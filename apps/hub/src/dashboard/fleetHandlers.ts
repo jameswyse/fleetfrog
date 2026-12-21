@@ -88,13 +88,13 @@ export const FleetHandlers = FleetRpcs.toLayer(
             roots: update.roots,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
-      CreateProjectFolder: ({ machineId, path }) =>
+      CreateRepositoryFolder: ({ machineId, path }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);
 
           if (!machine.discoveryRoots.includes(path) && machine.archiveFolder !== path) {
             return FolderOutcome.cases.Failed.make({
-              message: `${path} isn't one of ${machineLabel(machine)}'s project folders or its Archive folder.`,
+              message: `${path} isn't one of ${machineLabel(machine)}'s repository folders or its Archive folder.`,
             });
           }
 
@@ -102,13 +102,13 @@ export const FleetHandlers = FleetRpcs.toLayer(
 
           if (outcome._tag === "Created") {
             yield* recordChange({
-              _tag: "ProjectFolderCreated",
+              _tag: "RepositoryFolderCreated",
               machineId,
               machineName: machineLabel(machine),
               path,
             }).pipe(
               Effect.catch(logStorageFailure),
-              Effect.annotateLogs({ event: "ProjectFolderCreated", machineId }),
+              Effect.annotateLogs({ event: "RepositoryFolderCreated", machineId }),
             );
           }
 

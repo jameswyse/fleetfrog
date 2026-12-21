@@ -25,7 +25,7 @@ export function threadsAt(machine: Machine, path: string): ReadonlyArray<T3CodeT
   );
 }
 
-export function byUrgency(left: T3CodeThread, right: T3CodeThread): number {
+function byUrgency(left: T3CodeThread, right: T3CodeThread) {
   return (
     urgency[left.state] - urgency[right.state] ||
     right.updatedAt.epochMilliseconds - left.updatedAt.epochMilliseconds

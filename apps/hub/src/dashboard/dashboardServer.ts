@@ -12,7 +12,6 @@ import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthentication.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
-import { ProjectIconStore } from "../catalogue/projectIconStore.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";
 import { nodeServer } from "../http/nodeServer.ts";
 import { isCrossOrigin } from "../http/sameOrigin.ts";
@@ -67,30 +66,6 @@ function dashboardFiles(root: string) {
   );
 }
 
-const projectIcons = HttpRouter.add(
-  "GET",
-  "/project-icons/:id",
-  Effect.gen(function* () {
-    const { id } = yield* HttpRouter.params;
-
-    const icon =
-      id === undefined ? Option.none() : yield* ProjectIconStore.use((store) => store.find(id));
-
-    return Option.match(icon, {
-      onNone: () => HttpServerResponse.text("No such icon.", { status: 404 }),
-      onSome: ({ mediaType, data }) =>
-        HttpServerResponse.uint8Array(data, {
-          contentType: mediaType,
-          headers: {
-            "cache-control": "public, max-age=31536000, immutable",
-            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-            "x-content-type-options": "nosniff",
-          },
-        }),
-    });
-  }).pipe(httpStorage),
-);
-
 const maximumBodyBytes = ByteSize.kibibytes(64);
 const maximumMessageBytes = 4 * 1024 * 1024;
 
@@ -113,7 +88,6 @@ export const DashboardServer = Layer.unwrap(
 
     const api = Layer.mergeAll(
       rpc,
-      projectIcons,
       AuthRoutes,
       config.projects === null
         ? Layer.empty

@@ -33,7 +33,7 @@ pub enum AuditEntry {
         request: ActionRequest,
         reason: String,
     },
-    /// A project folder the hub asked for, created because it was missing.
+    /// A repository folder the hub asked for, created because it was missing.
     FolderCreated {
         path: String,
     },

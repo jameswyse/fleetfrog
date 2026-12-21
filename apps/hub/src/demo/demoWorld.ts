@@ -5,17 +5,11 @@ import { DateTime } from "effect";
 import { CheckoutStatus, Head, Placement, Worktree } from "@fleetfrog/protocol/domain/checkout";
 import { GithubCli } from "@fleetfrog/protocol/domain/machine";
 import { repositoryKey, RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import {
-  ProjectIcon,
-  supportedT3CodeSchema,
-  T3CodeReading,
-} from "@fleetfrog/protocol/domain/t3Code";
+import { supportedT3CodeSchema, T3CodeReading } from "@fleetfrog/protocol/domain/t3Code";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 
 import { demoGithubLogin } from "./demoFleetData.ts";
-import { demoIcons } from "./demoIcons.ts";
 
-import type { ProjectIconFile } from "@fleetfrog/protocol/agent/rpcs";
 import type {
   ChangedFile,
   Checkout,
@@ -38,11 +32,9 @@ import type {
   DemoBranch,
   DemoCheckout,
   DemoMachine,
-  DemoProjectIcon,
   DemoRemote,
   DemoRepository,
 } from "./demoFleetData.ts";
-import type { DemoIconName } from "./demoIcons.ts";
 
 export interface SimCommit {
   readonly sha: string;
@@ -291,18 +283,18 @@ function createRepository(
   const repository = remote.spec;
   const unfetched = spec.unfetched ?? 0;
   const fetched = remote.history.length - unfetched;
-  const projectsPath = `${machine.roots[repository.root]}/${repository.folder}`;
+  const repositoryPath = `${machine.roots[repository.root]}/${repository.folder}`;
 
   const placement =
     spec.archivedDaysAgo === undefined || machine.archive === null
-      ? Placement.cases.Projects.make({})
+      ? Placement.cases.Repositories.make({})
       : Placement.cases.Archive.make({
-          originalPath: projectsPath,
+          originalPath: repositoryPath,
           archivedAt: DateTime.subtract(now, { days: spec.archivedDaysAgo }),
         });
 
   const mainPath =
-    placement._tag === "Archive" ? `${machine.archive}/${repository.folder}` : projectsPath;
+    placement._tag === "Archive" ? `${machine.archive}/${repository.folder}` : repositoryPath;
 
   const branches = [
     ...(spec.branch === undefined ? [] : [spec.branch]),
@@ -410,7 +402,7 @@ export function emptyRepository(options: {
     deletedBranches: [],
     droppedStashes: [],
     lastFetchedAt: remote.originUrl === null ? null : now,
-    placement: Placement.cases.Projects.make({}),
+    placement: Placement.cases.Repositories.make({}),
     main: {
       path,
       head: remote.spec.defaultBranch,
@@ -434,9 +426,9 @@ function trashedRepository(
       key: `${machine.key}:trash:${item.folder}`,
       remote: item.remote,
       folder: item.folder,
-      root: "projects",
+      root: "repositories",
       defaultBranch: item.branch,
-      project: null,
+      t3Title: null,
       history: [item.subject],
       minutesBetweenCommits: 60,
       latestMinutesAgo: item.committedDaysAgo * 24 * 60,
@@ -445,7 +437,7 @@ function trashedRepository(
     now,
   );
 
-  const path = `${machine.roots.projects}/${item.folder}`;
+  const path = `${machine.roots.repositories}/${item.folder}`;
 
   const repository = {
     ...emptyRepository({ remote, path, now }),
@@ -669,50 +661,14 @@ export function renderCheckouts(machine: SimMachine, now: DateTime.Utc): Array<C
   });
 }
 
-function iconBytes(name: DemoIconName) {
-  return Buffer.from(demoIcons[name].base64, "base64");
-}
-
-function iconId(name: DemoIconName) {
-  return createHash("sha256").update(iconBytes(name)).digest("hex");
-}
-
-function projectIcon(icon: DemoProjectIcon) {
-  if (icon._tag === "Image") {
-    return ProjectIcon.cases.Image.make({ id: iconId(icon.icon) });
-  }
-
-  if (icon._tag === "Lucide") {
-    return ProjectIcon.cases.Lucide.make({ name: icon.name, color: icon.color });
-  }
-
-  return icon._tag === "Emoji"
-    ? ProjectIcon.cases.Emoji.make({ emoji: icon.emoji })
-    : ProjectIcon.cases.Monogram.make({ text: icon.text, color: icon.color });
-}
-
-function projectsOf(machine: SimMachine) {
+function t3ProjectsOf(machine: SimMachine) {
   return machine.repositories.flatMap((repository) => {
-    const { project } = repository.remote.spec;
+    const { t3Title } = repository.remote.spec;
 
-    return project === null || repository.placement._tag !== "Projects"
+    return t3Title === null || repository.placement._tag !== "Repositories"
       ? []
-      : [{ repository, project, main: repository.main }];
+      : [{ repository, t3Title, main: repository.main }];
   });
-}
-
-export function projectIconFiles(machine: SimMachine): Array<ProjectIconFile> {
-  const names = new Set(
-    projectsOf(machine).flatMap(({ project }) =>
-      project.icon._tag === "Image" ? [project.icon.icon] : [],
-    ),
-  );
-
-  return [...names].map((name) => ({
-    id: iconId(name),
-    mediaType: demoIcons[name].mediaType,
-    base64: demoIcons[name].base64,
-  }));
 }
 
 export function renderT3Code(machine: SimMachine, now: DateTime.Utc): T3CodeStatus | null {
@@ -722,24 +678,16 @@ export function renderT3Code(machine: SimMachine, now: DateTime.Utc): T3CodeStat
     return null;
   }
 
-  const projects = projectsOf(machine).map(({ repository, project, main }) => ({
+  const projects = t3ProjectsOf(machine).map(({ repository, t3Title, main }) => ({
     id: uuidFrom(spec.key, "project", repository.remote.spec.key),
-    title: project.title,
+    title: t3Title,
     path: main.path,
-    icon: projectIcon(project.icon),
-    autoPull: false,
-    updatedAt: minutesBefore(now, 60 + (Number.parseInt(digest(main.path).slice(0, 3), 16) % 600)),
   }));
-
-  const projectIds = new Map(
-    projectsOf(machine).map(({ repository }, index) => [repository, projects[index]?.id ?? ""]),
-  );
 
   const threads = machine.repositories.flatMap((repository) =>
     treesOf(repository).flatMap((tree) =>
       tree.threads.map((thread) => ({
         id: thread.id,
-        projectId: projectIds.get(repository) ?? uuidFrom(spec.key, "project", tree.path),
         title: thread.title,
         path: tree.path,
         worktree: tree !== repository.main,

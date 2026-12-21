@@ -18,7 +18,6 @@ import { T3CodeUpdateOutcome } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 import { createFolder, inspect, planAction } from "./demoActions.ts";
 import {
   machineInfo,
-  projectIconFiles,
   renderCheckouts,
   renderT3Code,
   renderTrash,
@@ -110,11 +109,6 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
     if (status !== null) {
       yield* report(ScanReport.cases.T3Code.make({ status }));
-      yield* report(
-        ScanReport.cases.ProjectIcons.make({
-          icons: t3Code?.projectIcons === true ? projectIconFiles(machine) : [],
-        }),
-      );
     }
   });
 

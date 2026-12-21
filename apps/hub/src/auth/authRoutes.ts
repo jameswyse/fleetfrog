@@ -30,7 +30,7 @@ import {
   type StorageError,
 } from "../persistence/storageFailure.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
-import { ProjectLayoutStore } from "../settings/projectLayoutStore.ts";
+import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions, sessionCookie, sessionCookieLifetime } from "./dashboardSessions.ts";
 import { LoginThrottle } from "./loginThrottle.ts";
@@ -96,7 +96,7 @@ const decodeEmail = Schema.decodeUnknownOption(Email);
 const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   const auth = yield* AuthSettingsStore;
   const preferences = yield* PreferencesStore;
-  const projectLayouts = yield* ProjectLayoutStore;
+  const repositoryLayouts = yield* RepositoryLayoutStore;
   const users = yield* UserStore;
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { oidc } = yield* auth.current;
@@ -106,7 +106,7 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   if (!isSignInOn({ passwords, provider, tailscale })) {
     return Session.cases.Open.make({
       preferences: yield* preferences.get(null),
-      projectLayout: yield* projectLayouts.get(null),
+      repositoryLayout: yield* repositoryLayouts.get(null),
     });
   }
 
@@ -127,7 +127,7 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
     methods,
     user,
     preferences: yield* preferences.get(userId),
-    projectLayout: yield* projectLayouts.get(userId),
+    repositoryLayout: yield* repositoryLayouts.get(userId),
   });
 });
 

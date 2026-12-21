@@ -45,7 +45,7 @@ function Whereabouts({
   let missing = `Not on ${label}.`;
 
   if (machine.lastDiscoveryAt === null) {
-    missing = `${label} hasn't finished scanning its project folders, so it may have ${repository.label} already.`;
+    missing = `${label} hasn't finished scanning its repository folders, so it may have ${repository.label} already.`;
   } else if (machine.connection._tag === "Offline") {
     missing = `Not on ${label} at its last scan.`;
   }
@@ -179,8 +179,8 @@ function CloneForm({
         </p>
         {problem === null && rootMissing && (
           <p className="mt-1 text-changes">
-            {draft.root} doesn't exist on {label}. Choose another project folder, or fix it on the
-            Machines page.
+            {draft.root} doesn't exist on {label}. Choose another repository folder, or fix it on
+            the Machines page.
           </p>
         )}
       </div>
@@ -240,7 +240,7 @@ export function CloneSections({
             params={{ machineId: machine.id }}
             className="inline-block text-accent-text underline-offset-2 hover:underline"
           >
-            Set its project folders
+            Set its repository folders
           </Link>
         )}
       </div>

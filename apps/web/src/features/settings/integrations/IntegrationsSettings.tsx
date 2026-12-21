@@ -41,7 +41,7 @@ export function IntegrationsSettings() {
                 T3 Code
               </Link>
             }
-            description="Shows T3 Code's names and icons for repositories, and checks its database schema on every machine."
+            description="Finds repositories, checks T3 Code on each machine and warns you about busy threads."
             control={<T3CodeState fleet={fleet} />}
           />
         </SettingsSection>

@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { RunId } from "@fleetfrog/protocol/domain/activity";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -202,7 +203,13 @@ test(
       const { token } = yield* pairing.Pair(yield* pairingInput);
       const auth = { headers: { authorization: "Bearer " + token } };
       logs.length = 0;
-      yield* agent.Report({ report: { _tag: "private-report" } }, auth);
+      yield* agent.ReportAction(
+        {
+          runId: RunId.make("00000000-0000-4000-8000-000000000001"),
+          update: { _tag: "private-update" },
+        },
+        auth,
+      );
       yield* agent.ReportUpdateFailure(
         { version: "private-version", message: "private-installer" },
         auth,
@@ -211,15 +218,6 @@ test(
         {
           version: "private-version",
           outcome: { _tag: "Failed", message: "private-message" },
-        },
-        auth,
-      );
-      yield* agent.Report(
-        {
-          report: {
-            _tag: "ProjectIcons",
-            icons: [{ id: "private-id", mediaType: "private-type", base64: "" }],
-          },
         },
         auth,
       );
@@ -301,7 +299,7 @@ test(
       );
 
       yield* sql`alter table hub_events rename to offline_events`;
-      const outcome = yield* dashboard.CreateProjectFolder({ machineId, path });
+      const outcome = yield* dashboard.CreateRepositoryFolder({ machineId, path });
       assert.equal(outcome._tag, "Created");
       assert(logs.some((line) => line.includes("SqlError")));
       assert(!logs.join("").includes(path));

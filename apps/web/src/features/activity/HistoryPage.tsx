@@ -27,7 +27,7 @@ function eventMachine(event: HubEvent) {
     MachineRemoved: ({ machineName }) => machineName,
     MachineRenamed: ({ to }) => to,
     DiscoveryRootsChanged: ({ machineName }) => machineName,
-    ProjectFolderCreated: ({ machineName }) => machineName,
+    RepositoryFolderCreated: ({ machineName }) => machineName,
     PollingChanged: () => "",
     IntegrationsChanged: () => "",
     CleanupChanged: () => "",

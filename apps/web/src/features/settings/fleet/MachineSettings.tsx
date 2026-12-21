@@ -68,7 +68,7 @@ function RemoveMachineDialog({
       <form action={remove} className="space-y-4 text-sm">
         <p>
           Its agent will be disconnected and its token will stop working. Its repositories disappear
-          from the Projects page. To add it back, pair it again.
+          from the Repos page. To add it back, pair it again.
         </p>
         {error !== null && (
           <p role="alert" className="text-danger">
@@ -205,7 +205,7 @@ function ConfigurationSection({
         }
       />
       <SettingsRow
-        title="Project folders"
+        title="Repository folders"
         description="Where the agent looks for repositories. It searches each folder up to 5 levels deep."
       >
         <ProjectFolders
@@ -226,7 +226,7 @@ function ConfigurationSection({
             machine.connection.capabilities.allowedTiers.includes("git")
               ? (path) =>
                   requestHub((client) =>
-                    client.CreateProjectFolder({ machineId: machine.id, path }),
+                    client.CreateRepositoryFolder({ machineId: machine.id, path }),
                   )
               : null
           }
@@ -264,7 +264,7 @@ function ActionsSection({ fleet, machine }: { readonly fleet: Fleet; readonly ma
         result._tag === "Success"
           ? {
               _tag: "Succeeded",
-              message: "Rescan requested. The Projects page updates when it finishes.",
+              message: "Rescan requested. The Repos page updates when it finishes.",
             }
           : { _tag: "Failed", message: `Couldn't start a rescan. ${result.message}` },
       );
@@ -276,7 +276,7 @@ function ActionsSection({ fleet, machine }: { readonly fleet: Fleet; readonly ma
       <T3CodeUpdateRow fleet={fleet} machine={machine} />
       <SettingsRow
         title="Rescan"
-        description="Search the project folders and read every checkout again now."
+        description="Search the repository folders and read every checkout again now."
         control={
           <Button disabled={machine.connection._tag === "Offline" || rescanning} onClick={rescan}>
             {rescanning ? "Requesting rescan…" : "Rescan now"}
@@ -300,7 +300,7 @@ function ActionsSection({ fleet, machine }: { readonly fleet: Fleet; readonly ma
       />
       <SettingsRow
         title="Remove machine"
-        description="Disconnects its agent and revokes its token. Its repositories leave the Projects page until it is paired again."
+        description="Disconnects its agent and revokes its token. Its repositories leave the Repos page until it is paired again."
         control={
           <Button tone="danger" onClick={() => setRemoving(true)}>
             Remove machine…

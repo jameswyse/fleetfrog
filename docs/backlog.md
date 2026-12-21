@@ -10,13 +10,13 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Projects.** Group repositories, folders and external resources into a project on the hub. The [product vision](design/vision.md) links to the drafts for project organisation and searchable history.
 - **Shared layouts.** Define predictable relative paths such as `~/Projects/shop/api`, which machines should have each repository and which checkout is primary. Extra clones and tool-managed worktrees are tracked where they are. Phase 2's clone destination rule is a first step.
 - **Filesystem watchers.** React to changes instead of polling, if polling proves too slow.
-- **Cloning new projects.** Clone a repository that no machine has yet from GitHub, onto every machine.
+- **Cloning new repositories.** Clone a repository that no machine has yet from GitHub, onto every machine.
 - **More pull requests.** The GitHub reader checks only the 100 most recent open pull requests per repository.
 - **GitHub read by the hub.** An optional read-only token on the hub, entered in Settings and never sent to the dashboard, so the hub queries GitHub once per repository in batched GraphQL requests instead of every agent querying each repository it has. It would list every open pull request, not only those from branches checked out somewhere, and stay current while machines sleep. Agents keep reporting the commit each checkout has fetched, and keep reading any repository the hub's token can't.
 
-## Projects page
+## Repos page
 
-- **Choosing machine columns.** Hide or reorder machines on the Projects page, for fleets too wide to show every column.
+- **Choosing machine columns.** Hide or reorder machines on the Repos page, for fleets too wide to show every column.
 - **Status-only cells.** A denser grid whose cells show only the state symbols, without branch names, to fit many machines.
 - **Repository list view.** An alternative to the grid: one row per repository with a status dot for each machine, beside a detail pane. It was prototyped against the grid on 26/09/2026 and set aside while fleets are small.
 - **Working tree outline, next steps.** The repository panel's outline leaves these for later: selecting several working trees or branches with a sticky bar of bulk actions, keyboard shortcuts for moving through rows and acting on them, the most common actions on each row on hover, undo toasts instead of confirmations for actions the Trash can reverse, pulling every working tree of a repository on a machine (it needs a new action scope), a full-width view for repositories with many worktrees, and one section heading style across the side panels, since the repository and fleet panels still use the older card headings.
@@ -24,7 +24,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Git actions
 
-- **Automatic pull.** Pull the default branch periodically, as T3 Code does, only when the working tree is clean. The checkout panel already says when T3 Code pulls a project itself, which such a feature should leave to T3 Code.
+- **Automatic pull.** Pull the default branch periodically, as T3 Code does, only when the working tree is clean. Skip checkouts that T3 Code already pulls automatically.
 - **Scheduled fetching.** An opt-in setting. Phase 2 leaves it out because it runs network operations with the user's credentials without being asked.
 - **Fast-forwarding other branches.** Pull updates only checked-out branches. Branches not checked out anywhere could be fast-forwarded too.
 - **Open in editor.** Open a checkout in VS Code, Cursor, Zed or T3 Code. Dropped from phase 2 because links open on the viewing device and Remote-SSH needs an SSH host for each machine. T3 Code registers `t3code://`, but only as its own window's origin and a sign-in callback, not as a link that opens a folder or thread.
@@ -40,7 +40,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Archive and trash
 
-- **Hiding repositories.** A hub-side flag that hides a repository from the Projects page without touching any machine.
+- **Hiding repositories.** A hub-side flag that hides a repository from the Repos page without touching any machine.
 - **Archives on another disk.** Moving a checkout to an Archive folder on another filesystem needs a copy, a check and then removal of the original, instead of a rename.
 - **Archives off the machine.** Move an archived checkout to TrueNAS as a tarball and a `git bundle`, stored once for the whole fleet. It needs file transfer, like the `files` tier.
 - **Preserving on GitHub.** Push every branch of a checkout whose remote is gone to a new private repository, so it can be cloned again.
@@ -84,8 +84,8 @@ Agents have the `git`, `cleanup`, `update` and `t3code` tiers.
 ## Demo mode
 
 - **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode keeps settings, users and sign-in open to change, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
-- **Visual regression tests.** Compare `pnpm screenshots` output against committed images in CI, so an unintended change to the Projects page shows up in review. Demo mode makes the page deterministic for the first 90 seconds, until the simulated fleet starts changing.
-- **More demo pages.** Capture Activity, Cleanup and a repository's panel as well as the Projects page, for the README and the website.
+- **Visual regression tests.** Compare `pnpm screenshots` output against committed images in CI, so an unintended change to the Repos page shows up in review. Demo mode makes the page deterministic for the first 90 seconds, until the simulated fleet starts changing.
+- **More demo pages.** Capture Activity, Cleanup and a repository's panel as well as the Repos page, for the README and the website.
 
 ## Website
 

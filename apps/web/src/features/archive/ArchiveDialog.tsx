@@ -131,8 +131,8 @@ export function ArchiveDialog({
         {plan._tag === "Blocked" && <p className="text-danger">{plan.reason}.</p>}
         {plan._tag === "Ready" && <ArchiveMoves checkout={checkout} plan={plan} />}
         <p className="text-ink-muted">
-          It leaves the Projects page and is listed under Cleanup, where you can move it back. Close
-          it in any editor or terminal on {machineLabel(machine)} first.
+          It leaves the Repos page and is listed under Cleanup, where you can move it back. Close it
+          in any editor or terminal on {machineLabel(machine)} first.
         </p>
         <p role="status" className="text-danger">
           {failure}

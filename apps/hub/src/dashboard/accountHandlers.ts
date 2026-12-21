@@ -18,7 +18,7 @@ import { checkPassword, hashPassword } from "../auth/passwords.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
-import { ProjectLayoutStore } from "../settings/projectLayoutStore.ts";
+import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 
 import type { UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 
@@ -26,7 +26,7 @@ export const AccountHandlers = AccountRpcs.toLayer(
   Effect.gen(function* () {
     const users = yield* UserStore;
     const preferences = yield* PreferencesStore;
-    const projectLayouts = yield* ProjectLayoutStore;
+    const repositoryLayouts = yield* RepositoryLayoutStore;
     const auth = yield* AuthSettingsStore;
     const throttle = yield* LoginThrottle;
     const dashboardSessions = yield* DashboardSessions;
@@ -86,11 +86,11 @@ export const AccountHandlers = AccountRpcs.toLayer(
 
           return yield* preferences.set(record.id, payload.preferences);
         }).pipe(rpcStorage),
-      SetProjectLayout: ({ layout, revision }) =>
+      SetRepositoryLayout: ({ layout, revision }) =>
         Effect.gen(function* () {
           const userId = (yield* CurrentViewer)._tag === "Anyone" ? null : (yield* ownRecord).id;
 
-          return { revision: yield* projectLayouts.save(userId, layout, revision) };
+          return { revision: yield* repositoryLayouts.save(userId, layout, revision) };
         }).pipe(rpcStorage),
       ChangePassword: ({ currentPassword, newPassword }) =>
         Effect.gen(function* () {

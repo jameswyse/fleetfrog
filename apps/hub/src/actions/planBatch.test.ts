@@ -104,7 +104,7 @@ function checkout(
       options.linked === true
         ? { _tag: "Linked", mainPath: "/home/dev/Projects/shop" }
         : { _tag: "Main" },
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     status: { _tag: "Failed", message: "" },
     github: null,
     scannedAt: now,
@@ -124,7 +124,6 @@ function fleetWith(checkouts: Repository["checkouts"]) {
         identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
         name: "shop",
         label: "shop",
-        icon: null,
         checkouts,
       },
     ],
@@ -280,7 +279,6 @@ describe("planBatch", () => {
               identity: { _tag: "Remote", host: "github.com", path: "acme/docs" },
               name: "docs",
               label: "docs",
-              icon: null,
               checkouts: [
                 {
                   machineId: online.id,
@@ -451,7 +449,6 @@ describe("planBatch", () => {
               identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
               name: "shop",
               label: "shop",
-              icon: null,
               checkouts: [{ machineId: online.id, checkout: archivedShop }],
             },
           ],

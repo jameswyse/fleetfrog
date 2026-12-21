@@ -472,31 +472,34 @@ mod tests {
             let (tcp, _) = listener.accept().await.unwrap();
             let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
             let failure = json!({"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"StorageUnavailable"}}]});
-            for (update, exit) in [
+            let mut replies = [
                 ("Started", failure.clone()),
                 ("Finished", failure.clone()),
                 ("Finished", failure.clone()),
                 ("Finished", json!({"_tag":"Success"})),
                 ("Finished", failure),
-            ] {
-                let frame = socket.next().await.unwrap().unwrap();
-                let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+            ]
+            .into_iter();
+            let mut sent = Some(sent);
+            while let Some(Ok(Message::Text(text))) = socket.next().await {
+                let request: Value = serde_json::from_str(&text).unwrap();
+                if request["_tag"] == "Ping" {
+                    socket
+                        .send(Message::text(r#"{"_tag":"Pong"}"#))
+                        .await
+                        .unwrap();
+                    continue;
+                }
                 assert_eq!(request["tag"], "ReportAction");
                 assert_eq!(request["payload"]["runId"], "r1");
+                let Some((update, exit)) = replies.next() else {
+                    assert_eq!(request["payload"]["update"]["_tag"], "Finished");
+                    sent.take().unwrap().send(()).unwrap();
+                    continue;
+                };
                 assert_eq!(request["payload"]["update"]["_tag"], update);
                 let reply = json!({"_tag":"Exit","requestId":request["id"],"exit":exit});
                 socket.send(Message::text(reply.to_string())).await.unwrap();
-            }
-            let frame = socket.next().await.unwrap().unwrap();
-            let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
-            assert_eq!(request["tag"], "ReportAction");
-            sent.send(()).unwrap();
-            while let Some(Ok(Message::Text(text))) = socket.next().await {
-                assert_eq!(text.as_str(), r#"{"_tag":"Ping"}"#);
-                socket
-                    .send(Message::text(r#"{"_tag":"Pong"}"#))
-                    .await
-                    .unwrap();
             }
         });
         let client = HubClient::connect(&config).await.unwrap();

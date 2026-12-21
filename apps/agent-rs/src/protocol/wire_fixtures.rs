@@ -214,11 +214,6 @@ fn rust_variants_have_examples() {
     covered::<Operation>(reports, "report.checkouts.status.git.operation");
     covered::<WorktreeState>(reports, "report.checkouts.status.git.worktrees.state");
     covered::<T3CodeReading>(reports, "report.status.reading._tag");
-    covered::<ProjectIcon>(reports, "report.status.reading.projects.icon._tag");
-    assert_eq!(
-        strings_at(reports, "report.status.reading.projects.icon.color"),
-        crate::t3code::COLOURS.into_iter().collect()
-    );
     covered::<T3CodeThreadState>(reports, "report.status.reading.threads.state");
     let actions = &MESSAGES["ReportAction"].payload;
     covered::<ActionUpdate>(actions, "update._tag");
