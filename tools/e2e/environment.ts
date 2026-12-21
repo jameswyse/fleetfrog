@@ -23,14 +23,9 @@ import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { encodePairingString } from "../../packages/protocol/src/pairing/pairingString.ts";
 import { startPostgres } from "../database/startPostgres.ts";
 import { withDashboard } from "./dashboard.ts";
+import { createFleetDirectory, fleetDirectory } from "./fleetDirectory.ts";
 import { startGitRemote } from "./gitRemote.ts";
-import {
-  createRepositories,
-  fixturePaths,
-  git,
-  initialRepositoryCount,
-  sandboxDirectory,
-} from "./repositories.ts";
+import { createRepositories, fixturePaths, git, initialRepositoryCount } from "./repositories.ts";
 
 import type { ChildProcess } from "node:child_process";
 
@@ -73,7 +68,7 @@ export async function stop(child: ChildProcess): Promise<void> {
 
 export function inheritedEnvironment(
   overrides: Readonly<Record<string, string>>,
-  directory = sandboxDirectory(),
+  directory = fleetDirectory(),
 ): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = {};
 
@@ -150,8 +145,8 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
   signal.throwIfAborted();
   const dashboardPort = await freePort();
   const agentPort = await freePort();
-  const parent = access === "owner" ? sandboxDirectory() : undefined;
-  const directory = mkdtempSync(parent ? path.join(parent, "owner-") : "/tmp/fleetfrog-e2e-");
+  const parent = access === "owner" ? fleetDirectory() : undefined;
+  const directory = parent ? mkdtempSync(path.join(parent, "owner-")) : createFleetDirectory();
   const logPrefix = parent ? `${path.basename(directory)}-` : "";
   const fixtures = fixturePaths(directory);
   const resources = new AsyncDisposableStack();

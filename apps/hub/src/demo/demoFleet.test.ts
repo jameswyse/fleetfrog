@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Stream } from "effect";
+import { Clock, Duration, Effect, Layer, Option, Stream } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -8,7 +8,9 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { HubServices } from "../hubServices.ts";
+import { StoredServices } from "../hubServices.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
@@ -17,7 +19,25 @@ import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
 const config = testHubConfig({ dashboardPort: 0, agentPort: 0, agentTls: "none", demo: true });
 
-const DemoHub = DemoFleet.pipe(Layer.provideMerge(HubServices), Layer.provideMerge(config));
+const fastDemo = Layer.effect(Clock.Clock)(
+  Clock.Clock.useSync((clock): Clock.Clock => ({
+    currentTimeMillis: clock.currentTimeMillis,
+    currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+    currentTimeNanos: clock.currentTimeNanos,
+    currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+    monotonicTimeNanos: clock.monotonicTimeNanos,
+    monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+    sleep: (duration) => clock.sleep(Duration.divideUnsafe(duration, 10)),
+  })),
+);
+
+const DemoHub = DemoFleet.pipe(
+  Layer.provide(fastDemo),
+  Layer.provideMerge(StoredServices),
+  Layer.provide(configuredStore),
+  Layer.provide(TestDatabase),
+  Layer.provide(config),
+);
 
 const fleetWhere = (ready: (fleet: Fleet) => boolean) =>
   FleetFeed.use(({ watch }) =>

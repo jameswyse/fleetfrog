@@ -4,10 +4,11 @@ import path from "node:path";
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
 import { cleanupEntry, selectedWorkingTree } from "./testFleet.ts";
 
-const fixtures = fixturePaths(sandboxDirectory());
+const fixtures = fixturePaths(fleetDirectory());
 
 test("[agent] search the repository grid", async ({ app, agent, screen }) => {
   await app.open("/");
@@ -29,7 +30,7 @@ test("[agent] switch a checkout to another branch", async ({ app, agent, screen 
   await expect
     .poll(() => git(fixtures.agentSwitch, "branch", "--show-current"))
     .toBe("feature/e2e");
-  expect(git(fixtures.agentSwitch, "status", "--porcelain")).toBe("");
+  await expect.poll(() => workingTreeChanges(fixtures.agentSwitch)).toBe("");
 });
 
 test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) => {
@@ -41,18 +42,19 @@ test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) 
   const entry = cleanupEntry(screen, "agent-archive-project");
 
   await expect(entry).toBeVisible();
-  expect(existsSync(fixtures.agentArchive)).toBe(false);
-  expect(
-    git(path.join(fixtures.archive, "agent-archive-project"), "branch", "--show-current"),
-  ).toBe("main");
+  await expect.poll(() => existsSync(fixtures.agentArchive)).toBe(false);
+  await expect
+    .poll(() =>
+      git(path.join(fixtures.archive, "agent-archive-project"), "branch", "--show-current"),
+    )
+    .toBe("main");
   await agent.act(
     "Unarchive agent-archive-project so it returns to its original repository folder.",
   );
   await app.open("/cleanup/archive");
   await expect(screen.getByText(/Checkouts in each machine's Archive folder/)).toBeVisible();
   await expect(entry).toBeHidden();
-  await expect.poll(() => existsSync(fixtures.agentArchive)).toBe(true);
-  expect(git(fixtures.agentArchive, "branch", "--show-current")).toBe("main");
+  await expect.poll(() => git(fixtures.agentArchive, "branch", "--show-current")).toBe("main");
   await app.open("/");
   await expect(screen.getByRole("row", { name: /agent-archive-project/ })).toBeVisible();
 });
