@@ -12,6 +12,7 @@ export function Menu<M, R>(
     key: string;
     label: string;
     open: boolean;
+    initialFocus?: boolean;
     onOpenChange: (open: boolean) => M;
     align?: "start" | "end";
     trigger: View.Children<M, R>;
@@ -21,7 +22,11 @@ export function Menu<M, R>(
 ) {
   return Popover(h, {
     key: options.key,
-    props: { open: options.open, align: options.align ?? "end" },
+    props: {
+      open: options.open,
+      initialFocus: options.initialFocus,
+      align: options.align ?? "end",
+    },
     onEmit: {
       RequestedOpen: () => options.onOpenChange(true),
       RequestedClose: () => options.onOpenChange(false),
