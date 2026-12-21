@@ -23,6 +23,16 @@ pnpm exec docker save -o "$work/hub.tar" fleetfrog-hub:v1
 pnpm exec bash tools/projects-cluster/recovery.sh "$work/drill" "$work/hub.tar"
 ```
 
+## Upgrade from an earlier version
+
+The [upgrade drill](../../tools/projects-cluster/upgrade.sh) installs an earlier version in one of these disposable Swarms and creates Orchard. It takes a stopped backup and upgrades with the current checkout. The project must be unchanged and accept an edit, and the original command must return its receipt. The Hosting workflow runs it from the base branch of each pull request.
+
+Prepare a separate checkout of the earlier version with its dependencies installed, and build and save its hub image as `$work/earlier.tar`. Then run the drill from the new checkout with the images from the previous section.
+
+```sh
+pnpm exec bash tools/projects-cluster/upgrade.sh "$work/upgrade" "$EARLIER_CHECKOUT" "$work/earlier.tar" "$work/hub.tar"
+```
+
 ## Check a disposable manager without publishing
 
 Use this option when you already have a dedicated offline test manager. Keep `DOCKER_HOST` on its Unix socket and use the [single-host runbook](../hosting.md) to install and manage the services. Leave ports closed. Do not run the entire drill or source its script on this manager. It creates separate Swarms.

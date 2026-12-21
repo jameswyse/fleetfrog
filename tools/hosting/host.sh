@@ -102,22 +102,6 @@ install() {
 upgrade() {
   [[ -s $state/backup && -z $(task_id Hub) && -z $(task_id RunnerPool) ]] ||
     fail "Take a stopped backup with the installed version before upgrading."
-  local pending legacy present
-  present=$(admin -Atc "SELECT to_regclass('runner.alchemy_domain_objects') IS NOT NULL") || fail "Could not check runner storage."
-  if [[ $present == t ]]; then
-    legacy=$(admin -Atc "SELECT EXISTS (
-      SELECT 1 FROM runner.alchemy_domain_objects
-      WHERE object ~ 'ProjectAggregate/[[:xdigit:]-]{36}:'
-    )") || fail "Could not check the Projects log format."
-    [[ $legacy == f ]] ||
-      fail "This trial uses the old Projects log. Reset Projects as described in docs/hosting.md before upgrading."
-    pending=$(admin -Atc "SELECT EXISTS (
-      SELECT 1 FROM runner.alchemy_domain_objects
-      WHERE object LIKE '%ProjectAggregate/%' AND key ~ '^outbox:[0-9]+$'
-    )") || fail "Could not check the runner for pending project updates."
-    [[ $pending == f ]] ||
-      fail "Project updates are pending. Start the installed version, wait for the runner and take another stopped backup before upgrading."
-  fi
   docker image inspect fleetfrog-hub:v1 --format '{{.Id}}' > "$state/next-image"
   : > "$state/installed"
   mv "$state/next-image" "$state/image"
@@ -150,10 +134,10 @@ backup_apps() {
     fail "Choose a fresh absolute backup path outside the checkout."
   mkdir -m 700 "$backup"
   runner=$(docker service inspect "$(service_name RunnerPool)" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
-  stop_apps
-  storage backup "$backup/storage"
   docker image save "$(cat "$state/image")" > "$backup/hub.tar"
   docker image save "$runner" node:26.13.1-trixie-slim > "$backup/runner.tar"
+  stop_apps
+  storage backup "$backup/storage"
   manifest > "$backup/checksums"
   cp "$backup/checksums" "$state/backup"
   echo "Application backup complete. Keep the source offline until you choose which installation to start."
