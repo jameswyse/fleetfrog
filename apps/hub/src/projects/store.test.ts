@@ -6,6 +6,7 @@ import { Context, Effect, Layer } from "effect";
 import { assert, test } from "ubqtest";
 
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
+import { ProjectErasure } from "@fleetfrog/domain/Project/ProjectErasure.policy";
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -242,6 +243,32 @@ test(
 );
 
 test(
+  "a delete stays pending when the project has left the list but erasure has not run",
+  liveEffect(() => {
+    const delayed = ProjectErasure.toLayer(Effect.succeed(() => Effect.void));
+
+    return Effect.gen(function* () {
+      const store = yield* ProjectStore;
+      const { revision } = yield* store.execute(owner, create);
+
+      const receipt = yield* store.execute(owner, {
+        _tag: "Delete",
+        projectId,
+        revision,
+        commandId: randomUUID(),
+      });
+
+      assert.deepEqual(yield* store.list(owner), []);
+      assert.equal(receipt.status, "CatchingUp");
+    }).pipe(
+      Effect.provide(
+        domainStore.pipe(Layer.provide(Projects.layer(delayed)), Layer.provide(InMemory.InMemory)),
+      ),
+    );
+  }),
+);
+
+test(
   "deletion requires the current revision and retires the project ID across retries",
   liveEffect(() => {
     const platform = InMemory.make({ manual: true });
@@ -264,6 +291,8 @@ test(
       assert.equal(receipt.status, "CatchingUp");
       yield* platform.control.drain;
       assert.deepEqual(yield* store.execute(owner, remove), { ...receipt, status: "Saved" });
+      const retry = { ...remove, commandId: randomUUID() };
+      assert.equal((yield* store.execute(owner, retry)).status, "Saved");
       assert.equal(yield* store.exists(owner, projectId), false);
       assert.equal((yield* Effect.flip(store.execute(owner, create)))._tag, "ProjectMissing");
       assert.equal(

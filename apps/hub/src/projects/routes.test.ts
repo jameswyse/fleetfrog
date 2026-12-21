@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer, Stream } from "effect";
+import { Cause, DateTime, Effect, Layer, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -72,6 +72,26 @@ test(
         overlapWrites(
           sql`delete from dashboard_sessions`,
           post("/rpc/projects/grants", cookie, { access: "edit" }),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply.status, 403);
+    }),
+  ),
+);
+
+test(
+  "turning off sign-in takes precedence over a grant waiting on the settings lock",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { post, signIn, database } = yield* installation;
+      const cookie = yield* signIn("owner");
+
+      const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`lock table settings, users in share row exclusive mode`,
+          post("/rpc/projects/grants", cookie, { access: "edit" }),
+          sql`delete from dashboard_sessions`,
         ),
       ).pipe(Effect.provide(database));
 
@@ -159,7 +179,18 @@ test(
         ),
       ).pipe(Effect.exit);
 
-      assert.equal(override._tag, "Failure");
+      assert(override._tag === "Failure");
+      assert(Cause.pretty(override.cause).includes("Remove FLEETFROG_AUTH_MODE"));
+
+      const switched = yield* Layer.build(
+        AuthSettingsStore.layer.pipe(
+          Layer.provide(database),
+          Layer.provide(testHubConfig({ projects: "cluster" })),
+        ),
+      ).pipe(Effect.exit);
+
+      assert(switched._tag === "Failure");
+      assert(Cause.pretty(switched.cause).includes("different Projects store"));
     }),
   ),
 );

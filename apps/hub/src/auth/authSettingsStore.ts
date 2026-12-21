@@ -25,7 +25,6 @@ export class AuthSettingsStore extends Context.Service<
     readonly methods: Effect.Effect<SignInSwitches>;
     readonly overridden: boolean;
     readonly requiresSignIn: Effect.Effect<boolean>;
-    readonly claimPrivateProjects: Effect.Effect<boolean>;
     readonly modifyEffect: <A, R, E = never>(
       change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
     ) => Effect.Effect<A, E, R>;
@@ -70,22 +69,6 @@ export class AuthSettingsStore extends Context.Service<
         return yield* Effect.die(new Error("This hub already uses a different Projects store."));
       }
 
-      const claimPrivateProjects = sql
-        .withTransaction(
-          Effect.gen(function* () {
-            yield* sql`lock table settings in share mode`;
-
-            if (!isSignInOn(yield* current)) {
-              return false;
-            }
-
-            yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
-
-            return true;
-          }),
-        )
-        .pipe(Effect.orDie);
-
       const save = (auth: AuthSettings) =>
         sql`insert into settings ${sql.insert({
           id: 1,
@@ -128,7 +111,6 @@ export class AuthSettingsStore extends Context.Service<
         ),
         overridden: authModeOverride !== null,
         requiresSignIn,
-        claimPrivateProjects,
         modify,
         update: Effect.fn("AuthSettingsStore.update")((change) =>
           modify((latest) => [undefined, change(latest)]),

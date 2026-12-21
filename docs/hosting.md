@@ -75,6 +75,8 @@ Check that the machine reports to v1. Stop the foreground agent with Ctrl+C. To 
 
 ## Back up both applications
 
+If the backup must exclude a deleted project's Domain log, check that the owner's `Delete` response from `/rpc/projects` says `Saved`. A project can disappear from the dashboard while erasure is still running. If the response says `CatchingUp` or the reply was lost, retry the same request before stopping the hub. Older backups and separately retained session history can still contain project details.
+
 Stop client writes first. Use the same checkout and lockfile as the installation and a fresh backup directory. The command stops both applications, keeps Postgres running for the dump and leaves the applications offline.
 
 ```sh

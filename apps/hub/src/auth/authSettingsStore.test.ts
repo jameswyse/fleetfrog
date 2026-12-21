@@ -1,4 +1,4 @@
-import { Cause, Context, Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { Context, Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -149,7 +149,6 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const auth = yield* AuthSettingsStore;
-      assert.equal(yield* auth.claimPrivateProjects, false);
       assert.equal(yield* auth.requiresSignIn, false);
       yield* auth.update((current) => ({ ...current, passwords: true }));
 
@@ -158,16 +157,6 @@ test(
       );
 
       assert.equal(Context.get(resumed, AuthSettingsStore).overridden, true);
-      assert.equal(yield* auth.claimPrivateProjects, true);
-      assert.equal(yield* auth.requiresSignIn, true);
-
-      const switched = yield* Layer.build(Layer.fresh(AuthSettingsStore.layer)).pipe(
-        Effect.provide(testHubConfig({ projects: "cluster" })),
-        Effect.exit,
-      );
-
-      assert(switched._tag === "Failure");
-      assert(Cause.pretty(switched.cause).includes("different Projects store"));
     }).pipe(Effect.scoped, Effect.provide(TestStore)),
   ),
 );

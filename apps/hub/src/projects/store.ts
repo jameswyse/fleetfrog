@@ -8,6 +8,7 @@ import { CorrectRepository } from "@fleetfrog/domain/Project/CorrectRepository.c
 import { CreateProject } from "@fleetfrog/domain/Project/CreateProject.command";
 import { DeleteProject } from "@fleetfrog/domain/Project/DeleteProject.command";
 import { EditReference } from "@fleetfrog/domain/Project/EditReference.command";
+import { EraseProject } from "@fleetfrog/domain/Project/EraseProject.rewrite";
 import { LinkRepository } from "@fleetfrog/domain/Project/LinkRepository.command";
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
 import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
@@ -183,20 +184,28 @@ export const domainStore = Layer.effect(ProjectStore)(
           return { ...saved, status: "Unchanged" as const };
         }
 
-        const status = yield* view
-          .get(ownerKey(owner), { atLeast: receipt, timeout: "2 seconds" })
-          .pipe(
-            Effect.timeout("2 seconds"),
-            Effect.withSpan("Projects.view"),
-            Effect.catchCauseIf(
-              (cause) => !Cause.hasInterrupts(cause),
-              () => Effect.fail(unavailable),
-            ),
-            Effect.match({
-              onSuccess: () => "Saved" as const,
-              onFailure: () => "CatchingUp" as const,
-            }),
-          );
+        const status = yield* Effect.gen(function* () {
+          yield* view.get(ownerKey(owner), { atLeast: receipt, timeout: "2 seconds" });
+
+          if (edit._tag === "Delete") {
+            yield* records.rewritten({
+              stream: receipt.stream,
+              rewriteId: EraseProject.rewriteName,
+              changed: receipt.version,
+            });
+          }
+        }).pipe(
+          Effect.timeout("2 seconds"),
+          Effect.withSpan("Projects.view"),
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterrupts(cause),
+            () => Effect.fail(unavailable),
+          ),
+          Effect.match({
+            onSuccess: () => "Saved" as const,
+            onFailure: () => "CatchingUp" as const,
+          }),
+        );
 
         return { ...saved, status };
       }),

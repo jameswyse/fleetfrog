@@ -7,9 +7,9 @@ import { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/cli
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectError } from "@fleetfrog/protocol/projects";
 
-import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { checkHistoryAccess } from "../history/manage.ts";
+import { HubConfig } from "../hubConfig.ts";
 import { ProjectStore } from "./store.ts";
 
 import type { HttpServerRequest } from "effect/http";
@@ -35,22 +35,35 @@ export const signedIn = Effect.fn("Projects.session")(function* (
   intent?: "write",
 ) {
   const sessions = yield* DashboardSessions;
-
-  const viewer = yield* sessions
-    .viewer(request.headers, intent)
-    .pipe(Effect.mapError(() => denied));
-
   const expected = request.headers["x-fleetfrog-owner"];
 
-  if (viewer._tag !== "SignedIn" || (expected !== undefined && expected !== viewer.userId)) {
-    return yield* denied;
+  const owner = sessions.viewer(request.headers, intent).pipe(
+    Effect.mapError(() => denied),
+    Effect.flatMap((viewer) =>
+      viewer._tag === "SignedIn" && (expected === undefined || expected === viewer.userId)
+        ? Effect.succeed(viewer.userId)
+        : Effect.fail(denied),
+    ),
+  );
+
+  if (intent !== "write") {
+    return yield* owner;
   }
 
-  if (intent === "write" && !(yield* AuthSettingsStore.use((auth) => auth.claimPrivateProjects))) {
-    return yield* denied;
-  }
+  const sql = yield* SqlClient.SqlClient;
+  const { projects } = yield* HubConfig;
 
-  return viewer.userId;
+  return yield* sql
+    .withTransaction(
+      Effect.gen(function* () {
+        yield* sql`lock table settings in share mode`;
+        const userId = yield* owner;
+        yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
+
+        return userId;
+      }),
+    )
+    .pipe(Effect.catchTag("SqlError", Effect.die));
 });
 
 export const authorize = Effect.fn("Projects.authorize")(function* (

@@ -8,6 +8,7 @@ on:
       - "tools/projects-cluster/**"
       - "apps/hub/**"
       - "apps/agent-rs/**"
+      - "packages/domain/**"
       - "packages/protocol/**"
       - "pnpm-lock.yaml"
   workflow_dispatch:

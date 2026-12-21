@@ -14,9 +14,9 @@ export const ProjectErasureLive = ProjectErasure.toLayer(
   Effect.gen(function* () {
     const projects = yield* Project;
 
-    return Effect.fn(function* ({ source, envelope }) {
+    return Effect.fn(function* ({ source }) {
       yield* projects
-        .rewrite(source, new EraseProject(), { rewriteId: envelope.commandId })
+        .rewrite(source, new EraseProject(), { rewriteId: EraseProject.rewriteName })
         .pipe(Effect.orDie);
     });
   }),
