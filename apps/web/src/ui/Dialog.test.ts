@@ -9,9 +9,13 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { Dialog } from "./Dialog.ts";
 import { TextField } from "./TextField.ts";
 
-const Form = Html.component({ name: "Form", model: Schema.Null, message: Schema.String }).make({
+const Form = Html.component({
+  name: "Form",
+  model: Schema.NullOr(Schema.String),
+  message: Schema.String,
+}).make({
   init: () => null,
-  update: () => null,
+  update: (_, message) => message,
   view: (h) =>
     Dialog(h, {
       key: "edit",
@@ -31,6 +35,32 @@ const Form = Html.component({ name: "Form", model: Schema.Null, message: Schema.
 });
 
 const render = HtmlPlay.make(Form, {});
+
+test(
+  "pressing the backdrop leaves the dialog open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* render;
+      yield* play.click(Locator.attr("data-dialog-backdrop"));
+      assert.equal(play.root.model(), null);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Escape asks to close a dismissible dialog",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* render;
+      const { host } = yield* TestHost.TestHost;
+      const dialog = host.mounts().find(({ mount }) => mount.name === "TrackDialog");
+      assert(dialog);
+      dialog.answer({ _tag: "PressedEscape" });
+      yield* TestHost.settle;
+      assert.equal(play.root.model(), "close");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a hint describes the input it accompanies",
