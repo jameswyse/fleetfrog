@@ -1,77 +1,15 @@
 import { useSyncExternalStore } from "react";
 
-import {
-  Cause,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Layer,
-  Predicate,
-  Result,
-  Stream,
-} from "effect";
-import { RpcClient, RpcSerialization } from "effect/rpc";
-import { Socket } from "effect/socket";
+import { DateTime, Deferred, Duration, Effect, Stream } from "effect";
 
-import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
-
+import { describeCause, unreachable } from "./dashboardClient.ts";
+import { dashboardSocket, isSchemaMismatch } from "./dashboardSocket.ts";
 import { refreshSession, whenAccessible } from "./session.ts";
 
-import type { RpcClientError } from "effect/rpc";
-
-import type {
-  AgentNotUpdatable,
-  BatchNotFound,
-  EmailTaken,
-  Forbidden,
-  InvalidArchiveFolder,
-  InvalidAvatar,
-  InvalidIcon,
-  LastAdmin,
-  MachineNotFound,
-  ManagedByProvider,
-  NoCloneSource,
-  NothingToRun,
-  NotSignedIn,
-  ProviderRejected,
-  RepositoryNotFound,
-  TailscaleServeUnavailable,
-  TooManyAttempts,
-  UserNotFound,
-  WrongPassword,
-} from "@fleetfrog/protocol/dashboard/rpcs";
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
-import type { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
-export type DashboardClient = RpcClient.FromGroup<
-  typeof DashboardRpcs,
-  RpcClientError.RpcClientError
->;
-
-export type DashboardError =
-  | StorageUnavailable
-  | MachineNotFound
-  | RepositoryNotFound
-  | NothingToRun
-  | NoCloneSource
-  | BatchNotFound
-  | InvalidArchiveFolder
-  | AgentNotUpdatable
-  | NotSignedIn
-  | Forbidden
-  | UserNotFound
-  | EmailTaken
-  | LastAdmin
-  | WrongPassword
-  | ManagedByProvider
-  | InvalidAvatar
-  | InvalidIcon
-  | ProviderRejected
-  | TooManyAttempts
-  | TailscaleServeUnavailable
-  | RpcClientError.RpcClientError;
+import type { DashboardClient, DashboardError } from "./dashboardClient.ts";
 
 export type FleetSnapshot = { readonly fleet: Fleet; readonly receivedAt: DateTime.Utc };
 
@@ -123,42 +61,12 @@ export function useDashboardOutdated(): boolean {
   return useSyncExternalStore(subscribe, () => outdated);
 }
 
-function isSchemaMismatch(cause: Cause.Cause<unknown>) {
-  return cause.reasons.some((reason) => {
-    if (Cause.isFailReason(reason)) {
-      return Predicate.isTagged(reason.error, "SchemaError");
-    }
-
-    return Cause.isDieReason(reason) && Predicate.isTagged(reason.defect, "SchemaError");
-  });
-}
-
 export function useHubClient(): DashboardClient | null {
   return useSyncExternalStore(subscribe, () => client);
 }
 
 const session = Effect.gen(function* () {
-  const dropped = yield* Deferred.make<void>();
-  const url = new URL("/rpc", window.location.href);
-
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-
-  const context = yield* Layer.build(
-    RpcClient.layerProtocolSocket().pipe(
-      Layer.provide(Socket.layerWebSocket(url.href)),
-      Layer.provide([
-        Socket.layerWebSocketConstructorGlobal,
-        RpcSerialization.layerJson,
-        Layer.succeed(RpcClient.ConnectionHooks)({
-          onConnect: Effect.void,
-          onDisconnect: Deferred.succeed(dropped, undefined).pipe(Effect.asVoid),
-        }),
-      ]),
-    ),
-  );
-
-  const connected = yield* RpcClient.make(DashboardRpcs).pipe(Effect.provideContext(context));
-
+  const { connected, dropped } = yield* dashboardSocket;
   client = connected;
   notify();
   yield* Effect.all(
@@ -232,48 +140,6 @@ export function startHubConnection(): void {
 export type HubResult<A> =
   | { readonly _tag: "Success"; readonly value: A }
   | { readonly _tag: "Failure"; readonly message: string };
-
-const unreachable = "Can't reach the hub right now. Try again once it reconnects.";
-
-const failureMessages = {
-  StorageUnavailable: "The hub couldn't access its data. Try again.",
-  MachineNotFound: "That machine is no longer paired.",
-  RepositoryNotFound: "That repository is no longer on any machine.",
-  NothingToRun: "There's nothing to run. The checkouts may have moved since the last scan.",
-  NoCloneSource:
-    "No machine has an HTTPS or SSH origin for this repository, so there's nothing to clone from.",
-  BatchNotFound: "That action is no longer in the history.",
-  InvalidArchiveFolder:
-    "That folder can't be this machine's Archive folder. It may hold one of its repository folders.",
-  AgentNotUpdatable:
-    "The agent can't update now. It may be offline, not allowed to update, already updating or already on the hub's version.",
-  NotSignedIn: "You've been signed out. Sign in again to continue.",
-  Forbidden: "Only admins can do that.",
-  UserNotFound: "That user no longer exists.",
-  EmailTaken: "Another user already has that email address.",
-  LastAdmin: "The hub needs at least one admin. Make someone else an admin first.",
-  WrongPassword: "Your current password is wrong.",
-  ManagedByProvider: "Your sign-in provider sets this, so change it there.",
-  InvalidAvatar: "Choose a PNG, JPEG or WebP image under 512 KB.",
-  ProviderRejected: "The sign-in provider didn't accept those settings.",
-  InvalidIcon: "Choose a PNG, JPEG, WebP, SVG or ICO image under 256 KB.",
-  TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
-  TailscaleServeUnavailable: "The hub couldn't find its address on your tailnet.",
-  RpcClientError: "The hub did not respond. Check that it is still running.",
-} satisfies Record<DashboardError["_tag"], string>;
-
-export function describeCause(cause: Cause.Cause<DashboardError>): string {
-  const error = Cause.findError(cause);
-
-  if (Result.isFailure(error)) {
-    return "Something went wrong talking to the hub. Try again.";
-  }
-
-  return error.success._tag === "ProviderRejected" ||
-    error.success._tag === "TailscaleServeUnavailable"
-    ? error.success.message
-    : failureMessages[error.success._tag];
-}
 
 export function requestHub<A>(
   call: (hub: DashboardClient) => Effect.Effect<A, DashboardError>,

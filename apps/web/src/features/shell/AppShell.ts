@@ -1,0 +1,199 @@
+import { Effect, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { page } from "#/app/page.ts";
+import { AppRoute } from "#/app/routes.ts";
+import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
+import { Logo } from "#/ui/Logo.ts";
+import { SidebarLayout } from "#/ui/SidebarLayout.ts";
+import { agentsBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { User } from "@fleetfrog/protocol/domain/user";
+
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { HubStatus } from "./HubStatus.ts";
+import { sidebar } from "./sidebar.ts";
+import { UserMenu } from "./UserMenu.ts";
+
+const Message = UiSchema.TaggedEnum({ RequestedReload: {} });
+
+const Reload = Command.make("web/Reload", { args: {} }, () =>
+  Effect.sync(() => window.location.reload()),
+);
+
+const args = () => ({});
+
+export const AppShell = Html.component({
+  name: "AppShell",
+  model: Schema.Null,
+  restore: false,
+  message: Message,
+  props: Schema.Struct({
+    route: AppRoute,
+    account: Schema.Union([User, Schema.Literals(["Open", "Unreachable"])]),
+  }),
+  queries: {
+    hub: { query: LiveFleet, args },
+    runs: { query: LiveRuns, args },
+    preferences: { query: CurrentPreferences, args },
+  },
+}).make({
+  init: () => null,
+  update: { RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)) },
+  view: (h) => {
+    const { route, account } = h.props;
+    const { hub, runs, preferences } = h.queries;
+    const state = AsyncResult.isSuccess(hub) ? hub.value : null;
+
+    const upgradeNotice =
+      state?.outdated &&
+      h.div
+        .class(
+          "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
+        )
+        .children(
+          h.p
+            .attr("role", "status")
+            .class("font-medium")
+            .children("FleetFrog was updated. Reload the page to keep using it."),
+          Button(h, { onPress: Message.RequestedReload() }).children("Reload"),
+        );
+
+    if (account === "Unreachable") {
+      return h.main(
+        upgradeNotice ||
+          h.p
+            .attr("role", "status")
+            .class("p-6 text-sm text-ink-muted")
+            .children("Can't check your sign-in status. Retrying…"),
+      );
+    }
+
+    const user = account === "Open" ? null : account;
+    const fleet = state?.snapshot?.fleet ?? null;
+    const active = AsyncResult.isSuccess(runs) ? runs.value.active.length : 0;
+    const prefs = AsyncResult.isSuccess(preferences) ? preferences.value : null;
+    const admin = user === null || user.role === "admin";
+    const path = AppRoute.printPath(route);
+
+    const link = (href: string, label: string, notice = false) =>
+      h.li.key(href).children(
+        h.a
+          .attrs({
+            href,
+            "aria-current": path === href || path.startsWith(href + "/") ? "page" : undefined,
+          })
+          .class(
+            "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink",
+          )
+          .children(
+            label,
+            notice && h.span.attr("aria-hidden", "true").class("size-1.5 rounded-full bg-changes"),
+            notice && h.span.class("sr-only").children(", updates available"),
+          ),
+      );
+
+    const body = page(h, route, user?.id ?? null, { slower: prefs?.slowProjectUpdates === true });
+
+    const withSidebar =
+      path.startsWith("/activity") ||
+      path.startsWith("/cleanup/") ||
+      (admin && path.startsWith("/settings/"));
+
+    return h.div.class("flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh").children(
+      h.a
+        .attrs({ href: "#content", rel: "external" })
+        .class(
+          "sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:z-10 focus:rounded-md focus:bg-surface focus:px-3 focus:py-2",
+        )
+        .children("Skip to content"),
+      h.header
+        .class(
+          "sticky top-0 z-[5] border-b border-line bg-surface/90 backdrop-blur lg:h-(--app-header-height)",
+        )
+        .children(
+          h.div
+            .class(
+              "flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:h-full lg:flex-nowrap lg:py-0",
+            )
+            .children(
+              h.a
+                .attr("href", AppRoute.Repositories.href())
+                .class("flex items-center rounded-md")
+                .children(Logo(h, "h-7 w-auto")),
+              h.nav
+                .attr("aria-label", "Main")
+                .children(
+                  h.ul
+                    .class("flex flex-wrap gap-1")
+                    .children(
+                      user && link(AppRoute.Projects.href(), "Projects"),
+                      link(AppRoute.Repositories.href(), "Repos"),
+                      user && link(AppRoute.History.href(), "History"),
+                      admin && link(AppRoute.Cleanup.href(), "Cleanup"),
+                      link(AppRoute.Activity.href(), "Activity"),
+                      admin &&
+                        link(
+                          AppRoute.Settings.href(),
+                          "Settings",
+                          fleet !== null && agentsBehindHub(fleet) > 0,
+                        ),
+                    ),
+                ),
+              h.div.class("ms-auto flex flex-wrap items-center gap-x-4 gap-y-2").children(
+                HubStatus(h, {
+                  props: {
+                    status: state?.status ?? "Connecting",
+                    stale:
+                      state?.status === "Reconnecting"
+                        ? (state.snapshot?.receivedAt ?? null)
+                        : null,
+                  },
+                }),
+                active > 0 &&
+                  h.a
+                    .attr("href", AppRoute.Running.href())
+                    .class(
+                      "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync hover:bg-surface-raised",
+                    )
+                    .children(
+                      Spinner(h),
+                      h.span(
+                        h.span.class("sr-only").children("Activity: "),
+                        String(active) + " running",
+                      ),
+                    ),
+                UserMenu(h, {
+                  props: {
+                    user,
+                    version: fleet?.hubVersion ?? null,
+                    colorScheme: prefs?.colorScheme ?? "system",
+                  },
+                }),
+              ),
+            ),
+        ),
+      h.main
+        .attrs({ id: "content", tabindex: "-1" })
+        .class("flex min-h-0 flex-1 flex-col")
+        .children(
+          upgradeNotice,
+          withSidebar
+            ? SidebarLayout(
+                h,
+                sidebar(
+                  h,
+                  route,
+                  fleet,
+                  AsyncResult.isSuccess(runs) ? runs.value.activeBatches.length : 0,
+                  user?.id ?? null,
+                ),
+                body,
+              )
+            : body,
+        ),
+    );
+  },
+});

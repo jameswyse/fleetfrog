@@ -284,3 +284,7 @@
     opacity: 0;
   }
 }
+
+body > div[aria-live="polite"][aria-atomic="true"] {
+  @apply sr-only;
+}
