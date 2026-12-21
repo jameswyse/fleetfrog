@@ -220,7 +220,9 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
   await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
 
   const readInvitation = async () =>
-    (await browser.locator("code").allTextContents()).find((text) => text.startsWith("ffp1_"));
+    (await browser.locator("code").allTextContents())
+      .find((text) => text.startsWith("fleetfrog pair ffp1_"))
+      ?.slice("fleetfrog pair ".length);
 
   await expect.poll(async () => (await readInvitation()) !== undefined).toBe(true);
   const first = await readInvitation();
@@ -235,7 +237,7 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
   const invitation = await readInvitation();
 
   if (invitation === undefined) {
-    throw new Error("The dashboard has no pairing code.");
+    throw new Error("The dashboard has no pairing command.");
   }
 
   execFileSync(path.resolve("apps/agent-rs/dist/fleetfrog"), ["pair", invitation], {
