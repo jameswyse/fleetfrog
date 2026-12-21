@@ -14,6 +14,7 @@ import {
   Stream,
 } from "effect";
 import { ClusterError, RunnerAddress } from "effect/cluster";
+import { Headers } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -184,6 +185,32 @@ test(
       assert.deepEqual(response.value, [
         { id, access: "read", historyRead: false, label: null, revision: 1, projects: "all" },
       ]);
+    }),
+  ),
+);
+
+test(
+  "removing an account denies a waiting client edit without deadlocking on its grant",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn, database, sessions, users } = yield* installation;
+      const cookie = yield* signIn("owner");
+      const viewer = yield* sessions.viewer(Headers.fromInput({ cookie }));
+      assert(viewer._tag === "SignedIn");
+      const { client } = yield* grant(cookie, "edit");
+      yield* signIn("admin");
+
+      const [, error] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`select id from users where id=${viewer.userId} for update`,
+          Effect.flip(
+            client("Create", { commandId: randomUUID(), projectId: randomUUID(), name: "Garden" }),
+          ),
+          users.remove(viewer.userId).pipe(Effect.orDie),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(error._tag, "Denied");
     }),
   ),
 );

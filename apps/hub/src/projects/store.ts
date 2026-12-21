@@ -235,7 +235,9 @@ export const domainStore = Layer.effect(ProjectStore)(
       const projects: Array<{ owner: UserId; project_id: string; saved: string }> = [];
 
       if (config.projects === "cluster") {
-        if (!(yield* view.history).complete) {
+        const history = yield* view.history.pipe(Effect.timeout("5 seconds"));
+
+        if (!history.complete) {
           return yield* unavailable;
         }
 
@@ -244,7 +246,10 @@ export const domainStore = Layer.effect(ProjectStore)(
         );
 
         for (const { id: owner } of owners) {
-          const listed = yield* view.get(ownerKey(owner)).pipe(Effect.mapError(() => unavailable));
+          const listed = yield* view.get(ownerKey(owner)).pipe(
+            Effect.mapError(() => unavailable),
+            Effect.timeout("5 seconds"),
+          );
 
           for (const { projectId } of Option.getOrElse(listed, () => [])) {
             const saved = yield* read(owner, projectId);
@@ -258,8 +263,8 @@ export const domainStore = Layer.effect(ProjectStore)(
 
       yield* sql.withTransaction(
         Effect.gen(function* () {
-          if (Array.isArrayNonEmpty(projects)) {
-            yield* sql`insert into projects ${sql.insert(projects)}`;
+          for (const batch of Array.chunksOf(projects, 1000)) {
+            yield* sql`insert into projects ${sql.insert(batch)}`;
           }
 
           yield* sql`delete from project_appearance a where not exists(select 1 from projects p where p.owner=a.owner and p.project_id=a.project_id)`;
@@ -298,15 +303,15 @@ export const domainStore = Layer.effect(ProjectStore)(
 
       if (caller._tag === "Owner") {
         yield* caller.write;
-      } else {
-        if (edit._tag === "Delete" || caller.access !== "edit") {
-          return yield* new Denied();
-        }
-
-        yield* caller.projects;
+      } else if (edit._tag === "Delete" || caller.access !== "edit") {
+        return yield* new Denied();
       }
 
       yield* sql`select id from users where id=${owner} for no key update`;
+
+      if (caller._tag === "Grant") {
+        yield* caller.projects;
+      }
 
       const [row] = yield* sql`insert into projects(owner,project_id,pending,attempt)
         values(${owner},${edit.projectId},${JSON.stringify(edit)},${randomUUID()})
@@ -430,7 +435,9 @@ export const domainStore = Layer.effect(ProjectStore)(
       Effect.catch((error) =>
         (isStorageError(error)
           ? logStorageFailure(error)
-          : Effect.logError("Project recovery needs the runner.")
+          : Effect.logError("Project recovery needs the runner.").pipe(
+              Effect.annotateLogs({ reason: error._tag }),
+            )
         ).pipe(Effect.as(false)),
       ),
       Effect.catchDefect(() =>
