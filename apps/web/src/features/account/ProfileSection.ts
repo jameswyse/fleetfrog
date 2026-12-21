@@ -59,10 +59,6 @@ class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
                       catch: () => new WriteRejected("UnreadableAvatar"),
                     });
 
-              if (file !== null && avatar === null) {
-                return yield* new WriteRejected("UnreadableAvatar");
-              }
-
               return yield* client.SetAvatar({ avatar });
             }).pipe(Effect.flatMap(session.replaceUser)),
           )

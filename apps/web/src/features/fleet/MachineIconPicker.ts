@@ -63,17 +63,15 @@ class SaveMachineIcon extends Command.Service<SaveMachineIcon>()("web/SaveMachin
         change._tag === "Choose"
           ? submit(machineId, change.icon)
           : Effect.tryPromise(() => resizeImage(change.file, "contain")).pipe(
-              Effect.orElseSucceed(() => null),
-              Effect.flatMap((image) =>
-                image === null
-                  ? Effect.succeed(
-                      SaveState.Failed({
-                        message:
-                          "Not saved. Choose a PNG, JPEG or WebP image this browser can open.",
-                      }),
-                    )
-                  : submit(machineId, { _tag: "Upload", image }),
-              ),
+              Effect.matchEffect({
+                onFailure: () =>
+                  Effect.succeed(
+                    SaveState.Failed({
+                      message: "Not saved. Choose a PNG, JPEG or WebP image this browser can open.",
+                    }),
+                  ),
+                onSuccess: (image) => submit(machineId, { _tag: "Upload", image }),
+              }),
             );
     }),
   );
