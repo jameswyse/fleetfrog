@@ -414,8 +414,10 @@ test(
   ),
 );
 
+// oxlint-disable-next-line wyse/no-test-timeout-overrides -- Starting MCP then three CLI processes took this test to 6.5 seconds on four CPUs.
 test(
   "a running MCP client can follow a project into history only while the owner permits it",
+  { timeout: 8_000 },
   liveEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, project, owner, reader, key, position, post, permit } =
