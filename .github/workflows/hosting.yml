@@ -43,6 +43,7 @@ jobs:
       - run: pnpm exec bash tools/projects-cluster/recovery.sh "$RUNNER_TEMP/projects" "$RUNNER_TEMP/hub.tar"
 
   upgrade:
+    if: github.head_ref != 'v1'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -61,7 +62,7 @@ jobs:
       - run: pnpm exec docker pull postgres:17
       - run: pnpm exec docker pull node:26.13.1-trixie-slim
       - run: |
-          pnpm exec docker build -f apps/hub/Dockerfile -t fleetfrog-hub:v1 "$RUNNER_TEMP/earlier"
+          pnpm exec docker build -f "$RUNNER_TEMP/earlier/apps/hub/Dockerfile" -t fleetfrog-hub:v1 "$RUNNER_TEMP/earlier"
           pnpm exec docker save -o "$RUNNER_TEMP/earlier.tar" fleetfrog-hub:v1
       - run: |
           pnpm exec docker build -f apps/hub/Dockerfile -t fleetfrog-hub:v1 .

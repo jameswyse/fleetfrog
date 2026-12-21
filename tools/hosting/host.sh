@@ -25,6 +25,17 @@ scale_apps() {
     fail "Swarm could not scale the hub and runner. Check their replica counts before continuing."
 }
 
+wait_for_hub() {
+  local deadline=$((SECONDS + 60))
+  until docker exec "$(task_id Hub)" node --input-type=module -e '
+    const response = await fetch("http://127.0.0.1:7420/auth/session", { signal: AbortSignal.timeout(2000) });
+    if (!response.ok) process.exit(1);
+  ' >/dev/null 2>&1; do
+    (( SECONDS < deadline )) || fail "The hub did not answer on port 7420. Check the hub task."
+    sleep 1
+  done
+}
+
 check_identity() {
   local resources="$state/alchemy/state/FleetFrogProjects/v1"
   [[ -s $resources/RunnerGatewayToken.json && -s $resources/Hub.json && -s $resources/RunnerPool.json && -s $state/alchemy/state.format.json ]] ||
@@ -36,7 +47,7 @@ check_identity() {
 }
 
 deploy() (
-  local password deadline
+  local password
   export FLEETFROG_MODE="$1"
   shift
   export FLEETFROG_IMAGE
@@ -59,14 +70,7 @@ deploy() (
   if [[ $FLEETFROG_MODE != bootstrap ]]; then
     scale_apps 1
   fi
-  deadline=$((SECONDS + 60))
-  until docker exec "$(task_id Hub)" node --input-type=module -e '
-    const response = await fetch("http://127.0.0.1:7420/auth/session", { signal: AbortSignal.timeout(2000) });
-    if (!response.ok) process.exit(1);
-  ' >/dev/null 2>&1; do
-    (( SECONDS < deadline )) || fail "The hub did not answer on port 7420. Check the hub task."
-    sleep 1
-  done
+  wait_for_hub
 )
 
 install() {
@@ -128,11 +132,23 @@ manifest() {
   (cd "$backup" && sha256sum storage/checksums hub.tar runner.tar)
 }
 
+abandon_backup() {
+  rm -rf -- "$backup" || true
+  echo "The backup failed. Nothing usable was saved to $backup." >&2
+  if [[ -n $running ]]; then
+    scale_apps 1
+    wait_for_hub
+    echo "The hub and runner are running again." >&2
+  fi
+}
+
 backup_apps() {
   local runner
   [[ $backup = /* && $(realpath -m "$backup")/ != "$PWD/"* ]] ||
     fail "Choose a fresh absolute backup path outside the checkout."
+  running=$(task_id Hub)
   mkdir -m 700 "$backup"
+  trap abandon_backup EXIT
   runner=$(docker service inspect "$(service_name RunnerPool)" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
   docker image save "$(cat "$state/image")" > "$backup/hub.tar"
   docker image save "$runner" node:26.13.1-trixie-slim > "$backup/runner.tar"
@@ -140,6 +156,7 @@ backup_apps() {
   storage backup "$backup/storage"
   manifest > "$backup/checksums"
   cp "$backup/checksums" "$state/backup"
+  trap - EXIT
   echo "Application backup complete. Keep the source offline until you choose which installation to start."
 }
 

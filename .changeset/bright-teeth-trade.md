@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Upgrade without resetting Projects. An upgrade no longer refuses after you have stopped the hub because of how earlier versions saved projects. Backups save the Docker images before stopping the hub, so running out of space for them leaves it running.
+Upgrade without resetting Projects. An upgrade no longer refuses after you have stopped the hub because of how earlier versions saved projects. If a backup fails, such as when the disk is full, it removes the incomplete files and starts the hub again.

@@ -35,7 +35,8 @@
         "link": {
           "linkId": "api",
           "purpose": "API",
-          "key": "remote:github.com/orchard/backend"
+          "key": "remote:github.com/orchard/backend",
+          "title": "Backend"
         }
       },
       {
@@ -131,7 +132,8 @@
           "label": "Aws",
           "target": {
             "_tag": "AwsAccount",
-            "accountId": "210987654321"
+            "accountId": "210987654321",
+            "region": "us-east-1"
           }
         }
       },
@@ -157,6 +159,7 @@
           "linkId": "api",
           "purpose": "API",
           "key": "remote:github.com/orchard/backend",
+          "title": "Backend",
           "revision": 4
         }
       ],
@@ -202,7 +205,8 @@
           "label": "Aws",
           "target": {
             "_tag": "AwsAccount",
-            "accountId": "210987654321"
+            "accountId": "210987654321",
+            "region": "us-east-1"
           },
           "revision": 11
         }

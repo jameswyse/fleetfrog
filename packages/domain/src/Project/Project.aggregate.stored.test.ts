@@ -9,6 +9,7 @@ const eventCodec = Schema.toCodecJson(Schema.Union(events));
 const stateCodec = Schema.toCodecJson(state);
 const decodeEvent = Schema.decodeUnknownSync(eventCodec);
 const decodeState = Schema.decodeUnknownSync(stateCodec);
+const encodeEvent = Schema.encodeSync(eventCodec);
 const encodeState = Schema.encodeSync(stateCodec);
 
 test("projects stored by earlier versions replay to the same state", () => {
@@ -18,6 +19,10 @@ test("projects stored by earlier versions replay to the same state", () => {
       null,
     );
 
+    assert.deepEqual(
+      project.events.map((event) => encodeEvent(decodeEvent(event))),
+      project.events,
+    );
     assert.deepEqual(encodeState(replayed), project.state);
     assert.deepEqual(encodeState(decodeState(project.state)), project.state);
   }

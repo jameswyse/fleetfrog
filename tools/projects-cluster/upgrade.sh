@@ -27,6 +27,6 @@ host "$earlier" backup "$work/backup"
 host "$PWD" upgrade
 host "$PWD" check
 probe "$PWD" checkpoint < "$work/client" | cmp "$work/project.sha256" -
-probe "$PWD" rename < "$work/client"
 probe "$PWD" verify < "$work/client"
+probe "$PWD" rename < "$work/client"
 echo "The project, its history and its receipt survived the upgrade from $(git -C "$earlier" rev-parse --short HEAD)."
