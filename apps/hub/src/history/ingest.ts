@@ -9,7 +9,7 @@ import {
   HistoryPosition,
   HistoryReply,
   HistorySource,
-  SourceId,
+  HistorySourceRequest,
 } from "@fleetfrog/protocol/agent/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -19,6 +19,7 @@ import { snapshot } from "../projects/snapshot.ts";
 import { ProjectStore } from "../projects/store.ts";
 import { sourceExclusions } from "./manage.ts";
 
+import type { SourceId } from "@fleetfrog/protocol/agent/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const denied = HistoryReply.cases.Denied.make({});
@@ -298,9 +299,9 @@ export class HistoryIngest extends Context.Service<
       return HistoryIngest.of({
         source: Effect.fn("History.source")(
           function* (machine, payload) {
-            const { source, version } = yield* Schema.decodeUnknownEffect(
-              Schema.Struct({ source: SourceId, version: Schema.optionalKey(Schema.Literal(3)) }),
-            )(payload).pipe(Effect.mapError(() => "Invalid" as const));
+            const { source, version } = yield* Schema.decodeUnknownEffect(HistorySourceRequest)(
+              payload,
+            ).pipe(Effect.mapError(() => "Invalid" as const));
 
             const approval = sourceFor(machine, source).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),

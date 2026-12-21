@@ -138,7 +138,7 @@ const V2_LAYOUT: Layout = Layout {
 };
 
 /// The colours T3 Code offers for project icons.
-const COLOURS: [&str; 18] = [
+pub(crate) const COLOURS: [&str; 18] = [
     "gray", "red", "orange", "amber", "yellow", "lime", "green", "emerald", "teal", "cyan", "sky",
     "blue", "indigo", "violet", "purple", "fuchsia", "pink", "rose",
 ];
