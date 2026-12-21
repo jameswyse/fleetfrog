@@ -9,16 +9,16 @@ import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { AgentAuthenticationLive } from "./agents/agentAuthenticationLive.ts";
-import { AgentHandlers } from "./agents/agentHandlers.ts";
-import { AgentSessions } from "./agents/agentSessions.ts";
-import { DashboardAuthenticationLive } from "./auth/dashboardAuthenticationLive.ts";
-import { DashboardHandlers } from "./dashboard/dashboardHandlers.ts";
-import { demoMachines, demoRepositories } from "./demo/demoFleetData.ts";
-import { machineInfo, buildWorld, renderCheckouts } from "./demo/demoWorld.ts";
-import { HubServices } from "./hubServices.ts";
-import { PairingHandlers } from "./pairing/pairingHandlers.ts";
-import { testHubConfig } from "./testHubConfig.ts";
+import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
+import { AgentHandlers } from "../agents/agentHandlers.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
+import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
+import { demoMachines, demoRepositories } from "../demo/demoFleetData.ts";
+import { machineInfo, buildWorld, renderCheckouts } from "../demo/demoWorld.ts";
+import { HubServices } from "../hubServices.ts";
+import { PairingHandlers } from "../pairing/pairingHandlers.ts";
+import { testHubConfig } from "../testHubConfig.ts";
 
 const services = Layer.mergeAll(
   PairingHandlers,
