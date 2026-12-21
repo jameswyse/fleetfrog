@@ -15,7 +15,6 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use ring::rand::SecureRandom;
 use serde_json::Value;
 use url::Url;
 
@@ -43,15 +42,6 @@ const SIGNATURE: &str = "SHA256SUMS.sig";
 /// The start of the download's name, as `install.sh` names it. The rest is random, and the file is
 /// created new, so nothing can plant a file or link there first.
 const DOWNLOAD_PREFIX: &str = ".fleetfrog.download.";
-
-fn random_suffix() -> String {
-    let mut bytes = [0u8; 8];
-
-    ring::rand::SystemRandom::new()
-        .fill(&mut bytes)
-        .expect("the system has randomness");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 /// A version's first three numbers, or zeros when it doesn't start with them.
 fn version_numbers(version: &str) -> [u64; 3] {
@@ -141,7 +131,7 @@ struct Download {
 
 impl Download {
     fn write(directory: &Path, contents: &[u8]) -> Result<Download, String> {
-        let path = directory.join(format!("{DOWNLOAD_PREFIX}{}", random_suffix()));
+        let path = directory.join(format!("{DOWNLOAD_PREFIX}{}", crate::random_suffix()));
         let failed = |error: std::io::Error| {
             if error.kind() == std::io::ErrorKind::PermissionDenied {
                 format!(

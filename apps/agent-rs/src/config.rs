@@ -260,7 +260,7 @@ pub fn load_policy() -> Result<AgentPolicy, ConfigUnavailable> {
 }
 
 fn create_policy_lock(file: &str) -> std::io::Result<()> {
-    let staged = format!("{file}.{}.tmp", std::process::id());
+    let staged = format!("{file}.{}.tmp", crate::random_suffix());
     let handle = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -305,7 +305,7 @@ fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
         path: file.clone(),
         message: describe_io(&error),
     };
-    let staged = format!("{file}.{}.tmp", std::process::id());
+    let staged = format!("{file}.{}.tmp", crate::random_suffix());
     let names = |allowed: bool| {
         Tier::ALL
             .into_iter()
@@ -321,8 +321,7 @@ fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
 
     std::fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(&staged)
         .and_then(|mut handle| handle.write_all(format!("{json}\n").as_bytes()))
