@@ -154,7 +154,7 @@ check_space() {
 }
 
 backup_apps() {
-  local hub runner node=node:26.13.1-trixie-slim
+  local hub runner node=node:26.15.1-trixie-slim
   [[ $backup = /* && $(realpath -m "$backup")/ != "$PWD/"* ]] ||
     fail "Choose a fresh absolute backup path outside the checkout."
   hub=$(cat "$state/image")

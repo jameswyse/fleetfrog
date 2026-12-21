@@ -1,6 +1,6 @@
 use std::io;
 
-use ring::digest::{Context, SHA256};
+use aws_lc_rs::digest::{Context, SHA256};
 use tokio::sync::mpsc;
 
 use super::{

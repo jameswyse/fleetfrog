@@ -15,12 +15,12 @@ use rustls::pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, Uni
 use rustls::{ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
 
 fn provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// A certificate's SHA-256 fingerprint in Node's `AB:CD:…` form, as pairing strings carry it.
 pub fn fingerprint(der: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, der)
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, der)
         .as_ref()
         .iter()
         .map(|byte| format!("{byte:02X}"))
@@ -184,7 +184,7 @@ impl ServerCertVerifier for FingerprintVerifier {
 fn with_verifier(verifier: FingerprintVerifier) -> ClientConfig {
     ClientConfig::builder_with_provider(provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
-        .expect("ring supports TLS 1.3")
+        .expect("the provider supports TLS 1.3")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_no_client_auth()
@@ -200,7 +200,7 @@ pub fn client_config(certificate_pem: Option<&str>) -> Result<ClientConfig, Stri
 
             Ok(ClientConfig::builder_with_provider(provider())
                 .with_safe_default_protocol_versions()
-                .expect("ring supports the default protocol versions")
+                .expect("the provider supports the default protocol versions")
                 .with_root_certificates(roots)
                 .with_no_client_auth())
         }

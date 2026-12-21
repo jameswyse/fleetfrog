@@ -13,12 +13,11 @@ RUN chmod -R u=rwX,go=rX .
 # .dockerignore leaves out the projects the image doesn't build, and a frozen install of the whole
 # workspace fails on their missing directories, so install only the hub and its dashboard.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter @fleetfrog/hub... --filter @fleetfrog/web...
+    pnpm install --frozen-lockfile --filter @fleetfrog/hub... --filter @fleetfrog/web... \
+    && cp --remove-destination "$(readlink -f node_modules/.bin/node)" node_modules/.bin/node
 RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm --filter @fleetfrog/hub deploy --prod --legacy /deploy
-# The runtime stage needs Node.js but not pnpm, so it takes the binary pnpm installed.
-RUN cp "$(readlink -f node_modules/.bin/node)" /deploy/node
 
 FROM debian:13-slim
 WORKDIR /app
@@ -30,7 +29,8 @@ RUN groupadd --gid 1000 node \
     && useradd --uid 1000 --gid node --create-home --shell /usr/sbin/nologin node \
     && mkdir /data \
     && chown node:node /data
-COPY --from=build /deploy/node /usr/local/bin/node
+# The runtime stage needs Node.js but not pnpm, so it takes the binary pnpm installed.
+COPY --from=build /repo/node_modules/.bin/node /usr/local/bin/node
 COPY --from=build /deploy/node_modules ./node_modules
 COPY --from=build /repo/apps/hub/dist ./dist
 COPY --from=build /repo/apps/web/dist ./web

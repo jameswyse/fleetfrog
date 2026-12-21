@@ -76,7 +76,7 @@ verify() {
 }
 
 new_manager source false
-(unset DOCKER_HOST; docker save postgres:17 node:26.13.1-trixie-slim) | docker load
+(unset DOCKER_HOST; docker save postgres:17 node:26.15.1-trixie-slim) | docker load
 pnpm exec node --input-type=module -e "$(cat tools/projects-cluster/probe.mjs)" owner > "$work/owner"
 if host install < "$work/owner"; then fail "Installation ignored a missing hub image."; fi
 [[ ! -e $FLEETFROG_STATE && -z $(docker service ls -q) ]]

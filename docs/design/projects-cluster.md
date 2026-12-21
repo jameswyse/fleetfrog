@@ -17,7 +17,7 @@ work=$(mktemp -d)
 pnpm install --frozen-lockfile
 pnpm --filter @fleetfrog/agent build
 pnpm exec docker pull postgres:17
-pnpm exec docker pull node:26.13.1-trixie-slim
+pnpm exec docker pull node:26.15.1-trixie-slim
 pnpm exec docker build -f apps/hub/Dockerfile -t fleetfrog-hub:v1 .
 pnpm exec docker save -o "$work/hub.tar" fleetfrog-hub:v1
 pnpm exec bash tools/projects-cluster/recovery.sh "$work/drill" "$work/hub.tar"

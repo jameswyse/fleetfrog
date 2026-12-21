@@ -2,9 +2,9 @@
 //! `ssh-keygen -Y verify` would. The format is OpenSSH's `PROTOCOL.sshsig`, and only ed25519 keys
 //! are accepted, since the release key is one.
 
+use aws_lc_rs::digest;
+use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use base64::Engine;
-use ring::digest;
-use ring::signature::{ED25519, UnparsedPublicKey};
 
 /// The key releases are signed with, which `docs/releasing.md` describes. A test checks that
 /// `scripts/release/install.sh` carries the same key, and the release workflow checks each new

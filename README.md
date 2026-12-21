@@ -16,7 +16,7 @@ FleetFrog v1 runs on a private Linux host. The hub, dashboard and agents use the
 
 ## Try the demo
 
-From this checkout, use pnpm 12.24.0, Rustup and Docker to run a simulated fleet with a temporary PostgreSQL database.
+From this checkout, use pnpm 12.30.1, Rustup and Docker to run a simulated fleet with a temporary PostgreSQL database.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -98,7 +98,7 @@ A build from source never updates itself, so a release can't replace your own ch
 
 ## Develop
 
-Install Git, [pnpm](https://pnpm.io/installation) 12.24.0, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent/rust-toolchain.toml`.
+Install Git, [pnpm](https://pnpm.io/installation) 12.30.1, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent/rust-toolchain.toml`.
 
 Start with a fresh PostgreSQL 17 database. As the database administrator, run these commands in the new database using `psql`. The password prompt keeps the password out of shell history.
 
