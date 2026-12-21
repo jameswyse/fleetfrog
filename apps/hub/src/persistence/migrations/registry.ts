@@ -12,6 +12,7 @@ import { wireFields } from "./0011_wireFields.ts";
 import { preferences } from "./0012_preferences.ts";
 import { settingsChanges } from "./0013_settingsChanges.ts";
 import { projectRows } from "./0014_projects.ts";
+import { optionalPolling } from "./0015_optionalPolling.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -28,4 +29,5 @@ export const migrations = {
   "0012_preferences": preferences,
   "0013_settingsChanges": settingsChanges,
   "0014_projects": projectRows,
+  "0015_optionalPolling": optionalPolling,
 };

@@ -1,13 +1,7 @@
 import { Effect, Schema, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
-
-import { JsonColumn } from "../persistence/database.ts";
-
 import type { StorageError } from "../persistence/storageFailure.ts";
-
-const initialPolling = Schema.encodeSync(JsonColumn(PollingSettings))(defaultPollingSettings);
 
 export interface StoredSettings<A, Change> {
   readonly settings: SubscriptionRef.SubscriptionRef<A>;
@@ -45,7 +39,7 @@ export const storedSettings = Effect.fnUntraced(function* <A, Change>(
     ) =>
       SubscriptionRef.updateEffect(settings, () =>
         Effect.gen(function* () {
-          yield* sql`insert into settings (id, polling_json) values (1, ${initialPolling})
+          yield* sql`insert into settings (id) values (1)
             on conflict (id) do nothing`;
           const current = yield* read;
           const result = apply(current, change);

@@ -2,7 +2,6 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
-import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import {
   RepositoryLayout,
   unsavedRepositoryLayout,
@@ -17,7 +16,6 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const LayoutJson = JsonColumn(RepositoryLayout);
 const encodeLayout = Schema.encodeSync(LayoutJson);
-const encodePolling = Schema.encodeSync(JsonColumn(PollingSettings));
 
 const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ layout: Schema.NullOr(LayoutJson), revision: Schema.Int })),
@@ -55,7 +53,7 @@ export class RepositoryLayoutStore extends Context.Service<
         get,
         save: Effect.fn("RepositoryLayoutStore.save")(function* (userId, layout, revision) {
           if (userId === null && revision === 0) {
-            yield* sql`insert into settings (id, polling_json) values (1, ${encodePolling(defaultPollingSettings)})
+            yield* sql`insert into settings (id) values (1)
                 on conflict (id) do nothing`;
           }
 

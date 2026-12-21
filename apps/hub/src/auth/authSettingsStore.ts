@@ -1,7 +1,6 @@
 import { Context, Effect, Layer, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { AuthSettings, defaultAuthSettings, isSignInOn } from "@fleetfrog/protocol/domain/user";
 
 import { HubConfig } from "../hubConfig.ts";
@@ -13,7 +12,6 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const AuthJson = JsonColumn(AuthSettings);
 const encodeAuth = Schema.encodeSync(AuthJson);
-const encodePolling = Schema.encodeSync(JsonColumn(PollingSettings));
 
 const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ auth_json: Schema.NullOr(AuthJson) })),
@@ -76,7 +74,6 @@ export class AuthSettingsStore extends Context.Service<
       const save = (auth: AuthSettings) =>
         sql`insert into settings ${sql.insert({
           id: 1,
-          polling_json: encodePolling(defaultPollingSettings),
           auth_json: encodeAuth(auth),
         })} on conflict (id) do update set auth_json = excluded.auth_json`;
 
