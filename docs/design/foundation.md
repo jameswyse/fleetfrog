@@ -76,11 +76,12 @@ In the Effect UI pages, `Projects` is one component of 1,777 lines with a 28-fie
 
 ### 8. Gaps in the tests
 
-The test approach is the strongest part of the repository: 402 TypeScript tests, the hub's against real Postgres, a real HTTP server and real CLI and MCP processes. Three gaps remain.
+The test approach is the strongest part of the repository: 402 TypeScript tests, the hub's against real Postgres, a real HTTP server and real CLI and MCP processes. Four gaps remain.
 
 - The Rust and TypeScript wire types are mirrored by hand with no shared fixtures. Only the local e2e suite runs both together.
 - No browser test covers Projects or History, and the e2e suite doesn't run in CI.
 - The history scenarios assert many behaviours per test, so a failing name doesn't say which one broke.
+- Two workflows fail on `v1`. Hosting, which runs the Cluster recovery drill, has never passed, because its build step asks Docker's default driver for an export that driver doesn't support. Verify fails when seven Projects tests that start CLI and MCP processes pass their five-second limit on a four-CPU runner. Both pass on a 24-core workstation, which is why the first review reported the branch as green.
 
 ### 9. The T3 Code integration reads private state
 
@@ -117,6 +118,8 @@ Each workstream is one thread in its own worktree, on a branch named `foundation
 | `wire-fixtures`     | Rust and TypeScript check the agent wire types against shared golden messages.                         | 8        |                                                        |
 | `e2e`               | The deterministic browser suite runs in CI and covers Projects and History.                            | 8        |                                                        |
 | `effect-ui-app`     | An Effect UI shell, router, services and primitives that can host every page.                          | 6        |                                                        |
+| `hosting-ci`        | The Hosting workflow builds the hub image and the recovery drill passes in CI.                         | 8        |                                                        |
+| `verify-ci`         | Verify passes in CI, including the Projects tests that start CLI and MCP processes.                    | 8        |                                                        |
 | `no-v0`             | Nothing exists to stay compatible with version 0.                                                      | 10       | Wire types wait for `wire-fixtures` and `repositories` |
 | `client-api`        | One RPC definition serves the dashboard, CLI and MCP server, with a streamed read.                     | 3, 5     | `domain-model`                                         |
 | `t3-apis`           | The T3 Code integration uses only interfaces T3 Code supports. Features that can't are removed.        | 9        | `repositories`, `wire-fixtures`                        |
