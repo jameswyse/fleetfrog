@@ -451,7 +451,9 @@ function RepositoryRow({
   const host = gitHost(repository.identity);
 
   const identity =
-    repository.identity._tag === "Remote" ? `${host.name}: ${repository.identity.path}` : host.name;
+    repository.identity._tag === "Remote"
+      ? `${repository.identity.host}/${repository.identity.path}`
+      : host.name;
 
   const rowSelected = selection?.repository === repository.key && selection.machine === null;
 

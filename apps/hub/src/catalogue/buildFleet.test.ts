@@ -158,7 +158,7 @@ describe("buildFleet", () => {
     );
   });
 
-  test("labels a repository with its owner only when another shares its name", () => {
+  test("adds the owner and then the host only when repository labels would collide", () => {
     const remote = (host: string, path: string) =>
       ({
         _tag: "Remote",
@@ -189,6 +189,14 @@ describe("buildFleet", () => {
           machineId: laptop,
           checkout: checkout("/home/dev/shop", remote("github.com", "acme/shop")),
         },
+        {
+          machineId: laptop,
+          checkout: checkout("/home/dev/mirror", remote("github.acme.test", "acme/shop")),
+        },
+        {
+          machineId: laptop,
+          checkout: checkout("/home/dev/site", remote("github.com", "acme/site")),
+        },
       ],
       hubVersion: "0.1.0",
       updates: new Map(),
@@ -207,7 +215,9 @@ describe("buildFleet", () => {
         ["DHF", "airteamaus/DHF"],
         ["dhf", "dhf (abc1234)"],
         ["dhf", "jameswyse/dhf"],
-        ["shop", "shop"],
+        ["shop", "github.acme.test/acme/shop"],
+        ["shop", "github.com/acme/shop"],
+        ["site", "site"],
       ],
     );
   });

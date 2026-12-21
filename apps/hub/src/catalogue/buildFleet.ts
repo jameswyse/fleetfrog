@@ -36,37 +36,43 @@ function repositoryName(checkouts: CheckoutGroup) {
   );
 }
 
-function qualifier(identity: Repository["identity"]) {
+function qualifiedName({ name, identity }: Pick<Repository, "name" | "identity">) {
   if (identity._tag === "RootCommit") {
-    return identity.sha.slice(0, 7);
+    return `${name} (${identity.sha.slice(0, 7)})`;
   }
 
   const owner = identity.path.split("/").slice(0, -1);
 
-  return (owner.at(-1) === "_git" ? owner.slice(0, -1) : owner).join("/");
+  if (owner.at(-1) === "_git") {
+    owner.pop();
+  }
+
+  return [...owner, name].join("/");
 }
 
 function labelsFor(repositories: ReadonlyArray<Omit<Repository, "label">>) {
-  const counts = new Map<string, number>();
+  const byName = Map.groupBy(repositories, ({ name }) => name.toLowerCase());
 
-  for (const { name } of repositories) {
-    counts.set(name.toLowerCase(), (counts.get(name.toLowerCase()) ?? 0) + 1);
+  const byLabel = Map.groupBy(repositories, (repository) =>
+    byName.get(repository.name.toLowerCase())?.length === 1
+      ? repository.name
+      : qualifiedName(repository),
+  );
+
+  const labels = new Map<RepositoryKey, string>();
+
+  for (const [label, matches] of byLabel) {
+    for (const { key, identity } of matches) {
+      labels.set(
+        key,
+        matches.length > 1 && identity._tag === "Remote"
+          ? `${identity.host}/${identity.path}`
+          : label,
+      );
+    }
   }
 
-  return new Map(
-    repositories.map(({ key, identity, name }) => {
-      if ((counts.get(name.toLowerCase()) ?? 0) < 2) {
-        return [key, name];
-      }
-
-      return [
-        key,
-        identity._tag === "Remote"
-          ? `${qualifier(identity)}/${name}`
-          : `${name} (${qualifier(identity)})`,
-      ];
-    }),
-  );
+  return labels;
 }
 
 function groupRepositories(
