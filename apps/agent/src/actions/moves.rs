@@ -123,8 +123,21 @@ impl WorktreeLink {
             ));
         }
         let directory = paths::join(&paths::join(&main.to, ".git/worktrees"), &self.id);
-        replace_link(&paths::join(&directory, "gitdir"), &format!("{file}\n"))?;
-        replace_link(&file, &format!("gitdir: {directory}\n"))
+        let registration = if self.registration.starts_with('/') {
+            file.clone()
+        } else {
+            paths::relative(&directory, &file)
+        };
+        replace_link(
+            &paths::join(&directory, "gitdir"),
+            &format!("{registration}\n"),
+        )?;
+        let target = if self.pointer.starts_with("gitdir: /") {
+            directory
+        } else {
+            paths::relative(&path, &directory)
+        };
+        replace_link(&file, &format!("gitdir: {target}\n"))
     }
 }
 

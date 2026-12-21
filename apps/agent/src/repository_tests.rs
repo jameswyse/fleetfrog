@@ -1860,3 +1860,124 @@ async fn checkout_deletion_checks_for_repositories_after_git_status() {
         "uncommitted"
     );
 }
+
+#[tokio::test]
+async fn offline_worktrees_keep_their_git_data_on_permanent_deletion_and_purge() {
+    use crate::actions::{Context, trash};
+    use crate::protocol::ActionOutcome;
+
+    for purge in [true, false] {
+        let home = Sandbox::new();
+        let (main, linked) = worktree_pair(&home).await;
+        git(&linked.path, &["switch", "--detach"]).await;
+        git(
+            &linked.path,
+            &["commit", "--allow-empty", "-m", "offline work"],
+        )
+        .await;
+        git(&main.path, &["worktree", "lock", &linked.path]).await;
+        fs::rename(&linked.path, home.path("offline")).unwrap();
+
+        let context = Context {
+            cancel: &Cancel::new(),
+            output: &crate::output::ActionOutput::new(),
+        };
+        let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+            .await
+            .unwrap();
+        let trash = home.path("trash");
+        if purge {
+            trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+                .await
+                .unwrap();
+            let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+            let outcome = trash::purge_checkout(&trash, &item.id, &context)
+                .await
+                .unwrap();
+            assert!(
+                matches!(outcome, ActionOutcome::Failed { .. }),
+                "{outcome:?}"
+            );
+            fs::rename(home.path("offline"), &linked.path).unwrap();
+            trash::restore_checkout(&trash, &item.id, &context)
+                .await
+                .unwrap();
+        } else {
+            let outcome = trash::delete_checkout(
+                &main,
+                &inspection.fingerprint,
+                true,
+                Fetch::NotAllowed,
+                &context,
+            )
+            .await
+            .unwrap();
+            assert!(
+                matches!(outcome, ActionOutcome::Failed { .. }),
+                "{outcome:?}"
+            );
+            fs::rename(home.path("offline"), &linked.path).unwrap();
+        }
+        assert!(inspection.deletion_problem.unwrap().contains(&linked.path));
+        assert_eq!(
+            git(&linked.path, &["log", "-1", "--format=%s"]).await,
+            "offline work"
+        );
+    }
+}
+
+#[tokio::test]
+async fn moving_a_checkout_preserves_the_portability_of_relative_worktree_links() {
+    use crate::actions::{Context, moves};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let topic = home.path("relative");
+    git(
+        &main.path,
+        &[
+            "-c",
+            "worktree.useRelativePaths=true",
+            "worktree",
+            "add",
+            "-b",
+            "portable",
+            &topic,
+        ],
+    )
+    .await;
+    let relative = fs::read_to_string(home.path("relative/.git"))
+        .unwrap()
+        .starts_with("gitdir: ..");
+    let plan = moves::plan_checkout_move(
+        &main.path,
+        &main.common_directory,
+        &home.path("archive/main"),
+        |tree| Some(home.path(&format!("archive/trees/{}", crate::paths::basename(tree)))),
+        moves::WhenTaken::Refuse,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    let moved = moves::perform_checkout_move(&plan, &context).await.unwrap();
+    assert!(moved.problem.is_none());
+    let root = if relative {
+        fs::rename(home.path("archive"), home.path("relocated")).unwrap();
+        "relocated"
+    } else {
+        "archive"
+    };
+    let path = home.path(&format!("{root}/trees/relative"));
+    assert_eq!(git(&path, &["branch", "--show-current"]).await, "portable");
+    let listed = crate::git::list_worktrees(&home.path(&format!("{root}/main")))
+        .await
+        .unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|tree| tree.path == path && !tree.prunable)
+    );
+}

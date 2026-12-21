@@ -358,6 +358,9 @@ pub async fn purge_checkout(
     if let Some(problem) = worktree_problem(&item, &checkout, false) {
         return Ok(problem);
     }
+    if let Some(message) = crate::inspect::unavailable_worktree_problem(&worktrees) {
+        return Ok(failed(message));
+    }
     let directory = store::item_directory(trash, id);
     if let Some(external) = worktrees.iter().find(|tree| {
         tree.state == WorktreeState::Present && !paths::is_within(&tree.path, &directory)

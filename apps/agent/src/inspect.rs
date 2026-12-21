@@ -338,6 +338,20 @@ pub fn nested_repository_problem(path: &str) -> String {
     )
 }
 
+pub fn unavailable_worktree_problem(
+    worktrees: &[crate::protocol::LinkedWorktree],
+) -> Option<String> {
+    let tree = worktrees.iter().find(|tree| {
+        tree.state != WorktreeState::Present
+            && !std::path::Path::new(&tree.path).join(".git").is_dir()
+            && !git::git_file_target(&tree.path).is_some_and(|target| target.is_dir())
+    })?;
+    Some(format!(
+        "The worktree at {} may still need this checkout's Git data. Reconnect its drive or check its Git registration before deleting the checkout or emptying the trash.",
+        tree.path
+    ))
+}
+
 pub struct CheckoutContents {
     pub fingerprint: String,
     pub ignored: IgnoredEntries,
@@ -361,7 +375,10 @@ pub async fn checkout_contents(
                 }
                 true
             });
-            nested.first().map(|path| nested_repository_problem(path))
+            nested
+                .first()
+                .map(|path| nested_repository_problem(path))
+                .or_else(|| unavailable_worktree_problem(worktrees))
         }
         Err(error) => {
             ignored.other.append(&mut ignored.caches);
