@@ -96,3 +96,13 @@ export const usage = line({
   total: counts,
   request: null,
 });
+
+export const approveClaude = Effect.fnUntraced(function* (hub: Effect.Success<typeof setup>) {
+  const approval = { ...hub.approve, tool: "claude-code" };
+  const response = yield* hub.rpc(hub.owner, approval);
+  assert.equal(response.outcome, "Success");
+
+  const { source } = yield* decodeApproval(response.value);
+
+  return { ...hub.key, version: 3, tool: "claude-code", source } as const;
+});

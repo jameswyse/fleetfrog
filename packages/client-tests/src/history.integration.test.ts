@@ -58,61 +58,93 @@ test(
   ),
 );
 
+const recordedSession = Effect.gen(function* () {
+  const hub = yield* setup;
+  const { history, machineId, project, key, position } = hub;
+  const question = "Which lid passed the fit test?";
+  const text = "Use the blue lid.";
+  const firstPart = "🌏" + "x".repeat(8191);
+  const answer = line({ ...common, kind: "assistant", body: firstPart + text });
+
+  const saved = yield* history.append(machineId, {
+    ...key,
+    position,
+    target: 4,
+    pieces: [
+      header,
+      line({ ...common, kind: "user", body: question }),
+      answer.slice(0, 4000),
+      answer.slice(4000, 8000),
+      answer.slice(8000),
+      usage,
+    ],
+  });
+
+  assert.equal(saved._tag, "Position");
+
+  const expected = {
+    projects: [
+      { project, sessions: 1, ...counts, byModel: [{ model: "swift", input: 40, output: 20 }] },
+    ],
+  };
+
+  return { ...hub, question, text, firstPart, expected };
+});
+
+const mcpHistory = Effect.gen(function* () {
+  const hub = yield* recordedSession;
+  const { reader, project, key, text } = hub;
+  const mcp = yield* connect(reader.env);
+  const tools = yield* mcp.listTools();
+
+  const query = (name: string, args: Schema.JsonObject) => {
+    const tool = tools.find((item) => item.name === name);
+    assert(tool);
+    assert.equal(tool.annotations?.readOnlyHint, true);
+
+    return mcp.callTool({ tool, arguments: args });
+  };
+
+  const sessions = query("history-sessions", { project });
+  const search = query("history-search", { text, project });
+  const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
+  const totals = query("history-usage", {});
+
+  return { ...hub, query, sessions, search, read, totals };
+});
+
 test(
-  "a running MCP client can follow a project into history only while the owner permits it",
+  "MCP lists the first question as the session preview",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, project, owner, reader, key, position, rpc, permit } =
-        yield* setup;
-
-      const question = "Which lid passed the fit test?";
-      const text = "Use the blue lid.";
-      const firstPart = "🌏" + "x".repeat(8191);
-      const answer = line({ ...common, kind: "assistant", body: firstPart + text });
-
-      const saved = yield* history.append(machineId, {
-        ...key,
-        position,
-        target: 4,
-        pieces: [
-          header,
-          line({ ...common, kind: "user", body: question }),
-          answer.slice(0, 4000),
-          answer.slice(4000, 8000),
-          answer.slice(8000),
-          usage,
-        ],
-      });
-
-      assert.equal(saved._tag, "Position");
-
-      const mcp = yield* connect(reader.env);
-      const tools = yield* mcp.listTools();
-
-      const query = (name: string, args: Schema.JsonObject) => {
-        const tool = tools.find((item) => item.name === name);
-        assert(tool);
-        assert.equal(tool.annotations?.readOnlyHint, true);
-
-        return mcp.callTool({ tool, arguments: args });
-      };
-
-      const sessions = query("history-sessions", { project });
-      const search = query("history-search", { text, project });
-      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
-      const totals = query("history-usage", {});
-      assert.match((yield* query("history-usage", { project: randomUUID() })).structuredContent, {
-        projects: [],
-      });
+      const { sessions, key, machineId, project, question } = yield* mcpHistory;
       assert.match((yield* sessions).structuredContent, {
         sessions: [
           { session: key.session, machine: machineId, project, folder, preview: question },
         ],
         before: null,
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP search returns the character offset of a hit across import chunks",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { search, key } = yield* mcpHistory;
       assert.match((yield* search).structuredContent, {
         hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP reads a result from the requested offset with its session usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { read, text } = yield* mcpHistory;
       assert.match((yield* read).structuredContent, {
         events: [
           { ordinal: 2, event: { body: text } },
@@ -120,6 +152,15 @@ test(
         ],
         usage: counts,
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP bounds the first page and reports the full answer length",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, key, text, firstPart, question } = yield* mcpHistory;
       assert.match((yield* query("history-session", { session: key.session })).structuredContent, {
         events: [
           { ordinal: 0, event: { body: folder } },
@@ -128,42 +169,45 @@ test(
           { ordinal: 3 },
         ],
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
 
-      const expected = {
-        projects: [
-          { project, sessions: 1, ...counts, byModel: [{ model: "swift", input: 40, output: 20 }] },
-        ],
-      };
-
+test(
+  "MCP reports usage only for matching projects",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, totals, expected } = yield* mcpHistory;
+      assert.match((yield* query("history-usage", { project: randomUUID() })).structuredContent, {
+        projects: [],
+      });
       assert.match((yield* totals).structuredContent, expected);
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
 
-      const cli = (...args: string[]) =>
-        spawner.string(
-          ChildProcess.make(process.execPath, [cliPath, ...args], {
-            env: reader.env,
-          }),
-        );
+test(
+  "a running MCP client loses history access on revocation but keeps project access",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        sessions,
+        search,
+        read,
+        totals,
+        rpc,
+        owner,
+        permit,
+        reader,
+        project,
+        key,
+        text,
+        question,
+      } = yield* mcpHistory;
 
-      const [output, start, full] = yield* Effect.all(
-        [
-          cli("history-usage", "--project", project),
-          cli("history-session", "--session", key.session, "--from", "2", "--offset", "0"),
-          cli("history-session", "--session", key.session, "--from", "2"),
-        ],
-        { concurrency: 3 },
-      );
-
-      assert.match(JSON.parse(output), expected);
-      assert.match(JSON.parse(start), {
-        events: [
-          { ordinal: 2, length: 8192 + text.length, event: { body: firstPart } },
-          { ordinal: 3 },
-        ],
-      });
-      assert.match(JSON.parse(full), {
-        events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
-      });
+      for (const request of [sessions, search, read, totals]) {
+        assert(!(yield* request).isError);
+      }
 
       assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
 
@@ -177,6 +221,71 @@ test(
       }
 
       assert.match((yield* reader.client("ReadProjects", {})).projects, [{ projectId: project }]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+const cliHistory = Effect.gen(function* () {
+  const hub = yield* recordedSession;
+  const { reader } = hub;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const cli = (...args: string[]) =>
+    spawner.string(
+      ChildProcess.make(process.execPath, [cliPath, ...args], {
+        env: reader.env,
+      }),
+    );
+
+  return { ...hub, cli };
+});
+
+test(
+  "the CLI reports project usage by model",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, project, expected } = yield* cliHistory;
+      const output = yield* cli("history-usage", "--project", project);
+      assert.match(JSON.parse(output), expected);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an explicit CLI offset limits the answer to one window",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, key, text, firstPart } = yield* cliHistory;
+
+      const start = yield* cli(
+        "history-session",
+        "--session",
+        key.session,
+        "--from",
+        "2",
+        "--offset",
+        "0",
+      );
+
+      assert.match(JSON.parse(start), {
+        events: [
+          { ordinal: 2, length: 8192 + text.length, event: { body: firstPart } },
+          { ordinal: 3 },
+        ],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "without an offset the CLI returns the whole answer",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, key, text, firstPart } = yield* cliHistory;
+      const full = yield* cli("history-session", "--session", key.session, "--from", "2");
+      assert.match(JSON.parse(full), {
+        events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
