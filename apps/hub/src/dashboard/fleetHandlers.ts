@@ -1,0 +1,171 @@
+import { Effect, Stream } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { FleetRpcs, InvalidArchiveFolder, RefreshTarget } from "@fleetfrog/protocol/dashboard/rpcs";
+import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
+import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+
+import { ActivityFeed } from "../activity/activityFeed.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
+import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { FolderRequests } from "../agents/folderRequests.ts";
+import { InspectionRequests } from "../agents/inspectionRequests.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { MachineStore } from "../machines/machineStore.ts";
+import { PairingOffers } from "../pairing/pairingOffers.ts";
+import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { CleanupStore } from "../settings/cleanupStore.ts";
+import { IntegrationsStore } from "../settings/integrationsStore.ts";
+import { PollingStore } from "../settings/pollingStore.ts";
+import { T3CodeUpdates } from "../t3Code/t3CodeUpdates.ts";
+import { dashboardActor } from "./dashboardActor.ts";
+import { DashboardPresence } from "./dashboardPresence.ts";
+
+import type { HubEvent } from "@fleetfrog/protocol/domain/activity";
+
+export const FleetHandlers = FleetRpcs.toLayer(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const feed = yield* FleetFeed;
+    const presence = yield* DashboardPresence;
+    const sessions = yield* AgentSessions;
+    const machines = yield* MachineStore;
+    const polling = yield* PollingStore;
+    const integrations = yield* IntegrationsStore;
+    const cleanup = yield* CleanupStore;
+    const offers = yield* PairingOffers;
+    const activity = yield* ActivityFeed;
+    const folders = yield* FolderRequests;
+    const inspections = yield* InspectionRequests;
+    const updates = yield* AgentUpdates;
+    const t3CodeUpdates = yield* T3CodeUpdates;
+
+    const recordChange = (event: HubEvent) =>
+      dashboardActor.pipe(Effect.flatMap((by) => activity.recordEvent(event, by)));
+
+    const commitMachineChange =
+      (notify: Effect.Effect<void> = Effect.void) =>
+      <E, R>(change: Effect.Effect<void, E, R>) =>
+        change.pipe(
+          sql.withTransaction,
+          Effect.andThen(feed.invalidate),
+          Effect.andThen(notify),
+          Effect.uninterruptible,
+        );
+
+    return {
+      WatchFleet: () =>
+        Stream.unwrap(presence.watch.pipe(Effect.as(feed.watch))).pipe(streamStorage),
+      Refresh: ({ target }) =>
+        RefreshTarget.match(target, {
+          All: () => sessions.refresh("all"),
+          Machine: ({ machineId }) =>
+            machines.find(machineId).pipe(Effect.andThen(sessions.refresh([machineId]))),
+        }).pipe(rpcStorage),
+      RenameMachine: (rename) =>
+        Effect.gen(function* () {
+          const before = yield* machines.find(rename.machineId);
+
+          yield* machines.rename(rename);
+          yield* recordChange({
+            _tag: "MachineRenamed",
+            machineId: rename.machineId,
+            from: machineLabel(before),
+            to: machineLabel({ ...before, customName: rename.customName }),
+          });
+        }).pipe(commitMachineChange(), rpcStorage),
+      SetMachineKind: (update) =>
+        machines.setKind(update).pipe(Effect.andThen(feed.invalidate), rpcStorage),
+      SetDiscoveryRoots: (update) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(update.machineId);
+
+          yield* machines.setDiscoveryRoots(update);
+          yield* recordChange({
+            _tag: "DiscoveryRootsChanged",
+            machineId: update.machineId,
+            machineName: machineLabel(machine),
+            roots: update.roots,
+          });
+        }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+      CreateProjectFolder: ({ machineId, path }) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(machineId);
+
+          if (!machine.discoveryRoots.includes(path) && machine.archiveFolder !== path) {
+            return FolderOutcome.cases.Failed.make({
+              message: `${path} isn't one of ${machineLabel(machine)}'s project folders or its Archive folder.`,
+            });
+          }
+
+          const outcome = yield* folders.create(machineId, path);
+
+          if (outcome._tag === "Created") {
+            yield* recordChange({
+              _tag: "ProjectFolderCreated",
+              machineId,
+              machineName: machineLabel(machine),
+              path,
+            });
+          }
+
+          return outcome;
+        }).pipe(rpcStorage),
+      InspectCheckout: ({ machineId, path, worktree }) =>
+        machines
+          .find(machineId)
+          .pipe(Effect.andThen(inspections.inspect({ machineId, path, worktree })), rpcStorage),
+      RemoveMachine: ({ machineId }) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(machineId);
+
+          yield* machines.remove(machineId);
+          yield* recordChange({
+            _tag: "MachineRemoved",
+            machineId,
+            machineName: machineLabel(machine),
+          });
+        }).pipe(commitMachineChange(sessions.disconnect(machineId)), rpcStorage),
+      UpdateAgent: ({ machineId }) => updates.start(machineId).pipe(rpcStorage),
+      UpdateT3Code: ({ machineId }) => t3CodeUpdates.start(machineId).pipe(rpcStorage),
+      UpdatePolling: ({ polling: next }) =>
+        polling
+          .update(next, recordChange({ _tag: "PollingChanged", polling: next }))
+          .pipe(rpcStorage),
+      UpdateIntegrations: ({ integrations: next }) =>
+        integrations
+          .update(next, recordChange({ _tag: "IntegrationsChanged", integrations: next }))
+          .pipe(rpcStorage),
+      UpdateCleanup: ({ cleanup: next }) =>
+        cleanup
+          .update(next, recordChange({ _tag: "CleanupChanged", cleanup: next }))
+          .pipe(rpcStorage),
+      SetArchiveFolder: ({ machineId, folder }) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(machineId);
+          const trimmed = folder?.trim() ?? null;
+
+          if (
+            trimmed !== null &&
+            checkArchiveFolder({
+              folder: trimmed,
+              home: machine.info.homeDirectory,
+              roots: machine.discoveryRoots,
+            })._tag !== "Valid"
+          ) {
+            return yield* new InvalidArchiveFolder();
+          }
+
+          yield* machines.setArchiveFolder({ machineId, folder: trimmed });
+
+          return yield* recordChange({
+            _tag: "ArchiveFolderChanged",
+            machineId,
+            machineName: machineLabel(machine),
+            folder: trimmed,
+          });
+        }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
+      CreatePairingOffer: () => offers.create,
+    };
+  }),
+);

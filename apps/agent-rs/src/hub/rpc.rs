@@ -410,6 +410,26 @@ impl HubClient {
         result.await.unwrap_or(Err(RpcError::Disconnected))
     }
 
+    pub async fn report_outcome(&self, tag: &str, payload: Value) -> Result<Value, RpcError> {
+        let first = self.call(tag, Some(payload.clone())).await;
+        if !first
+            .as_ref()
+            .is_err_and(|error| error.is_tagged("StorageUnavailable"))
+        {
+            return first;
+        }
+
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let retried = self.call(tag, Some(payload)).await;
+        if retried
+            .as_ref()
+            .is_err_and(|error| error.is_tagged("StorageUnavailable"))
+        {
+            self.dropped.cancel();
+        }
+        retried
+    }
+
     /// Sends a streaming request, whose values and end arrive on the returned channel.
     pub fn stream(
         &self,
@@ -433,5 +453,53 @@ impl HubClient {
         }
 
         self.dropped.cancel();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn retries_only_the_report_when_storage_recovers() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = AgentConfig {
+            agent_url: format!("ws://{}", listener.local_addr().unwrap()),
+            machine_id: "test".into(),
+            token: "test".into(),
+            certificate_pem: None,
+        };
+        let hub = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let failure = json!({"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"StorageUnavailable"}}]});
+            for exit in [
+                failure.clone(),
+                json!({"_tag":"Success"}),
+                failure.clone(),
+                failure,
+            ] {
+                let frame = socket.next().await.unwrap().unwrap();
+                let request: Value = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+                assert_eq!(request["tag"], "ReportAction");
+                assert_eq!(request["payload"]["runId"], "r1");
+                let reply = json!({"_tag":"Exit","requestId":request["id"],"exit":exit});
+                socket.send(Message::text(reply.to_string())).await.unwrap();
+            }
+            socket.next().await;
+        });
+        let client = HubClient::connect(&config).await.unwrap();
+        let report = || {
+            client.report_outcome(
+                "ReportAction",
+                json!({"runId":"r1","update":{"_tag":"Finished"}}),
+            )
+        };
+        report().await.unwrap();
+        assert!(!client.dropped.is_cancelled());
+        assert!(report().await.unwrap_err().is_tagged("StorageUnavailable"));
+        assert!(client.dropped.is_cancelled());
+        client.close().await;
+        hub.await.unwrap();
     }
 }

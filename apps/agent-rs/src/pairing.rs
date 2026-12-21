@@ -13,7 +13,10 @@ use crate::http::open_stream;
 use crate::hub::{hub_endpoint, post_json, tls};
 use crate::machine::{read_machine_info, suggest_discovery_roots};
 
+use crate::protocol::PairingFailure;
+
 pub enum PairError {
+    StorageUnavailable,
     Refused(String),
     InvalidPairingCode,
     CertificateMismatch,
@@ -152,19 +155,19 @@ pub async fn pair_with_hub(pairing_string: &str, insecure: bool) -> Result<Strin
         })?;
 
     if exit.get("_tag").and_then(Value::as_str) != Some("Success") {
-        let causes = exit
+        let failure = exit
             .get("cause")
             .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let invalid = causes.iter().any(|cause| {
-            cause.pointer("/error/_tag").and_then(Value::as_str) == Some("InvalidPairingCode")
-        });
+            .and_then(|causes| {
+                causes.iter().find_map(|cause| {
+                    serde_json::from_value::<PairingFailure>(cause.get("error")?.clone()).ok()
+                })
+            });
 
-        return Err(if invalid {
-            PairError::InvalidPairingCode
-        } else {
-            PairError::HubUnreachable(format!("The hub couldn't pair this machine: {exit}"))
+        return Err(match failure {
+            Some(PairingFailure::InvalidPairingCode) => PairError::InvalidPairingCode,
+            Some(PairingFailure::StorageUnavailable) => PairError::StorageUnavailable,
+            None => PairError::HubUnreachable("The hub couldn't pair this machine.".into()),
         });
     }
 

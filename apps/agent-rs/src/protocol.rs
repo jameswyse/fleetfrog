@@ -7,6 +7,13 @@ use crate::time::Utc;
 
 pub type Count = u64;
 
+#[derive(Deserialize)]
+#[serde(tag = "_tag")]
+pub enum PairingFailure {
+    InvalidPairingCode,
+    StorageUnavailable,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Tier {

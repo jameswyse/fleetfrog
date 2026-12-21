@@ -8,6 +8,8 @@ import { JsonColumn } from "../persistence/database.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 const PreferencesJson = JsonColumn(Preferences);
 const encodePreferences = Schema.encodeSync(PreferencesJson);
 const encodePolling = Schema.encodeSync(JsonColumn(PollingSettings));
@@ -19,8 +21,11 @@ const decodeRows = Schema.decodeUnknownEffect(
 export class PreferencesStore extends Context.Service<
   PreferencesStore,
   {
-    readonly get: (userId: UserId | null) => Effect.Effect<Preferences>;
-    readonly set: (userId: UserId | null, preferences: Preferences) => Effect.Effect<void>;
+    readonly get: (userId: UserId | null) => Effect.Effect<Preferences, StorageError>;
+    readonly set: (
+      userId: UserId | null,
+      preferences: Preferences,
+    ) => Effect.Effect<void, StorageError>;
   }
 >()("fleetfrog/PreferencesStore") {
   static readonly layer = Layer.effect(this)(
@@ -28,16 +33,14 @@ export class PreferencesStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       return {
-        get: Effect.fn("PreferencesStore.get")(
-          (userId) =>
-            (userId === null
-              ? sql`select open_preferences_json as preferences from settings where id = 1`
-              : sql`select preferences_json as preferences from users where id = ${userId}`
-            ).pipe(
-              Effect.flatMap(decodeRows),
-              Effect.map(([row]) => row?.preferences ?? defaultPreferences),
-            ),
-          Effect.orDie,
+        get: Effect.fn("PreferencesStore.get")((userId) =>
+          (userId === null
+            ? sql`select open_preferences_json as preferences from settings where id = 1`
+            : sql`select preferences_json as preferences from users where id = ${userId}`
+          ).pipe(
+            Effect.flatMap(decodeRows),
+            Effect.map(([row]) => row?.preferences ?? defaultPreferences),
+          ),
         ),
         set: Effect.fn("PreferencesStore.set")(
           (userId, preferences) =>
@@ -48,7 +51,6 @@ export class PreferencesStore extends Context.Service<
                   open_preferences_json: encodePreferences(preferences),
                 })} on conflict (id) do update set open_preferences_json = excluded.open_preferences_json`
               : sql`update users set preferences_json = ${encodePreferences(preferences)} where id = ${userId}`,
-          Effect.orDie,
           Effect.asVoid,
         ),
       };

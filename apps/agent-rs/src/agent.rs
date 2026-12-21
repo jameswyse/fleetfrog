@@ -279,9 +279,9 @@ impl Session {
                     };
                     let reported = self
                         .client
-                        .call(
+                        .report_outcome(
                             "ReportAction",
-                            Some(json!({ "runId": run_id, "update": update })),
+                            json!({ "runId": run_id, "update": update }),
                         )
                         .await;
 
@@ -430,9 +430,9 @@ impl Session {
 
         if let Err(error) = self
             .client
-            .call(
+            .report_outcome(
                 "ReportT3CodeUpdate",
-                Some(json!({ "version": version, "outcome": outcome })),
+                json!({ "version": version, "outcome": outcome }),
             )
             .await
         {
@@ -469,9 +469,9 @@ impl Session {
 
                     if let Err(error) = session
                         .client
-                        .call(
+                        .report_outcome(
                             "ReportUpdateFailure",
-                            Some(json!({ "version": version, "message": message })),
+                            json!({ "version": version, "message": message }),
                         )
                         .await
                     {
@@ -614,14 +614,13 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
                 {
                     warn_if_unreadable(&current);
 
-                    if let Err(error) = client
+                    match client
                         .call("Advertise", Some(json!({ "capabilities": current })))
                         .await
                     {
-                        log::warning("Could not advertise the policy", error);
+                        Ok(_) => advertised = current,
+                        Err(error) => log::warning("Could not advertise the policy", error),
                     }
-
-                    advertised = current;
                 }
 
                 tokio::time::sleep(HEARTBEAT).await;

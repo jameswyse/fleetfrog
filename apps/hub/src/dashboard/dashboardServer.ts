@@ -19,6 +19,7 @@ import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { httpStorage } from "../persistence/storageFailure.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
@@ -39,7 +40,7 @@ const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
           });
         }
 
-        const viewer = yield* sessions.viewer(request.headers).pipe(Effect.option);
+        const viewer = yield* sessions.optionalViewer(request.headers);
 
         if (Option.isNone(viewer)) {
           return HttpServerResponse.text("Sign in first.", { status: 401 });
@@ -48,7 +49,7 @@ const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
         yield* sessions.connect(viewer.value, httpEffect);
 
         return HttpServerResponse.empty();
-      }),
+      }).pipe(httpStorage),
     );
 
     return protocol;
@@ -87,7 +88,7 @@ const projectIcons = HttpRouter.add(
           },
         }),
     });
-  }),
+  }).pipe(httpStorage),
 );
 
 const maximumBodyBytes = ByteSize.kibibytes(64);

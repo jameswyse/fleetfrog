@@ -9,6 +9,7 @@ import { ProjectError } from "@fleetfrog/protocol/projects";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { checkHistoryAccess } from "../history/manage.ts";
+import { diagnostic } from "../hubTracing.ts";
 import { ProjectStore } from "./store.ts";
 
 import type { HttpServerRequest } from "effect/http";
@@ -37,7 +38,7 @@ export const signedIn = Effect.fn("Projects.session")(function* (
 
   const viewer = yield* sessions
     .viewer(request.headers, intent)
-    .pipe(Effect.mapError(() => denied));
+    .pipe(Effect.catchTag("NotSignedIn", () => Effect.fail(denied)));
 
   const expected = request.headers["x-fleetfrog-owner"];
 
@@ -48,7 +49,10 @@ export const signedIn = Effect.fn("Projects.session")(function* (
   return viewer.userId;
 });
 
-export const authorize = Effect.fn("Projects.authorize")(function* (
+export const authorize = Effect.fn(
+  "Projects.authorize",
+  diagnostic("step"),
+)(function* (
   request: HttpServerRequest.HttpServerRequest,
   scope: "projects" | "history" = "projects",
 ) {
@@ -69,10 +73,7 @@ export const authorize = Effect.fn("Projects.authorize")(function* (
 
   const [grant] = yield* sql`select owner,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
-       where token_hash=${hash(header.slice(7))} ${permission}`.pipe(
-    Effect.flatMap(decodeGrant),
-    Effect.orDie,
-  );
+       where token_hash=${hash(header.slice(7))} ${permission}`.pipe(Effect.flatMap(decodeGrant));
 
   if (!grant) {
     return yield* denied;
@@ -210,8 +211,6 @@ export const manageGrants = Effect.fnUntraced(
       }),
     );
   },
-  Effect.catchTag(["SqlError", "SchemaError"], () =>
-    Effect.fail(new ProjectError({ reason: "Unavailable" })),
-  ),
+
   Effect.withTracerEnabled(false),
 );

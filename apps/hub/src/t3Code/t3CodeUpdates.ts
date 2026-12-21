@@ -31,6 +31,7 @@ import type { T3CodeStatus } from "@fleetfrog/protocol/domain/t3Code";
 import type { T3CodeUpdateOutcome } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 
 import type { UpdateTransition } from "../agents/updateTransitions.ts";
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 export const t3CodeUpdateLimit = Duration.minutes(35);
 
@@ -40,12 +41,12 @@ export class T3CodeUpdates extends Context.Service<
     readonly updates: SubscriptionRef.SubscriptionRef<ReadonlyMap<MachineId, T3CodeUpdate>>;
     readonly start: (
       machineId: MachineId,
-    ) => Effect.Effect<void, MachineNotFound | T3CodeNotUpdatable>;
+    ) => Effect.Effect<void, StorageError | MachineNotFound | T3CodeNotUpdatable>;
     readonly finish: (report: {
       readonly machineId: MachineId;
       readonly version: string;
       readonly outcome: T3CodeUpdateOutcome;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly reported: (report: {
       readonly machineId: MachineId;
       readonly status: T3CodeStatus;
@@ -105,7 +106,7 @@ export class T3CodeUpdates extends Context.Service<
         updates,
         start: Effect.fn("T3CodeUpdates.start")(function* (machineId) {
           const record = yield* machines.find(machineId);
-          const agent = (yield* SubscriptionRef.get(sessions.online)).get(machineId);
+          const agent = (yield* sessions.online).get(machineId);
           const releases = yield* SubscriptionRef.get(releaseFeed.releases);
           const { t3Code: settings } = yield* SubscriptionRef.get(integrations.settings);
           const since = yield* DateTime.now;
@@ -164,9 +165,9 @@ export class T3CodeUpdates extends Context.Service<
         }),
         finish: Effect.fn("T3CodeUpdates.finish")(function* ({ machineId, version, outcome }) {
           if (outcome._tag !== "Updated") {
-            yield* Effect.logWarning(
-              `T3 Code couldn't update to ${version}: ${outcome.message}`,
-            ).pipe(Effect.annotateLogs({ machineId }));
+            yield* Effect.logWarning("T3 Code couldn't update.").pipe(
+              Effect.annotateLogs({ machineId }),
+            );
 
             yield* transition(machineId, (update) =>
               update?._tag === "Failed" &&
@@ -179,12 +180,16 @@ export class T3CodeUpdates extends Context.Service<
             return;
           }
 
-          yield* Effect.logInfo(`The agent installed T3 Code ${version}`).pipe(
+          yield* Effect.logInfo("The agent installed T3 Code.").pipe(
             Effect.annotateLogs({ machineId }),
           );
 
           const now = yield* DateTime.now;
-          const machine = yield* machines.find(machineId).pipe(Effect.option);
+
+          const machine = yield* machines.find(machineId).pipe(
+            Effect.asSome,
+            Effect.catchTag("MachineNotFound", () => Effect.succeedNone),
+          );
 
           yield* transition(machineId, (update) => {
             if (update === undefined) {

@@ -12,6 +12,8 @@ import { Checkout } from "../domain/checkout.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { MachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
+import { RequestTrace } from "../domain/requestTrace.ts";
+import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { T3CodeStatus } from "../domain/t3Code.ts";
 import { T3CodeUpdateOutcome } from "../domain/t3CodeUpdate.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
@@ -31,7 +33,7 @@ export class Unauthorised extends Schema.TaggedError<
 export class AgentAuthentication extends RpcMiddleware.Service<
   AgentAuthentication,
   { provides: CurrentMachine }
->()("fleetfrog/AgentAuthentication", { error: Unauthorised }) {}
+>()("fleetfrog/AgentAuthentication", { error: Schema.Union([Unauthorised, StorageUnavailable]) }) {}
 
 export const AgentSchedule = Schema.Struct({
   statusSeconds: Schema.Int,
@@ -130,9 +132,15 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("HistorySource", {
     payload: Schema.Unknown,
     success: Schema.NullOr(Schema.Union([HistorySource, HistoryReply.cases.Unavailable])),
-  }),
-  Rpc.make("HistoryPosition", { payload: Schema.Unknown, success: HistoryReply }),
-  Rpc.make("HistoryBatch", { payload: Schema.Unknown, success: HistoryReply }),
+  })
+    .annotate(RequestTrace, "history")
+    .annotate(Rpc.TracingEnabled, "client"),
+  Rpc.make("HistoryPosition", { payload: Schema.Unknown, success: HistoryReply })
+    .annotate(RequestTrace, "history")
+    .annotate(Rpc.TracingEnabled, "client"),
+  Rpc.make("HistoryBatch", { payload: Schema.Unknown, success: HistoryReply })
+    .annotate(RequestTrace, "history")
+    .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("Heartbeat"),
   Rpc.make("TargetVersion", { success: Schema.Struct({ version: Schema.String }) }),
   Rpc.make("ReportUpdateFailure", {

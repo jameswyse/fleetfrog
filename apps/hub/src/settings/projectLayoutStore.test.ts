@@ -26,7 +26,8 @@ describe("ProjectLayoutStore", () => {
 
         assert.equal(results.filter(Result.isSuccess).length, 1);
         const conflict = results.find(Result.isFailure);
-        assert.deepEqual(conflict?.failure.current, yield* layouts.get(null));
+        assert(conflict?.failure._tag === "ProjectLayoutChanged");
+        assert.deepEqual(conflict.failure.current, yield* layouts.get(null));
       }).pipe(Effect.provide(Fresh)),
     ),
   );
@@ -41,6 +42,7 @@ describe("ProjectLayoutStore", () => {
 
         const conflict = yield* layouts.save(null, defaultProjectLayout, 0).pipe(Effect.flip);
 
+        assert(conflict._tag === "ProjectLayoutChanged");
         assert.deepEqual(conflict.current, { layout: pinned, revision: 1 });
         assert.deepEqual(yield* layouts.get(null), { layout: pinned, revision: 1 });
       }).pipe(Effect.provide(Fresh)),

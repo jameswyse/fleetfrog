@@ -6,6 +6,8 @@ import { SqlClient } from "effect/sql";
 import type { ProjectIconFile } from "@fleetfrog/protocol/agent/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ media_type: Schema.String, data: Schema.Uint8Array })),
 );
@@ -39,10 +41,13 @@ export class ProjectIconStore extends Context.Service<
     readonly replace: (report: {
       readonly machineId: MachineId;
       readonly icons: ReadonlyArray<ProjectIconFile>;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly find: (
       id: string,
-    ) => Effect.Effect<Option.Option<{ readonly mediaType: string; readonly data: Uint8Array }>>;
+    ) => Effect.Effect<
+      Option.Option<{ readonly mediaType: string; readonly data: Uint8Array }>,
+      StorageError
+    >;
   }
 >()("fleetfrog/ProjectIconStore") {
   static readonly layer = Layer.effect(this)(
@@ -50,44 +55,38 @@ export class ProjectIconStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       return {
-        replace: Effect.fn("ProjectIconStore.replace")(
-          function* ({ machineId, icons }) {
-            yield* sql`select id from machines where id = ${machineId} for no key update`;
-            yield* sql`delete from project_icons where machine_id = ${machineId}`;
+        replace: Effect.fn("ProjectIconStore.replace")(function* ({ machineId, icons }) {
+          yield* sql`select id from machines where id = ${machineId} for no key update`;
+          yield* sql`delete from project_icons where machine_id = ${machineId}`;
 
-            for (const icon of icons) {
-              const data = checkedBytes(icon);
+          for (const icon of icons) {
+            const data = checkedBytes(icon);
 
-              if (data === null) {
-                yield* Effect.logWarning("Ignored a project icon that doesn't check out").pipe(
-                  Effect.annotateLogs({ machineId, icon: icon.id, mediaType: icon.mediaType }),
-                );
-              } else {
-                yield* sql`insert into project_icons ${sql.insert({
-                  machine_id: machineId,
-                  id: icon.id,
-                  media_type: icon.mediaType,
-                  data,
-                })} on conflict do nothing`;
-              }
+            if (data === null) {
+              yield* Effect.logWarning("Ignored a project icon that doesn't check out").pipe(
+                Effect.annotateLogs({ machineId }),
+              );
+            } else {
+              yield* sql`insert into project_icons ${sql.insert({
+                machine_id: machineId,
+                id: icon.id,
+                media_type: icon.mediaType,
+                data,
+              })} on conflict do nothing`;
             }
-          },
-          sql.withTransaction,
-          Effect.orDie,
-        ),
-        find: Effect.fn("ProjectIconStore.find")(
-          (id) =>
-            sql`select media_type, data from project_icons
+          }
+        }, sql.withTransaction),
+        find: Effect.fn("ProjectIconStore.find")((id) =>
+          sql`select media_type, data from project_icons
               where id = ${id} limit 1`.pipe(
-              Effect.flatMap(decodeRows),
-              Effect.map(([row]) =>
-                Option.map(Option.fromNullishOr(row), ({ media_type, data }) => ({
-                  mediaType: media_type,
-                  data,
-                })),
-              ),
+            Effect.flatMap(decodeRows),
+            Effect.map(([row]) =>
+              Option.map(Option.fromNullishOr(row), ({ media_type, data }) => ({
+                mediaType: media_type,
+                data,
+              })),
             ),
-          Effect.orDie,
+          ),
         ),
       };
     }),

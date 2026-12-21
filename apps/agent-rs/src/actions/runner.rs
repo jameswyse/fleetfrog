@@ -211,15 +211,14 @@ impl ActionRunner {
     }
 
     async fn send(&self, run_id: &str, update: ActionUpdate) {
-        if let Err(error) = self
-            .0
-            .client
-            .call(
-                "ReportAction",
-                Some(json!({ "runId": run_id, "update": update })),
-            )
-            .await
-        {
+        let payload = json!({ "runId": run_id, "update": update });
+        let result = match update {
+            ActionUpdate::Finished { .. } => {
+                self.0.client.report_outcome("ReportAction", payload).await
+            }
+            _ => self.0.client.call("ReportAction", Some(payload)).await,
+        };
+        if let Err(error) = result {
             crate::log::warning("Could not report an action", error);
         }
     }

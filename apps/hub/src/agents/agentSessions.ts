@@ -7,6 +7,7 @@ import {
   Duration,
   Effect,
   Layer,
+  Option,
   Queue,
   Schema,
   Semaphore,
@@ -22,6 +23,7 @@ import {
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { watchDatabase } from "../persistence/watchDatabase.ts";
 import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
@@ -41,10 +43,7 @@ type Configuration = (typeof HubCommand.cases.Configure)["Type"];
 
 const sameConfiguration = Schema.toEquivalence(HubCommand.cases.Configure);
 
-interface Session {
-  readonly id: string;
-  readonly since: DateTime.Utc;
-  capabilities: AgentCapabilities;
+interface Session extends OnlineAgent {
   readonly commands: Queue.Queue<HubCommand, Cause.Done>;
   lastHeartbeatAt: number;
   configuration: Configuration | null;
@@ -62,11 +61,12 @@ function sendConfiguration(session: Session, next: Configuration) {
 export class AgentSessions extends Context.Service<
   AgentSessions,
   {
-    readonly online: SubscriptionRef.SubscriptionRef<ReadonlyMap<MachineId, OnlineAgent>>;
+    readonly online: Effect.Effect<ReadonlyMap<MachineId, OnlineAgent>>;
+    readonly changes: Stream.Stream<ReadonlyMap<MachineId, OnlineAgent>>;
     readonly connect: (connection: {
       readonly machineId: MachineId;
       readonly capabilities: AgentCapabilities;
-    }) => Effect.Effect<Stream.Stream<HubCommand>, never, Scope.Scope>;
+    }) => Effect.Effect<Stream.Stream<HubCommand>, StorageError, Scope.Scope>;
     readonly advertise: (agent: {
       readonly machineId: MachineId;
       readonly capabilities: AgentCapabilities;
@@ -84,19 +84,11 @@ export class AgentSessions extends Context.Service<
       const polling = yield* PollingStore;
       const integrations = yield* IntegrationsStore;
       const presence = yield* DashboardPresence;
-      const sessions = new Map<MachineId, Session>();
-      const online = yield* SubscriptionRef.make<ReadonlyMap<MachineId, OnlineAgent>>(new Map());
+      const sessions = yield* SubscriptionRef.make<ReadonlyMap<MachineId, Session>>(new Map());
+      const online = SubscriptionRef.get(sessions);
 
-      const publishOnline = SubscriptionRef.update(
-        online,
-        () =>
-          new Map(
-            [...sessions].map(([machineId, session]) => [
-              machineId,
-              { since: session.since, sessionId: session.id, capabilities: session.capabilities },
-            ]),
-          ),
-      );
+      const recordSeen = (machineId: MachineId) =>
+        machines.recordSeen(machineId).pipe(Effect.catch(logStorageFailure));
 
       const configuration = Effect.fn("AgentSessions.configuration")(function* (
         machineId: MachineId,
@@ -123,30 +115,39 @@ export class AgentSessions extends Context.Service<
         });
       });
 
-      const endSession = (machineId: MachineId, session: Session) => {
-        sessions.delete(machineId);
+      const endSession = (machineId: MachineId, matches: (session: Session) => boolean) =>
+        SubscriptionRef.modifySome(sessions, (current) => {
+          const session = current.get(machineId);
 
-        return Queue.end(session.commands).pipe(Effect.andThen(publishOnline));
-      };
+          if (!session || !matches(session)) {
+            return [undefined, Option.none()];
+          }
 
-      const disconnect = Effect.fn("AgentSessions.disconnect")(function* (machineId: MachineId) {
-        const session = sessions.get(machineId);
+          const next = new Map(current);
+          next.delete(machineId);
 
-        if (session !== undefined) {
-          yield* endSession(machineId, session);
-        }
-      });
+          return [session, Option.some(next)];
+        }).pipe(
+          Effect.flatMap((session) =>
+            session ? Queue.end(session.commands).pipe(Effect.as(true)) : Effect.succeed(false),
+          ),
+          Effect.uninterruptible,
+        );
+
+      const disconnect = Effect.fn("AgentSessions.disconnect")((machineId: MachineId) =>
+        endSession(machineId, () => true).pipe(Effect.asVoid),
+      );
 
       const reconfiguring = yield* Semaphore.make(1);
 
       const reconfigure = Effect.fn("AgentSessions.reconfigure")(
         function* (machineId: MachineId) {
-          if (!sessions.has(machineId)) {
+          if (!(yield* online).has(machineId)) {
             return;
           }
 
           const next = yield* configuration(machineId);
-          const session = sessions.get(machineId);
+          const session = (yield* online).get(machineId);
 
           if (session !== undefined) {
             sendConfiguration(session, next);
@@ -174,7 +175,11 @@ export class AgentSessions extends Context.Service<
         { concurrency: "unbounded" },
       ).pipe(
         Stream.runForEach(() =>
-          Effect.forEach([...sessions.keys()], reconfigure, { discard: true }),
+          online.pipe(
+            Effect.flatMap((current) =>
+              Effect.forEach(current.keys(), reconfigure, { discard: true }),
+            ),
+          ),
         ),
         watchDatabase,
       );
@@ -182,18 +187,22 @@ export class AgentSessions extends Context.Service<
       const expireSilentAgents = Effect.gen(function* () {
         const cutoff = (yield* Clock.currentTimeMillis) - heartbeatTimeoutSeconds * 1000;
         const isSilent = (session: Session) => session.lastHeartbeatAt < cutoff;
-        const silent = [...sessions].filter(([, session]) => isSilent(session));
 
-        for (const [machineId, session] of silent) {
-          if (sessions.get(machineId) !== session || !isSilent(session)) {
+        for (const [machineId, session] of yield* online) {
+          if (
+            !isSilent(session) ||
+            !(yield* endSession(
+              machineId,
+              (current) => current.sessionId === session.sessionId && isSilent(current),
+            ))
+          ) {
             continue;
           }
 
-          yield* endSession(machineId, session);
           yield* Effect.logInfo("Agent stopped responding").pipe(
             Effect.annotateLogs({ machineId }),
           );
-          yield* machines.recordSeen(machineId);
+          yield* recordSeen(machineId);
         }
       });
 
@@ -205,13 +214,14 @@ export class AgentSessions extends Context.Service<
 
       return {
         online,
+        changes: SubscriptionRef.changes(sessions),
         connect: Effect.fn("AgentSessions.connect")(function* ({ machineId, capabilities }) {
           const session = yield* Effect.acquireRelease(
             Effect.gen(function* () {
               const since = yield* DateTime.now;
 
               const registered: Session = {
-                id: randomUUID(),
+                sessionId: randomUUID(),
                 since,
                 capabilities,
                 commands: yield* Queue.unbounded<HubCommand, Cause.Done>(),
@@ -219,9 +229,11 @@ export class AgentSessions extends Context.Service<
                 configuration: null,
               };
 
-              const replaced = sessions.get(machineId);
-              sessions.set(machineId, registered);
-              yield* publishOnline;
+              const previous = yield* SubscriptionRef.getAndUpdate(sessions, (current) =>
+                new Map(current).set(machineId, registered),
+              );
+
+              const replaced = previous.get(machineId);
 
               if (replaced !== undefined) {
                 yield* Queue.end(replaced.commands);
@@ -230,11 +242,9 @@ export class AgentSessions extends Context.Service<
               return registered;
             }),
             (registered) =>
-              sessions.get(machineId) === registered
-                ? endSession(machineId, registered).pipe(
-                    Effect.andThen(machines.recordSeen(machineId)),
-                  )
-                : Queue.end(registered.commands).pipe(Effect.asVoid),
+              endSession(machineId, (current) => current.sessionId === registered.sessionId).pipe(
+                Effect.flatMap((ended) => (ended ? recordSeen(machineId) : Effect.void)),
+              ),
           );
 
           yield* reconfigure(machineId);
@@ -242,40 +252,49 @@ export class AgentSessions extends Context.Service<
           return Stream.fromQueue(session.commands);
         }),
         reconfigure: (machineId) =>
-          reconfigure(machineId).pipe(Effect.onError(() => Queue.offer(missedChanges, undefined))),
-        advertise: Effect.fn("AgentSessions.advertise")(function* ({ machineId, capabilities }) {
-          const session = sessions.get(machineId);
+          reconfigure(machineId).pipe(
+            Effect.catch((error) =>
+              logStorageFailure(error).pipe(
+                Effect.andThen(Queue.offer(missedChanges, undefined)),
+                Effect.asVoid,
+              ),
+            ),
+          ),
+        advertise: Effect.fn("AgentSessions.advertise")(({ machineId, capabilities }) =>
+          SubscriptionRef.updateSome(sessions, (current) => {
+            const session = current.get(machineId);
 
-          if (session !== undefined) {
-            session.capabilities = capabilities;
-            yield* publishOnline;
-          }
-        }),
+            return session
+              ? Option.some(new Map(current).set(machineId, { ...session, capabilities }))
+              : Option.none();
+          }),
+        ),
         send: Effect.fn("AgentSessions.send")(function* (machineId, command) {
-          const session = sessions.get(machineId);
+          const session = (yield* online).get(machineId);
 
           if (session === undefined) {
             return null;
           }
 
-          return (yield* Queue.offer(session.commands, command)) ? session.id : null;
+          return (yield* Queue.offer(session.commands, command)) ? session.sessionId : null;
         }),
         heartbeat: Effect.fnUntraced(function* (machineId) {
-          const session = sessions.get(machineId);
+          const session = (yield* online).get(machineId);
 
           if (session !== undefined) {
             session.lastHeartbeatAt = yield* Clock.currentTimeMillis;
           }
         }),
-        refresh: Effect.fn("AgentSessions.refresh")((machineIds) =>
-          Effect.forEach(
+        refresh: Effect.fn("AgentSessions.refresh")(function* (machineIds) {
+          const current = yield* online;
+          yield* Effect.forEach(
             machineIds === "all"
-              ? [...sessions.values()]
-              : machineIds.flatMap((id) => sessions.get(id) ?? []),
+              ? current.values()
+              : machineIds.flatMap((id) => current.get(id) ?? []),
             (session) => Queue.offer(session.commands, HubCommand.cases.Refresh.make({})),
             { discard: true },
-          ),
-        ),
+          );
+        }),
         disconnect,
       };
     }),

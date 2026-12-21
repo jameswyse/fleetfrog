@@ -7,6 +7,7 @@ import { DemoFleet } from "./demo/demoFleet.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
+import { rpcStorage } from "./persistence/storageFailure.ts";
 
 type AgentSource = typeof AgentServer | typeof DemoFleet;
 
@@ -26,4 +27,4 @@ const Hub = Layer.merge(Agents, DashboardServer).pipe(
   Layer.provide(HubConfig.layer),
 );
 
-NodeRuntime.runMain(Layer.launch(Hub));
+NodeRuntime.runMain(Layer.launch(Hub).pipe(rpcStorage));

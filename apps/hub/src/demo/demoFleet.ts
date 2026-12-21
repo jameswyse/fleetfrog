@@ -40,23 +40,21 @@ export const DemoFleet = Layer.effectDiscard(
     const client = yield* RpcTest.makeClient(AgentRpcs);
     const worldChanged = yield* PubSub.sliding<void>(1);
 
-    yield* layouts
-      .save(
-        null,
-        {
-          sort: "name",
-          groupByOwner: false,
-          pinned: repositoryKeys(world, demoLayout.pinned),
-          groups: demoLayout.groups.map((group) => ({
-            id: ProjectGroupId.make(group.id),
-            name: group.name,
-            repositories: repositoryKeys(world, group.repositories),
-          })),
-          collapsed: [],
-        },
-        0,
-      )
-      .pipe(Effect.orDie);
+    yield* layouts.save(
+      null,
+      {
+        sort: "name",
+        groupByOwner: false,
+        pinned: repositoryKeys(world, demoLayout.pinned),
+        groups: demoLayout.groups.map((group) => ({
+          id: ProjectGroupId.make(group.id),
+          name: group.name,
+          repositories: repositoryKeys(world, group.repositories),
+        })),
+        collapsed: [],
+      },
+      0,
+    );
 
     const machineIds = new Map<DemoMachineKey, MachineId>();
 
@@ -73,9 +71,7 @@ export const DemoFleet = Layer.effectDiscard(
         discoveryRoots: [machine.spec.roots.projects, machine.spec.roots.work],
         pairedAt: DateTime.subtract(now, { days: machine.spec.pairedDaysAgo }),
       });
-      yield* machines
-        .setArchiveFolder({ machineId, folder: machine.spec.archive })
-        .pipe(Effect.orDie);
+      yield* machines.setArchiveFolder({ machineId, folder: machine.spec.archive });
       yield* runSimulatedAgent({
         client,
         token,
