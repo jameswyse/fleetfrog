@@ -11,6 +11,7 @@ import {
   RepositoryGroupId,
   type RepositoryLayout,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { repository } from "../actions/testActionTargets.ts";
@@ -214,7 +215,7 @@ const connectedEditor = Effect.fn("connectedEditor")(function* (
     });
   });
 
-  return { play, service, requests, conflict };
+  return { play, service, requests, conflict, write };
 });
 
 test(
@@ -224,9 +225,13 @@ test(
       const { play, service, requests, conflict } = yield* connectedEditor(props);
       yield* play.type(name, "tools");
       yield* play.click(create);
-      yield* play.type(name, "Tools");
+      const shop = HtmlLocator.role("checkbox", { name: /shop/ });
+      yield* play.expect(name).toBeDisabled();
+      yield* play.expect(shop).toBeDisabled();
       yield* conflict(layout);
       yield* play.expect(Locator.text("already have a group")).toExist();
+      yield* play.expect(name).toBeDisabled(false);
+      yield* play.expect(shop).toBeDisabled(false);
       assert.equal(play.root.get(name).attrs?.["aria-invalid"], "true");
       assert.deepEqual(play.root.emitted, []);
       assert.deepEqual(yield* service.current, layout);
@@ -259,6 +264,34 @@ test(
       assert.deepEqual(play.root.emitted, []);
       assert.deepEqual(yield* service.current, latest);
       assert.equal(yield* Queue.size(requests), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the group name and membership unlock after an unconfirmed save",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, requests, write } = yield* connectedEditor(props);
+      const shop = HtmlLocator.role("checkbox", { name: /shop/ });
+      yield* play.type(name, "Work");
+      yield* play.click(shop);
+      yield* play.click(create);
+      const request = yield* Queue.take(requests);
+      yield* play.expect(name).toBeDisabled();
+      yield* play.expect(shop).toBeDisabled();
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* play.expect(Locator.text("may have applied")).toExist();
+      yield* play.expect(name).toBeDisabled(false);
+      yield* play.expect(shop).toBeDisabled(false);
+      yield* play.expect(name).toBeFocused();
+      assert.equal(HtmlLocator.value(play.root.get(name)), "Work");
+      assert.equal(HtmlLocator.checked(play.root.get(shop)), true);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

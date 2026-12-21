@@ -145,11 +145,11 @@ export const GroupDialog = Html.component({
       Failed: ($, { error }) => {
         const problem = duplicateName($.model.name.trim());
 
-        return error.toLowerCase() === problem.toLowerCase()
-          ? $.evolve({ problem, saving: false }).run(
-              HtmlCommand.focus(nameRef, () => Component.noop),
-            )
-          : $.evolve({ error, saving: false });
+        const failure = error.toLowerCase() === problem.toLowerCase() ? { problem } : { error };
+
+        return $.evolve({ ...failure, saving: false }).run(
+          HtmlCommand.focus(nameRef, () => Component.noop),
+        );
       },
       Submitted: ($) => {
         const { layout } = $.queries;
@@ -205,6 +205,7 @@ export const GroupDialog = Html.component({
               TextField(h, {
                 label: "Name",
                 name: "name",
+                disabled: saving,
                 value: name,
                 element: h.input.ref(nameRef).attrs({
                   autocomplete: "off",
@@ -265,6 +266,7 @@ export const GroupDialog = Html.component({
                             .children(
                               h.input
                                 .attr("type", "checkbox")
+                                .disabled(saving)
                                 .checked(selected.has(repository.key))
                                 .on("change", ({ checked }) =>
                                   Message.CheckedRepository({ key: repository.key, checked }),

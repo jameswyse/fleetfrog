@@ -10,7 +10,10 @@ export function TextField<M>(
     error?: string | undefined;
     hint?: string | undefined;
     element?: Html.H<M>["input"];
-  } & ({ value: string; onUpdate: (value: string) => M } | { value?: never; onUpdate?: never }),
+  } & (
+    | { value: string; disabled?: boolean; onUpdate: (value: string) => M }
+    | { value?: never; onUpdate?: never }
+  ),
 ) {
   const described = options.error === undefined && options.hint !== undefined;
 
@@ -30,7 +33,7 @@ export function TextField<M>(
           ? p.control(input)
           : Input(h, {
               element: p.control(input),
-              props: { value: options.value },
+              props: { value: options.value, disabled: options.disabled },
               onUpdate: ({ value }) => options.onUpdate(value),
             }),
         described && p.description(h.p.class("text-sm text-ink-muted")).children(options.hint),

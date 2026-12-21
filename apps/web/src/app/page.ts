@@ -9,7 +9,7 @@ import { FleetSettings } from "#/features/fleet/FleetSettings.ts";
 import { MachineSettings } from "#/features/fleet/MachineSettings.ts";
 import { PairMachine } from "#/features/fleet/PairMachine.ts";
 import { History } from "#/features/history/History.ts";
-import { RepositoriesPage } from "#/features/projects/RepositoriesPage.ts";
+import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
 import { AuthenticationSettings } from "#/features/settings/access/AuthenticationSettings.ts";
 import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
 import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
