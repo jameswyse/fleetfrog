@@ -362,7 +362,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
           }
 
           yield* client.UpdatePolling({
-            polling: {
+            patch: {
               idleStatusSeconds: 5,
               watchingStatusSeconds: 5,
               discoverySeconds: 5,

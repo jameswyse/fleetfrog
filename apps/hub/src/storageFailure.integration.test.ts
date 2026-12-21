@@ -228,10 +228,10 @@ test(
       const dashboard = yield* RpcTest.makeClient(DashboardRpcs);
       const current = CleanupStore.use(({ settings }) => SubscriptionRef.get(settings));
       const before = yield* current;
-      const cleanup = { ignoredBranches: ["private-branch"] };
+      const change = { branch: "private-branch", ignored: true };
 
       yield* sql`alter table hub_events rename to offline_events`;
-      const error = yield* dashboard.UpdateCleanup({ cleanup }).pipe(Effect.flip);
+      const error = yield* dashboard.UpdateCleanup({ change }).pipe(Effect.flip);
       assert.equal(error._tag, "StorageUnavailable");
       assert.deepEqual(yield* current, before);
       assert.deepEqual(
@@ -240,8 +240,11 @@ test(
       );
 
       yield* sql`alter table offline_events rename to hub_events`;
-      yield* dashboard.UpdateCleanup({ cleanup });
-      assert.deepEqual(yield* current, cleanup);
+      yield* dashboard.UpdateCleanup({ change });
+      assert.deepEqual((yield* current).ignoredBranches, [
+        ...before.ignoredBranches,
+        change.branch,
+      ]);
     }).pipe(Effect.provide(services)),
   ),
 );

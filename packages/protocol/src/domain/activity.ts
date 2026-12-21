@@ -9,10 +9,10 @@ import {
   requestTier,
   TargetedRequest,
 } from "./action.ts";
-import { CleanupSettings } from "./cleanup.ts";
+import { CleanupChange, CleanupSettings } from "./cleanup.ts";
 import { Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
-import { PollingSettings } from "./polling.ts";
+import { PollingPatch } from "./polling.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 import { UserId } from "./user.ts";
 
@@ -183,9 +183,11 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     roots: Schema.Array(Schema.String),
   },
-  PollingChanged: { polling: PollingSettings },
+  PollingChanged: { patch: PollingPatch },
   IntegrationsChanged: {},
-  CleanupChanged: { cleanup: CleanupSettings },
+  CleanupChanged: {
+    change: Schema.Union([CleanupChange, Schema.TaggedStruct("Replaced", CleanupSettings.fields)]),
+  },
   ArchiveFolderChanged: {
     machineId: MachineId,
     machineName: Schema.String,

@@ -222,7 +222,7 @@ test("[deterministic] fleet rescan discovers a newly created repository", async 
 
   const setDiscoverySeconds = (discoverySeconds: number) =>
     withDashboard(url, (client) =>
-      client.UpdatePolling({ polling: { ...polling, discoverySeconds } }).pipe(Effect.asVoid),
+      client.UpdatePolling({ patch: { discoverySeconds } }).pipe(Effect.asVoid),
     );
 
   await setDiscoverySeconds(3600);

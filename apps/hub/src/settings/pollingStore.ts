@@ -1,35 +1,30 @@
-import { Context, Effect, Layer, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Context, Layer, Struct } from "effect";
 
-import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
+import {
+  defaultPollingSettings,
+  PollingSettings,
+  type PollingPatch,
+} from "@fleetfrog/protocol/domain/polling";
 
 import { JsonColumn } from "../persistence/database.ts";
 import { storedSettings, type StoredSettings } from "./storedSettings.ts";
 
-const PollingJson = JsonColumn(PollingSettings);
-const encodePolling = Schema.encodeSync(PollingJson);
-
-const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ polling_json: PollingJson })),
-);
-
-export class PollingStore extends Context.Service<PollingStore, StoredSettings<PollingSettings>>()(
-  "fleetfrog/PollingStore",
-) {
+export class PollingStore extends Context.Service<
+  PollingStore,
+  StoredSettings<PollingSettings, PollingPatch>
+>()("fleetfrog/PollingStore") {
   static readonly layer = Layer.effect(this)(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
+    storedSettings(
+      "polling_json",
+      JsonColumn(PollingSettings),
+      defaultPollingSettings,
+      (current, patch: PollingPatch) => {
+        const changed = Struct.keys(patch).filter((key) => patch[key] !== current[key]);
 
-      const [stored] = yield* sql`select polling_json from settings where id = 1`.pipe(
-        Effect.flatMap(decodeRows),
-      );
-
-      return yield* storedSettings(
-        stored?.polling_json ?? defaultPollingSettings,
-        (polling) =>
-          sql`insert into settings ${sql.insert({ id: 1, polling_json: encodePolling(polling) })}
-              on conflict (id) do update set polling_json = excluded.polling_json`,
-      );
-    }),
+        return changed.length === 0
+          ? null
+          : { next: { ...current, ...patch }, applied: Struct.pick(patch, changed) };
+      },
+    ),
   );
 }
