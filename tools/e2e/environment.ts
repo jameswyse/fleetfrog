@@ -143,32 +143,12 @@ function saveFailureLogs(directory: string) {
 
 export async function startEnvironment(signal: AbortSignal, access: "open" | "owner" = "open") {
   signal.throwIfAborted();
-  const resources = new AsyncDisposableStack();
-  const children: ChildProcess[] = [];
-  const database = startPostgres();
-
-  const stopOnExit = () => {
-    for (const child of children) {
-      child.kill("SIGKILL");
-    }
-
-    database.kill();
-  };
-
-  process.once("exit", stopOnExit);
-  resources.defer(() => {
-    database.close();
-    process.off("exit", stopOnExit);
-  });
-
-  const dashboardPort = await freePort();
-  const agentPort = await freePort();
   const parent = access === "owner" ? fleetDirectory() : undefined;
   const directory = parent ? mkdtempSync(path.join(parent, "owner-")) : createFleetDirectory();
   const logPrefix = parent ? `${path.basename(directory)}-` : "";
   const fixtures = fixturePaths(directory);
-  const url = `http://127.0.0.1:${dashboardPort}`;
-  const agentUrl = `ws://127.0.0.1:${agentPort}`;
+  const resources = new AsyncDisposableStack();
+  const children: ChildProcess[] = [];
 
   const environment = inheritedEnvironment(
     {
@@ -176,9 +156,6 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       FLEETFROG_CONFIG_DIR: path.join(directory, "agent-config"),
       FLEETFROG_DATA_DIR: path.join(directory, "hub-data"),
       FLEETFROG_HOST: "127.0.0.1",
-      FLEETFROG_DASHBOARD_PORT: String(dashboardPort),
-      FLEETFROG_AGENT_PORT: String(agentPort),
-      FLEETFROG_AGENT_URL: agentUrl,
       FLEETFROG_AGENT_TLS: "none",
       FLEETFROG_WEB_ROOT: path.join(repository, "apps/web/dist"),
       XDG_DATA_HOME: path.join(directory, "agent-data"),
@@ -249,6 +226,29 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
     const gitRemote = await startGitRemote(directory);
     resources.defer(gitRemote.close);
     environment.GIT_SSL_CAINFO = gitRemote.certificate;
+    const database = startPostgres();
+
+    const stopOnExit = () => {
+      for (const child of children) {
+        child.kill("SIGKILL");
+      }
+
+      database.kill();
+    };
+
+    process.once("exit", stopOnExit);
+    resources.defer(() => {
+      database.close();
+      process.off("exit", stopOnExit);
+    });
+
+    const dashboardPort = await freePort();
+    const agentPort = await freePort();
+    const url = `http://127.0.0.1:${dashboardPort}`;
+    const agentUrl = `ws://127.0.0.1:${agentPort}`;
+    environment.FLEETFROG_DASHBOARD_PORT = String(dashboardPort);
+    environment.FLEETFROG_AGENT_PORT = String(agentPort);
+    environment.FLEETFROG_AGENT_URL = agentUrl;
 
     const hubEnvironment = {
       ...environment,
