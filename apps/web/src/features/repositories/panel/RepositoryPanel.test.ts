@@ -18,7 +18,7 @@ import {
   repository,
   fleet,
 } from "../../actions/testActionTargets.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../../projects/RepositoryLayoutService.ts";
+import { CurrentLayout, RepositoryLayoutService } from "../RepositoryLayoutService.ts";
 import { PanelEvents } from "./CellPanel.ts";
 import { focusPanel } from "./PanelHeader.ts";
 import { RepositoryPanel } from "./RepositoryPanel.ts";

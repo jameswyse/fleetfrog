@@ -18,12 +18,12 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
-import { testLayoutDashboard } from "../projects/testLayoutDashboard.ts";
 import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
 import { EscapeSelection, RepositoriesPage } from "./RepositoriesPage.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
+import { testLayoutDashboard } from "./testLayoutDashboard.ts";
 
 const route = AppRoute.Repositories({
   search: {

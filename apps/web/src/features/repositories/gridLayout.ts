@@ -10,18 +10,18 @@ import {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { repositoryMatches } from "../projects/checkoutSummary.ts";
+import { repositoryMatches } from "./checkoutSummary.ts";
 import {
   deleteGroup,
   dropRepository,
   placeGroup,
   setCollapsed,
   setPinned,
-} from "../projects/layoutChanges.ts";
-import { arrangeProjects } from "../projects/projectLayout.ts";
-import { RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+} from "./layoutChanges.ts";
+import { arrangeRepositories } from "./repositoryLayout.ts";
+import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
-import type { ArrangedSection } from "../projects/projectLayout.ts";
+import type { ArrangedSection } from "./repositoryLayout.ts";
 
 export const Filter = Schema.Literals(["all", "changes", "out-of-sync"]);
 
@@ -49,7 +49,7 @@ export function gridLayout(
       ? fleet.repositories.find(({ key }) => key === dragged.key)
       : undefined;
 
-  const arrangement = arrangeProjects({
+  const arrangement = arrangeRepositories({
     repositories: fleet.repositories,
     layout,
     matches: (repository) => repositoryMatches({ repository, filter, query }),

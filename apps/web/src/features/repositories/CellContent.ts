@@ -3,7 +3,7 @@ import { plural } from "#/ui/plural.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { CellProblem, CellSummary } from "../projects/cellSummary.ts";
+import type { CellProblem, CellSummary } from "./cellSummary.ts";
 
 export const problemWords = {
   Unreadable: "A checkout couldn't be read",

@@ -16,7 +16,7 @@ import type { Html } from "effect/ui/html";
 
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-import type { CloneOutline } from "../../projects/workingTrees.ts";
+import type { CloneOutline } from "../workingTrees.ts";
 
 function branchTidying({
   repository,

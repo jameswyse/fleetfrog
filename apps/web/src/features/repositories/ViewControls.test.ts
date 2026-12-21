@@ -7,7 +7,7 @@ import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { repository } from "../actions/testActionTargets.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { ViewControls } from "./ViewControls.ts";
 
 import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";

@@ -14,10 +14,10 @@ import {
   machineLabel,
 } from "@fleetfrog/protocol/domain/fleet";
 
-import { cellFor } from "../../projects/cellSummary.ts";
-import { outlineCell } from "../../projects/workingTrees.ts";
+import { cellFor } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { RepositorySelection } from "../RepositorySelection.ts";
+import { outlineCell } from "../workingTrees.ts";
 import { AboutTab } from "./AboutTab.ts";
 import { CloneSections } from "./CloneSections.ts";
 import { PanelHeader } from "./PanelHeader.ts";

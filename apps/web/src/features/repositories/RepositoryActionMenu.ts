@@ -24,9 +24,9 @@ import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { moveToGroup, setPinned } from "../projects/layoutChanges.ts";
-import { groupOf } from "../projects/projectLayout.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+import { moveToGroup, setPinned } from "./layoutChanges.ts";
+import { groupOf } from "./repositoryLayout.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
 const trigger = Html.ref("Repository actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);

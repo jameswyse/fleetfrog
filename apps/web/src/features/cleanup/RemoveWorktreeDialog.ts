@@ -151,8 +151,7 @@ function review(
   props: typeof Props.Type,
   session: AsyncResult.AsyncResult<SessionState>,
 ) {
-  const state =
-    model.result === null ? null : worktreeInspectionFrom({ _tag: "Success", value: model.result });
+  const state = model.result === null ? null : worktreeInspectionFrom(model.result);
 
   const inspection = state?._tag === "Ready" ? state.inspection : null;
   const option = discardOption(session, props.machine, props.discardUnavailable);

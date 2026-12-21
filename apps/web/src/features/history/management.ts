@@ -5,7 +5,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { linkedFolders } from "@fleetfrog/protocol/projects";
 
-import { projectName, visibleSpaces } from "../privateProjects/projectLabels.ts";
+import { projectName, visibleSpaces } from "../projects/projectLabels.ts";
 import { action, panel, primary, row, toolName } from "./reader.ts";
 import { Message, ReadReceipts } from "./state.ts";
 

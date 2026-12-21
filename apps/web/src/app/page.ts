@@ -21,7 +21,7 @@ import { AppRoute } from "./routes.ts";
 import type { Html } from "effect/ui/html";
 
 const Projects = Component.lazy("Projects", () =>
-  import("#/features/privateProjects/Projects.ts").then((module) => module.Projects),
+  import("#/features/projects/Projects.ts").then((module) => module.Projects),
 );
 
 export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null) {

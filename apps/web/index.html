@@ -9,7 +9,7 @@
     <title>FleetFrog</title>
     <script>
       // Applies this browser's preferences before the first paint, so the page never flashes the
-      // other colour scheme or personal details. src/features/preferences/preferences.ts owns them.
+      // other colour scheme or personal details.
       try {
         const colorScheme = localStorage.getItem("fleetfrog.colorScheme");
 
@@ -28,6 +28,6 @@
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/effectMain.ts"></script>
   </body>
 </html>

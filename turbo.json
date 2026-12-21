@@ -10,8 +10,7 @@
   "noUpdateNotifier": true,
   "tasks": {
     "build": {
-      "env": ["FLEETFROG_EFFECT_UI"],
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
@@ -35,13 +34,8 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
-    "typegen": {
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.{ts,tsx}"],
-      "outputLogs": "errors-only",
-      "outputs": ["src/routeTree.gen.ts"]
-    },
     "lint": {
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/oxlint.config.ts",
@@ -53,11 +47,11 @@
     },
     "lint:fix": {
       "cache": false,
-      "dependsOn": ["format", "typegen"],
+      "dependsOn": ["format"],
       "outputLogs": "errors-only"
     },
     "test:unit": {
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_ROOT$/packages/protocol/package.json",
         "$TURBO_ROOT$/packages/protocol/src/agent/testWireMessages.ts",
@@ -73,7 +67,7 @@
       "passThroughEnv": ["CI", "GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "GITHUB_WORKSPACE"]
     },
     "typecheck": {
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",

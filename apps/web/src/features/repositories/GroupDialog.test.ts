@@ -15,9 +15,9 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { repository } from "../actions/testActionTargets.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
-import { testLayoutDashboard } from "../projects/testLayoutDashboard.ts";
 import { GroupDialog } from "./GroupDialog.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
+import { testLayoutDashboard } from "./testLayoutDashboard.ts";
 
 import type { Component } from "effect/ui";
 

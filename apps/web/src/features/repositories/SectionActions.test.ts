@@ -22,7 +22,7 @@ import {
   machine,
   mainGit,
 } from "../actions/testActionTargets.ts";
-import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { SectionActions } from "./SectionActions.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";

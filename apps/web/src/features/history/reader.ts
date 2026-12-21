@@ -2,7 +2,7 @@ import { DateTime, Option, Redacted } from "effect";
 
 import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history";
 
-import { projectName, visibleSpaces } from "../privateProjects/projectLabels.ts";
+import { projectName, visibleSpaces } from "../projects/projectLabels.ts";
 import { Message, part, toolHeading } from "./state.ts";
 
 import type { Html } from "effect/ui/html";

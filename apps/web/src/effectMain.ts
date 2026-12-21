@@ -14,7 +14,7 @@ import {
 import {
   CurrentLayout,
   RepositoryLayoutService,
-} from "./features/projects/RepositoryLayoutService.ts";
+} from "./features/repositories/RepositoryLayoutService.ts";
 import { pollingLayer } from "./features/settings/scanning/Polling.ts";
 import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
 import { CurrentSession, SessionService } from "./rpc/SessionService.ts";

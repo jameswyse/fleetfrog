@@ -5,8 +5,8 @@ import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { repository } from "../actions/testActionTargets.ts";
-import { summariseCell, type CellSummary } from "../projects/cellSummary.ts";
 import { CellContent } from "./CellContent.ts";
+import { summariseCell, type CellSummary } from "./cellSummary.ts";
 
 function render(cell: CellSummary, activity: string | null = null) {
   const Cell = Html.component({ name: "Cell", model: Schema.Null, message: Schema.Never }).make({

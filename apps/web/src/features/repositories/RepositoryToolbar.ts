@@ -5,12 +5,12 @@ import { Search, X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
-import { repositoryMatches } from "../projects/checkoutSummary.ts";
+import { repositoryMatches } from "./checkoutSummary.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { Filter, GridOptions } from "./gridLayout.ts";
 import { ViewControls } from "./ViewControls.ts";
 
-import type { RepositoryFilter } from "../projects/checkoutSummary.ts";
+import type { RepositoryFilter } from "./checkoutSummary.ts";
 
 const filters: ReadonlyArray<{
   readonly value: RepositoryFilter;
@@ -58,7 +58,7 @@ export const RepositoryToolbar = Html.component({
     const { fleet, filter, query, layout, live } = h.props;
     const { repositories } = fleet;
 
-    return h.div.class("flex max-w-projects flex-wrap items-center gap-x-3 gap-y-2").children(
+    return h.div.class("flex max-w-repositories flex-wrap items-center gap-x-3 gap-y-2").children(
       h.div.class("relative").children(
         Icon(
           h,
