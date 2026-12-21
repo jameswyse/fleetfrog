@@ -395,7 +395,7 @@ pub fn destination_problem(check: &DestinationCheck) -> Option<&'static str> {
             Some("The destination can't be in a hidden folder or contain . or .. segments.")
         }
         DestinationCheck::OutsideRoots => {
-            Some("The destination must be inside one of this machine's project folders.")
+            Some("The destination must be inside one of this machine's repository folders.")
         }
         DestinationCheck::InArchive => Some("The destination can't be in the Archive folder."),
     }
@@ -412,7 +412,7 @@ fn clone_destination_problem(
 ) -> std::io::Result<Option<String>> {
     if !std::fs::metadata(root).is_ok_and(|found| found.is_dir()) {
         return Ok(Some(format!(
-            "The project folder {root} doesn't exist on this machine."
+            "The repository folder {root} doesn't exist on this machine."
         )));
     }
 

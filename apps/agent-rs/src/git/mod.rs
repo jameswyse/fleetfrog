@@ -113,7 +113,7 @@ pub async fn locate_checkout(directory: &str) -> Option<CheckoutLocation> {
         worktree,
         directory_name: paths::basename(&main_path),
         // Discovery marks checkouts it finds in the Archive folder as archived.
-        placement: Placement::Projects,
+        placement: Placement::Repositories,
         git_directory,
         common_directory,
     })

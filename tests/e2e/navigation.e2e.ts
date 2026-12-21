@@ -9,7 +9,7 @@ test("[deterministic] search shortcut, empty results and URL survive reload", as
   browser,
 }) => {
   await app.open("/");
-  await screen.getByRole("heading", { name: "Projects", exact: true }).press("/");
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   const search = screen.getByRole("searchbox", { name: "Search repositories" });
   await expect(search).toBeFocused();
   await search.fill("nothing-matches-this-name");
@@ -43,6 +43,8 @@ test("[deterministic] checkout panel deep link and Escape restore grid focus", a
   const url = await browser.url();
   expect(url).toContain("repo=");
   expect(url).toContain("machine=");
+  await app.open(`/${new URL(url).search}&tab=t3-code`);
+  await expect(screen.getByRole("tab", { name: "Working trees", selected: true })).toBeVisible();
   await browser.reload();
   await expect(screen.getByRole("button", { name: "Stash", exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).press("Escape");

@@ -161,7 +161,7 @@ test("[deterministic] user management creates, edits, resets password and delete
   ).toHaveCount(0);
 });
 
-test("[deterministic] regular user can use projects but cannot open administration or cleanup", async ({
+test("[deterministic] regular user can use repositories but cannot open administration or cleanup", async ({
   app,
   screen,
   browser,

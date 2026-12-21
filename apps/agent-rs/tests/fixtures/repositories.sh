@@ -74,7 +74,7 @@ git init -q a/b/c/d/e/deep && commit a/b/c/d/e/deep "Deep"
 git init -q a/b/c/d/shallow && commit a/b/c/d/shallow "Shallow enough"
 ln -s "$root/detached" linked
 
-# An Archive folder beside the project folder, holding a checkout whose linked worktree is inside it.
+# An Archive folder beside the repository folder, holding a checkout whose linked worktree is inside it.
 archive="$(dirname "$root")/Archive"
 mkdir -p "$archive"
 git init -q -b main "$archive/kept" && commit "$archive/kept" "Kept"

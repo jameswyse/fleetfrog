@@ -101,7 +101,7 @@ function entry(
     identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
     originUrl: null,
     directoryName: "shop",
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     worktree:
       options.main === undefined ? { _tag: "Main" } : { _tag: "Linked", mainPath: options.main },
     status: {
@@ -290,7 +290,6 @@ describe("outlineCell", () => {
       machine: machineWith([
         {
           id: "t1",
-          projectId: "p1",
           title: "Polish search",
           path: "/Users/dev/wt/search",
           worktree: true,

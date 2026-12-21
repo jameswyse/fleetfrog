@@ -1,12 +1,10 @@
 import type { Operation } from "@fleetfrog/protocol/domain/checkout";
 import type { MachineKind, Platform } from "@fleetfrog/protocol/domain/machine";
-import type { ProjectIconColor, T3CodeThreadState } from "@fleetfrog/protocol/domain/t3Code";
-
-import type { DemoIconName } from "./demoIcons.ts";
+import type { T3CodeThreadState } from "@fleetfrog/protocol/domain/t3Code";
 
 export type DemoMachineKey = "macbook" | "studio" | "workstation" | "homelab" | "devbox";
 
-export type DemoRoot = "projects" | "work";
+export type DemoRoot = "repositories" | "work";
 
 export interface DemoMachine {
   readonly key: DemoMachineKey;
@@ -47,12 +45,6 @@ export interface DemoTrashedCheckout {
   readonly trashedDaysAgo: number;
   readonly sizeMiB: number;
 }
-
-export type DemoProjectIcon =
-  | { readonly _tag: "Image"; readonly icon: DemoIconName }
-  | { readonly _tag: "Lucide"; readonly name: string; readonly color: ProjectIconColor }
-  | { readonly _tag: "Emoji"; readonly emoji: string }
-  | { readonly _tag: "Monogram"; readonly text: string; readonly color: ProjectIconColor };
 
 export type DemoRemote =
   | { readonly _tag: "Remote"; readonly host: string; readonly path: string }
@@ -112,7 +104,7 @@ export interface DemoRepository {
   readonly folder: string;
   readonly root: DemoRoot;
   readonly defaultBranch: string;
-  readonly project: { readonly title: string; readonly icon: DemoProjectIcon } | null;
+  readonly t3Title: string | null;
   readonly history: ReadonlyArray<string>;
   readonly minutesBetweenCommits: number;
   readonly latestMinutesAgo: number;
@@ -157,7 +149,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     bootedDaysAgo: 6,
     pairedDaysAgo: 142,
     home: "/Users/kit",
-    roots: { projects: "/Users/kit/Projects", work: "/Users/kit/Work" },
+    roots: { repositories: "/Users/kit/Projects", work: "/Users/kit/Work" },
     archive: "/Users/kit/Archive",
     t3Code: true,
     gitVersion: "2.51.1",
@@ -192,7 +184,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     bootedDaysAgo: 23,
     pairedDaysAgo: 131,
     home: "/Users/kit",
-    roots: { projects: "/Users/kit/Projects", work: "/Users/kit/Work" },
+    roots: { repositories: "/Users/kit/Projects", work: "/Users/kit/Work" },
     archive: "/Users/kit/Archive",
     t3Code: true,
     gitVersion: "2.51.1",
@@ -217,7 +209,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     bootedDaysAgo: 11,
     pairedDaysAgo: 128,
     home: "/home/kit",
-    roots: { projects: "/home/kit/src", work: "/home/kit/work" },
+    roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: "/home/kit/archive",
     t3Code: true,
     gitVersion: "2.51.0",
@@ -242,7 +234,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     bootedDaysAgo: 64,
     pairedDaysAgo: 97,
     home: "/home/kit",
-    roots: { projects: "/home/kit/src", work: "/home/kit/work" },
+    roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: null,
     t3Code: false,
     gitVersion: "2.47.3",
@@ -267,7 +259,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     bootedDaysAgo: 18,
     pairedDaysAgo: 54,
     home: "/home/kit",
-    roots: { projects: "/home/kit/src", work: "/home/kit/work" },
+    roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: "/home/kit/archive",
     t3Code: true,
     gitVersion: "2.43.0",
@@ -281,11 +273,11 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "fleetfrog",
     remote: github("jameswyse/fleetfrog"),
     folder: "fleetfrog",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "FleetFrog", icon: { _tag: "Image", icon: "fleetfrog" } },
+    t3Title: "FleetFrog",
     history: [
-      "feat(web): group projects into sections",
+      "feat(web): group repositories into sections",
       "fix(agent): read T3 Code's schema at migration 60",
       "feat(hub): show agent updates in Settings › Fleet",
       "chore(deps): upgrade dependencies, Node.js and pnpm",
@@ -322,7 +314,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
           name: "feat/demo-fleet",
           commits: [
             "feat(hub): simulate agents for the demo fleet",
-            "feat(hub): seed the demo with projects and machines",
+            "feat(hub): seed the demo with repositories and machines",
           ],
           unpushed: 1,
           minutesAgo: 18,
@@ -400,7 +392,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "api",
     root: "work",
     defaultBranch: "main",
-    project: { title: "Lilypad API", icon: { _tag: "Lucide", name: "zap", color: "amber" } },
+    t3Title: "Lilypad API",
     history: [
       "Retry webhook deliveries with backoff",
       "Add an index for invoices by customer",
@@ -445,7 +437,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "web",
     root: "work",
     defaultBranch: "main",
-    project: { title: "Lilypad Web", icon: { _tag: "Lucide", name: "globe", color: "sky" } },
+    t3Title: "Lilypad Web",
     history: [
       "Show plan limits on the billing page",
       "Fix focus order in the invite dialog",
@@ -497,10 +489,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "mobile",
     root: "work",
     defaultBranch: "main",
-    project: {
-      title: "Lilypad Mobile",
-      icon: { _tag: "Lucide", name: "smartphone", color: "violet" },
-    },
+    t3Title: "Lilypad Mobile",
     history: [
       "Bump build number for 3.2.1",
       "Handle expired sessions on resume",
@@ -542,7 +531,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "design-system",
     root: "work",
     defaultBranch: "main",
-    project: { title: "Design System", icon: { _tag: "Emoji", emoji: "🎨" } },
+    t3Title: "Design System",
     history: [
       "Publish 4.12.0",
       "Add a compact size to Select",
@@ -572,7 +561,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "ops-runbooks",
     root: "work",
     defaultBranch: "main",
-    project: null,
+    t3Title: null,
     history: [
       "Add a runbook for queue backlogs",
       "Update on-call escalation contacts",
@@ -591,7 +580,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "terraform-modules",
     root: "work",
     defaultBranch: "main",
-    project: null,
+    t3Title: null,
     history: [
       "Pin the AWS provider to 6.x",
       "Add lifecycle rules to log buckets",
@@ -617,9 +606,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "astro",
     remote: github("withastro/astro"),
     folder: "astro",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Astro", icon: { _tag: "Image", icon: "astro" } },
+    t3Title: "Astro",
     history: [
       "fix: preserve trailing slashes in redirects",
       "feat(content): faster collection loading",
@@ -637,9 +626,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "bun",
     remote: github("oven-sh/bun"),
     folder: "bun",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Bun", icon: { _tag: "Image", icon: "bun" } },
+    t3Title: "Bun",
     history: [
       "Faster `bun install` lockfile parsing",
       "fix(node:http): handle aborted requests",
@@ -657,9 +646,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "effect",
     remote: github("Effect-TS/effect"),
     folder: "effect",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Effect", icon: { _tag: "Image", icon: "effect" } },
+    t3Title: "Effect",
     history: [
       "fix(Stream): interrupt the upstream on timeout",
       "feat(Schema): add Schema.TemplateLiteralParser",
@@ -697,9 +686,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "excalidraw",
     remote: github("excalidraw/excalidraw"),
     folder: "excalidraw",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "master",
-    project: { title: "Excalidraw", icon: { _tag: "Image", icon: "excalidraw" } },
+    t3Title: "Excalidraw",
     history: [
       "feat: snap arrows to element midpoints",
       "fix: text wrapping in containers",
@@ -730,9 +719,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "oxc",
     remote: github("oxc-project/oxc"),
     folder: "oxc",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Oxc", icon: { _tag: "Image", icon: "oxc" } },
+    t3Title: "Oxc",
     history: [
       "perf(lexer): skip whitespace with SIMD",
       "feat(linter): add no-useless-spread",
@@ -772,9 +761,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "t3code",
     remote: github("pingdotgg/t3code"),
     folder: "t3code",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "T3 Code", icon: { _tag: "Image", icon: "t3Code" } },
+    t3Title: "T3 Code",
     history: [
       "Show provider status in settings",
       "Keep thread snapshots in a window",
@@ -793,9 +782,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "tailwindcss",
     remote: github("tailwindlabs/tailwindcss"),
     folder: "tailwindcss",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Tailwind CSS", icon: { _tag: "Image", icon: "tailwindCss" } },
+    t3Title: "Tailwind CSS",
     history: [
       "Support `@variant` inside `@utility`",
       "Fix sorting of arbitrary properties",
@@ -812,9 +801,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "tanstack-router",
     remote: github("TanStack/router"),
     folder: "router",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "TanStack Router", icon: { _tag: "Image", icon: "tanStack" } },
+    t3Title: "TanStack Router",
     history: [
       "fix: preserve search params on redirect",
       "feat: typed route masks",
@@ -831,9 +820,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "vite",
     remote: github("vitejs/vite"),
     folder: "vite",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Vite", icon: { _tag: "Image", icon: "vite" } },
+    t3Title: "Vite",
     history: [
       "fix(css): keep import order for lazy chunks",
       "feat(env): support `envPrefix` arrays",
@@ -871,9 +860,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "home-assistant",
     remote: github("home-assistant/core"),
     folder: "home-assistant-core",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "dev",
-    project: { title: "Home Assistant", icon: { _tag: "Image", icon: "homeAssistant" } },
+    t3Title: "Home Assistant",
     history: [
       "Add energy sensors to the Shelly integration",
       "Bump aiohttp to 3.13",
@@ -890,9 +879,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "immich",
     remote: github("immich-app/immich"),
     folder: "immich",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Immich", icon: { _tag: "Image", icon: "immich" } },
+    t3Title: "Immich",
     history: [
       "feat: faster thumbnail generation",
       "fix(web): album sharing for partners",
@@ -908,9 +897,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "homelab",
     remote: { _tag: "Remote", host: "gitea.pond.example", path: "kit/homelab" },
     folder: "homelab",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Homelab", icon: { _tag: "Lucide", name: "server", color: "green" } },
+    t3Title: "Homelab",
     history: [
       "Move Immich to its own VM",
       "Back up Postgres nightly",
@@ -932,9 +921,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "dotfiles",
     remote: github("pondhopper/dotfiles"),
     folder: "dotfiles",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "dotfiles", icon: { _tag: "Lucide", name: "terminal", color: "gray" } },
+    t3Title: "dotfiles",
     history: [
       "Use zoxide for cd",
       "Add a Ghostty theme",
@@ -955,9 +944,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "recipe-box",
     remote: github("pondhopper/recipe-box"),
     folder: "recipe-box",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Recipe Box", icon: { _tag: "Emoji", emoji: "🍜" } },
+    t3Title: "Recipe Box",
     history: ["Scale ingredients by servings", "Import recipes from a URL", "Add a shopping list"],
     minutesBetweenCommits: 3 * day,
     latestMinutesAgo: 5 * day,
@@ -979,9 +968,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "blog",
     remote: github("pondhopper/pondhopper.dev"),
     folder: "pondhopper.dev",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: { title: "Blog", icon: { _tag: "Monogram", text: "PH", color: "pink" } },
+    t3Title: "Blog",
     history: [
       "Post: one dashboard for every machine",
       "Add an RSS feed",
@@ -1015,9 +1004,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "nvim-config",
     remote: { _tag: "Remote", host: "codeberg.org", path: "pondhopper/nvim-config" },
     folder: "nvim-config",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: null,
+    t3Title: null,
     history: ["Switch to blink.cmp", "Map <leader>gs to lazygit", "Format on save with conform"],
     minutesBetweenCommits: 6 * day,
     latestMinutesAgo: 4 * day,
@@ -1031,9 +1020,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "advent-of-code",
     remote: github("pondhopper/advent-of-code"),
     folder: "advent-of-code",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: null,
+    t3Title: null,
     history: ["Day 12 part 2", "Day 12 part 1", "Day 11", "Day 10 with a flood fill"],
     minutesBetweenCommits: day,
     latestMinutesAgo: 300 * day,
@@ -1054,9 +1043,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "scratch",
     remote: { _tag: "Local", rootCommit: "4f1c2a9be03d7e6158a2c4d90f7b3e61a8c5d214" },
     folder: "scratch",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: null,
+    t3Title: null,
     history: ["Try the new Temporal API", "Benchmark JSON parsers", "Sketch a CRDT counter"],
     minutesBetweenCommits: 9 * day,
     latestMinutesAgo: 6 * day,
@@ -1077,9 +1066,9 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     key: "portfolio",
     remote: github("pondhopper/portfolio-2022"),
     folder: "portfolio-2022",
-    root: "projects",
+    root: "repositories",
     defaultBranch: "main",
-    project: null,
+    t3Title: null,
     history: ["Add case studies", "Dark mode", "First version"],
     minutesBetweenCommits: 20 * day,
     latestMinutesAgo: 700 * day,
@@ -1093,7 +1082,7 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     folder: "legacy-admin",
     root: "work",
     defaultBranch: "master",
-    project: null,
+    t3Title: null,
     history: ["Remove the reports page", "Upgrade to Rails 7.1", "Add audit log"],
     minutesBetweenCommits: 30 * day,
     latestMinutesAgo: 200 * day,

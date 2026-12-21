@@ -16,7 +16,6 @@ import { ProviderIconStore } from "./auth/providerIcon.ts";
 import { UserStore } from "./auth/userStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
-import { ProjectIconStore } from "./catalogue/projectIconStore.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { demoT3CodeReleases } from "./demo/demoWorld.ts";
 import { HistoryIngest } from "./history/ingest.ts";
@@ -30,7 +29,7 @@ import { CleanupStore } from "./settings/cleanupStore.ts";
 import { IntegrationsStore } from "./settings/integrationsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
-import { ProjectLayoutStore } from "./settings/projectLayoutStore.ts";
+import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
 import { T3CodeReleaseFeed } from "./t3Code/t3CodeReleaseFeed.ts";
 import { T3CodeUpdates } from "./t3Code/t3CodeUpdates.ts";
 
@@ -42,8 +41,7 @@ const Stores = Layer.mergeAll(
   CleanupStore.layer,
   IntegrationsStore.layer,
   PreferencesStore.layer,
-  ProjectLayoutStore.layer,
-  ProjectIconStore.layer,
+  RepositoryLayoutStore.layer,
 );
 
 const Auth = Layer.mergeAll(

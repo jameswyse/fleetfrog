@@ -9,21 +9,21 @@ import { HostIcon } from "#/ui/HostIcon.tsx";
 import { plural } from "#/ui/plural.ts";
 import { TextField } from "#/ui/TextField.tsx";
 import {
-  maximumProjectGroupNameLength,
-  ProjectGroupId,
-} from "@fleetfrog/protocol/domain/projectLayout";
+  maximumRepositoryGroupNameLength,
+  RepositoryGroupId,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { editGroup } from "./layoutChanges.ts";
 import { groupOf } from "./projectLayout.ts";
-import { changeProjectLayout, useProjectLayout } from "./projectLayoutStore.ts";
+import { changeRepositoryLayout, useRepositoryLayout } from "./projectLayoutStore.ts";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
-import type { ProjectGroup } from "@fleetfrog/protocol/domain/projectLayout";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import type { RepositoryGroup } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import type { GroupEdit } from "./layoutChanges.ts";
 
-function nameProblem(name: string, others: ReadonlyArray<ProjectGroup>) {
+function nameProblem(name: string, others: ReadonlyArray<RepositoryGroup>) {
   const trimmed = name.trim();
 
   if (trimmed === "") {
@@ -46,17 +46,17 @@ export function GroupDialog({
   onClose,
 }: {
   readonly repositories: ReadonlyArray<Repository>;
-  readonly group: ProjectGroup | null;
+  readonly group: RepositoryGroup | null;
   readonly initialMembers?: ReadonlyArray<RepositoryKey>;
   readonly onClose: () => void;
 }) {
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const [name, setName] = useState(group?.name ?? "");
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
-  const [id] = useState(() => group?.id ?? ProjectGroupId.make(crypto.randomUUID()));
+  const [id] = useState(() => group?.id ?? RepositoryGroupId.make(crypto.randomUUID()));
 
   const [initial] = useState<ReadonlySet<RepositoryKey>>(
     () => new Set(group?.repositories ?? initialMembers),
@@ -110,7 +110,7 @@ export function GroupDialog({
     };
 
     startSaving(async () => {
-      const result = await changeProjectLayout((current) => editGroup(current, groupEdit));
+      const result = await changeRepositoryLayout((current) => editGroup(current, groupEdit));
 
       if (result._tag === "Failure") {
         setFailure(`Couldn't save the group. ${result.message}`);
@@ -142,7 +142,7 @@ export function GroupDialog({
           value={name}
           autoComplete="off"
           data-autofocus
-          maxLength={maximumProjectGroupNameLength}
+          maxLength={maximumRepositoryGroupNameLength}
           error={problem ?? undefined}
           onChange={(event) => setName(event.currentTarget.value)}
         />

@@ -223,7 +223,7 @@ export function ProjectFolders({
       >
         <div className="flex items-center gap-2">
           <label htmlFor={inputId} className="sr-only">
-            New project folder
+            New repository folder
           </label>
           <input
             id={inputId}
