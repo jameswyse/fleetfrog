@@ -38,22 +38,29 @@ const batchPhrases = {
 export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope">): string {
   const { one, several } = batchPhrases[kind];
   const expanded = kind === "Fetch" || kind === "Pull";
-  const things = kind === "Pull" ? "checkout" : "repository";
+  const targets = kind === "Pull" ? "the confirmed checkouts" : "every repository";
 
   return BatchScope.match(scope, {
     Checkout: ({ repositoryName, machineName }) => `${one} ${repositoryName} on ${machineName}`,
-    Repository: ({ repositoryName }) =>
-      kind === "Clone" ? `Clone ${repositoryName}` : `${one} ${repositoryName} on every machine`,
+    Repository: ({ repositoryName }) => {
+      if (kind === "Pull") {
+        return `Pull the confirmed checkouts of ${repositoryName}`;
+      }
+
+      return kind === "Clone"
+        ? `Clone ${repositoryName}`
+        : `${one} ${repositoryName} on every machine`;
+    },
     Group: ({ groupName, repositories }) => {
       if (kind === "Clone") {
         return `Clone ${plural(repositories, "repository", "repositories")} in ${groupName}`;
       }
 
-      return expanded ? `${one} every ${things} in ${groupName}` : `${several} in ${groupName}`;
+      return expanded ? `${one} ${targets} in ${groupName}` : `${several} in ${groupName}`;
     },
     Machine: ({ machineName }) =>
-      expanded ? `${one} every ${things} on ${machineName}` : `${several} on ${machineName}`,
-    All: () => (expanded ? `${one} every ${things}` : `${several} on several machines`),
+      expanded ? `${one} ${targets} on ${machineName}` : `${several} on ${machineName}`,
+    All: () => (expanded ? `${one} ${targets}` : `${several} on several machines`),
   });
 }
 
@@ -156,9 +163,16 @@ function describeResult(result: ActionResult) {
       `Archived to ${path}${worktrees.length > 0 ? `, with ${plural(worktrees.length, "worktree")}` : ""}`,
     Unarchived: ({ path, worktrees }) =>
       `Moved back to ${path}${worktrees.length > 0 ? `, with ${plural(worktrees.length, "worktree")}` : ""}`,
-    WorktreeRemoved: ({ stashedFiles, discardedFiles, savedCommits, deletedIgnored }) =>
+    WorktreeRemoved: ({
+      branchDeleted,
+      stashedFiles,
+      discardedFiles,
+      savedCommits,
+      deletedIgnored,
+    }) =>
       sentences([
         "Removed the worktree",
+        branchDeleted && "Moved its branch to the Trash",
         stashedFiles > 0 && `Stashed ${plural(stashedFiles, "changed file")} first`,
         discardedFiles > 0 &&
           `Discarded ${plural(discardedFiles, "changed file")} into the trash first`,

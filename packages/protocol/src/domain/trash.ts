@@ -50,6 +50,7 @@ export const Inspection = Schema.Struct({
 export type Inspection = typeof Inspection.Type;
 
 export const WorktreeInspection = Schema.Struct({
+  sha: Schema.NullOr(ReportedText),
   fingerprint: ReportedText,
   path: ReportedText,
   missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),

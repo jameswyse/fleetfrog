@@ -88,7 +88,7 @@ test("confirming a drop targets the displayed stash identities, including their 
   );
 });
 
-test("when the main checkout disappears, its open confirmation explains why Drop is unavailable", () => {
+test("when the main checkout disappears, Drop stays available through the linked checkout", () => {
   const linked = { ...props, checkout: featureCheckout };
 
   const scene = HtmlScene.start(StashesSection, linked)
@@ -108,10 +108,10 @@ test("when the main checkout disappears, its open confirmation explains why Drop
     },
   });
   assert.match(Scene.children(scene.view, DropStashesDialog)[0]?.props, {
-    blocked: /Trash couldn't show/,
+    blocked: null,
+    path: featureCheckout.path,
   });
-  assert.equal(scene.query(button(/^Drop /)), undefined);
-  assert(scene.query(Locator.text("Trash couldn't show")));
+  assert(scene.query(button("Drop the 2 listed stashes…")));
 });
 
 test(

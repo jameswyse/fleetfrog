@@ -1,0 +1,250 @@
+import { DateTime, Effect, Fiber, Layer, Option, Stream } from "effect";
+import { RpcTest } from "effect/rpc";
+import { assert, test } from "ubqtest";
+
+import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
+import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { AgentAuthenticationLive } from "./agents/agentAuthentication.ts";
+import { AgentHandlers } from "./agents/agentHandlers.ts";
+import { AgentSessions } from "./agents/agentSessions.ts";
+import { DashboardAuthenticationLive } from "./auth/dashboardAuthentication.ts";
+import { DashboardHandlers } from "./dashboard/dashboardHandlers.ts";
+import { demoMachines, demoRepositories } from "./demo/demoFleetData.ts";
+import { machineInfo, buildWorld, renderCheckouts } from "./demo/demoWorld.ts";
+import { HubServices } from "./hubServices.ts";
+import { PairingHandlers } from "./pairing/pairingHandlers.ts";
+import { testHubConfig } from "./testHubConfig.ts";
+
+const services = Layer.mergeAll(
+  PairingHandlers,
+  AgentHandlers,
+  AgentAuthenticationLive,
+  DashboardHandlers,
+  DashboardAuthenticationLive,
+).pipe(Layer.provideMerge(HubServices), Layer.provideMerge(testHubConfig({ demo: true })));
+
+const connected = Effect.gen(function* () {
+  const dashboard = yield* RpcTest.makeClient(DashboardRpcs);
+  const agent = yield* RpcTest.makeClient(AgentRpcs);
+  const pairing = yield* RpcTest.makeClient(PairingRpcs);
+  const now = yield* DateTime.now;
+
+  const [machine] = buildWorld({
+    machines: demoMachines,
+    repositories: demoRepositories,
+    now,
+  }).machines;
+
+  assert(machine);
+  const [checkout] = renderCheckouts(machine, now);
+  assert(checkout);
+  const { code } = yield* dashboard.CreatePairingOffer();
+
+  const { machineId, token } = yield* pairing.Pair({
+    code,
+    info: machineInfo(machine.spec, now, "1.0.0"),
+    suggestedRoots: [],
+  });
+
+  const headers = { headers: { authorization: "Bearer " + token } };
+  const sessions = yield* AgentSessions;
+
+  const commands = yield* sessions.connect({
+    machineId,
+    capabilities: { allowedTiers: ["git", "cleanup"], policyReadable: true, updatesItself: false },
+  });
+
+  const path = "/repo";
+  yield* agent.Report(
+    {
+      report: {
+        _tag: "Discovery",
+        roots: [],
+        completedAt: now,
+        checkouts: [
+          { ...checkout, path },
+          { ...checkout, path: "/new" },
+        ],
+      },
+    },
+    headers,
+  );
+
+  return {
+    dashboard,
+    agent,
+    sessions,
+    headers,
+    machineId,
+    path,
+    key: repositoryKey(checkout.identity),
+    commands,
+  };
+});
+
+test(
+  "Pull runs only on the machine, repository and path confirmed before the scan",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, path, key } = yield* connected;
+
+      const batch = yield* dashboard.StartBatch({
+        request: {
+          _tag: "Pull",
+          scope: { _tag: "All" },
+          targets: [{ machineId, path, repositoryKey: key }],
+        },
+      });
+
+      const detail = yield* dashboard
+        .WatchBatch(batch)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.deepEqual(
+        detail.runs.map(({ run }) => run.path),
+        [path],
+      );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "a vanished target gets a result and the agent can confirm a removal after reconnecting",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, path, agent, sessions, headers, commands } = yield* connected;
+
+      const request = {
+        _tag: "RemoveWorktree",
+        path,
+        worktree: "/linked",
+        fingerprint: "checked",
+        discardChanges: false,
+        deleteBranch: { name: "topic", sha: "abc" },
+      } as const;
+
+      const batch = yield* dashboard.StartBatch({
+        request: {
+          _tag: "Targeted",
+          runs: [
+            { machineId, request },
+            { machineId, request: { ...request, path: "/gone", worktree: "/gone-linked" } },
+            {
+              machineId: MachineId.make("aaaaaaaa-0000-4000-8000-000000000078"),
+              request: { ...request, worktree: "/unpaired" },
+            },
+          ],
+        },
+      });
+
+      const command = yield* commands.pipe(
+        Stream.filter((c) => c._tag === "RunAction"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.deepEqual(command.request, request);
+      const { runId } = command;
+      yield* agent.ReportAction({ runId, update: { _tag: "Started" } }, headers);
+      yield* sessions.disconnect(machineId);
+
+      const interrupted = yield* dashboard.WatchBatch(batch).pipe(
+        Stream.filter((detail) => detail.batch.finishedAt !== null),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.equal(interrupted.batch.counts.Interrupted, 1);
+      assert.equal(interrupted.runs.length, 3);
+      assert.equal(interrupted.batch.counts.Failed, 1);
+      assert.deepEqual(interrupted.runs.map(({ run }) => run.path).toSorted(), [
+        "/gone-linked",
+        "/linked",
+        "/unpaired",
+      ]);
+      assert.equal(interrupted.batch.counts.Skipped, 1);
+
+      const result = {
+        _tag: "WorktreeRemoved",
+        branchDeleted: true,
+        stashedFiles: 0,
+        discardedFiles: 0,
+        savedCommits: 0,
+        deletedIgnored: 0,
+      } as const;
+
+      yield* agent.ReportAction(
+        { runId, update: { _tag: "Finished", outcome: { _tag: "Succeeded", result }, output: [] } },
+        headers,
+      );
+      yield* agent.ReportAction(
+        { runId, update: { _tag: "Finished", outcome: { _tag: "Cancelled" }, output: [] } },
+        headers,
+      );
+
+      const final = yield* dashboard
+        .WatchBatch(batch)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      const completed = final.runs.find(({ run }) => run.id === runId)?.run.state;
+      assert(completed?._tag === "Finished");
+      assert.equal(
+        final.batch.finishedAt?.epochMilliseconds,
+        completed.finishedAt.epochMilliseconds,
+      );
+      assert.equal(final.batch.counts.Interrupted, 0);
+      assert.equal(final.batch.counts.Succeeded, 1);
+      assert.match(final.runs.find(({ run }) => run.id === runId)?.run.state, {
+        _tag: "Finished",
+        outcome: { _tag: "Succeeded", result },
+      });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "inspection returns the worktree commit the agent saw before removal",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, path, agent, commands, headers } = yield* connected;
+      const worktree = "/topic";
+
+      const inspecting = yield* dashboard
+        .InspectCheckout({ machineId, path, worktree })
+        .pipe(Effect.forkScoped);
+
+      const command = yield* commands.pipe(
+        Stream.filter((c) => c._tag === "Inspect"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+
+      assert.equal(command.worktree, worktree);
+
+      const inspection = {
+        path: worktree,
+        branch: "topic",
+        sha: "new",
+        fingerprint: "fingerprint",
+        missing: null,
+        locked: null,
+        changedFiles: 0,
+        untrackedFiles: 0,
+        unreachableCommits: 0,
+        caches: [],
+        ignored: { items: [], total: 0 },
+      };
+
+      yield* agent.ReportInspection(
+        { requestId: command.requestId, result: { _tag: "WorktreeInspected", inspection } },
+        headers,
+      );
+      assert.deepEqual(yield* Fiber.join(inspecting), { _tag: "WorktreeInspected", inspection });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);

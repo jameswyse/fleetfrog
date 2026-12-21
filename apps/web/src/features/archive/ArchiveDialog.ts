@@ -112,7 +112,7 @@ export const ArchiveDialog = Html.component({
           fromWorktree !== null &&
             h.p(
               h.span.class("font-mono break-all").children(fromWorktree),
-              " is a linked worktree, so it moves with its main checkout. This archives the main checkout and all its worktrees.",
+              " is a linked worktree. This archives its main checkout and moves the folders listed below.",
             ),
           plan._tag === "NeedsFolder" &&
             h.div.class("space-y-2").children(

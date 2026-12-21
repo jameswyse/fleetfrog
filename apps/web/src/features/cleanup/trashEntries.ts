@@ -1,3 +1,4 @@
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { DateTime } from "effect";
@@ -37,7 +38,7 @@ export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {
       const branches = git.deletedBranches.items.map(
         (branch) =>
           ({
-            key: `${machineId}:${checkout.path}:${branch.ref}`,
+            key: `${machineId}:${clonePath(checkout)}:${branch.ref}`,
             machine,
             repositoryLabel: repository.label,
             target: { _tag: "Branch", path: checkout.path, ref: branch.ref },
@@ -49,7 +50,7 @@ export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {
       const stashes = git.droppedStashes.items.map(
         (stash) =>
           ({
-            key: `${machineId}:${checkout.path}:${stash.ref}`,
+            key: `${machineId}:${clonePath(checkout)}:${stash.ref}`,
             machine,
             repositoryLabel: repository.label,
             target: { _tag: "Stash", path: checkout.path, ref: stash.ref },
@@ -76,7 +77,9 @@ export function trashEntries(fleet: Fleet): ReadonlyArray<TrashEntry> {
     ),
   );
 
-  return [...refs, ...checkouts].toSorted(
+  const shared = new Map(refs.map((entry) => [entry.key, entry]));
+
+  return [...shared.values(), ...checkouts].toSorted(
     (left, right) => right.deletedAt.epochMilliseconds - left.deletedAt.epochMilliseconds,
   );
 }

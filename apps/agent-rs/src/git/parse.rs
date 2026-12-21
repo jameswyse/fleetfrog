@@ -298,6 +298,7 @@ pub fn parse_refs(output: &str) -> ParsedRefs {
 /// One record of `git worktree list --porcelain`. The first is always the main worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeRecord {
+    pub sha: Option<String>,
     pub path: String,
     /// The checked-out branch, or None when HEAD is detached.
     pub branch: Option<String>,
@@ -319,6 +320,10 @@ pub fn parse_worktree_list(output: &str) -> Vec<WorktreeRecord> {
                 .find_map(|line| line.strip_prefix("worktree "))?;
 
             Some(WorktreeRecord {
+                sha: lines
+                    .iter()
+                    .find_map(|line| line.strip_prefix("HEAD "))
+                    .map(String::from),
                 path: path.to_string(),
                 branch: lines
                     .iter()

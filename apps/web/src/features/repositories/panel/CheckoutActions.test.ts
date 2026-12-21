@@ -173,7 +173,7 @@ test("archiving a linked worktree previews the latest main checkout and archive 
   });
 });
 
-test("a main checkout goes to Trash while a linked one gets Remove with live discard restrictions", () => {
+test("a main checkout goes to Trash while a linked one gets Remove with its own inspection", () => {
   const main = menu(props).click(button("Move to the trash…"));
   assert.deepEqual(Scene.children(main.view, TrashCheckoutDialog)[0]?.props, {
     machine,
@@ -187,7 +187,6 @@ test("a main checkout goes to Trash while a linked one gets Remove with live dis
     machine,
     mainPath: checkout.path,
     worktree: featureCheckout.path,
-    discardUnavailable: null,
   });
   scene.props({
     ...linked,
@@ -196,7 +195,7 @@ test("a main checkout goes to Trash while a linked one gets Remove with live dis
       checkouts: [{ machineId: machine.id, checkout: featureCheckout }],
     },
   });
-  assert.match(review(), { discardUnavailable: /Trash couldn't show/ });
+  assert.match(review(), { worktree: featureCheckout.path });
 });
 
 test(

@@ -12,7 +12,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::actions::archive::Folders;
-use crate::actions::runner::ActionRunner;
+use crate::actions::runner::{ActionRunner, PendingReports};
 use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
@@ -266,14 +266,9 @@ impl Session {
                         ),
                         output: Vec::new(),
                     };
-                    let client = self.client.clone();
+                    let runner = self.runner.clone();
                     self.track(tokio::spawn(async move {
-                        if let Err(error) = client
-                            .call(AgentRequest::ReportAction { run_id, update })
-                            .await
-                        {
-                            log::warning("Could not report a skipped run", error);
-                        }
+                        runner.send(&run_id, update).await;
                     }));
                 }
 
@@ -441,7 +436,11 @@ async fn unless_stopped<T>(
 }
 
 /// One connection to the hub: follows its commands until the connection ends.
-async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) -> SessionEnd {
+async fn run_session(
+    config: &AgentConfig,
+    stopping: &crate::process::Cancel,
+    reports: &PendingReports,
+) -> SessionEnd {
     let client = match unless_stopped(stopping, HubClient::connect(config)).await {
         None => return SessionEnd::Closed,
         Some(Ok(client)) => Arc::new(client),
@@ -449,6 +448,13 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
     };
 
     log::info("Connected to hub");
+    if unless_stopped(stopping, reports.replay(&client))
+        .await
+        .is_none()
+    {
+        client.close().await;
+        return SessionEnd::Closed;
+    }
 
     let Some(info) = unless_stopped(stopping, read_machine_info()).await else {
         client.close().await;
@@ -470,6 +476,7 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
         client.clone(),
         folders.clone(),
         default_trash_directory(),
+        reports.clone(),
     );
     let session = Arc::new(Session {
         client: client.clone(),
@@ -609,12 +616,13 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
         log::warning("Could not prepare the trash", error);
     }
 
+    let reports = PendingReports::default();
     let mut delay = FIRST_RETRY_DELAY;
 
     loop {
         let started = Instant::now();
 
-        match run_session(&config, &stopping).await {
+        match run_session(&config, &stopping, &reports).await {
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
             _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },

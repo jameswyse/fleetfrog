@@ -37,6 +37,8 @@ const failureMessages = {
   UserNotFound: "That user no longer exists.",
   EmailTaken: "Another user already has that email address.",
   LastAdmin: "The hub needs at least one admin. Make someone else an admin first.",
+  RoleManagedByGroup: "The provider's admin group sets roles, so change them there.",
+  CannotChangeOwnRole: "You can't change your own role.",
   WrongPassword: "Your current password is wrong.",
   ManagedByProvider: "Your sign-in provider sets this, so change it there.",
   InvalidAvatar: "Choose a PNG, JPEG or WebP image under 512 KB.",

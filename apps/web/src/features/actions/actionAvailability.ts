@@ -113,24 +113,6 @@ export function discardSkipReason(machine: Machine, checkout: Checkout): string 
   return checkoutSkipReason(machine, checkout, "Discard", discardBlocker);
 }
 
-export function hiddenTrashReason(
-  repository: Repository,
-  machine: Machine,
-  checkout: Checkout,
-): string | null {
-  if (checkout.worktree._tag !== "Linked") {
-    return null;
-  }
-
-  const { mainPath } = checkout.worktree;
-
-  return repository.checkouts.some(
-    (entry) => entry.machineId === machine.id && entry.checkout.path === mainPath,
-  )
-    ? null
-    : `FleetFrog doesn't list ${mainPath}, the checkout this worktree belongs to, so the Trash couldn't show what you discard`;
-}
-
 export function switchSkipReason(
   machine: Machine,
   checkout: Checkout,

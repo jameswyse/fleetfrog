@@ -30,6 +30,7 @@ export const inspected: WorktreeInspection = {
   fingerprint: "tree-fp",
   path: worktree.path,
   branch: worktree.branch,
+  sha: worktree.sha,
   locked: null,
   missing: null,
   changedFiles: 0,
@@ -47,5 +48,6 @@ export const removal = {
     worktree: worktree.path,
     fingerprint: "tree-fp",
     discardChanges: false,
+    deleteBranch: null,
   },
 } as const;

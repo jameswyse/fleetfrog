@@ -44,6 +44,7 @@ export const ActionRequest = Schema.TaggedUnion({
   RemoveWorktree: {
     path: Schema.String,
     worktree: Schema.String,
+    deleteBranch: Schema.NullOr(BranchAtCommit),
     fingerprint: Schema.String,
     discardChanges: Schema.Boolean,
   },
@@ -193,6 +194,7 @@ export const ActionResult = Schema.TaggedUnion({
     worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })),
   },
   WorktreeRemoved: {
+    branchDeleted: Schema.Boolean,
     stashedFiles: Count,
     discardedFiles: Count,
     savedCommits: Count,

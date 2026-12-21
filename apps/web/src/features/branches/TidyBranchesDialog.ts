@@ -5,10 +5,8 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { hiddenTrashReason } from "../actions/actionAvailability.ts";
 import {
   ActionEvents,
   ActionForm,
@@ -61,10 +59,6 @@ const Message = UiSchema.TaggedEnum({
 });
 
 function branches({ repository, machine, checkout, git, ignoredBranches }: typeof Props.Type) {
-  if (hiddenTrashReason(repository, machine, checkout) !== null) {
-    return null;
-  }
-
   return tidyCandidates({
     checkout,
     git,
@@ -147,7 +141,9 @@ export const TidyBranchesDialog = Html.component({
       ...ready,
       chosen:
         $.props.initiallyChosen ??
-        (branches($.props)?.candidates ?? []).filter(isPreselected).map(({ name }) => name),
+        branches($.props)
+          .candidates.filter(isPreselected)
+          .map(({ name }) => name),
     }),
     update: {
       Closed: ($) => $.emit(ActionEvents.Closed()),
@@ -168,8 +164,8 @@ export const TidyBranchesDialog = Html.component({
         const { machine, checkout } = $.props;
         const chosen = new Set($.model.chosen);
 
-        const [first, ...rest] = (branches($.props)?.candidates ?? [])
-          .filter(({ name }) => chosen.has(name))
+        const [first, ...rest] = branches($.props)
+          .candidates.filter(({ name }) => chosen.has(name))
           .map(({ name, tip }) => ({ name, sha: tip.sha }));
 
         if ($.model.pending || first === undefined) {
@@ -205,20 +201,6 @@ export const TidyBranchesDialog = Html.component({
         onClose: Message.Closed(),
         onSubmit: Message.Submitted(),
       };
-
-      if (tidying === null) {
-        return ActionForm(h, {
-          ...form,
-          label: null,
-          body: [
-            h.p
-              .class("wrap-anywhere")
-              .children(
-                `FleetFrog doesn't list the main checkout at ${clonePath(checkout)}, so deleted branches wouldn't appear in the Trash. Add that path to Repository folders on ${machineLabel(machine)} to tidy branches.`,
-              ),
-          ],
-        });
-      }
 
       const { candidates, kept, ignored } = tidying;
       const chosen = new Set(model.chosen);

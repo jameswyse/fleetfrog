@@ -108,6 +108,8 @@ pub enum ActionRequest {
     RemoveWorktree {
         path: String,
         worktree: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        delete_branch: Option<BranchAtCommit>,
         fingerprint: String,
         discard_changes: bool,
     },
@@ -263,6 +265,7 @@ pub enum ActionResult {
         worktrees: Vec<MovedFolder>,
     },
     WorktreeRemoved {
+        branch_deleted: bool,
         stashed_files: Count,
         discarded_files: Count,
         saved_commits: Count,
@@ -685,6 +688,7 @@ pub struct MissingWorktree {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeInspection {
+    pub sha: Option<String>,
     pub fingerprint: String,
     pub path: String,
     pub missing: Option<MissingWorktree>,

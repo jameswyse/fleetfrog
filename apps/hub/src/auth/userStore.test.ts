@@ -36,6 +36,7 @@ test(
         email: Email.make(admin.email),
         displayName: admin.displayName,
         role: "user",
+        actorId: null,
       });
 
       assert.equal((yield* Effect.flip(demote))._tag, "LastAdmin");
@@ -46,6 +47,7 @@ test(
         email: Email.make(user.email),
         displayName: user.displayName,
         role: "admin",
+        actorId: null,
       });
       yield* users.remove(admin.id);
 
@@ -272,6 +274,7 @@ test(
         email: Email.make("ada@work.example"),
         displayName: local.displayName,
         role: "user",
+        actorId: null,
       });
       yield* create("ada@example.com", "user");
 
@@ -309,6 +312,7 @@ test(
         email: Email.make("ada@example.com"),
         displayName: ada.displayName,
         role: "user",
+        actorId: null,
       });
 
       const other = yield* Effect.flip(users.signInFromTailscale(tailnetUser("ada@example.com")));

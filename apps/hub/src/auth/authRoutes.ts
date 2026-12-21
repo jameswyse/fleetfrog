@@ -42,7 +42,13 @@ import { UserStore } from "./userStore.ts";
 import type { Cookies, HttpBody } from "effect/http";
 
 import type { SignInMethods } from "@fleetfrog/protocol/dashboard/auth";
-import type { EmailTaken, LastAdmin, UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import type {
+  CannotChangeOwnRole,
+  EmailTaken,
+  LastAdmin,
+  RoleManagedByGroup,
+  UserNotFound,
+} from "@fleetfrog/protocol/dashboard/rpcs";
 import type { AuthSettings, SignInSwitches, UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { OidcFailure, OidcIntent } from "./oidcSignIn.ts";
@@ -71,6 +77,8 @@ function authResponse<R>(
     | UserNotFound
     | EmailTaken
     | LastAdmin
+    | RoleManagedByGroup
+    | CannotChangeOwnRole
     | Cookies.CookiesError
     | HttpBody.HttpBodyError,
     R
@@ -78,7 +86,15 @@ function authResponse<R>(
 ) {
   return effect.pipe(
     httpStorage,
-    Effect.catchTag(["UserNotFound", "EmailTaken", "LastAdmin"], () =>
+    Effect.catchTag("RoleManagedByGroup", () =>
+      Effect.succeed(
+        HttpServerResponse.text(
+          "The provider's admin group sets roles. Choose an existing admin or a new email address.",
+          { status: 409 },
+        ),
+      ),
+    ),
+    Effect.catchTag(["UserNotFound", "EmailTaken", "LastAdmin", "CannotChangeOwnRole"], () =>
       Effect.succeed(
         HttpServerResponse.text("The account changed. Refresh and try again.", { status: 409 }),
       ),
@@ -441,7 +457,13 @@ const changeMethods = HttpRouter.add(
         latest: AuthSettings,
       ) => Effect.Effect<
         UserId | null,
-        string | StorageError | EmailTaken | LastAdmin | UserNotFound,
+        | string
+        | StorageError
+        | EmailTaken
+        | LastAdmin
+        | RoleManagedByGroup
+        | CannotChangeOwnRole
+        | UserNotFound,
         R
       >,
     ) {
@@ -571,6 +593,7 @@ const changeMethods = HttpRouter.add(
               email: change.email,
               displayName: change.displayName,
               role: "admin",
+              actorId: signedIn?.userId ?? null,
             });
             yield* users.setPasswordHash({ userId, passwordHash });
 

@@ -24,7 +24,6 @@ const Props = Schema.Struct({
   machine: Machine,
   mainPath: Schema.String,
   worktree: Schema.String,
-  discardUnavailable: Schema.NullOr(Schema.String),
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -76,7 +75,7 @@ function details(
   handling: ChangesHandling,
   option: ReturnType<typeof discardOption>,
 ) {
-  const { machine, mainPath } = props;
+  const { machine } = props;
   const { missing, ignored, caches, changedFiles, untrackedFiles, branch } = inspection;
 
   if (missing !== null) {
@@ -117,7 +116,7 @@ function details(
         onChange: (value) => Message.ChangedHandling({ handling: value }),
         stash: [
           "They go into a stash first. ",
-          StashPopInstructions(h, { path: mainPath, branch }),
+          StashPopInstructions(h, { path: "another worktree of this clone", branch }),
         ],
         discard: "They go to the Trash instead of the Stashes list.",
       }),
@@ -154,7 +153,7 @@ function review(
   const state = model.result === null ? null : worktreeInspectionFrom(model.result);
 
   const inspection = state?._tag === "Ready" ? state.inspection : null;
-  const option = discardOption(session, props.machine, props.discardUnavailable);
+  const option = discardOption(session, props.machine);
 
   const discardChanges =
     model.handling === "Discard" &&
@@ -217,6 +216,7 @@ export const RemoveWorktreeDialog = Html.component({
                   worktree,
                   fingerprint: inspection.fingerprint,
                   discardChanges,
+                  deleteBranch: null,
                 },
               },
             ],

@@ -71,6 +71,13 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
   const batchId = yield* dispatcher.start(
     {
       _tag: "Pull",
+      targets: [
+        {
+          machineId: target.machineId,
+          path: target.checkout.path,
+          repositoryKey: repositoryKey(target.checkout.identity),
+        },
+      ],
       scope: { _tag: "Checkout", machineId: target.machineId, path: target.checkout.path },
     },
     null,

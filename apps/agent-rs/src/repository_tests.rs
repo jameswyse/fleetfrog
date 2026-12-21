@@ -97,7 +97,7 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     );
     let linked = read_git_status(feature).await.unwrap();
     assert!(linked.worktrees.is_empty());
-    assert_eq!(linked.deleted_branches.total, 0);
+    assert_eq!(linked.deleted_branches.total, 2);
     check_diverged_branch(shop).await;
     check_inspections(shop, &home).await;
 }
@@ -220,4 +220,397 @@ async fn check_inspections(shop: &CheckoutLocation, home: &Sandbox) {
         with_new_file.untracked_files
     );
     assert_ne!(with_new_cache.fingerprint, with_new_file.fingerprint);
+}
+
+async fn git(cwd: &str, args: &[&str]) -> String {
+    crate::process::run_git(cwd, args)
+        .await
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+async fn worktree_pair(home: &Sandbox) -> (CheckoutLocation, CheckoutLocation) {
+    let main = home.path("main");
+    let linked = home.path("linked");
+    git(&home.path(""), &["init", "-q", "-b", "main", &main]).await;
+    git(&main, &["config", "user.name", "Fixture"]).await;
+    git(&main, &["config", "user.email", "fixture@example.com"]).await;
+    git(&main, &["commit", "--allow-empty", "-m", "initial"]).await;
+    git(&main, &["worktree", "add", "-b", "topic", &linked]).await;
+    (
+        crate::git::locate_checkout(&main).await.unwrap(),
+        crate::git::locate_checkout(&linked).await.unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn linked_checkout_reports_recoverable_branches_and_stashes_without_the_main_checkout() {
+    use crate::actions::{Context, git_actions, stashes};
+    use crate::protocol::{BranchAtCommit, StashAtCommit};
+    let home = Sandbox::new();
+    let (_, linked) = worktree_pair(&home).await;
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    git(&linked.path, &["branch", "other"]).await;
+    let sha = git(&linked.path, &["rev-parse", "other"]).await;
+    fs::write(home.path("linked/work"), "untracked").unwrap();
+    git(&linked.path, &["stash", "push", "-u"]).await;
+    let stash = git(&linked.path, &["rev-parse", "refs/stash"]).await;
+    git_actions::delete_branches(
+        &linked,
+        &[BranchAtCommit {
+            name: "other".into(),
+            sha: sha.clone(),
+        }],
+        &context,
+    )
+    .await
+    .unwrap();
+    stashes::drop_stashes(
+        &linked,
+        &[StashAtCommit {
+            index: 0,
+            sha: stash.clone(),
+        }],
+        &context,
+    )
+    .await
+    .unwrap();
+    let status = read_git_status(&linked).await.unwrap();
+    assert_eq!(status.deleted_branches.total, 1);
+    assert_eq!(status.dropped_stashes.total, 1);
+    git_actions::restore_branch(&linked, &status.deleted_branches.items[0].r#ref, &context)
+        .await
+        .unwrap();
+    stashes::restore_stash(&linked, &status.dropped_stashes.items[0].r#ref, &context)
+        .await
+        .unwrap();
+    assert_eq!(git(&linked.path, &["rev-parse", "other"]).await, sha);
+    assert_eq!(git(&linked.path, &["rev-parse", "refs/stash"]).await, stash);
+    git(&linked.path, &["stash", "pop"]).await;
+    assert_eq!(
+        fs::read_to_string(home.path("linked/work")).unwrap(),
+        "untracked"
+    );
+}
+
+#[tokio::test]
+async fn cleanup_requires_the_reviewed_branch_and_commit_and_keeps_its_work_recoverable() {
+    use crate::actions::{Context, git_actions, worktree};
+    use crate::protocol::{ActionOutcome, ActionResult, BranchAtCommit, SkipReason, skipped};
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    let inspect = || {
+        inspect_worktree(
+            &main.path,
+            &main.common_directory,
+            &linked.path,
+            context.cancel,
+        )
+    };
+    let original = inspect().await.unwrap().unwrap();
+    let only_linked = crate::actions::archive::Folders {
+        roots: vec![linked.path.clone()],
+        archive_folder: None,
+    };
+    let refused = worktree::remove_worktree(
+        &only_linked,
+        &main,
+        &linked.path,
+        &original.fingerprint,
+        false,
+        None,
+        &context,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(crate::process::GitError::Failed(message)) if message.contains("no checkout"))
+    );
+    let mut target = BranchAtCommit {
+        name: "topic".into(),
+        sha: git(&linked.path, &["rev-parse", "HEAD"]).await,
+    };
+    git(&linked.path, &["commit", "--allow-empty", "-m", "latest"]).await;
+    let current = inspect().await.unwrap().unwrap();
+    assert_ne!(original.fingerprint, current.fingerprint);
+    let folders = crate::actions::archive::Folders {
+        roots: vec![home.path("")],
+        archive_folder: None,
+    };
+    let remove = async |fingerprint: &str, branch: &BranchAtCommit| {
+        worktree::remove_worktree(
+            &folders,
+            &main,
+            &linked.path,
+            fingerprint,
+            false,
+            Some(branch),
+            &context,
+        )
+        .await
+        .unwrap()
+    };
+    assert_eq!(
+        remove(&current.fingerprint, &target).await,
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    target.sha = git(&linked.path, &["rev-parse", "HEAD"]).await;
+    assert_eq!(current.sha.as_ref(), Some(&target.sha));
+    git(&main.path, &["worktree", "lock", &linked.path]).await;
+    assert_eq!(
+        remove(&current.fingerprint, &target).await,
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    git(&main.path, &["worktree", "unlock", &linked.path]).await;
+    target.name = "main".into();
+    assert_eq!(
+        remove(&current.fingerprint, &target).await,
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    target.name = "topic".into();
+    fs::write(home.path("linked/work"), "keep").unwrap();
+    assert_eq!(
+        remove(&current.fingerprint, &target).await,
+        skipped(SkipReason::ChangedSinceInspection)
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("linked/work")).unwrap(),
+        "keep"
+    );
+    let dirty = inspect().await.unwrap().unwrap();
+    assert!(matches!(
+        remove(&dirty.fingerprint, &target).await,
+        ActionOutcome::Succeeded {
+            result: ActionResult::WorktreeRemoved {
+                branch_deleted: true,
+                stashed_files: 1,
+                ..
+            }
+        }
+    ));
+    assert!(!std::path::Path::new(&linked.path).exists());
+    assert!(
+        crate::process::run_git(&main.path, &["rev-parse", "--verify", "refs/heads/topic"])
+            .await
+            .is_err()
+    );
+    let refreshed = crate::discovery::repository_checkouts(&main.common_directory, None)
+        .await
+        .unwrap();
+    assert_eq!(refreshed, std::slice::from_ref(&main));
+    let status = read_git_status(&main).await.unwrap();
+    git_actions::restore_branch(&main, &status.deleted_branches.items[0].r#ref, &context)
+        .await
+        .unwrap();
+    assert_eq!(git(&main.path, &["rev-parse", "topic"]).await, target.sha);
+    git(&main.path, &["stash", "pop"]).await;
+    assert_eq!(fs::read_to_string(home.path("main/work")).unwrap(), "keep");
+}
+
+#[tokio::test]
+async fn inspecting_a_reused_path_leaves_the_other_clones_worktree_intact() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    fs::rename(&linked.path, home.path("original")).unwrap();
+    let other = home.path("other");
+    git(&main.path, &["clone", "--local", &main.path, &other]).await;
+    git(&other, &["worktree", "add", "-b", "second", &linked.path]).await;
+    let before = crate::git::locate_checkout(&linked.path).await.unwrap();
+    let result = inspect_worktree(
+        &main.path,
+        &main.common_directory,
+        &linked.path,
+        &Cancel::new(),
+    )
+    .await;
+    assert_eq!(
+        crate::git::locate_checkout(&linked.path).await.unwrap(),
+        before
+    );
+    assert!(
+        matches!(result,Err(crate::process::GitError::Failed(message)) if message.contains("another repository"))
+    );
+}
+
+#[tokio::test]
+async fn recovery_cannot_rely_on_a_root_the_removal_would_delete() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let alias = home.path("linked/recovery");
+    std::os::unix::fs::symlink(&main.path, &alias).unwrap();
+    std::os::unix::fs::symlink(&linked.path, home.path("watch")).unwrap();
+    std::os::unix::fs::symlink(&alias, home.path("indirect")).unwrap();
+    for root in [alias, home.path("watch/recovery"), home.path("indirect")] {
+        let roots = [linked.path.clone(), root];
+        assert!(
+            crate::discovery::recovery_checkout(&main, &linked.path, &roots, None)
+                .await
+                .is_err(),
+            "{roots:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn recovery_uses_the_main_checkout_when_git_metadata_is_elsewhere() {
+    let home = Sandbox::new();
+    let main = home.path("project");
+    let admin = home.path("admin");
+    let linked = home.path("linked");
+    git(
+        &home.path(""),
+        &["init", "--separate-git-dir", &admin, "-b", "main", &main],
+    )
+    .await;
+    git(
+        &main,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "initial",
+        ],
+    )
+    .await;
+    git(&main, &["worktree", "add", "-b", "topic", &linked]).await;
+    let other = home.path("other");
+    git(&main, &["worktree", "add", "-b", "other", &other]).await;
+    let roots = [home.path("")];
+    let found = crate::discovery::discover_checkouts(&roots, None).await;
+    let known = found
+        .locations
+        .iter()
+        .find(|location| location.path == main)
+        .unwrap();
+    assert_eq!(
+        crate::discovery::recovery_checkout(known, &linked, &roots, None)
+            .await
+            .unwrap()
+            .path,
+        main
+    );
+    git(&main, &["worktree", "remove", &linked]).await;
+    git(
+        &main,
+        &["update-ref", "refs/fleetfrog/deleted/123/topic", "topic"],
+    )
+    .await;
+    git(&main, &["branch", "-D", "topic"]).await;
+    let refreshed = crate::discovery::repository_checkouts(&main, None)
+        .await
+        .unwrap();
+    assert_eq!(refreshed.len(), 2);
+    for checkout in refreshed {
+        let clone = match &checkout.worktree {
+            Worktree::Main => &checkout.path,
+            Worktree::Linked { main_path } => main_path,
+        };
+        assert_eq!(clone, &main);
+        let git = read_git_status(&checkout).await.unwrap();
+        assert_eq!(git.deleted_branches.items[0].name, "topic");
+    }
+}
+
+#[tokio::test]
+async fn cleanup_needs_a_discoverable_survivor_even_when_the_main_checkout_is_bare() {
+    use crate::actions::{Context, archive::Folders, git_actions, worktree};
+    use crate::discovery::{discover_checkouts, recovery_checkout};
+    use crate::protocol::{ActionOutcome, ActionResult, BranchAtCommit};
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let bare = home.path("outside.git");
+    let root = home.path("watched");
+    let first = home.path("watched/first");
+    let last = home.path("watched/last");
+    git(&main.path, &["clone", "--bare", &main.path, &bare]).await;
+    git(&bare, &["worktree", "add", &first, "topic"]).await;
+    git(&bare, &["worktree", "add", &last, "main"]).await;
+    let folders = Folders {
+        roots: vec![root],
+        archive_folder: None,
+    };
+    let cancel = Cancel::new();
+    let context = Context {
+        cancel: &cancel,
+        output: &crate::output::ActionOutput::new(),
+    };
+    let repository = crate::git::locate_checkout(&last).await.unwrap();
+    let inspect = async |path: &str| {
+        let anchor = recovery_checkout(&repository, path, &folders.roots, None)
+            .await
+            .unwrap();
+        inspect_worktree(&anchor.path, &bare, path, &cancel)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let before = inspect(&first).await;
+    let other = inspect(&last).await;
+    let branch = BranchAtCommit {
+        name: "topic".into(),
+        sha: before.sha.unwrap(),
+    };
+    assert!(matches!(
+        worktree::remove_worktree(
+            &folders,
+            &repository,
+            &first,
+            &before.fingerprint,
+            false,
+            Some(&branch),
+            &context
+        )
+        .await
+        .unwrap(),
+        ActionOutcome::Succeeded {
+            result: ActionResult::WorktreeRemoved {
+                branch_deleted: true,
+                ..
+            }
+        }
+    ));
+    assert!(
+        recovery_checkout(&repository, &last, &folders.roots, None)
+            .await
+            .is_err()
+    );
+    let refused = worktree::remove_worktree(
+        &folders,
+        &repository,
+        &last,
+        &other.fingerprint,
+        false,
+        None,
+        &context,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(crate::process::GitError::Failed(message)) if message.contains("no checkout"))
+    );
+    let found = discover_checkouts(&folders.roots, None).await;
+    assert_eq!(found.locations.len(), 1);
+    let remaining = &found.locations[0];
+    assert_eq!(remaining.path, last);
+    assert_eq!(
+        remaining.worktree,
+        Worktree::Linked {
+            main_path: bare.clone()
+        }
+    );
+    let status = read_git_status(remaining).await.unwrap();
+    git_actions::restore_branch(remaining, &status.deleted_branches.items[0].r#ref, &context)
+        .await
+        .unwrap();
+    assert_eq!(git(&last, &["rev-parse", "topic"]).await, branch.sha);
 }

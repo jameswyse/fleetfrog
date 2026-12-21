@@ -243,6 +243,7 @@ fn commands_require_explicit_targets_and_permissions() {
         ("Switch", "stashChanges"),
         ("Switch", "discardChanges"),
         ("RemoveWorktree", "discardChanges"),
+        ("RemoveWorktree", "deleteBranch"),
         ("Delete", "discardUniqueWork"),
     ] {
         let mut message = MESSAGES["Connect"]

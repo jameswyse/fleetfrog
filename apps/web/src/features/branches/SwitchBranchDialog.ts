@@ -30,7 +30,6 @@ export const SwitchBranchDialog = Html.component({
     checkout: Checkout,
     branch: Schema.String,
     changedFiles: Schema.Int,
-    discardUnavailable: Schema.NullOr(Schema.String),
   }),
   model: Schema.Struct({ ...submission, handling: ChangesHandling }),
   message: Message,
@@ -44,12 +43,12 @@ export const SwitchBranchDialog = Html.component({
       Closed: ($) => $.emit(ActionEvents.Closed()),
       ChangedHandling: ($, { handling }) => $.evolve({ handling }),
       Submitted: ($) => {
-        const { machine, checkout, branch, discardUnavailable } = $.props;
+        const { machine, checkout, branch } = $.props;
         const discardChanges = $.model.handling === "Discard";
 
         if (
           $.model.pending ||
-          (discardChanges && !discardOption($.queries.session, machine, discardUnavailable).allowed)
+          (discardChanges && !discardOption($.queries.session, machine).allowed)
         ) {
           return $.model;
         }
@@ -76,15 +75,11 @@ export const SwitchBranchDialog = Html.component({
       FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
     },
     view: (h, model) => {
-      const { machine, checkout, branch, changedFiles, discardUnavailable } = h.props;
+      const { machine, checkout, branch, changedFiles } = h.props;
       const head = checkout.status._tag === "Read" ? checkout.status.git.head : null;
       const discarding = model.handling === "Discard";
 
-      const { offered, blocked, allowed } = discardOption(
-        h.queries.session,
-        machine,
-        discardUnavailable,
-      );
+      const { offered, blocked, allowed } = discardOption(h.queries.session, machine);
 
       return ActionForm(h, {
         ...model,

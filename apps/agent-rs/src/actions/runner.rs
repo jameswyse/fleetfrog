@@ -66,9 +66,9 @@ enum Work {
     Archive(CheckoutLocation),
     Unarchive(CheckoutLocation),
     RemoveWorktree {
-        path: String,
-        common_directory: String,
+        repository: CheckoutLocation,
         worktree: String,
+        delete_branch: Option<BranchAtCommit>,
         fingerprint: String,
         discard_changes: bool,
     },
@@ -108,11 +108,54 @@ enum Plan {
 
 struct Run {
     cancel: Cancel,
-    /// Set when the owner cancelled it, rather than the connection ending.
-    by_owner: Arc<AtomicBool>,
+    by_owner: AtomicBool,
+}
+
+impl Run {
+    fn new(ending: &Cancel) -> Self {
+        Self {
+            cancel: ending.child(),
+            by_owner: AtomicBool::new(false),
+        }
+    }
+
+    fn cancel(&self) {
+        self.by_owner.store(true, Ordering::SeqCst);
+        self.cancel.cancel();
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct PendingReports(Arc<Mutex<Vec<(String, ActionUpdate)>>>);
+
+impl PendingReports {
+    async fn send(&self, client: &HubClient, run_id: &str, update: ActionUpdate) {
+        let request = AgentRequest::ReportAction {
+            run_id: run_id.into(),
+            update,
+        };
+        if let Err(error) = client.call(&request).await {
+            crate::log::warning("Could not report an action", error);
+            if let AgentRequest::ReportAction {
+                run_id,
+                update: update @ ActionUpdate::Finished { .. },
+            } = request
+            {
+                self.0.lock().unwrap().push((run_id, update));
+            }
+        }
+    }
+
+    pub async fn replay(&self, client: &HubClient) {
+        let reports = std::mem::take(&mut *self.0.lock().unwrap());
+        for (id, update) in reports {
+            self.send(client, &id, update).await;
+        }
+    }
 }
 
 struct Shared {
+    reports: PendingReports,
     scanner: Arc<Scanner>,
     client: Arc<HubClient>,
     folders: Arc<Mutex<Folders>>,
@@ -120,7 +163,7 @@ struct Shared {
     home: String,
     slots: Arc<Semaphore>,
     repository_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    runs: Mutex<HashMap<String, Run>>,
+    runs: Mutex<HashMap<String, Arc<Run>>>,
     /// Cancelled when the session ends, which interrupts queued and cancellable work.
     ending: Cancel,
 }
@@ -185,8 +228,10 @@ impl ActionRunner {
         client: Arc<HubClient>,
         folders: Arc<Mutex<Folders>>,
         trash_directory: String,
+        reports: PendingReports,
     ) -> ActionRunner {
         ActionRunner(Arc::new(Shared {
+            reports,
             scanner,
             client,
             folders,
@@ -209,18 +254,8 @@ impl ActionRunner {
             .clone()
     }
 
-    async fn send(&self, run_id: &str, update: ActionUpdate) {
-        if let Err(error) = self
-            .0
-            .client
-            .call(AgentRequest::ReportAction {
-                run_id: run_id.into(),
-                update,
-            })
-            .await
-        {
-            crate::log::warning("Could not report an action", error);
-        }
+    pub async fn send(&self, run_id: &str, update: ActionUpdate) {
+        self.0.reports.send(&self.0.client, run_id, update).await;
     }
 
     async fn finish(&self, run_id: &str, outcome: ActionOutcome, output: Vec<String>) {
@@ -260,19 +295,6 @@ impl ActionRunner {
         tokio::time::timeout(DISCOVERY_WAIT, self.0.scanner.discovered())
             .await
             .is_ok()
-    }
-
-    /// Where the main checkout at `path` is, found from the checkout itself or, when the agent
-    /// doesn't list it, from its linked worktree at `worktree`, which shares its Git directory.
-    fn main_location(&self, path: &str, worktree: &str) -> Option<(String, String)> {
-        if let Some(main) = self.0.scanner.locate(path) {
-            return Some((main.path, main.common_directory));
-        }
-
-        let linked = self.0.scanner.locate(worktree)?;
-
-        (paths::dirname(&linked.common_directory) == path)
-            .then(|| (path.to_string(), linked.common_directory))
     }
 
     fn plan(&self, request: &ActionRequest) -> Plan {
@@ -337,17 +359,18 @@ impl ActionRunner {
             ActionRequest::RemoveWorktree {
                 path,
                 worktree,
+                delete_branch,
                 fingerprint,
                 discard_changes,
-            } => match self.main_location(path, worktree) {
+            } => match self.0.scanner.worktree_repository(path, worktree) {
                 None => no_checkout(path),
-                Some((path, common_directory)) => Plan::Ready {
-                    lock_key: common_directory.clone(),
+                Some(repository) => Plan::Ready {
+                    lock_key: repository.common_directory.clone(),
                     network: false,
                     work: Work::RemoveWorktree {
-                        path,
-                        common_directory,
+                        repository,
                         worktree: worktree.clone(),
+                        delete_branch: delete_branch.clone(),
                         fingerprint: fingerprint.clone(),
                         discard_changes: *discard_changes,
                     },
@@ -490,18 +513,19 @@ impl ActionRunner {
                 unarchive_checkout(location, &folders(), &shared.home, context).await
             }
             Work::RemoveWorktree {
-                path,
-                common_directory,
+                repository,
                 worktree,
+                delete_branch,
                 fingerprint,
                 discard_changes,
             } => {
                 remove_worktree(
-                    path,
-                    common_directory,
+                    &folders(),
+                    repository,
                     worktree,
                     fingerprint,
                     *discard_changes,
+                    delete_branch.as_ref(),
                     context,
                 )
                 .await
@@ -577,18 +601,18 @@ impl ActionRunner {
                 }
                 None => scanner.rescan_repository(&location.common_directory).await,
             },
-            Work::RemoveWorktree {
-                path,
-                common_directory,
-                ..
-            } => match result {
-                Some(_) => {
-                    scanner
-                        .follow_repository(Some(common_directory), Some(path))
-                        .await
+            Work::RemoveWorktree { repository, .. } => {
+                let common = &repository.common_directory;
+                if result.is_some() {
+                    let anchor = match repository.worktree {
+                        crate::protocol::Worktree::Main => &repository.path,
+                        crate::protocol::Worktree::Linked { .. } => common,
+                    };
+                    scanner.follow_repository(Some(common), Some(anchor)).await
+                } else {
+                    scanner.rescan_repository(common).await
                 }
-                None => scanner.rescan_repository(common_directory).await,
-            },
+            }
             Work::RestoreCheckout(_) | Work::PurgeCheckout(_) => {
                 if let Some(ActionResult::Restored {
                     path: Some(path), ..
@@ -651,13 +675,9 @@ impl ActionRunner {
 
     /// Checks the policy, waits for the repository and any network slot it needs, checks the
     /// policy again in case the owner changed it meanwhile, then runs the action and reports it.
-    async fn execute(
-        &self,
-        run_id: &str,
-        request: &ActionRequest,
-        cancel: &Cancel,
-        by_owner: &AtomicBool,
-    ) {
+    async fn execute(&self, run_id: &str, request: &ActionRequest, run: &Run) {
+        let cancel = &run.cancel;
+        let by_owner = &run.by_owner;
         let output = ActionOutput::new();
         let tier = request.tier();
 
@@ -750,7 +770,7 @@ impl ActionRunner {
         // outcome. The outcome is sent even when the rescan fails or a cancel arrives during it.
         let rescan = AssertUnwindSafe(self.afterwards(&work, &outcome)).catch_unwind();
 
-        match unless_cancelled(cancel, rescan).await {
+        match unless_cancelled(&self.0.ending, rescan).await {
             Some(Ok(Err(error))) => crate::log::warning("Could not rescan after an action", error),
             Some(Err(panic)) => {
                 crate::log::error("Rescanning after an action crashed", panic_message(&*panic));
@@ -763,8 +783,7 @@ impl ActionRunner {
 
     /// Starts an action, unless one with this run id is already running.
     pub fn run(&self, run_id: String, request: ActionRequest) {
-        let cancel = self.0.ending.child();
-        let by_owner = Arc::new(AtomicBool::new(false));
+        let run = Arc::new(Run::new(&self.0.ending));
 
         {
             let mut runs = self.0.runs.lock().unwrap();
@@ -773,13 +792,7 @@ impl ActionRunner {
                 return;
             }
 
-            runs.insert(
-                run_id.clone(),
-                Run {
-                    cancel: cancel.clone(),
-                    by_owner: by_owner.clone(),
-                },
-            );
+            runs.insert(run_id.clone(), run.clone());
         }
 
         let runner = self.clone();
@@ -789,8 +802,7 @@ impl ActionRunner {
             let id = run_id.clone();
             // A crash still ends the run, so the hub never waits on it forever.
             let crashed =
-                tokio::spawn(async move { inner.execute(&id, &request, &cancel, &by_owner).await })
-                    .await;
+                tokio::spawn(async move { inner.execute(&id, &request, &run).await }).await;
 
             if let Err(error) = crashed
                 && error.is_panic()
@@ -809,11 +821,9 @@ impl ActionRunner {
         });
     }
 
-    /// Stops a queued or running action, which then reports itself cancelled.
     pub fn cancel(&self, run_id: &str) {
         if let Some(run) = self.0.runs.lock().unwrap().get(run_id) {
-            run.by_owner.store(true, Ordering::SeqCst);
-            run.cancel.cancel();
+            run.cancel();
         }
     }
 
@@ -863,15 +873,27 @@ impl ActionRunner {
         let no_checkout = || failed(format!("This machine has no checkout at {path}."));
 
         if let Some(worktree) = worktree {
-            let Some((main_path, common_directory)) = self.main_location(path, worktree) else {
+            let Some(repository) = self.0.scanner.worktree_repository(path, worktree) else {
                 return no_checkout();
             };
-            let lock = self.lock_for(&common_directory);
+            let lock = self.lock_for(&repository.common_directory);
             let Some(_repository) = unless_cancelled(stop, lock.lock()).await else {
                 return stopped();
             };
 
-            return match inspect_worktree(&main_path, &common_directory, worktree, stop).await {
+            let folders = self.0.folders.lock().unwrap().clone();
+            let inspection = async {
+                let survivor = crate::discovery::recovery_checkout(
+                    &repository,
+                    worktree,
+                    &folders.roots,
+                    folders.archive_folder.as_deref(),
+                )
+                .await?;
+                inspect_worktree(&survivor.path, &repository.common_directory, worktree, stop).await
+            }
+            .await;
+            return match inspection {
                 Ok(Some(inspection)) => InspectionResult::WorktreeInspected { inspection },
                 Ok(None) => failed(format!(
                     "{worktree} is no longer one of this checkout's worktrees."
@@ -902,5 +924,59 @@ impl ActionRunner {
             Ok(inspection) => InspectionResult::Inspected { inspection },
             Err(error) => failed(error.message),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn a_new_connection_replays_only_unconfirmed_results() {
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::{Value, json};
+        use tokio_tungstenite::tungstenite::Message;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = crate::config::AgentConfig {
+            agent_url: format!("ws://{}", listener.local_addr().unwrap()),
+            machine_id: "test".into(),
+            token: "test".into(),
+            certificate_pem: None,
+        };
+        let hub = tokio::spawn(async move {
+            let mut received = Vec::new();
+            for _ in 0..2 {
+                let (tcp, _) = listener.accept().await.unwrap();
+                let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+                while let Some(Ok(Message::Text(text))) = socket.next().await {
+                    let request: Value = serde_json::from_str(&text).unwrap();
+                    if request["_tag"] == "Ping" {
+                        continue;
+                    }
+                    received.push(request["payload"].clone());
+                    if received.len() == 1 {
+                        break;
+                    }
+                    let reply =
+                        json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success"}});
+                    socket.send(Message::text(reply.to_string())).await.unwrap();
+                }
+            }
+            received
+        });
+        let reports = PendingReports::default();
+        let client = HubClient::connect(&config).await.unwrap();
+        let finished = ActionUpdate::Finished {
+            outcome: crate::protocol::succeeded(ActionResult::Purged),
+            output: vec![],
+        };
+        reports.send(&client, "run", finished.clone()).await;
+        reports.send(&client, "other", ActionUpdate::Started).await;
+        client.close().await;
+        let next = HubClient::connect(&config).await.unwrap();
+        reports.replay(&next).await;
+        reports.replay(&next).await;
+        next.close().await;
+        let expected = json!({"runId":"run","update":finished});
+        assert_eq!(hub.await.unwrap(), [expected.clone(), expected]);
     }
 }

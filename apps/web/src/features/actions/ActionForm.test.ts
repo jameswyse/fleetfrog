@@ -89,7 +89,13 @@ test("a refused pull keeps the original scope available for retry", () => {
   const pull = button("Pull 1 checkout");
   scene
     .click(pull)
-    .expectExact(startBatch({ _tag: "Pull", scope }))
+    .expectExact(
+      startBatch({
+        _tag: "Pull",
+        scope,
+        targets: [{ machineId: machine.id, repositoryKey: repository.key, path: checkout.path }],
+      }),
+    )
     .fail(StartBatch, new HubRequestFailed({ message: "Nothing to run" }));
   assert(scene.query(Locator.text("Nothing to run")));
   scene.click(pull).resolve(StartBatch, batchId).emitted(ActionEvents.Started({ batchId }));

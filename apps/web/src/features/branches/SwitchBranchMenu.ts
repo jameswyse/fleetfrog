@@ -9,7 +9,7 @@ import { folderName } from "#/ui/folderName.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 
-import { hiddenTrashReason, switchSkipReason } from "../actions/actionAvailability.ts";
+import { switchSkipReason } from "../actions/actionAvailability.ts";
 import { CheckoutActionProps, ready, submission } from "../actions/ActionForm.ts";
 import { activeRunFor } from "../actions/runLookup.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
@@ -228,7 +228,6 @@ export const SwitchBranchMenu = Html.component({
               checkout,
               branch: switching,
               changedFiles: git.changed.total,
-              discardUnavailable: hiddenTrashReason(repository, machine, checkout),
             },
             onEmit: {
               Closed: () => SwitchBranchMenuMessage.Closed(),

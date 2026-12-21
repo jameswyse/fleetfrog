@@ -60,7 +60,12 @@ export type RepositoryClone = typeof RepositoryClone.Type;
 
 export const BatchRequest = Schema.TaggedUnion({
   Fetch: { scope: ActionScope },
-  Pull: { scope: ActionScope },
+  Pull: {
+    scope: ActionScope,
+    targets: Schema.NonEmptyArray(
+      Schema.Struct({ machineId: MachineId, repositoryKey: RepositoryKey, path: Schema.String }),
+    ),
+  },
   Clone: {
     repositoryKey: RepositoryKey,
     targets: Schema.NonEmptyArray(CloneTarget).check(Schema.isMaxLength(maximumBatchRuns)),
@@ -126,7 +131,7 @@ export const ActionRun = Schema.Struct({
   batchId: BatchId,
   machineId: MachineId,
   machineName: Schema.String,
-  repositoryKey: RepositoryKey,
+  repositoryKey: Schema.NullOr(RepositoryKey),
   repositoryName: Schema.String,
   path: Schema.String,
   request: ActionRequest,
