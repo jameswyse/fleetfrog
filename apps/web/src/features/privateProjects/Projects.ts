@@ -908,20 +908,20 @@ function workspace(
     h.div
       .class(
         overview
-          ? "flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-5"
+          ? "-mx-4 flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line bg-surface px-4 py-5 sm:-mx-8 sm:px-8 sm:py-6"
           : "flex flex-wrap items-center gap-2",
       )
       .children(
         overview &&
           h.button
             .class(
-              "grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent [&>*]:size-6",
+              "grid size-12 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent [&>*]:size-7",
             )
             .attrs({ title: "Edit project details", "aria-label": "Edit project details" })
             .disabled(blocked)
             .on("click", Message.EditProject({ id: project.projectId }))
             .children(badge(h, appearance?.icon ?? null, "project")),
-        h.div.class("min-w-0").children(
+        h.div.class("min-w-0 flex-1 basis-40").children(
           overview &&
             group &&
             h.div
@@ -932,7 +932,10 @@ function workspace(
                 groupLabel(group),
               ),
           h.h2
-            .class("min-w-0 scroll-mt-48 text-xl font-semibold tracking-tight lg:scroll-mt-20")
+            .class(
+              "min-w-0 scroll-mt-48 text-xl font-semibold tracking-tight lg:scroll-mt-20 " +
+                (overview ? "sm:text-2xl" : ""),
+            )
             .attrs({ tabindex: "-1" })
             .ref(projectHeading)
             .children(name),
@@ -1030,7 +1033,8 @@ function view(
       .class(
         floating
           ? "project-notice " + (edit._tag === "Saved" || copied === true ? "project-saved" : "")
-          : "scroll-mt-48 space-y-1 empty:sr-only",
+          : "scroll-mt-48 space-y-1 empty:sr-only " +
+              (project && model.page._tag === "Browse" ? "py-3" : ""),
       )
       .children(
         copied !== null &&
@@ -1113,8 +1117,10 @@ function view(
           ),
       h.div
         .class(
-          "mx-auto w-full min-w-0 max-w-5xl px-4 py-5 sm:px-8 sm:py-6 " +
-            (centered ? "flex flex-1 flex-col justify-center text-center" : "space-y-5"),
+          project && (model.page._tag === "Browse" || details)
+            ? "w-full min-w-0 px-4 pb-6 sm:px-8"
+            : "w-full min-w-0 px-4 py-5 sm:px-8 sm:py-6 " +
+                (centered ? "flex flex-1 flex-col justify-center text-center" : "space-y-5"),
         )
         .children(
           details && snapshot
