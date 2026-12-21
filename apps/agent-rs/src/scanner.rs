@@ -258,13 +258,14 @@ impl Scanner {
             return Ok(());
         };
 
-        let found = discover_checkouts(roots, archive_folder).await?;
+        let found = discover_checkouts(roots, archive_folder).await;
 
         // Actions can find the checkouts at once, while their status is still being read.
-        self.state.lock().unwrap().locations = found.clone();
+        self.state.lock().unwrap().locations = found.locations.clone();
         self.first_walk.send_replace(true);
+        found.complete?;
 
-        let checkouts = self.read_all(&found, github_maximum_age).await;
+        let checkouts = self.read_all(&found.locations, github_maximum_age).await;
         let mut reported_roots = roots.to_vec();
 
         reported_roots.extend(archive_folder.map(String::from));
