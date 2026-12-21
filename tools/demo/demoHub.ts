@@ -14,8 +14,6 @@ export async function startDemoHub(options: {
   readonly signal: AbortSignal;
   readonly port?: number;
 }): Promise<{ readonly url: string; readonly log: string; readonly close: () => Promise<void> }> {
-  const port = options.port ?? (await freePort());
-  const url = `http://127.0.0.1:${port}`;
   const log = path.join(mkdtempSync(path.join(tmpdir(), "fleetfrog-demo-")), "hub.log");
   const output = createWriteStream(log);
   const environment: NodeJS.ProcessEnv = {};
@@ -27,6 +25,8 @@ export async function startDemoHub(options: {
   }
 
   const database = startPostgres();
+  const port = options.port ?? (await freePort());
+  const url = `http://127.0.0.1:${port}`;
 
   const hub = spawn(process.execPath, ["apps/hub/src/main.ts"], {
     cwd: repository,
