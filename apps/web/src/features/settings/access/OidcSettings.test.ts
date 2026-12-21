@@ -6,10 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
-import { SessionService } from "#/rpc/SessionService.ts";
-import { admin, testDashboard } from "#/rpc/testDashboard.ts";
-import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
-import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { testDashboard } from "#/rpc/testDashboard.ts";
 import { defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -35,30 +32,15 @@ const provider = {
 };
 
 test(
-  "Save and turn on still enables the provider after navigation during discovery",
+  "saving a provider for activation starts sign-in after discovery",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, write, requests } = yield* testDashboard;
-      const changes = yield* Queue.unbounded<string>();
-
-      const services = Layer.merge(
-        Layer.mock(Hub, hub),
-        Layer.mock(SessionService, {
-          current: Effect.succeed({
-            _tag: "SignedIn" as const,
-            user: admin,
-            methods: { passwords: true, provider: null, tailscale: null },
-            preferences: defaultPreferences,
-            repositoryLayout: unsavedRepositoryLayout,
-          }),
-          changeMethods: (change) => Queue.offer(changes, change._tag).pipe(Effect.asVoid),
-        }),
-      );
+      const services = Layer.mock(Hub, hub);
 
       const page = yield* SaveProvider.make({
         settings: provider,
         enable: true,
-        signInOn: true,
       }).effect.pipe(
         Effect.provide(SaveProvider.layer.pipe(Layer.provide(services))),
         Effect.forkChild,
@@ -66,37 +48,28 @@ test(
 
       const discovery = yield* Queue.take(requests);
       assert.equal(discovery.tag, "SetOidcSettings");
-      yield* Fiber.interrupt(page);
+
       yield* write({
         _tag: "Exit",
         clientId: 0,
         requestId: discovery.id,
-        exit: Exit.succeed(undefined),
+        exit: Exit.succeed({ turnedOff: false }),
       });
       yield* TestHost.settle;
-      assert.deepEqual(yield* Queue.clear(changes), ["EnableProvider"]);
+      assert.equal((yield* Fiber.join(page))._tag, "RequestedSignIn");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
-test("a saved provider which could not be enabled still needs attention", () => {
-  const story = Story.start(ProviderForm, {
-    ...props,
-    settings: { ...props.settings, passwords: true },
-  })
-    .send({
-      _tag: "Submitted",
-      settings: provider,
-    })
+test("a change that turns off the provider explains how to turn it back on", () => {
+  const story = Story.start(ProviderForm, { ...props, turningOn: false })
+    .send({ _tag: "Submitted", settings: provider })
     .expectExact(SaveProvider)
-    .resolve(SaveProvider, {
-      _tag: "ActivationFailed",
-      message: "Session ended",
-    });
+    .resolve(SaveProvider, { _tag: "Saved", turnedOff: true });
 
   assert.equal(story.model.pending, false);
-  assert.equal(story.model.ok, false);
-  assert.equal(story.model.result, "Session ended");
+  assert(story.model.result.includes("OpenID Connect is off"));
+  assert(story.model.result.includes("Authentication"));
 });
 
 test("an unavailable provider cannot be mistaken for one that has never been configured", () => {
@@ -142,7 +115,6 @@ test(
           Layer.mock(Hub, {
             write: () => Effect.fail(new HubRequestFailed({ message: "Provider unreachable" })),
           }),
-          Layer.mock(SessionService, {}),
         ),
       ),
     ),
@@ -189,8 +161,8 @@ test("a saved provider draft no longer masks another administrator's changes", (
   const name = HtmlLocator.role("textbox", { name: "Name" });
 
   for (const result of [
-    { _tag: "Saved" },
-    { _tag: "ActivationFailed", message: "Try again." },
+    { _tag: "Saved", turnedOff: false },
+    { _tag: "Saved", turnedOff: true },
   ] as const) {
     const scene = HtmlScene.start(ProviderForm, props)
       .expectMount(ClearSecret({ issuerUrl: "", clientId: "", revision: 0 }))
@@ -213,7 +185,6 @@ test("a saved provider draft no longer masks another administrator's changes", (
         SaveProvider.make({
           settings: { ...updated, providerName: "Renamed", clientSecret: null },
           enable: true,
-          signInOn: false,
         }),
       );
   }

@@ -171,7 +171,7 @@ const makeSession = Effect.gen(function* () {
     }
   });
 
-  const refresh = Effect.gen(function* () {
+  const refresh = Effect.fn("SessionService.refresh")(function* () {
     const previous = yield* SubscriptionRef.get(state);
     yield* client.get("/auth/session").pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
@@ -186,9 +186,9 @@ const makeSession = Effect.gen(function* () {
           ),
       }),
     );
-  }).pipe(lock.withPermits(1));
+  }, lock.withPermits(1));
 
-  const discover = refresh.pipe(
+  const discover = refresh().pipe(
     Effect.repeat({
       schedule: Schedule.spaced("2 seconds"),
       while: () =>
@@ -279,7 +279,7 @@ const makeSession = Effect.gen(function* () {
     reason: "Rejected" | "Unconfirmed",
   ) =>
     decode(response).pipe(
-      Effect.tapError(() => refresh),
+      Effect.tapError(refresh),
       Effect.mapError((cause) => new SessionFailure({ reason, cause: Redacted.make(cause) })),
       Effect.flatMap((session) => set(session, previous, "Submission")),
     );
@@ -316,7 +316,7 @@ const makeSession = Effect.gen(function* () {
     }
 
     if (response.status === 409) {
-      yield* refresh;
+      yield* refresh();
 
       return yield* new SessionFailure({ reason: "PasswordsOff" });
     }

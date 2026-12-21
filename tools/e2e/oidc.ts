@@ -6,7 +6,7 @@ import { Predicate, Schema } from "effect";
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export async function startIdentityProvider() {
+export async function startIdentityProvider(email: string) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const key = { ...publicKey.export({ format: "jwk" }), kid: "e2e", use: "sig", alg: "RS256" };
   const clientSecret = randomUUID();
@@ -119,7 +119,7 @@ export async function startIdentityProvider() {
             nonce: pending.nonce,
             iat: now,
             exp: now + 300,
-            email: "provider@e2e.example.test",
+            email,
             email_verified: true,
             name: "E2E provider user",
             groups: ["fleetfrog-users"],

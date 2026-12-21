@@ -168,6 +168,7 @@ test(
         position,
         reader,
         users,
+        sessions,
         database,
         approve,
         create,
@@ -212,7 +213,7 @@ test(
       assert.match(yield* reader.client("Usage", {}), [{ ...counts, unknown: 0 }]);
       const secondUsage = otherGrant.client("Usage", {});
       assert.match(yield* secondUsage, [{ project, input: null, unknown: 1 }]);
-      yield* users.remove(original.owner);
+      yield* users.remove(original.owner, sessions.endForUser(original.owner));
       assert.equal((yield* Effect.flip(reader.client("Session", read)))._tag, "Denied");
       assert.equal(yield* history.source(machineId, { version: 3, source: key.source }), null);
       assert.equal((yield* otherGrant.client("Session", read)).events.length, 3);

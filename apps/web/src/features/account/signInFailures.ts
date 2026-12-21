@@ -9,7 +9,7 @@ const copy = {
   ProviderOff: "Signing in through a provider is off. Sign in another way.",
   NotSetUp: "No sign-in provider is set up. Sign in another way.",
   OtherBrowser: "That sign-in started in another browser. Try again here.",
-  Expired: "That sign-in took too long or was already used. Try again.",
+  Expired: "That sign-in expired, was already used or no longer matches your settings. Try again.",
   SignInOff: "FLEETFROG_AUTH_MODE on the hub keeps sign-in off.",
   ProviderUnreachable:
     "FleetFrog couldn't reach the sign-in provider. Try again later. The hub's log has the details.",
@@ -19,6 +19,8 @@ const copy = {
   NoIdentity: "The provider didn't say who signed in. Check the provider's FleetFrog application.",
   NoEmail: "The provider didn't share an email address. Allow FleetFrog the email scope.",
   NotInRequiredGroup: "Your provider account isn't in the group that can sign in to FleetFrog.",
+  WrongAdminAccount:
+    "Sign in with the provider account linked to your admin account, or use the same email address when linking it for the first time.",
   NotInAdminGroup:
     "You aren't in the provider's admin group, so turning this on would lock you out of Settings.",
   EmailTaken:

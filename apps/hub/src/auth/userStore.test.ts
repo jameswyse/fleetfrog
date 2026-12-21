@@ -6,6 +6,7 @@ import { defaultAuthSettings, Email } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { UserStore } from "./userStore.ts";
@@ -14,6 +15,7 @@ import type { Role } from "@fleetfrog/protocol/domain/user";
 
 const TestStore = UserStore.layer.pipe(
   Layer.provideMerge(AuthSettingsStore.layer),
+  Layer.provideMerge(configuredStore),
   Layer.provideMerge(TestDatabase),
   Layer.provide(testHubConfig()),
 );
@@ -40,7 +42,7 @@ test(
       });
 
       assert.equal((yield* Effect.flip(demote))._tag, "LastAdmin");
-      assert.equal((yield* Effect.flip(users.remove(admin.id)))._tag, "LastAdmin");
+      assert.equal((yield* Effect.flip(users.remove(admin.id, Effect.void)))._tag, "LastAdmin");
 
       yield* users.update({
         userId: user.id,
@@ -49,7 +51,7 @@ test(
         role: "admin",
         actorId: null,
       });
-      yield* users.remove(admin.id);
+      yield* users.remove(admin.id, Effect.void);
 
       assert.equal((yield* users.find(user.id)).role, "admin");
       assert.equal((yield* Effect.flip(users.find(admin.id)))._tag, "UserNotFound");

@@ -7,13 +7,14 @@ import {
   Effect,
   Layer,
   Option,
+  PubSub,
   Queue,
   Result,
   Schedule,
   Schema,
+  type Scope,
   Stream,
   Struct,
-  SubscriptionRef,
 } from "effect";
 import { ClusterError } from "effect/cluster";
 import { RpcClientError } from "effect/rpc";
@@ -120,14 +121,26 @@ function commandFor(user: UserId, edit: ProjectCommand) {
 type ReadFailure = StorageError | ProjectsUnavailable;
 type Caller = CurrentCaller["Service"];
 
+interface AccountRemoval {
+  readonly _tag: "AccountRemoval";
+  readonly owner: UserId;
+  readonly projects: Effect.Effect<readonly SavedProject[], ReadFailure>;
+}
+
+type Writer = Caller | AccountRemoval;
+
 export class ProjectStore extends Context.Service<
   ProjectStore,
   {
     readonly available: Effect.Effect<void, ProjectsUnavailable>;
     readonly watch: (owner: UserId) => Stream.Stream<readonly SavedProject[], ReadFailure>;
     readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ReadFailure>;
+    readonly removing: ReadonlySet<UserId>;
+    readonly beginRemoval: (
+      owner: UserId,
+    ) => Effect.Effect<AccountRemoval, ProjectsUnavailable, Scope.Scope>;
     readonly execute: (
-      caller: Caller,
+      caller: Writer,
       edit: ProjectCommand,
     ) => Effect.Effect<
       ProjectReceipt,
@@ -187,7 +200,7 @@ export const domainStore = Layer.effect(ProjectStore)(
     const sql = yield* SqlClient.SqlClient;
     const config = yield* HubConfig;
 
-    const updates = yield* SubscriptionRef.make<{ owner: UserId; uncertain: boolean } | null>(null);
+    const updates = yield* PubSub.unbounded<{ owner: UserId; uncertain: boolean }>();
 
     const wake = yield* Queue.sliding<void>(1);
 
@@ -298,16 +311,26 @@ export const domainStore = Layer.effect(ProjectStore)(
       );
     });
 
-    const reserve = Effect.fnUntraced(function* (caller: Caller, edit: ProjectCommand) {
+    const removing = new Set<UserId>();
+
+    const reserve = Effect.fnUntraced(function* (caller: Writer, edit: ProjectCommand) {
       const { owner } = caller;
 
       if (caller._tag === "Owner") {
         yield* caller.write;
-      } else if (edit._tag === "Delete" || caller.access !== "edit") {
+      } else if (caller._tag === "Grant" && (edit._tag === "Delete" || caller.access !== "edit")) {
         return yield* new Denied();
       }
 
       yield* sql`select id from users where id=${owner} for no key update`;
+
+      if (caller._tag === "AccountRemoval") {
+        if (!removing.has(owner) || edit._tag !== "Delete") {
+          return yield* new Denied();
+        }
+      } else if (removing.has(owner)) {
+        return yield* unavailable;
+      }
 
       if (caller._tag === "Grant") {
         yield* caller.projects;
@@ -387,7 +410,7 @@ export const domainStore = Layer.effect(ProjectStore)(
         yield* finishProject(row, next).pipe(
           sql.withTransaction,
           Effect.onExit((exit) =>
-            SubscriptionRef.set(updates, {
+            PubSub.publish(updates, {
               owner,
               uncertain: exit._tag === "Failure",
             }),
@@ -399,6 +422,21 @@ export const domainStore = Layer.effect(ProjectStore)(
       },
       Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.fail(unavailable) }),
     );
+
+    const projectsForRemoval = Effect.fnUntraced(function* (owner: UserId) {
+      yield* requireReady;
+
+      yield* sql`select id from users where id=${owner} for no key update`;
+
+      const pending = yield* sql`select owner,project_id,saved,pending,attempt from projects
+        where owner=${owner} and pending is not null`;
+
+      for (const row of pending) {
+        yield* settle(yield* decodePending(row));
+      }
+
+      return yield* list(owner);
+    });
 
     const backoff = Schedule.min([
       Schedule.exponential("250 millis"),
@@ -460,21 +498,41 @@ export const domainStore = Layer.effect(ProjectStore)(
     return ProjectStore.of({
       available,
       list,
-      watch: (owner) =>
-        SubscriptionRef.changes(updates).pipe(
-          Stream.zipWithIndex,
-          Stream.filter(([change, index]) => index === 0 || change?.owner === owner),
-          Stream.mapEffect(
-            Effect.fnUntraced(function* ([change, index]) {
-              if (index === 0 || change?.uncertain) {
-                yield* sql`select 1 from projects where owner=${owner} for share`;
-              }
+      removing,
+      beginRemoval: Effect.fn("ProjectStore.beginRemoval")((owner) =>
+        Effect.acquireRelease(
+          Effect.gen(function* () {
+            if (removing.has(owner)) {
+              return yield* unavailable;
+            }
 
-              return yield* list(owner);
-            }),
-          ),
-          Stream.withSpan("Projects.watch"),
+            removing.add(owner);
+
+            return { _tag: "AccountRemoval", owner, projects: projectsForRemoval(owner) } as const;
+          }),
+          () => Effect.sync(() => removing.delete(owner)),
         ),
+      ),
+      watch: (owner) =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const subscription = yield* PubSub.subscribe(updates);
+
+            return Stream.fromSubscription(subscription).pipe(
+              Stream.filter((change) => change.owner === owner),
+              Stream.prepend([{ owner, uncertain: true }]),
+              Stream.mapEffect(
+                Effect.fnUntraced(function* ({ uncertain }) {
+                  if (uncertain) {
+                    yield* sql`select 1 from projects where owner=${owner} for share`;
+                  }
+
+                  return yield* list(owner);
+                }),
+              ),
+            );
+          }),
+        ).pipe(Stream.withSpan("Projects.watch")),
       execute: Effect.fnUntraced(function* (caller, edit) {
         yield* requireReady;
 

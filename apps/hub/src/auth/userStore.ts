@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { Context, DateTime, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   CannotChangeOwnRole,
   EmailTaken,
@@ -12,11 +13,11 @@ import {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AvatarMediaType, Role, UserId } from "@fleetfrog/protocol/domain/user";
 
+import { isStorageError, type StorageError } from "../persistence/storageFailure.ts";
+import { ProjectStore } from "../projects/projectStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 
 import type { AuthSettings, Avatar, Email, User } from "@fleetfrog/protocol/domain/user";
-
-import type { StorageError } from "../persistence/storageFailure.ts";
 
 const Timestamp = Schema.DateTimeUtcFromString;
 
@@ -182,7 +183,8 @@ export class UserStore extends Context.Service<
     readonly findAvatar: (id: string) => Effect.Effect<Option.Option<UploadedAvatar>, StorageError>;
     readonly remove: (
       userId: UserId,
-    ) => Effect.Effect<void, StorageError | UserNotFound | LastAdmin>;
+      endSessions: Effect.Effect<void, StorageError>,
+    ) => Effect.Effect<void, StorageError | UserNotFound | LastAdmin | ProjectsUnavailable>;
     readonly recordSignIn: (userId: UserId) => Effect.Effect<void, StorageError>;
     readonly signInFromProvider: (
       identity: ProviderIdentity,
@@ -202,6 +204,7 @@ export class UserStore extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const auth = yield* AuthSettingsStore;
+      const projects = yield* ProjectStore;
 
       const selectUsers = sql`
         select users.*, user_avatars.id as avatar_id
@@ -215,8 +218,10 @@ export class UserStore extends Context.Service<
 
       const changed = yield* SubscriptionRef.make(0);
 
+      const lockUsers = sql`lock table users in share row exclusive mode`;
+
       const write = <A, E>(effect: Effect.Effect<A, E>) =>
-        sql`lock table users in share row exclusive mode`.pipe(
+        lockUsers.pipe(
           Effect.andThen(effect),
           sql.withTransaction,
           Effect.tap(() => sql.afterCommit(SubscriptionRef.update(changed, (n) => n + 1))),
@@ -243,9 +248,25 @@ export class UserStore extends Context.Service<
       const otherAdmins = (userId: UserId) =>
         records.pipe(
           Effect.map(
-            (all) => all.filter((record) => record.role === "admin" && record.id !== userId).length,
+            (all) =>
+              all.filter(
+                (record) =>
+                  record.role === "admin" &&
+                  record.id !== userId &&
+                  !projects.removing.has(record.id),
+              ).length,
           ),
         );
+
+      const checkRemoval = Effect.fnUntraced(function* (userId: UserId) {
+        const record = yield* find(userId);
+
+        if (record.role === "admin" && (yield* otherAdmins(userId)) === 0) {
+          return yield* new LastAdmin();
+        }
+
+        return undefined;
+      });
 
       const rolesManagedByGroup = auth.current.pipe(
         Effect.map(({ provider, oidc }) => provider && oidc !== null && oidc.adminGroup !== null),
@@ -385,19 +406,50 @@ export class UserStore extends Context.Service<
             ),
           ),
         ),
-        remove: Effect.fn("UserStore.remove")((userId) =>
-          write(
-            Effect.gen(function* () {
-              const record = yield* find(userId);
+        remove: Effect.fn("UserStore.remove")(function* (userId, endSessions) {
+          const removal = yield* sql.withTransaction(
+            lockUsers.pipe(
+              Effect.andThen(checkRemoval(userId)),
+              Effect.andThen(projects.beginRemoval(userId)),
+            ),
+          );
 
-              if (record.role === "admin" && (yield* otherAdmins(userId)) === 0) {
-                return yield* new LastAdmin();
+          for (const { projectId, revision } of yield* removal.projects) {
+            yield* projects
+              .execute(removal, {
+                _tag: "Delete",
+                projectId,
+                revision,
+                commandId: randomUUID(),
+              })
+              .pipe(
+                Effect.timeout("10 seconds"),
+                Effect.catch((error): Effect.Effect<never, StorageError | ProjectsUnavailable> =>
+                  isStorageError(error)
+                    ? Effect.fail(error)
+                    : Effect.logWarning("Could not delete an account's project.").pipe(
+                        Effect.annotateLogs({ reason: error._tag }),
+                        Effect.andThen(Effect.fail(new ProjectsUnavailable())),
+                      ),
+                ),
+              );
+          }
+
+          return yield* write(
+            Effect.gen(function* () {
+              yield* sql`select id from users where id=${userId} for update`;
+              yield* checkRemoval(userId);
+
+              if ((yield* sql`select 1 from projects where owner=${userId} limit 1`).length) {
+                return yield* new ProjectsUnavailable();
               }
 
-              return yield* sql`delete from users where id = ${userId}`.pipe(Effect.asVoid);
+              yield* sql`delete from users where id = ${userId}`;
+
+              return yield* endSessions;
             }),
-          ),
-        ),
+          );
+        }, Effect.scoped),
         signInFromProvider: Effect.fn("UserStore.signInFromProvider")((identity) =>
           write(
             Effect.gen(function* () {

@@ -55,7 +55,9 @@ function confirmation(method: Method, settings: AuthSettingsView, pending: boole
     return {
       title: `Sign in with ${providerName}?`,
       label: `Sign in with ${providerName}`,
-      body: `Sign-in is off, so OpenID Connect turns on once you've signed in through ${providerName}, which checks it works. Then everyone has to sign in, and you stay an admin.`,
+      body: isSignInOn(settings)
+        ? `Sign in with your admin account through ${providerName} to turn on OpenID Connect. If you haven't linked an account yet, use the same email address.`
+        : `Sign-in is off, so OpenID Connect turns on once you've signed in through ${providerName}, which checks it works. Then everyone has to sign in, and you stay an admin.`,
     };
   }
 

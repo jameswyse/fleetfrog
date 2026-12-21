@@ -1,16 +1,20 @@
-import { Effect, Layer } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { Effect, Layer, Result } from "effect";
 import { RpcTest } from "effect/rpc";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { UserRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Email } from "@fleetfrog/protocol/domain/user";
-import { testEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
-import { TestDatabase } from "../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore, ProjectStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { UserHandlers } from "./userHandlers.ts";
 
@@ -20,6 +24,7 @@ const services = Layer.mergeAll(DashboardAuthenticationLive, UserHandlers).pipe(
   Layer.provideMerge(DashboardSessions.layer),
   Layer.provideMerge(UserStore.layer),
   Layer.provideMerge(AuthSettingsStore.layer),
+  Layer.provideMerge(configuredStore),
   Layer.provideMerge(Layer.merge(TestDatabase, testHubConfig())),
 );
 
@@ -155,6 +160,121 @@ test(
         asBo,
       );
       assert.equal((yield* users.find(ada.id)).role, "user");
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "deleting a user retires their projects even if the account deletion needs a retry",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(UserRpcs);
+      const sql = yield* SqlClient.SqlClient;
+      const users = yield* UserStore;
+      const projects = yield* ProjectStore;
+      const { id: userId } = yield* createUser("ada@example.com", "admin");
+      yield* AuthSettingsStore.use((auth) =>
+        auth.update((settings) => ({ ...settings, passwords: true })),
+      );
+      const asAda = yield* signIn(userId);
+
+      const owner = {
+        _tag: "Owner",
+        owner: userId,
+        projects: Effect.succeed("all" as const),
+        history: Effect.succeed("all" as const),
+        write: Effect.void,
+      } as const;
+
+      const create = {
+        _tag: "Create",
+        name: "Garden",
+        projectId: randomUUID(),
+        commandId: randomUUID(),
+      } as const;
+
+      yield* projects.execute(owner, create);
+      yield* projects.execute(owner, {
+        ...create,
+        projectId: randomUUID(),
+        commandId: randomUUID(),
+      });
+      assert.equal((yield* Effect.flip(client.DeleteUser({ userId }, asAda)))._tag, "LastAdmin");
+      assert.equal((yield* projects.list(userId)).length, 2);
+
+      const other = yield* createUser("bo@example.com", "admin");
+      const asBo = yield* signIn(other.id);
+      yield* sql`create table held_users (id text references users(id))`;
+      yield* sql`insert into held_users values (${userId})`;
+      const pending = { ...create, projectId: randomUUID(), commandId: randomUUID() };
+      yield* sql`insert into projects (owner, project_id, pending, attempt)
+        values (${userId}, ${pending.projectId}, ${JSON.stringify(pending)}, ${randomUUID()})`;
+      const remove = client.DeleteUser({ userId }, asBo);
+      assert.equal((yield* Effect.flip(remove))._tag, "StorageUnavailable");
+      assert.equal((yield* users.find(userId)).id, userId);
+      assert.deepEqual(yield* projects.list(userId), []);
+      assert.equal((yield* Effect.flip(projects.execute(owner, create)))._tag, "ProjectMissing");
+      assert.equal((yield* Effect.flip(projects.execute(owner, pending)))._tag, "ProjectMissing");
+
+      yield* sql`delete from held_users`;
+      yield* remove;
+      assert.equal((yield* Effect.flip(users.find(userId)))._tag, "UserNotFound");
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a removal protects the remaining admin and blocks new projects until it finishes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const users = yield* UserStore;
+      const sql = yield* SqlClient.SqlClient;
+      const projects = yield* ProjectStore;
+      const ada = yield* createUser("ada@example.com", "admin");
+      const bo = yield* createUser("bo@example.com", "admin");
+
+      const owner = {
+        _tag: "Owner",
+        owner: bo.id,
+        projects: Effect.succeed("all" as const),
+        history: Effect.succeed("all" as const),
+        write: Effect.void,
+      } as const;
+
+      const create = () =>
+        projects.execute(owner, {
+          _tag: "Create",
+          name: "Garden",
+          projectId: randomUUID(),
+          commandId: randomUUID(),
+        });
+
+      yield* create();
+
+      yield* overlapWrites(
+        sql`lock table projects in access exclusive mode`,
+        users.remove(bo.id, Effect.void),
+        Effect.gen(function* () {
+          const demotion = yield* Effect.result(
+            users.update({
+              userId: ada.id,
+              actorId: bo.id,
+              email: Email.make(ada.email),
+              displayName: ada.displayName,
+              role: "user",
+            }),
+          );
+
+          const edit = yield* Effect.result(create());
+          assert(Result.isFailure(edit));
+          assert.equal(edit.failure._tag, "ProjectsUnavailable");
+          assert(Result.isFailure(demotion));
+          assert.equal(demotion.failure._tag, "LastAdmin");
+        }),
+      );
+
+      assert.equal((yield* users.find(ada.id)).role, "admin");
+      assert.equal((yield* Effect.flip(users.find(bo.id)))._tag, "UserNotFound");
     }).pipe(Effect.provide(services)),
   ),
 );
