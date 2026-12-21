@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Cause, DateTime, Deferred, Effect, Fiber, Layer, Logger, Stream } from "effect";
+import { Cause, DateTime, Deferred, Effect, Fiber, Layer, Logger, Schedule, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -338,6 +338,27 @@ test(
       }
 
       assert(!/private-|exception|stacktrace|Bearer|token_hash/.test(body));
+    }),
+  ),
+);
+
+test(
+  "the Projects fleet reports the initial snapshot and new checkouts during continuous activity",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { feed, scan } = yield* installationWithMachine;
+      yield* feed.invalidate.pipe(Effect.repeat(Schedule.spaced("25 millis")), Effect.forkScoped);
+
+      const counts = yield* feed.watch.pipe(
+        Stream.map((fleet) => fleet.repositories.length),
+        Stream.changes,
+        Stream.take(2),
+        Stream.tap((count) => (count === 0 ? scan("orchard") : Effect.void)),
+        Stream.runCollect,
+        Effect.timeout("2 seconds"),
+      );
+
+      assert.deepEqual(counts, [0, 1]);
     }),
   ),
 );

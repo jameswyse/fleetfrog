@@ -6,6 +6,7 @@ import {
   Context,
   Effect,
   Exit,
+  FiberMap,
   Layer,
   Option,
   Predicate,
@@ -126,19 +127,31 @@ export class ProjectStore extends Context.Service<
 
 const unavailable = new ProjectsUnavailable();
 
-const runnerFailure = (defect: unknown) =>
-  (defect instanceof RpcClientError.RpcClientError && defect.reason._tag !== "RpcClientDefect") ||
-  ClusterError.RunnerUnavailable.is(defect) ||
-  ClusterError.EntityNotAssignedToRunner.is(defect) ||
-  ClusterError.MailboxFull.is(defect) ||
-  defect instanceof ClusterError.PersistenceError
-    ? Effect.fail(unavailable)
-    : Effect.die(defect);
+function runnerFailure(defect: unknown) {
+  if (
+    (defect instanceof RpcClientError.RpcClientError && defect.reason._tag !== "RpcClientDefect") ||
+    ClusterError.RunnerUnavailable.is(defect) ||
+    ClusterError.EntityNotAssignedToRunner.is(defect) ||
+    ClusterError.MailboxFull.is(defect) ||
+    defect instanceof ClusterError.PersistenceError ||
+    (defect instanceof Error && defect.constructor === Error)
+  ) {
+    return Effect.logError("The project runner couldn't complete the request.").pipe(
+      Effect.annotateLogs({ reason: "RunnerFailure" }),
+      Effect.andThen(Effect.fail(unavailable)),
+    );
+  }
+
+  return Effect.die(defect);
+}
 
 export const domainStore = Layer.effect(ProjectStore)(
   Effect.gen(function* () {
     const records = yield* Project;
     const view = yield* OwnerProjects;
+
+    const read = (owner: UserId, projectId: string) =>
+      records.get(projectKey(ownerKey(owner), projectId)).pipe(Effect.catchDefect(runnerFailure));
 
     const list = Effect.fn("Projects.list")(
       function* (owner: UserId) {
@@ -177,16 +190,22 @@ export const domainStore = Layer.effect(ProjectStore)(
       projectId: string,
       projects: readonly SavedProject[],
     ) {
-      const current = yield* records.get(projectKey(ownerKey(owner), projectId)).pipe(
-        Effect.catchDefect(runnerFailure),
+      const current = yield* read(owner, projectId).pipe(
         Effect.interruptible,
         Effect.timeout("3 seconds"),
         Effect.mapError(() => unavailable),
       );
 
+      const saved = current && current !== "deleted" ? current : undefined;
+      const before = projects.find((item) => item.projectId === projectId);
+
+      if (before?.revision === saved?.revision) {
+        return projects;
+      }
+
       const other = projects.filter((item) => item.projectId !== projectId);
 
-      return current && current !== "deleted" ? [...other, current] : other;
+      return saved ? [...other, saved] : other;
     });
 
     const feeds = yield* RcMap.make({
@@ -196,14 +215,13 @@ export const domainStore = Layer.effect(ProjectStore)(
           let projects = yield* list(owner);
 
           for (const [id, revision] of pending) {
-            const before = projects.find((project) => project.projectId === id);
-            projects = yield* reconcile(owner, id, projects);
+            const next = yield* reconcile(owner, id, projects);
 
-            if (
-              before?.revision === projects.find((project) => project.projectId === id)?.revision
-            ) {
+            if (next === projects) {
               projected(owner, id, revision);
             }
+
+            projects = next;
           }
 
           return yield* SubscriptionRef.make<readonly SavedProject[] | null>(projects);
@@ -245,6 +263,25 @@ export const domainStore = Layer.effect(ProjectStore)(
       }
     }, Effect.scoped);
 
+    const checks = yield* FiberMap.make<string>();
+
+    const recheck = Schedule.min([
+      Schedule.exponential("250 millis"),
+      Schedule.spaced("30 seconds"),
+    ]);
+
+    const unconfirmed = Effect.fnUntraced(function* (owner: UserId, projectId: string) {
+      yield* refresh(owner, projectId);
+      yield* FiberMap.run(
+        checks,
+        projectKey(ownerKey(owner), projectId),
+        Stream.fromSchedule(recheck).pipe(
+          Stream.take(10),
+          Stream.runForEach(() => refresh(owner, projectId)),
+        ),
+      );
+    });
+
     return ProjectStore.of({
       list,
       watch: (owner) =>
@@ -253,6 +290,7 @@ export const domainStore = Layer.effect(ProjectStore)(
             const feed = yield* RcMap.get(feeds, owner);
 
             return SubscriptionRef.changes(feed).pipe(
+              Stream.changesWith((previous, next) => previous === next),
               Stream.mapEffect((projects) =>
                 projects ? Effect.succeed(projects) : Effect.fail(unavailable),
               ),
@@ -261,7 +299,7 @@ export const domainStore = Layer.effect(ProjectStore)(
         ).pipe(Stream.withSpan("Projects.watch")),
       exists: Effect.fn("Projects.exists")(
         function* (owner, projectId) {
-          const current = yield* records.get(projectKey(ownerKey(owner), projectId));
+          const current = yield* read(owner, projectId);
 
           return current !== null && current !== "deleted";
         },
@@ -279,7 +317,7 @@ export const domainStore = Layer.effect(ProjectStore)(
           yield* Effect.forEach(
             projects,
             Effect.fnUntraced(function* ({ projectId, revision }) {
-              const current = yield* records.get(projectKey(ownerKey(owner), projectId));
+              const current = yield* read(owner, projectId);
 
               return yield* current !== "deleted" && current?.revision === revision
                 ? Effect.void
@@ -323,7 +361,7 @@ export const domainStore = Layer.effect(ProjectStore)(
             }
 
             return Cause.hasInterrupts(exit.cause) || Cause.hasDies(exit.cause)
-              ? refresh(owner, projectId)
+              ? unconfirmed(owner, projectId)
               : Effect.void;
           }),
           Effect.catchDefect(runnerFailure),

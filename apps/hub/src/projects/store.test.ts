@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 
 import * as InMemory from "@alchemy.run/domain/InMemory";
 import { RunWait } from "@alchemy.run/domain/Platform";
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer, Queue, Stream } from "effect";
 import { ClusterError, RunnerAddress } from "effect/cluster";
 import { assert, test } from "ubqtest";
 
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
+import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
 import { ProjectErasure } from "@fleetfrog/domain/Project/ProjectErasure.policy";
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -15,6 +16,10 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { domainStore, ProjectStore } from "./store.ts";
 
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
+
+const runnerUnavailable = new ClusterError.RunnerUnavailable({
+  address: new RunnerAddress.RunnerAddress({ host: "runner", port: 10000 }),
+});
 
 const owner = UserId.make(randomUUID());
 const projectId = randomUUID();
@@ -73,17 +78,109 @@ test(
 );
 
 test(
+  "a commit after a runner failure reaches open and new subscribers without resubmission",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const records = yield* Project;
+      const runner = Context.get(yield* Layer.build(domainStore), ProjectStore);
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(Project, { ...records, send: () => Effect.die(runnerUnavailable) }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+      const names = yield* Queue.unbounded<readonly string[]>();
+      yield* store.watch(owner).pipe(
+        Stream.map((projects) => projects.map((project) => project.name)),
+        Stream.runForEach((projects) => Queue.offer(names, projects)),
+        Effect.forkScoped,
+      );
+      assert.deepEqual(yield* Queue.take(names), []);
+      assert.equal((yield* Effect.flip(store.execute(owner, create)))._tag, "ProjectsUnavailable");
+      yield* runner.execute(owner, create);
+      assert.equal((yield* store.list(owner))[0]?.name, "Orchard");
+
+      const next = yield* Stream.fromQueue(names).pipe(
+        Stream.filter((projects) => projects.length > 0),
+        Stream.runHead,
+        Effect.timeout("2 seconds"),
+      );
+
+      assert.match(next, { _tag: "Some", value: ["Orchard"] });
+      const reopened = yield* store.watch(owner).pipe(Stream.runHead);
+      assert.match(reopened, { _tag: "Some", value: [{ name: "Orchard" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+test(
+  "a failed recheck tells subscribers to reconnect until the late commit can be read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const records = yield* Project;
+      const runner = Context.get(yield* Layer.build(domainStore), ProjectStore);
+      let offline = false;
+
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(Project, {
+          ...records,
+          send: () => Effect.die(runnerUnavailable),
+          get: (key) => (offline ? Effect.die(new Error("Runner read failed")) : records.get(key)),
+        }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+
+      const failure = yield* store.watch(owner).pipe(
+        Stream.runForEach(() =>
+          Effect.gen(function* () {
+            const refused = yield* store.execute(owner, create).pipe(Effect.flip, Effect.orDie);
+            assert.equal(refused._tag, "ProjectsUnavailable");
+            offline = true;
+          }),
+        ),
+        Effect.flip,
+        Effect.timeout("2 seconds"),
+      );
+
+      assert.equal(failure._tag, "ProjectsUnavailable");
+      const retry = store.watch(owner).pipe(Stream.runHead);
+      assert.equal((yield* Effect.flip(retry))._tag, "ProjectsUnavailable");
+      yield* runner.execute(owner, create);
+      offline = false;
+      assert.match(yield* retry, { _tag: "Some", value: [{ name: "Orchard" }] });
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+test(
   "a runner outage fails the initial subscription with a retryable error",
   liveEffect(() =>
     Effect.gen(function* () {
       const view = yield* OwnerProjects;
 
-      const offline = new ClusterError.RunnerUnavailable({
-        address: new RunnerAddress.RunnerAddress({ host: "runner", port: 10000 }),
-      });
+      const context = yield* Layer.build(domainStore).pipe(
+        Effect.provideService(OwnerProjects, { ...view, history: Effect.die(runnerUnavailable) }),
+      );
+
+      const store = Context.get(context, ProjectStore);
+      const error = yield* store.watch(owner).pipe(Stream.runHead, Effect.flip);
+      assert.equal(error._tag, "ProjectsUnavailable");
+    }).pipe(Effect.provide(Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory)))),
+  ),
+);
+
+test(
+  "a fresh subscription reports an unavailable view without exposing its runner error",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const view = yield* OwnerProjects;
 
       const context = yield* Layer.build(domainStore).pipe(
-        Effect.provideService(OwnerProjects, { ...view, history: Effect.die(offline) }),
+        Effect.provideService(OwnerProjects, {
+          ...view,
+          get: () => Effect.die(new Error("Runner view failed")),
+        }),
       );
 
       const store = Context.get(context, ProjectStore);

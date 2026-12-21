@@ -19,6 +19,7 @@ let rpcId = 0;
 
 async function rpc(tag, payload, headers, expectedError) {
   const id = String(++rpcId);
+  const started = performance.now();
 
   const response = await fetch("http://127.0.0.1:7420/client", {
     method: "POST",
@@ -63,7 +64,22 @@ async function rpc(tag, payload, headers, expectedError) {
 
   if (expectedError === undefined) {
     if (exit._tag !== "Success") {
-      assert.fail(tag + " did not succeed");
+      const reason = cause.find((item) => item?._tag === "Fail")?.error?._tag;
+
+      const category = [
+        "Denied",
+        "StorageUnavailable",
+        "ProjectsUnavailable",
+        "Conflict",
+        "CommandIdReused",
+        "ProjectMissing",
+        "RevisionConflict",
+        "ProjectNotVisible",
+      ].find((name) => name === reason);
+
+      assert.fail(
+        `${tag} failed after ${Math.round(performance.now() - started)} ms (${category ?? "unknown failure"})`,
+      );
     }
 
     return exit.value;

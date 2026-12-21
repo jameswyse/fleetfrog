@@ -1,4 +1,14 @@
-import { Cache, Context, Duration, Effect, Exit, Layer, Stream, SubscriptionRef } from "effect";
+import {
+  Cache,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Queue,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
@@ -11,8 +21,6 @@ import { CheckoutStore } from "./checkoutStore.ts";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
-
-const settleTime = Duration.millis(150);
 
 export class FleetFeed extends Context.Service<
   FleetFeed,
@@ -48,10 +56,18 @@ export class FleetFeed extends Context.Service<
       });
 
       const current = Cache.get(cache, undefined);
-      const invalidations = yield* SubscriptionRef.make(0);
+      const invalidations = yield* Queue.sliding<void>(1);
+      const changes = yield* SubscriptionRef.make(0);
 
       const invalidate = Cache.invalidate(cache, undefined).pipe(
-        Effect.andThen(SubscriptionRef.update(invalidations, (n) => n + 1)),
+        Effect.andThen(Queue.offer(invalidations, undefined)),
+        Effect.asVoid,
+      );
+
+      yield* Stream.fromQueue(invalidations).pipe(
+        Stream.throttle({ cost: () => 1, units: 1, duration: "150 millis", strategy: "shape" }),
+        Stream.runForEach(() => SubscriptionRef.update(changes, (n) => n + 1)),
+        Effect.forkScoped,
       );
 
       yield* Stream.mergeAll(
@@ -71,9 +87,9 @@ export class FleetFeed extends Context.Service<
         fresh,
         current,
         invalidate,
-        watch: SubscriptionRef.changes(invalidations).pipe(
-          Stream.debounce(settleTime),
+        watch: SubscriptionRef.changes(changes).pipe(
           Stream.mapEffect(() => current),
+          Stream.changesWith((previous, next) => previous === next),
         ),
       };
     }),
