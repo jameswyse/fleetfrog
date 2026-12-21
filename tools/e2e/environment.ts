@@ -318,7 +318,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
 
           yield* client.UpdateIntegrations({
             integrations: {
-              t3Code: { enabled: false, projectAppearance: false, discoverProjects: false },
+              t3Code: { enabled: false, discoverProjects: false },
             },
           });
           yield* client.UpdatePolling({

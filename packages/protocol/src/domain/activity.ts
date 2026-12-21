@@ -192,7 +192,11 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     folder: Schema.NullOr(Schema.String),
   },
-  ProjectFolderCreated: { machineId: MachineId, machineName: Schema.String, path: Schema.String },
+  RepositoryFolderCreated: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    path: Schema.String,
+  },
 });
 export type HubEvent = typeof HubEvent.Type;
 

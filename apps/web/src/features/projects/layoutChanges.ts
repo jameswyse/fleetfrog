@@ -1,34 +1,34 @@
 import { groupSectionId, sectionIdOf } from "./projectLayout.ts";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
-import type {
-  ProjectGroup,
-  ProjectGroupId,
-  ProjectLayout,
-} from "@fleetfrog/protocol/domain/projectLayout";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import type {
+  RepositoryGroup,
+  RepositoryGroupId,
+  RepositoryLayout,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import type { ProjectSection } from "./projectLayout.ts";
 
 export function setPinned(
-  layout: ProjectLayout,
+  layout: RepositoryLayout,
   repository: RepositoryKey,
   pinned: boolean,
-): ProjectLayout {
+): RepositoryLayout {
   const others = layout.pinned.filter((key) => key !== repository);
 
   return { ...layout, pinned: pinned ? [...others, repository] : others };
 }
 
 export interface GroupEdit {
-  readonly id: ProjectGroupId;
+  readonly id: RepositoryGroupId;
   readonly name: string;
   readonly members: ReadonlyArray<RepositoryKey>;
   readonly added: ReadonlyArray<RepositoryKey>;
   readonly removed: ReadonlyArray<RepositoryKey>;
 }
 
-export function editGroup(layout: ProjectLayout, edit: GroupEdit): ProjectLayout {
+export function editGroup(layout: RepositoryLayout, edit: GroupEdit): RepositoryLayout {
   const existing = layout.groups.find(({ id }) => id === edit.id);
   const removed = new Set(edit.removed);
 
@@ -41,7 +41,7 @@ export function editGroup(layout: ProjectLayout, edit: GroupEdit): ProjectLayout
         ];
 
   const claimed = new Set(repositories);
-  const saved: ProjectGroup = { id: edit.id, name: edit.name, repositories };
+  const saved: RepositoryGroup = { id: edit.id, name: edit.name, repositories };
 
   const others = layout.groups.map((group) =>
     group.id === edit.id
@@ -53,10 +53,10 @@ export function editGroup(layout: ProjectLayout, edit: GroupEdit): ProjectLayout
 }
 
 export function moveToGroup(
-  layout: ProjectLayout,
+  layout: RepositoryLayout,
   repository: RepositoryKey,
-  groupId: ProjectGroupId | null,
-): ProjectLayout {
+  groupId: RepositoryGroupId | null,
+): RepositoryLayout {
   if (groupId !== null && !layout.groups.some(({ id }) => id === groupId)) {
     return layout;
   }
@@ -71,7 +71,10 @@ export function moveToGroup(
   };
 }
 
-export function deleteGroup(layout: ProjectLayout, groupId: ProjectGroupId): ProjectLayout {
+export function deleteGroup(
+  layout: RepositoryLayout,
+  groupId: RepositoryGroupId,
+): RepositoryLayout {
   const sectionId = groupSectionId({ id: groupId });
 
   return {
@@ -82,10 +85,10 @@ export function deleteGroup(layout: ProjectLayout, groupId: ProjectGroupId): Pro
 }
 
 export function placeGroup(
-  layout: ProjectLayout,
-  groupId: ProjectGroupId,
-  placement: { readonly side: "Before" | "After"; readonly targetId: ProjectGroupId },
-): ProjectLayout {
+  layout: RepositoryLayout,
+  groupId: RepositoryGroupId,
+  placement: { readonly side: "Before" | "After"; readonly targetId: RepositoryGroupId },
+): RepositoryLayout {
   const moving = layout.groups.find(({ id }) => id === groupId);
   const others = layout.groups.filter(({ id }) => id !== groupId);
   const target = others.findIndex(({ id }) => id === placement.targetId);
@@ -100,10 +103,10 @@ export function placeGroup(
 }
 
 export function dropRepository(
-  layout: ProjectLayout,
+  layout: RepositoryLayout,
   repository: Pick<Repository, "key" | "identity">,
   target: { readonly id: string; readonly section: ProjectSection },
-): ProjectLayout | null {
+): RepositoryLayout | null {
   if (sectionIdOf(layout, repository) === target.id) {
     return null;
   }
@@ -130,10 +133,10 @@ export function dropRepository(
 }
 
 export function setCollapsed(
-  layout: ProjectLayout,
+  layout: RepositoryLayout,
   sectionId: string,
   collapsed: boolean,
-): ProjectLayout {
+): RepositoryLayout {
   const others = layout.collapsed.filter((id) => id !== sectionId);
 
   return { ...layout, collapsed: collapsed ? [...others, sectionId] : others };
