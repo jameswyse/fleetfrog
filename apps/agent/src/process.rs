@@ -134,6 +134,15 @@ const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Runs a tool and returns its standard output, failing with its standard error.
 pub async fn run_tool(tool: &str, cwd: &str, args: &[&str]) -> Result<String, CommandFailed> {
+    let bytes = run_tool_bytes(tool, cwd, args).await?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub async fn run_tool_bytes(
+    tool: &str,
+    cwd: &str,
+    args: &[&str],
+) -> Result<Vec<u8>, CommandFailed> {
     let command_line = || {
         std::iter::once(tool)
             .chain(args.iter().copied())
@@ -159,7 +168,7 @@ pub async fn run_tool(tool: &str, cwd: &str, args: &[&str]) -> Result<String, Co
     };
 
     if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        return Ok(output.stdout);
     }
 
     let stderr = String::from_utf8_lossy(&output.stderr);

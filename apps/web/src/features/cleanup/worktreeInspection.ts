@@ -15,3 +15,7 @@ export function worktreeInspectionFrom(value: InspectionResult): WorktreeInspect
     message: value._tag === "Failed" ? value.message : "The machine inspected the wrong thing.",
   };
 }
+
+export function nestedRepositoryWarning(path: string): string {
+  return `This worktree contains a nested repository at ${path}. Handle it separately before removing the worktree.`;
+}

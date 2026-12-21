@@ -3,20 +3,18 @@
 use ring::rand::SecureRandom;
 
 use crate::git::{self, CheckoutLocation};
-use crate::inspect::{Fetch, fingerprint_checkout, inspect_checkout, read_ignored};
+use crate::inspect::{Fetch, checkout_contents, inspect_checkout};
 use crate::paths;
 use crate::process::{GitAction, GitError, disk_usage, run_git_action};
 use crate::protocol::{
-    ActionOutcome, ActionResult, Head, SkipReason, TrashedCheckout, TrashedWorktree, WorktreeState,
-    failed, skipped, succeeded,
+    ActionOutcome, ActionResult, Head, LinkedWorktree, SkipReason, TrashedCheckout,
+    TrashedWorktree, WorktreeState, failed, skipped, succeeded,
 };
 use crate::store;
 use crate::time::Utc;
 
 use super::Context;
-use super::moves::{
-    WhenTaken, movable_problem, perform_checkout_move, plan_checkout_move, worktrees_problem,
-};
+use super::moves::{WhenTaken, movable_problem, perform_checkout_move, plan_checkout_move};
 
 /// A random version 4 UUID, as `crypto.randomUUID` makes.
 pub fn random_uuid() -> String {
@@ -62,7 +60,21 @@ async fn remove_caches(folder: &str, caches: &[String]) -> (u64, Vec<String>) {
     let mut problems = Vec::new();
 
     for (index, entry) in inside.iter().enumerate() {
-        match store::remove_tree(paths::resolve(folder, entry)).await {
+        let path = paths::resolve(folder, entry);
+        if std::fs::symlink_metadata(&path).is_ok_and(|file| file.is_dir()) {
+            match crate::inspect::repository_paths(&path).await {
+                Ok(roots) if roots.is_empty() => {}
+                Ok(_) => {
+                    problems.push(format!("{entry} contains a repository"));
+                    continue;
+                }
+                Err(error) => {
+                    problems.push(error.message);
+                    continue;
+                }
+            }
+        }
+        match store::remove_tree(path).await {
             Ok(()) => freed += sizes.get(index).copied().unwrap_or(0),
             Err(error) => problems.push(format!("{entry}: Error: {error}")),
         }
@@ -81,9 +93,6 @@ fn trashed_worktrees(moved: &[crate::protocol::MovedFolder]) -> Vec<TrashedWorkt
         .collect()
 }
 
-/// Moves a checkout into the machine's trash, with its linked worktrees and a record of where they
-/// came from, if it still matches the inspection the dashboard showed. Caches are deleted from the
-/// trashed copy when asked, so a move that fails leaves everything where it was.
 pub async fn trash_checkout(
     location: &CheckoutLocation,
     fingerprint: &str,
@@ -95,13 +104,13 @@ pub async fn trash_checkout(
         return Ok(problem);
     }
 
-    let ignored = read_ignored(&location.path).await?;
-
-    if fingerprint_checkout(location, &ignored).await? != fingerprint {
+    let size_bytes = size_of(&location.path).await;
+    let status = git::read_git_status(location).await?;
+    let contents = checkout_contents(location, &status.worktrees).await?;
+    if contents.fingerprint != fingerprint {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
 
-    let status = git::read_git_status(location).await?;
     let id = random_uuid();
     let mut count = 0;
     let planned = match plan_checkout_move(
@@ -134,7 +143,7 @@ pub async fn trash_checkout(
         },
         last_commit: status.last_commit,
         trashed_at: Utc::now(),
-        size_bytes: size_of(&location.path).await,
+        size_bytes,
         worktrees: trashed_worktrees(&planned.separate),
     };
 
@@ -142,16 +151,21 @@ pub async fn trash_checkout(
         return Ok(failed(message));
     }
 
-    let moved = match perform_checkout_move(&planned, context).await {
-        Ok(moved) => moved,
+    match perform_checkout_move(&planned, context).await {
+        Ok(moved) => {
+            if let Some(problem) = moved.problem {
+                return Ok(problem);
+            }
+        }
         Err(outcome) => {
-            let _ = store::remove_trash_item(trash, &id).await;
+            store::forget_trash_item(trash, &id);
             return Ok(outcome);
         }
-    };
+    }
     let trashed = &planned.main.to;
-    let (freed_bytes, problems) = if remove_cache_folders && !ignored.caches.is_empty() {
-        remove_caches(trashed, &ignored.caches).await
+    let caches = &contents.ignored.caches;
+    let (freed_bytes, problems) = if remove_cache_folders && !caches.is_empty() {
+        remove_caches(trashed, caches).await
     } else {
         (0, Vec::new())
     };
@@ -167,7 +181,6 @@ pub async fn trash_checkout(
         trash,
         &TrashedCheckout {
             size_bytes: size_of(trashed).await,
-            worktrees: trashed_worktrees(&moved),
             ..item
         },
     );
@@ -175,11 +188,6 @@ pub async fn trash_checkout(
     Ok(succeeded(ActionResult::Trashed { freed_bytes }))
 }
 
-/// Deletes a checkout for good, only if it still matches the inspection the dashboard showed.
-/// Unless the developer accepted losing its unique work with `discard_unique_work`, a fresh
-/// inspection, after fetching, must also find nothing that exists only here and no linked
-/// worktrees. Otherwise its linked worktrees are removed through Git first, which deletes their
-/// folders.
 pub async fn delete_checkout(
     location: &CheckoutLocation,
     fingerprint: &str,
@@ -191,40 +199,44 @@ pub async fn delete_checkout(
         return Ok(problem);
     }
 
-    if !discard_unique_work && let Some(problem) = worktrees_problem(location).await? {
-        return Ok(problem);
-    }
-
-    if discard_unique_work {
-        if fingerprint_checkout(location, &read_ignored(&location.path).await?).await?
-            != fingerprint
-        {
-            return Ok(skipped(SkipReason::ChangedSinceInspection));
-        }
+    let worktrees = git::read_linked_worktrees(&location.path, &location.common_directory).await?;
+    let (current, problem, unique) = if discard_unique_work {
+        let contents = checkout_contents(location, &worktrees).await?;
+        (contents.fingerprint, contents.deletion_problem, false)
     } else {
         let inspection = inspect_checkout(location, fetch, context.cancel).await?;
-
-        if inspection.fingerprint != fingerprint {
-            return Ok(skipped(SkipReason::ChangedSinceInspection));
-        }
-
-        if !inspection.nothing_unique() {
-            return Ok(skipped(SkipReason::UniqueWork));
-        }
+        let unique = !inspection.nothing_unique();
+        (inspection.fingerprint, inspection.deletion_problem, unique)
+    };
+    if current != fingerprint {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    if let Some(message) = problem {
+        return Ok(failed(message));
+    }
+    if unique {
+        return Ok(skipped(SkipReason::UniqueWork));
     }
 
-    for worktree in git::read_linked_worktrees(&location.path, &location.common_directory).await? {
-        // Git removes only a worktree whose link it can follow back to this repository.
-        if worktree.state == WorktreeState::Broken {
-            run_git_action(
-                GitAction::new(
-                    &location.path,
-                    &["worktree", "repair", &worktree.path],
-                    context.output,
-                ),
-                context.cancel,
-            )
-            .await?;
+    let count = git::count_linked_worktrees(&worktrees, WorktreeState::Present);
+    if !discard_unique_work && count > 0 {
+        return Ok(skipped(SkipReason::HasWorktrees { count }));
+    }
+    if git::read_linked_worktrees(&location.path, &location.common_directory).await? != worktrees {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+
+    for worktree in worktrees
+        .iter()
+        .filter(|tree| tree.state == WorktreeState::Present)
+    {
+        if count > 1
+            && let Some(nested) = crate::inspect::nested_repository(&worktree.path).await?
+        {
+            return Ok(failed(crate::inspect::nested_repository_problem(&nested)));
+        }
+        if !git::links_back(&worktree.path, &location.common_directory) {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
         }
 
         run_git_action(
@@ -238,6 +250,11 @@ pub async fn delete_checkout(
         .await?;
     }
 
+    if count > 0
+        && let Some(nested) = crate::inspect::nested_repository(&location.path).await?
+    {
+        return Ok(failed(crate::inspect::nested_repository_problem(&nested)));
+    }
     if let Err(error) = store::remove_tree(location.path.clone()).await {
         return Ok(failed(format!(
             "Couldn't delete {}: Error: {error}",
@@ -252,21 +269,93 @@ pub async fn delete_checkout(
     Ok(succeeded(ActionResult::Deleted))
 }
 
-/// Moves a trashed checkout back to where it was, with a number added when something is there
-/// now, and the worktrees trashed alongside it likewise. The trash record goes, but a worktree
-/// that couldn't move back stays in the trash folder rather than being deleted with it.
+fn worktree_problem(
+    item: &TrashedCheckout,
+    worktrees: &[LinkedWorktree],
+    restoring: bool,
+) -> Option<ActionOutcome> {
+    for tree in &item.worktrees {
+        let registered = worktrees
+            .iter()
+            .find(|entry| entry.path == tree.trashed_path);
+        if registered.is_some_and(|entry| entry.state == WorktreeState::Present) {
+            continue;
+        }
+        if std::fs::symlink_metadata(&tree.trashed_path)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            let original = worktrees
+                .iter()
+                .find(|entry| entry.path == tree.original_path);
+            if registered.is_none()
+                && original.is_none_or(|entry| restoring && entry.state == WorktreeState::Present)
+            {
+                continue;
+            }
+            return Some(failed(format!(
+                "The worktree from {} isn't in the trash. Make sure its drive is connected and restore the checkout before emptying the trash.",
+                tree.original_path
+            )));
+        }
+        return Some(failed(format!(
+            "FleetFrog couldn't verify the worktree at {}. Check its Git link before restoring or emptying the trash.",
+            tree.trashed_path
+        )));
+    }
+    None
+}
+
+struct CheckoutInTrash {
+    root: String,
+    checkout: String,
+    item: TrashedCheckout,
+    worktrees: Vec<LinkedWorktree>,
+}
+
+async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTrash>, GitError> {
+    let root = paths::resolve_existing(trash)
+        .map_err(|error| GitError::Failed(format!("Check the trash folder at {trash}. {error}")))?;
+    let Some(mut item) = store::read_trash_item(&root, id).map_err(GitError::Failed)? else {
+        return Ok(None);
+    };
+    let checkout = store::item_checkout_path(&root, id);
+    let mut worktrees =
+        git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?;
+    if root != trash {
+        let alias = format!("{}/", store::item_directory(trash, id));
+        let directory = store::item_directory(&root, id);
+        for path in item
+            .worktrees
+            .iter_mut()
+            .map(|tree| &mut tree.trashed_path)
+            .chain(worktrees.iter_mut().map(|tree| &mut tree.path))
+        {
+            if let Some(relative) = path.strip_prefix(&alias) {
+                *path = format!("{directory}/{relative}");
+            }
+        }
+    }
+    Ok(Some(CheckoutInTrash {
+        root,
+        checkout,
+        item,
+        worktrees,
+    }))
+}
+
 pub async fn restore_checkout(
     trash: &str,
     id: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let Some(item) = store::read_trash_item(trash, id).map_err(GitError::Failed)? else {
+    let Some(trashed) = checkout_in_trash(trash, id).await? else {
         return Ok(skipped(SkipReason::NotInTrash));
     };
-    let trashed = store::item_checkout_path(trash, id);
-    let planned = match plan_checkout_move(
-        &trashed,
-        &paths::join(&trashed, ".git"),
+    let item = &trashed.item;
+    let planned = match super::moves::plan_with_worktrees(
+        &trashed.checkout,
+        &paths::join(&trashed.checkout, ".git"),
+        &trashed.worktrees,
         &item.original_path,
         |worktree| {
             item.worktrees
@@ -275,18 +364,30 @@ pub async fn restore_checkout(
                 .map(|entry| entry.original_path.clone())
         },
         WhenTaken::Number,
-    )
-    .await?
-    {
+    )? {
         Ok(planned) => planned,
         Err(refused) => return Ok(refused),
     };
-
-    if let Err(outcome) = perform_checkout_move(&planned, context).await {
-        return Ok(outcome);
+    if let Some(problem) = worktree_problem(item, &trashed.worktrees, true) {
+        return Ok(problem);
     }
 
-    store::forget_trash_item(trash, id);
+    let moved = match perform_checkout_move(&planned, context).await {
+        Err(outcome) => return Ok(outcome),
+        Ok(moved) => moved,
+    };
+    store::forget_trash_item(&trashed.root, id);
+    if let Some(problem) = moved.problem {
+        return Ok(problem);
+    }
+    if planned.main.to != item.original_path
+        && let Some(tree) = crate::inspect::unavailable_worktree(&trashed.worktrees)
+    {
+        return Ok(failed(format!(
+            "Restored the checkout to {}. The worktree at {} may still point to {}. Check which checkout owns it before repairing the Git link.",
+            planned.main.to, tree.path, item.original_path
+        )));
+    }
 
     Ok(succeeded(ActionResult::Restored {
         path: Some(planned.main.to),
@@ -300,11 +401,43 @@ pub async fn purge_checkout(
     id: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let Some(item) = store::read_trash_item(trash, id).map_err(GitError::Failed)? else {
+    let Some(trashed) = checkout_in_trash(trash, id).await? else {
         return Ok(skipped(SkipReason::NotInTrash));
     };
 
-    if let Err(problem) = store::remove_trash_item(trash, id).await {
+    let item = &trashed.item;
+    let worktrees = &trashed.worktrees;
+    git::check_broken_worktrees(&trashed.checkout, worktrees)?;
+    if let Some(problem) = worktree_problem(item, worktrees, false) {
+        return Ok(problem);
+    }
+    if let Some(message) = crate::inspect::unavailable_worktree_problem(worktrees) {
+        return Ok(failed(message));
+    }
+    let directory = store::item_directory(&trashed.root, id);
+    if let Some(external) = worktrees.iter().find(|tree| {
+        tree.state == WorktreeState::Present && !paths::is_within(&tree.path, &directory)
+    }) {
+        return Ok(failed(format!(
+            "The worktree at {} still uses this checkout. Restore the checkout before emptying the trash.",
+            external.path
+        )));
+    }
+    let roots = crate::inspect::repository_paths(&directory).await?;
+    if let Some(nested) = roots.into_iter().find(|path| {
+        path != std::path::Path::new(&trashed.checkout)
+            && !item
+                .worktrees
+                .iter()
+                .any(|tree| std::path::Path::new(&tree.trashed_path) == path)
+    }) {
+        return Ok(failed(format!(
+            "Restore this checkout and move the nested repository at {} out before emptying the trash.",
+            nested.display()
+        )));
+    }
+
+    if let Err(problem) = store::remove_trash_item(&trashed.root, id).await {
         return Ok(failed(problem));
     }
 

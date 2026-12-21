@@ -204,3 +204,42 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test("broken worktrees stay in place for both trash and permanent deletion", () => {
+  const scene = HtmlScene.start(TrashCheckoutDialog, props).resolve(InspectCheckout, {
+    _tag: "Inspected",
+    inspection: { ...clean, linkedWorktrees: 1, brokenWorktrees: 2 },
+  });
+
+  assert(scene.query(Locator.text("1 linked worktree goes")));
+  assert(scene.query(Locator.text("2 broken worktrees")));
+  scene.click(permanent);
+  assert(scene.query(Locator.text("2 broken worktrees")));
+});
+
+test("a nested repository in the only cache prevents permanent deletion and cache removal", () => {
+  const nestedRepository = "/shop/node_modules/local";
+
+  const scene = HtmlScene.start(TrashCheckoutDialog, props).resolve(InspectCheckout, {
+    _tag: "Inspected",
+    inspection: {
+      ...clean,
+      deletionProblem: `Nested repository at ${nestedRepository}`,
+      caches: [],
+    },
+  });
+
+  assert(scene.query(Locator.text(nestedRepository)));
+  assert.equal(scene.query(permanent), undefined);
+  assert.equal(scene.query(caches), undefined);
+});
+
+test("an unrelated cache remains removable when the checkout contains a nested clone", () => {
+  const scene = HtmlScene.start(TrashCheckoutDialog, props).resolve(InspectCheckout, {
+    _tag: "Inspected",
+    inspection: { ...clean, deletionProblem: "Nested repository at /shop/vendor/local" },
+  });
+
+  assert(scene.query(caches));
+  assert.equal(scene.query(permanent), undefined);
+});

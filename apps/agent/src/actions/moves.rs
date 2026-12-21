@@ -3,7 +3,7 @@
 
 use crate::git::{self, CheckoutLocation};
 use crate::paths;
-use crate::process::{GitAction, GitError, run_git_action};
+use crate::process::GitError;
 use crate::protocol::{
     ActionOutcome, LinkedWorktree, MovedFolder, SkipReason, Worktree, WorktreeState, failed,
     skipped,
@@ -21,15 +21,6 @@ pub fn movable_problem(location: &CheckoutLocation) -> Option<ActionOutcome> {
     (location.common_directory != paths::join(&location.path, ".git")).then(|| {
         failed("This checkout keeps its Git directory elsewhere, so it can't move safely.")
     })
-}
-
-/// Why the checkout can't go without its linked worktrees, which would be left broken.
-pub async fn worktrees_problem(
-    location: &CheckoutLocation,
-) -> Result<Option<ActionOutcome>, GitError> {
-    let count = git::count_linked_worktrees(&location.path, &location.common_directory).await?;
-
-    Ok((count > 0).then(|| skipped(SkipReason::HasWorktrees { count })))
 }
 
 /// Whether something is already at the path.
@@ -67,16 +58,101 @@ fn move_folder(moved: &MovedFolder) -> MoveResult {
     }
 }
 
-/// Where a main checkout and its linked worktrees go. Worktrees inside the checkout's folder travel
-/// with it, the others move on their own or stay where they are, and all of them are relinked.
 pub struct CheckoutMove {
     pub main: MovedFolder,
-    /// Worktrees inside the main checkout's folder, and where they end up with it.
-    pub nested: Vec<MovedFolder>,
-    /// Worktrees elsewhere that move on their own.
     pub separate: Vec<MovedFolder>,
-    /// Worktrees that stay where they are, which still need relinking.
-    pub staying: Vec<String>,
+    links: Vec<WorktreeLink>,
+}
+
+struct WorktreeLink {
+    path: String,
+    id: String,
+    pointer: String,
+    registration: String,
+}
+
+fn read_link_file(path: &std::path::Path) -> Option<String> {
+    if !std::fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
+}
+
+impl WorktreeLink {
+    fn read(path: String, common: &str) -> Option<Self> {
+        let file = std::path::Path::new(&path).join(".git");
+        let pointer = read_link_file(&file)?;
+        let target = std::path::Path::new(&path)
+            .join(pointer.trim_end().strip_prefix("gitdir: ")?)
+            .canonicalize()
+            .ok()?;
+        if target.parent()? != std::fs::canonicalize(paths::join(common, "worktrees")).ok()? {
+            return None;
+        }
+        let registration = read_link_file(&target.join("gitdir"))?;
+        if target.join(registration.trim_end()).canonicalize().ok()? != file.canonicalize().ok()? {
+            return None;
+        }
+        Some(Self {
+            registration,
+            path,
+            id: target.file_name()?.to_str()?.to_owned(),
+            pointer,
+        })
+    }
+
+    fn unchanged(&self, path: &str, main: &str) -> bool {
+        let back = std::path::Path::new(main)
+            .join(".git/worktrees")
+            .join(&self.id)
+            .join("gitdir");
+        read_link_file(&back).as_ref() == Some(&self.registration)
+            && read_link_file(&std::path::Path::new(path).join(".git")).as_ref()
+                == Some(&self.pointer)
+    }
+
+    fn relink(&self, main: &MovedFolder, moved: &[MovedFolder]) -> std::io::Result<()> {
+        let path = std::iter::once(main)
+            .chain(moved)
+            .find(|folder| paths::is_within(&self.path, &folder.from))
+            .map(|folder| paths::resolve(&folder.to, &paths::relative(&folder.from, &self.path)))
+            .unwrap_or_else(|| self.path.clone());
+        let file = paths::join(&path, ".git");
+        if !self.unchanged(&path, &main.to) {
+            return Err(std::io::Error::other(
+                "The worktree link changed during the move.",
+            ));
+        }
+        let directory = paths::join(&paths::join(&main.to, ".git/worktrees"), &self.id);
+        let registration = if self.registration.starts_with('/') {
+            file.clone()
+        } else {
+            paths::relative(&directory, &file)
+        };
+        replace_link(
+            &paths::join(&directory, "gitdir"),
+            &format!("{registration}\n"),
+        )?;
+        let target = if self.pointer.starts_with("gitdir: /") {
+            directory
+        } else {
+            paths::relative(&path, &directory)
+        };
+        replace_link(&file, &format!("gitdir: {target}\n"))
+    }
+}
+
+fn replace_link(file: &str, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let temporary = format!("{file}.lock");
+    let mut lock = std::fs::File::create_new(&temporary)?;
+    let result = lock
+        .write_all(contents.as_bytes())
+        .and_then(|()| std::fs::rename(&temporary, file));
+    if result.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    result
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,74 +185,95 @@ fn free_place(target: &str, chosen: &[String]) -> String {
 
 /// Where a folder can go, or the refusal when it can't go where it was meant to.
 fn place(target: &str, chosen: &[String], when_taken: WhenTaken) -> Result<String, ActionOutcome> {
-    if when_taken == WhenTaken::Number {
-        return Ok(free_place(target, chosen));
-    }
-
-    if let Some(clash) = chosen.iter().find(|other| overlaps(target, other)) {
+    let parent = paths::resolve_existing(&paths::dirname(target)).map_err(|error| {
+        failed(format!(
+            "Check the destination folder for {target}. {error}"
+        ))
+    })?;
+    let target = paths::join(&parent, &paths::basename(target));
+    if let Some(clash) = chosen.iter().find(|other| match when_taken {
+        WhenTaken::Refuse => overlaps(&target, other),
+        WhenTaken::Number => target != other.as_str() && paths::is_within(&target, other),
+    }) {
         return Err(skipped(SkipReason::DestinationsClash {
             path: clash.clone(),
         }));
     }
 
-    if exists(target) {
-        Err(skipped(SkipReason::DestinationTaken {
-            path: target.to_string(),
-        }))
+    if when_taken == WhenTaken::Number {
+        return Ok(free_place(&target, chosen));
+    }
+
+    if exists(&target) {
+        Err(skipped(SkipReason::DestinationTaken { path: target }))
     } else {
-        Ok(target.to_string())
+        Ok(target)
     }
 }
 
-/// Plans moving the main checkout at `path` to `destination`. `worktree_destination` says where
-/// each linked worktree outside it goes, or None to leave it. With `WhenTaken::Number`, a
-/// destination that something is already at, or that overlaps another, gets a number added, as
-/// `-2` and so on. Otherwise the plan is refused.
 pub async fn plan_checkout_move(
     path: &str,
     common_directory: &str,
     destination: &str,
+    worktree_destination: impl FnMut(&str) -> Option<String>,
+    when_taken: WhenTaken,
+) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
+    let linked = git::read_linked_worktrees(path, common_directory).await?;
+    plan_with_worktrees(
+        path,
+        common_directory,
+        &linked,
+        destination,
+        worktree_destination,
+        when_taken,
+    )
+}
+
+pub(super) fn plan_with_worktrees(
+    path: &str,
+    common_directory: &str,
+    linked: &[LinkedWorktree],
+    destination: &str,
     mut worktree_destination: impl FnMut(&str) -> Option<String>,
     when_taken: WhenTaken,
 ) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
-    // A worktree whose folder is gone has nothing to move, and Git can prune it later.
-    let linked: Vec<LinkedWorktree> = git::read_linked_worktrees(path, common_directory)
-        .await?
-        .into_iter()
-        .filter(|worktree| worktree.state != WorktreeState::Missing)
-        .collect();
     let mut wanted = Vec::new();
-    let mut staying = Vec::new();
+    let mut links = Vec::new();
 
     for worktree in linked
         .iter()
-        .filter(|worktree| !paths::is_within(&worktree.path, path))
+        .filter(|tree| tree.state == WorktreeState::Present)
     {
-        // A worktree whose `.git` file no longer leads here may belong to another repository, so
-        // it stays where it is.
-        let destination = if worktree.state == WorktreeState::Present {
-            worktree_destination(&worktree.path)
-        } else {
-            None
+        let Some(link) = WorktreeLink::read(worktree.path.clone(), common_directory) else {
+            return Ok(Err(skipped(SkipReason::ChangedSinceInspection)));
         };
-
-        match destination {
-            None => staying.push(worktree.path.clone()),
-            Some(to) => wanted.push(MovedFolder {
+        links.push(link);
+        if !paths::is_within(&worktree.path, path)
+            && let Some(to) = worktree_destination(&worktree.path)
+        {
+            wanted.push(MovedFolder {
                 from: worktree.path.clone(),
                 to,
-            }),
+            });
         }
     }
+    git::check_broken_worktrees(path, linked)?;
+    wanted.sort_by_key(|folder| folder.from.len());
 
     let main = match place(destination, &[], when_taken) {
         Ok(main) => main,
         Err(refused) => return Ok(Err(refused)),
     };
     let mut chosen = vec![main.clone()];
-    let mut separate = Vec::new();
+    let mut separate = Vec::<MovedFolder>::new();
 
     for MovedFolder { from, to } in wanted {
+        if separate
+            .iter()
+            .any(|parent| paths::is_within(&from, &parent.from))
+        {
+            continue;
+        }
         match place(&to, &chosen, when_taken) {
             Ok(placed) => {
                 chosen.push(placed.clone());
@@ -186,33 +283,32 @@ pub async fn plan_checkout_move(
         }
     }
 
-    let nested = linked
-        .iter()
-        .filter(|worktree| paths::is_within(&worktree.path, path))
-        .map(|worktree| MovedFolder {
-            from: worktree.path.clone(),
-            to: paths::join(&main, &paths::relative(path, &worktree.path)),
-        })
-        .collect();
-
     Ok(Ok(CheckoutMove {
         main: MovedFolder {
             from: path.to_string(),
             to: main,
         },
-        nested,
+        links,
         separate,
-        staying,
     }))
 }
 
-/// Moves the main checkout, then each separate worktree, then has Git relink every worktree from
-/// the checkout's new place. A worktree that couldn't move is relinked where it is. Returns the
-/// outcome when the main checkout couldn't move, or else the worktree moves that happened.
+pub struct MovedCheckout {
+    pub worktrees: Vec<MovedFolder>,
+    pub problem: Option<ActionOutcome>,
+}
+
 pub async fn perform_checkout_move(
     planned: &CheckoutMove,
     context: &Context<'_>,
-) -> Result<Vec<MovedFolder>, ActionOutcome> {
+) -> Result<MovedCheckout, ActionOutcome> {
+    if planned
+        .links
+        .iter()
+        .any(|link| !link.unchanged(&link.path, &planned.main.from))
+    {
+        return Err(skipped(SkipReason::ChangedSinceInspection));
+    }
     match move_folder(&planned.main) {
         MoveResult::Moved => {}
         MoveResult::Taken => {
@@ -229,9 +325,16 @@ pub async fn perform_checkout_move(
     ));
 
     let mut moved = Vec::new();
-    let mut stayed = planned.staying.clone();
+    let mut problems = Vec::new();
 
     for worktree in &planned.separate {
+        if planned.links.iter().any(|link| {
+            paths::is_within(&link.path, &worktree.from)
+                && !link.unchanged(&link.path, &planned.main.to)
+        }) {
+            problems.push(format!("The Git link at {} changed.", worktree.from));
+            continue;
+        }
         match move_folder(worktree) {
             MoveResult::Moved => {
                 moved.push(worktree.clone());
@@ -239,47 +342,34 @@ pub async fn perform_checkout_move(
                     .output
                     .write(&format!("Moved {} to {}\n", worktree.from, worktree.to));
             }
-            MoveResult::Taken => {
-                stayed.push(worktree.from.clone());
-                context.output.write(&format!(
-                    "Couldn't move the worktree at {}: something is already at {}\n",
-                    worktree.from, worktree.to
-                ));
-            }
-            MoveResult::Failed(message) => {
-                stayed.push(worktree.from.clone());
-                context.output.write(&format!(
-                    "Couldn't move the worktree at {}: {message}\n",
-                    worktree.from
-                ));
-            }
+            MoveResult::Taken => problems.push(format!(
+                "The worktree stayed at {} because {} is occupied.",
+                worktree.from, worktree.to
+            )),
+            MoveResult::Failed(message) => problems.push(format!(
+                "The worktree stayed at {}. {message}",
+                worktree.from
+            )),
         }
     }
 
-    let relinked: Vec<&str> = planned
-        .nested
-        .iter()
-        .map(|worktree| worktree.to.as_str())
-        .chain(moved.iter().map(|worktree| worktree.to.as_str()))
-        .chain(stayed.iter().map(String::as_str))
-        .collect();
-
-    if !relinked.is_empty() {
-        let mut args = vec!["worktree", "repair"];
-
-        args.extend(relinked);
-
-        if let Err(GitError::Failed(message)) = run_git_action(
-            GitAction::new(&planned.main.to, &args, context.output),
-            context.cancel,
-        )
-        .await
-        {
-            context
-                .output
-                .write(&format!("Couldn't relink the worktrees: {message}\n"));
+    for link in &planned.links {
+        if let Err(error) = link.relink(&planned.main, &moved) {
+            problems.push(format!(
+                "Check the Git link for the worktree from {}. {error}",
+                link.path
+            ));
         }
     }
-
-    Ok(moved)
+    let problem = (!problems.is_empty()).then(|| {
+        failed(format!(
+            "The checkout moved to {}. {}",
+            planned.main.to,
+            problems.join(" ")
+        ))
+    });
+    Ok(MovedCheckout {
+        worktrees: moved,
+        problem,
+    })
 }

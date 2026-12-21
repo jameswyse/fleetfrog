@@ -61,7 +61,10 @@ pub fn resolve_existing(target: &str) -> std::io::Result<String> {
     loop {
         match std::fs::canonicalize(&existing) {
             Ok(resolved) => {
-                let mut path = resolved.to_string_lossy().into_owned();
+                let mut path = resolved
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| std::io::ErrorKind::InvalidData)?;
 
                 for part in missing.iter().rev() {
                     path = join(&path, part);
@@ -364,6 +367,17 @@ pub fn unarchive_destination(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn resolving_a_symlink_never_substitutes_another_folder_name() {
+        use std::os::unix::ffi::OsStrExt;
+        let home = crate::test_support::Sandbox::new();
+        let folder = std::ffi::OsStr::from_bytes(b"volume-\xff");
+        std::fs::create_dir(std::path::Path::new(&home.path("")).join(folder)).unwrap();
+        std::os::unix::fs::symlink(folder, home.path("archive")).unwrap();
+        assert!(resolve_existing(&home.path("archive/trees")).is_err());
+    }
 
     #[test]
     fn normalises_like_node() {

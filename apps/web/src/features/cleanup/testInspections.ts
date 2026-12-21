@@ -17,6 +17,8 @@ export const clean: Inspection = {
   ignored: { total: 0, items: [] },
   caches: [{ path: "build", sizeBytes: 512 }],
   linkedWorktrees: 0,
+  brokenWorktrees: 0,
+  deletionProblem: null,
 };
 
 export const worktree = {
@@ -36,6 +38,7 @@ export const inspected: WorktreeInspection = {
   changedFiles: 0,
   untrackedFiles: 0,
   unreachableCommits: 0,
+  nestedRepository: null,
   ignored: { total: 0, items: [] },
   caches: [],
 };

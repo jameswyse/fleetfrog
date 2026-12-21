@@ -661,6 +661,8 @@ pub struct Inspection {
     pub ignored: Capped<SizedPath>,
     pub caches: Vec<SizedPath>,
     pub linked_worktrees: Count,
+    pub broken_worktrees: Count,
+    pub deletion_problem: Option<String>,
 }
 
 impl Inspection {
@@ -698,6 +700,7 @@ pub struct WorktreeInspection {
     pub changed_files: Count,
     pub untracked_files: Count,
     pub unreachable_commits: Count,
+    pub nested_repository: Option<String>,
     pub ignored: Capped<SizedPath>,
     pub caches: Vec<SizedPath>,
 }

@@ -214,6 +214,7 @@ export function inspect(
         changedFiles: tree.changed.length,
         untrackedFiles: tree.untracked.length,
         unreachableCommits: 0,
+        nestedRepository: null,
         ignored: { items: ignored, total: ignored.length },
         caches: cachesOf(repository),
       },
@@ -243,6 +244,8 @@ export function inspect(
       ignored: { items: ignored, total: ignored.length },
       caches: cachesOf(repository),
       linkedWorktrees: repository.linked.length,
+      brokenWorktrees: 0,
+      deletionProblem: null,
     },
   });
 }

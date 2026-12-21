@@ -13,6 +13,7 @@ export function InspectionForm<M>(
     path: string;
     checking: string;
     failure: string | null;
+    notice?: string | null;
     details: View.Children<M, never> | null;
     label: string;
     tone: "primary" | "danger";
@@ -31,13 +32,19 @@ export function InspectionForm<M>(
     content: [
       h.div.class("space-y-4 text-sm").children(
         h.p.class("font-mono text-[13px] break-all text-ink-muted").children(options.path),
-        options.details ??
-          (options.failure === null
-            ? h.p
-                .attr("role", "status")
-                .class("flex items-center gap-2 text-ink-muted")
-                .children(Spinner(h), options.checking)
-            : h.p.attr("role", "status").class("text-danger").children(options.failure)),
+        h.p
+          .attr("role", "status")
+          .class("break-words")
+          .children(
+            options.failure !== null
+              ? h.span.class("text-danger").children(options.failure)
+              : options.details === null
+                ? h.span
+                    .class("flex items-center gap-2 text-ink-muted")
+                    .children(Spinner(h), options.checking)
+                : options.notice && h.span.class("text-changes").children(options.notice),
+          ),
+        options.details,
         h.p.attr("role", "status").class("text-danger").children(options.error?.message),
         h.div.class("flex justify-end gap-3").children(
           Button(h, { onPress: options.onClose }).children("Cancel"),

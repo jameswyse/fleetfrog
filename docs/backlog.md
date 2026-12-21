@@ -23,6 +23,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Git actions
 
+- **Worktree refs.** Before removing a worktree, preserve commits reachable only through its `refs/worktree/*` refs so the owner can recover them from Trash.
 - **Late batch failures.** A refusal that arrives after its dialog closes has nowhere to appear. Give people a way to see those failures without having to keep the dialog open. The same holds for a save that finishes after its page closes: `Hub.write` only logs the result.
 - **Automatic pull.** Pull the default branch periodically only when the working tree is clean.
 - **Scheduled fetching.** An opt-in setting. Phase 2 leaves it out because it runs network operations with the user's credentials without being asked.

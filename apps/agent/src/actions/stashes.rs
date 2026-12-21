@@ -52,22 +52,34 @@ pub async fn trash_new_stash(
 
     let kept = format!("{DROPPED_STASH_PREFIX}{}/0", Utc::now().millis());
 
-    run_git_action(
-        GitAction::new(cwd, &["update-ref", &kept, &sha, ""], context.output),
-        context.cancel,
-    )
-    .await?;
-    run_git_action(
-        GitAction::new(
-            cwd,
-            &["stash", "drop", "--quiet", "stash@{0}"],
-            context.output,
-        ),
-        context.cancel,
-    )
-    .await?;
-
+    keep_and_drop(cwd, &kept, &sha, "stash@{0}", context).await?;
     Ok(true)
+}
+
+async fn keep_and_drop(
+    cwd: &str,
+    kept: &str,
+    sha: &str,
+    entry: &str,
+    context: &Context<'_>,
+) -> Result<(), GitError> {
+    run_git_action(
+        GitAction::new(cwd, &["update-ref", kept, sha, ""], context.output),
+        context.cancel,
+    )
+    .await?;
+    if ref_commit(cwd, entry).await.as_deref() != Some(sha) {
+        return Err(GitError::Failed(
+            "The stash list changed. Refresh it and select the stash again. A copy is in Trash."
+                .into(),
+        ));
+    }
+
+    run_git_action(
+        GitAction::new(cwd, &["stash", "drop", "--quiet", entry], context.output),
+        context.cancel,
+    )
+    .await
 }
 
 /// The commit each stash is, by index, newest first as `git stash list` numbers them.
@@ -80,10 +92,6 @@ async fn stash_commits(location: &CheckoutLocation) -> Result<Vec<String>, GitEr
         .collect())
 }
 
-/// Moves stashes to the trash: each is kept as `refs/fleetfrog/stashes/<time>/<index>`, with the
-/// index the dashboard showed, then dropped from the stash list. Each is found by its commit just
-/// before it goes, since dropping one renumbers the ones after it, and a stash that's gone already
-/// is left out. Keeping it first means a stop partway leaves no copy of a stash that wasn't dropped.
 pub async fn drop_stashes(
     location: &CheckoutLocation,
     stashes: &[StashAtCommit],
@@ -103,24 +111,7 @@ pub async fn drop_stashes(
         let kept = format!("{DROPPED_STASH_PREFIX}{dropped_at}/{index}");
         let entry = format!("stash@{{{current}}}");
 
-        run_git_action(
-            GitAction::new(
-                &location.path,
-                &["update-ref", &kept, sha, ""],
-                context.output,
-            ),
-            context.cancel,
-        )
-        .await?;
-        run_git_action(
-            GitAction::new(
-                &location.path,
-                &["stash", "drop", "--quiet", &entry],
-                context.output,
-            ),
-            context.cancel,
-        )
-        .await?;
+        keep_and_drop(&location.path, &kept, sha, &entry, context).await?;
         dropped += 1;
     }
 
@@ -221,6 +212,36 @@ mod tests {
 
         assert!(output.status.success(), "git {args:?} failed");
         String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_renumbered_stash_is_never_dropped_in_place_of_the_selected_commit() {
+        let home = crate::test_support::Sandbox::new();
+        let root = PathBuf::from(home.path(""));
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["commit", "--allow-empty", "-m", "initial"]);
+        let linked = home.path("linked");
+        git(&root, &["worktree", "add", "-b", "topic", &linked]);
+        std::fs::write(root.join("file"), "first").unwrap();
+        git(&root, &["stash", "push", "-u", "--", "file"]);
+        let selected = git(&root, &["rev-parse", "refs/stash"]);
+        std::fs::write(home.path("linked/precious"), "second").unwrap();
+        git(&PathBuf::from(linked), &["stash", "push", "-u"]);
+        let before = git(&root, &["stash", "list", "--format=%H"]);
+        let context = Context {
+            cancel: &Cancel::new(),
+            output: &ActionOutput::new(),
+        };
+        let result = keep_and_drop(
+            &home.path(""),
+            &format!("{DROPPED_STASH_PREFIX}123/0"),
+            &selected,
+            "stash@{0}",
+            &context,
+        )
+        .await;
+        assert_eq!(git(&root, &["stash", "list", "--format=%H"]), before);
+        assert!(result.is_err());
     }
 
     #[tokio::test]
