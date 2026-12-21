@@ -8,6 +8,7 @@ on:
       - "tools/projects-cluster/**"
       - "apps/hub/**"
       - "apps/agent-rs/**"
+      - "packages/domain/**"
       - "packages/protocol/**"
       - "pnpm-lock.yaml"
   workflow_dispatch:
@@ -36,7 +37,7 @@ jobs:
       - run: pnpm --filter @fleetfrog/agent-rs build
       - run: pnpm exec docker pull node:26.13.1-trixie-slim
       - run: |
-          pnpm exec docker build -f apps/hub/Dockerfile --build-arg VITE_FLEETFROG_PROJECTS=1 \
+          pnpm exec docker build -f apps/hub/Dockerfile \
             -t fleetfrog-hub:v1 .
           pnpm exec docker save -o "$RUNNER_TEMP/hub.tar" fleetfrog-hub:v1
       - run: pnpm exec bash tools/projects-cluster/recovery.sh "$RUNNER_TEMP/projects" "$RUNNER_TEMP/hub.tar"

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "tsdown",
-    "dev": "FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=${FLEETFROG_DATA_DIR:-../../data/v1} node --watch src/main.ts",
+    "dev": "FLEETFROG_PROJECTS=${FLEETFROG_PROJECTS:-memory} FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=${FLEETFROG_DATA_DIR:-../../data/v1} node --watch src/main.ts",
     "format": "oxfmt .",
     "format:check": "oxfmt --list-different .",
     "lint": "oxlint .",
@@ -26,6 +26,7 @@
     "openid-client": "catalog:"
   },
   "devDependencies": {
+    "@fleetfrog/domain": "workspace:*",
     "@fleetfrog/protocol": "workspace:*",
     "@fleetfrog/testing": "workspace:*",
     "@types/node": "catalog:",

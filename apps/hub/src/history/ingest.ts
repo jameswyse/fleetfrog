@@ -17,8 +17,8 @@ import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/hi
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
-import { ActiveProjects } from "../projects/active.ts";
 import { snapshot } from "../projects/snapshot.ts";
+import { ProjectStore } from "../projects/store.ts";
 import { sourceExclusions } from "./manage.ts";
 
 import type { SourceId } from "@fleetfrog/protocol/agent/history";
@@ -258,7 +258,7 @@ export class HistoryIngest extends Context.Service<
   static readonly layer = Layer.effect(
     HistoryIngest,
     Effect.gen(function* () {
-      const store = yield* ActiveProjects;
+      const store = yield* ProjectStore;
       const feed = yield* FleetFeed;
       const sql = yield* SqlClient.SqlClient;
       const permits = yield* Semaphore.make(2);
@@ -269,10 +269,6 @@ export class HistoryIngest extends Context.Service<
           diagnostic("history"),
         )(
           function* (machine, payload) {
-            if (store === null) {
-              return denied;
-            }
-
             const key = yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
               payload,
             ).pipe(Effect.mapError(() => denied));
@@ -312,10 +308,6 @@ export class HistoryIngest extends Context.Service<
       return HistoryIngest.of({
         source: Effect.fn("History.source", diagnostic("history"))(
           function* (machine, payload) {
-            if (store === null) {
-              return null;
-            }
-
             const input = decodeSourceRequest(payload);
 
             if (Option.isNone(input)) {

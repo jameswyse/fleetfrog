@@ -26,7 +26,7 @@ export class AuthSettingsStore extends Context.Service<
     readonly current: Effect.Effect<AuthSettings, StorageError>;
     readonly methods: Effect.Effect<SignInSwitches, StorageError>;
     readonly overridden: boolean;
-    readonly requiresSignIn: boolean;
+    readonly requiresSignIn: Effect.Effect<boolean, StorageError>;
     readonly modifyEffect: <A, R, E = never>(
       change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
     ) => Effect.Effect<A, E | StorageError, R>;
@@ -51,31 +51,26 @@ export class AuthSettingsStore extends Context.Service<
 
       const settings = yield* SubscriptionRef.make(yield* current);
 
-      const [installation] = yield* sql`select storage from project_installation`.pipe(
+      const installations = sql`select storage from project_installation`.pipe(
         Effect.flatMap(
           Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ storage: Schema.String }))),
         ),
       );
 
-      const requiresSignIn = projects !== null || installation !== undefined;
+      const [installation] = yield* installations;
+      const enabled = isSignInOn(yield* SubscriptionRef.get(settings));
+      const requiresSignIn = installations.pipe(Effect.map((rows) => rows.length > 0));
 
-      if (
-        requiresSignIn &&
-        (authModeOverride !== null || !isSignInOn(yield* SubscriptionRef.get(settings)))
-      ) {
+      if (installation !== undefined && (authModeOverride !== null || !enabled)) {
         return yield* new InvalidHubSetup({
           message: "Enable sign-in before starting Projects. Remove FLEETFROG_AUTH_MODE.",
         });
       }
 
-      if (projects !== null) {
-        if (installation === undefined) {
-          yield* sql`insert into project_installation (id,storage) values (1,${projects})`;
-        } else if (installation.storage !== projects) {
-          return yield* new InvalidHubSetup({
-            message: "This hub already uses a different Projects store.",
-          });
-        }
+      if (installation !== undefined && installation.storage !== projects) {
+        return yield* new InvalidHubSetup({
+          message: "This hub already uses a different Projects store.",
+        });
       }
 
       const save = (auth: AuthSettings) =>

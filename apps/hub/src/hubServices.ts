@@ -24,7 +24,7 @@ import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
-import { ActiveProjects } from "./projects/active.ts";
+import { configuredStore } from "./projects/store.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
 import { IntegrationsStore } from "./settings/integrationsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
@@ -78,7 +78,7 @@ const Requests = Layer.mergeAll(
 export const StoredServices = Requests.pipe(
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
-  Layer.provideMerge(ActiveProjects.layer),
+  Layer.provideMerge(configuredStore),
 );
 
 export const HubServices = StoredServices.pipe(Layer.provideMerge(Database));

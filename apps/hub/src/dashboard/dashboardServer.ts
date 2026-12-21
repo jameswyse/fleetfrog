@@ -19,6 +19,7 @@ import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts"
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
+import { ProjectRoutes } from "../projects/routes.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
@@ -89,9 +90,7 @@ export const DashboardServer = Layer.unwrap(
     const api = Layer.mergeAll(
       rpc,
       AuthRoutes,
-      config.projects === null
-        ? Layer.empty
-        : (yield* Effect.promise(() => import("../projects/routes.ts"))).ProjectRoutes,
+      ProjectRoutes,
       securityHeaders({ scriptHashes }),
       bodyLimit(maximumBodyBytes),
     );

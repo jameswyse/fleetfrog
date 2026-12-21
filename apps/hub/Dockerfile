@@ -14,7 +14,6 @@ RUN chmod -R u=rwX,go=rX .
 # workspace fails on their missing directories, so install only the hub and its dashboard.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter @fleetfrog/hub... --filter @fleetfrog/web...
-ARG VITE_FLEETFROG_PROJECTS=1
 RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm --filter @fleetfrog/hub deploy --prod --legacy /deploy

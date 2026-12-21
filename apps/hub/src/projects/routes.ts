@@ -18,15 +18,17 @@ import {
   redactTransactionDefects,
   type StorageError,
 } from "../persistence/storageFailure.ts";
-import { ActiveProjects } from "./active.ts";
 import { authorize, manageGrants, signedIn } from "./clientGrants.ts";
 import { forgetAppearance, manageDirectory } from "./directory.ts";
 import { snapshot } from "./snapshot.ts";
-import { ProjectStore } from "./store.ts";
+import { ProjectStore, type EditFailure } from "./store.ts";
 
 const denied = new ProjectError({ reason: "Denied" });
 const unavailable = new ProjectError({ reason: "Unavailable" });
 const invalid = new ProjectError({ reason: "Invalid" });
+
+const editError = (error: EditFailure) =>
+  error._tag === "ProjectError" ? error : new ProjectError({ reason: "Conflict" });
 
 function post<A, R>(
   path: `/${string}`,
@@ -140,7 +142,7 @@ const history = post(
         Effect.gen(function* () {
           const reader = Schema.is(HistoryChange)(input)
             ? { owner: yield* signedIn(request, "write"), projects: "all" as const }
-            : yield* authorize(request, "history");
+            : yield* authorize(request, "readHistory");
 
           const { owner } = reader;
 
@@ -204,20 +206,23 @@ const operations = post(
       }
 
       const owner = yield* signedIn(request, "write");
-      const receipt = yield* store.execute(owner, input);
+      const receipt = yield* store.execute(owner, input).pipe(Effect.mapError(editError));
       yield* forgetAppearance(owner, input.projectId);
 
       return receipt;
     }
 
-    const { owner, access } = yield* authorize(request);
+    const { owner, access } = yield* authorize(
+      request,
+      input === null ? "readProjects" : "editProjects",
+    );
 
     if (input !== null) {
       if (access !== "edit") {
         return yield* denied;
       }
 
-      return yield* store.execute(owner, input);
+      return yield* store.execute(owner, input).pipe(Effect.mapError(editError));
     }
 
     const projects = yield* store.list(owner);
@@ -233,16 +238,4 @@ const operations = post(
   }),
 );
 
-export const ProjectRoutes = Layer.unwrap(
-  Effect.gen(function* () {
-    const projects = yield* ActiveProjects;
-
-    if (projects === null) {
-      return Layer.empty;
-    }
-
-    return Layer.mergeAll(grants, operations, history, directory).pipe(
-      HttpRouter.provideRequest(Layer.succeed(ProjectStore, projects)),
-    );
-  }),
-);
+export const ProjectRoutes = Layer.mergeAll(grants, operations, history, directory);

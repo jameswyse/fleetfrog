@@ -3,7 +3,7 @@ import * as Cluster from "@alchemy.run/effect-cluster";
 import * as ClusterDocker from "@alchemy.run/effect-cluster/Docker";
 import { Config, Layer, Schema } from "effect";
 
-import { Handlers, Projects } from "./model.ts";
+import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 
 export const network = { name: "fleetfrog-private" };
 
