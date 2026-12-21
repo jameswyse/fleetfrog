@@ -15,8 +15,9 @@ This document records the findings, the decisions made the same day, the convent
 7. Projects is always on. `FLEETFROG_PROJECTS` only selects the store: `cluster` by default, or `memory` for tests, development and the demo. Projects still need a signed-in owner.
 8. Deleting a project erases its names, folder paths and account IDs from the Domain log.
 9. Fleet becomes a top-level section with a layout like Projects, after the foundation work. Until then the fleet pages stay under Settings.
+10. V1 keeps no compatibility with version 0. It doesn't support SQLite, older agents, older clients or 0.x data. The hub, agent and dashboard ship and update together.
 
-James made decisions 1 to 6 and 9. Decisions 7 and 8 are planning defaults that he can change.
+James made decisions 1 to 6, 9 and 10. Decisions 7 and 8 are planning defaults that he can change.
 
 ## Findings
 
@@ -87,6 +88,10 @@ The agent's [T3 reader](../../apps/agent-rs/src/t3code/mod.rs) opens T3 Code's S
 
 T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, `t3 update`, an MCP server whose address `t3 mcp url` prints, and the descriptor at `/.well-known/t3/environment`.
 
+### 10. Compatibility with version 0
+
+Commit `a1e2c90` kept version 0 alive beside v1. The Compose files pin the `0.11` SQLite image, the [release workflow](../../.github/workflows/release.yml) leaves `latest` on that image and publishes v1 with `--latest=false`, and the pairing screen offers an install command only when a build-time release version matches. The wire types carry 48 decoding defaults in the protocol package and 9 `serde(default)` attributes in the agent, many of them for fields an older peer omits.
+
 ## Conventions these fixes establish
 
 - **Names.** `project` means an owner-created project. The fleet inventory's unit is a `repository`.
@@ -96,6 +101,7 @@ T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, 
 - **Domain.** One command per intent, past-tense events that state what changed, and rejections that carry what the client needs to respond. Rules live in `decide`.
 - **Dashboard.** Effect UI only, in one runtime. One component per concern. Services arrive through Layers. Messages are past-tense facts. Shared primitives wrap `effect/ui/kit`.
 - **Features.** A shipped feature is unconditional. No build-time feature flags.
+- **Versions.** The hub, agent and dashboard ship and update together. A wire type describes what a current peer sends, with no default for an older one. Stored data is migrated, never tolerated.
 - **Integrations.** An integration with another tool uses only interfaces that tool supports. It never reads the tool's database or private files.
 - **Tests.** Test through the seam a caller uses, against real Postgres. Agent wire types are checked from both languages against shared fixtures.
 
@@ -103,28 +109,29 @@ T3 Code supports other interfaces: `t3 thread list --json`, `t3 status --json`, 
 
 Each workstream is one thread in its own worktree, on a branch named `foundation/<name>`, with one pull request against `v1`.
 
-| Workstream          | Outcome                                                                                                | Findings | Starts after                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------ | -------- | -------------------------------------------- |
-| `repositories`      | The old project concept is renamed to repository across hub, protocol and agent, without its T3 link.  | 7        |                                              |
-| `storage-failures`  | Storage failures stay typed to the edge and every boundary logs. The older code's smaller problems go. | 4, 5     |                                              |
-| `domain-model`      | Projects records facts, in `packages/domain`. Projects is always on.                                   | 1, 5     |                                              |
-| `wire-fixtures`     | Rust and TypeScript check the agent wire types against shared golden messages.                         | 8        |                                              |
-| `e2e`               | The deterministic browser suite runs in CI and covers Projects and History.                            | 8        |                                              |
-| `effect-ui-app`     | An Effect UI shell, router, services and primitives that can host every page.                          | 6        |                                              |
-| `client-api`        | One RPC definition serves the dashboard, CLI and MCP server, with a streamed read.                     | 3, 5     | `domain-model`                               |
-| `t3-apis`           | The T3 Code integration uses only interfaces T3 Code supports. Features that can't are removed.        | 9        | `repositories`, `wire-fixtures`              |
-| `ui-actions`        | The shared action dialogs, branch controls and run progress are Effect UI.                             | 6        | `effect-ui-app`, `repositories`              |
-| `ui-settings-fleet` | Fleet, scanning, cleanup, integration and group settings are Effect UI.                                | 6        | `effect-ui-app`, `repositories`              |
-| `ui-access`         | Authentication, users, account and preferences are Effect UI.                                          | 6        | `effect-ui-app`                              |
-| `projection`        | The hub reads which projects exist from one table in its own transactions.                             | 2        | `client-api`                                 |
-| `cli-app`           | The CLI and MCP server are their own built app with typed errors.                                      | 5        | `client-api`                                 |
-| `ui-projects`       | Projects is split into components, uses a client service and reads from a stream.                      | 5, 6     | `client-api`, `effect-ui-app`                |
-| `ui-repositories`   | The repository grid is Effect UI.                                                                      | 6        | `ui-actions`                                 |
-| `ui-repository`     | The repository panel is Effect UI.                                                                     | 6        | `ui-actions`                                 |
-| `ui-cleanup`        | Cleanup, archive, trash and activity pages are Effect UI.                                              | 6        | `ui-actions`                                 |
-| `ui-t3`             | The T3 Code features that survive are Effect UI.                                                       | 6, 9     | `t3-apis`, `ui-actions`, `ui-settings-fleet` |
-| `ui-flip`           | Effect UI is the only entry. React, TanStack Router and the old pages are deleted.                     | 6        | Every `ui-*` workstream                      |
-| `organisation`      | The remaining moves and names, including `apps/agent` and history owning its tests.                    | 7, 8     | `projection`, `cli-app`                      |
+| Workstream          | Outcome                                                                                                | Findings | Starts after                                           |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------ |
+| `repositories`      | The old project concept is renamed to repository across hub, protocol and agent, without its T3 link.  | 7        |                                                        |
+| `storage-failures`  | Storage failures stay typed to the edge and every boundary logs. The older code's smaller problems go. | 4, 5     |                                                        |
+| `domain-model`      | Projects records facts, in `packages/domain`. Projects is always on.                                   | 1, 5     |                                                        |
+| `wire-fixtures`     | Rust and TypeScript check the agent wire types against shared golden messages.                         | 8        |                                                        |
+| `e2e`               | The deterministic browser suite runs in CI and covers Projects and History.                            | 8        |                                                        |
+| `effect-ui-app`     | An Effect UI shell, router, services and primitives that can host every page.                          | 6        |                                                        |
+| `no-v0`             | Nothing exists to stay compatible with version 0.                                                      | 10       | Wire types wait for `wire-fixtures` and `repositories` |
+| `client-api`        | One RPC definition serves the dashboard, CLI and MCP server, with a streamed read.                     | 3, 5     | `domain-model`                                         |
+| `t3-apis`           | The T3 Code integration uses only interfaces T3 Code supports. Features that can't are removed.        | 9        | `repositories`, `wire-fixtures`                        |
+| `ui-actions`        | The shared action dialogs, branch controls and run progress are Effect UI.                             | 6        | `effect-ui-app`, `repositories`                        |
+| `ui-settings-fleet` | Fleet, scanning, cleanup, integration and group settings are Effect UI.                                | 6        | `effect-ui-app`, `repositories`                        |
+| `ui-access`         | Authentication, users, account and preferences are Effect UI.                                          | 6        | `effect-ui-app`                                        |
+| `projection`        | The hub reads which projects exist from one table in its own transactions.                             | 2        | `client-api`                                           |
+| `cli-app`           | The CLI and MCP server are their own built app with typed errors.                                      | 5        | `client-api`                                           |
+| `ui-projects`       | Projects is split into components, uses a client service and reads from a stream.                      | 5, 6     | `client-api`, `effect-ui-app`                          |
+| `ui-repositories`   | The repository grid is Effect UI.                                                                      | 6        | `ui-actions`                                           |
+| `ui-repository`     | The repository panel is Effect UI.                                                                     | 6        | `ui-actions`                                           |
+| `ui-cleanup`        | Cleanup, archive, trash and activity pages are Effect UI.                                              | 6        | `ui-actions`                                           |
+| `ui-t3`             | The T3 Code features that survive are Effect UI.                                                       | 6, 9     | `t3-apis`, `ui-actions`, `ui-settings-fleet`           |
+| `ui-flip`           | Effect UI is the only entry. React, TanStack Router and the old pages are deleted.                     | 6        | Every `ui-*` workstream                                |
+| `organisation`      | The remaining moves and names, including `apps/agent` and history owning its tests.                    | 7, 8     | `projection`, `cli-app`                                |
 
 A review of the whole branch follows the last merge. It repeats the original review's checks and looks for anything the workstreams missed or introduced.
 
@@ -137,6 +144,7 @@ Workstreams run in parallel, so each owns an area and makes only compile fixes o
 - `domain-model` owns `packages/domain` and the project store. It keeps the current HTTP surface working. `client-api` then owns that surface, the protocol package's API definitions and history's routes.
 - Web workstreams own `apps/web`. Until `ui-flip`, React stays the default entry and new Effect UI files sit beside the React files they replace.
 - `ui-flip` renames `features/privateProjects` to `features/projects` once the old folder is gone.
+- `no-v0` owns releases, images, the Compose files and install instructions. After `wire-fixtures` merges it removes the wire types' tolerance for older peers.
 - `t3-apis` owns the T3 Code integration in the agent, protocol and hub. Page workstreams leave T3 Code interface out, and `ui-t3` adds what survives.
 - Fleet's Effect UI components live in `features/fleet`, one per concern, so its later move changes only routes, navigation and the page container. `ui-projects` extracts Projects' list and panel layout for Fleet to reuse.
 
