@@ -23,7 +23,7 @@ const rpc = (
   payload: readonly unknown[],
   success: readonly unknown[] = [null],
   error: readonly unknown[] = [tag("Unauthorised")],
-) => ({ payload, success, error });
+) => ({ payload, success, error: [...error, tag("StorageUnavailable")] });
 
 const machine = {
   hostname: "fixture.invalid",

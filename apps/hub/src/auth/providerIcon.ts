@@ -7,6 +7,8 @@ import { ProviderIconSource } from "@fleetfrog/protocol/domain/user";
 
 import type { ProviderIcon } from "@fleetfrog/protocol/domain/user";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 export const maximumIconBytes = 256 * 1024;
 
 const iconTypes = [
@@ -155,12 +157,15 @@ export class ProviderIconStore extends Context.Service<
     readonly current: SubscriptionRef.SubscriptionRef<ProviderIcon | null>;
     readonly find: (
       id: string,
-    ) => Effect.Effect<Option.Option<{ readonly mediaType: IconType; readonly data: Uint8Array }>>;
-    readonly replace: (icon: NewProviderIcon | null) => Effect.Effect<void>;
+    ) => Effect.Effect<
+      Option.Option<{ readonly mediaType: IconType; readonly data: Uint8Array }>,
+      StorageError
+    >;
+    readonly replace: (icon: NewProviderIcon | null) => Effect.Effect<void, StorageError>;
     readonly replaceIfCurrent: (
       expected: ProviderIcon | null,
       icon: NewProviderIcon | null,
-    ) => Effect.Effect<void>;
+    ) => Effect.Effect<void, StorageError>;
   }
 >()("fleetfrog/ProviderIconStore") {
   static readonly layer = Layer.effect(this)(
@@ -169,7 +174,6 @@ export class ProviderIconStore extends Context.Service<
 
       const [stored] = yield* sql`select hash, source from provider_icon where id = 1`.pipe(
         Effect.flatMap(decodeRows),
-        Effect.orDie,
       );
 
       const current = yield* SubscriptionRef.make<ProviderIcon | null>(
@@ -202,21 +206,18 @@ export class ProviderIconStore extends Context.Service<
 
       return {
         current,
-        find: Effect.fn("ProviderIconStore.find")(
-          (id) =>
-            sql`select media_type, data from provider_icon where hash = ${id}`.pipe(
-              Effect.flatMap(decodeData),
-              Effect.map(([row]) =>
-                Option.fromUndefinedOr(row).pipe(
-                  Option.map(({ media_type, data }) => ({ mediaType: media_type, data })),
-                ),
+        find: Effect.fn("ProviderIconStore.find")((id) =>
+          sql`select media_type, data from provider_icon where hash = ${id}`.pipe(
+            Effect.flatMap(decodeData),
+            Effect.map(([row]) =>
+              Option.fromUndefinedOr(row).pipe(
+                Option.map(({ media_type, data }) => ({ mediaType: media_type, data })),
               ),
             ),
-          Effect.orDie,
+          ),
         ),
         replace: Effect.fn("ProviderIconStore.replace")(
           (icon) => SubscriptionRef.updateEffect(current, () => save(icon)),
-          Effect.orDie,
           Effect.uninterruptible,
         ),
         replaceIfCurrent: Effect.fn("ProviderIconStore.replaceIfCurrent")(
@@ -226,7 +227,6 @@ export class ProviderIconStore extends Context.Service<
                 ? save(icon).pipe(Effect.map(Option.some))
                 : Effect.succeed(Option.none()),
             ),
-          Effect.orDie,
           Effect.uninterruptible,
         ),
       };

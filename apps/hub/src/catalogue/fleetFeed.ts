@@ -10,14 +10,16 @@ import { CheckoutStore } from "./checkoutStore.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 const settleTime = Duration.millis(150);
 
 export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
-    readonly current: Effect.Effect<Fleet>;
-    readonly watch: Stream.Stream<Fleet>;
+    readonly current: Effect.Effect<Fleet, StorageError>;
+    readonly watch: Stream.Stream<Fleet, StorageError>;
   }
 >()("fleetfrog/FleetFeed") {
   static readonly layer = Layer.effect(this)(
@@ -33,7 +35,7 @@ export class FleetFeed extends Context.Service<
       const current = Effect.all({
         machines: machines.all,
         checkouts: checkouts.all,
-        online: SubscriptionRef.get(sessions.online),
+        online: sessions.online,
         hubVersion: Effect.succeed(agentUpdates.targetVersion),
         updates: SubscriptionRef.get(agentUpdates.updates),
         polling: SubscriptionRef.get(polling.settings),
@@ -46,7 +48,7 @@ export class FleetFeed extends Context.Service<
         watch: Stream.mergeAll(
           [
             Stream.fromPubSub(invalidations),
-            SubscriptionRef.changes(sessions.online).pipe(Stream.as(undefined)),
+            sessions.changes.pipe(Stream.as(undefined)),
             SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
             SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
             SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),

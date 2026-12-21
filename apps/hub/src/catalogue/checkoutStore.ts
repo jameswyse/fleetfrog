@@ -9,6 +9,8 @@ import { JsonColumn } from "../persistence/database.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 const CheckoutJson = JsonColumn(Checkout);
 const encodeCheckout = Schema.encodeSync(CheckoutJson);
 
@@ -25,16 +27,16 @@ const decodeRows = Schema.decodeUnknownEffect(
 export class CheckoutStore extends Context.Service<
   CheckoutStore,
   {
-    readonly all: Effect.Effect<ReadonlyArray<MachineCheckout>>;
+    readonly all: Effect.Effect<ReadonlyArray<MachineCheckout>, StorageError>;
     readonly replace: (inventory: {
       readonly machineId: MachineId;
       readonly checkouts: ReadonlyArray<Checkout>;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly apply: (changes: {
       readonly machineId: MachineId;
       readonly changed: ReadonlyArray<Checkout>;
       readonly removedPaths: ReadonlyArray<string>;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
   }
 >()("fleetfrog/CheckoutStore") {
   static readonly layer = Layer.effect(this)(
@@ -59,48 +61,39 @@ export class CheckoutStore extends Context.Service<
           Effect.map((rows) =>
             rows.map((row) => ({ machineId: row.machine_id, checkout: row.checkout_json })),
           ),
-          Effect.orDie,
         ),
-        replace: Effect.fn("CheckoutStore.replace")(
-          function* ({ machineId, checkouts }) {
-            yield* sql`select id from machines where id = ${machineId} for no key update`;
-            yield* sql`delete from checkouts where machine_id = ${machineId}`;
-            yield* upsert(machineId, checkouts);
-          },
-          sql.withTransaction,
-          Effect.orDie,
-        ),
-        apply: Effect.fn("CheckoutStore.apply")(
-          function* ({ machineId, changed, removedPaths }) {
-            yield* sql`select id from machines where id = ${machineId} for no key update`;
+        replace: Effect.fn("CheckoutStore.replace")(function* ({ machineId, checkouts }) {
+          yield* sql`select id from machines where id = ${machineId} for no key update`;
+          yield* sql`delete from checkouts where machine_id = ${machineId}`;
+          yield* upsert(machineId, checkouts);
+        }, sql.withTransaction),
+        apply: Effect.fn("CheckoutStore.apply")(function* ({ machineId, changed, removedPaths }) {
+          yield* sql`select id from machines where id = ${machineId} for no key update`;
 
-            if (removedPaths.length > 0) {
-              yield* sql`delete from checkouts where machine_id = ${machineId} and ${sql.in("path", removedPaths)}`;
+          if (removedPaths.length > 0) {
+            yield* sql`delete from checkouts where machine_id = ${machineId} and ${sql.in("path", removedPaths)}`;
+          }
+
+          const held = new Set(
+            (yield* sql`select path from checkouts where machine_id = ${machineId}`.pipe(
+              Effect.flatMap(decodePaths),
+            )).map(({ path }) => path),
+          );
+
+          let room = maximumReportedItems - held.size;
+
+          const kept = changed.filter((checkout) => {
+            if (held.has(checkout.path)) {
+              return true;
             }
 
-            const held = new Set(
-              (yield* sql`select path from checkouts where machine_id = ${machineId}`.pipe(
-                Effect.flatMap(decodePaths),
-              )).map(({ path }) => path),
-            );
+            room -= 1;
 
-            let room = maximumReportedItems - held.size;
+            return room >= 0;
+          });
 
-            const kept = changed.filter((checkout) => {
-              if (held.has(checkout.path)) {
-                return true;
-              }
-
-              room -= 1;
-
-              return room >= 0;
-            });
-
-            yield* upsert(machineId, kept);
-          },
-          sql.withTransaction,
-          Effect.orDie,
-        ),
+          yield* upsert(machineId, kept);
+        }, sql.withTransaction),
       };
     }),
   );

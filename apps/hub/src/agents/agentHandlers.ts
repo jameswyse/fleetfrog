@@ -8,6 +8,7 @@ import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { HistoryIngest } from "../history/ingest.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
 import { FolderRequests } from "./folderRequests.ts";
@@ -39,7 +40,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
 
             return yield* sessions.connect({ machineId: id, capabilities });
           }),
-        ),
+        ).pipe(streamStorage),
       Report: ({ report }) =>
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;
@@ -66,7 +67,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
           });
 
           return yield* feed.invalidate;
-        }),
+        }).pipe(rpcStorage),
       HistorySource: (payload) => CurrentMachine.use(({ id }) => history.source(id, payload)),
       HistoryPosition: (payload) => CurrentMachine.use(({ id }) => history.position(id, payload)),
       HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),
@@ -76,7 +77,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
       ReportUsage: ({ usage }) =>
         CurrentMachine.use(({ id }) =>
           machines.recordUsage({ machineId: id, usage }).pipe(Effect.andThen(feed.invalidate)),
-        ),
+        ).pipe(rpcStorage),
       ReportAction: ({ runId, update }) =>
         CurrentMachine.use(({ id }) => {
           if (isActionUpdate(update)) {
@@ -94,8 +95,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
                   output: update.output,
                 }),
               })
-            : Effect.logWarning(`Ignored an action update this hub can't read: ${update._tag}`);
-        }),
+            : Effect.logWarning("Ignored an action update this hub can't read.");
+        }).pipe(rpcStorage),
       ReportFolder: ({ requestId, outcome }) =>
         CurrentMachine.use(({ id }) => folders.answer({ machineId: id, requestId, outcome })),
       ReportInspection: ({ requestId, result }) =>

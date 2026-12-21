@@ -6,6 +6,14 @@ import { Migrator, SqlClient } from "effect/sql";
 
 import { HubConfig } from "../hubConfig.ts";
 import { migrations } from "./migrations/registry.ts";
+import { logStorageFailure } from "./storageFailure.ts";
+
+export class InvalidHubSetup extends Schema.TaggedError<
+  InvalidHubSetup,
+  { readonly brand: unique symbol }
+>()("InvalidHubSetup", {
+  message: Schema.String,
+}) {}
 
 export const migrate = Migrator.make({});
 
@@ -26,7 +34,11 @@ const hubClient = PgClient.layerConfig({
       Effect.flatMap(([row]) =>
         row?.name === "hub"
           ? Effect.void
-          : Effect.die(new Error("Set the hub database role's search_path to hub, public.")),
+          : Effect.fail(
+              new InvalidHubSetup({
+                message: "Set the hub database role's search_path to hub, public.",
+              }),
+            ),
       ),
     ),
   ),
@@ -47,7 +59,7 @@ export const DisposableClient = Layer.unwrap(
     return Layer.effectDiscard(
       SqlClient.SqlClient.use((sql) =>
         Effect.acquireRelease(sql`create schema ${sql(schema)}`, () =>
-          sql`drop schema ${sql(schema)} cascade`.pipe(Effect.orDie),
+          sql`drop schema ${sql(schema)} cascade`.pipe(Effect.catch(logStorageFailure)),
         ),
       ),
     ).pipe(Layer.provideMerge(client));

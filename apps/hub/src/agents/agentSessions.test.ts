@@ -1,4 +1,4 @@
-import { DateTime, Deferred, Effect, Exit, Fiber, Scope, Stream, SubscriptionRef } from "effect";
+import { DateTime, Deferred, Effect, Exit, Fiber, Scope, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
@@ -47,7 +47,7 @@ const connectPairedStudio = AgentSessions.use((sessions) =>
 const connectStudio = pairStudio.pipe(Effect.andThen(connectPairedStudio));
 
 const onlineSession = AgentSessions.use(({ online }) =>
-  SubscriptionRef.get(online).pipe(Effect.map((agents) => agents.get(studio)?.sessionId)),
+  online.pipe(Effect.map((agents) => agents.get(studio)?.sessionId)),
 );
 
 describe("AgentSessions", () => {
@@ -83,7 +83,7 @@ describe("AgentSessions", () => {
         const firstScope = yield* Scope.fork(yield* Scope.Scope);
         const subscribed = yield* Deferred.make<void>();
 
-        const shown = yield* SubscriptionRef.changes(sessions.online).pipe(
+        const shown = yield* sessions.changes.pipe(
           Stream.tap(() => Deferred.succeed(subscribed, undefined)),
           Stream.map((agents) => agents.get(studio)?.sessionId ?? "offline"),
           Stream.take(3),

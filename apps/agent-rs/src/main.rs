@@ -155,6 +155,9 @@ fn pair(arguments: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(pairing::PairError::Refused(message)) => report_failure(&message),
+        Err(pairing::PairError::StorageUnavailable) => report_failure(
+            "The hub couldn't access its data. Get a new pairing code and try again.",
+        ),
         Err(pairing::PairError::InvalidPairingCode) => report_failure(
             "The hub rejected the pairing code. Codes work once and expire after 10 minutes.",
         ),

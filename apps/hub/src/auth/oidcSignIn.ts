@@ -8,6 +8,8 @@ import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 import { UserStore } from "./userStore.ts";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 const sameProvider = Schema.toEquivalence(OidcSettings);
 
 export const OidcIntent = Schema.Literals(["SignIn", "Activate"]);
@@ -71,8 +73,10 @@ function failure(kind: SignInFailure, detail: string) {
 }
 
 function during(intent: OidcIntent) {
-  return Effect.mapError(
-    (error: OidcFailure) => new OidcFailure({ kind: error.kind, detail: error.detail, intent }),
+  return Effect.mapError((error: OidcFailure | StorageError) =>
+    error._tag === "OidcFailure"
+      ? new OidcFailure({ kind: error.kind, detail: error.detail, intent })
+      : error,
   );
 }
 
@@ -83,13 +87,13 @@ export class OidcSignIn extends Context.Service<
     readonly start: (request: {
       readonly intent: OidcIntent;
       readonly redirect: string;
-    }) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure>;
+    }) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure | StorageError>;
     readonly finish: (callback: { readonly url: string }) => Effect.Effect<
       {
         readonly token: string;
         readonly redirect: string;
       },
-      OidcFailure,
+      OidcFailure | StorageError,
       DashboardSessions
     >;
   }

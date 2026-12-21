@@ -43,6 +43,7 @@ import type {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
 export type DashboardClient = RpcClient.FromGroup<
   typeof DashboardRpcs,
@@ -50,6 +51,7 @@ export type DashboardClient = RpcClient.FromGroup<
 >;
 
 export type DashboardError =
+  | StorageUnavailable
   | MachineNotFound
   | RepositoryNotFound
   | NothingToRun
@@ -234,6 +236,7 @@ export type HubResult<A> =
 const unreachable = "Can't reach the hub right now. Try again once it reconnects.";
 
 const failureMessages = {
+  StorageUnavailable: "The hub couldn't access its data. Try again.",
   MachineNotFound: "That machine is no longer paired.",
   RepositoryNotFound: "That repository is no longer on any machine.",
   NothingToRun: "There's nothing to run. The checkouts may have moved since the last scan.",

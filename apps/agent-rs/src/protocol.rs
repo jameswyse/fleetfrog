@@ -7,6 +7,13 @@ use crate::time::Utc;
 
 pub type Count = u64;
 
+#[derive(Deserialize)]
+#[serde(tag = "_tag")]
+pub enum PairingFailure {
+    InvalidPairingCode,
+    StorageUnavailable,
+}
+
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Tier {
@@ -1125,7 +1132,7 @@ pub struct HistoryKey {
 }
 
 impl AgentRequest {
-    pub fn message(self, id: u64) -> serde_json::Value {
+    pub fn message(&self, id: u64) -> serde_json::Value {
         let mut message = serde_json::json!(self);
         message["_tag"] = "Request".into();
         message["id"] = id.into();

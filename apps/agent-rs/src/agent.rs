@@ -272,14 +272,15 @@ impl Session {
                         ),
                         output: Vec::new(),
                     };
-                    let reported = self
-                        .client
-                        .call(AgentRequest::ReportAction { run_id, update })
-                        .await;
-
-                    if let Err(error) = reported {
-                        log::warning("Could not report a skipped run", error);
-                    }
+                    let client = self.client.clone();
+                    self.track(tokio::spawn(async move {
+                        if let Err(error) = client
+                            .call(AgentRequest::ReportAction { run_id, update })
+                            .await
+                        {
+                            log::warning("Could not report a skipped run", error);
+                        }
+                    }));
                 }
 
                 return;
@@ -402,6 +403,7 @@ impl Session {
     }
 
     async fn shut_down(&self) {
+        self.client.stop_retries.cancel();
         if let Some(timers) = self.schedule.lock().unwrap().timers.take() {
             timers.abort();
         }
@@ -532,16 +534,15 @@ async fn run_session(config: &AgentConfig, stopping: &crate::process::Cancel) ->
                 {
                     warn_if_unreadable(&current);
 
-                    if let Err(error) = client
+                    match client
                         .call(AgentRequest::Advertise {
                             capabilities: current.clone(),
                         })
                         .await
                     {
-                        log::warning("Could not advertise the policy", error);
+                        Ok(_) => advertised = current,
+                        Err(error) => log::warning("Could not advertise the policy", error),
                     }
-
-                    advertised = current;
                 }
 
                 tokio::time::sleep(HEARTBEAT).await;

@@ -14,7 +14,6 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 const denied = new ProjectError({ reason: "Denied" });
-const unavailable = new ProjectError({ reason: "Unavailable" });
 
 const decodeSources = Schema.decodeUnknownEffect(HistorySources);
 
@@ -160,10 +159,7 @@ export const manageHistory = Effect.fnUntraced(function* (
 
     case "Sources":
       return yield* sql`select id,project,machine,folder,repository,tool,active and machine is not null as active from history_sources
-   where owner=${owner}`.pipe(
-        Effect.flatMap(decodeSources),
-        Effect.catchTag("SchemaError", () => Effect.fail(unavailable)),
-      );
+   where owner=${owner}`.pipe(Effect.flatMap(decodeSources));
 
     default: {
       const _exhaustive: never = input;
