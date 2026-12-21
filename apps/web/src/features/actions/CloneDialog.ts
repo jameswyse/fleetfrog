@@ -1,0 +1,198 @@
+import { Schema } from "effect";
+import { Component, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+
+import { suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
+import { Fleet, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { checkoutPaths, cloneBlocker } from "./actionAvailability.ts";
+import { ActionEvents, ActionForm, formMessages, ready, submission } from "./ActionForm.ts";
+import { draftFromSuggestion, draftPath, draftProblem } from "./cloneDestinationDraft.ts";
+import { CloneDestinationField, destinationRef } from "./CloneDestinationField.ts";
+import { StartBatch, startBatch } from "./StartBatch.ts";
+
+const Props = Schema.Struct({ fleet: Fleet, repository: Repository });
+const Draft = Schema.Struct({ root: Schema.String, name: Schema.String });
+
+const Message = UiSchema.TaggedEnum({
+  ...formMessages,
+  CheckedMachine: { id: MachineId, checked: Schema.Boolean },
+  ChangedDestination: { id: MachineId, draft: Draft },
+});
+
+const Model = Schema.Struct({
+  ...submission,
+  error: Schema.Union([submission.error, Schema.String]),
+  chosen: Schema.Array(MachineId),
+  drafts: Schema.Record(Schema.String, Draft),
+  problems: Schema.Record(Schema.String, Schema.String),
+});
+
+function destinations({ fleet, repository }: typeof Props.Type) {
+  const holders = new Set(repository.checkouts.map(({ machineId }) => machineId));
+
+  return fleet.machines
+    .filter(({ id }) => !holders.has(id))
+    .map((machine) => {
+      const suggestion = suggestCloneDestination({
+        repository,
+        target: machine,
+        machines: fleet.machines,
+        occupied: checkoutPaths(fleet.repositories, machine.id),
+      });
+
+      const rootMissing =
+        suggestion?.root.status === "Missing" || suggestion?.root.status === "NotFolder";
+
+      return {
+        machine,
+        blocked: cloneBlocker(machine),
+        draft: draftFromSuggestion({ machine, suggestion, repositoryName: repository.name }),
+        warning:
+          suggestion !== null && rootMissing
+            ? `Its folder ${suggestion.root.path} doesn't exist. Choose another destination or fix the folder on the Machines page.`
+            : null,
+      };
+    });
+}
+
+export const CloneDialog = Html.component({
+  name: "CloneDialog",
+  props: Props,
+  model: Model,
+  message: Message,
+  events: ActionEvents,
+  restore: false,
+})
+  .make({
+    init: ($) => ({
+      ...ready,
+      chosen: [],
+      drafts: Object.fromEntries(
+        destinations($.props).map(({ machine, draft }) => [machine.id, draft]),
+      ),
+      problems: {},
+    }),
+    update: {
+      Closed: ($) => $.emit(ActionEvents.Closed()),
+      CheckedMachine: ($, { id, checked }) =>
+        $.evolve({
+          chosen: (chosen) => (checked ? [...chosen, id] : chosen.filter((other) => other !== id)),
+        }),
+      ChangedDestination: ($, { id, draft }) =>
+        $.evolve({ drafts: (drafts) => ({ ...drafts, [id]: draft }) }),
+      Submitted: ($) => {
+        if ($.model.pending) {
+          return $.model;
+        }
+
+        const { fleet, repository } = $.props;
+
+        const targets = destinations($.props)
+          .filter(({ machine, blocked }) => blocked === null && $.model.chosen.includes(machine.id))
+          .map(({ machine, draft }) => ({ machine, draft: $.model.drafts[machine.id] ?? draft }));
+
+        const problems = targets.flatMap(({ machine, draft }) => {
+          const problem = draftProblem({ machine, draft, repositories: fleet.repositories });
+
+          return problem === null ? [] : [[machine.id, problem] as const];
+        });
+
+        const first = problems[0];
+
+        if (first !== undefined) {
+          return $.evolve({ problems: Object.fromEntries(problems), error: null }).run(
+            HtmlCommand.focus(destinationRef.at(`destination-${first[0]}`), () => Component.noop),
+          );
+        }
+
+        const [head, ...rest] = targets.map(({ machine, draft }) => ({
+          machineId: machine.id,
+          destination: draftPath(draft),
+        }));
+
+        if (head === undefined) {
+          return $.evolve({ problems: {}, error: "Choose at least one machine to clone onto." });
+        }
+
+        return $.evolve({ pending: true, error: null, problems: {} }).run(
+          startBatch({ _tag: "Clone", repositoryKey: repository.key, targets: [head, ...rest] }),
+        );
+      },
+      Started: ($, { batchId }) => $.emit(ActionEvents.Started({ batchId })),
+      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+    },
+    view: (h, model) => {
+      const { repository } = h.props;
+      const candidates = destinations(h.props);
+      const count = model.chosen.length;
+
+      return ActionForm(h, {
+        ...model,
+        title: `Clone ${repository.label}`,
+        label: candidates.length === 0 ? null : count > 1 ? `Clone to ${count} machines` : "Clone",
+        onClose: Message.Closed(),
+        onSubmit: Message.Submitted(),
+        submitOnEnter: true,
+        body:
+          candidates.length === 0
+            ? [h.p(`Every paired machine already has ${repository.label}.`)]
+            : [
+                h.p(
+                  "Clones the default branch into a new folder. The folder must be inside one of the machine's repository folders.",
+                ),
+                h.fieldset.class("min-w-0 space-y-3").children(
+                  h.legend
+                    .class("mb-2 font-medium")
+                    .children(`Machines without ${repository.label}`),
+                  candidates.map(({ machine, blocked, warning, draft }) => {
+                    const { id } = machine;
+                    const checked = model.chosen.includes(id);
+                    const problem = model.problems[id];
+                    const inputId = `destination-${id}`;
+
+                    return h.div
+                      .key(id)
+                      .class("rounded-md border border-line px-3 py-2.5")
+                      .children(
+                        h.label.class("flex items-center gap-2").children(
+                          h.input
+                            .attr("type", "checkbox")
+                            .checked(checked)
+                            .disabled(blocked !== null)
+                            .on("change", ({ checked: selected }) =>
+                              Message.CheckedMachine({ id, checked: selected }),
+                            )
+                            .class("size-4 accent-accent"),
+                          h.span.class("font-medium").children(machineLabel(machine)),
+                          blocked !== null &&
+                            h.span.class("text-ink-muted").children(`· ${blocked}`),
+                        ),
+                        blocked === null &&
+                          warning !== null &&
+                          h.p.class("mt-1 ms-6 text-changes").children(warning),
+                        checked &&
+                          h.div.class("mt-2 ms-6").children(
+                            CloneDestinationField(h, {
+                              id: inputId,
+                              label: "Destination",
+                              machine,
+                              value: model.drafts[id] ?? draft,
+                              errorId: problem === undefined ? undefined : `${inputId}-error`,
+                              onChange: (next) => Message.ChangedDestination({ id, draft: next }),
+                            }),
+                            problem !== undefined &&
+                              h.p
+                                .attr("id", `${inputId}-error`)
+                                .class("mt-1 text-danger")
+                                .children(problem),
+                          ),
+                      );
+                  }),
+                ),
+              ],
+      });
+    },
+  })
+  .pipe(Component.provide(StartBatch.layer));
