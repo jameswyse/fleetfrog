@@ -1,0 +1,135 @@
+import { GitBranch, Trash2 } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+
+import { hiddenTrashReason, machineBlocker } from "../../actions/actionAvailability.ts";
+import { BranchState } from "../../branches/BranchState.ts";
+import {
+  branchesInOtherWorktrees,
+  recentFirst,
+  tidyCandidates,
+} from "../../branches/branchTidying.ts";
+import { ListSection, shortListInCard } from "./ListSection.ts";
+import { ShortList } from "./ShortList.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { CloneOutline } from "../../projects/workingTrees.ts";
+
+function branchTidying({
+  repository,
+  machine,
+  clone,
+  ignoredBranches,
+}: {
+  readonly ignoredBranches: ReadonlyArray<string>;
+  readonly repository: Repository;
+  readonly machine: Machine;
+  readonly clone: CloneOutline;
+}) {
+  const { anchor } = clone;
+
+  if (
+    anchor === null ||
+    hiddenTrashReason(repository, machine, anchor.checkout) !== null ||
+    machineBlocker(machine, "DeleteBranches") !== null
+  ) {
+    return null;
+  }
+
+  const tidying = tidyCandidates({
+    checkout: anchor.checkout,
+    git: anchor.git,
+    inOtherWorktrees: branchesInOtherWorktrees({
+      repository,
+      machineId: machine.id,
+      checkout: anchor.checkout,
+    }),
+    ignoredBranches,
+  });
+
+  return { ...anchor, candidates: tidying.candidates };
+}
+
+export function ParkedBranches<M>(
+  h: Html.H<M>,
+  {
+    onTidy,
+    repository,
+    machine,
+    clone,
+    ignoredBranches,
+  }: {
+    readonly ignoredBranches: ReadonlyArray<string>;
+    readonly repository: Repository;
+    readonly machine: Machine;
+    readonly clone: CloneOutline;
+    readonly onTidy:
+      | ((
+          anchor: NonNullable<CloneOutline["anchor"]>,
+          selection: { initiallyChosen?: ReadonlyArray<string> },
+        ) => M)
+      | null;
+  },
+) {
+  const tidying =
+    onTidy === null ? null : branchTidying({ repository, machine, clone, ignoredBranches });
+
+  const merged = clone.anchor?.checkout.github?.mergedPullRequests ?? [];
+  const deletable = new Set(tidying?.candidates.map(({ name }) => name));
+
+  if (clone.parked.length + clone.unreportedBranches === 0) {
+    return null;
+  }
+
+  return ListSection(h, {
+    title: "Other branches",
+    count: clone.parked.length + clone.unreportedBranches,
+    action:
+      onTidy !== null &&
+      tidying !== null &&
+      tidying.candidates.length > 0 &&
+      h.button
+        .attr("type", "button")
+        .on("click", onTidy(tidying, {}))
+        .class("rounded px-1.5 py-0.5 text-xs font-medium text-accent-text hover:bg-fill")
+        .children("Tidy branches…"),
+    children: [
+      (clone.main === null || clone.main.git === null) &&
+        h.p
+          .class("px-2 py-1.5 text-xs text-ink-muted")
+          .children(
+            "FleetFrog can't see which branch this clone's main checkout has, so one of these may be checked out there.",
+          ),
+      ShortList(h, {
+        items: clone.parked.toSorted(recentFirst),
+        total: clone.parked.length + clone.unreportedBranches,
+        noun: "branches",
+        ...shortListInCard,
+        render: (branch) =>
+          h.li
+            .key(branch.name)
+            .class("flex min-h-8 items-center gap-2.5 rounded-lg ps-2 pe-0.5 text-sm hover:bg-fill")
+            .children(
+              Icon(h, GitBranch, "shrink-0 text-ink-muted"),
+              h.span.class("min-w-0 flex-1 truncate font-mono text-[13px]").children(branch.name),
+              BranchState(h, { branch, merged }),
+              onTidy !== null && tidying !== null && deletable.has(branch.name)
+                ? h.button
+                    .attr("type", "button")
+                    .on("click", onTidy(tidying, { initiallyChosen: [branch.name] }))
+                    .attr("aria-label", `Delete ${branch.name}…`)
+                    .attr("title", "Delete…")
+                    .class(
+                      "grid size-7 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface hover:text-danger",
+                    )
+                    .children(Icon(h, Trash2, "size-3.5"))
+                : h.span.attr("aria-hidden", "true").class("size-7 shrink-0"),
+            ),
+        key: "branches:" + clone.path,
+      }),
+    ],
+  });
+}

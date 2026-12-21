@@ -1,0 +1,253 @@
+import { Schema } from "effect";
+import { Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { folderName } from "#/ui/folderName.ts";
+import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import { hiddenTrashReason, machineBlocker } from "../../actions/actionAvailability.ts";
+import { CheckoutActionProps, submission, ready } from "../../actions/ActionForm.ts";
+import { StartBatch, batchResults, startBatch } from "../../actions/StartBatch.ts";
+import { TidyBranchesDialog } from "../../branches/TidyBranchesDialog.ts";
+import { CleanUpWorktreesDialog } from "../../cleanup/CleanUpWorktreesDialog.ts";
+import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
+import { ReviewProps } from "../../cleanup/worktreeReview.ts";
+import { cellFor } from "../../projects/cellSummary.ts";
+import { outlineCell, workingTreesOf, type CloneOutline } from "../../projects/workingTrees.ts";
+import { panelQueries, canRun, runsOf } from "./panelQueries.ts";
+import { ParkedBranches } from "./ParkedBranches.ts";
+import { StashesSection } from "./StashesSection.ts";
+import { SuggestedActions } from "./SuggestedActions.ts";
+import { WorkingTreeOutline } from "./WorkingTreeOutline.ts";
+
+const paths = { path: Schema.String };
+const IgnoredBranches = Schema.Array(Schema.String);
+
+const Group = Schema.Struct({
+  clone: Schema.String,
+  kind: Schema.Literals(["Finished", "RemoteGone"]),
+  open: Schema.Boolean,
+});
+
+const Dialog = Schema.TaggedUnion({
+  Remove: { mainPath: Schema.String, worktree: Schema.String },
+  CleanUp: { worktrees: ReviewProps.fields.worktrees },
+  Tidy: {
+    checkout: CheckoutActionProps.fields.checkout,
+    git: CheckoutActionProps.fields.git,
+    ignoredBranches: IgnoredBranches,
+    initiallyChosen: Schema.optionalKey(Schema.Array(Schema.String)),
+  },
+});
+
+const TreeEvents = UiSchema.TaggedEnum({ ChosePath: paths });
+
+const TreeMessage = UiSchema.TaggedEnum({
+  ...batchResults,
+  RequestedPull: paths,
+  ChosePath: paths,
+  CollapsedTree: {},
+  ChangedPath: {},
+  ToggledGroup: Group.fields,
+  OpenedDialog: { dialog: Dialog },
+  ClosedDialog: {},
+});
+
+function finishedWorktrees(
+  clones: ReadonlyArray<CloneOutline>,
+  repository: Repository,
+  machine: Machine,
+) {
+  return clones.flatMap((clone) =>
+    clone.anchor === null || hiddenTrashReason(repository, machine, clone.anchor.checkout) !== null
+      ? []
+      : clone.linked.flatMap(({ path, branch, git, lifecycle }) =>
+          lifecycle._tag !== "Finished" ||
+          branch === null ||
+          git === null ||
+          git.lastCommit === null
+            ? []
+            : [{ mainPath: clone.path, path, branch, sha: git.lastCommit.sha }],
+        ),
+  );
+}
+
+const expanded = { collapsed: false, groups: [] };
+
+export const WorkingTreesTab = Html.component({
+  name: "WorkingTreesTab",
+  props: Schema.Struct({
+    repository: Repository,
+    machine: Machine,
+    receivedAt: Schema.DateTimeUtc,
+    ignoredBranches: IgnoredBranches,
+    selectedPath: Schema.String,
+  }),
+  model: Schema.Struct({
+    ...submission,
+    collapsed: Schema.Boolean,
+    groups: Schema.Array(Group),
+    dialog: Schema.NullOr(Dialog),
+  }),
+  queries: panelQueries,
+  message: TreeMessage,
+  events: TreeEvents,
+  restore: false,
+})
+  .make({
+    init: () => ({ ...ready, ...expanded, dialog: null }),
+    onPropsChange: (next, prev) =>
+      next.selectedPath !== prev.selectedPath ? TreeMessage.ChangedPath() : undefined,
+    update: {
+      ChangedPath: ($) => $.evolve(expanded),
+      ChosePath: ($, { path }) => $.evolve(expanded).emit(TreeEvents.ChosePath({ path })),
+      CollapsedTree: ($) => $.evolve({ collapsed: true }),
+      ToggledGroup: ($, { clone, kind, open }) =>
+        $.evolve({
+          groups: (groups) => [
+            ...groups.filter((group) => group.clone !== clone || group.kind !== kind),
+            { clone, kind, open },
+          ],
+        }),
+      OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
+      ClosedDialog: ($) => $.evolve({ dialog: null }),
+      RequestedPull: ($, { path }) =>
+        $.model.pending
+          ? $.model
+          : $.evolve({ pending: true, error: null }).run(
+              startBatch({
+                _tag: "Pull",
+                scope: { _tag: "Checkout", machineId: $.props.machine.id, path },
+              }),
+            ),
+      Started: ($) => $.evolve(ready),
+      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+    },
+    view: (h, model) => {
+      const { machine, repository, selectedPath, ignoredBranches } = h.props;
+      const cell = cellFor(repository, machine.id);
+
+      if (cell === null) {
+        return h.div;
+      }
+
+      const clones = outlineCell({ entries: cell.entries, ignoredBranches });
+      const treeCount = clones.flatMap(workingTreesOf).length;
+      const mayRemove = canRun(h.queries.session, "RemoveWorktree");
+      const mayDelete = canRun(h.queries.session, "DeleteBranches");
+
+      const canClean =
+        mayRemove &&
+        mayDelete &&
+        machineBlocker(machine, "RemoveWorktree") === null &&
+        machineBlocker(machine, "DeleteBranches") === null;
+
+      const finished = finishedWorktrees(clones, repository, machine);
+
+      const cleanUp = (worktrees: typeof finished) =>
+        canClean && worktrees.length > 0
+          ? {
+              count: worktrees.length,
+              onPress: TreeMessage.OpenedDialog({ dialog: { _tag: "CleanUp", worktrees } }),
+            }
+          : null;
+
+      const expandedPath = model.collapsed ? null : selectedPath;
+      const choose = (path: string) => TreeMessage.ChosePath({ path });
+      const { dialog } = model;
+      const close = () => TreeMessage.ClosedDialog();
+
+      return h.div.class("space-y-5").children(
+        SuggestedActions(h, {
+          machine,
+          clones,
+          onChoosePath: choose,
+          cleanUp: cleanUp(finished),
+          runs: runsOf(h.queries.runs),
+          pending: model.pending,
+          failure: model.error?.message ?? null,
+          onPull: (path) => TreeMessage.RequestedPull({ path }),
+        }),
+        clones.map((clone) =>
+          h.div
+            .key(clone.path)
+            .class("space-y-5")
+            .children(
+              WorkingTreeOutline(h, {
+                receivedAt: h.props.receivedAt,
+                repository,
+                machine,
+                clone,
+                title:
+                  clones.length > 1
+                    ? `Clone in ${folderName(clone.path)}`
+                    : treeCount > 1
+                      ? "Working trees"
+                      : null,
+                selectedPath,
+                expandedPath,
+                groupOverrides: (kind) =>
+                  model.groups.find((group) => group.clone === clone.path && group.kind === kind)
+                    ?.open,
+                onTogglePath: (path) =>
+                  path === expandedPath ? TreeMessage.CollapsedTree() : choose(path),
+                onToggleGroup: (kind, open) =>
+                  TreeMessage.ToggledGroup({ clone: clone.path, kind, open }),
+                onChoosePath: choose,
+                onCleanUp:
+                  cleanUp(finished.filter((tree) => tree.mainPath === clone.path))?.onPress ?? null,
+                onRemove: mayRemove
+                  ? (target) => TreeMessage.OpenedDialog({ dialog: { _tag: "Remove", ...target } })
+                  : null,
+              }),
+              ParkedBranches(h, {
+                repository,
+                machine,
+                clone,
+                ignoredBranches,
+                onTidy: mayDelete
+                  ? ({ checkout, git }, selection) =>
+                      TreeMessage.OpenedDialog({
+                        dialog: {
+                          _tag: "Tidy",
+                          checkout,
+                          git,
+                          ignoredBranches,
+                          ...selection,
+                        },
+                      })
+                  : null,
+              }),
+              clone.anchor !== null &&
+                clone.anchor.git.stashes.total > 0 &&
+                StashesSection(h, {
+                  key: clone.anchor.checkout.path,
+                  props: { repository, machine, ...clone.anchor },
+                }),
+            ),
+        ),
+        dialog !== null &&
+          Dialog.match(dialog, {
+            CleanUp: ({ worktrees }) =>
+              CleanUpWorktreesDialog(h, {
+                key: "cleanup",
+                props: { machine, worktrees, finished },
+                onEmit: { Closed: close },
+              }),
+            Remove: ({ mainPath, worktree }) =>
+              RemoveWorktreeDialog(h, {
+                key: "remove",
+                props: { machine, mainPath, worktree, discardUnavailable: null },
+                onEmit: { Closed: close, Started: close },
+              }),
+            Tidy: (props) =>
+              TidyBranchesDialog(h, {
+                key: "tidy",
+                props: { ...props, repository, machine },
+                onEmit: { Closed: close, Started: close },
+              }),
+          }),
+      );
+    },
+  })
+  .pipe(Component.provide(StartBatch.layer));

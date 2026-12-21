@@ -1,0 +1,328 @@
+import { Effect, Layer, Stream } from "effect";
+import { HtmlLocator, HtmlScene, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { Hub, HubRequestUnconfirmed, LiveRuns } from "#/rpc/Hub.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
+import { admin as account } from "#/rpc/testDashboard.ts";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import {
+  checkoutWith,
+  machine,
+  mainGit,
+  featureCheckout,
+  repository,
+  fleet,
+} from "../../actions/testActionTargets.ts";
+import { CurrentLayout, RepositoryLayoutService } from "../../projects/RepositoryLayoutService.ts";
+import { PanelEvents } from "./CellPanel.ts";
+import { focusPanel } from "./PanelHeader.ts";
+import { RepositoryPanel } from "./RepositoryPanel.ts";
+
+const admin = {
+  _tag: "Open",
+  preferences: defaultPreferences,
+  repositoryLayout: unsavedRepositoryLayout,
+} as const;
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const selection = { repository: repository.key, machine: machine.id };
+
+const props = {
+  selection,
+  fleet,
+  receivedAt: machine.pairedAt,
+  path: null,
+  tab: "working-trees",
+} as const;
+
+const layer = Layer.mergeAll(
+  LiveRuns.toLayer(() => Stream.make({ active: [], activeBatches: [], latest: [] })),
+  CurrentSession.toLayer(() => Stream.make(admin)),
+  CurrentLayout.toLayer(() => Stream.make(unsavedRepositoryLayout.layout)),
+  Layer.mock(RepositoryLayoutService, {}),
+  Layer.mock(Hub, { write: () => Effect.fail(new HubRequestUnconfirmed({})) }),
+).pipe(Layer.provideMerge(TestHost.layer()));
+
+test("the fleet overview selects a changed checkout and the repository lists the same machine", () => {
+  const changed = {
+    ...repository,
+    checkouts: [
+      {
+        machineId: machine.id,
+        checkout: checkoutWith({ ...mainGit, untracked: { items: ["todo"], total: 1 } }),
+      },
+    ],
+  };
+
+  const snapshot = { ...fleet, repositories: [changed] };
+  const overview = HtmlScene.start(RepositoryPanel, { ...props, fleet: snapshot, selection: null });
+  overview
+    .loaded("session", admin)
+    .loaded("runs", { active: [], latest: [], activeBatches: [] })
+    .click(button(/shop.*studio/))
+    .emitted(PanelEvents.Selected(selection));
+
+  const across = HtmlScene.start(RepositoryPanel, {
+    ...props,
+    fleet: snapshot,
+    selection: { ...selection, machine: null },
+  });
+
+  across
+    .loaded("session", admin)
+    .loaded("runs", { active: [], latest: [], activeBatches: [] })
+    .expectMount(focusPanel({ target: "Heading" }))
+    .click(button(/studio/))
+    .emitted(PanelEvents.Selected(selection));
+  assert(across.query(Locator.text("Default branch")));
+  across.click(button("Close")).emitted(PanelEvents.Closed());
+});
+
+test("removed repositories explain the missing selection and only admins can follow an archived one", () => {
+  const scene = HtmlScene.start(RepositoryPanel, {
+    ...props,
+    fleet: { ...fleet, repositories: [] },
+  });
+
+  assert(scene.query(Locator.text("Repository not found")));
+
+  const archived = HtmlScene.start(RepositoryPanel, {
+    ...props,
+    fleet: { ...fleet, repositories: [], archive: [repository] },
+  });
+
+  const link = HtmlLocator.role("link", { name: "See the archive" });
+  assert(archived.query(Locator.text("Repository archived")));
+  assert.equal(archived.query(link), undefined);
+  archived.loaded("session", admin);
+  assert.equal(archived.get(link).attrs?.href, "/cleanup/archive");
+});
+
+test(
+  "checkout tabs and breadcrumbs report the route changes to the page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RepositoryPanel, props);
+      yield* play.click(button(/^feature/));
+      assert.equal(play.root.get(HtmlLocator.role("tabpanel")).attrs?.tabindex, undefined);
+      yield* play.focus(HtmlLocator.role("tab", { name: "Working trees" }));
+      yield* play.press("ArrowRight");
+      yield* play.click(button("shop"));
+      yield* play.click(button("Close"));
+      assert.deepEqual(play.root.emitted, [
+        PanelEvents.ChosePath({ path: featureCheckout.path }),
+        PanelEvents.ChoseTab({ tab: "about" }),
+        PanelEvents.Selected({ repository: repository.key, machine: null }),
+        PanelEvents.Closed(),
+      ]);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "About shows the clone and worktree folders instead of checkout actions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RepositoryPanel, { ...props, tab: "about" });
+      yield* play.expect(Locator.text("Matches this machine's last fetch")).toExist();
+      yield* play.expect(Locator.text("shop-feature")).toExist();
+      assert.equal(play.root.query(button("Fetch")), undefined);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "an unconfirmed fetch shows the hub's warning and leaves the action available for manual retry",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RepositoryPanel, props);
+      yield* play.click(button("Fetch"));
+      yield* play.expect(Locator.text(new HubRequestUnconfirmed({}).message)).toExist();
+      assert.equal(play.root.get(button("Fetch")).attrs?.disabled, undefined);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "linked-only clones keep parked branches visible and withhold every way to delete them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const linked = {
+        ...repository,
+        checkouts: [
+          {
+            machineId: machine.id,
+            checkout: checkoutWith(
+              { ...mainGit, untracked: { items: ["todo"], total: 1 } },
+              featureCheckout.path,
+              featureCheckout.worktree,
+            ),
+          },
+        ],
+      };
+
+      const play = yield* HtmlPlay.make(RepositoryPanel, {
+        ...props,
+        fleet: { ...fleet, repositories: [linked] },
+      });
+
+      yield* play.expect(Locator.text("local", { exact: true })).toExist();
+      assert.equal(play.root.query(button("Tidy branches…")), undefined);
+      yield* play.expect(button(/^Delete /)).toBeAbsent();
+      yield* play.click(button("More actions for this checkout"));
+      assert.equal(play.root.get(button("Discard changes…")).attrs?.disabled, "");
+      yield* play.expect(Locator.text("so the Trash couldn't show what you discard")).toExist();
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "deleting one parked branch selects only that branch for confirmation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(RepositoryPanel, props);
+      yield* play.click(button("Delete local…"));
+      yield* play.expect(button("Delete 1 branch")).toExist();
+      assert(HtmlLocator.checked(play.root.get(HtmlLocator.role("checkbox", { name: /^local/ }))));
+      yield* play.click(button("Cancel"));
+      yield* play.expect(button("Delete 1 branch")).toBeAbsent();
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "cancelling a discard restores focus to the checkout menu",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const changed = checkoutWith({ ...mainGit, untracked: { items: ["new-file"], total: 1 } });
+
+      const play = yield* HtmlPlay.make(RepositoryPanel, {
+        ...props,
+        fleet: {
+          ...fleet,
+          repositories: [
+            { ...repository, checkouts: [{ machineId: machine.id, checkout: changed }] },
+          ],
+        },
+      });
+
+      const trigger = button("More actions for this checkout");
+      yield* play.click(trigger);
+      yield* play.click(button("Discard changes…"));
+      yield* play.expect(Locator.text("new-file")).toExist();
+      yield* play.click(button("Cancel"));
+      yield* play.expect(trigger).toBeFocused();
+      assert.equal(play.root.query(HtmlLocator.role("dialog")), undefined);
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "expanding a capped stash list reveals the last reported stash and counts the ones still missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const items = Array.from({ length: 10 }, (_, index) => ({
+        index,
+        message: `Change ${index}`,
+        sha: `tip-${index}`,
+      }));
+
+      const checkout = checkoutWith({ ...mainGit, stashes: { items, total: 12 } });
+
+      const play = yield* HtmlPlay.make(RepositoryPanel, {
+        ...props,
+        fleet: {
+          ...fleet,
+          repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout }] }],
+        },
+      });
+
+      const last = button(/^Drop stash 9,/);
+      yield* play.expect(last).toBeAbsent();
+      yield* play.click(button("Show 2 more stashes"));
+      yield* play.expect(last).toExist();
+      yield* play.expect(Locator.text("2 more stashes not listed")).toExist();
+      yield* play.click(last);
+      assert(play.root.query(button("Drop 1 stash")));
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "a signed-in user can run Git actions but cannot discard, tidy or drop stashes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const checkout = checkoutWith({
+        ...mainGit,
+        untracked: { items: ["modified"], total: 1 },
+        stashes: { items: [{ index: 0, message: "WIP", sha: "abc" }], total: 1 },
+      });
+
+      const play = yield* HtmlPlay.make(RepositoryPanel, {
+        ...props,
+        fleet: {
+          ...fleet,
+          repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout }] }],
+        },
+      });
+
+      yield* play.expect(button("Fetch")).toExist();
+      yield* play.expect(button("Stash")).toExist();
+      yield* play.expect(Locator.text("WIP")).toExist();
+      assert.equal(
+        play.root.query(
+          button(
+            /^(More actions for this checkout|Tidy branches|Delete |Drop |Remove the worktree)/,
+          ),
+        ),
+        undefined,
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          layer,
+          CurrentSession.toLayer(() =>
+            Stream.make({
+              ...admin,
+              _tag: "SignedIn",
+              methods: { passwords: true, provider: null, tailscale: null },
+              user: { ...account, role: "user" },
+            }),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+test(
+  "a staged deletion and its untracked replacement are both visible",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const checkout = checkoutWith({
+        ...mainGit,
+        changed: {
+          items: [{ path: "report.txt", originalPath: null, staged: "D", unstaged: "." }],
+          total: 1,
+        },
+        untracked: { items: ["report.txt"], total: 1 },
+      });
+
+      const play = yield* HtmlPlay.make(RepositoryPanel, {
+        ...props,
+        fleet: {
+          ...fleet,
+          repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout }] }],
+        },
+      });
+
+      assert(play.root.query(Locator.attr("title", "deleted, staged")));
+      yield* play.expect(Locator.attr("title", "untracked")).toExist();
+    }).pipe(Effect.provide(layer)),
+  ),
+);
