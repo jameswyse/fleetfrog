@@ -10,7 +10,6 @@
   "noUpdateNotifier": true,
   "tasks": {
     "build": {
-      "env": ["VITE_FLEETFROG_RELEASE_VERSION"],
       "dependsOn": ["^transit", "typegen"],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -97,7 +96,6 @@
         "$TURBO_ROOT$/docs/**",
         "$TURBO_ROOT$/tools/**",
         "$TURBO_ROOT$/scripts/**",
-        "$TURBO_ROOT$/compose*.yaml",
         "$TURBO_ROOT$/.github/**",
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/pnpm-workspace.yaml",

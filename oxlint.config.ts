@@ -9,7 +9,7 @@ const config = createLintConfig({
   node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],
   effect: true,
-  env: ["apps/web/src/features/settings/fleet/agentInstaller.ts", "tools/e2e/**", "tools/demo/**"],
+  env: ["tools/e2e/**", "tools/demo/**"],
   boundaries: [
     {
       files: ["packages/protocol/src/**"],

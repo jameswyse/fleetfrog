@@ -7,134 +7,53 @@ FleetFrog is a self-hosted dashboard for the computers you develop on. An agent 
 
 From the dashboard you can also fetch, pull and clone repositories on any machine.
 
-FleetFrog is in early beta, so expect rough edges and breaking changes between 0.x versions. Sign-in is off until you [turn it on](#sign-in), so until then run the hub only on a network you trust.
+FleetFrog v1 runs on a private Linux host. The hub, dashboard and agents use the same release. Start with a new database and pair each machine afresh.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.webp">
   <img alt="The FleetFrog dashboard. Repositories run down the side and five machines across the top, and each cell shows a checkout's branch, uncommitted changes and commits to push or pull. A side panel summarises the fleet." src="docs/images/screenshot-light.webp">
 </picture>
 
-The demo and Compose instructions below use FleetFrog 0.11 with SQLite. For v1, follow the [PostgreSQL hosting guide](docs/hosting.md) or [run a development hub](#develop). Keep your existing SQLite volume separate.
-
 ## Try the demo
 
-To look around before you install anything, run the hub in demo mode. It shows five simulated machines and their repositories, and fetching, pulling, cloning and the other actions change the simulated repositories. The hub keeps nothing and doesn't accept agents in demo mode.
+From this checkout, use pnpm 12.24.0, Rustup and Docker to run a simulated fleet with a temporary PostgreSQL database.
 
 ```sh
-docker run --rm -p 7420:7420 -e FLEETFROG_DEMO=1 ghcr.io/jameswyse/fleetfrog-hub:0.11
+pnpm install --frozen-lockfile
+pnpm demo
 ```
 
-Open `http://localhost:7420`.
+Open the address the command prints. You can fetch, pull and clone without changing real repositories. The demo rejects agent connections. Press Ctrl+C to stop it and discard the database.
 
 ## Run the hub
 
-The hub serves the dashboard and runs in Docker. Its image is published for `linux/amd64` and `linux/arm64`. Download the Compose file and start it:
-
-```sh
-curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.yaml
-docker compose up -d
-```
-
-Or run the image directly:
-
-```sh
-docker run -d --name fleetfrog-hub --restart unless-stopped \
-  -p 7420:7420 -p 7421:7421 -v fleetfrog-data:/data \
-  ghcr.io/jameswyse/fleetfrog-hub:0.11
-```
-
-Open `http://<hub-address>:7420`. Agents connect on port `7421` over TLS using a certificate the hub generates on first start. The database and certificate live in the `fleetfrog-data` volume.
-
-| Variable                     | Default       | Purpose                                                                                                                          |
-| ---------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `FLEETFROG_DASHBOARD_PORT`   | `7420`        | Dashboard and its WebSocket.                                                                                                     |
-| `FLEETFROG_AGENT_PORT`       | `7421`        | Agent pairing and connections.                                                                                                   |
-| `FLEETFROG_AGENT_TLS`        | `self-signed` | Set to `none` when a reverse proxy terminates TLS for agents.                                                                    |
-| `FLEETFROG_AGENT_URL`        | unset         | The agent URL to put in pairing strings when it differs from the dashboard's host.                                               |
-| `FLEETFROG_TAILSCALE_SOCKET` | unset         | The socket of a Tailscale sidecar whose Serve settings give agents the hub's tailnet address.                                    |
-| `FLEETFROG_DASHBOARD_SOCKET` | unset         | A Unix socket the dashboard also listens on, for Tailscale Serve, which Tailscale sign-in needs.                                 |
-| `FLEETFROG_HOST`             | unset         | The address both ports listen on, such as `127.0.0.1` behind a reverse proxy on the same host. Unset listens on every interface. |
-| `FLEETFROG_DATA_DIR`         | `data`        | Where the database and certificate are stored. The image uses `/data`.                                                           |
-| `FLEETFROG_AUTH_MODE`        | unset         | Set to `none` for lockout recovery before the first private write.                                                               |
-| `FLEETFROG_DEMO`             | unset         | Set to `1` to show a simulated fleet instead of your machines. The hub keeps nothing and doesn't accept agents.                  |
-
-Compose defaults to `0.11` so updates stay on the SQLite release line. Set `FLEETFROG_VERSION` to a full version such as `0.11.4` to pin the hub to that patch.
-
-## Run on Tailscale
-
-If your machines use Tailscale, the hub can run on your tailnet instead of your local network. Laptops then reach it from anywhere, and nothing on the hub's host is open to the local network. [`compose.tailscale.yaml`](compose.tailscale.yaml) adds a Tailscale container that joins your tailnet as `fleetfrog`. Its Tailscale Serve settings put the dashboard at `https://fleetfrog.<tailnet>.ts.net` and agent connections on port 8443 of the same name, both using the certificate Tailscale issues for that name. The hub reads those settings, so pairing codes point agents at the tailnet address, and people on your tailnet can [sign in through Tailscale](#sign-in). The container needs Tailscale 1.98 or later, which the `latest` image has.
-
-In the Tailscale admin console, turn on MagicDNS and HTTPS certificates under **DNS**, and create an auth key under **Settings › Keys**. Then download the file as your Compose file and start it:
-
-```sh
-curl -fsSL -o compose.yaml https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.tailscale.yaml
-TS_AUTHKEY=tskey-auth-… docker compose up -d
-```
-
-The container needs the auth key only on its first start, because it keeps its Tailscale state in the `tailscale-state` volume. Without a key, `docker compose logs tailscale` shows a link to sign it in. The first visit to the dashboard can take a few seconds while Tailscale fetches the certificate.
-
-Each machine you pair needs Tailscale signed in to the same tailnet. On macOS, Local Network privacy can stop the agent's launchd service from reaching a hub at a local network address, and tailnet addresses avoid that.
-
-Starting this file in the folder that ran `compose.yaml` keeps the hub's data, because both use the `fleetfrog-data` volume. Agents paired with the old address must pair again, and you can then remove their old machines from **Settings › Fleet**.
+Follow the [hosting guide](docs/hosting.md) to install the hub, Projects runner and PostgreSQL 17 on a dedicated single-node Docker Swarm. Start the services privately, then publish the dashboard through an HTTPS proxy and allow paired machines to reach the agent port. The hub image alone can't run the stack.
 
 ## Sign in
 
-A new hub has sign-in off, so anyone who can reach the dashboard port can use all of it. That suits a private network, or a proxy that signs people in first, such as Pangolin. To turn sign-in on, open **Settings › Authentication**, where each way of signing in has its own switch. People can use any of them that are on.
+Sign in with the owner email and password you supplied at installation. Add accounts under **Settings › Authentication › Users**.
 
-- **Email and password.** You set your own email and password as you turn it on. Add everyone else under **Settings › Authentication › Users**, where admins also change roles and set new passwords.
-- **OpenID Connect.** A provider such as Authentik signs people in. Create an OAuth2/OpenID provider for FleetFrog as a confidential client, and register the redirect URI that **Settings › Authentication › OpenID Connect** shows, which is the dashboard's URL followed by `/auth/oidc/callback`. Enter the provider's issuer URL, client ID and client secret, and save; the hub checks that the provider answers. If sign-in was off, you then sign in through the provider once, which turns it on and keeps you an admin.
-- **Tailscale.** With the hub on your tailnet as [Run on Tailscale](#run-on-tailscale) describes, people who open the dashboard at its Tailscale address sign in as their Tailscale account, with one click. Turn it on from that address, which makes your own Tailscale account an admin.
+To use an OpenID Connect provider such as Authentik, create a confidential client and register the redirect URI shown under **Settings › Authentication › OpenID Connect**. Enter the issuer URL, client ID and client secret there and save.
 
 The sign-in button shows the icon from the provider's website, such as your Authentik branding, or one you upload. People who sign in through the provider get an account on their first sign-in, or take over the account with their email. While the provider is on, their name and picture come from it. An admin group, if you set one, makes its members admins and everyone else users at each sign-in, and a required group lets only its members sign in. Both read the `groups` claim.
 
-People who sign in through Tailscale get an account on their first sign-in as users, or take over the account with their Tailscale login as its email. Tailscale Serve tells the hub who each person is. The hub trusts that only on the socket Serve reaches it through, because other tailnet machines can connect to its ports directly.
-
-FleetFrog won't let you lock yourself out. Turning a way of signing in off needs another that's on and works for your account: a password, or having signed in through the provider or Tailscale. Turning sign-in on from off, or turning a way of signing in off, signs everyone else out.
-
 Admins can use everything. Users can see everything and fetch, pull, clone, switch and stash, but can't use Cleanup, cleanup actions or Settings. Activity shows who started each action and made each change.
 
-A session lasts 30 days from the last visit. Behind a reverse proxy that serves the dashboard over HTTPS, have it send `X-Forwarded-Proto: https`, so the session cookie is marked secure. Before the first private write, you can recover from lockout by setting `FLEETFROG_AUTH_MODE=none` and restarting the hub. Remove the override after recovery. Once an owner starts a private write, including issuing a client grant, the hub records the Projects store and refuses to start with sign-in off.
+A session lasts 30 days from the last visit.
+
+Once an owner starts a private write, including issuing a client grant, the hub records the Projects store and refuses to start with sign-in off.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
 ## Add a machine
 
-The agent is a single binary for Linux on x86-64 or ARM, and for macOS on Apple silicon. It needs Git, and it reads pull requests through the GitHub CLI when `gh` is signed in. Install the agent version that matches your hub. For the SQLite hub above, run this on each machine.
+The agent runs on Linux on x86-64 or ARM64 and on macOS on Apple silicon. It needs Git and reads pull requests through the GitHub CLI when `gh` is signed in.
 
-```sh
-curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
-```
-
-The script downloads the agent for your system, checks it against the release's checksums, whose signature it checks with `ssh-keygen` from OpenSSH, and installs it at `~/.local/bin/fleetfrog`. Set `FLEETFROG_VERSION` to install a particular release, or `FLEETFROG_INSTALL_DIR` to install it elsewhere.
-
-In the dashboard, open **Settings › Fleet**, choose **Pair a machine** and create a pairing code. Run the command it shows on the new machine, then start the agent as a service:
-
-```sh
-fleetfrog pair ffp1_…
-fleetfrog service install
-```
-
-Pairing checks the hub's certificate against the fingerprint in the pairing string before sending anything. `service install` keeps the agent running as a systemd user service on Linux or a launchd agent on macOS. On Linux, run `loginctl enable-linger` to keep it running while you are logged out. `fleetfrog run` runs the agent in the foreground and `fleetfrog status` shows how it is paired.
+Open **Settings › Fleet › Pair a machine**. Follow the [pairing steps](docs/hosting.md#pair-a-machine) to install the matching agent and start its service. The installer needs curl and OpenSSH's `ssh-keygen`. It checks the signed checksums and installs the binary at `~/.local/bin/fleetfrog`. Set `FLEETFROG_INSTALL_DIR` to install it elsewhere.
 
 ## Update
 
-Older Compose files use `latest`, which stays on SQLite. Moving to PostgreSQL requires a [separate installation](docs/hosting.md).
-
-Update the hub before the agents, because an older hub can't read every report from a newer agent.
-
-```sh
-docker compose pull && docker compose up -d
-```
-
-Then update the agents to the hub's version. The hub and agents share one version number, and an agent only ever updates to the version its hub runs. In the dashboard, **Settings › Fleet** marks each machine whose agent is behind and has a button that updates them all. A machine's own page updates just that one. On a machine itself, run:
-
-```sh
-fleetfrog update
-```
-
-It asks the hub for its version, lists the agent's changes since the installed version and asks before updating. Pass `--yes` to skip the question. It downloads the release, checks it against the release's signed checksums, replaces the agent and restarts its service. Each [release](https://github.com/jameswyse/fleetfrog/releases) lists what changed.
-
-Agents from 0.1.0 and earlier can't update themselves, so run the install script again on those machines once. An agent built from source updates with Git instead.
+[Back up and upgrade the installation](docs/hosting.md#upgrade-within-v1), reload the dashboard and install the same release on each machine. The installer replaces the binary. [Restart each affected instance](docs/hosting.md#update-the-agents) so it runs the new version.
 
 ## Actions
 
@@ -174,13 +93,11 @@ apps/agent-rs/dist/fleetfrog --version
 
 A build from source never updates itself, so a release can't replace your own changes. Pull and build again to update it.
 
-The published Compose setup uses SQLite. To run this v1 checkout, follow [Develop](#develop) and use a separate PostgreSQL database.
-
 ## Develop
 
 Install Git, [pnpm](https://pnpm.io/installation) 12.24.0, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent-rs/rust-toolchain.toml`.
 
-For v1, start with a fresh PostgreSQL 17 database. Keep the old SQLite volume and agent credentials separate. As the database administrator, run these commands in the new database using `psql`. The password prompt keeps the password out of shell history.
+Start with a fresh PostgreSQL 17 database. As the database administrator, run these commands in the new database using `psql`. The password prompt keeps the password out of shell history.
 
 ```sql
 CREATE EXTENSION pg_trgm;
@@ -192,11 +109,9 @@ ALTER ROLE fleetfrog_hub SET search_path = hub, public;
 
 Set `FLEETFROG_DATABASE_URL` in your environment to the PostgreSQL URL for that role and database. The hub runs migrations on startup. For a temporary fleet, skip database setup and run `pnpm dev:demo` in place of `pnpm dev`. The demo, hub tests, screenshots and end-to-end tests start a private `postgres:17` container through Docker and discard it when they finish.
 
-Clone the repository and start the hub, dashboard and website:
+From your v1 checkout, start the hub, dashboard and website.
 
 ```sh
-git clone https://github.com/jameswyse/fleetfrog.git
-cd fleetfrog
 pnpm install
 pnpm dev
 ```
@@ -211,7 +126,7 @@ To populate the dashboard, build the native agent in another terminal:
 pnpm --filter @fleetfrog/agent-rs build
 ```
 
-In the dashboard, open **Settings › Fleet › Pair a machine** and create a pairing code. Replace `<pairing-string>` below with the code:
+In the dashboard, open **Settings › Fleet › Pair a machine** and create a pairing code. Use only the part of the pairing command beginning with `ffp1_` in place of `<pairing-string>`.
 
 ```sh
 export FLEETFROG_INSTANCE=dev
