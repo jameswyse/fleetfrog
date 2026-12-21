@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { fleet, machine } from "#/features/actions/testActionTargets.ts";
 import {
   CurrentPreferences,
   PreferencesService,
@@ -55,9 +56,17 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
     CurrentPolling.toLayer(() => Stream.never),
     SavePolling.toLayer(() => Effect.void),
-    LiveFleet.toLayer(() => Stream.never),
+    LiveFleet.toLayer(() =>
+      Stream.make({
+        status: "Live" as const,
+        snapshot: { fleet, receivedAt: machine.pairedAt },
+        outdated: false,
+      }).pipe(Stream.concat(Stream.never)),
+    ),
     LiveRuns.toLayer(() => Stream.never),
-    CurrentLayout.toLayer(() => Stream.never),
+    CurrentLayout.toLayer(() =>
+      Stream.make(unsavedRepositoryLayout.layout).pipe(Stream.concat(Stream.never)),
+    ),
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
   const context = yield* Layer.build(services);

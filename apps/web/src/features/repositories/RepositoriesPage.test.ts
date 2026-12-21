@@ -1,0 +1,280 @@
+import { Effect, Exit, Queue, Layer, Stream, SubscriptionRef } from "effect";
+import { Router } from "effect/ui";
+import { HtmlPlay, HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { TestHost, Locator, Story } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute } from "#/app/routes.ts";
+import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
+import { admin } from "#/rpc/testDashboard.ts";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import {
+  RepositoryGroupId,
+  defaultRepositoryLayout,
+  unsavedRepositoryLayout,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { fleet, machine, repository } from "../actions/testActionTargets.ts";
+import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+import { testLayoutDashboard } from "../projects/testLayoutDashboard.ts";
+import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
+import { EscapeSelection, RepositoriesPage } from "./RepositoriesPage.ts";
+import { RepositoryGrid } from "./RepositoryGrid.ts";
+import { RepositoryToolbar } from "./RepositoryToolbar.ts";
+
+const route = AppRoute.Repositories({
+  search: {
+    q: "shop",
+    repo: repository.key,
+    machine: machine.id,
+    path: "/work/shop",
+    tab: "about",
+    filter: "changes",
+  },
+});
+
+const live = {
+  status: "Live" as const,
+  snapshot: { fleet, receivedAt: machine.pairedAt },
+  outdated: false,
+};
+
+const session = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
+
+test("clearing search or filters replaces just that search parameter, closing drops all detail parameters", () => {
+  const start = () =>
+    Story.start(RepositoriesPage, { route })
+      .loaded("hub", live)
+      .loaded("layout", defaultRepositoryLayout)
+      .loaded("session", { ...session, _tag: "Open" });
+
+  const cleared = start().send({ _tag: "Filtered", filter: "all" });
+  assert.deepEqual(cleared.pending[0]?.command.args, {
+    route,
+    patch: { filter: undefined },
+    history: "replace",
+    scroll: false,
+  });
+  const searched = start().send({ _tag: "Searched", query: "" });
+  assert.deepEqual(searched.pending[0]?.command.args, {
+    route,
+    patch: { q: undefined },
+    history: "replace",
+    scroll: false,
+  });
+  const closed = start().send({ _tag: "Closed" });
+  assert.deepEqual(closed.pending[0]?.command.args, {
+    route,
+    patch: { repo: undefined, machine: undefined, path: undefined, tab: undefined },
+    history: "push",
+    scroll: false,
+  });
+});
+
+test("returning from a full-screen checkout restores the previous cell on history navigation", () => {
+  const grid = AppRoute.Repositories({ search: { q: "shop" } });
+
+  const scene = HtmlScene.start(RepositoriesPage, { route: grid })
+    .loaded("hub", live)
+    .loaded("layout", defaultRepositoryLayout)
+    .loaded("session", { ...session, _tag: "Open" })
+    .mediaQuery("(width < 64rem)", true)
+    .props({ route: AppRoute.Repositories({ search: { repo: repository.key } }) })
+    .props({ route })
+    .expectMount(EscapeSelection({}));
+
+  assert.equal(scene.pending.length, 0);
+  scene.props({ route: grid });
+  assert.deepEqual(scene.pending[0]?.command.args, {
+    selection: { repository: repository.key, machine: machine.id },
+  });
+});
+
+test("the toolbar and grid navigate independently, resetting the checkout path on selection", () => {
+  const emptyRoute = AppRoute.Repositories({ search: {} });
+
+  const start = () =>
+    HtmlScene.start(RepositoriesPage, { route: emptyRoute })
+      .loaded("hub", live)
+      .loaded("layout", defaultRepositoryLayout)
+      .loaded("session", { ...session, _tag: "Open" });
+
+  const searched = start().childEmit(RepositoryToolbar, "toolbar", {
+    _tag: "Searched",
+    query: "api",
+  });
+
+  assert.match(searched.pending[0]?.command.args, { history: "replace", patch: { q: "api" } });
+
+  const filtered = start().childEmit(RepositoryToolbar, "toolbar", {
+    _tag: "Filtered",
+    filter: "out-of-sync",
+  });
+
+  assert.match(filtered.pending[0]?.command.args, {
+    history: "replace",
+    patch: { filter: "out-of-sync" },
+  });
+
+  const selected = start().childEmit(RepositoryGrid, "grid", {
+    _tag: "Selected",
+    selection: { repository: repository.key, machine: null },
+    history: "push",
+  });
+
+  assert.deepEqual(selected.pending[0]?.command.args, {
+    route: emptyRoute,
+    history: "push",
+    scroll: false,
+    patch: { repo: repository.key, machine: undefined, path: undefined },
+  });
+  assert.deepEqual(selected.pending[1]?.command.args, {
+    selection: { repository: repository.key, machine: null },
+  });
+  assert(selected.query(Locator.attr("data-fills-viewport")));
+});
+
+test("empty states distinguish connection loss, missing machines, and restricted access", () => {
+  const scene = HtmlScene.start(RepositoriesPage, { route });
+  assert(scene.query(Locator.text("Connecting to the hub")));
+  scene.loaded("hub", { status: "Reconnecting", snapshot: null, outdated: false });
+  assert(scene.query(Locator.text("Can't reach the hub")));
+  scene
+    .loaded("hub", {
+      ...live,
+      snapshot: { ...live.snapshot, fleet: { ...fleet, machines: [], repositories: [] } },
+    })
+    .loaded("session", { _tag: "Open", ...session });
+  const pair = HtmlLocator.role("link", { name: "Pair a machine" });
+  assert.equal(scene.get(pair).attrs?.href, "/settings/fleet/pair");
+  scene.loaded("session", {
+    ...session,
+    _tag: "SignedIn",
+    methods: { passwords: true, provider: null, tailscale: null },
+    user: { ...admin, role: "user" },
+  });
+  assert.equal(scene.query(pair), undefined);
+  assert(scene.query(Locator.text("Once an admin")));
+  scene.loaded("hub", {
+    ...live,
+    snapshot: { ...live.snapshot, fleet: { ...fleet, repositories: [] } },
+  });
+  assert(scene.query(Locator.text("Loading your fleet.")));
+});
+
+test(
+  "removing the last repository retains empty groups and the group save result",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const emptyRoute = AppRoute.Repositories({ search: {} });
+      const updates = yield* SubscriptionRef.make(live);
+
+      const group = {
+        id: RepositoryGroupId.make("aaaaaaaa-0000-4000-8000-000000000001"),
+        name: "Tools",
+        repositories: [],
+      };
+
+      const { service, requests, write } = yield* testLayoutDashboard({
+        ...defaultRepositoryLayout,
+        groups: [group],
+      });
+
+      const services = yield* Layer.build(
+        Layer.mergeAll(
+          Router.memory({ routes: AppRoute, url: "/" }),
+          CurrentSession.toLayer(() => Stream.never),
+          LiveFleet.toLayer(() => SubscriptionRef.changes(updates)),
+          LiveRuns.toLayer(() => Stream.never),
+          Layer.mock(Hub, {}),
+          CurrentLayout.layer.pipe(
+            Layer.provideMerge(Layer.succeed(RepositoryLayoutService, service)),
+          ),
+        ).pipe(Layer.provideMerge(TestHost.layer())),
+      );
+
+      const play = yield* HtmlPlay.make(RepositoriesPage, { route: emptyRoute }).pipe(
+        Effect.provide(services),
+      );
+
+      const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+      yield* play.click(button("Actions for shop"));
+      yield* play.click(button("New group…"));
+      const name = HtmlLocator.role("textbox", { name: "Name" });
+      yield* play.type(name, "Draft");
+      yield* play.click(button("Create group"));
+      const request = yield* Queue.take(requests);
+      yield* SubscriptionRef.set(updates, {
+        ...live,
+        snapshot: { ...live.snapshot, fleet: { ...fleet, repositories: [] } },
+      });
+      yield* Effect.yieldNow;
+      yield* play.expect(Locator.text("Waiting for the first scan")).toExist();
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* play.expect(Locator.text("may have applied")).toExist();
+      assert.equal(HtmlLocator.value(play.root.get(name)), "Draft");
+      yield* play.click(button("Cancel"));
+      yield* play.click(button("Actions for Tools"));
+      yield* play.expect(button("Edit group…")).toExist();
+    }),
+  ),
+);
+
+test("panel selection pushes a new target while tabs and working trees replace the current entry", () => {
+  const open = () =>
+    HtmlScene.start(RepositoriesPage, { route })
+      .loaded("hub", live)
+      .loaded("layout", defaultRepositoryLayout)
+      .loaded("session", { _tag: "Open", ...session })
+      .expectMount(EscapeSelection({}));
+
+  const selected = open().childEmit(RepositoryPanel, "panel", {
+    _tag: "Selected",
+    repository: repository.key,
+    machine: null,
+  });
+
+  assert.deepEqual(selected.pending[0]?.command.args, {
+    route,
+    history: "push",
+    patch: { repo: repository.key, machine: undefined, path: undefined },
+    scroll: false,
+  });
+  assert.deepEqual(selected.pending[1]?.command.args, {
+    selection: { repository: repository.key, machine: null },
+  });
+  const path = open().childEmit(RepositoryPanel, "panel", { _tag: "ChosePath", path: "/src/shop" });
+  assert.deepEqual(path.pending[0]?.command.args, {
+    route,
+    history: "replace",
+    patch: { path: "/src/shop", tab: undefined },
+    scroll: false,
+  });
+
+  const trees = open().childEmit(RepositoryPanel, "panel", {
+    _tag: "ChoseTab",
+    tab: "working-trees",
+  });
+
+  assert.deepEqual(trees.pending[0]?.command.args, {
+    route,
+    history: "replace",
+    patch: { tab: undefined },
+    scroll: false,
+  });
+  const about = open().childEmit(RepositoryPanel, "panel", { _tag: "ChoseTab", tab: "about" });
+  assert.deepEqual(about.pending[0]?.command.args, {
+    route,
+    history: "replace",
+    patch: { tab: "about" },
+    scroll: false,
+  });
+});

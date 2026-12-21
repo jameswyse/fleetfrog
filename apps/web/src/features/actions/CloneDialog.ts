@@ -9,29 +9,38 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { checkoutPaths, cloneBlocker } from "./actionAvailability.ts";
 import { ActionEvents, ActionForm, formMessages, ready, submission } from "./ActionForm.ts";
-import { draftFromSuggestion, draftPath, draftProblem } from "./cloneDestinationDraft.ts";
+import {
+  DestinationDraft,
+  draftFromSuggestion,
+  draftPath,
+  draftProblem,
+  staleRootProblem,
+} from "./cloneDestinationDraft.ts";
 import { CloneDestinationField, destinationRef } from "./CloneDestinationField.ts";
 import { StartBatch, startBatch } from "./StartBatch.ts";
 
-const Props = Schema.Struct({ fleet: Fleet, repository: Repository });
-const Draft = Schema.Struct({ root: Schema.String, name: Schema.String });
+const Props = Schema.Struct({ fleet: Fleet, repository: Schema.NullOr(Repository) });
 
 const Message = UiSchema.TaggedEnum({
   ...formMessages,
   CheckedMachine: { id: MachineId, checked: Schema.Boolean },
-  ChangedDestination: { id: MachineId, draft: Draft },
-  AcceptedFolder: { id: MachineId, draft: Draft },
+  ChangedDestination: { id: MachineId, draft: DestinationDraft },
+  AcceptedFolder: { id: MachineId, draft: DestinationDraft },
 });
 
 const Model = Schema.Struct({
   ...submission,
   error: Schema.Union([submission.error, Schema.String]),
   chosen: Schema.Array(MachineId),
-  drafts: Schema.Record(Schema.String, Draft),
+  drafts: Schema.Record(Schema.String, DestinationDraft),
   problems: Schema.Record(Schema.String, Schema.String),
 });
 
 function destinations({ fleet, repository }: typeof Props.Type) {
+  if (repository === null) {
+    return [];
+  }
+
   const holders = new Set(repository.checkouts.map(({ machineId }) => machineId));
 
   return fleet.machines
@@ -97,7 +106,7 @@ export const CloneDialog = Html.component({
           problems: (problems) => Record.remove(problems, id),
         }).run(HtmlCommand.focus(destinationRef.at(`destination-${id}`), () => Component.noop)),
       Submitted: ($) => {
-        if ($.model.pending) {
+        if ($.model.pending || $.props.repository === null) {
           return $.model;
         }
 
@@ -110,9 +119,7 @@ export const CloneDialog = Html.component({
         const problems = targets.flatMap(({ machine, draft }) => {
           const problem =
             draftProblem({ machine, draft, repositories: fleet.repositories }) ??
-            (machine.discoveryRoots.some(({ path }) => path === draft.root)
-              ? null
-              : "Choose a repository folder. The previous folder is no longer listed on this machine.");
+            staleRootProblem(machine, draft);
 
           return problem === null ? [] : [[machine.id, problem] as const];
         });
@@ -143,6 +150,18 @@ export const CloneDialog = Html.component({
     },
     view: (h, model) => {
       const { repository } = h.props;
+
+      if (repository === null) {
+        return ActionForm(h, {
+          ...model,
+          title: "Clone repository",
+          label: null,
+          onClose: Message.Closed(),
+          onSubmit: Message.Submitted(),
+          body: [h.p("This repository is no longer in the fleet.")],
+        });
+      }
+
       const candidates = destinations(h.props);
       const count = selectedDestinations(candidates, model.chosen).length;
 

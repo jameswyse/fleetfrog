@@ -19,6 +19,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { checkoutWith, fleet, machine, mainGit, repository } from "../actions/testActionTargets.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
+import { RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActions } from "./RepositoryActions.ts";
 
 const props = { fleet, repository };
@@ -50,7 +51,11 @@ function layer(changes: RepositoryLayout[], hub?: Pick<Hub["Service"], "request"
 }
 
 test("repeat fetches submit a single batch for the chosen repository and dismissal returns focus", () => {
-  const story = Story.start(RepositoryActions, props).loaded("layout", layout);
+  const story = Story.start(RepositoryActionMenu, { ...props, active: false }).loaded(
+    "layout",
+    layout,
+  );
+
   story
     .send({ _tag: "RequestedFetch" })
     .keepPending(StartBatch)
@@ -60,10 +65,7 @@ test("repeat fetches submit a single batch for the chosen repository and dismiss
     )
     .fail(StartBatch, error);
   assert.equal(story.model.pending, false);
-  story
-    .send({ _tag: "Opened", dialog: { _tag: "Pull", key: repository.key } })
-    .send({ _tag: "Closed" });
-  assert.equal(story.model.dialog, null);
+  story.props({ ...props, active: true }).props({ ...props, active: false });
   assert.match(story.pending[0]?.command.args, { ref: { key: "Repository actions" } });
   story.resolve(HtmlCommand.Focus, { found: true });
 });
@@ -91,7 +93,7 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "New group…" }));
       yield* play.expect(Locator.text("1 selected")).toExist();
       yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      yield* play.expect(trigger).toBeFocused();
     }),
   ),
 );

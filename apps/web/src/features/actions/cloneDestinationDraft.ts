@@ -1,12 +1,18 @@
+import { Schema } from "effect";
+
 import { expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
 
 import { cloneDestinationProblem } from "./actionAvailability.ts";
 
 import type { DiscoveryRoot, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-export interface DestinationDraft {
-  readonly root: string;
-  readonly name: string;
+export const DestinationDraft = Schema.Struct({ root: Schema.String, name: Schema.String });
+export type DestinationDraft = typeof DestinationDraft.Type;
+
+export function staleRootProblem(machine: Machine, draft: DestinationDraft) {
+  return machine.discoveryRoots.some(({ path }) => path === draft.root)
+    ? null
+    : "Choose a repository folder. The previous folder is no longer listed on this machine.";
 }
 
 const trailingSlashes = /\/+$/;
