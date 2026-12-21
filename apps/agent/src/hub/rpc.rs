@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use aws_lc_rs::rand::SecureRandom;
 use futures_util::{SinkExt, StreamExt};
-use ring::rand::SecureRandom;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
@@ -79,7 +79,7 @@ struct TraceParent {
 impl TraceParent {
     fn new() -> Option<Self> {
         let mut bytes = [0; 24];
-        ring::rand::SystemRandom::new().fill(&mut bytes).ok()?;
+        aws_lc_rs::rand::SystemRandom::new().fill(&mut bytes).ok()?;
         let (trace, span) = bytes.split_at(16);
         if trace == [0; 16] || span == [0; 8] {
             return None;

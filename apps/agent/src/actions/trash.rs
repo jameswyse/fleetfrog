@@ -1,6 +1,6 @@
 //! The checkout trash, and deleting checkouts for good.
 
-use ring::rand::SecureRandom;
+use aws_lc_rs::rand::SecureRandom;
 
 use crate::git::{self, CheckoutLocation};
 use crate::inspect::{Fetch, checkout_contents, inspect_checkout};
@@ -20,7 +20,7 @@ use super::moves::{WhenTaken, movable_problem, perform_checkout_move, plan_check
 pub fn random_uuid() -> String {
     let mut bytes = [0u8; 16];
 
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut bytes)
         .expect("the system has randomness");
     bytes[6] = (bytes[6] & 0x0f) | 0x40;

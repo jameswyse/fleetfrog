@@ -153,7 +153,7 @@ backup_apps() {
   stop_apps
   storage backup "$backup/storage"
   docker image save "$(cat "$state/image")" > "$backup/hub.tar"
-  docker image save "$runner" node:26.13.1-trixie-slim > "$backup/runner.tar"
+  docker image save "$runner" node:26.15.1-trixie-slim > "$backup/runner.tar"
   manifest > "$backup/checksums"
   cp "$backup/checksums" "$state/backup"
   echo "Application backup complete. Keep the source offline until you choose which installation to start."

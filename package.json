@@ -36,37 +36,37 @@
     "verify:uncached": "pnpm verify --force"
   },
   "devDependencies": {
-    "@ai-sdk/openai": "4.0.125",
-    "@changesets/changelog-github": "2.0.0",
-    "@changesets/cli": "3.1.0",
-    "@e2e-dev/web": "0.17.0",
+    "@ai-sdk/openai": "4.0.143",
+    "@changesets/changelog-github": "2.0.1",
+    "@changesets/cli": "3.2.0",
+    "@e2e-dev/web": "0.17.2",
     "@effect/tsgo": "catalog:",
-    "@fontsource-variable/inter": "5.3.0",
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@jameswyse/oxc-config": "4.0.0",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@jameswyse/oxc-config": "4.1.1",
     "@types/node": "catalog:",
-    "ai": "7.0.184",
-    "e2e": "0.25.0",
+    "ai": "7.1.9",
+    "e2e": "0.26.1",
     "effect": "catalog:",
     "husky": "9.1.7",
     "lint-staged.sh": "0.6.9",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "playwright": "1.65.1",
-    "tsrs": "7.1.0-beta.tsrs6",
-    "turbo": "2.11.13",
+    "tsrs": "7.1.0",
+    "turbo": "2.11.17",
     "typescript": "catalog:"
   },
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "12.24.0"
+      "version": "12.30.1"
     },
     "runtime": {
       "name": "node",
-      "version": "26.13.1",
+      "version": "26.15.1",
       "onFail": "download"
     }
   },
-  "packageManager": "pnpm@12.24.0"
+  "packageManager": "pnpm@12.30.1"
 }

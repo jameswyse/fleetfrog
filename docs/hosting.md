@@ -4,7 +4,7 @@ Use a fresh, dedicated Linux machine and a private, single-node Docker Swarm. St
 
 ## Prepare the manager
 
-Use Git, Docker 29 with Buildx, Bash, GNU coreutils, OpenSSL, `flock`, Rustup and pnpm 12.24.0. The manager must already exist, use a dedicated Unix socket other than `/run/docker.sock` and have no workloads, secrets or volumes. Never initialise Swarm on a shared host.
+Use Git, Docker 29 with Buildx, Bash, GNU coreutils, OpenSSL, `flock`, Rustup and pnpm 12.30.1. The manager must already exist, use a dedicated Unix socket other than `/run/docker.sock` and have no workloads, secrets or volumes. Never initialise Swarm on a shared host.
 
 Choose a [v1 release](https://github.com/jameswyse/fleetfrog/releases) and clone its tag. Replace `1.0.0` with the full release number. Keep the checkout for backups and recovery. For an unreleased revision, start from a clean checkout and use the source build below.
 
@@ -26,7 +26,7 @@ export DOCKER_HOST="${SOURCE:?Select the dedicated manager}"
 export FLEETFROG_STATE="${PRIVATE:?Choose private storage}/source"
 pnpm install --frozen-lockfile
 pnpm exec docker pull postgres:17
-pnpm exec docker pull node:26.13.1-trixie-slim
+pnpm exec docker pull node:26.15.1-trixie-slim
 ```
 
 For a release, pull the image for the checked-out tag. The installer reads the local `fleetfrog-hub:v1` tag and records the image ID.
@@ -115,10 +115,11 @@ If resuming the source, run `start`, verify it and then `publish`.
 
 ## Upgrade within v1
 
-Take a stopped backup with the installed checkout. Keep that checkout for recovery. Leave the services stopped and use a clean checkout of the new version on the same machine, with the same manager and installation directory. Check the release notes for migration requirements.
+Take a stopped backup with the installed checkout. Keep that checkout for recovery. Leave the services stopped and use a clean checkout of the new version on the same machine, with the same manager and installation directory. Check the release notes for migration requirements, and pull the runner's base image, which the upgrade and later backups need. For a manager without internet access, [transfer it](#prepare-the-manager) instead.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm exec docker pull node:26.15.1-trixie-slim
 ```
 
 Repeat the [hub image step](#prepare-the-manager) from the new checkout to replace the local `fleetfrog-hub:v1` tag. Keep the same `DOCKER_HOST` and `FLEETFROG_STATE` settings.

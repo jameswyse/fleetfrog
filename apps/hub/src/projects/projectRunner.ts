@@ -15,7 +15,7 @@ const pool = ClusterDocker.SwarmPool("Runner", {
   replicas: 1,
   network,
   dockerfile: [
-    "FROM node:26.13.1-trixie-slim",
+    "FROM node:26.15.1-trixie-slim",
     "WORKDIR /app",
     "COPY --chown=node:node *.mjs /app/",
     "USER node",

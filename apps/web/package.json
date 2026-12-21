@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "effect": "catalog:",
-    "lucide": "1.83.0"
+    "lucide": "1.94.0"
   },
   "devDependencies": {
     "@fleetfrog/protocol": "workspace:*",

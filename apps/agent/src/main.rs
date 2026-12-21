@@ -35,18 +35,18 @@ use std::process::ExitCode;
 use protocol::Tier;
 
 fn random_suffix() -> String {
-    use ring::rand::SecureRandom;
+    use aws_lc_rs::rand::SecureRandom;
 
     let mut bytes = [0u8; 8];
 
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut bytes)
         .expect("the system has randomness");
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes)
         .as_ref()
         .iter()
         .map(|byte| format!("{byte:02x}"))
