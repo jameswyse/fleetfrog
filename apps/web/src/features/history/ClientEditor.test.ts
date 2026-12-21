@@ -1,7 +1,11 @@
-import { Redacted } from "effect";
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Deferred, Effect, Layer, Redacted, Stream } from "effect";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
+
+import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
   ClientEditor,
@@ -10,7 +14,7 @@ import {
   focusClientName,
   focusEditor,
   focusSelection,
-  saveAccess,
+  SaveAccess,
   selectToken,
 } from "./ClientEditor.ts";
 
@@ -72,7 +76,7 @@ test("a new connection needs a name and an explicit selection, and only reveals 
   assert(scene.query(Locator.text("Read only · History off")));
   assert(scene.query(Locator.text("Orchard")));
   scene.click(button("Create token")).expectExact(
-    saveAccess.make({
+    SaveAccess.make({
       owner,
       change: Redacted.make({
         _tag: "IssueReader",
@@ -84,7 +88,7 @@ test("a new connection needs a name and an explicit selection, and only reveals 
   );
   const value = crypto.randomUUID();
   scene
-    .resolve(saveAccess, ClientMessage.Issued({ id: grant.id, token: Redacted.make(value) }))
+    .resolve(SaveAccess, ClientMessage.Issued({ id: grant.id, token: Redacted.make(value) }))
     .resolve(focusEditor, { found: true });
   assert.equal(scene.query(tokenField), undefined);
   scene.click(button("Show token")).resolve(selectToken, { found: true });
@@ -114,7 +118,7 @@ test("missing projects stay selected until removed and enabling history uses the
   scene
     .click(button("Save access"))
     .expectExact(
-      saveAccess.make({
+      SaveAccess.make({
         owner,
         change: Redacted.make({
           _tag: "Update",
@@ -126,7 +130,7 @@ test("missing projects stay selected until removed and enabling history uses the
         }),
       }),
     )
-    .resolve(saveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
+    .resolve(SaveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
     .emitted(
       ClientEvents.Closed({
         notice:
@@ -156,7 +160,7 @@ test("the owner can undo a removal and narrow a reader while project names are u
   assert.equal(scene.query(Locator.text(missing)), undefined);
   scene
     .click(button("Save access"))
-    .resolve(saveAccess, ClientMessage.Saved())
+    .resolve(SaveAccess, ClientMessage.Saved())
     .emitted(ClientEvents.Closed({ notice: "Client access updated." }));
 });
 
@@ -172,11 +176,11 @@ test("a second click while connecting cannot issue another token and a lost repl
     .resolve(focusEditor, { found: true });
 
   assert(scene.query(Locator.text("machine IDs")));
-  scene.click(button("Create token")).keepPending(saveAccess).click(button("Create token"));
+  scene.click(button("Create token")).keepPending(SaveAccess).click(button("Create token"));
   assert(scene.query(Locator.text("Saving access")));
   scene
     .expectExact(
-      saveAccess.make({
+      SaveAccess.make({
         owner,
         change: Redacted.make({
           _tag: "IssueReader",
@@ -186,7 +190,7 @@ test("a second click while connecting cannot issue another token and a lost repl
         }),
       }),
     )
-    .resolve(saveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
+    .resolve(SaveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
     .emitted(
       ClientEvents.Closed({
         notice: `The hub didn't confirm whether it connected this reader. If you see client ID ${grant.id} in the list, revoke it before trying again.`,
@@ -210,7 +214,7 @@ test("an editor can change history but cannot appear limited to a selection", ()
     .resolve(focusEditor, { found: true })
     .click(button("Save access"))
     .expectExact(
-      saveAccess.make({
+      SaveAccess.make({
         owner,
         change: Redacted.make({
           _tag: "Update",
@@ -222,7 +226,7 @@ test("an editor can change history but cannot appear limited to a selection", ()
         }),
       }),
     )
-    .resolve(saveAccess, ClientMessage.Failed({ reason: "Denied" }))
+    .resolve(SaveAccess, ClientMessage.Failed({ reason: "Denied" }))
     .emitted(ClientEvents.Denied());
 });
 
@@ -237,15 +241,60 @@ test("revocation confirms the specific client and reloads after a conflict", () 
   scene
     .click(button("Revoke access"))
     .expectExact(
-      saveAccess.make({
+      SaveAccess.make({
         owner,
         change: Redacted.make({ _tag: "Revoke", id: grant.id, revision: 7 }),
       }),
     )
-    .resolve(saveAccess, ClientMessage.Failed({ reason: "Conflict" }))
+    .resolve(SaveAccess, ClientMessage.Failed({ reason: "Conflict" }))
     .emitted(
       ClientEvents.Closed({
         notice: "This client changed elsewhere. Check its current access before editing again.",
       }),
     );
 });
+
+test(
+  "closing the editor leaves the submitted reader request running until the hub replies",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const reply = yield* Deferred.make<never, Denied>();
+      const finished = yield* Deferred.make<void>();
+
+      const services = Layer.effect(
+        OwnerClient,
+        makeOwnerClient(() =>
+          Effect.succeed({
+            request: () =>
+              Deferred.succeed(started, undefined).pipe(
+                Effect.andThen(Deferred.await(reply)),
+                Effect.ensuring(Deferred.succeed(finished, undefined)),
+              ),
+            watch: () => Stream.die("Unexpected watch"),
+            save: () => Effect.die("Unexpected project edit"),
+            arrange: () => Effect.die("Unexpected directory change"),
+          }),
+        ),
+      );
+
+      const context = yield* Layer.build(services);
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(ClientEditor, {
+          owner,
+          task: { _tag: "Connect", id: grant.id },
+          data,
+        });
+
+        yield* play.type(nameField, "Workshop");
+        yield* play.click(button("Review access"));
+        yield* play.click(button("Create token"));
+        assert(yield* Deferred.isDone(started));
+      }).pipe(Effect.scoped, Effect.provide(context));
+
+      assert.equal(yield* Deferred.isDone(finished), false);
+      yield* Deferred.fail(reply, new Denied());
+      yield* Deferred.await(finished);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

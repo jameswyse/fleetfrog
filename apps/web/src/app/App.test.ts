@@ -14,6 +14,7 @@ import {
 } from "#/features/projects/RepositoryLayoutService.ts";
 import { CurrentPolling, SavePolling } from "#/features/settings/scanning/Polling.ts";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
@@ -41,6 +42,7 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
 
   const services = Layer.mergeAll(
     Router.memory({ routes: AppRoute, url: AppRoute.print(route) }),
+    Layer.mock(OwnerClient, {}),
     Layer.mock(SessionService, {
       current: SubscriptionRef.get(session),
       replaceUser: (user) =>
