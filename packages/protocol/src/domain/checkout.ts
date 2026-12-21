@@ -85,36 +85,12 @@ export const DroppedStash = Schema.Struct({
 });
 export type DroppedStash = typeof DroppedStash.Type;
 
-export const droppedStashPrefix = "refs/fleetfrog/stashes/";
-
-const droppedStashPattern = /^refs\/fleetfrog\/stashes\/(\d+)\/\d+$/;
-
-export function parseDroppedStashRef(ref: string): { readonly droppedAtMillis: number } | null {
-  const match = droppedStashPattern.exec(ref);
-
-  return match?.[1] === undefined ? null : { droppedAtMillis: Number(match[1]) };
-}
-
 export const LinkedWorktree = Schema.Struct({
   path: ReportedText,
   branch: Schema.NullOr(ReportedText),
   state: Schema.Literals(["Present", "Missing", "Broken"]),
 });
 export type LinkedWorktree = typeof LinkedWorktree.Type;
-
-export const deletedBranchPrefix = "refs/fleetfrog/deleted/";
-
-const deletedRefPattern = /^refs\/fleetfrog\/deleted\/(\d+)\/(.+)$/;
-
-export function parseDeletedRef(
-  ref: string,
-): { readonly name: string; readonly deletedAtMillis: number } | null {
-  const match = deletedRefPattern.exec(ref);
-
-  return match?.[1] === undefined || match[2] === undefined
-    ? null
-    : { name: match[2], deletedAtMillis: Number(match[1]) };
-}
 
 export const GitStatus = Schema.Struct({
   head: Head,
