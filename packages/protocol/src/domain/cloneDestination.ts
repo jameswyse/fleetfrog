@@ -1,15 +1,25 @@
 import type { DiscoveryRoot, Machine, Repository } from "./fleet.ts";
 
+function folderPrefix(path: string) {
+  let end = path.length;
+
+  while (end > 0 && path[end - 1] === "/") {
+    end--;
+  }
+
+  return path.slice(0, end);
+}
+
 export function expandHome(path: string, home: string): string {
   if (path === "~") {
     return home;
   }
 
-  return path.startsWith("~/") ? `${home.replace(/\/+$/, "")}${path.slice(1)}` : path;
+  return path.startsWith("~/") ? `${folderPrefix(home)}${path.slice(1)}` : path;
 }
 
 function withoutTrailingSlashes(path: string) {
-  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+  return path === "/" ? path : folderPrefix(path);
 }
 
 function isBelow(path: string, folder: string) {
