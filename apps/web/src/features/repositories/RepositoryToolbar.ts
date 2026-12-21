@@ -34,7 +34,7 @@ const Message = UiSchema.TaggedEnum({ ...ToolbarEvents, Cleared: {}, RequestedSe
 
 export const RepositoryToolbar = Html.component({
   name: "RepositoryToolbar",
-  props: GridOptions,
+  props: Schema.Struct({ ...GridOptions.fields, covered: Schema.Boolean }),
   model: Schema.Null,
   message: Message,
   events: Events,
@@ -50,8 +50,9 @@ export const RepositoryToolbar = Html.component({
         HtmlCommand.select(search, () => Component.noop),
       ),
   },
-  subscriptions: () => [
-    HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+  subscriptions: ({ props }) => [
+    !props.covered &&
+      HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
   ],
   view: (h) => {
     const { fleet, filter, query, layout, live } = h.props;

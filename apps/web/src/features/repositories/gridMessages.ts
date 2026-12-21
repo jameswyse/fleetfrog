@@ -27,6 +27,15 @@ export const GridMessage = UiSchema.TaggedEnum({
   ClosedDialog: {},
 });
 
+export function findGridCell(selection: RepositorySelection | "current") {
+  const selector =
+    selection === "current"
+      ? 'button[data-selection][aria-current="true"]'
+      : `button[data-selection="${CSS.escape(selectionKey(selection))}"]`;
+
+  return document.querySelector<HTMLButtonElement>(selector);
+}
+
 const cell = Html.ref("Repository cell", "button");
 export const cellRef = (selection: RepositorySelection) => cell.at(selectionKey(selection));
 export const groupHeading = Html.ref("Group heading", "button");

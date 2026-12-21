@@ -57,11 +57,8 @@ const selection = { repository: repository.key, machine: machine.id };
 test("clicking selects a checkout and arrow keys change the current selection without adding history", () => {
   const scene = HtmlScene.start(RepositoryGrid, props).keepPending("runs");
   scene.click(cell).emitted({ _tag: "Selected", selection, history: "push" });
-  assert.match(scene.pending[0]?.command.args, {
-    options: { block: "nearest", inline: "nearest" },
-  });
-  scene.resolve(HtmlCommand.ScrollIntoView, { found: true });
   scene.props({ ...props, selection });
+  assert.equal(scene.pending.length, 0);
   assert.equal(scene.get(cell).attrs?.["aria-current"], "true");
   scene
     .keydown(cell, "ArrowLeft")

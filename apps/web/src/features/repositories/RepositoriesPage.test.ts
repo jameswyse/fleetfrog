@@ -20,7 +20,8 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../projects/RepositoryLayoutService.ts";
 import { testLayoutDashboard } from "../projects/testLayoutDashboard.ts";
-import { RepositoriesPage } from "./RepositoriesPage.ts";
+import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
+import { EscapeSelection, RepositoriesPage } from "./RepositoriesPage.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
 
@@ -65,7 +66,7 @@ test("clearing search or filters replaces just that search parameter, closing dr
     scroll: false,
   });
   const closed = start().send({ _tag: "Closed" });
-  assert.deepEqual(closed.pending[0]?.command.args, {
+  assert.deepEqual(closed.pending[1]?.command.args, {
     route,
     patch: { repo: undefined, machine: undefined, path: undefined, tab: undefined },
     history: "push",
@@ -110,6 +111,9 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
     history: "push",
     scroll: false,
     patch: { repo: repository.key, machine: undefined, path: undefined },
+  });
+  assert.deepEqual(selected.pending[1]?.command.args, {
+    selection: { repository: repository.key, machine: null },
   });
   assert(selected.query(Locator.attr("data-fills-viewport")));
 });
@@ -204,3 +208,54 @@ test(
     }),
   ),
 );
+
+test("panel selection pushes a new target while tabs and working trees replace the current entry", () => {
+  const open = () =>
+    HtmlScene.start(RepositoriesPage, { route })
+      .loaded("hub", live)
+      .loaded("layout", defaultRepositoryLayout)
+      .loaded("session", { _tag: "Open", ...session })
+      .expectMount(EscapeSelection({}));
+
+  const selected = open().childEmit(RepositoryPanel, "panel", {
+    _tag: "Selected",
+    repository: repository.key,
+    machine: null,
+  });
+
+  assert.deepEqual(selected.pending[0]?.command.args, {
+    route,
+    history: "push",
+    patch: { repo: repository.key, machine: undefined, path: undefined },
+    scroll: false,
+  });
+  assert.deepEqual(selected.pending[1]?.command.args, {
+    selection: { repository: repository.key, machine: null },
+  });
+  const path = open().childEmit(RepositoryPanel, "panel", { _tag: "ChosePath", path: "/src/shop" });
+  assert.deepEqual(path.pending[0]?.command.args, {
+    route,
+    history: "replace",
+    patch: { path: "/src/shop", tab: undefined },
+    scroll: false,
+  });
+
+  const trees = open().childEmit(RepositoryPanel, "panel", {
+    _tag: "ChoseTab",
+    tab: "working-trees",
+  });
+
+  assert.deepEqual(trees.pending[0]?.command.args, {
+    route,
+    history: "replace",
+    patch: { tab: undefined },
+    scroll: false,
+  });
+  const about = open().childEmit(RepositoryPanel, "panel", { _tag: "ChoseTab", tab: "about" });
+  assert.deepEqual(about.pending[0]?.command.args, {
+    route,
+    history: "replace",
+    patch: { tab: "about" },
+    scroll: false,
+  });
+});

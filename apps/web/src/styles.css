@@ -254,6 +254,15 @@
   --group-color: var(--project-pink);
 }
 
+#root:has([data-repository-open="fullscreen"]) {
+  visibility: hidden;
+}
+
+[data-repository-open="fullscreen"] > aside,
+#root:has([data-repository-open="fullscreen"]) :popover-open:has([aria-modal="true"]) {
+  visibility: visible;
+}
+
 .project-group {
   background-color: color-mix(in srgb, var(--group-color, transparent) 10%, transparent);
 }

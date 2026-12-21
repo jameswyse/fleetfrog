@@ -72,13 +72,7 @@ export const RepositoryGrid = Html.component({
   .make({
     init: () => ({ ...idle, dialog: null, error: null }),
     update: {
-      Selected: ($, { selection }) =>
-        $.emit(Events.Selected({ selection, history: "push" })).run(
-          HtmlCommand.scrollIntoView(cellRef(selection), () => Component.noop, {
-            block: "nearest",
-            inline: "nearest",
-          }),
-        ),
+      Selected: ($, { selection }) => $.emit(Events.Selected({ selection, history: "push" })),
       Navigated: ($, { selection }) => {
         if (selection === null) {
           return $.model;

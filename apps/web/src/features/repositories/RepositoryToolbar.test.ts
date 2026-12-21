@@ -14,12 +14,16 @@ const props = {
   query: "shop",
   filter: "all" as const,
   live: true,
+  covered: false,
 };
 
 const search = Locator.attr("aria-label", "Search repositories");
 
 test("slash focuses and selects the search outside editable fields and dialogs", () => {
   const scene = HtmlScene.start(RepositoryToolbar, props);
+  scene.props({ ...props, covered: true });
+  assert.deepEqual(scene.subscriptions, []);
+  scene.props(props);
   scene.fireDocument("keydown", { key: "/", editable: true }).expectIgnored();
   scene.fireDocument("keydown", { key: "/", modal: true }).expectIgnored();
   scene.fireDocument("keydown", { key: "/" }).expectDefaultPrevented();

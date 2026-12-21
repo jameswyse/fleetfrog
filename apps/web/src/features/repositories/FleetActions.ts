@@ -1,5 +1,4 @@
 import { Effect, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowDownToLine, ChevronDown, CloudDownload, FolderSearch, Settings } from "lucide";
@@ -17,6 +16,7 @@ import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { focusRing } from "./gridMessages.ts";
+import { isAdmin } from "./panel/panelQueries.ts";
 
 const trigger = Html.ref("Fleet actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
@@ -102,10 +102,7 @@ export const FleetActions = Html.component({
     },
     view: (h, model) => {
       const { fleet, machine, live } = h.props;
-      const session = AsyncResult.isSuccess(h.queries.session) ? h.queries.session.value : null;
-
-      const admin =
-        session?._tag === "Open" || (session?._tag === "SignedIn" && session.user.role === "admin");
+      const admin = isAdmin(h.queries.session);
 
       const online = machine !== null && machine.connection._tag === "Online";
       const label = machine === null ? "Fleet actions" : machineLabel(machine);
