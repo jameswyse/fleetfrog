@@ -423,6 +423,7 @@ export const wireMessages = {
   ReportUsage: rpc([
     {
       usage: {
+        cpuUsedShare: 0.375,
         disk: { totalBytes: 100, freeBytes: 50, purgeableBytes: 10 },
         memoryUsedBytes: 300,
         loadAverage: [1.25, 0.5, 0.25],

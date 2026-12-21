@@ -10,6 +10,7 @@ import {
   SystemUsage,
 } from "@fleetfrog/protocol/domain/machine";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -19,6 +20,7 @@ import type { SqlError } from "effect/sql";
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const Timestamp = Schema.DateTimeUtcFromString;
+const readingsKept = { days: 7 };
 
 const MachineRow = Schema.Struct({
   id: MachineId,
@@ -53,6 +55,11 @@ export interface MachineRecord {
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
+
+const decodeInfo = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ info_json: MachineRow.fields.info_json })),
+);
+
 const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
@@ -201,11 +208,25 @@ export class MachineStore extends Context.Service<
             ? sql`update machines set last_discovery_at = ${at}, last_status_at = ${at} where id = ${machineId}`
             : sql`update machines set last_status_at = ${at} where id = ${machineId}`;
         }, Effect.asVoid),
-        recordUsage: Effect.fn("MachineStore.recordUsage")(
-          ({ machineId, usage }) =>
-            sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId}`,
-          Effect.asVoid,
-        ),
+        recordUsage: Effect.fn("MachineStore.recordUsage")(function* ({ machineId, usage }) {
+          const [machine] =
+            yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json`.pipe(
+              Effect.flatMap(decodeInfo),
+            );
+
+          if (machine === undefined) {
+            return;
+          }
+
+          const at = yield* DateTime.now;
+
+          yield* sql`insert into machine_readings ${sql.insert({
+            machine_id: machineId,
+            at: DateTime.formatIso(at),
+            ...usageShares(usage, machine.info_json.system),
+          })} on conflict (machine_id, at) do nothing`;
+          yield* sql`delete from machine_readings where machine_id = ${machineId} and at < ${DateTime.formatIso(DateTime.subtract(at, readingsKept))}`;
+        }, sql.withTransaction),
         recordRootStatuses: Effect.fn("MachineStore.recordRootStatuses")(
           ({ machineId, roots }) =>
             sql`update machines set root_statuses_json = ${encodeRootStatuses(roots)} where id = ${machineId}`,

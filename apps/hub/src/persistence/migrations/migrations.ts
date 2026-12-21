@@ -14,6 +14,7 @@ import { settingsChanges } from "./0013_settingsChanges.ts";
 import { projectRows } from "./0014_projects.ts";
 import { optionalPolling } from "./0015_optionalPolling.ts";
 import { worktreeCleanup } from "./0016_worktreeCleanup.ts";
+import { machineReadings } from "./0017_machineReadings.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -32,4 +33,5 @@ export const migrations = {
   "0014_projects": projectRows,
   "0015_optionalPolling": optionalPolling,
   "0016_worktreeCleanup": worktreeCleanup,
+  "0017_machineReadings": machineReadings,
 };
