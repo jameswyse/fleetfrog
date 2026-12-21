@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema, Stream, SubscriptionRef } from "effect";
+import { Effect, PubSub, Schema, Stream } from "effect";
 
 import {
   ProjectRpcs,
@@ -56,8 +56,8 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
     const feed = yield* FleetFeed;
-    const changes = yield* SubscriptionRef.make<UserId | null>(null);
-    const notify = (owner: UserId) => SubscriptionRef.set(changes, owner);
+    const changes = yield* PubSub.unbounded<UserId>();
+    const notify = (owner: UserId) => PubSub.publish(changes, owner);
 
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
       const caller = yield* CurrentCaller;
@@ -97,9 +97,11 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
             const caller = yield* CurrentCaller;
             const { owner } = caller;
 
-            const updates = SubscriptionRef.changes(changes).pipe(
-              Stream.zipWithIndex,
-              Stream.filter(([id, index]) => index === 0 || id === owner),
+            const subscription = yield* PubSub.subscribe(changes);
+
+            const updates = Stream.fromSubscription(subscription).pipe(
+              Stream.filter((id) => id === owner),
+              Stream.prepend([owner]),
             );
 
             return Stream.zipLatestAll(store.watch(owner), feed.watch, updates).pipe(
