@@ -294,3 +294,60 @@ test(
     }),
   ),
 );
+
+test(
+  "a reader can retain a deleted project's history but cannot add it back",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { rpc, signIn } = yield* installation;
+      const owner = yield* signIn("owner");
+      const current = randomUUID();
+      const deleted = randomUUID();
+
+      for (const projectId of [current, deleted]) {
+        assert.equal(
+          (yield* rpc(owner, {
+            _tag: "Create",
+            projectId,
+            name: "Orchard",
+            commandId: randomUUID(),
+          })).outcome,
+          "Success",
+        );
+      }
+
+      const issue = {
+        _tag: "IssueReader",
+        id: randomUUID(),
+        projects: [current, deleted],
+        label: "Client",
+      };
+
+      assert.equal((yield* rpc(owner, issue)).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, {
+          _tag: "Delete",
+          projectId: deleted,
+          commandId: randomUUID(),
+          revision: 1,
+        })).outcome,
+        "Success",
+      );
+
+      const update = {
+        ...issue,
+        _tag: "Update",
+        label: "Renamed",
+        revision: 1,
+        historyRead: false,
+      };
+
+      assert.equal((yield* rpc(owner, update)).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, { ...update, revision: 2, projects: [current] })).outcome,
+        "Success",
+      );
+      assert.equal((yield* rpc(owner, { ...update, revision: 3 })).outcome, "Denied");
+    }),
+  ),
+);

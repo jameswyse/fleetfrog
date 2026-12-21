@@ -1,16 +1,42 @@
 import { randomUUID } from "node:crypto";
 
-import { Cause, DateTime, Deferred, Effect, Fiber, Layer, Logger, Schedule, Stream } from "effect";
+import { InMemory } from "@alchemy.run/domain/InMemory";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
+import { ClusterError, RunnerAddress } from "effect/cluster";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
+import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
+import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
+import { SourceReceipt } from "@fleetfrog/protocol/dashboard/history";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { sessionCookie } from "../auth/dashboardSessions.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { traceReceiver } from "../traceReceiver.testSupport.ts";
-import { execute, installation, installationWithMachine } from "./installation.testSupport.ts";
+import {
+  execute,
+  installation,
+  installationWithMachine,
+  installationWithStore,
+  machineInstallation,
+} from "./installation.testSupport.ts";
+import { domainStore } from "./store.ts";
 
 test(
   "a stale browser cannot read or save using another owner's cookie",
@@ -507,6 +533,260 @@ test(
       assert.equal((yield* rpc(yield* signIn("other"), remove)).outcome, "ProjectMissing");
       assert.equal((yield* rpc(cookie, remove)).outcome, "Success");
       assert.deepEqual((yield* client("ReadProjects", {})).projects, []);
+    }),
+  ),
+);
+
+const projectRace = Effect.gen(function* () {
+  const { rpc, signIn, sessions, database } = yield* installation;
+  const first = yield* signIn("owner");
+  const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+
+  const [session] = yield* sql`select user_id,token_hash from dashboard_sessions`.pipe(
+    Effect.flatMap(
+      Schema.decodeUnknownEffect(
+        Schema.NonEmptyArray(Schema.Struct({ user_id: UserId, token_hash: Schema.String })),
+      ),
+    ),
+  );
+
+  const second = `${sessionCookie}=${yield* sessions.start(session.user_id)}`;
+  const projectId = randomUUID();
+  const create = { _tag: "Create", projectId, name: "Orchard", commandId: randomUUID() };
+  assert.equal((yield* rpc(first, create)).outcome, "Success");
+  const remove = { _tag: "Delete", projectId, commandId: randomUUID(), revision: 1 };
+
+  const duringDelete = Effect.fnUntraced(function* (request: unknown) {
+    const [, response] = yield* overlapWrites(
+      sql`select 1 from dashboard_sessions where token_hash=${session.token_hash} for update`,
+      rpc(first, request),
+      rpc(second, remove).pipe(
+        Effect.orDie,
+        Effect.tap((result) => Effect.sync(() => assert.equal(result.outcome, "Success"))),
+      ),
+    ).pipe(Effect.provide(database));
+
+    return response.outcome;
+  });
+
+  return { sql, owner: session.user_id, projectId, duringDelete, signIn, rpc, first, create };
+});
+
+test(
+  "a waiting appearance save cannot change the directory after deletion",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, owner, projectId, duringDelete } = yield* projectRace;
+
+      const outcome = yield* duringDelete({
+        _tag: "SetAppearance",
+        revision: 0,
+        icon: "apple",
+        projectId,
+        groupId: null,
+      });
+
+      assert.equal(outcome, "Conflict");
+      assert.deepEqual(
+        yield* sql`select 1 from project_appearance where owner=${owner} and project_id=${projectId}`,
+        [],
+      );
+      assert.deepEqual(yield* sql`select directory_revision from users where id=${owner}`, [
+        { directory_revision: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a reader cannot select a missing project, a different owner's project or a project deleted while issuance waits",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { rpc, signIn, first, create, projectId, duringDelete } = yield* projectRace;
+      const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [projectId] };
+      const other = yield* signIn("other");
+      assert.equal(
+        (yield* rpc(first, { ...issue, projects: [projectId, randomUUID()] })).outcome,
+        "Denied",
+      );
+      assert.equal((yield* rpc(other, issue)).outcome, "Denied");
+      assert.equal((yield* rpc(other, create)).outcome, "Success");
+      assert.equal(yield* duringDelete(issue), "Denied");
+      assert.deepEqual((yield* rpc(first, { _tag: "ListGrants" })).value, []);
+      assert.equal((yield* rpc(other, issue)).outcome, "Success");
+    }),
+  ),
+);
+
+test(
+  "a waiting history move cannot assign a session to a deleted project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { sql, owner, projectId, duringDelete } = yield* projectRace;
+      const session = randomUUID();
+      const from = randomUUID();
+      yield* sql`insert into history_sessions(owner,session,project,source,machine,events,target)
+      values (${owner},${session},${from},${randomUUID()},'workshop',1,1)`;
+      assert.equal(
+        yield* duringDelete({ _tag: "Move", session, from, project: projectId }),
+        "Denied",
+      );
+      assert.deepEqual(
+        yield* sql`select assigned_project from history_sessions where owner=${owner} and session=${session}`,
+        [{ assigned_project: null }],
+      );
+    }),
+  ),
+);
+
+test(
+  "an outage blocks new selections and agent source checks but preserves grant edits",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      let offline = false;
+
+      const outage = Effect.die(
+        new ClusterError.RunnerUnavailable({
+          address: new RunnerAddress.RunnerAddress({ host: "runner", port: 10000 }),
+        }),
+      );
+
+      const store = domainStore.pipe(
+        Layer.updateService(Project, (project) => ({
+          ...project,
+          get: (key) => (offline ? outage : project.get(key)),
+          send: (command, options) =>
+            offline || command._tag === "RenameProject" ? outage : project.send(command, options),
+        })),
+        Layer.updateService(OwnerProjects, (view) => ({
+          ...view,
+          get: (key, options) => (offline ? outage : view.get(key, options)),
+          history: Effect.suspend(() => (offline ? outage : view.history)),
+        })),
+        Layer.provide(Projects.layer(Handlers)),
+        Layer.provide(InMemory),
+      );
+
+      const { rpc, signIn, scan, machineId, history } = yield* machineInstallation(store);
+      const owner = yield* signIn("owner");
+      const projectId = randomUUID();
+      const create = { _tag: "Create", name: "Orchard", projectId, commandId: randomUUID() };
+      assert.equal((yield* rpc(owner, create)).outcome, "Success");
+      const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [projectId] };
+      yield* scan("orchard");
+      const repository = "remote:example.test/orchard";
+      const folder = "/private-path/backend";
+      assert.equal(
+        (yield* rpc(owner, {
+          _tag: "Link",
+          commandId: randomUUID(),
+          projectId,
+          linkId: randomUUID(),
+          key: repository,
+          purpose: "API",
+        })).outcome,
+        "Success",
+      );
+
+      const approval = yield* rpc(owner, {
+        _tag: "Approve",
+        tool: "codex",
+        project: projectId,
+        machine: machineId,
+        folder,
+        repository,
+      });
+
+      const { source } = yield* Schema.decodeUnknownEffect(SourceReceipt)(approval.value);
+      const lookup = { source, version: 3 };
+      assert.match(yield* history.source(machineId, lookup), { folder });
+      const retained = { ...issue, id: randomUUID() };
+      assert.equal((yield* rpc(owner, retained)).outcome, "Success");
+      offline = true;
+      assert.deepEqual(yield* history.source(machineId, lookup), { _tag: "Unavailable" });
+      assert.equal(
+        (yield* rpc(owner, {
+          ...retained,
+          _tag: "Update",
+          label: "Renamed",
+          historyRead: false,
+          revision: 1,
+        })).outcome,
+        "Success",
+      );
+      assert.equal((yield* rpc(owner, issue)).outcome, "ProjectsUnavailable");
+      offline = false;
+      assert.match(yield* history.source(machineId, lookup), { folder });
+      assert.equal((yield* rpc(owner, issue)).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, {
+          _tag: "Rename",
+          projectId,
+          name: "Garden",
+          commandId: randomUUID(),
+          revision: 2,
+        })).outcome,
+        "ProjectsUnavailable",
+      );
+      assert.deepEqual(yield* history.source(machineId, lookup), { _tag: "Unavailable" });
+    }),
+  ),
+);
+
+test(
+  "a runner defect stays private and the uncertain edit blocks access until it settles",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const store = domainStore.pipe(
+        Layer.updateService(Project, (project) => ({
+          ...project,
+          send: (command, options) =>
+            command._tag === "DeleteProject"
+              ? Effect.die(new Error("private runner diagnostic"))
+              : project.send(command, options),
+        })),
+        Layer.provide(Projects.layer(Handlers)),
+        Layer.provide(InMemory),
+      );
+
+      const { rpc, signIn } = yield* installationWithStore(store);
+      const cookie = yield* signIn("owner");
+      const projectId = randomUUID();
+      const create = { _tag: "Create", name: "Orchard", projectId, commandId: randomUUID() };
+      assert.equal((yield* rpc(cookie, create)).outcome, "Success");
+
+      const result = yield* rpc(cookie, {
+        _tag: "Delete",
+        projectId,
+        commandId: randomUUID(),
+        revision: 1,
+      });
+
+      assert.equal(result.outcome, "Defect");
+      assert(!result.wire.includes("private runner diagnostic"));
+      assert.match((yield* rpc(cookie, { _tag: "ReadProjects" })).value, {
+        projects: [{ projectId }],
+      });
+      assert.equal(
+        (yield* rpc(cookie, {
+          _tag: "IssueReader",
+          id: randomUUID(),
+          label: "Work",
+          projects: [projectId],
+        })).outcome,
+        "ProjectsUnavailable",
+      );
+      assert.equal(
+        (yield* rpc(cookie, {
+          _tag: "Approve",
+          tool: "codex",
+          project: randomUUID(),
+          machine: randomUUID(),
+          folder: "/work",
+          repository: "remote:example.test/orchard",
+        })).outcome,
+        "ProjectsUnavailable",
+      );
     }),
   ),
 );

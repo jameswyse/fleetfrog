@@ -17,7 +17,7 @@ history_request() {
 fleetfrog-cli read --project-id "$project" | jq '.links[] | .key as $repository | .copies[] | {$repository,machineId,path}'
 ```
 
-Set `repository`, `machine` and `folder` to the repository key, machine ID and absolute checkout path from one copy. Check the machine's latest scan before approving it. Sessions match by folder, so they can include work from an earlier repository at that path. Wait until all recent link changes appear in Projects, especially after a `CatchingUp` reply. While the project list catches up, the hub can return `ProjectsUnavailable`. Retry after the edit appears. Keep the links stable during import.
+Set `repository`, `machine` and `folder` to the repository key, machine ID and absolute checkout path from one copy. Check the machine's latest scan before approving it. Sessions match by folder, so they can include work from an earlier repository at that path. If the runner is offline or a project edit is pending, the hub can return `ProjectsUnavailable`. Wait for the runner to recover and the edit to appear in Projects before retrying. The hub logs the ID of a project blocking approval. Keep the links stable during import.
 
 Approve one tool and checkout at a time. Specify `codex` or `claude-code` in every approval. Approving or stopping one tool leaves the other unchanged. Each preview excludes the conflicting paths recorded at approval and any nested checkouts the machine now reports. Approve nested checkouts separately, even when they belong to the same project. A manual folder reference cannot approve an import. If another project links the same folder on that machine, resolve the conflict before approving or using the source.
 

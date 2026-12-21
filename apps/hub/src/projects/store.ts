@@ -1,23 +1,25 @@
-import { hash } from "node:crypto";
+import { hash, randomUUID } from "node:crypto";
 
 import { InMemory } from "@alchemy.run/domain/InMemory";
 import {
-  Cause,
+  Array,
   Context,
   Effect,
-  Exit,
-  FiberMap,
   Layer,
   Option,
-  RcMap,
+  Queue,
+  Result,
   Schedule,
+  Schema,
   Stream,
   Struct,
   SubscriptionRef,
 } from "effect";
 import { ClusterError } from "effect/cluster";
 import { RpcClientError } from "effect/rpc";
+import { SqlClient } from "effect/sql";
 
+import { AdmissionRevision } from "@fleetfrog/domain/AdmissionRevision.context";
 import { AddReference } from "@fleetfrog/domain/Project/AddReference.command";
 import { CorrectRepository } from "@fleetfrog/domain/Project/CorrectRepository.command";
 import { CreateProject } from "@fleetfrog/domain/Project/CreateProject.command";
@@ -26,18 +28,31 @@ import { EditReference } from "@fleetfrog/domain/Project/EditReference.command";
 import { EraseProject } from "@fleetfrog/domain/Project/EraseProject.rewrite";
 import { LinkRepository } from "@fleetfrog/domain/Project/LinkRepository.command";
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
-import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
+import { Project, evolveProject } from "@fleetfrog/domain/Project/Project.aggregate";
 import { projectKey } from "@fleetfrog/domain/Project/Project.id";
 import { RemoveReference } from "@fleetfrog/domain/Project/RemoveReference.command";
 import { RenameProject } from "@fleetfrog/domain/Project/RenameProject.command";
+import { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import { UnlinkRepository } from "@fleetfrog/domain/Project/UnlinkRepository.command";
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
-import { ProjectVisible } from "@fleetfrog/domain/ProjectVisible.context";
-import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import {
+  Denied,
+  ProjectsUnavailable,
+  type CurrentCaller,
+} from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { UserId } from "@fleetfrog/protocol/domain/user";
+import { ProjectCommand, type ProjectReceipt } from "@fleetfrog/protocol/projects";
 
 import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
+import { JsonColumn } from "../persistence/database.ts";
+import {
+  isStorageError,
+  logStorageFailure,
+  type StorageError,
+} from "../persistence/storageFailure.ts";
 import { clusterLayer } from "./cluster.ts";
+import { listProjects } from "./projectAccess.ts";
 
 import type { CommandIdReused } from "@alchemy.run/domain";
 
@@ -46,9 +61,6 @@ import type { LinkMissing } from "@fleetfrog/domain/Project/LinkMissing.rejectio
 import type { ProjectMissing } from "@fleetfrog/domain/Project/ProjectMissing.rejection";
 import type { ProjectNotVisible } from "@fleetfrog/domain/Project/ProjectNotVisible.rejection";
 import type { RevisionConflict } from "@fleetfrog/domain/Project/RevisionConflict.rejection";
-import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
-import type { ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
 const ownerKey = (owner: UserId) => hash("sha256", owner);
 export type EditFailure =
@@ -105,24 +117,40 @@ function commandFor(user: UserId, edit: ProjectCommand) {
   }
 }
 
+type ReadFailure = StorageError | ProjectsUnavailable;
+type Caller = CurrentCaller["Service"];
+
 export class ProjectStore extends Context.Service<
   ProjectStore,
   {
-    readonly watch: (owner: UserId) => Stream.Stream<readonly SavedProject[], ProjectsUnavailable>;
-    readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ProjectsUnavailable>;
-    readonly exists: (
-      owner: UserId,
-      projectId: string,
-    ) => Effect.Effect<boolean, ProjectsUnavailable>;
-    readonly forHistory: (
-      owner: UserId,
-    ) => Effect.Effect<readonly SavedProject[], ProjectsUnavailable>;
+    readonly available: Effect.Effect<void, ProjectsUnavailable>;
+    readonly watch: (owner: UserId) => Stream.Stream<readonly SavedProject[], ReadFailure>;
+    readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ReadFailure>;
     readonly execute: (
-      owner: UserId,
+      caller: Caller,
       edit: ProjectCommand,
-    ) => Effect.Effect<ProjectReceipt, EditFailure>;
+    ) => Effect.Effect<
+      ProjectReceipt,
+      EditFailure | StorageError | Effect.Error<Caller["projects"]>
+    >;
   }
 >()("fleetfrog/ProjectStore") {}
+
+const Pending = Schema.Struct({
+  owner: UserId,
+  project_id: Schema.String,
+  saved: Schema.NullOr(JsonColumn(SavedProject)),
+  pending: JsonColumn(ProjectCommand),
+  attempt: Schema.String,
+}).check(
+  Schema.makeFilter(
+    (row) =>
+      row.pending.projectId === row.project_id &&
+      (!row.saved || row.saved.projectId === row.project_id),
+  ),
+);
+type Pending = typeof Pending.Type;
+const decodePending = Schema.decodeUnknownEffect(Pending);
 
 const unavailable = new ProjectsUnavailable();
 
@@ -132,16 +160,23 @@ function runnerFailure(defect: unknown) {
     ClusterError.RunnerUnavailable.is(defect) ||
     ClusterError.EntityNotAssignedToRunner.is(defect) ||
     ClusterError.MailboxFull.is(defect) ||
-    defect instanceof ClusterError.PersistenceError ||
-    (defect instanceof Error && defect.constructor === Error)
+    defect instanceof ClusterError.PersistenceError
   ) {
     return Effect.logError("The project runner couldn't complete the request.").pipe(
-      Effect.annotateLogs({ reason: "RunnerFailure" }),
+      Effect.annotateLogs({
+        reason: defect instanceof RpcClientError.RpcClientError ? defect.reason._tag : defect._tag,
+      }),
       Effect.andThen(Effect.fail(unavailable)),
     );
   }
 
-  return Effect.die(defect);
+  return Effect.die(new Error("The project runner failed.")).pipe(
+    Effect.tapDefect(() =>
+      Effect.logError("Unexpected project runner defect.").pipe(
+        Effect.annotateLogs({ reason: defect instanceof Error ? "Error" : "Unknown" }),
+      ),
+    ),
+  );
 }
 
 export const domainStore = Layer.effect(ProjectStore)(
@@ -149,296 +184,335 @@ export const domainStore = Layer.effect(ProjectStore)(
     const records = yield* Project;
     const view = yield* OwnerProjects;
 
-    const read = (owner: UserId, projectId: string) =>
-      records.get(projectKey(ownerKey(owner), projectId)).pipe(Effect.catchDefect(runnerFailure));
+    const sql = yield* SqlClient.SqlClient;
+    const config = yield* HubConfig;
 
-    const list = Effect.fn("Projects.list")(
-      function* (owner: UserId) {
-        const { complete } = yield* view.history;
-        const projects = yield* view.get(ownerKey(owner)).pipe(Effect.mapError(() => unavailable));
+    const updates = yield* SubscriptionRef.make<{ owner: UserId; uncertain: boolean } | null>(null);
 
-        if (!complete) {
+    const wake = yield* Queue.sliding<void>(1);
+
+    const installations = sql`select seeded,storage from project_installation`.pipe(
+      Effect.flatMap(
+        Schema.decodeUnknownEffect(
+          Schema.Array(
+            Schema.Struct({
+              storage: Schema.Literals(["memory", "cluster"]),
+              seeded: Schema.Boolean,
+            }),
+          ),
+        ),
+      ),
+    );
+
+    const [installation] = yield* installations;
+    const matches = !installation || installation.storage === config.projects;
+    let ready = matches && (!installation || installation.seeded);
+
+    const read = (owner: UserId, id: string) =>
+      records.get(projectKey(ownerKey(owner), id)).pipe(
+        Effect.map((value) => (value === "deleted" ? null : value)),
+        Effect.filterOrFail(
+          (value) => !value || value.projectId === id,
+          () => unavailable,
+        ),
+        Effect.catchDefect(runnerFailure),
+        Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.fail(unavailable) }),
+      );
+
+    const seed = Effect.gen(function* () {
+      if (!matches) {
+        return yield* unavailable;
+      }
+
+      const [current] = yield* installations;
+
+      if (current?.seeded) {
+        ready = true;
+
+        return undefined;
+      }
+
+      const projects: Array<{ owner: UserId; project_id: string; saved: string }> = [];
+
+      if (config.projects === "cluster") {
+        if (!(yield* view.history).complete) {
           return yield* unavailable;
         }
 
-        return Option.getOrElse(projects, () => []);
-      },
+        const owners = yield* sql`select id from users`.pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: UserId })))),
+        );
+
+        for (const { id: owner } of owners) {
+          const listed = yield* view.get(ownerKey(owner)).pipe(Effect.mapError(() => unavailable));
+
+          for (const { projectId } of Option.getOrElse(listed, () => [])) {
+            const saved = yield* read(owner, projectId);
+
+            if (saved) {
+              projects.push({ owner, project_id: projectId, saved: JSON.stringify(saved) });
+            }
+          }
+        }
+      }
+
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          if (Array.isArrayNonEmpty(projects)) {
+            yield* sql`insert into projects ${sql.insert(projects)}`;
+          }
+
+          yield* sql`delete from project_appearance a where not exists(select 1 from projects p where p.owner=a.owner and p.project_id=a.project_id)`;
+          yield* sql`alter table project_appearance validate constraint appearance_project`;
+          yield* sql`update project_installation set seeded=true`;
+        }),
+      );
+      ready = true;
+
+      return undefined;
+    }).pipe(Effect.catchDefect(runnerFailure));
+
+    if (installation?.storage === "memory" && config.projects === "memory") {
+      yield* sql`delete from projects`;
+    }
+
+    const requireReady = Effect.suspend(() => (ready ? Effect.void : Effect.fail(unavailable)));
+
+    const available = requireReady.pipe(
+      Effect.andThen(() => view.get("availability")),
+      Effect.asVoid,
       Effect.catchDefect(runnerFailure),
-      Effect.retry({ schedule: Schedule.exponential("25 millis"), times: 6 }),
+      Effect.timeout("5 seconds"),
+      Effect.mapError(() => unavailable),
     );
 
-    const expired = Symbol("needs aggregate check");
-    type PendingRevision = {
-      awaitingView: number;
-      readonly commands: Set<string | typeof expired>;
-    };
-    const pendingProjects = new Map<UserId, Map<string, PendingRevision>>();
+    const list = Effect.fnUntraced(function* (owner: UserId) {
+      return yield* requireReady.pipe(
+        Effect.andThen(listProjects(owner)),
+        Effect.provideService(SqlClient.SqlClient, sql),
+      );
+    });
 
-    function projected(owner: UserId, projectId: string, pending: PendingRevision) {
-      const ids = pendingProjects.get(owner);
+    const reserve = Effect.fnUntraced(function* (caller: Caller, edit: ProjectCommand) {
+      const { owner } = caller;
 
-      if (ids?.get(projectId) !== pending) {
+      if (caller._tag === "Owner") {
+        yield* caller.write;
+      } else {
+        if (edit._tag === "Delete" || caller.access !== "edit") {
+          return yield* new Denied();
+        }
+
+        yield* caller.projects;
+      }
+
+      yield* sql`select id from users where id=${owner} for no key update`;
+
+      const [row] = yield* sql`insert into projects(owner,project_id,pending,attempt)
+        values(${owner},${edit.projectId},${JSON.stringify(edit)},${randomUUID()})
+        on conflict(owner,project_id) do update set pending=excluded.pending,attempt=excluded.attempt
+        where projects.pending is null returning owner,project_id,saved,pending,attempt`.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Pending))),
+      );
+
+      return row;
+    }, sql.withTransaction);
+
+    const finishProject = Effect.fnUntraced(function* (
+      { owner, project_id: projectId, attempt }: Pending,
+      saved: SavedProject | null,
+    ) {
+      if (saved) {
+        yield* sql`update projects set saved=${JSON.stringify(saved)},pending=null,attempt=null
+      where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
+
         return;
       }
 
-      ids.delete(projectId);
+      yield* sql`select id from users where id=${owner} for no key update`;
+      yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
+      and exists (select 1 from project_appearance a join projects p using(owner,project_id)
+        where a.owner=${owner} and a.project_id=${projectId} and p.attempt=${attempt})`;
 
-      if (!ids.size) {
-        pendingProjects.delete(owner);
-      }
-    }
-
-    const reconcile = Effect.fnUntraced(function* (
-      owner: UserId,
-      projectId: string,
-      projects: readonly SavedProject[],
-    ) {
-      const current = yield* read(owner, projectId).pipe(
-        Effect.interruptible,
-        Effect.timeout("3 seconds"),
-        Effect.mapError(() => unavailable),
-      );
-
-      const saved = current && current !== "deleted" ? current : undefined;
-      const before = projects.find((item) => item.projectId === projectId);
-
-      if (before?.revision === saved?.revision) {
-        return projects;
-      }
-
-      const other = projects.filter((item) => item.projectId !== projectId);
-
-      return saved ? [...other, saved] : other;
+      yield* sql`delete from projects where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
     });
 
-    const feeds = yield* RcMap.make({
-      lookup: Effect.fnUntraced(
-        function* (owner: UserId) {
-          const pending = Array.from(pendingProjects.get(owner) ?? []);
-          let projects = yield* list(owner);
+    const settle = Effect.fn("Projects.commit", diagnostic("commit"))(
+      function* (row: Pending) {
+        const { owner, pending: edit, saved } = row;
+        const { commandId, projectId } = edit;
+        const revision = saved?.revision ?? 0;
 
-          for (const [id, entry] of pending) {
-            const next = yield* reconcile(owner, id, projects);
+        const answer = yield* records
+          .send(commandFor(owner, edit), { commandId })
+          .pipe(
+            Effect.provideService(AdmissionRevision, revision),
+            Effect.result,
+            Effect.catchDefect(runnerFailure),
+          );
 
-            if (next === projects) {
-              projected(owner, id, entry);
-            }
+        let next = saved;
 
-            projects = next;
+        if (Result.isFailure(answer)) {
+          if (
+            answer.failure._tag === "ProjectNotVisible" ||
+            (saved && answer.failure._tag === "ProjectMissing")
+          ) {
+            next = yield* read(owner, projectId);
           }
+        } else {
+          const { version, events } = answer.success;
 
-          return yield* SubscriptionRef.make<readonly SavedProject[] | null>(projects);
-        },
-        Effect.timeout("5 seconds"),
-        Effect.mapError(() => unavailable),
-      ),
-    });
+          if (edit._tag === "Delete") {
+            next = null;
+          } else if (!saved) {
+            next = yield* read(owner, projectId);
+          } else if (version > revision) {
+            const [event] = events;
 
-    const refresh = Effect.fnUntraced(function* (
-      owner: UserId,
-      projectId: string,
-      key: string,
-      revision?: number,
-    ) {
-      const revisions = pendingProjects.get(owner) ?? new Map<string, PendingRevision>();
-      const previous = revisions.get(projectId);
-      const commands = previous?.commands ?? new Set<string | typeof expired>();
+            if (version === revision + 1 && events.length === 1 && event) {
+              const evolved = evolveProject(saved, event, { seq: version });
+              next = evolved === "deleted" ? null : evolved;
+            } else {
+              next = yield* read(owner, projectId);
+            }
+          }
+        }
 
-      if (revision === undefined) {
-        commands.add(key);
-      } else {
-        commands.delete(key);
-      }
-
-      const awaitingView = Math.max(previous?.awaitingView ?? 0, revision ?? 0);
-      pendingProjects.set(owner, revisions.set(projectId, { awaitingView, commands }));
-
-      const active = yield* RcMap.getOption(feeds, owner).pipe(
-        Effect.option,
-        Effect.map(Option.flatten),
-      );
-
-      if (Option.isSome(active)) {
-        yield* SubscriptionRef.updateEffect(active.value, (projects) =>
-          projects
-            ? reconcile(owner, projectId, projects).pipe(
-                Effect.option,
-                Effect.map(Option.getOrNull),
-              )
-            : Effect.succeed(null),
+        yield* finishProject(row, next).pipe(
+          sql.withTransaction,
+          Effect.onExit((exit) =>
+            SubscriptionRef.set(updates, {
+              owner,
+              uncertain: exit._tag === "Failure",
+            }),
+          ),
+          Effect.withSpan("Projects.view", diagnostic("step")),
         );
-      }
-    }, Effect.scoped);
 
-    const checks = yield* FiberMap.make<string>();
+        return answer;
+      },
+      Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.fail(unavailable) }),
+    );
 
-    const recheck = Schedule.min([
+    const backoff = Schedule.min([
       Schedule.exponential("250 millis"),
       Schedule.spaced("30 seconds"),
     ]);
 
-    const unconfirmed = Effect.fnUntraced(function* (
-      owner: UserId,
-      projectId: string,
-      key: string,
-    ) {
-      yield* refresh(owner, projectId, key);
-      yield* FiberMap.run(
-        checks,
-        key,
-        Stream.fromSchedule(recheck).pipe(
-          Stream.take(10),
-          Stream.runForEach(() => refresh(owner, projectId, key)),
-          Effect.andThen(
-            Effect.sync(() => {
-              const commands = pendingProjects.get(owner)?.get(projectId)?.commands;
+    const recover = Effect.gen(function* () {
+      if (!ready) {
+        yield* seed;
+      }
 
-              if (commands?.delete(key)) {
-                commands.add(expired);
-              }
-            }),
+      const rows =
+        yield* sql`select owner,project_id,saved,pending,attempt from projects where pending is not null`;
+
+      const results = yield* Effect.forEach(
+        rows,
+        (row) =>
+          decodePending(row).pipe(
+            Effect.flatMap((pending) =>
+              settle(pending).pipe(Effect.annotateLogs({ projectId: pending.project_id })),
+            ),
+            Effect.tapError((error) =>
+              isStorageError(error)
+                ? logStorageFailure(error)
+                : Effect.logError("Unable to recover a project edit."),
+            ),
+            Effect.exit,
           ),
-        ),
+        { concurrency: 4 },
       );
-    });
+
+      return results.every((result) => result._tag === "Success");
+    }).pipe(
+      Effect.catch((error) =>
+        (isStorageError(error)
+          ? logStorageFailure(error)
+          : Effect.logError("Project recovery needs the runner.")
+        ).pipe(Effect.as(false)),
+      ),
+      Effect.catchDefect(() =>
+        Effect.logError("Unexpected project recovery defect. Retrying.").pipe(Effect.as(false)),
+      ),
+      Effect.repeat({ schedule: backoff, until: (done) => done }),
+    );
+
+    if (!ready || (yield* sql`select 1 from projects where pending is not null limit 1`).length) {
+      yield* Queue.offer(wake, undefined);
+    }
+
+    yield* Queue.take(wake).pipe(
+      Effect.timeoutOption("30 seconds"),
+      Effect.andThen(recover),
+      Effect.forever,
+      Effect.forkScoped,
+    );
 
     return ProjectStore.of({
+      available,
       list,
       watch: (owner) =>
-        Stream.unwrap(
-          Effect.gen(function* () {
-            const feed = yield* RcMap.get(feeds, owner);
-
-            return SubscriptionRef.changes(feed).pipe(
-              Stream.changesWith((previous, next) => previous === next),
-              Stream.mapEffect((projects) =>
-                projects ? Effect.succeed(projects) : Effect.fail(unavailable),
-              ),
-            );
-          }),
-        ).pipe(Stream.withSpan("Projects.watch")),
-      exists: Effect.fn("Projects.exists")(
-        function* (owner, projectId) {
-          const current = yield* read(owner, projectId);
-
-          return current !== null && current !== "deleted";
-        },
-        Effect.timeout("5 seconds"),
-        Effect.mapError(() => unavailable),
-      ),
-      forHistory: Effect.fn("Projects.forHistory")(
-        function* (owner) {
-          const projects = yield* list(owner);
-
-          if (projects.length === 0) {
-            return yield* unavailable;
-          }
-
-          yield* Effect.forEach(
-            projects,
-            Effect.fnUntraced(function* ({ projectId, revision }) {
-              const current = yield* read(owner, projectId);
-
-              return yield* current !== "deleted" && current?.revision === revision
-                ? Effect.void
-                : Effect.fail(unavailable);
-            }),
-            { concurrency: 4, discard: true },
-          );
-
-          return projects;
-        },
-        Effect.timeout("5 seconds"),
-        Effect.mapError(() => unavailable),
-      ),
-      execute: Effect.fn(
-        "Projects.commit",
-        diagnostic("commit"),
-      )(function* (owner, edit) {
-        const { projectId, commandId } = edit;
-        const checkKey = `${projectKey(ownerKey(owner), projectId)}:${commandId}`;
-
-        const send = records.send(commandFor(owner, edit), { commandId });
-
-        const receipt = yield* send.pipe(
-          Effect.provideService(ProjectVisible, false),
-          Effect.catchTag("ProjectNotVisible", (pending) =>
-            Effect.gen(function* () {
-              if (
-                !(yield* view.history).complete ||
-                !(yield* list(owner)).some((item) => item.projectId === projectId)
-              ) {
-                return yield* Effect.fail(pending);
+        SubscriptionRef.changes(updates).pipe(
+          Stream.zipWithIndex,
+          Stream.filter(([change, index]) => index === 0 || change?.owner === owner),
+          Stream.mapEffect(
+            Effect.fnUntraced(function* ([change, index]) {
+              if (index === 0 || change?.uncertain) {
+                yield* sql`select 1 from projects where owner=${owner} for share`;
               }
 
-              return yield* send.pipe(Effect.provideService(ProjectVisible, true));
+              return yield* list(owner);
             }),
           ),
-          Effect.onExit((exit) => {
-            if (Exit.isSuccess(exit)) {
-              return Effect.andThen(
-                FiberMap.remove(checks, checkKey),
-                exit.value.events.length > 0 || edit._tag === "Delete"
-                  ? refresh(owner, projectId, checkKey, exit.value.version)
-                  : Effect.void,
-              );
-            }
+          Stream.withSpan("Projects.watch"),
+        ),
+      execute: Effect.fnUntraced(function* (caller, edit) {
+        yield* requireReady;
 
-            return Cause.hasInterrupts(exit.cause) || Cause.hasDies(exit.cause)
-              ? unconfirmed(owner, projectId, checkKey)
-              : Effect.void;
+        const result = yield* reserve(caller, edit).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("50 millis"),
+            until: (row) => row !== undefined,
           }),
-          Effect.catchDefect(runnerFailure),
+          Effect.flatMap((row) => (row ? settle(row) : Effect.fail(unavailable))),
+          Effect.onError(() => Queue.offer(wake, undefined)),
         );
 
-        const saved = { projectId, commandId, revision: receipt.version };
-
-        if (edit._tag !== "Delete" && receipt.events.length === 0) {
-          const pending = pendingProjects.get(owner)?.get(projectId);
-
-          if (
-            pending?.commands.delete(checkKey) &&
-            !pending.commands.size &&
-            !pending.awaitingView
-          ) {
-            projected(owner, projectId, pending);
-          }
-
-          return { ...saved, status: "Unchanged" as const };
+        if (Result.isFailure(result)) {
+          return yield* Effect.fail(result.failure);
         }
 
-        const status = yield* Effect.gen(function* () {
-          yield* view.get(ownerKey(owner), { atLeast: receipt, timeout: "2 seconds" });
+        const receipt = result.success;
 
-          const pending = pendingProjects.get(owner)?.get(projectId);
+        const saved = {
+          projectId: edit.projectId,
+          commandId: edit.commandId,
+          revision: receipt.version,
+        };
 
-          if (pending && pending.awaitingView <= receipt.version) {
-            pending.awaitingView = 0;
+        if (edit._tag !== "Delete") {
+          return {
+            ...saved,
+            status: receipt.events.length ? ("Saved" as const) : ("Unchanged" as const),
+          };
+        }
 
-            if (!pending.commands.size) {
-              projected(owner, projectId, pending);
-            }
-          }
-
-          if (edit._tag === "Delete") {
-            yield* records.rewritten({
-              stream: receipt.stream,
-              rewriteId: EraseProject.rewriteName,
-              changed: receipt.version,
-            });
-          }
-        }).pipe(
-          Effect.timeout("2 seconds"),
-          Effect.withSpan("Projects.view", diagnostic("step")),
-          Effect.catchCauseIf(
-            (cause) => !Cause.hasInterrupts(cause),
-            () => Effect.fail(unavailable),
-          ),
-          Effect.match({
-            onSuccess: () => "Saved" as const,
-            onFailure: () => "CatchingUp" as const,
-          }),
-        );
+        const status = yield* records
+          .rewritten({
+            stream: receipt.stream,
+            rewriteId: EraseProject.rewriteName,
+            changed: receipt.version,
+          })
+          .pipe(
+            Effect.catchDefect(runnerFailure),
+            Effect.timeout("2 seconds"),
+            Effect.match({
+              onSuccess: () => "Saved" as const,
+              onFailure: () => "CatchingUp" as const,
+            }),
+          );
 
         return { ...saved, status };
       }),

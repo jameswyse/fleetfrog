@@ -1,16 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  Effect,
-  Fiber,
-  Layer,
-  RcMap,
-  Schema,
-  Scope,
-  Semaphore,
-  Stream,
-  SubscriptionRef,
-} from "effect";
+import { Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { SqlClient } from "effect/sql";
@@ -43,7 +33,8 @@ import { diagnostic } from "../hubTracing.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { ClientAuthenticationLive, requireOwner } from "./clientAuthentication.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
-import { manageDirectory, forgetAppearance, readDirectory } from "./directory.ts";
+import { manageDirectory, readDirectory } from "./directory.ts";
+import { historyProjects, selectedProjectsExist } from "./projectAccess.ts";
 import { snapshot } from "./snapshot.ts";
 import { ProjectStore, type EditFailure } from "./store.ts";
 
@@ -92,51 +83,20 @@ const handlers = ClientRpcs.toLayer(
     const changes = yield* SubscriptionRef.make<UserId | null>(null);
     const notify = (owner: UserId) => SubscriptionRef.set(changes, owner);
 
-    const scope = yield* Scope.Scope;
-    const locks = yield* RcMap.make({ lookup: (_owner: UserId) => Semaphore.make(1) });
-
-    const inOrder = <A, E, R>(owner: UserId, operation: Effect.Effect<A, E, R>) =>
-      RcMap.get(locks, owner).pipe(
-        Effect.flatMap((lock) => lock.withPermit(operation)),
-        Effect.scoped,
-        Effect.forkIn(scope),
-        Effect.flatMap(Fiber.join),
-      );
-
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
       const caller = yield* CurrentCaller;
 
-      return yield* inOrder(
-        caller.owner,
-        Effect.gen(function* () {
-          if (caller._tag === "Owner") {
-            yield* caller.write;
-          } else {
-            if (command._tag === "Delete" || caller.access !== "edit") {
-              return yield* denied;
-            }
-
-            yield* caller.projects;
-          }
-
-          const receipt = yield* store.execute(caller.owner, command).pipe(
-            Effect.mapError(rejection),
-            Effect.timeoutOrElse({
-              duration: "10 seconds",
-              orElse: () => Effect.fail(new ProjectsUnavailable()),
-            }),
-          );
-
-          if (command._tag === "Delete") {
-            yield* forgetAppearance(caller.owner, command.projectId).pipe(
-              Effect.ensuring(notify(caller.owner)),
-            );
-          }
-
-          return receipt;
+      return yield* store.execute(caller, command).pipe(
+        rpcStorage,
+        Effect.mapError((error) =>
+          error._tag === "Denied" || error._tag === "StorageUnavailable" ? error : rejection(error),
+        ),
+        Effect.timeoutOrElse({
+          duration: "10 seconds",
+          orElse: () => Effect.fail(new ProjectsUnavailable()),
         }),
       );
-    }, rpcStorage);
+    });
 
     const arrange = (change: DirectoryChange) =>
       requireOwner.pipe(
@@ -269,11 +229,8 @@ const handlers = ClientRpcs.toLayer(
       Revoke: (input) =>
         requireOwner.pipe(
           Effect.flatMap((caller) =>
-            inOrder(
-              caller.owner,
-              revokeGrant(caller, { ...input, _tag: "Revoke" }).pipe(
-                Effect.ensuring(notify(caller.owner)),
-              ),
+            revokeGrant(caller, { ...input, _tag: "Revoke" }).pipe(
+              Effect.ensuring(notify(caller.owner)),
             ),
           ),
           rpcStorage,
@@ -290,21 +247,32 @@ const handlers = ClientRpcs.toLayer(
       Permit: (input) => manage((owner) => permitHistory(owner, { ...input, _tag: "Permit" })),
       Approve: (input) =>
         Effect.gen(function* () {
-          const { owner } = yield* requireOwner;
-          const saved = yield* store.forHistory(owner);
-          const projects = snapshot(saved, yield* feed.fresh, "all");
+          yield* requireOwner;
+          yield* store.available;
+          const fleet = yield* feed.fresh;
 
-          return yield* manage((id) => approveSource(id, { ...input, _tag: "Approve" }, projects));
+          return yield* manage((owner) =>
+            Effect.gen(function* () {
+              const projects = snapshot(yield* historyProjects(owner), fleet, "all");
+
+              return yield* approveSource(owner, { ...input, _tag: "Approve" }, projects);
+            }),
+          );
         }).pipe(rpcStorage),
       Move: (input) =>
         Effect.gen(function* () {
-          const { owner } = yield* requireOwner;
+          yield* requireOwner;
+          yield* store.available;
 
-          if (!(yield* store.exists(owner, input.project))) {
-            return yield* denied;
-          }
+          return yield* manage((owner) =>
+            Effect.gen(function* () {
+              if (!(yield* selectedProjectsExist(owner, [input.project]))) {
+                return yield* denied;
+              }
 
-          return yield* manage((id) => moveSession(id, { ...input, _tag: "Move" }));
+              return yield* moveSession(owner, { ...input, _tag: "Move" });
+            }),
+          );
         }),
     });
   }),

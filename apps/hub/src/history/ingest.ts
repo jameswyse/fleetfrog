@@ -17,6 +17,7 @@ import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/hi
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
+import { historyProjects } from "../projects/projectAccess.ts";
 import { snapshot } from "../projects/snapshot.ts";
 import { ProjectStore } from "../projects/store.ts";
 import { sourceExclusions } from "./manage.ts";
@@ -326,41 +327,50 @@ export class HistoryIngest extends Context.Service<
               return null;
             }
 
-            const projects = yield* store.forHistory(grant.owner);
+            yield* store.available;
+            const fleet = yield* feed.fresh;
 
-            const conflicts = sourceExclusions(
-              snapshot(projects, yield* feed.fresh, "all"),
-              machine,
-              grant,
+            return yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const current = yield* approval;
+
+                if (!current || current.owner !== grant.owner) {
+                  return null;
+                }
+
+                const projects = yield* historyProjects(current.owner).pipe(
+                  Effect.provideService(SqlClient.SqlClient, sql),
+                );
+
+                const conflicts = sourceExclusions(
+                  snapshot(projects, fleet, "all"),
+                  machine,
+                  current,
+                );
+
+                if (!conflicts) {
+                  return null;
+                }
+
+                const nested = yield* sql`select path from checkouts
+              where machine_id=${machine} and starts_with(path, ${current.folder + "/"}) order by path`.pipe(
+                  Effect.flatMap(decodeFolders),
+                );
+
+                return {
+                  owner: current.owner,
+                  account: current.account,
+                  project: current.project,
+                  folder: current.folder,
+                  tool: current.tool,
+                  conflicts: Array.dedupe([
+                    ...current.conflicts,
+                    ...nested.map(({ path }) => path),
+                    ...conflicts,
+                  ]).toSorted(),
+                };
+              }),
             );
-
-            if (!conflicts) {
-              return null;
-            }
-
-            const nested = yield* sql`select path from checkouts
-              where machine_id=${machine} and starts_with(path, ${grant.folder + "/"}) order by path`.pipe(
-              Effect.flatMap(decodeFolders),
-            );
-
-            const current = yield* approval;
-
-            if (!current) {
-              return null;
-            }
-
-            return {
-              owner: current.owner,
-              account: current.account,
-              project: current.project,
-              folder: current.folder,
-              tool: current.tool,
-              conflicts: Array.dedupe([
-                ...current.conflicts,
-                ...nested.map(({ path }) => path),
-                ...conflicts,
-              ]).toSorted(),
-            };
           },
           Effect.withTracerEnabled(false),
           Effect.tap(recordOutcome),

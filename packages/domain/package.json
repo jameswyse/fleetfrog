@@ -7,7 +7,7 @@
   "exports": {
     "./Project/*": "./src/Project/*.ts",
     "./Projects.model": "./src/Projects.model.ts",
-    "./ProjectVisible.context": "./src/ProjectVisible.context.ts"
+    "./AdmissionRevision.context": "./src/AdmissionRevision.context.ts"
   },
   "scripts": {
     "format": "oxfmt .",

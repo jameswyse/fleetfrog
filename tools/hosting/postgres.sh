@@ -46,7 +46,8 @@ create_database() {
   start_database "$1"
   admin -q -1 -c 'CREATE EXTENSION pg_trgm WITH SCHEMA public;
     CREATE SCHEMA hub AUTHORIZATION fleetfrog_hub;
-    CREATE SCHEMA runner AUTHORIZATION fleetfrog_runner;'
+    CREATE SCHEMA runner AUTHORIZATION fleetfrog_runner;
+    REVOKE ALL ON SCHEMA hub FROM PUBLIC, fleetfrog_runner;'
   check_database
 }
 

@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryReceipt, ProjectDirectory } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
+import { selectedProjectsExist } from "./projectAccess.ts";
 import { ProjectStore } from "./store.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -92,6 +93,10 @@ const changeDirectory = Effect.fn("Directory.change")(function* (
     case "SetAppearance": {
       const { projectId, groupId, icon, revision } = input;
 
+      if (!(yield* selectedProjectsExist(owner, [projectId]))) {
+        return yield* conflict;
+      }
+
       if (groupId !== null) {
         const [group] =
           yield* sql`select id from directory_groups where owner=${owner} and id=${groupId}`;
@@ -125,51 +130,15 @@ const changeDirectory = Effect.fn("Directory.change")(function* (
   return yield* Schema.decodeUnknownEffect(DirectoryReceipt)(updated);
 });
 
-export const forgetAppearance = Effect.fn("Directory.remove")(function* (
-  owner: UserId,
-  projectId: string,
+export const manageDirectory = Effect.fnUntraced(function* (
+  { owner, write }: Owner,
+  input: DirectoryChange,
 ) {
+  if (input._tag === "SetAppearance") {
+    yield* ProjectStore.use((store) => store.available);
+  }
+
   const sql = yield* SqlClient.SqlClient;
-  yield* sql.withTransaction(
-    Effect.gen(function* () {
-      yield* sql`select id from users where id=${owner} for no key update`;
 
-      const [removed] =
-        yield* sql`delete from project_appearance where owner=${owner} and project_id=${projectId} returning owner`;
-
-      if (removed) {
-        yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}`;
-      }
-    }),
-  );
-});
-
-export const manageDirectory = Effect.fnUntraced(
-  function* ({ owner, write }: Owner, input: DirectoryChange) {
-    const store = yield* ProjectStore;
-
-    if (input._tag === "SetAppearance" && !(yield* store.exists(owner, input.projectId))) {
-      return yield* conflict;
-    }
-
-    const sql = yield* SqlClient.SqlClient;
-
-    const receipt = yield* sql.withTransaction(
-      Effect.gen(function* () {
-        yield* write;
-
-        return yield* changeDirectory(owner, input);
-      }),
-    );
-
-    if (input._tag === "SetAppearance" && !(yield* store.exists(owner, input.projectId))) {
-      yield* forgetAppearance(owner, input.projectId);
-
-      return yield* conflict;
-    }
-
-    return receipt;
-  },
-
-  Effect.withTracerEnabled(false),
-);
+  return yield* sql.withTransaction(Effect.andThen(write, changeDirectory(owner, input)));
+}, Effect.withTracerEnabled(false));

@@ -7,9 +7,10 @@ import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { Conflict, Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { checkHistoryAccess } from "../history/manage.ts";
+import { selectedProjectsExist } from "./projectAccess.ts";
 import { ProjectStore } from "./store.ts";
 
-import type { GrantChange, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { Owner } from "./clientAuthentication.ts";
@@ -30,24 +31,12 @@ export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: strin
   );
 });
 
-const validateSelection = Effect.fnUntraced(function* (
-  owner: UserId,
-  projects: ProjectSelection,
-  previous?: ProjectSelection,
-) {
-  if (projects === "all") {
-    return null;
+const validateSelection = Effect.fnUntraced(function* (owner: UserId, ids: readonly string[]) {
+  if (ids.length && !(yield* selectedProjectsExist(owner, ids))) {
+    return yield* denied;
   }
 
-  const existing = new Set(previous === "all" ? [] : previous);
-  const store = yield* ProjectStore;
-  yield* Effect.forEach(
-    projects.filter((id) => !existing.has(id)),
-    (id) => store.exists(owner, id).pipe(Effect.filterOrFail(Boolean, () => denied)),
-    { concurrency: 4, discard: true },
-  );
-
-  return projects.toSorted();
+  return undefined;
 });
 
 export const issueGrant = Effect.fnUntraced(function* (
@@ -55,12 +44,22 @@ export const issueGrant = Effect.fnUntraced(function* (
   { id, label, access, projects }: Pick<ClientGrant, "id" | "label" | "access" | "projects">,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const selected = yield* validateSelection(owner, projects);
+
+  if (projects !== "all") {
+    yield* ProjectStore.use((store) => store.available);
+  }
+
   const token = randomBytes(32).toString("base64url");
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* write;
+
+      const selected = projects === "all" ? null : projects.toSorted();
+
+      if (selected) {
+        yield* validateSelection(owner, selected);
+      }
 
       const [created] =
         yield* sql`insert into project_grants (id,owner,token_hash,access,label,project_ids)
@@ -103,6 +102,7 @@ export const updateGrant = Effect.fnUntraced(function* (
   change: Extract<GrantChange, { _tag: "Update" }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
+
   const [grant] = yield* listGrants(owner, change.id);
 
   if (!grant || grant.revision !== change.revision) {
@@ -113,7 +113,13 @@ export const updateGrant = Effect.fnUntraced(function* (
     return yield* new InvalidSelection();
   }
 
-  const selected = yield* validateSelection(owner, change.projects, grant.projects);
+  const previous = grant.projects === "all" ? null : grant.projects;
+  const selected = change.projects === "all" ? null : change.projects.toSorted();
+  const added = selected?.filter((id) => !previous?.includes(id)) ?? [];
+
+  if (added.length) {
+    yield* ProjectStore.use((store) => store.available);
+  }
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -126,11 +132,14 @@ export const updateGrant = Effect.fnUntraced(function* (
       const [updated] = yield* sql`update project_grants
         set label=${change.label},project_ids=${selected}::text[],history_read=${change.historyRead},revision=revision+1
         where owner=${owner} and id=${change.id} and revision=${change.revision}
+        and access=${grant.access} and project_ids is not distinct from ${previous}::text[]
         returning id`;
 
       if (!updated) {
         return yield* conflict;
       }
+
+      yield* validateSelection(owner, added);
 
       return { id: change.id };
     }),

@@ -25,6 +25,7 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { ClientServer } from "./clientServer.ts";
+import { configuredStore } from "./store.ts";
 
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
@@ -65,7 +66,7 @@ const reply = Schema.fromJsonString(
   }),
 );
 
-export const installation = Effect.gen(function* () {
+function* serveInstallation(store: typeof configuredStore) {
   const fs = yield* FileSystem.FileSystem;
   const dataDirectory = yield* fs.makeTempDirectoryScoped();
   const database = Layer.succeedContext(yield* Layer.build(TestDatabase));
@@ -81,7 +82,7 @@ export const installation = Effect.gen(function* () {
   const context = yield* Layer.build(
     HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provideMerge(StoredServices),
+      Layer.provideMerge(StoredServices.pipe(Layer.provideMerge(store))),
       Layer.provide(database),
       Layer.provide(testHubConfig({ dataDirectory, projects: "memory" })),
     ),
@@ -142,9 +143,8 @@ export const installation = Effect.gen(function* () {
       }),
     );
 
-    const { exit } = yield* Schema.decodeUnknownEffect(reply)(
-      yield* Effect.promise(() => response.text()),
-    );
+    const wire = yield* Effect.promise(() => response.text());
+    const { exit } = yield* Schema.decodeUnknownEffect(reply)(wire);
 
     const outcome =
       exit._tag === "Success"
@@ -155,6 +155,7 @@ export const installation = Effect.gen(function* () {
 
     return {
       outcome,
+      wire,
       value: exit._tag === "Success" ? exit.value : undefined,
       headers: response.headers,
     };
@@ -189,14 +190,22 @@ export const installation = Effect.gen(function* () {
     feed: Context.get(context, FleetFeed),
     signIn,
     users,
+    sessions,
     history: Context.get(context, HistoryIngest),
     machines: Context.get(context, MachineStore),
     checkouts: Context.get(context, CheckoutStore),
   };
-}).pipe(Effect.provide(NodeFileSystem.layer));
+}
 
-export const installationWithMachine = Effect.gen(function* () {
-  const hub = yield* installation;
+export const installationWithStore = Effect.fnUntraced(
+  serveInstallation,
+  Effect.provide(NodeFileSystem.layer),
+);
+
+export const installation = installationWithStore(configuredStore);
+
+export const machineInstallation = Effect.fnUntraced(function* (store: typeof configuredStore) {
+  const hub = yield* installationWithStore(store);
   const { machines, checkouts } = hub;
   const machineId = MachineId.make(randomUUID());
   const now = yield* DateTime.now;
@@ -235,3 +244,5 @@ export const installationWithMachine = Effect.gen(function* () {
 
   return { ...hub, scan, now, machineId };
 });
+
+export const installationWithMachine = machineInstallation(configuredStore);
