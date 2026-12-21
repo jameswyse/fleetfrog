@@ -1,8 +1,7 @@
 import { Context, Effect, Layer, Semaphore, Stream, SubscriptionRef } from "effect";
 import { Query } from "effect/ui";
 
-import { unreachable } from "#/rpc/dashboardClient.ts";
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { SessionService, viewer } from "#/rpc/SessionService.ts";
 import { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
@@ -38,7 +37,7 @@ const makePreferences = Effect.gen(function* () {
     const current = yield* session.current;
 
     if (current._tag === "Unreachable") {
-      return yield* Effect.fail(unreachable);
+      return yield* new WriteRejected("Disconnected");
     }
 
     const owner = viewer(current);
@@ -46,7 +45,7 @@ const makePreferences = Effect.gen(function* () {
     return yield* hub.write((client) =>
       Effect.gen(function* () {
         if (owner === null || viewer(yield* session.current) !== owner) {
-          return yield* Effect.fail("You switched accounts before this change was saved.");
+          return yield* new WriteRejected("ViewerChanged");
         }
 
         const previous = yield* SubscriptionRef.get(state);

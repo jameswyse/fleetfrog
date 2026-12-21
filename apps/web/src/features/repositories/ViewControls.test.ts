@@ -1,8 +1,9 @@
-import { Effect, Layer, Predicate, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
+import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -31,23 +32,23 @@ function testLayer(changes: RepositoryLayout[], failure: () => string | null = (
     CurrentLayout.toLayer(() => Stream.make(layout).pipe(Stream.concat(Stream.never))),
     Layer.mock(RepositoryLayoutService, {
       change: (update) =>
-        Effect.suspend(() => {
+        Effect.gen(function* () {
           const updated = update(current);
 
-          if (Predicate.isString(updated)) {
-            return Effect.fail(updated);
+          if (updated instanceof WriteRejected) {
+            return yield* updated;
           }
 
           const error = failure();
 
           if (error !== null) {
-            return Effect.fail(error);
+            return yield* new HubRequestFailed({ message: error });
           }
 
           current = updated;
           changes.push(updated);
 
-          return Effect.void;
+          return undefined;
         }),
     }),
   ).pipe(Layer.provideMerge(TestHost.layer()));

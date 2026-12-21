@@ -1,26 +1,30 @@
-import { Tabs as KitTabs } from "effect/ui/kit";
+import { makeTabs as makeKitTabs } from "effect/ui/kit";
 
+import type { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-export function Tabs<M, R>(
-  h: Html.H<M>,
-  options: {
-    key: string;
-    label: string;
-    tabs: ReadonlyArray<{ value: string; label: string }>;
-    current: string;
-    onChoose: (value: string) => M;
-    content: View.Children<M, R>;
-  },
-) {
-  return KitTabs(h, {
-    key: options.key,
-    props: { tabs: options.tabs, value: options.current, activateOnFocus: true, loopFocus: true },
-    onEmit: { Selected: ({ value }) => options.onChoose(value) },
-    view: (p) =>
-      p.root(h.div).children(
-        p.list(h.div.attr("aria-label", options.label).class("flex gap-4")).children(
+export function makeTabs<V extends string>(schema: Schema.Codec<V, string>) {
+  const KitTabs = makeKitTabs({ value: schema });
+
+  return function Tabs<M, R, Header = never>(
+    h: Html.H<M>,
+    options: {
+      key: string;
+      label: string;
+      tabs: ReadonlyArray<{ value: V; label: string }>;
+      current: V;
+      onChoose: (value: V) => M;
+      header?: (list: View.Content<M>) => View.Input<M, Header>;
+      content: View.Input<M, R>;
+    },
+  ) {
+    return KitTabs(h, {
+      key: options.key,
+      props: { tabs: options.tabs, value: options.current, activateOnFocus: true, loopFocus: true },
+      onEmit: { Selected: ({ value }) => options.onChoose(value) },
+      view: (p) => {
+        const list = p.list(h.div.attr("aria-label", options.label).class("flex gap-4")).children(
           options.tabs.map(({ value, label }) =>
             p
               .tab({
@@ -31,8 +35,18 @@ export function Tabs<M, R>(
               })
               .children(label),
           ),
-        ),
-        p.panel({ element: h.div, value: options.current })?.children(options.content),
-      ),
-  });
+        );
+
+        return p.root(h.div).children(
+          options.header ? options.header(list) : list,
+          p
+            .panel({
+              element: h.div.forward((node) => node.attr("tabindex", undefined)),
+              value: options.current,
+            })
+            ?.children(options.content),
+        );
+      },
+    });
+  };
 }

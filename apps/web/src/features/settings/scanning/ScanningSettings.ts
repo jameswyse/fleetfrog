@@ -7,9 +7,9 @@ import { AppRoute } from "#/app/routes.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
+import { SaveStatus } from "../SaveState.ts";
 import { waitingForHub } from "../settingsFleet.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
-import { SaveStatus } from "../useAutoSave.ts";
 import { Name, CurrentPolling, IntervalsState, SavePolling } from "./Polling.ts";
 
 type Field = {

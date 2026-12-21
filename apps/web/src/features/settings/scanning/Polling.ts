@@ -1,12 +1,11 @@
 import { Effect, Exit, Layer, Schema, Semaphore, Stream, Struct, SubscriptionRef } from "effect";
 import { Command, Query } from "effect/ui";
 
-import { unreachable } from "#/rpc/dashboardClient.ts";
-import { Hub, requestError } from "#/rpc/Hub.ts";
+import { Hub, requestError, WriteRejected } from "#/rpc/Hub.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
+import { saveFailure, SaveState } from "../SaveState.ts";
 import { afterReport, latest } from "../submittedValues.ts";
-import { saveFailure, SaveState } from "../useAutoSave.ts";
 
 export const Name = Schema.Literals(Struct.keys(PollingSettings.fields));
 
@@ -114,7 +113,7 @@ export const pollingLayer = Layer.unwrap(
                 }
 
                 if (!connected) {
-                  return yield* Effect.fail(unreachable);
+                  return yield* new WriteRejected("Disconnected");
                 }
 
                 const { name, seconds } = edit;
@@ -148,12 +147,12 @@ export const pollingLayer = Layer.unwrap(
           }),
         )
         .pipe(
-          Effect.catch((error) => {
+          Effect.catch((failure) => {
             if (!pending.delete(edit)) {
               return Effect.void;
             }
 
-            status = saveFailure(error);
+            status = saveFailure(failure);
 
             return publish();
           }),

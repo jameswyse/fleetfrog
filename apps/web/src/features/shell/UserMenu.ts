@@ -1,4 +1,4 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut } from "lucide";
@@ -13,6 +13,7 @@ import { User } from "@fleetfrog/protocol/domain/user";
 
 import { PreferencesService } from "../preferences/PreferencesService.ts";
 import { ThemePicker } from "../preferences/ThemePicker.ts";
+import { saveFailure } from "../settings/SaveState.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },
@@ -33,8 +34,7 @@ class SaveTheme extends Command.Service<SaveTheme>()("web/SaveTheme", {
       (s) => (change) =>
         s.change(change).pipe(
           Effect.match({
-            onFailure: (error) =>
-              Message.FailedTheme({ error: Predicate.isString(error) ? error : error.message }),
+            onFailure: (error) => Message.FailedTheme({ error: saveFailure(error).message }),
             onSuccess: () => Message.SavedTheme(),
           }),
         ),

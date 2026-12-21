@@ -1,9 +1,9 @@
-import { Effect, Exit, Layer, Predicate, Queue, Stream } from "effect";
+import { Effect, Exit, Layer, Queue, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
@@ -115,9 +115,7 @@ function layer(
   options: {
     readonly layout?: RepositoryLayout;
     readonly hub?: Pick<Hub["Service"], "request" | "write">;
-    readonly change?: (
-      update: (layout: RepositoryLayout) => RepositoryLayout | string,
-    ) => Effect.Effect<void, string>;
+    readonly change?: RepositoryLayoutService["Service"]["change"];
   } = {},
 ) {
   const base = options.layout ?? layout;
@@ -128,16 +126,16 @@ function layer(
       change:
         options.change ??
         ((update) =>
-          Effect.suspend(() => {
+          Effect.gen(function* () {
             const updated = update(base);
 
-            if (Predicate.isString(updated)) {
-              return Effect.fail(updated);
+            if (updated instanceof WriteRejected) {
+              return yield* updated;
             }
 
             changes.push(updated);
 
-            return Effect.void;
+            return undefined;
           })),
     }),
     CurrentLayout.toLayer(() => Stream.make(base).pipe(Stream.concat(Stream.never))),
@@ -293,22 +291,24 @@ test(
       Effect.provide(
         layer(changes, {
           change: (update) =>
-            Effect.suspend(() => {
+            Effect.gen(function* () {
               if (attempts === 0) {
                 attempts = 1;
 
-                return Effect.fail("Check your connection");
+                return yield* Effect.fail(
+                  new HubRequestFailed({ message: "Check your connection" }),
+                );
               }
 
               const updated = update(layout);
 
-              if (Predicate.isString(updated)) {
-                return Effect.fail(updated);
+              if (updated instanceof WriteRejected) {
+                return yield* updated;
               }
 
               changes.push(updated);
 
-              return Effect.void;
+              return undefined;
             }),
         }),
       ),

@@ -4,7 +4,7 @@ import { assert, test } from "ubqtest";
 import { HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { save } from "./useAutoSave.ts";
+import { save } from "./SaveState.ts";
 
 test(
   "an unconfirmed change does not tell people it was not saved",

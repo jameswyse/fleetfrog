@@ -7,7 +7,7 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { plural } from "#/ui/plural.ts";
 import { RepositoryGroup, RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { EditGrid } from "./gridLayout.ts";
+import { EditGrid, layoutFailure } from "./gridLayout.ts";
 
 const Props = Schema.Struct({
   group: RepositoryGroup,
@@ -44,7 +44,7 @@ export const DeleteGroupDialog = Html.component({
           : $.evolve({ deleting: true, error: null }).run(
               EditGrid.make({ edit: { _tag: "Delete", id: $.props.group.id } }).pipe(
                 Command.match({
-                  onFailure: (error) => Message.Failed({ error }),
+                  onFailure: (error) => Message.Failed({ error: layoutFailure(error) }),
                   onSuccess: () => Message.Deleted(),
                 }),
               ),

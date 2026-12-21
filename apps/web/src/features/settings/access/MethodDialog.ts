@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { sessionFailure } from "#/features/account/signInFailures.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
@@ -39,7 +40,8 @@ class ChangeMethod extends Command.Service<ChangeMethod>()("web/ChangeMethod", {
           session.changeMethods({ _tag: method }).pipe(
             Effect.match({
               onSuccess: () => Message.Closed(),
-              onFailure: (message) => Message.Failed({ message }),
+              onFailure: (error) =>
+                Message.Failed({ message: sessionFailure(error, "changeMethods") }),
             }),
           ),
     ),

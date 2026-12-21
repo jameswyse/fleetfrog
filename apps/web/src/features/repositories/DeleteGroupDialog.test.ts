@@ -1,8 +1,9 @@
-import { Effect, Layer, Predicate } from "effect";
+import { Effect, Layer } from "effect";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import {
   defaultRepositoryLayout,
   RepositoryGroupId,
@@ -71,22 +72,22 @@ test(
     return Effect.gen(function* () {
       const services = Layer.mock(RepositoryLayoutService, {
         change: (update) =>
-          Effect.suspend(() => {
+          Effect.gen(function* () {
             if (attempts === 0) {
               attempts += 1;
 
-              return Effect.fail("Check your connection");
+              return yield* new HubRequestFailed({ message: "Check your connection" });
             }
 
             const updated = update(layout);
 
-            if (Predicate.isString(updated)) {
-              return Effect.fail(updated);
+            if (updated instanceof WriteRejected) {
+              return yield* updated;
             }
 
             changes.push(updated);
 
-            return Effect.void;
+            return undefined;
           }),
       }).pipe(Layer.provideMerge(TestHost.layer()));
 

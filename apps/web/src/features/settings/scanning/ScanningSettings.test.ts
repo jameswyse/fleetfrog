@@ -10,7 +10,7 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, live, controlledHub, unconfirmed } from "../../fleet/testFleet.ts";
-import { SaveState } from "../useAutoSave.ts";
+import { SaveState } from "../SaveState.ts";
 import { pollingLayer, SavePolling } from "./Polling.ts";
 import { IntervalMessage, Intervals, ScanningSettings } from "./ScanningSettings.ts";
 

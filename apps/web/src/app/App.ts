@@ -79,7 +79,7 @@ export const App = Html.component({
         .children(
           h.h1
             .class("text-lg font-semibold")
-            .children(h.span.attr("role", "alert").children("Your session changed in another tab")),
+            .children(h.span.attr("role", "alert").children("Your session changed")),
           h.p(
             "Reload to use the current account. If you lost a reply, check whether your change was saved in the original account.",
           ),

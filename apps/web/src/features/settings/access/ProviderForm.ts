@@ -3,8 +3,9 @@ import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Hub } from "#/rpc/Hub.ts";
-import { SessionService } from "#/rpc/SessionService.ts";
+import { sessionFailure } from "#/features/account/signInFailures.ts";
+import { Hub, WriteRejected } from "#/rpc/Hub.ts";
+import { SessionService, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { AuthSettingsView, isSignInOn, OidcSummary } from "@fleetfrog/protocol/domain/user";
@@ -98,34 +99,47 @@ export class SaveProvider extends Command.Service<SaveProvider>()("web/SaveProvi
       return ({ settings, enable, signInOn }) =>
         hub
           .write((client) =>
-            client.SetOidcSettings({
-              settings: {
-                ...settings,
-                clientSecret:
-                  settings.clientSecret === null ? null : Redacted.value(settings.clientSecret),
-              },
+            Effect.gen(function* () {
+              const owner = enable && signInOn ? yield* session.current : null;
+              yield* client.SetOidcSettings({
+                settings: {
+                  ...settings,
+                  clientSecret:
+                    settings.clientSecret === null ? null : Redacted.value(settings.clientSecret),
+                },
+              });
+
+              if (!enable) {
+                return Message.Saved();
+              }
+
+              if (!signInOn) {
+                return Message.RequestedSignIn();
+              }
+
+              if (owner?._tag !== "SignedIn" || viewer(yield* session.current) !== owner.user.id) {
+                return yield* new WriteRejected("ViewerChanged");
+              }
+
+              yield* session
+                .changeMethods({ _tag: "EnableProvider" })
+                .pipe(Effect.mapError((error) => new WriteRejected(error)));
+
+              return Message.Enabled();
             }),
           )
           .pipe(
-            Effect.matchEffect({
-              onFailure: ({ message }) => Effect.succeed(Message.Failed({ message })),
-              onSuccess: (): Effect.Effect<typeof Message.Type> => {
-                if (!enable) {
-                  return Effect.succeed(Message.Saved());
-                }
-
-                if (!signInOn) {
-                  return Effect.succeed(Message.RequestedSignIn());
-                }
-
-                return session.changeMethods({ _tag: "EnableProvider" }).pipe(
-                  Effect.match({
-                    onFailure: (message) => Message.ActivationFailed({ message }),
-                    onSuccess: () => Message.Enabled(),
-                  }),
-                );
-              },
-            }),
+            Effect.catchTag("WriteRejected", ({ reason }) =>
+              Effect.succeed(
+                Message.ActivationFailed({
+                  message:
+                    reason === "ViewerChanged"
+                      ? "Settings saved. You switched accounts before sign-in was enabled."
+                      : sessionFailure(reason, "changeMethods"),
+                }),
+              ),
+            ),
+            Effect.catch(({ message }) => Effect.succeed(Message.Failed({ message }))),
           );
     }),
   );

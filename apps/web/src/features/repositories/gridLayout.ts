@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
+import { HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { Fleet, type Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey, RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
@@ -115,10 +116,49 @@ export function dropEdit(
   return { _tag: "Place", groupId: dragged.groupId, targetId: section.group.id, side };
 }
 
+export const LayoutError = Schema.Union([
+  HubRequestFailed,
+  HubRequestUnconfirmed,
+  Schema.TaggedStruct("WriteRejected", {
+    reason: Schema.Literals([
+      "ViewerChanged",
+      "LayoutBusy",
+      "MissingGroup",
+      "DuplicateName",
+      "EmptyName",
+    ]),
+  }),
+]);
+
+export function layoutFailure(error: typeof LayoutError.Type) {
+  if (error._tag !== "WriteRejected") {
+    return error.message;
+  }
+
+  switch (error.reason) {
+    case "ViewerChanged":
+      return "You switched accounts before this change was saved.";
+    case "LayoutBusy":
+      return "Your layout kept changing in another tab or device. Try again.";
+    case "MissingGroup":
+      return "This group no longer exists.";
+    case "DuplicateName":
+      return "You already have a group with that name. Choose another name.";
+    case "EmptyName":
+      return "Enter a name for the group.";
+
+    default: {
+      const _exhaustive: never = error.reason;
+
+      return _exhaustive;
+    }
+  }
+}
+
 export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
   args: { edit: GridEdit },
   success: Schema.Void,
-  error: Schema.String,
+  error: LayoutError,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(

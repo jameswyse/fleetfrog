@@ -17,7 +17,7 @@ import { HubStatus } from "./HubStatus.ts";
 import { sidebar } from "./sidebar.ts";
 import { UserMenu } from "./UserMenu.ts";
 
-const Message = UiSchema.TaggedEnum({ RequestedReload: {} });
+const Message = UiSchema.TaggedEnum({ RequestedReload: {}, ChangedViewer: {} });
 
 export const Reload = Command.make("web/Reload", { args: {} }, () =>
   Effect.sync(() => window.location.reload()),
@@ -27,7 +27,7 @@ const args = () => ({});
 
 export const AppShell = Html.component({
   name: "AppShell",
-  model: Schema.Null,
+  model: Schema.Struct({ pageRevision: Schema.Int }),
   restore: false,
   message: Message,
   props: Schema.Struct({
@@ -40,9 +40,18 @@ export const AppShell = Html.component({
     preferences: { query: CurrentPreferences, args },
   },
 }).make({
-  init: () => null,
-  update: { RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)) },
-  view: (h) => {
+  init: () => ({ pageRevision: 0 }),
+  onPropsChange: ({ account }, previous) =>
+    previous.account !== "Open" &&
+    previous.account !== "Unreachable" &&
+    (account === "Open" || account === "Unreachable" || previous.account.id !== account.id)
+      ? Message.ChangedViewer()
+      : undefined,
+  update: {
+    ChangedViewer: ($) => $.evolve({ pageRevision: $.model.pageRevision + 1 }),
+    RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
+  },
+  view: (h, { pageRevision }) => {
     const { route, account } = h.props;
     const { hub, runs, preferences } = h.queries;
     const state = AsyncResult.isSuccess(hub) ? hub.value : null;
@@ -95,7 +104,7 @@ export const AppShell = Html.component({
           ),
       );
 
-    const body = page(h, route, user?.id ?? null);
+    const body = page(h, route, user?.id ?? null, pageRevision);
 
     const withSidebar =
       path.startsWith("/activity") ||
@@ -166,6 +175,7 @@ export const AppShell = Html.component({
                       ),
                     ),
                 UserMenu(h, {
+                  key: user?.id ?? "open",
                   props: {
                     user,
                     version: fleet?.hubVersion ?? null,

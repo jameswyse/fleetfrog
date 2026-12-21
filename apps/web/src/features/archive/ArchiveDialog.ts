@@ -15,7 +15,7 @@ import {
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { ArchiveFolderField } from "../fleet/ArchiveFolderField.ts";
-import { SaveState, SaveStatus } from "../settings/useAutoSave.ts";
+import { SaveState, SaveStatus } from "../settings/SaveState.ts";
 import { planArchive, type ArchivePlan } from "./archiveAvailability.ts";
 
 const Message = UiSchema.TaggedEnum({ ...formMessages, ChangedSave: { state: SaveState } });

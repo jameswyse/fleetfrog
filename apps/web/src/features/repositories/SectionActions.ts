@@ -26,7 +26,7 @@ import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.t
 import { ready, submission } from "../actions/ActionForm.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { EditGrid } from "./gridLayout.ts";
+import { EditGrid, layoutFailure } from "./gridLayout.ts";
 import { GroupAction } from "./gridMessages.ts";
 import { GroupCloneDialog } from "./GroupCloneDialog.ts";
 
@@ -141,7 +141,7 @@ export const SectionActions = Html.component({
             edit: { _tag: "Place", groupId: group.id, side, targetId: target.id },
           }).pipe(
             Command.match({
-              onFailure: (error) => Message.FailedMove({ error }),
+              onFailure: (error) => Message.FailedMove({ error: layoutFailure(error) }),
               onSuccess: () => Message.MovedGroup(),
             }),
           ),

@@ -7,8 +7,8 @@ import { AppRoute } from "#/app/routes.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 
+import { save, SaveStatus, SaveState } from "../settings/SaveState.ts";
 import { SettingsSection, SettingsRow } from "../settings/SettingsSection.ts";
-import { save, SaveStatus, SaveState } from "../settings/useAutoSave.ts";
 import { CurrentPreferences, PreferencesService } from "./PreferencesService.ts";
 import { ThemePicker } from "./ThemePicker.ts";
 

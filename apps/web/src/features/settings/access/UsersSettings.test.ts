@@ -28,6 +28,7 @@ test("a refused user change keeps the dialog open and ready for correction", () 
 test("a user stream failure is distinct from an empty user list", () => {
   const scene = HtmlScene.start(UsersSettings, { route: AppRoute.Users() }).loaded("users", {
     _tag: "Failed",
+    retrying: true,
     message: "Unavailable",
   });
 

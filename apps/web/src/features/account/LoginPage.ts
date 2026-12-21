@@ -3,13 +3,13 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { SessionService } from "#/rpc/SessionService.ts";
+import { SessionService, type SessionError } from "#/rpc/SessionService.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { FrogMark, TailscaleMark } from "#/ui/Logo.ts";
 import { SignInMethods, localPath } from "@fleetfrog/protocol/dashboard/auth";
 
 import { providerClass, ProviderButtonContent } from "./ProviderButton.ts";
-import { signInFailureMessage } from "./signInFailures.ts";
+import { sessionFailure, signInFailureMessage } from "./signInFailures.ts";
 
 const secret = Schema.Redacted(Schema.String);
 const credentials = { email: Schema.String, password: secret };
@@ -34,10 +34,13 @@ class Login extends Command.Service<Login>()("web/Login", {
           (input === null ? s.signInWithTailscale : s.signIn(input.email, input.password)).pipe(
             Effect.match({
               onSuccess: () => Message.SignedIn(),
-              onFailure: (error) =>
-                input === null
+              onFailure: (failure: SessionError) => {
+                const error = sessionFailure(failure, "login");
+
+                return input === null
                   ? Message.RejectedTailscale({ error })
-                  : Message.RejectedPassword({ error }),
+                  : Message.RejectedPassword({ error });
+              },
             }),
           ),
     ),

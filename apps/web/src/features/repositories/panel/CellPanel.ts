@@ -1,10 +1,10 @@
 import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { makeTabs } from "effect/ui/kit";
 
 import { MachineKindIcon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { makeTabs } from "#/ui/Tabs.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import {
   Fleet,
@@ -25,7 +25,7 @@ import { RepositoryLink } from "./RepositoryLink.ts";
 import { WorkingTreesTab } from "./WorkingTreesTab.ts";
 
 export const CellTab = Schema.Literals(["working-trees", "about"]);
-const Tabs = makeTabs({ value: CellTab });
+const Tabs = makeTabs(CellTab);
 
 const tabs = [
   { value: "working-trees", label: "Working trees" },
@@ -119,49 +119,26 @@ export const CellPanel = Html.component({
 
     return Tabs(h, {
       key: "tabs",
-      props: { tabs, value: tab, activateOnFocus: true, loopFocus: true },
-      onEmit: { Selected: ({ value }) => PanelEvents.ChoseTab({ tab: value }) },
-      view: (p) =>
-        p.root(h.div).children(
-          header(
-            p
-              .list(h.div.attr("aria-label", "Repository on this machine").class("flex gap-4"))
-              .children(
-                tabs.map(({ value, label }) =>
-                  p
-                    .tab({
-                      element: h.button.class(
-                        "-mb-px flex min-h-10 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-ink-muted hover:text-ink aria-selected:border-accent aria-selected:text-ink",
-                      ),
-                      value,
-                    })
-                    .children(label),
-                ),
-              ),
-          ),
-          p
-            .panel({
-              element: h.div.forward((node) => node.attr("tabindex", undefined)),
-              value: tab,
-            })
-            ?.children(
-              h.div.class("px-4 pb-6").children(
-                tab === "about"
-                  ? AboutTab(h, { repository, machine, clones })
-                  : WorkingTreesTab(h, {
-                      key: "trees",
-                      props: {
-                        repository,
-                        machine,
-                        receivedAt: h.props.receivedAt,
-                        ignoredBranches,
-                        selectedPath: entry.checkout.path,
-                      },
-                      onEmit: { ChosePath: (event) => event },
-                    }),
-              ),
-            ),
-        ),
+      label: "Repository on this machine",
+      tabs,
+      current: tab,
+      onChoose: (value) => PanelEvents.ChoseTab({ tab: value }),
+      header,
+      content: h.div.class("px-4 pb-6").children(
+        tab === "about"
+          ? AboutTab(h, { repository, machine, clones })
+          : WorkingTreesTab(h, {
+              key: "trees",
+              props: {
+                repository,
+                machine,
+                receivedAt: h.props.receivedAt,
+                ignoredBranches,
+                selectedPath: entry.checkout.path,
+              },
+              onEmit: { ChosePath: (event) => event },
+            }),
+      ),
     });
   },
 });

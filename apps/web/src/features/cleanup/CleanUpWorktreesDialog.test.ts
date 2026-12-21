@@ -1,9 +1,11 @@
 import { DateTime, Effect, Exit } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
+import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { RunId, type BatchDetail } from "@fleetfrog/protocol/domain/activity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -119,10 +121,10 @@ test(
         _tag: "Exit",
         clientId: 0,
         requestId: watch.id,
-        exit: Exit.fail(new StorageUnavailable()),
+        exit: Exit.fail(new Forbidden()),
       });
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("couldn't access its data")).toExist();
+      yield* play.expect(Locator.text("Only admins can do that.")).toExist();
       assert.equal(
         play.root.get(Locator.text("View in Activity")).attrs?.href,
         `/activity?batch=${batchId}`,
@@ -136,19 +138,29 @@ test(
   "one batch removes worktrees and moves their branches even across a fleet update",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, write, watch } = yield* watchingRemoval;
+      const { play, write, watch, next } = yield* watchingRemoval;
       play.root.setProps({ ...props, finished: [] });
       yield* TestHost.settle;
       yield* play.expect(Locator.text("Removing 1 worktree…")).toExist();
       yield* write({
-        _tag: "Chunk",
+        _tag: "Exit",
         clientId: 0,
         requestId: watch.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* play.expect(Locator.text("Retrying…")).toExist();
+      yield* TestClock.adjust("2 seconds");
+      const retry = yield* next;
+      assert.deepEqual(retry.payload, { batchId });
+      yield* write({
+        _tag: "Chunk",
+        clientId: 0,
+        requestId: retry.id,
         values: [batchWith({ _tag: "Interrupted" })],
       });
       yield* TestHost.settle;
       yield* play.expect(Locator.text("Some results are unknown")).toExist();
-      yield* write({ _tag: "Chunk", clientId: 0, requestId: watch.id, values: [detail] });
+      yield* write({ _tag: "Chunk", clientId: 0, requestId: retry.id, values: [detail] });
       yield* TestHost.settle;
       yield* play
         .expect(Locator.text("Removed 1 worktree and moved 1 branch to the Trash."))

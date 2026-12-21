@@ -1,9 +1,11 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { UiSchema } from "effect/ui";
+
+import { unreachable } from "#/rpc/dashboardClient.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { HubRequestError } from "#/rpc/Hub.ts";
+import type { HubRequestError, WriteRejected } from "#/rpc/Hub.ts";
 
 export const SaveState = UiSchema.TaggedEnum({
   Idle: {},
@@ -13,9 +15,16 @@ export const SaveState = UiSchema.TaggedEnum({
 });
 export type SaveState = typeof SaveState.Type;
 
-export function saveFailure(error: string | HubRequestError) {
-  if (Predicate.isString(error)) {
-    return SaveState.Failed({ message: "Not saved. " + error });
+type SaveError = HubRequestError | WriteRejected<"Disconnected" | "ViewerChanged">;
+
+export function saveFailure(error: SaveError) {
+  if (error._tag === "WriteRejected") {
+    const message =
+      error.reason === "Disconnected"
+        ? unreachable
+        : "You switched accounts before this change was saved.";
+
+    return SaveState.Failed({ message: "Not saved. " + message });
   }
 
   return SaveState.Failed({
@@ -23,7 +32,7 @@ export function saveFailure(error: string | HubRequestError) {
   });
 }
 
-export function save<A, R>(request: Effect.Effect<A, string | HubRequestError, R>) {
+export function save<A, R>(request: Effect.Effect<A, SaveError, R>) {
   return request.pipe(Effect.match({ onSuccess: () => SaveState.Saved(), onFailure: saveFailure }));
 }
 

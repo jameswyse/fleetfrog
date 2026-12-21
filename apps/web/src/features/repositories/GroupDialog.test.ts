@@ -1,9 +1,10 @@
-import { Effect, Predicate, Exit, Layer, Queue, Stream } from "effect";
+import { Effect, Exit, Layer, Queue, Stream } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
@@ -90,16 +91,20 @@ test(
           CurrentLayout.toLayer(() => Stream.make(layout).pipe(Stream.concat(Stream.never))),
           Layer.mock(RepositoryLayoutService, {
             change: (update) =>
-              Effect.suspend(() => {
+              Effect.gen(function* () {
                 const updated = update(layout);
 
-                if (Predicate.isString(updated)) {
-                  return Effect.fail(updated);
+                if (updated instanceof WriteRejected) {
+                  return yield* updated;
                 }
 
                 changes.push(updated);
 
-                return changes.length === 1 ? Effect.fail("Check your connection") : Effect.void;
+                if (changes.length === 1) {
+                  return yield* new HubRequestFailed({ message: "Check your connection" });
+                }
+
+                return undefined;
               }),
           }),
         ).pipe(Layer.provideMerge(TestHost.layer())),
@@ -143,7 +148,7 @@ test(
             change: (update) =>
               Effect.sync(() => {
                 const updated = update(current);
-                assert(!Predicate.isString(updated));
+                assert(!(updated instanceof WriteRejected));
                 changes.push(updated);
               }),
           }),
@@ -175,16 +180,20 @@ test(
           CurrentLayout.toLayer(() => Stream.make(layout).pipe(Stream.concat(Stream.never))),
           Layer.mock(RepositoryLayoutService, {
             change: (update) =>
-              Effect.suspend(() => {
+              Effect.gen(function* () {
                 const updated = update(changes.at(-1) ?? layout);
 
-                if (Predicate.isString(updated)) {
-                  return Effect.fail(updated);
+                if (updated instanceof WriteRejected) {
+                  return yield* updated;
                 }
 
                 changes.push(updated);
 
-                return changes.length === 1 ? Effect.fail("Check the result") : Effect.void;
+                if (changes.length === 1) {
+                  return yield* new HubRequestFailed({ message: "Check the result" });
+                }
+
+                return undefined;
               }),
           }),
         ).pipe(Layer.provideMerge(TestHost.layer())),

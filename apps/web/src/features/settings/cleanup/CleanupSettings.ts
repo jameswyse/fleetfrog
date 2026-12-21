@@ -10,9 +10,9 @@ import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { CleanupChange, updateIgnoredBranches } from "@fleetfrog/protocol/domain/cleanup";
 
 import { listEntry } from "../listEntry.ts";
+import { save, SaveState, SaveStatus } from "../SaveState.ts";
 import { currentSnapshot, settingsFleet, waitingForHub } from "../settingsFleet.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
-import { save, SaveState, SaveStatus } from "../useAutoSave.ts";
 
 const whitespace = /\s/;
 

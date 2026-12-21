@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { SaveState } from "../settings/useAutoSave.ts";
+import { SaveState } from "../settings/SaveState.ts";
 import { CreateFolder, Creation } from "./CreateFolder.ts";
 import { RepositoryFolders, SaveRoots, FolderMessage } from "./RepositoryFolders.ts";
 import { machine, unconfirmed } from "./testFleet.ts";
