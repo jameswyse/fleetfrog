@@ -136,7 +136,9 @@ Each workstream is one thread in its own worktree, on a branch named `foundation
 | `ui-repositories`   | The repository grid is Effect UI.                                                                      | 6        | `ui-actions`                                           |
 | `ui-repository`     | The repository panel is Effect UI.                                                                     | 6        | `ui-actions`                                           |
 | `ui-cleanup`        | Cleanup, archive, trash and activity pages are Effect UI.                                              | 6        | `ui-actions`                                           |
-| `ui-flip`           | Effect UI is the only entry. React, TanStack Router and the old pages are deleted.                     | 6        | Every `ui-*` workstream                                |
+| `settings-patches`  | Two tabs editing scanning or cleanup settings keep both changes.                                       | 6        | `ui-settings-fleet`                                    |
+| `fleet-gaps`        | The agent and hub do what the dashboard shows, so the pages drop their workarounds.                    | 6        | The `ui-*` page workstreams                            |
+| `ui-flip`           | Effect UI is the only entry, React and TanStack Router are gone, and the pages are consistent.         | 6        | Every `ui-*` workstream                                |
 | `organisation`      | The remaining moves and names, including `apps/agent` and history owning its tests.                    | 7, 8     | `projection`, `cli-app`                                |
 
 A review of the whole branch follows the last merge. It repeats the original review's checks and looks for anything the workstreams missed or introduced.
