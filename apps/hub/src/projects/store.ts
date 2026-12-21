@@ -9,7 +9,6 @@ import {
   FiberMap,
   Layer,
   Option,
-  Predicate,
   RcMap,
   Schedule,
   Stream,
@@ -168,13 +167,17 @@ export const domainStore = Layer.effect(ProjectStore)(
       Effect.retry({ schedule: Schedule.exponential("25 millis"), times: 6 }),
     );
 
-    type PendingRevision = number | symbol;
+    const expired = Symbol("needs aggregate check");
+    type PendingRevision = {
+      awaitingView: number;
+      readonly commands: Set<string | typeof expired>;
+    };
     const pendingProjects = new Map<UserId, Map<string, PendingRevision>>();
 
-    function projected(owner: UserId, projectId: string, revision: PendingRevision) {
+    function projected(owner: UserId, projectId: string, pending: PendingRevision) {
       const ids = pendingProjects.get(owner);
 
-      if (ids?.get(projectId) !== revision) {
+      if (ids?.get(projectId) !== pending) {
         return;
       }
 
@@ -214,11 +217,11 @@ export const domainStore = Layer.effect(ProjectStore)(
           const pending = Array.from(pendingProjects.get(owner) ?? []);
           let projects = yield* list(owner);
 
-          for (const [id, revision] of pending) {
+          for (const [id, entry] of pending) {
             const next = yield* reconcile(owner, id, projects);
 
             if (next === projects) {
-              projected(owner, id, revision);
+              projected(owner, id, entry);
             }
 
             projects = next;
@@ -234,17 +237,21 @@ export const domainStore = Layer.effect(ProjectStore)(
     const refresh = Effect.fnUntraced(function* (
       owner: UserId,
       projectId: string,
+      key: string,
       revision?: number,
     ) {
       const revisions = pendingProjects.get(owner) ?? new Map<string, PendingRevision>();
-      const previous = revisions.get(projectId) ?? 0;
+      const previous = revisions.get(projectId);
+      const commands = previous?.commands ?? new Set<string | typeof expired>();
 
-      const latest =
-        revision === undefined || Predicate.isSymbol(previous)
-          ? Symbol("unconfirmed")
-          : Math.max(previous, revision);
+      if (revision === undefined) {
+        commands.add(key);
+      } else {
+        commands.delete(key);
+      }
 
-      pendingProjects.set(owner, revisions.set(projectId, latest));
+      const awaitingView = Math.max(previous?.awaitingView ?? 0, revision ?? 0);
+      pendingProjects.set(owner, revisions.set(projectId, { awaitingView, commands }));
 
       const active = yield* RcMap.getOption(feeds, owner).pipe(
         Effect.option,
@@ -270,14 +277,27 @@ export const domainStore = Layer.effect(ProjectStore)(
       Schedule.spaced("30 seconds"),
     ]);
 
-    const unconfirmed = Effect.fnUntraced(function* (owner: UserId, projectId: string) {
-      yield* refresh(owner, projectId);
+    const unconfirmed = Effect.fnUntraced(function* (
+      owner: UserId,
+      projectId: string,
+      key: string,
+    ) {
+      yield* refresh(owner, projectId, key);
       yield* FiberMap.run(
         checks,
-        projectKey(ownerKey(owner), projectId),
+        key,
         Stream.fromSchedule(recheck).pipe(
           Stream.take(10),
-          Stream.runForEach(() => refresh(owner, projectId)),
+          Stream.runForEach(() => refresh(owner, projectId, key)),
+          Effect.andThen(
+            Effect.sync(() => {
+              const commands = pendingProjects.get(owner)?.get(projectId)?.commands;
+
+              if (commands?.delete(key)) {
+                commands.add(expired);
+              }
+            }),
+          ),
         ),
       );
     });
@@ -336,6 +356,7 @@ export const domainStore = Layer.effect(ProjectStore)(
         diagnostic("commit"),
       )(function* (owner, edit) {
         const { projectId, commandId } = edit;
+        const checkKey = `${projectKey(ownerKey(owner), projectId)}:${commandId}`;
 
         const send = records.send(commandFor(owner, edit), { commandId });
 
@@ -355,13 +376,16 @@ export const domainStore = Layer.effect(ProjectStore)(
           ),
           Effect.onExit((exit) => {
             if (Exit.isSuccess(exit)) {
-              return exit.value.events.length > 0 || edit._tag === "Delete"
-                ? refresh(owner, projectId, exit.value.version)
-                : Effect.void;
+              return Effect.andThen(
+                FiberMap.remove(checks, checkKey),
+                exit.value.events.length > 0 || edit._tag === "Delete"
+                  ? refresh(owner, projectId, checkKey, exit.value.version)
+                  : Effect.void,
+              );
             }
 
             return Cause.hasInterrupts(exit.cause) || Cause.hasDies(exit.cause)
-              ? unconfirmed(owner, projectId)
+              ? unconfirmed(owner, projectId, checkKey)
               : Effect.void;
           }),
           Effect.catchDefect(runnerFailure),
@@ -370,13 +394,31 @@ export const domainStore = Layer.effect(ProjectStore)(
         const saved = { projectId, commandId, revision: receipt.version };
 
         if (edit._tag !== "Delete" && receipt.events.length === 0) {
+          const pending = pendingProjects.get(owner)?.get(projectId);
+
+          if (
+            pending?.commands.delete(checkKey) &&
+            !pending.commands.size &&
+            !pending.awaitingView
+          ) {
+            projected(owner, projectId, pending);
+          }
+
           return { ...saved, status: "Unchanged" as const };
         }
 
         const status = yield* Effect.gen(function* () {
           yield* view.get(ownerKey(owner), { atLeast: receipt, timeout: "2 seconds" });
 
-          projected(owner, projectId, receipt.version);
+          const pending = pendingProjects.get(owner)?.get(projectId);
+
+          if (pending && pending.awaitingView <= receipt.version) {
+            pending.awaitingView = 0;
+
+            if (!pending.commands.size) {
+              projected(owner, projectId, pending);
+            }
+          }
 
           if (edit._tag === "Delete") {
             yield* records.rewritten({
