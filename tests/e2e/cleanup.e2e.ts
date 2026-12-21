@@ -59,7 +59,9 @@ test("[deterministic] stash tracked and untracked files, drop to trash and resto
     .getByRole("dialog")
     .getByRole("button", { name: "Stash 2 files", exact: true })
     .click();
-  await expect.poll(() => git(fixtures.stash, "status", "--porcelain")).toBe("");
+  await expect
+    .poll(() => git(fixtures.stash, "--no-optional-locks", "status", "--porcelain"))
+    .toBe("");
   expect(git(fixtures.stash, "show", "stash@{0}:README.md")).toBe("Tracked stash changes");
   expect(git(fixtures.stash, "show", "stash@{0}^3:notes.txt")).toBe("Untracked stash changes");
   const sha = git(fixtures.stash, "rev-parse", "stash@{0}");
@@ -89,7 +91,9 @@ test("[deterministic] discard changes moves them to the trash and restores them 
   await expect(dialog).toContainText("1 changed file and 1 untracked file");
   await expect(dialog).toContainText("Cleanup → Trash");
   await dialog.getByRole("button", { name: "Discard 2 files", exact: true }).click();
-  await expect.poll(() => git(fixtures.discard, "status", "--porcelain")).toBe("");
+  await expect
+    .poll(() => git(fixtures.discard, "--no-optional-locks", "status", "--porcelain"))
+    .toBe("");
   expect(readFileSync(path.join(fixtures.discard, "README.md"), "utf8")).toBe("discard-project\n");
   expect(existsSync(path.join(fixtures.discard, "notes.txt"))).toBe(false);
   expect(readFileSync(path.join(fixtures.discard, "ignored.txt"), "utf8")).toBe(
