@@ -21,7 +21,6 @@ import { SuggestedActions } from "./SuggestedActions.ts";
 import { WorkingTreeOutline } from "./WorkingTreeOutline.ts";
 
 const paths = { path: Schema.String };
-const IgnoredBranches = Schema.Array(Schema.String);
 
 const Group = Schema.Struct({
   clone: Schema.String,
@@ -35,7 +34,6 @@ const Dialog = Schema.TaggedUnion({
   Tidy: {
     checkout: CheckoutActionProps.fields.checkout,
     git: CheckoutActionProps.fields.git,
-    ignoredBranches: IgnoredBranches,
     initiallyChosen: Schema.optionalKey(Schema.Array(Schema.String)),
   },
 });
@@ -80,7 +78,7 @@ export const WorkingTreesTab = Html.component({
     repository: Repository,
     machine: Machine,
     receivedAt: Schema.DateTimeUtc,
-    ignoredBranches: IgnoredBranches,
+    ignoredBranches: Schema.Array(Schema.String),
     selectedPath: Schema.String,
   }),
   model: Schema.Struct({
@@ -212,7 +210,6 @@ export const WorkingTreesTab = Html.component({
                           _tag: "Tidy",
                           checkout,
                           git,
-                          ignoredBranches,
                           ...selection,
                         },
                       })
@@ -243,7 +240,7 @@ export const WorkingTreesTab = Html.component({
             Tidy: (props) =>
               TidyBranchesDialog(h, {
                 key: "tidy",
-                props: { ...props, repository, machine },
+                props: { ...props, repository, machine, ignoredBranches },
                 onEmit: { Closed: close, Started: close },
               }),
           }),

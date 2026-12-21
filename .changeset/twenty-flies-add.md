@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-View repository details and run checkout actions in the Effect UI dashboard.
+Add the repository details panel and checkout actions for the Effect UI grid.

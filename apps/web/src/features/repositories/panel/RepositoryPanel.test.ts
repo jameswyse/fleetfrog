@@ -182,15 +182,22 @@ test(
 );
 
 test(
-  "deleting one parked branch selects only that branch for confirmation",
+  "a selected parked branch stops being deletable when cleanup settings start ignoring it",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(RepositoryPanel, props);
+      const local = HtmlLocator.role("checkbox", { name: /^local/ });
       yield* play.click(button("Delete local…"));
       yield* play.expect(button("Delete 1 branch")).toExist();
-      assert(HtmlLocator.checked(play.root.get(HtmlLocator.role("checkbox", { name: /^local/ }))));
+      assert(HtmlLocator.checked(play.root.get(local)));
+      play.root.setProps({
+        ...props,
+        fleet: { ...fleet, cleanup: { ignoredBranches: ["local"] } },
+      });
+      yield* play.expect(local).toBeAbsent();
+      assert.equal(play.root.get(button("Delete 0 branches")).attrs?.disabled, "");
       yield* play.click(button("Cancel"));
-      yield* play.expect(button("Delete 1 branch")).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
     }).pipe(Effect.provide(layer)),
   ),
 );
