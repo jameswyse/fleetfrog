@@ -61,6 +61,19 @@ Import the `.ts` files in [ui](src/ui). Pass the view's `h` first. For example, 
 
 Use `TextField` and `Switch` from `TextField.ts`. Give `Dialog`, `Tabs` and `Menu` a stable key and keep their selection or open state in the parent. Menu uses the kit's Popover for mixed content such as the theme picker. Use `SidebarPage` for the heading and breadcrumbs inside a sidebar. Keep positioning and sizing in classes because the hub blocks inline style attributes.
 
+By default, `Menu` moves focus to its first available control. Set `initialFocus: false` for a picker where a second Enter should close the menu without choosing anything.
+
+When a menu item opens a `Dialog`, the item disappears before the dialog closes. Give the trigger a ref so the page can return focus to it. For a menu per user, declare `const actions = Html.ref("User actions", "button")` once and pass `triggerRef: actions.at(user.id)` to `Menu`. In the parent, clear the editor and focus the same trigger on dismissal.
+
+```ts
+ClosedEditor: ($, { userId }) =>
+  $.evolve({ editing: null }).run(
+    HtmlCommand.focus(actions.at(userId), () => Component.noop),
+  ),
+```
+
+Import `Component` from `effect/ui` and `Html` and `HtmlCommand` from `effect/ui/html`. For a single menu, pass the ref directly in both places.
+
 ## Test the change
 
 Read `pnpm --filter @fleetfrog/web exec ubq guide` before adding tests. Use a Story for updates, an HtmlScene for controls and focus commands, and an HtmlPlay with test layers for effects. See [ClientEditor.test.ts](src/features/history/ClientEditor.test.ts) and [routes.test.ts](src/app/routes.test.ts).
@@ -74,3 +87,63 @@ pnpm verify
 ```
 
 Prefix any e2e command with `FLEETFROG_EFFECT_UI=1` to select that build. The full authentication suite still needs the React administration forms for setup. Check the converted screen at desktop and narrow widths, including keyboard navigation, failure states, deep links and Back.
+
+## Run repository actions
+
+Use the `.ts` components in [actions](src/features/actions) and [branches](src/features/branches). Keep the selected targets in the page model while a dialog is open. Pass the snapshot the user chose and unmount on either event. Use a new key if the target changes without closing. The dialog owns the draft, validation, submission and retry. `Closed` dismisses it. `Started({ batchId })` means the hub accepted the batch. Read the runs to see how it finished.
+
+For example, this page opens a pull confirmation for one repository. Its parent supplies the fleet and repository from the same snapshot.
+
+```ts
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { PullDialog } from "#/features/actions/PullDialog.ts";
+import { Button } from "#/ui/Button.ts";
+import { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+const Message = UiSchema.TaggedEnum({ RequestedPull: {}, ClosedPull: {} });
+
+export const RepositoryPull = Html.component({
+  name: "RepositoryPull",
+  props: Schema.Struct({ fleet: Fleet, repository: Repository }),
+  model: Schema.NullOr(Fleet),
+  message: Message,
+  restore: false,
+}).make({
+  init: () => null,
+  update: {
+    RequestedPull: ($) => $.props.fleet,
+    ClosedPull: () => null,
+  },
+  view: (h, fleet) => {
+    const repositoryKey = h.props.repository.key;
+    return h.div(
+      Button(h, { onPress: Message.RequestedPull() }).children("Pull"),
+      fleet !== null &&
+        PullDialog(h, {
+          key: repositoryKey,
+          props: { fleet, scope: { _tag: "Repository", repositoryKey } },
+          onEmit: { Closed: () => Message.ClosedPull(), Started: () => Message.ClosedPull() },
+        }),
+    );
+  },
+});
+```
+
+Mount `RepositoryPull` with the repository key. For each dialog, pass the following `props` and the same two event handlers. Use [actionAvailability.ts](src/features/actions/actionAvailability.ts) and the viewer's permissions to decide which actions to offer.
+
+| Component                      | Props                                                                                                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CloneDialog`                  | `fleet`, `repository`                                                                                                                                                 |
+| `PullDialog`                   | `fleet`, `scope` for all, a machine, a repository or a group of repositories                                                                                          |
+| `StashDialog`, `DiscardDialog` | `repository`, `machine`, `checkout`, `git` from the checkout's read status                                                                                            |
+| `SwitchBranchDialog`           | `machine`, `checkout`, `branch`, `changedFiles` from `git.changed.total`, `discardUnavailable` from `hiddenTrashReason`                                               |
+| `TidyBranchesDialog`           | The stash props plus `ignoredBranches`. Omit `initiallyChosen` for merged branches excluding the default, or pass an array of branch names for an explicit selection. |
+
+Place `SwitchBranchMenu` with the stash props. Key it by machine and checkout path. Handle `SelectedWorktree({ path })` by navigating to that working tree and `Started({ batchId })` like the dialogs. The menu checks active runs, switches clean checkouts directly and opens `SwitchBranchDialog` for tracked changes.
+
+For an action without a dialog, import `StartBatch`, `batchResults` and `startBatch` from [StartBatch.ts](src/features/actions/StartBatch.ts). Spread `...batchResults` into the page's `UiSchema.TaggedEnum` and provide `Component.provide(StartBatch.layer)`. Issue `$.evolve({ pending: true, error: "" }).run(startBatch(request))` once for a `BatchRequest`. Ignore repeat submissions while pending. Clear pending on both `Started({ batchId })` and `FailedToConfirm({ error })`. Show the error as supplied. If the connection drops, the hub may already have started the batch. Dismissing the dialog lets the request finish, but only a mounted caller receives the result.
+
+Declare `LiveRuns` as in the Running example. On success pass `h.queries.runs.value` to [runLookup.ts](src/features/actions/runLookup.ts). Use `activeRunOn(runs, repository.checkouts)` for a repository and `activeRunFor(runs, { machineId, checkout })` for a working tree. For a machine without a checkout use `activeCloneFor` or `latestCloneFor` with `{ machineId, repositoryKey }`. Render an active run with `RunActivity(h, { run, layout: "Stacked", align: "Start" })`. Use `RunStateText(h, { run })` for a status line, including a finished run from `recentRunFor({ runs, target: { machineId, checkout }, now })`, where `now` is epoch milliseconds.

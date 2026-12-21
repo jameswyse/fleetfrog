@@ -7,7 +7,7 @@ import { Effect } from "effect";
 
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
 import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot, openCheckout, switchBranch } from "./support.ts";
+import { fleetSnapshot, openCheckout, switchBranch, switchMenuItem } from "./support.ts";
 
 const directory = sandboxDirectory();
 const fixtures = fixturePaths(directory);
@@ -40,6 +40,26 @@ test("[deterministic] stash confirmation cancels without changing files", async 
   expect(readFileSync(path.join(fixtures.dirty, "README.md"), "utf8")).toBe(
     "Uncommitted fixture changes\n",
   );
+});
+
+test("[deterministic] pressing Enter twice on Switch branch leaves the checkout alone", async ({
+  app,
+  screen,
+}) => {
+  await openCheckout(app, screen, "failure-project");
+
+  const trigger = screen
+    .getByRole("complementary")
+    .getByRole("button", { name: "Switch branch", exact: true });
+
+  await trigger.press("Enter");
+  const choice = switchMenuItem(screen, "feature/e2e");
+  await expect(choice).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(choice).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect(git(fixtures.failure, "branch", "--show-current")).toBe("main");
 });
 
 test("[deterministic] Git failure appears in checkout status and Activity", async ({

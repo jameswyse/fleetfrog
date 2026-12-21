@@ -1,0 +1,116 @@
+import { HtmlCommand } from "effect/ui/html";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { ActionEvents } from "./ActionForm.ts";
+import { CloneDialog } from "./CloneDialog.ts";
+import { StartBatch, startBatch } from "./StartBatch.ts";
+import { fleet, machine, repository } from "./testActionTargets.ts";
+
+const clone = HtmlLocator.role("button", { name: "Clone" });
+
+const other = {
+  ...machine,
+  id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000"),
+  customName: "mini",
+};
+
+const mini = HtmlLocator.role("checkbox", { name: "mini" });
+const name = HtmlLocator.role("textbox", { name: /New folder/ });
+
+test("clone excludes machines that already hold the repository and explains offline targets", () => {
+  const all = HtmlScene.start(CloneDialog, { fleet, repository });
+  assert(all.query(Locator.text("Every paired machine")));
+  assert.equal(all.query(clone), undefined);
+  all.click(Locator.text("Close", { exact: true })).emitted(ActionEvents.Closed());
+
+  const offline = HtmlScene.start(CloneDialog, {
+    fleet: {
+      ...fleet,
+      machines: [machine, { ...other, connection: { _tag: "Offline", lastSeenAt: null } }],
+    },
+    repository,
+  });
+
+  assert.equal(offline.get(HtmlLocator.role("checkbox", { name: /mini/ })).attrs?.disabled, "");
+  assert.equal(offline.query(HtmlLocator.role("checkbox", { name: "studio" })), undefined);
+});
+
+test("clone validates the chosen machine and focuses its invalid folder, then retries with the edited destination", () => {
+  const scene = HtmlScene.start(CloneDialog, {
+    fleet: { ...fleet, machines: [machine, other] },
+    repository,
+  });
+
+  scene.click(clone);
+  assert(scene.query(Locator.text("Choose at least one machine")));
+  scene.click(mini).type(name, " ").click(clone);
+  assert(scene.query(Locator.text("Enter a name")));
+  assert.equal(scene.get(name).attrs?.["aria-invalid"], "true");
+  assert.equal(
+    scene.get(name).attrs?.["aria-describedby"],
+    scene.get(Locator.text("Enter a name")).attrs?.id,
+  );
+  assert.match(scene.pending[0]?.command.args, {
+    ref: { key: `Destination[destination-${other.id}]` },
+  });
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene
+    .change(HtmlLocator.role("combobox"), { value: "/src" })
+    .type(name, "copy")
+    .click(mini)
+    .click(mini);
+  assert.equal(HtmlLocator.value(scene.get(name)), "copy");
+  scene
+    .click(clone)
+    .expectExact(
+      startBatch({
+        _tag: "Clone",
+        repositoryKey: repository.key,
+        targets: [{ machineId: other.id, destination: "/src/copy" }],
+      }),
+    )
+    .fail(StartBatch, "No clone source");
+  assert(scene.query(Locator.text("No clone source")));
+  const batchId = BatchId.make("aaaaaaaa-0000-4000-8000-000000000009");
+  scene.click(clone).resolve(StartBatch, batchId).emitted(ActionEvents.Started({ batchId }));
+});
+
+test("clone keeps destinations separate and submits only the chosen machines", () => {
+  const laptop = {
+    ...machine,
+    id: MachineId.make("cccccccc-0000-4000-8000-000000000000"),
+    customName: "laptop",
+    discoveryRoots: [{ path: "/code", status: "Folder" }],
+  } as const;
+
+  const scene = HtmlScene.start(CloneDialog, {
+    fleet: { ...fleet, machines: [machine, other, laptop] },
+    repository,
+  });
+
+  scene
+    .click(mini)
+    .type(name, "first")
+    .click(HtmlLocator.role("checkbox", { name: "laptop" }));
+  const second = HtmlLocator.role("textbox", { name: "New folder inside /code" });
+  assert.equal(HtmlLocator.value(scene.get(second)), "shop");
+  assert.equal(scene.get(second).attrs?.["aria-describedby"], undefined);
+  scene
+    .type(second, "second")
+    .click(HtmlLocator.role("button", { name: "Clone to 2 machines" }))
+    .expectExact(
+      startBatch({
+        _tag: "Clone",
+        repositoryKey: repository.key,
+        targets: [
+          { machineId: other.id, destination: "/work/first" },
+          { machineId: laptop.id, destination: "/code/second" },
+        ],
+      }),
+    );
+});
