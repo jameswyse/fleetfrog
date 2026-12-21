@@ -259,15 +259,21 @@ pub fn load_policy() -> Result<AgentPolicy, ConfigUnavailable> {
     read_policy().map(|read| read.policy)
 }
 
-fn lock_policy_directory() -> Result<std::fs::File, ConfigUnavailable> {
-    let directory = config_directory();
+fn lock_policy() -> Result<std::fs::File, ConfigUnavailable> {
+    let file = paths::join(&config_directory(), "policy.lock");
     let unavailable = |error: std::io::Error| ConfigUnavailable {
-        path: directory.clone(),
+        path: file.clone(),
         message: describe_io(&error),
     };
 
-    create_private_directory(&directory).map_err(unavailable)?;
-    let handle = std::fs::File::open(&directory).map_err(unavailable)?;
+    create_private_directory(&config_directory()).map_err(unavailable)?;
+    let handle = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&file)
+        .map_err(unavailable)?;
     handle.lock().map_err(unavailable)?;
     Ok(handle)
 }
@@ -326,7 +332,7 @@ fn audit_defaults(defaulted: &[Tier], policy: &AgentPolicy) {
 /// Writes each tier the policy doesn't decide into it at its default, so a later change to that
 /// default leaves this machine as it is. Returns the tiers that took their default.
 pub fn record_policy_defaults() -> Result<Vec<Tier>, ConfigUnavailable> {
-    let _lock = lock_policy_directory()?;
+    let _lock = lock_policy()?;
     let read = read_policy()?;
 
     if read.incomplete {
@@ -345,7 +351,7 @@ pub struct PolicyChange {
 /// Allows and denies tiers, then saves and records the policy only if that changed it. A damaged
 /// policy allows nothing, so the change starts from nothing and replaces it.
 pub fn change_policy(allow: &[Tier], deny: &[Tier]) -> Result<PolicyChange, ConfigUnavailable> {
-    let _lock = lock_policy_directory()?;
+    let _lock = lock_policy()?;
     let current = read_policy().ok();
     let replaced_damaged = current.is_none();
     let (policy, defaulted, incomplete) = match current {
