@@ -23,9 +23,9 @@ The [release workflow](../.github/workflows/release.yml) runs on every push to `
 Merging it releases the version. The workflow then:
 
 1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, and for macOS on Apple silicon. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself.
-2. Builds the hub image for `linux/amd64` and `linux/arm64`.
+2. Bundles the [CLI and MCP server](cli.md) as one Node 26 executable and checks its version. Builds the hub image for `linux/amd64` and `linux/arm64`.
 3. Once every build passes, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
-4. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its version tag, such as `v1.0.0`, with the three agent binaries, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
+4. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its version tag, such as `v1.0.0`, with the three agent binaries, `fleetfrog-cli.mjs`, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
 5. Tags the same image digest with the minor version, such as `1.0`, and `latest`.
 6. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 

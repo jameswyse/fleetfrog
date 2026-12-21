@@ -1,5 +1,5 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
-import { Context, Effect, Layer, Schema, Struct, Tracer } from "effect";
+import { Context, Effect, Layer, Schema, Stream, Struct, Tracer } from "effect";
 import {
   HttpClient,
   HttpRouter,
@@ -16,6 +16,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import {
   execute,
+  cliPath,
   connect,
   installation,
   installationWithMachine,
@@ -141,11 +142,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const output = yield* spawner.string(
-        ChildProcess.make(
-          process.execPath,
-          ["src/projects/cli.ts", "create", "--name", "Orchard"],
-          { env },
-        ),
+        ChildProcess.make(process.execPath, [cliPath, "create", "--name", "Orchard"], { env }),
       );
 
       const receipt = yield* Schema.decodeEffect(Schema.fromJsonString(ProjectReceipt))(output);
@@ -328,10 +325,118 @@ test(
   ),
 );
 
-// oxlint-disable-next-line wyse/no-test-timeout-overrides -- Two CLI calls and a fresh MCP server took 12.9 seconds on four CPUs.
+test(
+  "a hub defect stays out of MCP framing and CLI diagnostics",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const message = "private runner detail";
+
+      const env = yield* serve((_, __, id) =>
+        reply(id, {
+          _tag: "Failure",
+          cause: [{ _tag: "Die", defect: { name: "Error", message } }],
+        }),
+      );
+
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const input = [
+        {
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "test", version: "1" },
+          },
+        },
+        { method: "notifications/initialized" },
+        { id: 2, method: "tools/call", params: { name: "list", arguments: {} } },
+      ]
+        .map((request) => JSON.stringify({ jsonrpc: "2.0", ...request }) + "\n")
+        .join("");
+
+      const output = yield* spawner.string(
+        ChildProcess.make(process.execPath, [cliPath, "mcp"], {
+          env,
+          stdin: Stream.make(new TextEncoder().encode(input)),
+        }),
+        { includeStderr: true },
+      );
+
+      assert.notContains(output, message);
+
+      const replies = yield* Schema.decodeEffect(
+        Schema.Array(Schema.fromJsonString(Schema.JsonObject)),
+      )(output.trim().split("\n"));
+
+      assert.match(replies, [{ id: 1 }, { id: 2, error: { code: -32603 } }]);
+
+      const cli = yield* spawner.string(
+        ChildProcess.make(process.execPath, [cliPath, "list"], { env }),
+        { includeStderr: true },
+      );
+
+      assert.notContains(cli, message);
+      assert.match(JSON.parse(cli), { reason: "InternalError" });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI reports a refused edit to a reader without disclosing the token",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn } = yield* installation;
+      const { env } = yield* grant(yield* signIn("owner"), "read");
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          process.execPath,
+          [
+            cliPath,
+            "rename",
+            "--project-id",
+            crypto.randomUUID(),
+            "--name",
+            "Orchard",
+            "--revision",
+            "1",
+          ],
+          { env },
+        ),
+      );
+
+      const [code, stdout, stderr] = yield* Effect.all(
+        [
+          child.exitCode,
+          child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+          child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      assert(!stdout.includes(env.FLEETFROG_PROJECTS_TOKEN));
+      assert(!stderr.includes(env.FLEETFROG_PROJECTS_TOKEN));
+      assert(code === 1);
+      assert.equal(stdout, "");
+      const [ids, error] = stderr.trim().split("\n");
+      assert(ids && error);
+      assert.match(JSON.parse(error), { reason: "Denied" });
+      yield* Schema.decodeEffect(
+        Schema.fromJsonString(
+          Schema.Struct({
+            commandId: ProjectCommand.cases.Rename.fields.commandId,
+          }),
+        ),
+      )(ids);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
 test(
   "CLI references reach a fresh MCP client and require the observed revision and a current edit grant",
-  { timeout: 15_000 },
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, signIn, rpc } = yield* installation;
@@ -345,13 +450,18 @@ test(
       const created = yield* spawner.string(
         ChildProcess.make(
           process.execPath,
-          ["src/projects/cli.ts", "create", "--project-id", projectId, "--name", "Orchard"],
+          [cliPath, "create", "--project-id", projectId, "--name", "Orchard"],
           { env },
         ),
       );
 
       assert.match(JSON.parse(created), { revision: 1 });
-      assert.deepEqual((yield* client("ReadProjects", {})).projects[0]?.references, []);
+
+      const project = yield* spawner.string(
+        ChildProcess.make(process.execPath, [cliPath, "read", "--project-id", projectId], { env }),
+      );
+
+      assert.match(JSON.parse(project), { projectId, name: "Orchard", references: [] });
 
       const reference = {
         linkId,
@@ -366,7 +476,7 @@ test(
         ChildProcess.make(
           process.execPath,
           [
-            "src/projects/cli.ts",
+            cliPath,
             "add-reference",
             "--project-id",
             projectId,
@@ -456,10 +566,8 @@ test(
   ),
 );
 
-// oxlint-disable-next-line wyse/no-test-timeout-overrides -- Starting the CLI then MCP pushed this test past five seconds in CI.
 test(
   "CLI and live MCP lookups share only the chosen project's folder even on a shared machine",
-  { timeout: 7_000 },
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, signIn, rpc, machineId, scan } = yield* installationWithMachine;
@@ -496,7 +604,7 @@ test(
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
       const list = yield* spawner.string(
-        ChildProcess.make(process.execPath, ["src/projects/cli.ts", "list"], { env }),
+        ChildProcess.make(process.execPath, [cliPath, "list"], { env }),
       );
 
       assert.match(JSON.parse(list), {
