@@ -2,8 +2,11 @@ import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultProjectLayout, ProjectGroupId } from "@fleetfrog/protocol/domain/projectLayout";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import {
+  defaultRepositoryLayout,
+  RepositoryGroupId,
+} from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import {
   deleteGroup,
@@ -16,13 +19,13 @@ import { arrangeProjects, sectionTitle, sortRepositories, visibleRows } from "./
 
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
-import type { ProjectLayout } from "@fleetfrog/protocol/domain/projectLayout";
 import type { RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import type { RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 const none = { items: [], total: 0 };
 const studio = MachineId.make("5b0c7a1e-7a0e-4f3e-9d63-2f8f7a8d0a01");
-const work = ProjectGroupId.make("0b8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10");
-const tools = ProjectGroupId.make("1c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10");
+const work = RepositoryGroupId.make("0b8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10");
+const tools = RepositoryGroupId.make("1c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10");
 
 function repository(
   label: string,
@@ -45,7 +48,6 @@ function repository(
     identity,
     name: label,
     label,
-    icon: null,
     checkouts: [
       {
         machineId: studio,
@@ -54,7 +56,7 @@ function repository(
           identity,
           originUrl: null,
           directoryName: label,
-          placement: { _tag: "Projects" },
+          placement: { _tag: "Repositories" },
           worktree: { _tag: "Main" },
           status: {
             _tag: "Read",
@@ -97,14 +99,14 @@ const scratch = repository("scratch", { identity: { _tag: "RootCommit", sha: "ab
 const everything = [api, blog, scratch, shop];
 
 function arrange(
-  layout: Partial<ProjectLayout>,
+  layout: Partial<RepositoryLayout>,
   options: { readonly query?: string; readonly filtering?: boolean } = {},
 ) {
   const query = options.query ?? "";
 
   return arrangeProjects({
     repositories: everything,
-    layout: { ...defaultProjectLayout, ...layout },
+    layout: { ...defaultRepositoryLayout, ...layout },
     matches: ({ label }) => label.includes(query),
     filtering: query !== "" || options.filtering === true,
     searching: query !== "",
@@ -254,13 +256,13 @@ describe("sortRepositories", () => {
 });
 
 describe("dropRepository", () => {
-  const layout: ProjectLayout = {
-    ...defaultProjectLayout,
+  const layout: RepositoryLayout = {
+    ...defaultRepositoryLayout,
     pinned: [shop.key],
     groups: [{ id: work, name: "Work", repositories: [shop.key] }],
   };
 
-  const sectionsOf = (current: ProjectLayout, dragging: Repository | null = null) =>
+  const sectionsOf = (current: RepositoryLayout, dragging: Repository | null = null) =>
     arrangeProjects({
       repositories: everything,
       layout: current,
@@ -270,7 +272,7 @@ describe("dropRepository", () => {
       dragging,
     }).sections;
 
-  const target = (current: ProjectLayout, id: string) => {
+  const target = (current: RepositoryLayout, id: string) => {
     const found = sectionsOf(current).find((section) => section.id === id);
 
     if (found === undefined) {
@@ -302,7 +304,7 @@ describe("dropRepository", () => {
   });
 
   test("only returns a repository to its own owner's section", () => {
-    const byOwner = { ...defaultProjectLayout, groupByOwner: true, pinned: [api.key] };
+    const byOwner = { ...defaultRepositoryLayout, groupByOwner: true, pinned: [api.key] };
 
     assert.equal(dropRepository(byOwner, api, target(byOwner, "owner:github.com/me")), null);
     assert.deepEqual(
@@ -318,8 +320,8 @@ describe("dropRepository", () => {
   });
 
   test("shows an empty Pinned section and the repository's own section while it is dragged", () => {
-    const grouped: ProjectLayout = {
-      ...defaultProjectLayout,
+    const grouped: RepositoryLayout = {
+      ...defaultRepositoryLayout,
       groups: [{ id: work, name: "Work", repositories: everything.map(({ key }) => key) }],
     };
 
@@ -348,7 +350,7 @@ describe("layout changes", () => {
   ];
 
   test("places a group beside another the same way however often it is applied", () => {
-    const layout = { ...defaultProjectLayout, groups };
+    const layout = { ...defaultRepositoryLayout, groups };
     const once = placeGroup(layout, work, { side: "After", targetId: tools });
 
     assert.deepEqual(
@@ -360,7 +362,7 @@ describe("layout changes", () => {
 
   test("applies a group edit as additions and removals over changes made elsewhere", () => {
     const layout = {
-      ...defaultProjectLayout,
+      ...defaultRepositoryLayout,
       groups: [{ id: work, name: "Work", repositories: [shop.key, api.key] }],
     };
 
@@ -378,13 +380,13 @@ describe("layout changes", () => {
   });
 
   test("ignores a move into a group that no longer exists", () => {
-    const layout = { ...defaultProjectLayout, groups };
+    const layout = { ...defaultRepositoryLayout, groups };
 
     assert.deepEqual(
       moveToGroup(
         moveToGroup(layout, shop.key, work),
         shop.key,
-        ProjectGroupId.make("9c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10"),
+        RepositoryGroupId.make("9c8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10"),
       ),
       moveToGroup(layout, shop.key, work),
     );

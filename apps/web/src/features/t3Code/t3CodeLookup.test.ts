@@ -18,7 +18,6 @@ function thread(
 ) {
   return {
     id: title,
-    projectId: "p1",
     title,
     path,
     worktree: options.worktree ?? false,

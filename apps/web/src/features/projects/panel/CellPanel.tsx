@@ -1,22 +1,19 @@
 import { useId } from "react";
 
 import { MachineKindIcon } from "#/ui/MachineKindIcon.tsx";
-import { ProjectIcon } from "#/ui/ProjectIcon.tsx";
 import { RelativeTime } from "#/ui/RelativeTime.tsx";
 import { TabList, TabPanel } from "#/ui/Tabs.tsx";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { busyThreads } from "../../t3Code/t3CodeLookup.ts";
 import { cellFor } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.tsx";
-import { outlineCell, workingTreesOf } from "../workingTrees.ts";
+import { outlineCell } from "../workingTrees.ts";
 import { AboutTab } from "./AboutTab.tsx";
 import { CloneSections } from "./CloneSections.tsx";
 import { FocusHeading } from "./FocusHeading.tsx";
 import { Crumb, PanelHeader } from "./PanelHeader.tsx";
 import { RepositoryLink } from "./RepositoryLink.tsx";
-import { T3CodeTab } from "./T3CodeTab.tsx";
 import { WorkingTreesTab } from "./WorkingTreesTab.tsx";
 
 import type { Tab } from "#/ui/Tabs.tsx";
@@ -24,7 +21,7 @@ import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/flee
 
 import type { ProjectSelection, SelectionHistory } from "../ProjectGrid.tsx";
 
-export type CellTab = "working-trees" | "t3-code" | "about";
+export type CellTab = "working-trees" | "about";
 
 export function CellPanel({
   fleet,
@@ -63,14 +60,6 @@ export function CellPanel({
           ignoredBranches: fleet.cleanup.ignoredBranches,
         });
 
-  const hasT3Code = machine.t3Code !== null;
-  const current = tab === "t3-code" && !hasT3Code ? "working-trees" : tab;
-
-  const busy = busyThreads(
-    machine,
-    clones.flatMap(workingTreesOf).map((tree) => tree.path),
-  ).length;
-
   const selectedClone =
     entry === undefined
       ? undefined
@@ -80,24 +69,6 @@ export function CellPanel({
 
   const tabs: ReadonlyArray<Tab<CellTab>> = [
     { id: "working-trees", label: "Working trees" },
-    ...(hasT3Code
-      ? [
-          {
-            id: "t3-code" as const,
-            label: (
-              <>
-                T3 Code
-                {busy > 0 && (
-                  <span className="rounded-full bg-sync-soft px-1.5 text-xs text-sync tabular-nums">
-                    {busy}
-                    <span className="sr-only"> busy</span>
-                  </span>
-                )}
-              </>
-            ),
-          },
-        ]
-      : []),
     { id: "about", label: "About" },
   ];
 
@@ -114,7 +85,6 @@ export function CellPanel({
                 title="Show it on every machine"
                 className="flex min-w-0 items-center gap-1.5 rounded underline-offset-2 hover:text-ink hover:underline"
               >
-                {repository.icon !== null && <ProjectIcon icon={repository.icon} />}
                 <span className="truncate">{repository.label}</span>
               </button>
             </Crumb>
@@ -142,7 +112,7 @@ export function CellPanel({
               base={tabsId}
               label="Repository on this machine"
               tabs={tabs}
-              current={current}
+              current={tab}
               onChoose={onChooseTab}
             />
           )
@@ -155,9 +125,9 @@ export function CellPanel({
           <CloneSections fleet={fleet} repository={repository} machine={machine} />
         </div>
       ) : (
-        <TabPanel base={tabsId} current={current}>
+        <TabPanel base={tabsId} current={tab}>
           <div className="px-4 pb-6">
-            {current === "working-trees" && (
+            {tab === "working-trees" && (
               <WorkingTreesTab
                 repository={repository}
                 machine={machine}
@@ -166,15 +136,7 @@ export function CellPanel({
                 onChoosePath={onChoosePath}
               />
             )}
-            {current === "t3-code" && (
-              <T3CodeTab
-                repository={repository}
-                machine={machine}
-                clones={clones}
-                onChoosePath={onChoosePath}
-              />
-            )}
-            {current === "about" && (
+            {tab === "about" && (
               <AboutTab repository={repository} machine={machine} clones={clones} />
             )}
           </div>

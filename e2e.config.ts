@@ -30,7 +30,7 @@ export default {
       maxSteps: 20,
       maxModelCalls: 20,
       context:
-        "FleetFrog manages Git checkouts. This isolated test fleet has E2E machine and E2E clone machine. Only act on the repository named in the test, on E2E machine. Use the Projects grid to open its checkout panel. Local branches has Switch buttons. More actions for this checkout contains Archive. Cleanup > Archive contains Unarchive. You may view machine settings when asked. Never delete checkouts, empty trash, change machine settings or update the agent.",
+        "FleetFrog manages Git checkouts. This isolated test fleet has E2E machine and E2E clone machine. Only act on the repository named in the test, on E2E machine. Use the repository grid to open its checkout panel. Local branches has Switch buttons. More actions for this checkout contains Archive. Cleanup > Archive contains Unarchive. You may view machine settings when asked. Never delete checkouts, empty trash, change machine settings or update the agent.",
     },
   },
   targets: [

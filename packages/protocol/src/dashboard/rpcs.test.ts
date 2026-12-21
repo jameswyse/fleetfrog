@@ -14,7 +14,7 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
     "Refresh",
     "SetAvatar",
     "SetPreferences",
-    "SetProjectLayout",
+    "SetRepositoryLayout",
     "StartBatch",
     "UpdateProfile",
     "WatchActivity",

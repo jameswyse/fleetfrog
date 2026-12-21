@@ -32,7 +32,7 @@ const fields: ReadonlyArray<Field> = [
   {
     name: "discoverySeconds",
     label: "New repositories",
-    hint: "How often agents search their project folders for repositories.",
+    hint: "How often agents search their repository folders for repositories.",
     unit: "minutes",
   },
   {

@@ -6,16 +6,16 @@ import { Menu, MenuItem } from "#/ui/Menu.tsx";
 import { Switch } from "#/ui/Switch.tsx";
 
 import { GroupDialog } from "./GroupDialog.tsx";
-import { changeProjectLayout, useProjectLayout } from "./projectLayoutStore.ts";
+import { changeRepositoryLayout, useRepositoryLayout } from "./projectLayoutStore.ts";
 
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
-import type { ProjectSort } from "@fleetfrog/protocol/domain/projectLayout";
+import type { RepositorySort } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 const triggerClass =
   "inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised";
 
 const sorts: ReadonlyArray<{
-  readonly value: ProjectSort;
+  readonly value: RepositorySort;
   readonly label: string;
   readonly description: string;
 }> = [
@@ -33,7 +33,7 @@ const sorts: ReadonlyArray<{
 ];
 
 function SortMenu() {
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const current = sorts.find(({ value }) => value === layout.sort) ?? sorts[0];
 
   return (
@@ -66,7 +66,7 @@ function SortMenu() {
                 value={value}
                 checked={layout.sort === value}
                 onChange={() => {
-                  void changeProjectLayout((previous) => ({ ...previous, sort: value }));
+                  void changeRepositoryLayout((previous) => ({ ...previous, sort: value }));
                   close();
                 }}
                 className="mt-0.5 size-4 shrink-0 accent-accent"
@@ -84,7 +84,7 @@ function SortMenu() {
 }
 
 function GroupsMenu({ repositories }: { readonly repositories: ReadonlyArray<Repository> }) {
-  const layout = useProjectLayout();
+  const layout = useRepositoryLayout();
   const ownerId = useId();
   const [creating, setCreating] = useState(false);
 
@@ -126,7 +126,7 @@ function GroupsMenu({ repositories }: { readonly repositories: ReadonlyArray<Rep
                 checked={layout.groupByOwner}
                 aria-describedby={`${ownerId}-description`}
                 onChange={(groupByOwner) => {
-                  void changeProjectLayout((previous) => ({ ...previous, groupByOwner }));
+                  void changeRepositoryLayout((previous) => ({ ...previous, groupByOwner }));
                 }}
               />
             </div>

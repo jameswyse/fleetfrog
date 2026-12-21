@@ -53,7 +53,7 @@ export const installation = Effect.gen(function* () {
     Effect.andThen(
       IntegrationsStore.use((store) =>
         store.update({
-          t3Code: { enabled: false, projectAppearance: false, discoverProjects: false },
+          t3Code: { enabled: false, discoverProjects: false },
         }),
       ),
     ),
@@ -152,7 +152,7 @@ export const installationWithMachine = Effect.gen(function* () {
     discoveryRoots: [],
   });
 
-  const scan = (path: string, placement: "Projects" | "Archive" = "Projects") =>
+  const scan = (path: string, placement: "Repositories" | "Archive" = "Repositories") =>
     checkouts.replace({
       machineId,
       checkouts: [
@@ -163,8 +163,8 @@ export const installationWithMachine = Effect.gen(function* () {
           originUrl: null,
           worktree: { _tag: "Main" },
           placement:
-            placement === "Projects"
-              ? { _tag: "Projects" }
+            placement === "Repositories"
+              ? { _tag: "Repositories" }
               : { _tag: "Archive", originalPath: null, archivedAt: null },
           github: null,
           scannedAt: now,

@@ -16,10 +16,10 @@ use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
 use crate::protocol::{
     AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot, ScanReport,
-    T3CodeAgentSettings, T3CodeReading,
+    T3CodeAgentSettings, T3CodeReading, T3CodeStatus,
 };
 use crate::store;
-use crate::t3code::{self, Favicons, T3CodeRead};
+use crate::t3code;
 use crate::time::Utc;
 
 const READ_CONCURRENCY: usize = 4;
@@ -42,18 +42,16 @@ struct State {
     sent: HashMap<String, String>,
     /// What was last sent about T3 Code, so an unchanged reading isn't resent every pass.
     sent_t3code: Option<String>,
-    /// The icon hashes last sent, so their images are only resent when the set changes.
-    sent_icons: Option<String>,
 }
 
 pub struct Scanner {
     client: Arc<HubClient>,
     github: Option<GithubReader>,
     trash_directory: String,
-    /// The project folders and Archive folder the hub last configured.
+    /// The repository folders and Archive folder the hub last configured.
     folders: Arc<Mutex<Folders>>,
     /// Held for the length of each pass, and by the actions' rescans.
-    pass: tokio::sync::Mutex<Favicons>,
+    pass: tokio::sync::Mutex<()>,
     state: Mutex<State>,
     /// True once the first discovery walk has found the checkouts, so they can be located.
     first_walk: watch::Sender<bool>,
@@ -100,7 +98,7 @@ impl Scanner {
             github: github_login.map(GithubReader::new),
             trash_directory,
             folders,
-            pass: tokio::sync::Mutex::new(Favicons::new()),
+            pass: tokio::sync::Mutex::new(()),
             state: Mutex::new(State::default()),
             first_walk: watch::channel(false).0,
         }
@@ -127,35 +125,20 @@ impl Scanner {
     async fn read_integration(
         &self,
         settings: Option<T3CodeAgentSettings>,
-        favicons: &mut Favicons,
-    ) -> Option<T3CodeRead> {
-        Some(t3code::read_t3code(&t3code::database_path(), settings?.project_icons, favicons).await)
+    ) -> Option<T3CodeStatus> {
+        settings?;
+        Some(t3code::read_t3code(&t3code::database_path()).await)
     }
 
-    async fn report_integration(&self, read: Option<T3CodeRead>) -> Result<(), String> {
+    async fn report_integration(&self, read: Option<T3CodeStatus>) -> Result<(), String> {
         let Some(read) = read else {
             return Ok(());
         };
-        let status = serde_json::to_string(&read.status).expect("T3 Code's status encodes as JSON");
+        let status = serde_json::to_string(&read).expect("T3 Code's status encodes as JSON");
 
         if self.state.lock().unwrap().sent_t3code.as_ref() != Some(&status) {
-            self.report(ScanReport::T3Code {
-                status: read.status,
-            })
-            .await?;
+            self.report(ScanReport::T3Code { status: read }).await?;
             self.state.lock().unwrap().sent_t3code = Some(status);
-        }
-
-        let mut ids: Vec<&str> = read.icons.iter().map(|icon| icon.id.as_str()).collect();
-
-        ids.sort_unstable();
-
-        let icons = ids.join(",");
-
-        if self.state.lock().unwrap().sent_icons.as_ref() != Some(&icons) {
-            self.report(ScanReport::ProjectIcons { icons: read.icons })
-                .await?;
-            self.state.lock().unwrap().sent_icons = Some(icons);
         }
 
         Ok(())
@@ -169,7 +152,7 @@ impl Scanner {
         let git = git::read_git_status(location).await;
         // Archived checkouts don't need GitHub's view, which costs a request per repository.
         let github = match (&self.github, &git) {
-            (Some(reader), Ok(status)) if location.placement == Placement::Projects => {
+            (Some(reader), Ok(status)) if location.placement == Placement::Repositories => {
                 let branches = github::local_branch_names(status);
 
                 reader.read(location, &branches, github_maximum_age).await
@@ -259,7 +242,7 @@ impl Scanner {
 
     /// Takes the pass lock, unless a pass of this kind started after the request, which has
     /// already covered it. A burst of requests collapses into one pass.
-    async fn begin(&self, kind: PassKind) -> Option<tokio::sync::MutexGuard<'_, Favicons>> {
+    async fn begin(&self, kind: PassKind) -> Option<tokio::sync::MutexGuard<'_, ()>> {
         let requested = {
             let mut state = self.state.lock().unwrap();
 
@@ -298,26 +281,22 @@ impl Scanner {
         github_maximum_age: Duration,
         t3code: Option<T3CodeAgentSettings>,
     ) -> Result<(), String> {
-        let Some(mut favicons) = self.begin(PassKind::Discovery).await else {
+        let Some(_pass) = self.begin(PassKind::Discovery).await else {
             return Ok(());
         };
 
-        favicons.clear();
-
-        let integration = self.read_integration(t3code, &mut favicons).await;
-        let project_folders: Vec<String> = match (&t3code, &integration) {
-            (Some(settings), Some(read)) if settings.discover_projects => {
-                match &read.status.reading {
-                    T3CodeReading::Read { projects, .. } => projects
-                        .iter()
-                        .map(|project| project.path.clone())
-                        .collect(),
-                    _ => Vec::new(),
-                }
-            }
+        let integration = self.read_integration(t3code).await;
+        let t3_project_paths: Vec<String> = match (&t3code, &integration) {
+            (Some(settings), Some(read)) if settings.discover_projects => match &read.reading {
+                T3CodeReading::Read { projects, .. } => projects
+                    .iter()
+                    .map(|project| project.path.clone())
+                    .collect(),
+                _ => Vec::new(),
+            },
             _ => Vec::new(),
         };
-        let found = discover_checkouts(roots, archive_folder, &project_folders).await;
+        let found = discover_checkouts(roots, archive_folder, &t3_project_paths).await;
 
         // Actions can find the checkouts at once, while their status is still being read.
         self.state.lock().unwrap().locations = found.clone();
@@ -353,7 +332,7 @@ impl Scanner {
         github_maximum_age: Duration,
         t3code: Option<T3CodeAgentSettings>,
     ) -> Result<(), String> {
-        let Some(mut favicons) = self.begin(PassKind::Status).await else {
+        let Some(_pass) = self.begin(PassKind::Status).await else {
             return Ok(());
         };
         let locations = self.state.lock().unwrap().locations.clone();
@@ -364,7 +343,7 @@ impl Scanner {
             removed.into_iter().map(|location| location.path).collect();
         let active: Vec<CheckoutLocation> = present
             .iter()
-            .filter(|location| location.placement == Placement::Projects)
+            .filter(|location| location.placement == Placement::Repositories)
             .cloned()
             .collect();
         let checkouts = self.read_all(&active, github_maximum_age).await;
@@ -401,14 +380,14 @@ impl Scanner {
             state.sent.extend(keys);
         }
 
-        let integration = self.read_integration(t3code, &mut favicons).await;
+        let integration = self.read_integration(t3code).await;
 
         self.report_integration(integration).await
     }
 
     pub async fn rescan_t3code(&self, settings: Option<T3CodeAgentSettings>) -> Result<(), String> {
-        let mut favicons = self.pass.lock().await;
-        let integration = self.read_integration(settings, &mut favicons).await;
+        let _pass = self.pass.lock().await;
+        let integration = self.read_integration(settings).await;
 
         self.report_integration(integration).await
     }

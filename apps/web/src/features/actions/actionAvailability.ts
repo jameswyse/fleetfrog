@@ -27,7 +27,7 @@ export function machineBlocker(machine: Machine, kind: ActionKind): string | nul
 export function cloneBlocker(machine: Machine): string | null {
   return (
     machineBlocker(machine, "Clone") ??
-    (machine.discoveryRoots.length === 0 ? "No project folders set" : null)
+    (machine.discoveryRoots.length === 0 ? "No repository folders set" : null)
   );
 }
 
@@ -47,7 +47,7 @@ export function checkoutPaths(
 const destinationHints = {
   NotAbsolute: "Enter a full path, or one starting with ~.",
   Hidden: "Choose a folder that isn't hidden and has no . or .. in its path.",
-  OutsideRoots: "Choose a folder inside one of this machine's project folders.",
+  OutsideRoots: "Choose a folder inside one of this machine's repository folders.",
   InArchive: "Choose a folder outside the Archive folder.",
 } as const;
 
