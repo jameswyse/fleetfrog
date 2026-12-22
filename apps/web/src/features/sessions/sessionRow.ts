@@ -46,7 +46,7 @@ export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:bas
 export const sessionColumnWidths = {
   project: "@machines:basis-40 ",
   machine: "@machines:basis-32 ",
-  agent: "@machines:basis-24 ",
+  agent: "@machines:basis-24 @machines:shrink-0 ",
   prompts: "@machines:basis-14 @machines:shrink-0 ",
   active: "@machines:basis-30 @machines:shrink-0 ",
   started: "@machines:basis-20 @machines:shrink-0 ",
