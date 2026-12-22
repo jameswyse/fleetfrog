@@ -53,7 +53,7 @@ People without a picture get their Gravatar, which each viewer's browser fetches
 
 The agent runs on Linux on x86-64 or ARM64 and on macOS on Apple silicon. It needs Git and reads pull requests through the GitHub CLI when `gh` is signed in.
 
-Open **Fleet › Pair a machine**. Follow the [pairing steps](docs/hosting.md#pair-a-machine) to install the matching agent and start its service. The installer needs curl and OpenSSH's `ssh-keygen`. It checks the signed checksums and installs the binary at `~/.local/bin/fleetfrog`. Set `FLEETFROG_INSTALL_DIR` to install it elsewhere.
+Open **Fleet › Add machine**. Follow the [pairing steps](docs/hosting.md#add-a-machine) to install the matching agent and start its service. The installer needs curl and OpenSSH's `ssh-keygen`. It checks the signed checksums and installs the binary at `~/.local/bin/fleetfrog`. Set `FLEETFROG_INSTALL_DIR` to install it elsewhere.
 
 ## Update
 
@@ -129,7 +129,7 @@ To populate the dashboard, build the native agent in another terminal:
 pnpm --filter @fleetfrog/agent build
 ```
 
-In the dashboard, open **Fleet › Pair a machine** and create a pairing code. Use only the part of the pairing command beginning with `ffp1_` in place of `<pairing-string>`.
+In the dashboard, open **Fleet › Add machine** and create a pairing code. Use only the part of the pairing command beginning with `ffp1_` in place of `<pairing-string>`.
 
 ```sh
 export FLEETFROG_INSTANCE=dev

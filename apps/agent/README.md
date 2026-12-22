@@ -15,7 +15,7 @@ pnpm install
 pnpm --filter @fleetfrog/agent build
 ```
 
-Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_INSTANCE` setting for every command. For a new machine, [pair the agent](../../docs/hosting.md#pair-a-machine) using `apps/agent/dist/fleetfrog` in place of `fleetfrog`. Check the pairing and start the service.
+Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_INSTANCE` setting for every command. For a new machine, [pair the agent](../../docs/hosting.md#add-a-machine) using `apps/agent/dist/fleetfrog` in place of `fleetfrog`. Check the pairing and start the service.
 
 ```sh
 apps/agent/dist/fleetfrog status

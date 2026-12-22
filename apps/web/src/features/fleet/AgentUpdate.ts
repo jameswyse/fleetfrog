@@ -199,21 +199,27 @@ export const AgentUpdate = Html.component({
   })
   .pipe(Component.provide(UpdateAgent.layer));
 
-export function AgentUpdateChip<M>(
-  h: Html.H<M>,
-  { fleet, machine }: { readonly fleet: Fleet; readonly machine: Machine },
-) {
-  if (!agentBehindHub(machine, fleet.hubVersion)) {
+export function describeAgentUpdate(machine: Machine, hubVersion: string) {
+  if (!agentBehindHub(machine, hubVersion)) {
     return null;
   }
 
   if (machine.update === null) {
-    return Chip(h, "changes").children("Agent update available");
+    return { label: "Agent update available", tone: "changes" } as const;
   }
 
   return machine.update._tag === "Updating"
-    ? Chip(h, "sync").children("Updating agent")
-    : Chip(h, "danger").children("Agent update failed");
+    ? ({ label: "Updating agent", tone: "sync" } as const)
+    : ({ label: "Agent update failed", tone: "danger" } as const);
+}
+
+export function AgentUpdateChip<M>(
+  h: Html.H<M>,
+  { fleet, machine }: { readonly fleet: Fleet; readonly machine: Machine },
+) {
+  const update = describeAgentUpdate(machine, fleet.hubVersion);
+
+  return update && Chip(h, update.tone).children(update.label);
 }
 
 export const UpdateAllAgents = Html.component({

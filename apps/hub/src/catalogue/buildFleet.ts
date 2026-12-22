@@ -5,6 +5,7 @@ import type { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import type { CleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import type { Fleet, MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import type { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -110,6 +111,7 @@ function groupRepositories(
 
 export function buildFleet(sources: {
   readonly machines: ReadonlyArray<MachineRecord>;
+  readonly groups: ReadonlyArray<MachineGroup>;
   readonly checkouts: ReadonlyArray<MachineCheckout>;
   readonly online: ReadonlyMap<MachineId, OnlineAgent>;
   readonly hubVersion: string;
@@ -126,6 +128,7 @@ export function buildFleet(sources: {
       info: record.info,
       customName: record.customName,
       customIcon: record.customIcon,
+      groupId: record.groupId,
       connection:
         agent === undefined
           ? Connection.cases.Offline.make({ lastSeenAt: record.lastSeenAt })
@@ -161,6 +164,7 @@ export function buildFleet(sources: {
   return {
     hubVersion: sources.hubVersion,
     machines,
+    groups: sources.groups.toSorted((left, right) => collator.compare(left.name, right.name)),
     repositories,
     archive,
     polling: sources.polling,

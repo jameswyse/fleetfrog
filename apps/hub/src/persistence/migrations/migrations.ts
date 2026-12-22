@@ -16,6 +16,7 @@ import { optionalPolling } from "./0015_optionalPolling.ts";
 import { worktreeCleanup } from "./0016_worktreeCleanup.ts";
 import { machineReadings } from "./0017_machineReadings.ts";
 import { machineIcons } from "./0018_machineIcons.ts";
+import { machineGroups } from "./0019_machineGroups.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -36,4 +37,5 @@ export const migrations = {
   "0016_worktreeCleanup": worktreeCleanup,
   "0017_machineReadings": machineReadings,
   "0018_machineIcons": machineIcons,
+  "0019_machineGroups": machineGroups,
 };

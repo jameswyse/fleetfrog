@@ -1,5 +1,5 @@
-import { Effect, SubscriptionRef } from "effect";
-import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Effect, Stream, SubscriptionRef } from "effect";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -9,24 +9,31 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { FleetPage } from "./FleetPage.ts";
 import { offline, machine, fleet, live, unconfirmedHub, unconfirmed } from "./testFleet.ts";
 
-test("pairing is available before the hub reports its machines", () => {
-  const scene = HtmlScene.start(FleetPage, { route: AppRoute.Fleet() });
-  assert.equal(
-    scene.get(HtmlLocator.role("link", { name: "Pair a machine" })).attrs?.href,
-    "/fleet/pair",
-  );
-});
+test(
+  "adding a machine is available before the hub reports its machines",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet() });
+      const add = play.root.get(HtmlLocator.role("link", { name: "Add machine" }));
 
-test("the row links to the paired machine even before its first connection", () => {
-  const scene = HtmlScene.start(FleetPage, { route: AppRoute.Fleet() }).loaded(
-    "fleet",
-    live({ ...fleet, machines: [offline] }),
-  );
+      assert.equal(add.attrs?.href, "/fleet/pair");
+    }).pipe(Effect.provide(unconfirmedHub(Stream.never))),
+  ),
+);
 
-  assert(scene.query(HtmlLocator.role("link", { name: "studio" })));
-  assert(scene.query(Locator.attr("href", "/fleet/" + offline.id)));
-  assert(scene.query(Locator.text("Never connected")));
-});
+test(
+  "the row links to the paired machine even before its first connection",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet() });
+      const row = HtmlLocator.role("link", { name: "studio" });
+
+      yield* play.expect(row).toExist();
+      yield* play.expect(Locator.text("Never connected")).toExist();
+      assert.equal(play.root.get(row).attrs?.href, "/fleet/" + offline.id);
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [offline] }))))),
+  ),
+);
 
 test(
   "the fleet shows an unconfirmed update and follows disconnects and reconnects",

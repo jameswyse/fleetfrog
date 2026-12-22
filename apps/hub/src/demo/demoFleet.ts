@@ -10,10 +10,11 @@ import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
-import { demoLayout, demoMachines, demoRepositories } from "./demoFleetData.ts";
+import { demoLayout, demoMachineGroups, demoMachines, demoRepositories } from "./demoFleetData.ts";
 import { buildWorld, machineInfo } from "./demoWorld.ts";
 import { liven } from "./liven.ts";
 import { runSimulatedAgent } from "./runSimulatedAgent.ts";
@@ -33,6 +34,7 @@ function repositoryKeys(world: DemoWorld, keys: ReadonlyArray<string>) {
 export const DemoFleet = Layer.effectDiscard(
   Effect.gen(function* () {
     const machines = yield* MachineStore;
+    const groups = yield* MachineGroupStore;
     const layouts = yield* RepositoryLayoutStore;
     const { targetVersion } = yield* AgentUpdates;
     const now = yield* DateTime.now;
@@ -80,6 +82,13 @@ export const DemoFleet = Layer.effectDiscard(
         agentVersion: targetVersion,
         worldChanged,
       }).pipe(Effect.forkScoped);
+    }
+
+    for (const { group, machines: keys } of demoMachineGroups) {
+      yield* groups.save({
+        group,
+        machines: keys.flatMap((key) => machineIds.get(key) ?? []),
+      });
     }
 
     yield* seedHistory({ world, machineIds });

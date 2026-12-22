@@ -4,6 +4,7 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -36,7 +37,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const preferences = yield* PreferencesStore;
-      const expected = { colorScheme: "dark", blurPersonal: true } as const;
+      const expected = { ...defaultPreferences, colorScheme: "dark", blurPersonal: true } as const;
 
       assert.deepEqual(yield* preferences.get(owner), expected);
       assert.deepEqual(yield* preferences.get(null), expected);

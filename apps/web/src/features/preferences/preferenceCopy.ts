@@ -1,8 +1,16 @@
+import { Option, Schema } from "effect";
+
+import { defaultFleetView, FleetView } from "@fleetfrog/protocol/domain/preferences";
+
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const colorSchemeKey = "fleetfrog.colorScheme";
 const retiredSlowProjectUpdatesKey = "fleetfrog.slowProjectUpdates";
 const blurPersonalKey = "fleetfrog.blurPersonal";
+const fleetViewKey = "fleetfrog.fleetView";
+const FleetViewJson = Schema.fromJsonString(FleetView);
+const decodeFleetView = Schema.decodeUnknownOption(FleetViewJson);
+const encodeFleetView = Schema.encodeSync(FleetViewJson);
 
 function readItem(key: string) {
   try {
@@ -32,12 +40,14 @@ export function loadCopy(): Preferences {
   return {
     colorScheme: colorScheme === "light" || colorScheme === "dark" ? colorScheme : "system",
     blurPersonal: readItem(blurPersonalKey) === "on",
+    fleet: Option.getOrElse(decodeFleetView(readItem(fleetViewKey)), () => defaultFleetView),
   } satisfies Preferences;
 }
 
-export function saveCopy({ colorScheme, blurPersonal }: Preferences) {
+export function saveCopy({ colorScheme, blurPersonal, fleet }: Preferences) {
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
+  writeItem(fleetViewKey, encodeFleetView(fleet));
 }
 
 export function apply({ colorScheme, blurPersonal }: Preferences) {
@@ -53,5 +63,5 @@ export function apply({ colorScheme, blurPersonal }: Preferences) {
 }
 
 export function preferenceKey(key: string | null) {
-  return key === null || key === colorSchemeKey || key === blurPersonalKey;
+  return key === null || [colorSchemeKey, blurPersonalKey, fleetViewKey].includes(key);
 }

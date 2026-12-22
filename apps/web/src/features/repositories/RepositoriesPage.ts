@@ -211,7 +211,7 @@ export const RepositoriesPage = Html.component({
                       .class(
                         "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
                       )
-                      .children("Pair a machine"),
+                      .children("Add machine"),
                   ),
               ]
             : ["Once an admin pairs a development machine, its repositories will appear here."],

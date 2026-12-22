@@ -1,12 +1,10 @@
-import { DateTime, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { Component } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { DateTime } from "effect";
 
 import { formatDuration } from "#/ui/formatDuration.ts";
-import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { SideDetail, SidePanel } from "../settings/SettingsSection.ts";
+import { OnlineUptime } from "./OnlineUptime.ts";
 import {
   describeProcessorCount,
   describeUsage,
@@ -15,26 +13,9 @@ import {
 } from "./systemFormat.ts";
 import { CpuBar, LoadPills, UsageBar } from "./SystemMeters.ts";
 
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { Html } from "effect/ui/html";
 
-const OnlineUptime = Html.component({
-  name: "OnlineUptime",
-  props: Schema.Struct({ bootedAt: Schema.DateTimeUtc }),
-  model: Schema.Null,
-  message: Schema.Never,
-  queries: { now: { query: Now, args: () => ({}) } },
-})
-  .make({
-    init: () => null,
-    update: () => null,
-    view: (h) =>
-      h.span.children(
-        AsyncResult.isSuccess(h.queries.now)
-          ? formatDuration(h.queries.now.value - DateTime.toEpochMillis(h.props.bootedAt))
-          : "",
-      ),
-  })
-  .pipe(Component.provide(Now.layer));
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 function uptime<M>(h: Html.H<M>, machine: Machine, bootedAt: DateTime.Utc) {
   const { connection } = machine;

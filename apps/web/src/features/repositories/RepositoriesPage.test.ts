@@ -148,7 +148,7 @@ test("empty states distinguish connection loss, missing machines, and restricted
       snapshot: { ...live.snapshot, fleet: { ...fleet, machines: [], repositories: [] } },
     })
     .loaded("session", { _tag: "Open", ...session });
-  const pair = HtmlLocator.role("link", { name: "Pair a machine" });
+  const pair = HtmlLocator.role("link", { name: "Add machine" });
   assert.equal(scene.get(pair).attrs?.href, "/fleet/pair");
   scene.loaded("session", {
     ...session,

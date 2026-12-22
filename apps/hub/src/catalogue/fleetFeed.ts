@@ -12,6 +12,7 @@ import {
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
@@ -34,6 +35,7 @@ export class FleetFeed extends Context.Service<
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const machines = yield* MachineStore;
+      const groups = yield* MachineGroupStore;
       const checkouts = yield* CheckoutStore;
       const sessions = yield* AgentSessions;
       const agentUpdates = yield* AgentUpdates;
@@ -42,6 +44,7 @@ export class FleetFeed extends Context.Service<
 
       const fresh = Effect.all({
         machines: machines.all,
+        groups: groups.all,
         checkouts: checkouts.all,
         online: sessions.online,
         hubVersion: Effect.succeed(agentUpdates.targetVersion),

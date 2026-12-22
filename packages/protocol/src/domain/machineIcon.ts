@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { UploadedImage } from "./uploadedImage.ts";
 
-const IconName = Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,64}$/u));
+export const IconName = Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,64}$/u));
 
 const named = {
   Device: { name: IconName },

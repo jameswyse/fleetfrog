@@ -30,6 +30,15 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Fast-forwarding other branches.** Pull updates only checked-out branches. Branches not checked out anywhere could be fast-forwarded too.
 - **Open in editor.** Open a checkout in VS Code, Cursor or Zed. Dropped from phase 2 because links open on the viewing device and Remote-SSH needs an SSH host for each machine.
 
+## Fleet
+
+- **Agents at work.** Show how many coding agents are running or waiting for an answer on each machine. Agents don't report their processes yet.
+- **What fills a disk.** Break a machine's disk use down by projects, containers, caches and trash. Agents report only the totals.
+- **Sandboxes.** List cloud sandboxes, such as boat.dev instances, in a condensed section of their own with their cost.
+- **Recent activity on a machine.** Show a machine's latest actions and agent sessions on its page, linked to Activity filtered by machine.
+- **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
+- **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
+
 ## Dashboard writes
 
 - **Patch the remaining settings.** Polling and cleanup settings send only the fields that changed. Preferences (`SetPreferences`), OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two tabs edit the same record, the later save silently undoes the earlier one.

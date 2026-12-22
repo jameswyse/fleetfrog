@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
@@ -28,6 +29,7 @@ const MachineRow = Schema.Struct({
   info_json: JsonColumn(MachineInfo),
   custom_name: Schema.NullOr(Schema.String),
   custom_icon_json: Schema.NullOr(JsonColumn(MachineIcon)),
+  group_id: Schema.NullOr(MachineGroupId),
   discovery_roots_json: JsonColumn(Schema.Array(Schema.String)),
   archive_folder: Schema.NullOr(Schema.String),
   root_statuses_json: JsonColumn(Schema.Array(ReportedRoot)),
@@ -44,6 +46,7 @@ export interface MachineRecord {
   readonly info: MachineInfo;
   readonly customName: string | null;
   readonly customIcon: MachineIcon | null;
+  readonly groupId: MachineGroupId | null;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
@@ -150,6 +153,7 @@ export class MachineStore extends Context.Service<
               info: row.info_json,
               customName: row.custom_name,
               customIcon: row.custom_icon_json,
+              groupId: row.group_id,
               discoveryRoots: row.discovery_roots_json,
               archiveFolder: row.archive_folder,
               rootStatuses: row.root_statuses_json,

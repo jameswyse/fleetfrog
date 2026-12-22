@@ -63,7 +63,7 @@ function pairLink<M>(h: Html.H<M>) {
     .class(
       "inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
     )
-    .children(Icon(h, Plus), "Pair a machine");
+    .children(Icon(h, Plus), "Add machine");
 }
 
 function machineRows<M>(h: Html.H<M>, fleet: Fleet, route: AppRoute, filter: string) {

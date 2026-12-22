@@ -28,6 +28,7 @@ const machine: Machine = {
   },
   customName: null,
   customIcon: null,
+  groupId: null,
   connection: { _tag: "Offline", lastSeenAt: null },
   discoveryRoots: [],
   archiveFolder: null,
@@ -78,6 +79,7 @@ const git: GitStatus = {
 
 const fleet: Fleet = {
   hubVersion: "0.0.0",
+  groups: [],
   machines: [machine],
   repositories: [
     {

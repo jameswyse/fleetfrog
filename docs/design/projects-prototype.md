@@ -56,7 +56,7 @@ fleetfrog() {
 }
 ```
 
-Open Fleet, choose Pair a machine and create a pairing code. Run the displayed `fleetfrog pair` command in the second shell using the function above. Run `fleetfrog deny update` and then `fleetfrog run`. Check that Repos finds three repositories. Projects should still be empty.
+Open Fleet, choose Add machine and create a pairing code. Run the displayed `fleetfrog pair` command in the second shell using the function above. Run `fleetfrog deny update` and then `fleetfrog run`. Check that Repos finds three repositories. Projects should still be empty.
 
 ## Hand Orchard to a fresh client
 

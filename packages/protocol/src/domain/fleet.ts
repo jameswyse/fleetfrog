@@ -5,6 +5,7 @@ import { AgentUpdate } from "./agentUpdate.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
 import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
+import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
 import { MachineIcon } from "./machineIcon.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
@@ -38,6 +39,7 @@ export const Machine = Schema.Struct({
   info: MachineInfo,
   customName: Schema.NullOr(Schema.String),
   customIcon: Schema.NullOr(MachineIcon),
+  groupId: Schema.NullOr(MachineGroupId),
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),
@@ -69,6 +71,7 @@ export type Repository = typeof Repository.Type;
 export const Fleet = Schema.Struct({
   hubVersion: Schema.String,
   machines: Schema.Array(Machine),
+  groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
   polling: PollingSettings,

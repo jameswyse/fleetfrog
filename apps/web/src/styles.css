@@ -137,6 +137,7 @@
      `inline-<name>` size utility from each container, so a name like `grid` would give
      `inline-grid` an 1800px width. */
   --container-repositories: 1800px;
+  --container-machines: 49rem;
 }
 
 @theme inline {

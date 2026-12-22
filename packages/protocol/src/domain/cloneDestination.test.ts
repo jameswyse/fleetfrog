@@ -34,6 +34,7 @@ function machine(options: {
     },
     customName: null,
     customIcon: null,
+    groupId: null,
     connection: { _tag: "Offline", lastSeenAt: null },
     discoveryRoots: options.roots.map((path) => ({ path, status: "Folder" })),
     lastDiscoveryAt: null,
