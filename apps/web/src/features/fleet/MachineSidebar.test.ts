@@ -80,6 +80,21 @@ test(
 );
 
 test(
+  "choosing the machine that is already open closes the list",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachineSidebar, { machineId: machine.id, tab: undefined });
+      const toggle = HtmlLocator.role("button", { name: "Machine list" });
+
+      yield* play.click(toggle);
+      assert.equal(play.root.get(toggle).attrs?.["aria-expanded"], "true");
+      yield* play.click(link("studio"));
+      assert.equal(play.root.get(toggle).attrs?.["aria-expanded"], "false");
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(value))))),
+  ),
+);
+
+test(
   "a machine that is offline says so to a screen reader",
   testEffect(() =>
     Effect.gen(function* () {

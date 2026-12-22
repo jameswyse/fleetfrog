@@ -29,6 +29,7 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   ToggledGroup: { id: MachineGroupId },
   ToggledList: {},
+  ChoseMachine: {},
   OpenedMachine: {},
 });
 type Message = typeof Message.Type;
@@ -107,6 +108,7 @@ function machineLink(
         "aria-label": name,
         "aria-describedby": "sidebar-" + machine.id,
       })
+      .on("click", Message.ChoseMachine())
       .class(
         "block rounded-lg px-2.5 py-2 ring-inset focus-visible:-outline-offset-2 " +
           (current ? "bg-accent-soft ring-[1.5px] ring-accent" : "hover:bg-ink/6"),
@@ -185,13 +187,13 @@ export const MachineSidebar = Html.component({
           folded.includes(id) ? folded.filter((item) => item !== id) : [...folded, id],
       }),
     ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
+    ChoseMachine: ($) => $.evolve({ listed: false }),
     OpenedMachine: ($) => {
       const opened = currentFleet($.queries.fleet)?.machines.find(
         ({ id }) => id === $.props.machineId,
       );
 
       return $.evolve({
-        listed: false,
         folded: (folded) => folded.filter((id) => id !== opened?.groupId),
       });
     },
