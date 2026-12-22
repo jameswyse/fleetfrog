@@ -1,10 +1,11 @@
 import { Effect, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Ellipsis, FolderInput, Trash2 } from "lucide";
 
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
-import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { OwnerClient, type ClientError } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -12,10 +13,11 @@ import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { Select } from "#/ui/Select.ts";
 import { ProjectId, SessionId, SessionOutline } from "@fleetfrog/protocol/domain/history";
-import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
+import { ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
+import { repositoriesWithoutProject } from "../projects/repositoriesWithoutProject.ts";
 
 const Session = SessionOutline.fields.session;
 const Change = Schema.Literals(["Move", "Delete"]);
@@ -25,6 +27,7 @@ const Message = UiSchema.TaggedEnum({
   Proposed: { change: Change },
   ClosedMenu: { change: Change },
   ChoseProject: { project: Schema.String },
+  ToggledLink: { linking: Schema.Boolean },
   Cancelled: {},
   Confirmed: {},
   Saved: {},
@@ -35,28 +38,47 @@ type Message = typeof Message.Type;
 
 const Events = UiSchema.TaggedEnum({ Moved: {}, Deleted: {}, Outdated: {} });
 
-export class ChangeSession extends Command.Service<ChangeSession>()("Sessions/change", {
-  args: {
-    owner: Schema.String,
+const Write = Schema.Union([
+  Schema.TaggedStruct("Purge", { session: SessionId }),
+  Schema.TaggedStruct("Move", {
     session: SessionId,
     from: Schema.NullOr(ProjectId),
-    project: Schema.NullOr(ProjectId),
-  },
+    project: ProjectId,
+  }),
+  ProjectCommand.cases.Link,
+]);
+
+export class ChangeSession extends Command.Service<ChangeSession>()("Sessions/change", {
+  args: { owner: Schema.String, write: Write },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       OwnerClient,
       (api) =>
-        ({ owner, session, from, project }) =>
+        ({ owner, write }) =>
           api
-            .write(owner, ({ request }) =>
-              request<unknown>((client) =>
-                project === null
-                  ? client("Purge", { session })
-                  : client("Move", { session, from, project }),
-              ),
-            )
+            .write(owner, ({ request, save }): Effect.Effect<unknown, ClientError> => {
+              switch (write._tag) {
+                case "Link":
+                  return save(write);
+
+                case "Move": {
+                  const { _tag, ...move } = write;
+
+                  return request((client) => client(_tag, move));
+                }
+
+                case "Purge":
+                  return request((client) => client("Purge", { session: write.session }));
+
+                default: {
+                  const _exhaustive: never = write;
+
+                  return _exhaustive;
+                }
+              }
+            })
             .pipe(
               Effect.match({
                 onSuccess: () => Message.Saved(),
@@ -67,13 +89,29 @@ export class ChangeSession extends Command.Service<ChangeSession>()("Sessions/ch
   );
 }
 
+function repositoryToLink({
+  session,
+  snapshot,
+}: {
+  readonly session: typeof Session.Type;
+  readonly snapshot: ProjectSnapshot | null;
+}) {
+  const found =
+    session.project === null && snapshot !== null
+      ? repositoriesWithoutProject(snapshot).find(({ key }) => key === session.repository)
+      : undefined;
+
+  return found ?? null;
+}
+
 const optionsButton = Html.ref("Session options", "button");
 
 const refusals = {
   Move: {
     Denied: "The hub refused this move. Close this and reload the page.",
     Invalid: "The hub refused this move. Choose another project.",
-    Conflict: "The session changed elsewhere. Check its current project before moving it again.",
+    Conflict:
+      "The session or project changed elsewhere. Check the session’s current project before moving it again.",
     Unavailable:
       "The hub didn’t confirm the move. Check the session’s current project before trying again.",
   },
@@ -97,6 +135,10 @@ export const SessionOptions = Html.component({
     menu: Schema.Boolean,
     change: Schema.NullOr(Change),
     project: Schema.String,
+    repository: Schema.NullOr(ProjectSnapshot.fields.repositories.value),
+    linking: Schema.Boolean,
+    linkId: Schema.String,
+    commandId: Schema.String,
     saving: Schema.Boolean,
     refused: Schema.NullOr(ClientFailure),
   }),
@@ -105,7 +147,17 @@ export const SessionOptions = Html.component({
   restore: false,
 })
   .make({
-    init: () => ({ menu: false, change: null, project: "", saving: false, refused: null }),
+    init: () => ({
+      menu: false,
+      change: null,
+      project: "",
+      repository: null,
+      linking: true,
+      linkId: "",
+      commandId: "",
+      saving: false,
+      refused: null,
+    }),
     update: {
       ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
       Proposed: ($, { change }) =>
@@ -113,25 +165,45 @@ export const SessionOptions = Html.component({
           HtmlCommand.focus(optionsButton, () => Message.ClosedMenu({ change })),
         ),
       ClosedMenu: ($, { change }) =>
-        $.evolve({ change, project: "", saving: false, refused: null }),
-      ChoseProject: ($, { project }) => $.evolve({ project }),
+        $.evolve({
+          change,
+          project: "",
+          repository: repositoryToLink($.props),
+          linking: true,
+          saving: false,
+          refused: null,
+        }),
+      ChoseProject: ($, { project }) =>
+        $.evolve({
+          project,
+          linkId: SecureRandom.uuidV4Unsafe(),
+          commandId: SecureRandom.uuidV4Unsafe(),
+        }),
+      ToggledLink: ($, { linking }) => $.evolve({ linking }),
       Cancelled: ($) => ($.model.saving ? $.model : $.evolve({ change: null })),
       Confirmed: ($) => {
         const { owner, id, session } = $.props;
-        const { change, project, saving } = $.model;
+        const { change, project, repository, linking, linkId, commandId, saving } = $.model;
 
         if (change === null || saving || (change === "Move" && project === "")) {
           return $.model;
         }
 
-        return $.evolve({ saving: true, refused: null }).run(
-          ChangeSession.make({
-            owner,
-            session: id,
-            from: session.project,
-            project: change === "Move" ? project : null,
-          }),
-        );
+        const write: typeof Write.Type =
+          change === "Delete"
+            ? { _tag: "Purge", session: id }
+            : repository === null || !linking
+              ? { _tag: "Move", session: id, from: session.project, project }
+              : {
+                  _tag: "Link",
+                  projectId: project,
+                  commandId,
+                  linkId,
+                  key: repository.key,
+                  purpose: "",
+                };
+
+        return $.evolve({ saving: true, refused: null }).run(ChangeSession.make({ owner, write }));
       },
       Saved: ($) =>
         $.evolve({ change: null, saving: false }).emit(
@@ -142,7 +214,7 @@ export const SessionOptions = Html.component({
           ? $.evolve({ saving: false, refused: reason }).emit(Events.Outdated())
           : $.evolve({ saving: false, refused: reason }),
     },
-    view: (h, { menu, change, project, saving, refused }) => {
+    view: (h, { menu, change, project, repository, linking, saving, refused }) => {
       const { id, session, snapshot } = h.props;
       const { folder, matchedProject, requiredProjects, nativeSession, tool } = session;
 
@@ -273,6 +345,25 @@ export const SessionOptions = Html.component({
                 ],
               }),
             ),
+            repository !== null &&
+              h.div.class("space-y-1.5").children(
+                h.label.class("flex cursor-pointer items-start gap-2.5 font-medium").children(
+                  h.input
+                    .attrs({ type: "checkbox", "aria-describedby": "session-repository" })
+                    .class("mt-0.5 size-4 shrink-0 accent-accent")
+                    .checked(linking)
+                    .on("change", ({ checked }) => Message.ToggledLink({ linking: checked })),
+                  h.span
+                    .class("min-w-0 wrap-anywhere")
+                    .children(`Link ${repository.label} to this project`),
+                ),
+                h.p
+                  .attr("id", "session-repository")
+                  .class("ps-6.5 text-ink-muted")
+                  .children(
+                    "Its other sessions without a project join too, and so do new ones. If you unlink it later, they leave.",
+                  ),
+              ),
             h.p.children(
               session.project === null
                 ? "This session has no project. Its subagents, token counts and later events move with it."
@@ -282,10 +373,12 @@ export const SessionOptions = Html.component({
               .class("text-ink-muted")
               .children(
                 `${
-                  matchedProject === null
-                    ? "New sessions from the same folder still have no project."
-                    : `New sessions from the same folder still go to ${name(matchedProject)}.`
-                } Clients need access to every project this session has been in, even if you move it back.`,
+                  matchedProject !== null
+                    ? `New sessions from the same folder still go to ${name(matchedProject)}. `
+                    : repository !== null && linking
+                      ? ""
+                      : "New sessions from the same folder still have no project. "
+                }Clients need access to every project this session has been in, even if you move it back.`,
               ),
             requiredProjects.length > 1 &&
               h.p

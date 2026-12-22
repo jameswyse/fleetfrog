@@ -15,6 +15,7 @@ import { nameLimit, ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import { icon as glyph } from "./directoryIcons.ts";
 import { Snapshot } from "./directoryModel.ts";
+import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const created = ProjectCommand.cases.Create.fields;
 const linked = ProjectCommand.cases.Link.fields;
@@ -34,16 +35,7 @@ const Batch = Schema.Struct({
   projects: Schema.Array(NewProject),
 });
 
-const validKey = Schema.is(linked.key);
 const manyRepositories = 8;
-
-export function repositoriesWithoutProject({ projects, repositories }: Snapshot) {
-  const taken = new Set(projects.flatMap(({ links }) => links.map((link) => link.key)));
-
-  return repositories.filter(
-    (repository) => !taken.has(repository.key) && validKey(repository.key),
-  );
-}
 
 const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },

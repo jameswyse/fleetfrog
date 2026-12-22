@@ -22,7 +22,7 @@ import {
   Page,
   Details,
 } from "./directoryModel.ts";
-import { repositoriesWithoutProject } from "./ProjectsFromRepositories.ts";
+import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedIcon: { icon: DirectoryIcon },
