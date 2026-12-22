@@ -13,7 +13,11 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
 import { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
-import { defaultFleetView, FleetView } from "@fleetfrog/protocol/domain/preferences";
+import {
+  defaultFleetView,
+  FleetView,
+  type Preferences,
+} from "@fleetfrog/protocol/domain/preferences";
 
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 import { save, SaveState } from "../settings/SaveState.ts";
@@ -38,10 +42,6 @@ import { ArrangeMachineGroups, ManageGroups } from "./ManageGroups.ts";
 
 export const OverviewRoute = AppRoute.subset(["Fleet"]);
 export type OverviewRoute = typeof OverviewRoute.Type;
-
-type Narrowing = {
-  readonly [Key in keyof OverviewRoute["search"]]: OverviewRoute["search"][Key] | undefined;
-};
 
 const GroupDialog = Schema.TaggedUnion({
   Manage: {},
@@ -68,8 +68,12 @@ const Message = UiSchema.TaggedEnum({
 
 const searchRef = Html.ref("Machine search", "input");
 
-function narrow(route: OverviewRoute, search: Narrowing) {
+function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
   return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
+}
+
+function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
+  return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
 }
 
 class SaveFleetView extends Command.Service<SaveFleetView>()("web/SaveFleetView", {
@@ -135,10 +139,15 @@ export const FleetOverview = Html.component({
         ),
       ToggledMenu: ($, { menu, open }) =>
         $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
-      ChangedView: ($, { view }) =>
-        $.evolve({ chosenView: view, pending: $.model.pending + 1, saved: SaveState.Idle() }).run(
+      ChangedView: ($, { view }) => {
+        const { chosenView, pending } = $.model;
+        const { grouped } = chosenView ?? savedView($.queries.preferences);
+
+        return $.evolve({ chosenView: view, pending: pending + 1, saved: SaveState.Idle() }).run(
           Command.map(SaveFleetView.make({ view }), (state) => Message.FinishedSave({ state })),
-        ),
+          ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
+        );
+      },
       FinishedSave: ($, { state }) => {
         const pending = $.model.pending - 1;
 
@@ -190,20 +199,17 @@ export const FleetOverview = Html.component({
         );
       }
 
-      const { preferences } = h.queries;
-
-      const view =
-        model.chosenView ??
-        (AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView);
+      const view = model.chosenView ?? savedView(h.queries.preferences);
 
       const machines = describeFleet(fleet);
       const hasGroups = fleet.groups.length > 0;
-      const grouping = view.grouped || !hasGroups;
-      const choices = view.grouped ? groupChoices(fleet, machines, view) : [];
+      const groups = groupChoices(fleet, machines, view);
 
       const { route } = h.props;
       const named = route.search.group ?? null;
-      const selection = choices.some((choice) => choice.selection === named) ? named : null;
+      const selection = groups.some((choice) => choice.selection === named) ? named : null;
+      const choices = view.grouped || selection !== null ? groups : [];
+      const grouping = view.grouped || selection !== null || !hasGroups;
 
       const several = machines.length > 1;
       const search = (several && route.search.q) || "";
@@ -295,7 +301,9 @@ export const FleetOverview = Html.component({
           sections.map((section) =>
             MachineSection(h, {
               section,
-              title: section.group?.name ?? (choices.length > 0 ? "Other machines" : "Machines"),
+              title:
+                section.group?.name ??
+                (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
               hubVersion: fleet.hubVersion,
               view,
               onSort: (sort) => changeView({ ...view, sort }),

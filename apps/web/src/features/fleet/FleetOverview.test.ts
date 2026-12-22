@@ -209,6 +209,28 @@ test(
 );
 
 test(
+  "a link to a group shows only its machines to someone who has groups off, until they choose All",
+  testEffect(() =>
+    withFleet(({ play, router }) =>
+      Effect.gen(function* () {
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+        yield* router.navigate(AppRoute.Fleet.href({ search: { group: homelab.id } }));
+
+        yield* play.expect(link("laptop")).toBeAbsent();
+        yield* play.expect(link("nas")).toExist();
+        yield* play.expect(button(/^Homelab/)).toHaveAttribute("aria-pressed", "true");
+
+        yield* play.click(button(/^All/));
+        yield* play.expect(link("laptop")).toExist();
+        yield* play.expect(button(/^Homelab/)).toBeAbsent();
+        assert.equal(router.location().url, AppRoute.Fleet.href());
+      }),
+    ),
+  ),
+);
+
+test(
   "hiding empty groups shows every machine until the chosen one is back, but keeps a group whose machines are filtered out",
   testEffect(() =>
     withFleet(({ play, history, dashboard: { state } }) =>
