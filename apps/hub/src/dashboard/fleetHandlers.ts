@@ -87,6 +87,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
           return yield* machines.setIcon(update);
         }).pipe(commitMachineChange(), rpcStorage),
       SaveMachineGroup: (saved) => groups.save(saved).pipe(commitMachineChange(), rpcStorage),
+      ArrangeMachineGroups: ({ groupIds }) =>
+        groups.arrange(groupIds).pipe(commitMachineChange(), rpcStorage),
       SetMachineGroup: (update) =>
         machines.setGroup(update).pipe(commitMachineChange(), rpcStorage),
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),

@@ -19,6 +19,9 @@ export class MachineGroupStore extends Context.Service<
       readonly group: MachineGroup;
       readonly machines: ReadonlyArray<MachineId>;
     }) => Effect.Effect<void, StorageError | MachineGroupNameTaken>;
+    readonly arrange: (
+      groupIds: ReadonlyArray<MachineGroupId>,
+    ) => Effect.Effect<void, StorageError>;
     readonly remove: (id: MachineGroupId) => Effect.Effect<void, StorageError>;
   }
 >()("fleetfrog/MachineGroupStore") {
@@ -27,7 +30,9 @@ export class MachineGroupStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
 
       return {
-        all: sql`select id, name, color, icon from machine_groups`.pipe(Effect.flatMap(decodeRows)),
+        all: sql`select id, name, color, icon from machine_groups order by position`.pipe(
+          Effect.flatMap(decodeRows),
+        ),
         save: Effect.fn("MachineGroupStore.save")(
           function* ({ group, machines }) {
             const { id, name } = group;
@@ -46,6 +51,16 @@ export class MachineGroupStore extends Context.Service<
             return yield* sql`update machines set group_id = ${id} where ${sql.in("id", machines)}`;
           },
           sql.withTransaction,
+          Effect.asVoid,
+        ),
+        arrange: Effect.fn("MachineGroupStore.arrange")(
+          (groupIds) => sql`update machine_groups set position = arranged.position
+            from (
+              select id, row_number() over (
+                order by array_position(${groupIds}::text[], id), position
+              ) as position from machine_groups
+            ) arranged
+            where machine_groups.id = arranged.id`,
           Effect.asVoid,
         ),
         remove: Effect.fn("MachineGroupStore.remove")(

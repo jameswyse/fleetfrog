@@ -2,12 +2,12 @@ import { Effect, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { ArrowLeft, ChevronDown, Folder, TriangleAlert } from "lucide";
+import { ArrowLeft, ChevronDown, TriangleAlert } from "lucide";
 
 import { AppRoute, MachineTab } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { LucideSymbol, MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -17,6 +17,7 @@ import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { describeFleet, fleetSections } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
+import { groupIcon } from "./groupIcon.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { readingMetrics } from "./readingSeries.ts";
 import { percent } from "./systemFormat.ts";
@@ -299,15 +300,7 @@ export const MachineSidebar = Html.component({
                       ChevronDown,
                       "text-ink-muted " + (open ? "" : "-rotate-90 rtl:rotate-90"),
                     ),
-                    h.span.class("group-mark").children(
-                      group.icon === null
-                        ? Icon(h, Folder, "size-4.5")
-                        : LucideSymbol(h, {
-                            key: "icon",
-                            name: group.icon,
-                            className: "size-4.5",
-                          }),
-                    ),
+                    groupIcon(h, group, "size-4.5"),
                     h.span
                       .class("shared-element min-w-0 truncate")
                       .onMount(sharedElement({ name: "machines-" + group.id }))
