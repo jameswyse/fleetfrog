@@ -210,7 +210,10 @@ export const FleetOverview = Html.component({
             ? h.div
                 .key("groups")
                 .class(
-                  "relative min-w-27 flex-1 max-md:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden",
+                  "relative min-w-27 flex-1 " +
+                    (selection === null
+                      ? "max-md:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden"
+                      : ""),
                 )
                 .onMount(
                   watchOverflow().pipe(

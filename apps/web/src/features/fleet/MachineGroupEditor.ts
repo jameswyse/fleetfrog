@@ -43,7 +43,10 @@ const Message = UiSchema.TaggedEnum({
 
 const nameRef = Html.ref("Group name", "input");
 
+const defaultIcon = "folder";
+
 const suggestedIcons = [
+  defaultIcon,
   "monitor",
   "laptop",
   "server",
@@ -286,7 +289,11 @@ export const MachineGroupEditor = Html.component({
               h.fieldset.class("min-w-0").children(
                 h.legend.class("font-medium").children("Icon"),
                 LazySymbolGrid(h, {
-                  props: { selected: icon, suggestions: suggestedIcons, disabled: pending },
+                  props: {
+                    selected: icon ?? defaultIcon,
+                    suggestions: suggestedIcons,
+                    disabled: pending,
+                  },
                   onEmit: {
                     ChoseSymbol: ({ name: chosen }) => Message.ChoseIcon({ icon: chosen }),
                   },
