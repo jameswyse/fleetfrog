@@ -6,6 +6,7 @@ import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
 import { readableBy, visibleHistory, type HistoryReader } from "../history/visibleHistory.ts";
 import { pricedUsage } from "./pricedUsage.ts";
+import { bucketMillis } from "./usageCounter.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -72,7 +73,7 @@ const usageReport = Effect.fnUntraced(function* (
       ...chosenModel,
     ])}`;
 
-  const firstDay = sql`(c.started_at at time zone ${timeZone}::text)::date`;
+  const firstDay = sql`(c.observed_at at time zone ${timeZone}::text)::date`;
   const defaultRetentionDays = 30;
   const cutoff = sql`${firstDay} - ${defaultRetentionDays}::int`;
 
@@ -82,7 +83,7 @@ const usageReport = Effect.fnUntraced(function* (
       and exists (
         select 1 from retained_history_sessions s join history_usage u using(owner,session)
         where s.claude_collector=c.machine
-          and ${local}::date < ${firstDay}
+          and u.start + make_interval(secs => ${bucketMillis / 1000}) <= c.observed_at
           and ${sql.and([visible, ...chosenSessions, ...chosenModel])}
       )`;
 

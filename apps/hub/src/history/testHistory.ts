@@ -166,11 +166,11 @@ export const withEarlierClaudeUsage = Effect.fnUntraced(function* (
     ...hub.claude,
     position: hub.position,
     target: 2,
-    pieces: [header, claudeResponse("earlier", "2026-05-28T10:00:00Z", 5)],
+    pieces: [header, claudeResponse("earlier", "2026-05-28T10:07:00Z", 5)],
   });
   yield* hub.usageCounter.countStale;
   yield* SqlClient.SqlClient.use(
-    (sql) => sql`update claude_collection set started_at='2026-07-10T10:00:00Z'`,
+    (sql) => sql`update claude_collection set observed_at='2026-07-10T10:00:00Z'`,
   ).pipe(Effect.provide(hub.database));
 });
 

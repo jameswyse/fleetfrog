@@ -570,7 +570,7 @@ test(
       });
       yield* hub.usageCounter.countStale;
       yield* SqlClient.SqlClient.use(
-        (sql) => sql`update claude_collection set started_at='2026-04-10T10:00:00Z'
+        (sql) => sql`update claude_collection set observed_at='2026-04-10T10:00:00Z'
           where machine=${retired}`,
       ).pipe(Effect.provide(hub.database));
       yield* rpc(owner, {

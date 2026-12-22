@@ -7,14 +7,13 @@ export const claudeCollection = Effect.gen(function* () {
   yield* sql`create table claude_collection (
     owner text not null references users(id) on delete cascade,
     machine text not null,
-    started_at timestamptz not null default now(),
+    observed_at timestamptz not null default now(),
     primary key(owner,machine)
   )`;
 
-  yield* sql`insert into claude_collection(owner,machine,started_at)
-    select distinct s.owner,s.machine,m.paired_at::timestamptz
-    from retained_history_sessions s join machines m on m.id=s.machine
-    where s.tool='claude-code'`;
+  yield* sql`insert into claude_collection(owner,machine)
+    select distinct owner,machine from retained_history_sessions
+    where tool='claude-code' and machine is not null`;
 
   yield* sql`alter table history_sessions
     add column claude_collector text,
