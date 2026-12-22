@@ -89,6 +89,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
 - **Formatted replies.** Agents write Markdown, and the session reader shows it as plain text. Render headings, lists and code blocks without letting a session load images or run markup.
 - **Stepping through every match.** The session reader steps through the first 50 matches in a session. Load the next page of matches when someone reaches the last one.
+- **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
 
 ## Networking and platforms
 
