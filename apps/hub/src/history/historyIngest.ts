@@ -93,7 +93,7 @@ export function hubSessionId(tool: HistoryTool, { session, subagent }: Recording
   );
 }
 
-const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: HistoryTool) {
+export const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: HistoryTool) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;

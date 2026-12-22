@@ -109,6 +109,22 @@ Tokens have no price when the model isn't in the list, when its speed has no lis
 
 To price a new model, add it to `prices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those two steps, which needs a new step and a migration that sets `counted_chain` to null.
 
+## Reading subscription limits
+
+Neither provider has a public API for a subscription's limits, so the agent asks the program that is already signed in, as [T3 Code](https://github.com/pingdotgg/t3code) does. It runs `claude` with JSON input and sends a `get_usage` request, or runs `codex app-server` and calls `account/rateLimits/read`. Neither starts a model turn. The program keeps its own sign-in, so the agent never reads, stores or sends a token. Each read starts the program, which writes the same files as whenever it starts and may refresh its own sign-in. Anthropic doesn't document `get_usage`, so the agent treats every field as optional and sends nothing it can't read. The code is in [`apps/agent/src/limits`](../../apps/agent/src/limits/mod.rs).
+
+The agent checks each Codex or Claude Code folder that had a session in the last week. It leaves out a folder with no plan limits, such as one that uses an API key or whose program is missing or signed out. A failed read keeps the last reading. Limits belong to session collection: turning off a tool for a machine, or running `fleetfrog deny sessions` there, stops them too.
+
+An installed service searches the `PATH` it was given when it was installed. If `claude` or `codex` moved since then, run `fleetfrog service install` again.
+
+A limit belongs to an account, not a machine. People in one workspace can each have their own limits, so the agent matches folders by workspace ID and email address together. It sends the hub a SHA-256 hash of the two, never the address itself. A folder whose program doesn't report both is treated as an account of its own. Folders that share an account take turns 10 minutes apart, and a machine that is offline doesn't hold its place in the queue. A folder whose read failed rests for 20 minutes, doubling to an hour, while the others carry on.
+
+The hub keeps this schedule and the agent keeps none, so reconnecting never brings a read forward. The agent reports each folder with the result of any read it just made. The hub answers with one folder to read now, or how long to wait before asking again. It saves the turn as it gives it, holding a lock for the owner, so two machines never get the same turn. The hub doesn't know a folder's account until its first read, so that read can come close to another machine's.
+
+The hub refuses limits wherever it refuses sessions, such as for a tool that is turned off or from a machine without an owner. The hub keeps the latest reading for each folder on its machine's row, and [reading limits](../../apps/hub/src/limits/machineLimits.ts) returns the newest one for each account from the last week. Only the machine's owner can read them.
+
+Limits never mix with cost. A percentage of a plan says nothing about dollars, and an estimated cost says nothing about how much of a plan is left.
+
 ## What to prove before expanding
 
 Test the Rust agent and hub together against the [Codex and Claude Code examples](codex-history.md). Test archived and compressed logs, retries, revocation, private search, project reassignment, deletion and restoring a backup. Compare token totals against known examples.

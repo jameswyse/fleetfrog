@@ -18,6 +18,8 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { SaveState } from "../settings/SaveState.ts";
+import { LimitsStrip } from "./LimitsStrip.ts";
+import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { UsageChart } from "./UsageChart.ts";
 import {
@@ -267,6 +269,7 @@ export const UsageView = Html.component({
 
     const page = h.div.class("w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6").children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
+      LimitsStrip(h, { key: "limits", props: { owner: h.props.owner } }),
       UsageToolbar(h, {
         range,
         days: chosenDays(route),
@@ -477,5 +480,5 @@ export const UsageView = Html.component({
 });
 
 export const UsagePage = UsageView.pipe(
-  Component.provide([ReadUsage.layer, LiveProjects.layer, SavePreference.layer]),
+  Component.provide([ReadUsage.layer, ReadLimits.layer, LiveProjects.layer, SavePreference.layer]),
 );

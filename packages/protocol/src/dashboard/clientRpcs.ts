@@ -13,6 +13,7 @@ import {
   SessionPage,
   validSessionWindow,
 } from "../domain/history.ts";
+import { AccountLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
@@ -253,6 +254,7 @@ export const HistoryRpcs = RpcGroup.make(
     payload: Struct.omit(manage.CollectionCounts.fields, ["_tag"]),
     success: Schema.Array(MachineCollection),
   }),
+  Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),
 )
   .annotateRpcs(RequestTrace, "history")
   .middleware(ClientAuthentication);

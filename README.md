@@ -69,7 +69,7 @@ The hub never sends commands. It asks for a named action on a checkout the agent
 - Clone accepts only HTTPS and SSH URLs without credentials, into a new folder inside one of the machine's discovery folders and outside hidden folders.
 - Git runs without a terminal, so it fails rather than prompting, and with hooks disabled, so a pull or clone never runs scripts from the repository.
 
-Each machine's owner decides what the hub may ask for, in four tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting, `update` for updating the agent to the hub's version and `sessions` for collecting Codex and Claude Code sessions. Every tier is allowed by default:
+Each machine's owner decides what the hub may ask for, in four tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting, `update` for updating the agent to the hub's version and `sessions` for collecting Codex and Claude Code sessions and plan limits. Every tier is allowed by default:
 
 ```sh
 fleetfrog deny git       # refuse Git actions on this machine

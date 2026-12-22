@@ -14,6 +14,7 @@ import { testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
+import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { UsageView } from "./UsagePage.ts";
 
@@ -85,6 +86,7 @@ const openPage = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       ReadUsage.toLayer(read),
+      ReadLimits.toLayer(() => Effect.succeed([])),
       LiveProjects.toLayer(() => Stream.make(orchard).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
       SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),

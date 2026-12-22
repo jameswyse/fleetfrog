@@ -1022,7 +1022,7 @@ mod tests {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[serde(rename_all = "kebab-case")]
 pub enum HistoryTool {
     Codex,
@@ -1109,6 +1109,49 @@ pub struct CollectionCounts {
     pub collected: Count,
 }
 
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitWindow {
+    pub minutes: Option<u32>,
+    pub name: Option<String>,
+    pub used_percent: f64,
+    pub resets_at: Option<Utc>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(tag = "_tag")]
+pub enum HomeLimits {
+    Unchanged {
+        tool: HistoryTool,
+        home: String,
+    },
+    Read {
+        tool: HistoryTool,
+        home: String,
+        account: Option<String>,
+        plan: Option<String>,
+        windows: Vec<LimitWindow>,
+    },
+    NoLimits {
+        tool: HistoryTool,
+        home: String,
+    },
+    Failed {
+        tool: HistoryTool,
+        home: String,
+    },
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize)]
+#[serde(tag = "_tag")]
+pub enum LimitsTurn {
+    Read { home: usize },
+    Wait { seconds: u64 },
+}
+
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[serde(tag = "tag", content = "payload", rename_all_fields = "camelCase")]
@@ -1145,6 +1188,9 @@ pub enum AgentRequest {
     },
     ReportSessions {
         counts: Vec<CollectionCounts>,
+    },
+    ReportLimits {
+        homes: Vec<HomeLimits>,
     },
     HistoryPositions {
         version: u8,

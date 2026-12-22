@@ -102,6 +102,9 @@ fn hub_replies_match_the_agent_decoders() {
                 "TargetVersion" => {
                     assert_eq!(json!({"version":release_version(reply).unwrap()}), *reply)
                 }
+                "ReportLimits" => {
+                    assert_eq!(json!(LimitsTurn::deserialize(reply).unwrap()), *reply)
+                }
                 "HistoryPositions" => {
                     assert_eq!(json!(HistoryPositions::deserialize(reply).unwrap()), *reply)
                 }

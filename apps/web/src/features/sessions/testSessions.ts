@@ -163,6 +163,7 @@ export const testSessionHub = Effect.gen(function* () {
       Update: unexpected,
       Revoke: unexpected,
       Usage: unexpected,
+      Limits: unexpected,
       Session: unexpected,
       Permit: unexpected,
       Receipts: unexpected,

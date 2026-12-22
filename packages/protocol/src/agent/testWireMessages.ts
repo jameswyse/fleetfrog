@@ -474,6 +474,37 @@ export const wireMessages = {
       ],
     },
   ]),
+  ReportLimits: rpc(
+    [
+      {
+        homes: [
+          tag("Read", {
+            tool: "codex",
+            home: "/fixture/.codex",
+            account: "fixture",
+            plan: "pro",
+            windows: [
+              { minutes: 300, name: null, usedPercent: 12.5, resetsAt: at },
+              { minutes: null, name: "Fixture", usedPercent: 0.5, resetsAt: null },
+            ],
+          }),
+          tag("Read", {
+            tool: "claude-code",
+            home: "/fixture/.claude",
+            account: null,
+            plan: null,
+            windows: [],
+          }),
+          ...(["claude-code", "codex"] as const).flatMap((tool) =>
+            (["Unchanged", "NoLimits", "Failed"] as const).map((outcome) =>
+              tag(outcome, { tool, home: `/fixture/${outcome}` }),
+            ),
+          ),
+        ],
+      },
+    ],
+    [tag("Read", { home: 2 }), tag("Wait", { seconds: 600 })],
+  ),
   HistoryPositions: rpc(
     [
       { version: 4, tool: "codex", sessions: [{ session, subagent: null }] },

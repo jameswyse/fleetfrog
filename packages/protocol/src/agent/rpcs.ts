@@ -6,6 +6,7 @@ import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
+import { HomeLimits, LimitsTurn } from "../domain/limits.ts";
 import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -89,6 +90,10 @@ export class AgentRpcs extends RpcGroup.make(
     payload: { requestId: Schema.String, result: InspectionResult },
   }),
   Rpc.make("ReportSessions", { payload: { counts: Schema.Array(CollectionCounts) } }),
+  Rpc.make("ReportLimits", {
+    payload: { homes: Schema.Array(HomeLimits) },
+    success: LimitsTurn,
+  }),
   Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),

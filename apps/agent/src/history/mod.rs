@@ -3,7 +3,7 @@ mod codex;
 mod content;
 mod origin;
 mod record;
-mod sources;
+pub mod sources;
 mod transcript;
 mod upload;
 
@@ -88,7 +88,15 @@ fn group_copies(files: Vec<SessionFile>) -> Vec<Session> {
     sessions
 }
 
-async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+pub fn permitted_tools(configured: &watch::Receiver<Vec<HistoryTool>>) -> Vec<HistoryTool> {
+    if load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions)) {
+        configured.borrow().clone()
+    } else {
+        Vec::new()
+    }
+}
+
+pub async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     tokio::task::spawn_blocking(work)
         .await
         .expect("background session work finishes")
@@ -176,14 +184,8 @@ impl Collector {
     }
 
     fn collected_tools(&self) -> Vec<HistoryTool> {
-        if !load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions)) {
-            return Vec::new();
-        }
-
-        self.configured
-            .borrow()
-            .iter()
-            .copied()
+        permitted_tools(&self.configured)
+            .into_iter()
             .filter(|tool| !self.denied.contains(tool))
             .collect()
     }
