@@ -3,6 +3,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute } from "#/app/routes.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -38,13 +39,18 @@ const value: Fleet = {
 };
 
 const warning = Locator.text("disk nearly full, ");
+const overviewUrl = AppRoute.Fleet.href();
 const link = (name: string) => HtmlLocator.role("link", { name });
 
 test(
   "the sidebar warns about a nearly full disk, even in a folded group, but not about a repo",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(MachineSidebar, { machineId: machine.id, tab: "repos" });
+      const play = yield* HtmlPlay.make(MachineSidebar, {
+        machineId: machine.id,
+        tab: "repos",
+        overviewUrl,
+      });
 
       assert.equal(play.root.get(link("studio")).attrs?.href, `/fleet/${machine.id}?tab=repos`);
       assert.equal(play.root.get(link("studio")).attrs?.["aria-current"], "page");
@@ -62,17 +68,22 @@ test(
   "the open machine's group folds, and opening one of its machines unfolds it",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(MachineSidebar, { machineId: nas.id, tab: undefined });
+      const play = yield* HtmlPlay.make(MachineSidebar, {
+        machineId: nas.id,
+        tab: undefined,
+        overviewUrl,
+      });
+
       const group = HtmlLocator.role("button", { name: /Homelab/ });
 
       yield* play.click(group);
       assert.equal(play.root.query(link("nas")), undefined);
 
-      play.root.setProps({ machineId: machine.id, tab: undefined });
+      play.root.setProps({ machineId: machine.id, tab: undefined, overviewUrl });
       yield* TestHost.settle;
       yield* play.expect(link("nas")).toBeAbsent();
 
-      play.root.setProps({ machineId: nas.id, tab: undefined });
+      play.root.setProps({ machineId: nas.id, tab: undefined, overviewUrl });
       yield* TestHost.settle;
       yield* play.expect(link("nas")).toExist();
     }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(value))))),
@@ -83,7 +94,12 @@ test(
   "choosing the machine that is already open closes the list",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(MachineSidebar, { machineId: machine.id, tab: undefined });
+      const play = yield* HtmlPlay.make(MachineSidebar, {
+        machineId: machine.id,
+        tab: undefined,
+        overviewUrl,
+      });
+
       const toggle = HtmlLocator.role("button", { name: "Machine list" });
 
       yield* play.click(toggle);
@@ -98,7 +114,12 @@ test(
   "a machine that is offline says so to a screen reader",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(MachineSidebar, { machineId: null, tab: undefined });
+      const play = yield* HtmlPlay.make(MachineSidebar, {
+        machineId: null,
+        tab: undefined,
+        overviewUrl,
+      });
+
       const description = play.root.get(link("nas")).attrs?.["aria-describedby"] ?? "";
 
       assert(
