@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -7,34 +5,24 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import {
-  decodeApproval,
-  setup,
-  common,
-  line,
-  header,
-  call,
-  correction,
-  counts,
-  usage,
-} from "./testHistory.ts";
+import { setup, common, line, header, call, correction, counts, usage } from "./testHistory.ts";
 
 test(
-  "a request without a version cannot resume or append",
+  "a request with an older version cannot resume or append",
   liveEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, key, position } = yield* setup;
 
-      const legacy = { source: key.source, session: key.session };
-      assert.equal((yield* history.position(machineId, legacy))._tag, "Denied");
+      const older = { ...key, version: 3 };
+      assert.equal((yield* history.position(machineId, older))._tag, "Denied");
       assert.equal(
         (yield* history.append(machineId, {
-          ...legacy,
+          ...older,
           position,
           target: 2,
           pieces: [header, call],
         }))._tag,
-        "Denied",
+        "Held",
       );
     }),
   ),
@@ -53,89 +41,6 @@ test(
       );
       assert.deepEqual(yield* history.position(machineId, key), { _tag: "Position", position });
       assert.equal((yield* history.append(machineId, start))._tag, "Position");
-    }),
-  ),
-);
-
-const stoppedSource = Effect.gen(function* () {
-  const hub = yield* setup;
-  const { history, machineId, owner, rpc, key, position } = hub;
-  const start = { ...key, position, target: 2, pieces: [header, call] };
-  assert.equal((yield* history.append(machineId, start))._tag, "Position");
-  assert.equal((yield* rpc(owner, { _tag: "Stop", source: key.source })).outcome, "Success");
-  const search = { text: "--revision=1" };
-
-  return { ...hub, start, search };
-});
-
-test(
-  "stopping a source prevents writes but retains searchable history",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { history, machineId, start, reader, search } = yield* stoppedSource;
-
-      assert.equal((yield* history.append(machineId, start))._tag, "Denied");
-
-      assert.equal((yield* reader.client("Search", search)).hits.length, 1);
-    }),
-  ),
-);
-
-const replacementSource = Effect.gen(function* () {
-  const hub = yield* stoppedSource;
-  const { rpc, owner, key, approve } = hub;
-
-  assert.equal((yield* rpc(owner, { _tag: "Purge", session: key.session })).outcome, "Success");
-  const second = yield* rpc(owner, approve);
-
-  const { source } = yield* decodeApproval(second.value);
-
-  return { ...hub, source };
-});
-
-test(
-  "purging blocks the same recording from a replacement source",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { source, history, machineId, start, reader, search } = yield* replacementSource;
-
-      assert.equal((yield* history.append(machineId, { ...start, source }))._tag, "Held");
-      assert.deepEqual((yield* reader.client("Search", search)).hits, []);
-    }),
-  ),
-);
-
-test(
-  "a second matching project makes an existing approval ambiguous",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { source, history, machineId, rpc, owner, approve, create } = yield* replacementSource;
-
-      yield* create(randomUUID());
-      assert.equal((yield* rpc(owner, approve)).outcome, "Denied");
-      assert.equal(yield* history.source(machineId, { version: 3, source }), null);
-    }),
-  ),
-);
-
-test(
-  "stopping a source while an append waits blocks that batch",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { history, machineId, reader, key, position, database } = yield* setup;
-      const start = { ...key, position, target: 2, pieces: [header, call] };
-      yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-
-        const [, append] = yield* overlapWrites(
-          sql`update history_sources set active=false where id=${key.source}`,
-          history.append(machineId, start),
-        );
-
-        assert.equal(append._tag, "Denied");
-        const search = { text: "revision" };
-        assert.deepEqual((yield* reader.client("Search", search)).hits, []);
-      }).pipe(Effect.provide(database));
     }),
   ),
 );

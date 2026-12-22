@@ -206,20 +206,20 @@ export function totals(h: H, data: ProjectSnapshot | null, usage: readonly Proje
       ? h.p
           .class("mt-2 text-ink-muted")
           .children(
-            "No imported sessions yet. Open Sources and access to approve Codex or Claude Code for a repository copy.",
+            "No sessions yet. They appear here once the agent on a connected machine has sent them.",
           )
       : h.div.children(
           h.p
             .class("mt-1 text-ink-muted")
             .children(
-              "Known counts across all imported sessions. Missing or unresolved usage can leave totals incomplete.",
+              "Known counts across all collected sessions. Missing or unresolved usage can leave totals incomplete.",
             ),
           h.ul.class("mt-3 divide-y divide-line").children(
             usage.map((item) => {
               const name = projectName(data, item.project);
 
               return h.li
-                .key(item.project)
+                .key(item.project ?? "none")
                 .class("grid gap-3 py-4 lg:grid-cols-[2fr_3fr]")
                 .children(
                   h.div.children(
@@ -233,13 +233,14 @@ export function totals(h: H, data: ProjectSnapshot | null, usage: readonly Proje
                         .children(
                           `Incomplete imports: ${number.format(item.incomplete)} · Unknown usage: ${number.format(item.unknown)} · Unresolved observations: ${number.format(item.unresolved)}`,
                         ),
-                    h.button
-                      .class(action + " -ml-3 mt-1")
-                      .on("click", Message.BrowsedProject({ project: item.project }))
-                      .children(
-                        "Browse sessions",
-                        h.span.class("sr-only").children(` for ${name}`),
-                      ),
+                    item.project !== null &&
+                      h.button
+                        .class(action + " -ml-3 mt-1")
+                        .on("click", Message.BrowsedProject({ project: item.project }))
+                        .children(
+                          "Browse sessions",
+                          h.span.class("sr-only").children(` for ${name}`),
+                        ),
                   ),
                   tokens(h, item),
                   tokensByModel(h, name, item.byModel),
@@ -408,7 +409,7 @@ export function searchResults(
           .class("mt-4")
           .children(
             browsing
-              ? "No sessions here. Check Sources and access or try another project."
+              ? "No sessions here. Try another project."
               : "No matches. Check the case and punctuation or try a shorter phrase.",
           )
       : h.ul.class("mt-3 divide-y divide-line").children(rows),
@@ -626,7 +627,7 @@ function sessionProjects(
   h: H,
   data: ProjectSnapshot | null,
   id: Request["session"],
-  { project, importProject, requiredProjects }: (typeof SessionPage.Type)["session"],
+  { project, matchedProject, requiredProjects }: (typeof SessionPage.Type)["session"],
 ) {
   const others = data?.projects.filter((p) => p.projectId !== project) ?? [];
 
@@ -636,10 +637,11 @@ function sessionProjects(
     });
 
   return [
-    project !== importProject &&
+    matchedProject &&
+      project !== matchedProject &&
       h.p
         .class("text-ink-muted")
-        .children(`Originally imported into ${projectName(data, importProject)}`),
+        .children(`Matched to ${projectName(data, matchedProject)} by its folder`),
     requiredProjects.length > 1 &&
       h.p
         .class("text-ink-muted")

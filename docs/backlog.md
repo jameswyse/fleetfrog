@@ -65,7 +65,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Agent capabilities
 
-Agents have the `git`, `cleanup` and `update` tiers.
+Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 - **`scripts` tier.** Install dependencies and run repository scripts, tests and dev servers. Commands come from the repository, such as `package.json` scripts, never from the hub.
 - **`files` tier.** Detect missing environment files and required keys, allowing deliberate differences between machines. Later, transfer selected environment and config files on request. Routine reports carry key names only, never values.
@@ -82,6 +82,11 @@ Agents have the `git`, `cleanup` and `update` tiers.
 - **Racing the first sign-in method.** While sign-in is off, two people turning on a method at once can leave the loser with admin access. EnablePasswords saves the loser's account and password hash, and EnableTailscale saves their tailnet identity as an admin, before the hub refuses the request. The OIDC callback turns the provider on without checking whether someone else turned sign-in on in the 10 minutes since Activate. Writing the credentials and turning the method on in one step, and carrying who started Activate in the OIDC state, would close these.
 - **Turning on a saved provider as one operation.** In the Effect UI dashboard, "Save and turn on" saves the OpenID Connect provider over the dashboard socket, then turns sign-in on with `POST /auth/methods`, which uses whichever session cookie is current. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
 - **Stricter tier defaults.** A newly paired machine allows every tier until its owner runs `fleetfrog deny`. Denying `cleanup` and `update` by default would make the hub ask before it can delete checkouts or replace the agent; existing machines keep their recorded policy.
+
+## Sessions
+
+- **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
+- **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
 
 ## Networking and platforms
 

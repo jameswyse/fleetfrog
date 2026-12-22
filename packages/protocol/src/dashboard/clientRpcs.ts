@@ -16,12 +16,11 @@ import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
-  HistorySources,
+  MachineCollection,
   ManageHistory,
   MoveReceipt,
   PermitReceipt,
   PurgeReceipt,
-  SourceReceipt,
 } from "./history.ts";
 import { DirectoryChange, DirectoryReceipt, ProjectDirectory } from "./projectDirectory.ts";
 
@@ -202,15 +201,6 @@ export const HistoryRpcs = RpcGroup.make(
     success: Schema.Array(ProjectUsage),
   }),
   Rpc.make("Session", { payload: session, success: SessionPage }),
-  Rpc.make("Approve", {
-    payload: Struct.omit(manage.Approve.fields, ["_tag"]),
-    success: SourceReceipt,
-    error: changeError,
-  }),
-  Rpc.make("Stop", {
-    payload: Struct.omit(manage.Stop.fields, ["_tag"]),
-    success: SourceReceipt,
-  }),
   Rpc.make("Permit", {
     payload: Struct.omit(manage.Permit.fields, ["_tag"]),
     success: PermitReceipt,
@@ -224,10 +214,6 @@ export const HistoryRpcs = RpcGroup.make(
     payload: Struct.omit(manage.Purge.fields, ["_tag"]),
     success: PurgeReceipt,
   }),
-  Rpc.make("Sources", {
-    payload: Struct.omit(manage.Sources.fields, ["_tag"]),
-    success: HistorySources,
-  }),
   Rpc.make("Receipts", {
     payload: Struct.omit(manage.Receipts.fields, ["_tag"]),
     success: Schema.Array(PurgeReceipt),
@@ -235,6 +221,10 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("PurgeCount", {
     payload: Struct.omit(manage.PurgeCount.fields, ["_tag"]),
     success: Count,
+  }),
+  Rpc.make("CollectionCounts", {
+    payload: Struct.omit(manage.CollectionCounts.fields, ["_tag"]),
+    success: Schema.Array(MachineCollection),
   }),
 )
   .annotateRpcs(RequestTrace, "history")

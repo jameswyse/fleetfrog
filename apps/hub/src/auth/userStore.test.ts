@@ -341,3 +341,26 @@ test(
     }).pipe(Effect.provide(TestStore)),
   ),
 );
+
+test(
+  "the first account takes over the machines paired before it, and later accounts take none",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const pair = (id: string) =>
+        sql`insert into machines(id,token_hash,info_json,discovery_roots_json,paired_at)
+          values (${id},${id},'{}','[]','2026-01-01T00:00:00.000Z')`;
+
+      yield* pair("shed");
+      const first = yield* create("ada@example.com", "admin");
+      yield* pair("barn");
+      yield* create("bo@example.com", "admin");
+
+      assert.deepEqual(yield* sql`select id,owner from machines order by id desc`, [
+        { id: "shed", owner: first.id },
+        { id: "barn", owner: null },
+      ]);
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);

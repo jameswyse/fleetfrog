@@ -3,7 +3,6 @@ begin;
 select to_regclass('hub.history_access') is not null as has_history \gset
 \if :has_history
 update hub.history_access set quarantined = true;
-update hub.history_sources set active = false;
 \endif
 delete from hub.dashboard_sessions;
 delete from hub.project_grants;

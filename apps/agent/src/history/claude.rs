@@ -1,86 +1,10 @@
 use std::io;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::content::{clean, content, identifier, tokens};
 use crate::time::Utc;
-
-pub(super) fn working_directories(row: &Value) -> impl Iterator<Item = &Value> {
-    let message = matches!(row["type"].as_str(), Some("user" | "assistant"));
-    [
-        ("cwd", message),
-        ("relocatedCwd", row["type"] == "relocated"),
-    ]
-    .into_iter()
-    .filter_map(move |(field, required)| {
-        if required {
-            Some(&row[field])
-        } else {
-            row.get(field)
-        }
-    })
-}
-
-pub(super) fn allowed(
-    row: &Value,
-    id: &str,
-    permitted: &impl Fn(&str) -> io::Result<bool>,
-) -> io::Result<bool> {
-    let message = matches!(row["type"].as_str(), Some("user" | "assistant"));
-    if !row.is_object()
-        || ((message || row.get("sessionId").is_some()) && row["sessionId"] != id)
-        || !matches!(row["isSidechain"], Value::Null | Value::Bool(false))
-        || [
-            "agentId",
-            "parentToolUseID",
-            "parent_tool_use_id",
-            "forkedFrom",
-            "forkedFromId",
-        ]
-        .iter()
-        .any(|key| !row[*key].is_null())
-        || row["data"]["type"] == "agent_progress"
-        || !row["toolUseResult"]["agentId"].is_null()
-    {
-        return Ok(false);
-    }
-    let Some(blocks) = row["message"]["content"].as_array() else {
-        return Ok(true);
-    };
-    for block in blocks {
-        if block["type"] != "tool_use" {
-            continue;
-        }
-        let Some(cwd) = row["cwd"].as_str() else {
-            return Ok(false);
-        };
-        let name = block["name"].as_str();
-        if matches!(name, Some("Agent" | "Task")) {
-            return Ok(false);
-        }
-        let input = &block["input"];
-        let mut keys = vec!["workdir", "cwd", "working_directory", "workingDirectory"];
-        match name {
-            Some("Read" | "Write" | "Edit" | "MultiEdit") => keys.push("file_path"),
-            Some("Glob" | "Grep" | "LS") => keys.push("path"),
-            Some("NotebookEdit") => keys.push("notebook_path"),
-            _ => (),
-        }
-        for key in keys {
-            if let Some(value) = input.get(key) {
-                let Some(dir) = value.as_str() else {
-                    return Ok(false);
-                };
-                if dir.starts_with('~')
-                    || !permitted(&std::path::Path::new(cwd).join(dir).to_string_lossy())?
-                {
-                    return Ok(false);
-                }
-            }
-        }
-    }
-    Ok(true)
-}
 
 fn attachment(block: &Value) -> bool {
     let source = &block["source"];
@@ -137,20 +61,28 @@ fn block_event(role: &str, block: &Value) -> Option<Value> {
 }
 
 fn observation(row: &Value, usage: &Value, advisor: Option<usize>) -> Value {
+    let creation = &usage["cache_creation"];
     let fields = [
         (usage, "input_tokens"),
         (usage, "cache_read_input_tokens"),
         (usage, "cache_creation_input_tokens"),
         (usage, "output_tokens"),
         (&usage["output_tokens_details"], "thinking_tokens"),
+        (creation, "ephemeral_1h_input_tokens"),
     ];
     let counts = fields.map(|(row, key)| tokens(row, key));
     let invalid = fields
         .into_iter()
         .zip(counts)
         .any(|((row, key), count)| !row[key].is_null() && count.is_none());
-    let [uncached, cached, cache_write, output, reasoning] =
-        if invalid { [None; 5] } else { counts };
+    let [
+        uncached,
+        cached,
+        cache_write,
+        output,
+        reasoning,
+        cache_write_hour,
+    ] = if invalid { [None; 6] } else { counts };
     let mut claude = json!({
         "message":identifier(&row["message"]["id"]),
         "uncached":uncached,
@@ -159,19 +91,29 @@ fn observation(row: &Value, usage: &Value, advisor: Option<usize>) -> Value {
         "output":output,
         "reasoning":reasoning
     });
+    if creation.get("ephemeral_1h_input_tokens").is_some() {
+        claude["cacheWriteHour"] = json!(cache_write_hour);
+    }
     if let Some(index) = advisor {
         claude["advisor"] = json!(index);
     }
-    json!({
+    let mut event = json!({
         "kind":"usage",
         "request":identifier(&row["requestId"]),
         "claude":claude,
         "last":null,
         "total":null,
-    })
+    });
+    if let Some(speed) = usage.get("speed") {
+        let known = speed
+            .as_str()
+            .filter(|speed| matches!(*speed, "standard" | "fast"));
+        event["speed"] = json!(known);
+    }
+    event
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Transcript {
     started: bool,
 }
@@ -179,9 +121,21 @@ pub(super) struct Transcript {
 impl Transcript {
     pub(super) fn visit(
         &mut self,
-        row: &Value,
+        row: Option<Value>,
+        main: bool,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
+        let Some(row) = row else {
+            return if self.started {
+                emit(json!({"kind":"gap","at":null,"model":null,"turn":null}))
+            } else {
+                Ok(())
+            };
+        };
+        let recorded_by_subagent = main && row["isSidechain"] == true && row["agentId"].is_string();
+        if recorded_by_subagent {
+            return Ok(());
+        }
         let Some(role @ ("user" | "assistant")) = row["type"].as_str() else {
             return Ok(());
         };
@@ -194,7 +148,7 @@ impl Transcript {
         };
 
         if !self.started {
-            let cwd = row["cwd"].as_str().ok_or(io::ErrorKind::InvalidData)?;
+            let cwd = row["cwd"].as_str().unwrap_or_default();
             send(json!({"kind":"session", "body":clean(cwd)}), None)?;
             self.started = true;
         }
@@ -217,14 +171,15 @@ impl Transcript {
         }
 
         let usage = &message["usage"];
-        if role == "assistant" && usage.is_object() {
-            send(observation(row, usage, None), model)?;
+        let copied_from_fork = !row["forkedFrom"].is_null();
+        if role == "assistant" && usage.is_object() && !copied_from_fork {
+            send(observation(&row, usage, None), model)?;
             if let Some(iterations) = usage["iterations"].as_array() {
                 for (index, iteration) in iterations.iter().enumerate() {
                     if iteration["type"] == "advisor_message" && iteration["model"] != "<synthetic>"
                     {
                         send(
-                            observation(row, iteration, Some(index)),
+                            observation(&row, iteration, Some(index)),
                             identifier(&iteration["model"]),
                         )?;
                     }

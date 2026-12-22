@@ -4,6 +4,7 @@ import { AgentCapabilities } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
+import { HistoryTool } from "./history.ts";
 import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
 import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
 import { MachineIcon } from "./machineIcon.ts";
@@ -34,6 +35,12 @@ export const DiscoveryRoot = Schema.Struct({
 });
 export type DiscoveryRoot = typeof DiscoveryRoot.Type;
 
+export const SessionCollection = Schema.Struct({
+  tool: HistoryTool,
+  enabled: Schema.Boolean,
+});
+export type SessionCollection = typeof SessionCollection.Type;
+
 export const Machine = Schema.Struct({
   id: MachineId,
   info: MachineInfo,
@@ -50,6 +57,7 @@ export const Machine = Schema.Struct({
   usage: Schema.NullOr(SystemUsage),
   trash: Schema.Array(TrashedCheckout),
   update: Schema.NullOr(AgentUpdate),
+  sessionCollection: Schema.Array(SessionCollection),
 });
 export type Machine = typeof Machine.Type;
 

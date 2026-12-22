@@ -44,6 +44,7 @@ import {
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, type ProjectReceipt } from "@fleetfrog/protocol/projects";
 
+import { matchSessions } from "../history/matchSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -346,23 +347,29 @@ export const domainStore = Layer.effect(ProjectStore)(
       return row;
     }, sql.withTransaction);
 
+    const matchOwnerSessions = (owner: UserId) =>
+      matchSessions(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
     const finishProject = Effect.fnUntraced(function* (
       { owner, project_id: projectId, attempt }: Pending,
       saved: SavedProject | null,
     ) {
+      yield* sql`select id from users where id=${owner} for no key update`;
+
       if (saved) {
         yield* sql`update projects set saved=${JSON.stringify(saved)},pending=null,attempt=null
       where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
 
-        return;
+        return yield* matchOwnerSessions(owner);
       }
 
-      yield* sql`select id from users where id=${owner} for no key update`;
       yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
       and exists (select 1 from project_appearance a join projects p using(owner,project_id)
         where a.owner=${owner} and a.project_id=${projectId} and p.attempt=${attempt})`;
 
       yield* sql`delete from projects where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
+
+      return yield* matchOwnerSessions(owner);
     });
 
     const settle = Effect.fn("Projects.commit", diagnostic("commit"))(

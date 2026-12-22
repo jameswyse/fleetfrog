@@ -41,6 +41,7 @@ function machine(id: MachineId, hostname: string) {
     lastSeenAt: null,
     lastDiscoveryAt: null,
     lastStatusAt: null,
+    sessionCollection: [],
   } satisfies MachineRecord;
 }
 

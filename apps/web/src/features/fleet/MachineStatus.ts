@@ -8,6 +8,7 @@ const tierPhrases = {
   git: "Git actions",
   cleanup: "cleanup actions",
   update: "agent updates",
+  sessions: "session collection",
 } satisfies Record<Tier, string>;
 
 const tierList = new Intl.ListFormat("en-AU", { type: "conjunction" });

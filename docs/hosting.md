@@ -139,23 +139,24 @@ Expect three services at `1/1` with no published ports. Verify the project and a
 
 If you are recovering a backup, leave both ports blocked and return to the recovery procedure after the private checks. For a normal upgrade, [publish on the private network](#publish-only-on-the-private-network), reload the dashboard and update clients.
 
-[Update the agents](#update-the-agents) and confirm each machine comes online.
+An updated agent collects every Codex and Claude Code session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. Before you update any agent:
+
+- Check who can read your history. Existing clients keep their project and history permissions. Review them under **History**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
+- Choose the machines whose sessions should stay off the hub. The next section explains how to turn collection off before their agents connect.
+
+Then [update the agents](#update-the-agents) and confirm each machine comes online.
 
 Before enabling history for a limited reader, check any sessions moved more than once before migration 0007. Earlier hubs kept only the original and current projects. A reader with both can see the session even if it lacks an intermediate project.
 
-Existing clients keep their project and history permissions. Review them under **History**, **Sources and access**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
-
 After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
-
-Check each existing Codex approval in History under Sources and access. Older hubs recorded the folder without a repository key. The upgrade uses the last scan of that folder on the paired machine and stops approvals it cannot match. If the folder changed hands before the upgrade, the saved repository may differ from the one you approved, even if it is currently unlinked. Stop any incorrect source before linking a repository or importing again. Owner scripts must now [include the repository key](design/codex-history.md#approve-a-folder) when approving a source.
-
-Existing source approvals cover Codex only. Approve Claude Code separately and check which clients can read all your history before importing.
 
 ### Update the agents
 
 Keep the existing pairing. In the original account, check `fleetfrog status` with the instance's usual `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings. Update only instances paired to this hub.
 
 For a release, use the install command from **Fleet › Add machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
+
+To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected.
 
 - For a custom configuration directory, preserve the service definition and environment. Point the original supervisor at the new binary and restart it, or use `fleetfrog run` in the original environment.
 - For a standard service, run `fleetfrog service install` with the instance name set for a named service or unset for the default service.
@@ -171,7 +172,7 @@ pnpm exec bash tools/hosting/host.sh restore "$PRIVATE/backup"
 pnpm exec bash tools/hosting/host.sh check
 ```
 
-Only Postgres should be running. Restore clears dashboard sessions and client grants, stops all history sources and blocks history reads and imports. Review `$FLEETFROG_STATE/access` privately. Compare users, roles, password and provider settings, trusted groups and machine IDs with newer records. The backup restores old passwords. The report shows who has a password but cannot show who changed one later. If records are missing, note the unverified period and leave recovery paused. On a failed restore, retry on another fresh manager.
+Only Postgres should be running. Restore clears dashboard sessions and client grants, blocks history reads and collection. Review `$FLEETFROG_STATE/access` privately. Compare users, roles, password and provider settings, trusted groups and machine IDs with newer records. The backup restores old passwords. The report shows who has a password but cannot show who changed one later. If records are missing, note the unverified period and leave recovery paused. On a failed restore, retry on another fresh manager.
 
 Prepare two private files from the trusted records.
 
@@ -205,12 +206,12 @@ Confirm a retained machine reports and a removed machine stays blocked. With a f
 
 ### Check session moves before sharing history
 
-The restore reapplies deletions but loses moves made after the backup. A resumed import can add events to a session under its earlier project. Keep client history off throughout recovery.
+The restore reapplies deletions but loses moves made after the backup. A resumed upload can add events to a session under its earlier project. Keep client history off throughout recovery.
 
 1. Compare each owner's retained sessions with the trusted move records. If a project or account is missing, verify it before proceeding. Names alone cannot identify the original account or project.
-2. For a retained session, [repeat the missing moves](design/codex-history.md#correct-a-sessions-project) in order before resuming imports. Include moves back to an earlier project.
-3. If you first imported a session after the backup, it may be absent. Check the purge receipts first. For a session you still want to keep, privately approve its original source, preview the import and confirm it on the reviewed machine. Match the owner and FleetFrog session ID before repeating its moves.
-4. Check the current project and every required project against the records before enabling history for any client. If you cannot account for a session, its projects or its moves, stop the affected source and leave client history off.
+2. For a retained session, [repeat the missing moves](design/codex-history.md#correct-a-sessions-project) in order before letting agents reconnect. Include moves back to an earlier project.
+3. If a session was first collected after the backup, it may be absent. Check the purge receipts first. The reviewed machine sends any session it still has when its agent reconnects. Match the owner and FleetFrog session ID before repeating its moves.
+4. Check the current project and every required project against the records before enabling history for any client. If you cannot account for a session, its projects or its moves, turn off collection for that machine and leave client history off.
 
 ## Recover a Projects backup from before history
 

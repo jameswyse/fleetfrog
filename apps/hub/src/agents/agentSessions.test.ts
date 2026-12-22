@@ -15,6 +15,7 @@ const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
 const pairStudio = MachineStore.use((machines) =>
   machines.create({
+    owner: null,
     id: studio,
     tokenHash: "hash",
     info: {
@@ -69,6 +70,28 @@ describe("AgentSessions", () => {
         assert.deepEqual(
           sent.map((command) => (command._tag === "Configure" ? command.discoveryRoots : command)),
           [[], ["~/Projects"]],
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
+    "tells a connected agent which sessions to stop collecting",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const machines = yield* MachineStore;
+        const sessions = yield* AgentSessions;
+        const commands = yield* connectStudio;
+
+        yield* machines.setSessionCollection({ machineId: studio, tool: "codex", enabled: false });
+        yield* sessions.reconfigure(studio);
+        yield* sessions.disconnect(studio);
+
+        const sent = yield* Stream.runCollect(commands);
+
+        assert.deepEqual(
+          sent.map((command) => (command._tag === "Configure" ? command.collectSessions : command)),
+          [["codex", "claude-code"], ["claude-code"]],
         );
       }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
     ),

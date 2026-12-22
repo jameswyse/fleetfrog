@@ -426,15 +426,18 @@ mod tests {
     fn keeps_denials_from_files_written_before_the_denied_list() {
         let read = read(r#"{"allowedTiers":["git"]}"#);
 
-        assert_eq!(read.policy.allowed_tiers, vec![Tier::Git, Tier::Update]);
-        assert_eq!(read.defaulted, vec![Tier::Update]);
+        assert_eq!(
+            read.policy.allowed_tiers,
+            vec![Tier::Git, Tier::Update, Tier::Sessions]
+        );
+        assert_eq!(read.defaulted, vec![Tier::Update, Tier::Sessions]);
         assert!(read.incomplete);
     }
 
     #[test]
     fn follows_a_complete_file_and_skips_tiers_it_does_not_know() {
         let read = read(
-            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","teleport"]}"#,
+            r#"{"allowedTiers":["git","teleport"],"deniedTiers":["cleanup","update","sessions","teleport"]}"#,
         );
 
         assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);
@@ -446,8 +449,14 @@ mod tests {
     fn gives_undecided_tiers_their_defaults() {
         let read = read(r#"{"allowedTiers":[],"deniedTiers":["git"]}"#);
 
-        assert_eq!(read.policy.allowed_tiers, vec![Tier::Cleanup, Tier::Update]);
-        assert_eq!(read.defaulted, vec![Tier::Cleanup, Tier::Update]);
+        assert_eq!(
+            read.policy.allowed_tiers,
+            vec![Tier::Cleanup, Tier::Update, Tier::Sessions]
+        );
+        assert_eq!(
+            read.defaulted,
+            vec![Tier::Cleanup, Tier::Update, Tier::Sessions]
+        );
         assert!(read.incomplete);
 
         let missing = decide(None);
@@ -459,8 +468,8 @@ mod tests {
     #[test]
     fn retires_the_t3_code_tier_without_changing_other_decisions() {
         for file in [
-            r#"{"allowedTiers":["git","t3code"],"deniedTiers":["cleanup","update"]}"#,
-            r#"{"allowedTiers":["git"],"deniedTiers":["cleanup","update","t3code"]}"#,
+            r#"{"allowedTiers":["git","t3code"],"deniedTiers":["cleanup","update","sessions"]}"#,
+            r#"{"allowedTiers":["git"],"deniedTiers":["cleanup","update","sessions","t3code"]}"#,
         ] {
             let read = read(file);
             assert_eq!(read.policy.allowed_tiers, vec![Tier::Git]);

@@ -25,7 +25,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
     return {
       Pair: ({ code, info, suggestedRoots }) =>
         Effect.gen(function* () {
-          yield* offers.redeem(code);
+          const { owner } = yield* offers.redeem(code);
 
           const machineId = MachineId.make(randomUUID());
           const { token, tokenHash } = issueAgentToken();
@@ -38,6 +38,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
                 info,
                 discoveryRoots: suggestedRoots,
                 pairedAt: yield* DateTime.now,
+                owner,
               });
 
               yield* activity.recordEvent(

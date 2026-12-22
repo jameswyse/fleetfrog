@@ -21,6 +21,7 @@ test(
       const http = yield* HttpRouter.toHttpEffect(MachineImageRoute);
       const machineId = MachineId.make(randomUUID());
       yield* machines.create({
+        owner: null,
         id: machineId,
         tokenHash: "hash",
         info: {

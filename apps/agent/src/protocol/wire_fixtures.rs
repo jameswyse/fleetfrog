@@ -102,13 +102,10 @@ fn hub_replies_match_the_agent_decoders() {
                 "TargetVersion" => {
                     assert_eq!(json!({"version":release_version(reply).unwrap()}), *reply)
                 }
-                "HistorySource" if reply.is_null() || reply["_tag"] == "Unavailable" => {
-                    assert!(serde_json::from_value::<HistorySource>(reply.clone()).is_err());
+                "HistoryPositions" => {
+                    assert_eq!(json!(HistoryPositions::deserialize(reply).unwrap()), *reply)
                 }
-                "HistorySource" => {
-                    assert_eq!(json!(HistorySource::deserialize(reply).unwrap()), *reply)
-                }
-                "HistoryPosition" | "HistoryBatch" => {
+                "HistoryBatch" => {
                     assert_eq!(json!(HistoryReply::deserialize(reply).unwrap()), *reply)
                 }
                 _ => assert!(reply.is_null(), "{tag}"),
@@ -218,7 +215,11 @@ fn rust_variants_have_examples() {
     let inspections = &MESSAGES["ReportInspection"].payload;
     covered::<InspectionResult>(inspections, "result._tag");
     covered::<RemoteCheck>(inspections, "result.inspection.remote._tag");
-    covered::<HistoryTool>(&MESSAGES["HistorySource"].success, "tool");
+    covered::<HistoryTool>(commands, "collectSessions");
+    covered::<HistoryTool>(&MESSAGES["HistoryPositions"].payload, "tool");
+    covered::<HistoryPositions>(&MESSAGES["HistoryPositions"].success, "_tag");
+    covered::<HistoryBatch>(&MESSAGES["HistoryBatch"].payload, "_tag");
+    covered::<RepositoryIdentity>(&MESSAGES["HistoryBatch"].payload, "origin.repository._tag");
     covered::<HistoryReply>(&MESSAGES["HistoryBatch"].success, "_tag");
 }
 
@@ -263,16 +264,4 @@ fn commands_require_explicit_targets_and_permissions() {
             "{tag}.{key}"
         );
     }
-}
-
-#[test]
-fn history_sources_require_the_tool() {
-    let mut grant = MESSAGES["HistorySource"]
-        .success
-        .iter()
-        .find(|grant| grant.get("tool").is_some())
-        .unwrap()
-        .clone();
-    grant.as_object_mut().unwrap().remove("tool").unwrap();
-    assert!(serde_json::from_value::<HistorySource>(grant).is_err());
 }

@@ -31,20 +31,20 @@ const upgrade = upgradedTestDatabase(
 );
 
 test(
-  "an older session keeps its import project and a replayed purge clears an uncached move",
+  "an older session keeps its matched project and a replayed purge clears an uncached move",
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const read = readSession({ owner, projects: "all" }, { _tag: "Session", session });
       const original = yield* read;
       assert.match(original, {
-        session: { project, importProject: project, source, machine: "workshop", incomplete: true },
+        session: { project, matchedProject: project, machine: "workshop", incomplete: true },
         events: [{ ordinal: 0, event: { body: "/work/pond" } }],
       });
 
       const destination = randomUUID();
       yield* sql`update history_sessions set assigned_project=${destination} where session=${session}`;
-      assert.match(yield* read, { session: { project: destination, importProject: project } });
+      assert.match(yield* read, { session: { project: destination, matchedProject: project } });
 
       yield* sql`select purge_codex_session(${owner},${session})`;
       yield* sql`select purge_codex_session(${owner},${session})`;

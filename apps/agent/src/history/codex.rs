@@ -1,3 +1,6 @@
+use std::io;
+
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::content::{clean, content, identifier, tokens};
@@ -5,22 +8,47 @@ use crate::time::Utc;
 
 fn counts(row: &Value) -> Option<Value> {
     let number = |key: &str| tokens(row, key);
-    Some(json!({
+    let mut counts = json!({
         "input": number("input_tokens")?,
         "output": number("output_tokens")?,
         "cached": number("cached_input_tokens"),
         "reasoning": number("reasoning_output_tokens"),
-    }))
+    });
+    if row.get("cache_write_input_tokens").is_some() {
+        counts["cacheWrite"] = json!(number("cache_write_input_tokens"));
+    }
+    Some(counts)
 }
 
-#[derive(Default)]
-pub struct Transcript {
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Transcript {
+    started: bool,
     model: Option<String>,
     turn: Option<String>,
 }
 
 impl Transcript {
-    pub fn event(&mut self, row: Value) -> Value {
+    pub(super) fn visit(
+        &mut self,
+        row: Option<Value>,
+        mut emit: impl FnMut(Value) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let mut event = self.event(row.unwrap_or_default());
+        let opening = event["kind"] == "session";
+
+        if self.started && opening {
+            event = json!({"kind":"notice","at":event["at"],"model":event["model"],"turn":event["turn"]});
+        } else if !self.started && !opening {
+            emit(json!({
+                "kind":"session","body":"","at":event["at"],"model":null,"turn":null
+            }))?;
+        }
+
+        self.started = true;
+        emit(event)
+    }
+
+    fn event(&mut self, row: Value) -> Value {
         let payload = &row["payload"];
         let mut event = match row["type"].as_str() {
             Some("session_meta") => payload["cwd"]

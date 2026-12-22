@@ -69,12 +69,13 @@ The hub never sends commands. It asks for a named action on a checkout the agent
 - Clone accepts only HTTPS and SSH URLs without credentials, into a new folder inside one of the machine's discovery folders and outside hidden folders.
 - Git runs without a terminal, so it fails rather than prompting, and with hooks disabled, so a pull or clone never runs scripts from the repository.
 
-Each machine's owner decides what the hub may ask for, in three tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting and `update` for updating the agent to the hub's version. Every tier is allowed by default:
+Each machine's owner decides what the hub may ask for, in four tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting, `update` for updating the agent to the hub's version and `sessions` for collecting Codex and Claude Code sessions. Every tier is allowed by default:
 
 ```sh
 fleetfrog deny git       # refuse Git actions on this machine
 fleetfrog allow git      # allow them again
 fleetfrog deny update    # update this agent only with fleetfrog update
+fleetfrog deny sessions  # keep Codex and Claude Code sessions on this machine
 fleetfrog status         # show the policy and where the audit log is
 ```
 
@@ -141,7 +142,7 @@ Choose repository folders under the machine's settings. The `dev` instance has s
 
 To work on the dashboard without pairing machines, run `pnpm dev:demo` instead of `pnpm dev`. It starts the hub in demo mode, with the same simulated machines as [Try the demo](#try-the-demo). `pnpm demo` serves the built dashboard with a demo hub on its own port.
 
-To inspect a machine rename, project edit or history import, [start the local trace viewer](docs/design/references.md#start-the-local-trace-viewer) with `pnpm dev:traces`. Trace export is off until you set `FLEETFROG_TRACE_PORT` on the hub.
+To inspect a machine rename, project edit or session upload, [start the local trace viewer](docs/design/references.md#start-the-local-trace-viewer) with `pnpm dev:traces`. Trace export is off until you set `FLEETFROG_TRACE_PORT` on the hub.
 
 Ctrl+C stops each foreground process. After changing the Rust agent, rebuild it and run it again.
 

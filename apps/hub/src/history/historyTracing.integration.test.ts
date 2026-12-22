@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { readSpans, traceReceiver } from "../testTraceReceiver.ts";
-import { folder, setup, common, line, header } from "./testHistory.ts";
+import { setup, common, line, header } from "./testHistory.ts";
 
 const failedRequests = Effect.gen(function* () {
   const { tracing, bodies } = yield* traceReceiver;
@@ -43,15 +43,11 @@ const failedRequests = Effect.gen(function* () {
       assert.equal(refused.status, 403);
     }
 
-    assert.match(yield* history.source(machineId, { version: 3, source: key.source }), {
-      folder,
-    });
-    assert.equal(yield* history.source(machineId, { version: 3, source: randomUUID() }), null);
     assert.deepEqual(
       yield* history
-        .source(machineId, { version: 3, source: "AAAA1111-AAAA-4000-8000-111111111111" })
+        .position(machineId, { ...key, session: "synthetic-private-session" })
         .pipe(Effect.withParentSpan(invalidTrace)),
-      { _tag: "Unavailable" },
+      { _tag: "Denied" },
     );
 
     const start = {
@@ -92,12 +88,6 @@ const failedRequests = Effect.gen(function* () {
     const error = yield* Effect.flip(reader.client("Search", { text }));
     assert.equal(error._tag, "StorageUnavailable");
     assert.notContains(JSON.stringify(error), text);
-    yield* SqlClient.SqlClient.use(
-      (sql) => sql`update history_sources set repository='' where id=${key.source}`,
-    ).pipe(Effect.provide(database));
-    assert.deepEqual(yield* history.source(machineId, { version: 3, source: key.source }), {
-      _tag: "Unavailable",
-    });
   }).pipe(Effect.scoped, Effect.provide(tracing));
 
   return { bodies, invalidTrace };
@@ -118,7 +108,7 @@ test(
 );
 
 test(
-  "history traces distinguish denied, invalid, held and unavailable outcomes",
+  "history traces distinguish denied, held and unavailable outcomes",
   liveEffect(() =>
     Effect.gen(function* () {
       const { bodies, invalidTrace } = yield* failedRequests;
@@ -127,10 +117,7 @@ test(
       const names = spans.map((span) => span.name);
 
       for (const name of [
-        "History.source",
-        "History.source.Denied",
-        "History.source.Unavailable",
-        "History.position",
+        "History.positions",
         "History.append",
         "History.append.Held",
         "History.append.Unavailable",
@@ -153,7 +140,7 @@ test(
       );
       assert.equal(
         spans.find((span) => span.traceId === invalidTrace.traceId)?.name,
-        "History.source.Invalid",
+        "History.positions.Denied",
       );
 
       assert.equal(

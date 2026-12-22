@@ -42,22 +42,21 @@ Jaeger can mark a rename or project edit **Incomplete** when the caller passes a
 
 The hub bypasses environment proxies and sends batches directly to `http://127.0.0.1:14318/v1/traces`. Stop the receiver and rename the machine again. The dashboard should still show the new name. The exporter gives each attempt two seconds to finish, including the response body. After three failed retries it drops queued spans and pauses for a minute. Restart the hub without `FLEETFROG_TRACE_PORT` to turn export off. OpenTelemetry environment variables alone cannot enable it.
 
-## Trace a history import
+## Trace a history upload
 
-Follow the [signed-in trial](projects-prototype.md) with the local viewer enabled. Keep the paired agent running and the reader grant active. [Approve a folder](codex-history.md#approve-a-folder), then [preview and import the Codex example](codex-history.md#preview-and-import-on-the-paired-machine). Under `fleetfrog-hub`, search for `HistoryBatch` to find the first upload. Search for `HistorySource` to include previews and replays.
+Follow the [signed-in trial](projects-prototype.md) with the local viewer enabled. Keep the paired agent running and the reader grant active, then [collect the Codex example](codex-history.md#collect-a-codex-session). Under `fleetfrog-hub`, search for `HistoryBatch` to find the first upload. Search for `HistoryPositions` to include checks that found nothing to send.
 
-The Rust agent generates a new trace ID for each command. The hub keeps that ID and shows each request at the top of the trace. The agent sends no spans. A gap between source checks can include reading files, waiting for confirmation and checking the preview again.
+The agent sends no spans or trace IDs, so the hub starts a trace for each request.
 
-| What to look for                       | How to read it                                                                                                                                                                       |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `HistorySource`                        | The hub rechecks the source and folders. A preview stops here.                                                                                                                       |
-| `HistoryPosition`                      | The agent asks where to resume. A replay can finish without sending a batch.                                                                                                         |
-| `HistoryBatch`                         | Count requests to measure activity. A repeated batch can acknowledge data the hub already has.                                                                                       |
-| `History.position` or `History.append` | The time before `History.transaction` includes input checks and waiting for one of two import slots. The transaction includes acquiring a connection and committing or rolling back. |
+| What to look for                        | How to read it                                                                                                                                                                       |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `HistoryPositions`                      | The agent asks where to resume for up to 256 sessions at once. When nothing changed, no batch follows.                                                                               |
+| `HistoryBatch`                          | Count requests to measure activity. A repeated batch can acknowledge data the hub already has.                                                                                       |
+| `History.positions` or `History.append` | The time before `History.transaction` includes input checks and waiting for one of two import slots. The transaction includes acquiring a connection and committing or rolling back. |
 
-Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. If `HistorySource.Denied` appears without an inner operation, check the machine pairing. An error on `HistorySource` alone can mean the hub could not look up the machine. For `History.source.Invalid`, copy the lowercase source ID from the dashboard. For `History.source.Denied`, check the approval and folder. For `History.source.Unavailable`, check the hub and database.
+Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. `History.append.Denied` means the tool is turned off for that machine, the machine has no owner, history is quarantined or the batch was malformed. For `Unavailable`, check the hub and database.
 
-The hub groups source management, malformed input and requests refused before decoding under `History.request`. For reads, look for `History.Sessions`, `History.Search`, `History.Session` or `History.Usage`.
+The hub groups moves, deletions, malformed input and requests refused before decoding under `History.request`. For reads, look for `History.Sessions`, `History.Search`, `History.Session` or `History.Usage`.
 
 `.Interrupted` means the operation ended through interruption alone. If rollback also fails, the trace shows an error. A disconnected request may already have committed. Use the normal resume check to find out.
 

@@ -9,7 +9,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import {
-  decodeApproval,
+  origin,
   setup,
   common,
   line,
@@ -263,20 +263,8 @@ test(
   "an unrepresentable token sum leaves other metrics and projects readable",
   liveEffect(() =>
     Effect.gen(function* () {
-      const {
-        history,
-        machineId,
-        reader,
-        editor,
-        key,
-        position,
-        project,
-        rpc,
-        owner,
-        scan,
-        create,
-        approve,
-      } = yield* setup;
+      const { history, machineId, reader, editor, key, position, project, rpc, owner, create } =
+        yield* setup;
 
       const high = { ...counts, input: Number.MAX_SAFE_INTEGER, cached: Number.MAX_SAFE_INTEGER };
 
@@ -303,27 +291,19 @@ test(
         );
       }
 
-      yield* scan("console");
       const second = randomUUID();
       yield* create(second, editor.client, "remote:example.test/console");
-
-      const response = yield* rpc(owner, {
-        ...approve,
-        project: second,
-        repository: "remote:example.test/console",
-      });
-
-      assert.equal(response.outcome, "Success");
-
-      const { source } = yield* decodeApproval(response.value);
 
       assert.equal(
         (yield* history.append(machineId, {
           ...key,
-          source,
           position,
           target: 2,
           pieces: [header, usage],
+          origin: {
+            ...origin,
+            repository: { _tag: "Remote", host: "example.test", path: "console" },
+          },
         }))._tag,
         "Position",
       );

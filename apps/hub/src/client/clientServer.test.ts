@@ -21,7 +21,6 @@ import { assert, test } from "ubqtest";
 import { OwnerProjects } from "@fleetfrog/domain/Project/OwnerProjects.view";
 import { Project } from "@fleetfrog/domain/Project/Project.aggregate";
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
-import { SourceReceipt } from "@fleetfrog/protocol/dashboard/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -652,8 +651,8 @@ test(
       const { sql, owner, projectId, duringDelete } = yield* projectRace;
       const session = randomUUID();
       const from = randomUUID();
-      yield* sql`insert into history_sessions(owner,session,project,source,machine,events,target)
-      values (${owner},${session},${from},${randomUUID()},'workshop',1,1)`;
+      yield* sql`insert into history_sessions(owner,session,project,machine,events,target)
+      values (${owner},${session},${from},'workshop',1,1)`;
       assert.equal(
         yield* duringDelete({ _tag: "Move", session, from, project: projectId }),
         "Denied",
@@ -667,7 +666,7 @@ test(
 );
 
 test(
-  "an outage blocks new selections and agent source checks but preserves grant edits",
+  "an outage blocks new selections but preserves grant edits",
   liveEffect(() =>
     Effect.gen(function* () {
       let offline = false;
@@ -694,43 +693,15 @@ test(
         Layer.provide(InMemory),
       );
 
-      const { rpc, signIn, scan, machineId, history } = yield* machineInstallation(store);
+      const { rpc, signIn } = yield* machineInstallation(store);
       const owner = yield* signIn("owner");
       const projectId = randomUUID();
       const create = { _tag: "Create", name: "Orchard", projectId, commandId: randomUUID() };
       assert.equal((yield* rpc(owner, create)).outcome, "Success");
       const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [projectId] };
-      yield* scan("orchard");
-      const repository = "remote:example.test/orchard";
-      const folder = "/private-path/backend";
-      assert.equal(
-        (yield* rpc(owner, {
-          _tag: "Link",
-          commandId: randomUUID(),
-          projectId,
-          linkId: randomUUID(),
-          key: repository,
-          purpose: "API",
-        })).outcome,
-        "Success",
-      );
-
-      const approval = yield* rpc(owner, {
-        _tag: "Approve",
-        tool: "codex",
-        project: projectId,
-        machine: machineId,
-        folder,
-        repository,
-      });
-
-      const { source } = yield* Schema.decodeUnknownEffect(SourceReceipt)(approval.value);
-      const lookup = { source, version: 3 };
-      assert.match(yield* history.source(machineId, lookup), { folder });
       const retained = { ...issue, id: randomUUID() };
       assert.equal((yield* rpc(owner, retained)).outcome, "Success");
       offline = true;
-      assert.deepEqual(yield* history.source(machineId, lookup), { _tag: "Unavailable" });
       assert.equal(
         (yield* rpc(owner, {
           ...retained,
@@ -743,7 +714,6 @@ test(
       );
       assert.equal((yield* rpc(owner, issue)).outcome, "ProjectsUnavailable");
       offline = false;
-      assert.match(yield* history.source(machineId, lookup), { folder });
       assert.equal((yield* rpc(owner, issue)).outcome, "Success");
       assert.equal(
         (yield* rpc(owner, {
@@ -751,11 +721,10 @@ test(
           projectId,
           name: "Garden",
           commandId: randomUUID(),
-          revision: 2,
+          revision: 1,
         })).outcome,
         "ProjectsUnavailable",
       );
-      assert.deepEqual(yield* history.source(machineId, lookup), { _tag: "Unavailable" });
     }),
   ),
 );
@@ -800,17 +769,6 @@ test(
           id: randomUUID(),
           label: "Work",
           projects: [projectId],
-        })).outcome,
-        "ProjectsUnavailable",
-      );
-      assert.equal(
-        (yield* rpc(cookie, {
-          _tag: "Approve",
-          tool: "codex",
-          project: randomUUID(),
-          machine: randomUUID(),
-          folder: "/work",
-          repository: "remote:example.test/orchard",
         })).outcome,
         "ProjectsUnavailable",
       );

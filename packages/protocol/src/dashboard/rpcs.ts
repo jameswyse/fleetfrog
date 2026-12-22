@@ -13,6 +13,7 @@ import {
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { Fleet, FolderOutcome } from "../domain/fleet.ts";
+import { HistoryTool } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
@@ -251,6 +252,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetSessionCollection", {
+    payload: { machineId: MachineId, tool: HistoryTool, enabled: Schema.Boolean },
     error: MachineNotFound,
   }),
   Rpc.make("CreateRepositoryFolder", {

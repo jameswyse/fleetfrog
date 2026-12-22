@@ -4,7 +4,7 @@
 
 ## Set up
 
-Complete the [development prerequisites](../README.md#develop). The full suite requires Linux, OpenSSL and `script` from util-linux. The History test uses `script` to confirm an import in a terminal. From the repository root, install Chromium:
+Complete the [development prerequisites](../README.md#develop). The full suite requires Linux and OpenSSL. From the repository root, install Chromium:
 
 ```sh
 pnpm install
@@ -50,11 +50,11 @@ Inspect the repositories and agent data in the printed `/tmp/fleetfrog-e2e-*` di
 
 If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each Projects and History fleet has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
 
-Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
+Agents use sandbox configuration, discovery roots, session folders, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 
 ## Coverage and new tests
 
-Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. History tests grant a reader access, approve a Codex source and search a [synthetic session](../apps/agent/tests/fixtures/codex.jsonl) imported by the paired agent.
+Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. History tests grant a reader access and search a [synthetic Codex session](../apps/agent/tests/fixtures/codex.jsonl) that the paired agent collects on its own.
 
 The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
 

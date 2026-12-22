@@ -146,6 +146,7 @@ export function buildFleet(sources: {
       usage: record.usage,
       trash: record.trash,
       update: sources.updates.get(record.id) ?? null,
+      sessionCollection: record.sessionCollection,
     };
   });
 

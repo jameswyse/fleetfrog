@@ -1,382 +1,866 @@
-use futures_util::{SinkExt, StreamExt};
+mod support;
+
 use serde_json::{Value, json};
-use std::{
-    fs,
-    io::Write,
-    os::{fd::FromRawFd, unix::fs::symlink},
-    process::Stdio,
-    time::Duration,
-};
-use tokio::{
-    io::AsyncWriteExt,
-    net::{TcpListener, TcpStream},
-    process::Command,
-    time::timeout,
-};
-use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use support::{Answer, World, key};
 
-fn terminal() -> (fs::File, fs::File) {
-    let (mut master, mut slave) = (-1, -1);
-    unsafe {
-        let null = std::ptr::null_mut();
-        assert_eq!(
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                null,
-                std::ptr::null_mut(),
-                std::ptr::null_mut()
-            ),
-            0
-        );
-        (fs::File::from_raw_fd(master), fs::File::from_raw_fd(slave))
-    }
+const CODEX: &str = include_str!("fixtures/codex.jsonl");
+const CLAUDE: &str = include_str!("fixtures/claude-code.jsonl");
+const FIXTURE_ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const ONE: &str = "11111111-1111-4111-8111-111111111111";
+const TWO: &str = "22222222-2222-4222-8222-222222222222";
+const THREE: &str = "33333333-3333-4333-8333-333333333333";
+const FOUR: &str = "44444444-4444-4444-8444-444444444444";
+
+fn codex_name(id: &str) -> String {
+    format!("rollout-2026-12-20T00-00-00-{id}.jsonl")
 }
 
-async fn reply(
-    ws: &mut WebSocketStream<TcpStream>,
-    parents: &mut Vec<(String, String)>,
-    tag: &str,
-    value: Value,
-    before_reply: impl FnOnce(),
-) -> Value {
-    let msg = ws.next().await.unwrap().unwrap();
-    let request: Value = serde_json::from_str(msg.to_text().unwrap()).unwrap();
-    assert_eq!(request["tag"], tag);
-    assert_eq!(request["sampled"], true);
-    let id = |key: &str, len| {
-        let value = request[key].as_str().unwrap();
-        assert_eq!(value.len(), len);
-        assert!(
-            value
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        );
-        assert!(value.bytes().any(|b| b != b'0'));
-        value.to_owned()
-    };
-    parents.push((id("traceId", 32), id("spanId", 16)));
-    before_reply();
-    let response =
-        json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success","value":value}});
-    ws.send(Message::text(response.to_string())).await.unwrap();
-    request["payload"].clone()
+fn codex(id: &str) -> String {
+    CODEX.replace(FIXTURE_ID, id)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Case {
-    ClaudePreview,
-    ClaudeImport,
-    ToolChanged,
-    Preview,
-    Redirect,
-    NewExclusion,
-    ExclusionDuringScan,
-    ChangedDuplicate,
-    Append,
-    ChangedDirectory,
+fn claude(id: &str) -> String {
+    CLAUDE.replace(FIXTURE_ID, id)
+}
+
+fn codex_message(text: &str) -> String {
+    let content = json!([{"type":"input_text","text":text}]);
+    format!(
+        "{}\n",
+        json!({"type":"response_item","payload":{"type":"message","role":"user","content":content}})
+    )
+}
+
+fn claude_message(id: &str, text: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"type":"user","sessionId":id,"cwd":"/orchard","message":{"role":"user","content":text}})
+    )
+}
+
+fn append(world: &World, path: &str, text: &str) {
+    fs::OpenOptions::new()
+        .append(true)
+        .open(world.path(path))
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+}
+
+fn bodies(events: &[Value]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| event["body"].as_str())
+        .collect()
 }
 
 #[tokio::test]
-async fn only_a_confirmed_import_with_unchanged_folders_starts_uploading() {
-    use Case::*;
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let home = std::env::temp_dir().join(format!(
-        "fleetfrog-history-{}-{}",
-        std::process::id(),
-        addr.port()
-    ));
-    fs::create_dir(&home).unwrap();
-    let folder = home.join("orchard");
-    let api = folder.join("api");
-    let excluded = folder.join("design");
-    let alias = home.join("alias");
-    fs::create_dir_all(folder.join("backend")).unwrap();
-    fs::create_dir(&excluded).unwrap();
-    symlink(folder.join("backend"), &api).unwrap();
-    symlink(folder.join("backend"), &alias).unwrap();
-    fs::create_dir(home.join("sessions")).unwrap();
-    let session =
-        include_str!("fixtures/codex.jsonl").replace("/orchard/api", api.to_str().unwrap());
-    fs::write(home.join("sessions/session.jsonl"), &session).unwrap();
-    let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+async fn finds_every_home_and_uploads_each_session_once_with_the_newest_first() {
+    use ruzstd::encoding::{CompressionLevel, compress};
+
+    let mut world = World::new().await;
+    let longer = codex(ONE) + &codex_message("Only in the longer copy");
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(longer.as_bytes()).unwrap();
+    let mut frames = Vec::new();
+    compress(
+        codex(THREE).as_bytes(),
+        &mut frames,
+        CompressionLevel::Fastest,
+    );
+    compress(
+        codex_message("From the second frame").as_bytes(),
+        &mut frames,
+        CompressionLevel::Fastest,
+    );
+
+    world.write(
+        &format!(".codex/sessions/2026/12/{}", codex_name(ONE)),
+        codex(ONE),
+        40,
+    );
+    world.write(
+        &format!(".codex-t3/archived_sessions/{}.gz", codex_name(ONE)),
+        gzip.finish().unwrap(),
+        50,
+    );
+    world.write(
+        &format!(".codex-t3/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        10,
+    );
+    world.write(
+        &format!(".codex_old/archived_sessions/{}.zst", codex_name(THREE)),
+        frames,
+        60,
+    );
+    world.write(".codex-notes/readme.md", "No sessions here", 0);
+    world.write(".codex/sessions/2026/12/notes.jsonl", "{}\n", 0);
+    symlink(world.path(".codex"), world.path(".codex-link")).unwrap();
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        claude(ONE),
+        20,
+    );
+    world.write(
+        &format!(".claude-work/projects/fruit/{ONE}/subagents/workflows/wf_1/agent-a1b2c3.jsonl"),
+        claude(ONE).replace(
+            r#""isSidechain":false"#,
+            r#""isSidechain":true,"agentId":"a1b2c3""#,
+        ),
+        30,
+    );
+    world.start();
+
+    let newest_first = [
+        key("codex", TWO, None),
+        key("claude-code", ONE, None),
+        key("claude-code", ONE, Some("a1b2c3")),
+        key("codex", ONE, None),
+        key("codex", THREE, None),
+    ];
+    world.until_collected(&newest_first).await;
+    world
+        .until("the counts settle", |state| {
+            state.counts
+                == json!([
+                    {"tool":"codex","found":3,"collected":3},
+                    {"tool":"claude-code","found":2,"collected":2}
+                ])
+        })
+        .await;
+
+    let state = world.state();
+    let order: Vec<String> = state
+        .batches
+        .iter()
+        .map(|batch| {
+            assert_eq!(batch["_tag"], "Start");
+            key(
+                batch["tool"].as_str().unwrap(),
+                batch["session"].as_str().unwrap(),
+                batch["subagent"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(order, newest_first);
+    assert!(
+        state.stored[&newest_first[3]]
+            .text
+            .contains("Only in the longer copy")
+    );
+    assert!(
+        state.stored[&newest_first[4]]
+            .text
+            .contains("From the second frame")
+    );
+    let subagent = &state.stored[&newest_first[2]];
+    assert_eq!(
+        subagent.origin,
+        json!({"folder":"/orchard/api","repository":null,"parent":ONE,"forkedFrom":null})
+    );
+    assert!(subagent.text.contains("The mango is on row 42."));
+    assert_eq!(state.stored[&newest_first[1]].origin["parent"], Value::Null);
+}
+
+#[tokio::test]
+async fn sends_only_what_a_growing_file_gained_and_starts_again_when_its_past_changed() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE), 5);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let before = world.stored(&id);
+
+    let unfinished = codex_message("Still being written");
+    let (first_half, second_half) = unfinished.split_at(40);
+    append(
+        &world,
+        &path,
+        &(codex_message("A finished line") + first_half),
+    );
+    world.check_again();
+    world
+        .until("the finished line arrives", |state| {
+            state.batches.len() == 2
+        })
+        .await;
+    append(&world, &path, second_half);
+    world
+        .until("the last line arrives", |state| state.batches.len() == 3)
+        .await;
+    {
+        let state = world.state();
+        for (batch, expected) in state.batches[1..]
+            .iter()
+            .zip(["A finished line", "Still being written"])
+        {
+            assert_eq!(batch["_tag"], "Continue");
+            assert_eq!(batch["pieces"].as_array().unwrap().len(), 1);
+            assert!(batch["pieces"][0].as_str().unwrap().contains(expected));
+        }
+        assert_eq!(state.batches[1]["position"], before.position());
+        assert!(state.stored[&id].is_complete());
+    }
+
+    let rewritten = fs::read_to_string(world.path(&path))
+        .unwrap()
+        .replace("failing revision", "changed revision");
     fs::write(
-        home.join("agent.json"),
-        json!({"agentUrl":format!("ws://{addr}/agent"),"machineId":id,"token":"fixture-only"})
-            .to_string(),
+        world.path(&path),
+        rewritten + &codex_message("After the rewrite"),
     )
     .unwrap();
-    let claude = home.join("claude/projects/fruit");
-    fs::create_dir_all(&claude).unwrap();
+    world.check_again();
+    world
+        .until("the session starts again", |state| state.batches.len() == 4)
+        .await;
+    let state = world.state();
+    assert_eq!(state.batches[3]["_tag"], "Start");
+    let text = &state.stored[&id].text;
+    assert!(text.contains("changed revision") && !text.contains("failing revision"));
+    assert!(text.contains("After the rewrite"));
+}
+
+#[tokio::test]
+async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
+    let mut world = World::new().await;
+    let kept = format!(".codex/sessions/{}", codex_name(ONE));
+    let (kept_key, lost_key) = (key("codex", ONE, None), key("codex", TWO, None));
+    world.write(&kept, codex(ONE), 5);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        6,
+    );
+    world.start();
+    world
+        .until_collected(&[kept_key.clone(), lost_key.clone()])
+        .await;
+    let record = world.path(if cfg!(target_os = "macos") {
+        "Library/Application Support/FleetFrog-dev/collected-sessions.json"
+    } else {
+        ".local/state/fleetfrog-dev/collected-sessions.json"
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while !fs::read_to_string(&record).is_ok_and(|text| text.contains(TWO)) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        fs::metadata(&record).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    world.stop().await;
+
+    fs::set_permissions(world.path(&kept), fs::Permissions::from_mode(0o000)).unwrap();
+    {
+        let mut state = world.state();
+        state.stored.remove(&lost_key);
+        state.batches.clear();
+        state.counts = Value::Null;
+    }
+    world.start();
+    let all = json!([
+        {"tool":"codex","found":2,"collected":2},
+        {"tool":"claude-code","found":0,"collected":0}
+    ]);
+    world
+        .until("both sessions count as collected", |state| {
+            state.counts == all
+        })
+        .await;
+    {
+        let state = world.state();
+        assert_eq!(state.batches.len(), 1);
+        assert_eq!(state.batches[0]["session"], TWO);
+        assert_eq!(state.batches[0]["_tag"], "Start");
+    }
+    world.stop().await;
+
+    fs::set_permissions(world.path(&kept), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&record, "{damaged").unwrap();
+    {
+        let mut state = world.state();
+        state.batches.clear();
+        state.counts = Value::Null;
+    }
+    world.start();
+    world
+        .until("the sessions are found again", |state| state.counts == all)
+        .await;
+    assert!(world.state().batches.is_empty());
+}
+
+#[tokio::test]
+async fn turning_a_tool_off_stops_its_upload_and_leaves_the_other_tool_collecting() {
+    let mut world = World::new().await;
+    let large = claude(ONE) + &claude_message(ONE, &"mango ".repeat(700)).repeat(1200);
+    world.write(&format!(".claude/projects/fruit/{ONE}.jsonl"), large, 1);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        9,
+    );
+    world.start();
+    world
+        .until("the upload is under way", |state| state.batches.len() >= 2)
+        .await;
+    world.collect(&["codex"]);
+    world.until_collected(&[key("codex", TWO, None)]).await;
+    let id = key("claude-code", ONE, None);
+    let partial = world.stored(&id);
+    assert!(!partial.is_complete());
+    world
+        .until("only Codex is counted", |state| {
+            state.counts == json!([{"tool":"codex","found":1,"collected":1}])
+        })
+        .await;
+
+    world.collect(&["claude-code"]);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let state = world.state();
+    let starts = state
+        .batches
+        .iter()
+        .filter(|batch| batch["_tag"] == "Start" && batch["tool"] == "claude-code");
+    assert_eq!(starts.count(), 1);
+}
+
+#[tokio::test]
+async fn collects_nothing_while_the_policy_denies_it_or_cannot_be_read() {
+    for policy in [
+        r#"{"allowedTiers":["git"],"deniedTiers":["cleanup","update","sessions"]}"#,
+        "damaged",
+    ] {
+        let mut world = World::new().await;
+        fs::write(world.path("config/policy.json"), policy).unwrap();
+        world.write(
+            &format!(".codex/sessions/{}", codex_name(ONE)),
+            codex(ONE),
+            1,
+        );
+        world.start();
+        world
+            .until("discovery is reported twice", |state| {
+                state.requests.iter().filter(|tag| *tag == "Report").count() >= 2
+            })
+            .await;
+        world.check_again();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(
+            !world
+                .state()
+                .requests
+                .iter()
+                .any(|tag| tag.starts_with("History") || tag == "ReportSessions")
+        );
+
+        let allowed = world
+            .command(&["allow", "sessions"])
+            .status()
+            .await
+            .unwrap();
+        assert!(allowed.success());
+        world.check_again();
+        world.until_collected(&[key("codex", ONE, None)]).await;
+    }
+}
+
+#[tokio::test]
+async fn keeps_trying_after_the_hub_is_unavailable_and_skips_what_it_holds() {
+    let mut world = World::new().await;
+    for (id, age) in [(ONE, 1), (TWO, 2), (THREE, 3)] {
+        world.write(
+            &format!(".codex/sessions/{}", codex_name(id)),
+            codex(id),
+            age,
+        );
+    }
+    {
+        let mut state = world.state();
+        let unavailable = || Answer::Reply(json!({"_tag":"Unavailable"}));
+        state.held.push(key("codex", THREE, None));
+        state.positions_answers.push_back(unavailable());
+        state.batch_answers.push_back(Some(unavailable()));
+    }
+    world.start();
+    world
+        .until("everything but the held session is collected", |state| {
+            state.counts[0] == json!({"tool":"codex","found":3,"collected":2})
+        })
+        .await;
+    let state = world.state();
+    let sent: Vec<&Value> = state
+        .batches
+        .iter()
+        .map(|batch| &batch["session"])
+        .collect();
+    assert_eq!(sent, [ONE, TWO, ONE]);
+}
+
+#[tokio::test]
+async fn a_session_the_hub_refused_is_tried_again() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE) + &codex_message("Abandoned"), 1);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    fs::write(world.path(&path), codex(ONE)).unwrap();
+    world.check_again();
+    world
+        .until("the shorter copy is refused", |state| {
+            state.batches.len() == 2
+        })
+        .await;
+
+    let longer = codex(ONE) + &codex_message("Rewound") + &codex_message("Going again");
+    fs::write(world.path(&path), longer).unwrap();
+    world.check_again();
+    world
+        .until("the longer copy replaces it", |state| {
+            state.stored[&id].text.contains("Going again")
+        })
+        .await;
+    assert!(!world.stored(&id).text.contains("Abandoned"));
+}
+
+#[tokio::test]
+async fn a_denied_tool_leaves_the_other_collecting_and_is_tried_again() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        2,
+    );
+    world.write(
+        &format!(".claude/projects/fruit/{THREE}.jsonl"),
+        claude(THREE),
+        3,
+    );
+    world
+        .state()
+        .batch_answers
+        .push_back(Some(Answer::Reply(json!({"_tag":"Denied"}))));
+    world.start();
+    world
+        .until("the other tool is collected", |state| {
+            state.counts == json!([{"tool":"claude-code","found":1,"collected":1}])
+        })
+        .await;
+    assert_eq!(world.state().batches.len(), 2);
+
+    world
+        .until_collected(&[key("codex", ONE, None), key("codex", TWO, None)])
+        .await;
+}
+
+#[tokio::test]
+async fn a_tool_denied_while_a_retry_waits_is_left_alone_until_the_next_check() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world
+        .state()
+        .batch_answers
+        .push_back(Some(Answer::Reply(json!({"_tag":"Unavailable"}))));
+    world.start();
+    world
+        .until("the hub fails", |state| state.batches.len() == 1)
+        .await;
+    {
+        let mut state = world.state();
+        state.requests.clear();
+        state
+            .positions_answers
+            .extend((0..1000).map(|_| Answer::Reply(json!({"_tag":"Denied"}))));
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let state = world.state();
+    let lookups = state
+        .requests
+        .iter()
+        .filter(|request| *request == "HistoryPositions");
+    assert_eq!(lookups.count(), 1);
+}
+
+#[tokio::test]
+async fn a_dropped_connection_resumes_from_the_last_accepted_batch() {
+    let mut world = World::new().await;
+    let result = "line 🎛".repeat(200_000);
+    let text = codex(ONE).replace("failed Result_50%", &result);
+    world.write(&format!(".codex/sessions/{}", codex_name(ONE)), text, 1);
+    world
+        .state()
+        .batch_answers
+        .extend([None, None, Some(Answer::Drop)]);
+    world.start();
+    let id = key("codex", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let state = world.state();
+    assert_eq!(state.connections, 2);
+    let starts = state
+        .batches
+        .iter()
+        .filter(|batch| batch["_tag"] == "Start");
+    assert_eq!(starts.count(), 1);
+    assert_eq!(state.batches[3]["position"], state.batches[2]["position"]);
+    assert!(state.stored[&id].text.contains(&result));
+}
+
+#[tokio::test]
+async fn a_line_it_cannot_read_leaves_a_gap_and_keeps_the_rest() {
+    let mut world = World::new().await;
+    let broken = "{\"type\":\"response_item\",\"payload\n";
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        format!(
+            "{broken}{}{broken}[1]\n{}",
+            codex(ONE),
+            codex_message("After the damage")
+        ),
+        1,
+    );
+    world.write(
+        &format!(".claude/projects/fruit/{TWO}.jsonl"),
+        format!(
+            "{broken}{}{broken}{}",
+            claude(TWO),
+            claude_message(TWO, "After the damage")
+        ),
+        2,
+    );
+    world.start();
+    let keys = [key("codex", ONE, None), key("claude-code", TWO, None)];
+    world.until_collected(&keys).await;
+    for key in &keys {
+        let events = world.stored(key).events();
+        let (last, earlier) = events.split_last().unwrap();
+        assert_eq!(last["body"], "After the damage");
+        assert_eq!(earlier.last().unwrap()["kind"], "gap");
+        assert!(earlier.len() > 8);
+    }
+}
+
+#[tokio::test]
+async fn names_the_repository_only_when_the_evidence_is_certain() {
+    let mut world = World::new().await;
+    let remote =
+        |name: &str| json!({"_tag":"Remote","host":"example.test","path":format!("fruit/{name}")});
+    let url = |name: &str| format!("https://example.test/fruit/{name}.git");
+    world.repository("Projects/mango", Some(&url("mango")));
+    world.repository("Projects/lime", Some(&url("lime")));
+    world.repository("Projects/local", None);
+    let worktree = world.text_path(".t3/worktrees/renamed/present");
+    fs::create_dir_all(world.path(".t3/worktrees/renamed")).unwrap();
+    world.git("Projects/mango", &["worktree", "add", "-q", &worktree]);
+    let neighbour = world.text_path("branches/neighbour");
+    world.git("Projects/mango", &["worktree", "add", "-q", &neighbour]);
+    fs::create_dir_all(world.path("Projects/mango/docs")).unwrap();
+    fs::create_dir_all(world.path("plain")).unwrap();
+    let root = std::process::Command::new("git")
+        .args([
+            "-C",
+            &world.text_path("Projects/local"),
+            "rev-parse",
+            "HEAD",
+        ])
+        .output()
+        .unwrap();
+    let root = String::from_utf8(root.stdout).unwrap();
+
+    let cases = [
+        ("Projects/mango/docs", remote("mango")),
+        (
+            "Projects/local",
+            json!({"_tag":"RootCommit","sha":root.trim()}),
+        ),
+        ("Projects/mango/deleted/deeper", remote("mango")),
+        (".t3/worktrees/renamed/deleted", remote("mango")),
+        (".t3/worktrees/renamed/deleted/src", remote("mango")),
+        (".t3/worktrees/lime/deleted", remote("lime")),
+        (".codex/worktrees/4f2a/lime", remote("lime")),
+        (".t3/worktrees/unknown/deleted", Value::Null),
+        ("elsewhere/lime", Value::Null),
+        ("elsewhere/lime/deleted", Value::Null),
+        ("branches/deleted", Value::Null),
+        ("plain", Value::Null),
+    ];
+    let ids: Vec<String> = (0..cases.len())
+        .map(|index| format!("{index:08x}-1111-4111-8111-111111111111"))
+        .collect();
+    for ((folder, _), id) in cases.iter().zip(&ids) {
+        let transcript = claude(id).replace("/orchard/api", &world.text_path(folder));
+        world.write(&format!(".claude/projects/fruit/{id}.jsonl"), transcript, 1);
+    }
+    world.start();
+    let keys: Vec<String> = ids.iter().map(|id| key("claude-code", id, None)).collect();
+    world.until_collected(&keys).await;
+    for ((folder, repository), key) in cases.iter().zip(&keys) {
+        let origin = world.stored(key).origin;
+        assert_eq!(origin["folder"], world.text_path(folder));
+        assert_eq!(origin["repository"], *repository, "{folder}");
+    }
+}
+
+#[tokio::test]
+async fn a_later_session_reports_the_remote_its_folder_has_gained() {
+    let mut world = World::new().await;
+    world.repository("Projects/guava", None);
     let transcript =
-        include_str!("fixtures/claude-code.jsonl").replace("/orchard/api", api.to_str().unwrap());
-    let delta = json!({
-        "type":"assistant","sessionId":id,"cwd":api,"requestId":"req_1",
+        |id: &str| claude(id).replace("/orchard/api", &world.text_path("Projects/guava"));
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        transcript(ONE),
+        5,
+    );
+    let second = transcript(TWO);
+    world.start();
+    let (before, after) = (key("claude-code", ONE, None), key("claude-code", TWO, None));
+    world.until_collected(std::slice::from_ref(&before)).await;
+    assert_eq!(
+        world.stored(&before).origin["repository"]["_tag"],
+        "RootCommit"
+    );
+
+    world.git(
+        "Projects/guava",
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.test/fruit/guava.git",
+        ],
+    );
+    world.write(&format!(".claude/projects/fruit/{TWO}.jsonl"), second, 1);
+    world.check_again();
+    world.until_collected(std::slice::from_ref(&after)).await;
+    assert_eq!(
+        world.stored(&after).origin["repository"],
+        json!({"_tag":"Remote","host":"example.test","path":"fruit/guava"})
+    );
+}
+
+#[tokio::test]
+async fn links_children_and_forks_to_the_sessions_they_came_from() {
+    let mut world = World::new().await;
+    let meta = |id: &str, extra: Value| {
+        let mut payload = json!({"id":id,"cwd":"/orchard/api"});
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        format!("{}\n", json!({"type":"session_meta","payload":payload}))
+    };
+    let child = meta(
+        TWO,
+        json!({
+            "forked_from_id":ONE,
+            "parent_thread_id":ONE,
+            "git":{"repository_url":"https://user:synthetic_marker@example.test/Fruit/Mango.git"}
+        }),
+    );
+    let spawned = json!({"source":{"subagent":{"thread_spawn":{"parent_thread_id":ONE}}}});
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        child + &meta(ONE, json!({})) + &codex_message("Inherited"),
+        1,
+    );
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(THREE)),
+        meta(THREE, spawned) + &codex_message("Spawned"),
+        2,
+    );
+    let copied = claude(FOUR).replace(
+        r#""isSidechain":false"#,
+        &format!(
+            r#""isSidechain":false,"forkedFrom":{{"sessionId":"{ONE}","messageUuid":"{TWO}"}}"#
+        ),
+    );
+    let own = claude(FOUR).replace("msg_1", "msg_9");
+    world.write(
+        &format!(".claude/projects/fruit/{FOUR}.jsonl"),
+        copied + &own,
+        3,
+    );
+    world.start();
+
+    let keys = [
+        key("codex", TWO, None),
+        key("codex", THREE, None),
+        key("claude-code", FOUR, None),
+    ];
+    world.until_collected(&keys).await;
+    let [forked, spawned, claude_fork] = keys.map(|key| world.stored(&key));
+    assert_eq!(
+        forked.origin,
+        json!({
+            "folder":"/orchard/api",
+            "repository":{"_tag":"Remote","host":"example.test","path":"fruit/mango"},
+            "parent":ONE,
+            "forkedFrom":ONE
+        })
+    );
+    assert!(bodies(&forked.events()).contains(&"Inherited"));
+    assert_eq!(spawned.origin["parent"], ONE);
+    assert_eq!(spawned.origin["forkedFrom"], Value::Null);
+    assert_eq!(claude_fork.origin["forkedFrom"], ONE);
+    assert_eq!(claude_fork.origin["parent"], Value::Null);
+    let events = claude_fork.events();
+    let messages = bodies(&events)
+        .into_iter()
+        .filter(|body| *body == "The mango is on row 42.");
+    assert_eq!(messages.count(), 2);
+    let usage: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .collect();
+    assert_eq!(usage.len(), 4);
+    assert!(
+        usage
+            .iter()
+            .all(|event| event["claude"]["message"] == "msg_9")
+    );
+}
+
+#[tokio::test]
+async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
+    let mut world = World::new().await;
+    let call = json!({
+        "type":"assistant","sessionId":ONE,"cwd":"/orchard/api","requestId":"req_1",
         "message":{"role":"assistant","id":"msg_1","content":[
             {"type":"tool_use","name":"Read","id":"image_call","input":{"file_path":"fruit.png"}}
-        ],"usage":{"output_tokens":9}}
+        ],"usage":{
+            "input_tokens":3,"cache_creation_input_tokens":7,"output_tokens":9,"speed":"fast",
+            "cache_creation":{"ephemeral_1h_input_tokens":5,"ephemeral_5m_input_tokens":2}
+        }}
     });
-    let mut invalid = delta.clone();
+    let mut invalid = call.clone();
     invalid["message"]["content"] = json!("Malformed counter");
     invalid["message"]["usage"] = json!({
-        "input_tokens":8,"cache_creation_input_tokens":-1,"output_tokens":11
+        "input_tokens":8,"cache_creation_input_tokens":-1,"output_tokens":11,"speed":null
     });
-    let attachment = json!({
-        "type":"user","sessionId":id,"cwd":api,
+    let image = json!({
+        "type":"user","sessionId":ONE,"cwd":"/orchard/api",
         "message":{"role":"user","content":[{
             "type":"tool_result","tool_use_id":"image_call",
             "content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"b21pdCBzY3JlZW5zaG90"}}]
-        },{"type":"tool_result","tool_use_id":"tool_a","content":[null]},{
-            "type":"tool_result","tool_use_id":"tool_a","content":[{"type":"image","source":{}}]
         }]}
     });
-    fs::write(
-        claude.join(format!("{id}.jsonl")),
-        format!("{transcript}{delta}\n{attachment}\n{invalid}\n"),
-    )
-    .unwrap();
-    let archive = home.join("archived_sessions/session.jsonl");
-    fs::create_dir(home.join("archived_sessions")).unwrap();
-    let mut traces = std::collections::HashSet::new();
-    for case in [
-        ClaudePreview,
-        ClaudeImport,
-        ToolChanged,
-        Preview,
-        Redirect,
-        NewExclusion,
-        ExclusionDuringScan,
-        ChangedDuplicate,
-        Append,
-        ChangedDirectory,
-    ] {
-        fs::write(&archive, &session).unwrap();
-        let preview = matches!(case, Preview | ClaudePreview);
-        let operation = if preview { "preview" } else { "import" };
-        let confirmed = !preview && case != Redirect;
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fleetfrog"));
-        let input = confirmed.then(terminal);
-        if let Some((_, slave)) = &input {
-            cmd.stdin(slave.try_clone().unwrap())
-                .stdout(slave.try_clone().unwrap());
-        } else {
-            cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
-        }
-        let mut child = cmd
-            .env_clear()
-            .env("HOME", &home)
-            .env("FLEETFROG_INSTANCE", "dev")
-            .env("FLEETFROG_CONFIG_DIR", &home)
-            .env("CODEX_HOME", &home)
-            .env("CLAUDE_CONFIG_DIR", home.join("claude"))
-            .args(["history", operation, id])
-            .kill_on_drop(true)
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        drop(cmd);
-        if let Some((mut master, _)) = input {
-            master.write_all(b"import\n").unwrap();
-            tokio::task::spawn_blocking(move || {
-                let _ = std::io::copy(&mut master, &mut std::io::sink());
-            });
-        } else {
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(b"import\n")
-                .await
-                .unwrap();
-        }
-        let hub = async {
-            let (socket, _) = listener.accept().await.unwrap();
-            let mut ws = accept_async(socket).await.unwrap();
-            let mut parents = Vec::new();
-            let mut conflicts = vec![home.join("unrelated"), excluded.clone()];
-            let lookups = match case {
-                ClaudePreview | Preview | Redirect => 1,
-                ToolChanged | NewExclusion | ChangedDuplicate | ChangedDirectory => 2,
-                ClaudeImport | ExclusionDuringScan | Append => 3,
-            };
-            for round in 0..lookups {
-                if matches!((round, case), (1, NewExclusion) | (2, ExclusionDuringScan)) {
-                    conflicts.push(alias.clone());
-                }
-                let mut value = json!({"tool":"codex","account":"test","owner":"one","project":"fruit","folder":folder,"conflicts":conflicts});
-                if matches!(case, ClaudePreview | ClaudeImport)
-                    || (case == ToolChanged && round == 0)
-                {
-                    value["tool"] = json!("claude-code");
-                }
-                let request = reply(&mut ws, &mut parents, "HistorySource", value, || {
-                    if round == 1 && case == ChangedDuplicate {
-                        let turn = json!({"type":"turn_context","payload":{"cwd":excluded}});
-                        fs::write(&archive, format!("{session}{turn}\n")).unwrap();
-                    }
-                    if round == 1 && case == Append {
-                        let mut file = fs::OpenOptions::new()
-                            .append(true)
-                            .open(home.join("sessions/session.jsonl"))
-                            .unwrap();
-                        writeln!(
-                            file,
-                            "{}",
-                            json!({"type":"turn_context","payload":{"cwd":api}})
-                        )
-                        .unwrap();
-                    }
-                    if round == 1 && case == ChangedDirectory {
-                        let next = home.join("next");
-                        symlink(&excluded, &next).unwrap();
-                        fs::rename(next, &api).unwrap();
-                    }
-                })
-                .await;
-                assert_eq!(request, json!({"source":id,"version":3}));
-            }
-            if case == ClaudeImport {
-                let position = json!({"_tag":"Position","position":{"pieces":0,"chain":""}});
-                let key = reply(&mut ws, &mut parents, "HistoryPosition", position, || {}).await;
-                assert_eq!(
-                    key,
-                    json!({"version":3,"source":id,"session":id,"tool":"claude-code"})
-                );
-                let batch = reply(
-                    &mut ws,
-                    &mut parents,
-                    "HistoryBatch",
-                    json!({"_tag":"Held"}),
-                    || {},
-                )
-                .await;
-                for field in ["tool", "version", "source", "session"] {
-                    assert_eq!(batch[field], key[field]);
-                }
-                let text = batch["pieces"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|s| s.as_str().unwrap())
-                    .collect::<String>();
-                assert!(text.contains("Find the missing mango.") && text.contains("Mango row 42"));
-                assert!(
-                    !text.contains("synthetic_marker")
-                        && !text.contains("omit ")
-                        && !text.contains("b21pdCBzY3JlZW5zaG90")
-                        && !text.contains("failing revision")
-                );
-                let events: Vec<Value> = text
-                    .lines()
-                    .map(|line| serde_json::from_str(line).unwrap())
-                    .collect();
-                assert_eq!(batch["target"], events.len());
-                assert_eq!(events[0]["kind"], "session");
-                assert_eq!(events[0]["body"], api.to_str().unwrap());
-                let calls: Vec<_> = events
-                    .iter()
-                    .filter(|row| row["call"] == "tool_a")
-                    .map(|row| row["kind"].as_str().unwrap())
-                    .collect();
-                assert_eq!(calls, ["call", "result"]);
-                let images: Vec<_> = events
-                    .iter()
-                    .filter(|row| row["call"] == "image_call")
-                    .collect();
-                assert_eq!(images.len(), 2);
-                assert_eq!(images[0]["kind"], "call");
-                assert_eq!(images[1]["kind"], "result");
-                assert_eq!(images[1]["body"], "[omitted]");
-                let usage: Vec<_> = events.iter().filter(|row| row["kind"] == "usage").collect();
-                assert_eq!(usage.len(), 6);
-                assert_eq!(
-                    usage[5]["claude"],
-                    json!({
-                        "message":"msg_1","uncached":null,"cached":null,"cacheWrite":null,"output":null,"reasoning":null
-                    })
-                );
-                assert_eq!(
-                    usage[4]["claude"],
-                    json!({
-                        "message":"msg_1","uncached":null,"cached":null,"cacheWrite":null,"output":9,"reasoning":null
-                    })
-                );
-                assert_eq!(
-                    usage[0]["claude"],
-                    json!({
-                        "message":"msg_1","uncached":10,"cached":6,"cacheWrite":2,"output":1,"reasoning":null
-                    })
-                );
-                assert_eq!(
-                    usage[1]["claude"],
-                    json!({
-                        "message":"msg_1","advisor":1,"uncached":3,"cached":0,"cacheWrite":null,"output":2,"reasoning":0
-                    })
-                );
-                assert_eq!(usage[1]["model"], "heron");
-                assert_eq!(
-                    usage[2]["claude"],
-                    json!({
-                        "message":"msg_1","uncached":8,"cached":8,"cacheWrite":4,"output":5,"reasoning":2
-                    })
-                );
-            }
-            if case == Append {
-                let position = json!({"_tag":"Position","position":{"pieces":0,"chain":""}});
-                let key = reply(&mut ws, &mut parents, "HistoryPosition", position, || {}).await;
-                assert_eq!(key, json!({"version":2,"source":id,"session":id}));
-                let batch = reply(
-                    &mut ws,
-                    &mut parents,
-                    "HistoryBatch",
-                    json!({"_tag":"Held"}),
-                    || {},
-                )
-                .await;
-                assert_eq!(batch["version"], 2);
-                assert_eq!(batch["source"], id);
-                assert_eq!(batch["session"], id);
-                assert_eq!(batch["target"], session.lines().count());
-                assert_eq!(
-                    batch["pieces"].as_array().unwrap().len(),
-                    session.lines().count()
-                );
-            }
-            let first = parents.first().unwrap();
-            assert!(parents.iter().all(|parent| parent == first));
-            assert!(traces.insert(first.0.clone()));
-            assert!(ws.next().await.unwrap().unwrap().is_close(), "{case:?}");
-        };
-        let (_, result) = timeout(Duration::from_secs(8), async {
-            tokio::join!(hub, child.wait_with_output())
+    let side = |text: &str, agent: Value| {
+        json!({
+            "type":"assistant","sessionId":ONE,"cwd":"/orchard/api","isSidechain":true,"agentId":agent,
+            "message":{"role":"assistant","content":text,"usage":{"input_tokens":1,"output_tokens":1}}
         })
-        .await
-        .unwrap();
-        let result = result.unwrap();
-        assert_eq!(
-            result.status.success(),
-            matches!(case, Preview | Append | ClaudePreview | ClaudeImport),
-            "{result:?}"
-        );
-        if matches!(case, Append | ClaudeImport) {
-            continue;
-        }
-        if confirmed {
-            assert!(
-                String::from_utf8_lossy(&result.stderr).contains("source changed"),
-                "{result:?}"
-            );
-            continue;
-        }
-        let output = String::from_utf8(result.stdout).unwrap();
-        assert!(output.contains("Active sessions: 1"), "{output}");
-        if case == ClaudePreview {
-            assert!(output.contains("Claude Code") && !output.contains("Codex"));
-            assert!(!output.contains("mango"));
-        }
-        assert!(!output.contains("synthetic_marker"));
-        assert!(!output.contains("/unrelated"));
+    };
+    let rows = [
+        call,
+        image,
+        invalid,
+        side("Sidechain with its own file", json!("a1b2c3")),
+        side("Sidechain only here", Value::Null),
+    ]
+    .map(|row| format!("{row}\n"))
+    .concat();
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        claude(ONE) + &rows,
+        1,
+    );
+    let cache_write = CODEX
+        .replace(FIXTURE_ID, TWO)
+        .replace(
+            r#""total_token_usage":{"#,
+            r#""total_token_usage":{"cache_write_input_tokens":6,"#,
+        )
+        .replace(r#"{\"cmd\":\"test --revision=1\"}"#, "{invalid");
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        cache_write,
+        2,
+    );
+    world.start();
+    let keys = [key("claude-code", ONE, None), key("codex", TWO, None)];
+    world.until_collected(&keys).await;
+    let [claude, codex] = keys.map(|key| world.stored(&key));
+
+    for text in [&claude.text, &codex.text] {
+        assert!(!text.contains("synthetic_marker") && !text.contains("omit "));
+        assert!(!text.contains("b21pdCBzY3JlZW5zaG90"));
     }
-    fs::remove_dir_all(home).unwrap();
+    let events = claude.events();
+    let linked = |id: &str| -> Vec<&Value> {
+        events
+            .iter()
+            .filter(|event| event["call"] == id)
+            .map(|event| &event["kind"])
+            .collect()
+    };
+    assert_eq!(linked("tool_a"), ["call", "result"]);
+    assert_eq!(linked("image_call"), ["call", "result"]);
+    assert!(bodies(&events).contains(&"[omitted]"));
+    assert!(bodies(&events).contains(&"Sidechain only here"));
+    assert!(!bodies(&events).contains(&"Sidechain with its own file"));
+    let usage: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .collect();
+    assert_eq!(usage.len(), 7);
+    assert_eq!(
+        usage[0]["claude"],
+        json!({"message":"msg_1","uncached":10,"cached":6,"cacheWrite":2,"output":1,"reasoning":null})
+    );
+    assert!(usage[0].get("speed").is_none());
+    assert_eq!(
+        usage[1]["claude"],
+        json!({"message":"msg_1","advisor":1,"uncached":3,"cached":0,"cacheWrite":null,"output":2,"reasoning":0})
+    );
+    assert_eq!(usage[1]["model"], "heron");
+    assert_eq!(
+        usage[4]["claude"],
+        json!({
+            "message":"msg_1","uncached":3,"cached":null,"cacheWrite":7,"cacheWriteHour":5,
+            "output":9,"reasoning":null
+        })
+    );
+    assert_eq!(usage[4]["speed"], "fast");
+    assert_eq!(
+        usage[5]["claude"],
+        json!({
+            "message":"msg_1","uncached":null,"cached":null,"cacheWrite":null,"output":null,"reasoning":null
+        })
+    );
+    assert_eq!(usage[5].get("speed"), Some(&Value::Null));
+
+    let events = codex.events();
+    assert_eq!(events[3]["body"], "{invalid");
+    assert_eq!(events[3]["call"], "call_one");
+    assert_eq!(events[4]["call"], "call_one");
+    assert_eq!(
+        events[4]["body"],
+        "failed Result_50%/end.ts\n[redacted]\nhttps://example.test/log"
+    );
+    assert_eq!(events[6]["kind"], "gap");
+    assert_eq!(events[7]["body"], "Fixed by switching to revision two.");
+    assert_eq!(
+        events[8]["total"],
+        json!({"input":80,"output":40,"cached":20,"reasoning":10,"cacheWrite":6})
+    );
+    assert!(events[8]["last"].get("cacheWrite").is_none());
 }

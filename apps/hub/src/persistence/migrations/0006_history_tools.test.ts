@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { any, assert, test } from "ubqtest";
+import { assert, test } from "ubqtest";
 
 import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { listSources, listReceipts } from "../../history/manageHistory.ts";
+import { listReceipts } from "../../history/manageHistory.ts";
 import { readSession } from "../../history/readHistory.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
@@ -47,29 +47,13 @@ const upgrade = upgradedTestDatabase(
 );
 
 test(
-  "an upgrade keeps Codex approvals, reassigned sessions and deletion receipts",
+  "an upgrade keeps reassigned sessions and deletion receipts",
   liveEffect(() =>
     Effect.gen(function* () {
-      assert.match(
-        yield* listSources(owner),
-        any.arrayWith(
-          {
-            id: source,
-            project,
-            machine,
-            active: true,
-            tool: "codex",
-            repository: "remote:example.test/pond",
-          },
-          { id: local, active: true, tool: "codex", repository: "root:abcd1234" },
-          { id: missing, active: false, repository: null },
-        ),
-      );
       assert.match(yield* readSession({ owner, projects: "all" }, { _tag: "Session", session }), {
         session: {
           project: assigned,
-          importProject: project,
-          source,
+          matchedProject: project,
           machine,
           tool: "codex",
           nativeSession: NativeSessionId.make(session),

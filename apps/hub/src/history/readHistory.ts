@@ -104,7 +104,7 @@ const listSessions = Effect.fnUntraced(function* (
   const before = input.before ? sql`where ${position} < ${input.before}` : sql``;
 
   const rows = yield* sql`with headers as (
-      select s.owner,s.session,s.project,s.tool,s.source,s.machine,s.events,s.events<s.target as incomplete,
+      select s.owner,s.session,s.project,s.tool,s.machine,s.events,s.events<s.target as incomplete,
         e.body,e.details::json->>'at' as recorded
       from retained_history_sessions s left join history_events e
         on e.owner=s.owner and e.session=s.session and e.ordinal=0
@@ -117,7 +117,7 @@ const listSessions = Effect.fnUntraced(function* (
     ), page as (
       select * from dated ${before} order by ${position} desc limit ${sessionsPerPage + 1}
     )
-    select session,project,tool,source,machine,events,incomplete,"startedAt",
+    select session,project,tool,machine,events,incomplete,"startedAt",
       case when octet_length(body)<=4096 and starts_with(body,'/') then body end as folder,
       (select left(e.body,180) from history_events e where e.owner=page.owner
         and e.session=page.session and e.kind='user'
@@ -216,8 +216,8 @@ export const readSession = Effect.fnUntraced(function* (
   }
 
   const [session] =
-    yield* sql`select project,import_project as "importProject",tool,native_session as "nativeSession",
-     required_projects as "requiredProjects",source,machine,events,events<target as incomplete
+    yield* sql`select project,matched_project as "matchedProject",tool,native_session as "nativeSession",
+     coalesce(required_projects,'{}') as "requiredProjects",machine,events,events<target as incomplete
    from retained_history_sessions s where ${visible} and s.session=${input.session} for share`.pipe(
       Effect.flatMap(decodeSessions),
     );

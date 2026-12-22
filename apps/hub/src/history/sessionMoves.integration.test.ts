@@ -15,7 +15,7 @@ const movedImport = Effect.gen(function* () {
 
   const destination = randomUUID();
   yield* create(destination, editor.client, "remote:example.test/lighting");
-  const { session, source } = key;
+  const { session } = key;
   const result = line({ ...common, kind: "result", call: "one", body: "Pump ready" });
   const batch = { ...key, target: 4 };
 
@@ -41,7 +41,6 @@ const movedImport = Effect.gen(function* () {
     batch,
     result,
     session,
-    source,
     client,
     move,
     response,
@@ -50,7 +49,7 @@ const movedImport = Effect.gen(function* () {
 });
 
 test(
-  "retrying a move returns the same destination without redirecting the source",
+  "retrying a move returns the same destination without redirecting later uploads",
   liveEffect(() =>
     Effect.gen(function* () {
       const {
@@ -102,13 +101,12 @@ test(
   "resuming a moved import completes the pending call in the destination",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { session, source, client, destination, project, machineId } = yield* finishedImport;
+      const { session, client, destination, project, machineId } = yield* finishedImport;
 
       const page = yield* client("Session", { session });
       assert.match(page.session, {
         project: destination,
-        importProject: project,
-        source,
+        matchedProject: project,
         machine: machineId,
         incomplete: false,
       });
@@ -122,11 +120,11 @@ test(
   "a moved session appears only under its destination in lists, searches and usage",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { session, source, client, destination, project } = yield* finishedImport;
+      const { session, client, destination, project } = yield* finishedImport;
 
       assert.deepEqual((yield* client("Sessions", { project })).sessions, []);
       assert.match((yield* client("Sessions", { project: destination })).sessions, [
-        { session, project: destination, folder, source },
+        { session, project: destination, folder },
       ]);
       const query = { text: "Pump ready" };
       assert.deepEqual((yield* client("Search", { ...query, project })).hits, []);
@@ -151,7 +149,7 @@ test(
       assert.match(yield* client("Usage", {}), [{ project, sessions: 1, ...counts }]);
       assert.match((yield* client("Session", { session })).session, {
         project,
-        importProject: project,
+        matchedProject: project,
       });
     }),
   ),

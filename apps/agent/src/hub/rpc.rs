@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use aws_lc_rs::rand::SecureRandom;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -71,29 +70,7 @@ struct State {
     closed: bool,
 }
 
-struct TraceParent {
-    trace_id: String,
-    span_id: String,
-}
-
-impl TraceParent {
-    fn new() -> Option<Self> {
-        let mut bytes = [0; 24];
-        aws_lc_rs::rand::SystemRandom::new().fill(&mut bytes).ok()?;
-        let (trace, span) = bytes.split_at(16);
-        if trace == [0; 16] || span == [0; 8] {
-            return None;
-        }
-        let hex = |id: &[u8]| id.iter().map(|byte| format!("{byte:02x}")).collect();
-        Some(Self {
-            trace_id: hex(trace),
-            span_id: hex(span),
-        })
-    }
-}
-
 pub struct HubClient {
-    trace_parent: Option<TraceParent>,
     outgoing: mpsc::UnboundedSender<Message>,
     state: Arc<Mutex<State>>,
     /// Cancelled once the socket drops.
@@ -356,18 +333,12 @@ impl HubClient {
         };
 
         Ok(HubClient {
-            trace_parent: None,
             outgoing,
             state,
             stop_retries: dropped.child(),
             dropped,
             tasks: Mutex::new(vec![pinger, writer, reader]),
         })
-    }
-
-    pub fn with_new_trace(mut self) -> Self {
-        self.trace_parent = TraceParent::new();
-        self
     }
 
     fn send_request(&self, request: &AgentRequest, pending: Pending) -> Result<(), RpcError> {
@@ -378,13 +349,7 @@ impl HubClient {
         }
 
         let id = state.next_id;
-        let mut request = request.message(id);
-
-        if let Some(parent) = &self.trace_parent {
-            request["traceId"] = json!(parent.trace_id);
-            request["spanId"] = json!(parent.span_id);
-            request["sampled"] = json!(true);
-        }
+        let request = request.message(id);
 
         state.next_id += 1;
         state.pending.insert(id, pending);

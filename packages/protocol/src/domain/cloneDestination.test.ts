@@ -44,6 +44,7 @@ function machine(options: {
     archiveFolder: null,
     archiveFolderStatus: null,
     update: null,
+    sessionCollection: [],
     trash: [],
   } satisfies Machine;
 }

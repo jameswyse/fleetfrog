@@ -234,6 +234,14 @@ export class UserStore extends Context.Service<
         return toRecord(record);
       });
 
+      const insertUser = Effect.fnUntraced(function* (
+        user: { readonly id: UserId } & Readonly<Record<string, string | null>>,
+      ) {
+        yield* sql`insert into users ${sql.insert(user)}`;
+        yield* sql`update machines set owner = ${user.id}
+          where owner is null and not exists (select 1 from users where id <> ${user.id})`;
+      });
+
       const emailTaken = (email: string, except: UserId | null) =>
         records.pipe(
           Effect.map((all) => all.some((record) => record.email === email && record.id !== except)),
@@ -306,14 +314,14 @@ export class UserStore extends Context.Service<
 
               const id = UserId.make(randomUUID());
 
-              yield* sql`insert into users ${sql.insert({
+              yield* insertUser({
                 id,
                 email: user.email,
                 display_name: user.displayName,
                 role: user.role,
                 password_hash: user.passwordHash,
                 created_at: yield* now,
-              })}`;
+              });
 
               return yield* find(id).pipe(Effect.catchTag("UserNotFound", Effect.die));
             }),
@@ -472,13 +480,13 @@ export class UserStore extends Context.Service<
               if (existing === undefined) {
                 const id = UserId.make(randomUUID());
 
-                yield* sql`insert into users ${sql.insert({
+                yield* insertUser({
                   ...fields,
                   id,
                   display_name: identity.name ?? identity.email.split("@")[0] ?? identity.email,
                   role: identity.role ?? "user",
                   created_at: yield* now,
-                })}`;
+                });
 
                 return { id, roleChanged: false };
               }
@@ -528,14 +536,14 @@ export class UserStore extends Context.Service<
 
                 const id = UserId.make(randomUUID());
 
-                yield* sql`insert into users ${sql.insert({
+                yield* insertUser({
                   id,
                   email: identity.email,
                   display_name: identity.name,
                   role: identity.admin ? "admin" : "user",
                   tailscale_login: identity.login,
                   created_at: yield* now,
-                })}`;
+                });
 
                 return { id, roleChanged: false };
               }

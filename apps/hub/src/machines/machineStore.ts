@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { HistoryTool, CollectionCounts } from "@fleetfrog/protocol/domain/history";
 import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
@@ -18,8 +19,10 @@ import { JsonColumn } from "../persistence/database.ts";
 
 import type { SqlError } from "effect/sql";
 
+import type { SessionCollection } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
 import type { MachineReadings, ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -41,6 +44,7 @@ const MachineRow = Schema.Struct({
   last_seen_at: Schema.NullOr(Timestamp),
   last_discovery_at: Schema.NullOr(Timestamp),
   last_status_at: Schema.NullOr(Timestamp),
+  uncollected_tools: Schema.Array(HistoryTool),
 });
 
 export interface MachineRecord {
@@ -58,6 +62,7 @@ export interface MachineRecord {
   readonly lastSeenAt: DateTime.Utc | null;
   readonly lastDiscoveryAt: DateTime.Utc | null;
   readonly lastStatusAt: DateTime.Utc | null;
+  readonly sessionCollection: ReadonlyArray<SessionCollection>;
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
@@ -77,6 +82,7 @@ const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
+const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
 const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
 
 function toSaved(choice: MachineIconChoice) {
@@ -104,6 +110,7 @@ export class MachineStore extends Context.Service<
       readonly info: MachineInfo;
       readonly discoveryRoots: ReadonlyArray<string>;
       readonly pairedAt: DateTime.Utc;
+      readonly owner: UserId | null;
     }) => Effect.Effect<void, StorageError>;
     readonly recordConnection: (connection: {
       readonly machineId: MachineId;
@@ -152,6 +159,15 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly folder: string | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly recordCollectionCounts: (report: {
+      readonly machineId: MachineId;
+      readonly counts: ReadonlyArray<CollectionCounts>;
+    }) => Effect.Effect<void, StorageError>;
+    readonly setSessionCollection: (update: {
+      readonly machineId: MachineId;
+      readonly tool: HistoryTool;
+      readonly enabled: boolean;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly remove: (id: MachineId) => Effect.Effect<void, StorageError | MachineNotFound>;
   }
 >()("fleetfrog/MachineStore") {
@@ -178,6 +194,10 @@ export class MachineStore extends Context.Service<
               lastSeenAt: row.last_seen_at,
               lastDiscoveryAt: row.last_discovery_at,
               lastStatusAt: row.last_status_at,
+              sessionCollection: HistoryTool.literals.map((tool) => ({
+                tool,
+                enabled: !row.uncollected_tools.includes(tool),
+              })),
             })),
           ),
         );
@@ -225,7 +245,12 @@ export class MachineStore extends Context.Service<
             discovery_roots_json: encodeRoots(machine.discoveryRoots),
             paired_at: DateTime.formatIso(machine.pairedAt),
           })}`;
-        }),
+          yield* sql`update machines set owner = (${
+            machine.owner === null
+              ? sql`select id from users where role = 'admin' order by created_at, id limit 1`
+              : sql`select id from users where id = ${machine.owner}`
+          }) where id = ${machine.id}`;
+        }, sql.withTransaction),
         recordConnection: Effect.fn("MachineStore.recordConnection")(function* ({
           machineId,
           info,
@@ -335,6 +360,20 @@ export class MachineStore extends Context.Service<
             machineId,
             sql`update machines set archive_folder = ${folder} where id = ${machineId} returning id`,
           ),
+        ),
+        recordCollectionCounts: Effect.fn("MachineStore.recordCollectionCounts")(
+          ({ machineId, counts }) =>
+            sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)} where id = ${machineId}`,
+          Effect.asVoid,
+        ),
+        setSessionCollection: Effect.fn("MachineStore.setSessionCollection")(
+          ({ machineId, tool, enabled }) =>
+            updateOne(
+              machineId,
+              enabled
+                ? sql`update machines set uncollected_tools = array_remove(uncollected_tools, ${tool}) where id = ${machineId} returning id`
+                : sql`update machines set uncollected_tools = array_append(array_remove(uncollected_tools, ${tool}), ${tool}) where id = ${machineId} returning id`,
+            ),
         ),
         remove: Effect.fn("MachineStore.remove")((machineId) =>
           updateOne(machineId, sql`delete from machines where id = ${machineId} returning id`),

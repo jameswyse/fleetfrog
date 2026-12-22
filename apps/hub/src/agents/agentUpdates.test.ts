@@ -31,6 +31,7 @@ const connectStudio = Effect.fnUntraced(function* (options: {
   const sessions = yield* AgentSessions;
 
   yield* machines.create({
+    owner: null,
     id: studio,
     tokenHash: "hash",
     info: {
