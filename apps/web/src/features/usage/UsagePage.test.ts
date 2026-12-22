@@ -16,6 +16,7 @@ import { testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
+import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { money, percent, wholeNumber } from "./usageLabels.ts";
@@ -76,21 +77,16 @@ const RoutedUsage = Html.component({
   view: (h, route) => UsageView(h, { props: { owner: "tester", route } }),
 });
 
-const openPage = Effect.fnUntraced(function* (
-  read: (args: {
-    readonly by: UsageGrouping;
-    readonly project?: string | null;
-  }) => Effect.Effect<Omit<UsagePeriod, "scope">, ClientError>,
+const openRoute = Effect.fnUntraced(function* (
+  route: typeof UsageRoute.Type,
+  usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
 ) {
   const preferences = yield* testPreferences;
-  const route = AppRoute.Usage();
   const history = Router.memoryHistory(AppRoute.print(route));
 
   const context = yield* Layer.build(
     Layer.mergeAll(
-      ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
-        Effect.map(read({ by, ...scope }), (period) => ({ ...period, scope })),
-      ),
+      usage,
       ReadLimits.toLayer(() => Effect.succeed([])),
       LiveProjects.toLayer(() => Stream.make(orchard).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
@@ -103,6 +99,19 @@ const openPage = Effect.fnUntraced(function* (
 
   return { play, history, saves: preferences.saves };
 });
+
+const openPage = (
+  read: (args: {
+    readonly by: UsageGrouping;
+    readonly project?: string | null;
+  }) => Effect.Effect<Omit<UsagePeriod, "scope">, ClientError>,
+) =>
+  openRoute(
+    AppRoute.Usage(),
+    ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+      Effect.map(read({ by, ...scope }), (period) => ({ ...period, scope })),
+    ),
+  );
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
@@ -292,6 +301,35 @@ test(
 
       yield* play.change(HtmlLocator.role("combobox", { name: "Time range" }), "week");
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an empty report dims while a filter is removed, until the new report arrives",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.UTC(2026, 3, 1));
+      const hub = yield* testSessionHub;
+
+      const { play } = yield* openRoute(
+        AppRoute.Usage({ search: { agent: "codex" } }),
+        ReadUsage.layer.pipe(Layer.provide(hub.layer)),
+      );
+
+      const outdated = Locator.attr("aria-busy", "true");
+
+      yield* play.expect(Locator.text("No usage matches these filters")).toExist();
+      assert.equal(play.root.query(outdated), undefined);
+
+      const { release } = yield* hub.hold("Usage");
+      yield* play.click(button("Clear filters"));
+      yield* play
+        .expect(Locator.text("No usage in this period").pipe(Locator.inside(outdated)))
+        .toExist();
+
+      yield* release;
+      yield* play.expect(outdated).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

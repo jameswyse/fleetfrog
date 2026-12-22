@@ -205,7 +205,7 @@
     outline-offset: 2px;
   }
 
-  h1:focus-visible {
+  h1[autofocus]:focus-visible {
     outline: none;
   }
 
