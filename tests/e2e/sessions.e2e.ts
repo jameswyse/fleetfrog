@@ -94,13 +94,12 @@ testOwner(
 
     await link(screen, "Settings").click();
     await link(screen, "Sessions").last().click();
-    const codex = screen.getByRole("checkbox", { name: "Collect Codex sessions on E2E machine" });
-    await expect(screen.getByRole("row", { name: /E2E machine/ })).toContainText("1 collected");
+    const collected = screen.getByRole("row").filter({ hasText: "1 collected" });
+    const codex = collected.getByRole("checkbox", { name: /Codex/ });
     await codex.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
     await expect(codex).not.toBeChecked();
-    await expect(screen.getByRole("row", { name: /E2E machine/ })).toContainText("1 collected");
     await link(screen, "Sessions").first().click();
     await session.click();
 

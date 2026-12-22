@@ -17,6 +17,7 @@ const Message = UiSchema.TaggedEnum({
 class SaveCollection extends Command.Service<SaveCollection>()("web/SaveCollection", {
   args: { machineId: MachineId, tool: HistoryTool, enabled: Schema.Boolean },
   success: Message,
+  mode: "switch",
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -51,8 +52,7 @@ export const CollectionSwitch = Html.component({
         $.set({ chosen: enabled, state: SaveState.Saving() }).run(
           SaveCollection.make({ machineId: $.props.machineId, tool: $.props.tool, enabled }),
         ),
-      ReceivedSetting: ($) =>
-        $.model.state._tag === "Saving" ? $.model : $.evolve({ chosen: null }),
+      ReceivedSetting: ($) => $.evolve({ chosen: null }),
       FinishedSaving: ($, { state }) =>
         $.set({ chosen: state._tag === "Failed" ? null : $.model.chosen, state }),
     },

@@ -194,6 +194,7 @@ test("[deterministic] regular user can use repositories but cannot open administ
     0,
   );
 
+  await app.open("/repos");
   await screen
     .getByRole("navigation", { name: "Main", exact: true })
     .getByRole("link", { name: "Settings", exact: true })

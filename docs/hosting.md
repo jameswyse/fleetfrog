@@ -198,6 +198,8 @@ With the previous host offline, restrict the proxy to the owner and block the ag
 
 Before allowing agents to reconnect, verify the agent TLS certificate and trusted inventory. [Update the retained agents](#update-the-agents) to match the recovered hub release or source revision. Keep the agent port blocked until the binaries match. If only the IP address changed, point the existing dashboard hostname at the recovery host. Agents always use TCP 17421 on the dashboard hostname. Forward that port to the restored TLS listener and allow connections from the reviewed machines. Confirm they can reach the listener before replacing any pairing.
 
+The restore also returns **Settings › Sessions** to the choices in the backup, and a replacement pairing starts with every agent collected. Turn off each agent you turned off since the backup before you unblock the agent port. After replacing a pairing, turn off the same agents on the new machine before you start its service.
+
 If the hostname changed, keep the old endpoint offline. Verify the new dashboard address and certificate before removing obsolete pairings. Stop each affected v1 agent. In its original account, restore the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings it ran with. Check that they select the intended v1 pairing.
 
 Create a code in **Fleet › Add machine** and run the pairing command with the installed binary in that shell. This replaces that instance's pairing and assigns it a new machine ID. Resume the original service or run `fleetfrog run` in that shell. The generated service does not carry a custom `FLEETFROG_CONFIG_DIR`.

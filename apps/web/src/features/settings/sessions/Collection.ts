@@ -46,16 +46,16 @@ function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
     return null;
   }
 
+  const reason = machine.connection.capabilities.policyReadable
+    ? "Stopped on the machine. To allow it, run "
+    : "The policy file on this machine can’t be read. To replace it, run ";
+
   return h.span
     .class("mt-0.5 block font-normal text-ink-muted")
     .children(
       ...(agentBehindHub(machine, hubVersion)
         ? ["Update its agent to collect sessions."]
-        : [
-            "Stopped on the machine. To allow it, run ",
-            h.code.children("fleetfrog allow sessions"),
-            " there.",
-          ]),
+        : [reason, h.code.children("fleetfrog allow sessions"), " there."]),
     );
 }
 
@@ -64,6 +64,7 @@ export const Collection = Html.component({
   props: Schema.Struct({ owner: Schema.String }),
   model: Schema.Null,
   message: Schema.Never,
+  restore: false,
   queries: {
     fleet: fleetQuery,
     counts: { query: CountCollection, args: ({ props }) => ({ owner: props.owner }) },
@@ -84,11 +85,13 @@ export const Collection = Html.component({
 
       return SettingsSection(h, {
         title: "Collection",
-        ...(AsyncResult.isFailure(h.queries.counts) && {
-          status: h.p
-            .class("text-sm text-danger")
-            .children("Couldn’t count the collected sessions. Retrying…"),
-        }),
+        status: h.p
+          .attr("role", "status")
+          .class("text-sm text-danger")
+          .children(
+            AsyncResult.isFailure(h.queries.counts) &&
+              "Couldn’t count the collected sessions. Retrying…",
+          ),
         children: [
           SettingsRow(h, {
             title: "Machines and agents",
@@ -135,16 +138,13 @@ export const Collection = Html.component({
                           .class(cell)
                           .children(
                             CollectionSwitch(h, {
+                              key: `${machine.id}:${tool}`,
                               props: {
                                 machineId: machine.id,
                                 tool,
                                 enabled,
                                 label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
-                                count: collectedText(counts, {
-                                  machine: machine.id,
-                                  tool,
-                                  enabled,
-                                }),
+                                count: collectedText(counts, { machine: machine.id, tool }),
                               },
                             }),
                           ),

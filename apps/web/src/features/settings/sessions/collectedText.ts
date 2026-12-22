@@ -13,27 +13,15 @@ export const CollectedSessions = Schema.Struct({
 
 export function collectedText(
   counts: typeof CollectedSessions.Type | null,
-  {
-    machine,
-    tool,
-    enabled,
-  }: { readonly machine: MachineId; readonly tool: HistoryTool; readonly enabled: boolean },
+  { machine, tool }: { readonly machine: MachineId; readonly tool: HistoryTool },
 ) {
-  const report = counts?.reported
-    .find((reported) => reported.machine === machine)
-    ?.counts.find((count) => count.tool === tool);
+  const reported = counts?.reported
+    .find((report) => report.machine === machine)
+    ?.counts.some((count) => count.tool === tool);
 
   const held = (counts?.held ?? [])
     .filter((count) => count.machine === machine && count.tool === tool)
     .reduce((total, { sessions }) => total + sessions, 0);
 
-  const missing = enabled && report ? report.found - report.collected : 0;
-
-  if (held === 0 && missing === 0) {
-    return report ? "None found" : null;
-  }
-
-  const collected = `${held.toLocaleString()} collected`;
-
-  return missing > 0 ? `${collected}, ${missing.toLocaleString()} not collected` : collected;
+  return held === 0 && !reported ? null : `${held.toLocaleString()} collected`;
 }

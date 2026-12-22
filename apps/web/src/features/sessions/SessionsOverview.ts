@@ -16,7 +16,7 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
-import { toolClass, ViewMenu } from "../overview/overviewMenus.ts";
+import { ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
 import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
@@ -394,12 +394,8 @@ export const SessionsOverview = Html.component({
                   h.p
                     .class("max-w-md")
                     .children(
-                      "FleetFrog collects Codex and Claude Code sessions from every paired machine. New ones appear here.",
+                      "Codex and Claude Code sessions appear here once a machine collects them. An admin chooses what each machine collects in Settings › Sessions.",
                     ),
-                  h.a
-                    .attr("href", AppRoute.SessionSettings.href())
-                    .class(toolClass(false))
-                    .children("See session settings"),
                 )),
         more._tag !== "End" &&
           h.div
