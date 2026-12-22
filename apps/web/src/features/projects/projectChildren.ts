@@ -1,7 +1,9 @@
 import { Component } from "effect/ui";
 
 import { AppRoute } from "#/app/routes.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
+import { UsageSummary } from "../usage/UsageSummary.ts";
 import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
@@ -12,7 +14,11 @@ import { ReferenceEditor } from "./ReferenceEditor.ts";
 import { RepositoryEditor } from "./RepositoryEditor.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 
-export function projectChildren(model: Model, route: ProjectsRoute, snapshot: Snapshot | null) {
+export function projectChildren(
+  model: Model,
+  { owner, route }: { readonly owner: string; readonly route: ProjectsRoute },
+  snapshot: Snapshot | null,
+) {
   const { page, target } = model;
   const overview = overviewRoute(model, route);
   const projectId = namedProject(route);
@@ -24,7 +30,7 @@ export function projectChildren(model: Model, route: ProjectsRoute, snapshot: Sn
 
   return {
     overview: Component.child(ProjectsOverview, {
-      props: { ...common, route: overview, shown: route._tag === "Projects" },
+      props: { ...common, owner, route: overview, shown: route._tag === "Projects" },
       onEmit: (event) => event,
     }),
     sidebar:
@@ -33,6 +39,7 @@ export function projectChildren(model: Model, route: ProjectsRoute, snapshot: Sn
         props: {
           snapshot,
           projectId,
+          owner,
           overviewUrl: AppRoute.print(overview),
           blocked: blocked || page._tag !== "Browse",
         },
@@ -43,6 +50,16 @@ export function projectChildren(model: Model, route: ProjectsRoute, snapshot: Sn
       Component.child(ProjectLinks, {
         props: { ...common, projectId, managing: model.managing },
         onEmit: (event) => event,
+      }),
+    usage:
+      projectId !== null &&
+      Component.child(UsageSummary, {
+        key: projectId,
+        props: {
+          owner,
+          of: { project: ProjectId.make(projectId) },
+          titleClass: "font-semibold",
+        },
       }),
     details:
       (page._tag === "Create" || page._tag === "Details") &&

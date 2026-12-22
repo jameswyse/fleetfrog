@@ -1,10 +1,10 @@
 import { AppRoute } from "#/app/routes.ts";
+import { forwardLink } from "#/ui/forwardLink.ts";
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon } from "#/ui/Icon.ts";
 
 import { CellContent, problemTones, problemWords } from "../repositories/CellContent.ts";
 import { cellFor } from "../repositories/cellSummary.ts";
-import { forwardLink } from "./MachineNotices.ts";
 
 import type { Html } from "effect/ui/html";
 

@@ -49,6 +49,7 @@ test(
       const play = yield* HtmlPlay.make(MachineSidebar, {
         machineId: machine.id,
         tab: "repos",
+        owner: null,
         overviewUrl,
       });
 
@@ -71,6 +72,7 @@ test(
       const play = yield* HtmlPlay.make(MachineSidebar, {
         machineId: nas.id,
         tab: undefined,
+        owner: null,
         overviewUrl,
       });
 
@@ -79,11 +81,11 @@ test(
       yield* play.click(group);
       assert.equal(play.root.query(link("nas")), undefined);
 
-      play.root.setProps({ machineId: machine.id, tab: undefined, overviewUrl });
+      play.root.setProps({ machineId: machine.id, tab: undefined, owner: null, overviewUrl });
       yield* TestHost.settle;
       yield* play.expect(link("nas")).toBeAbsent();
 
-      play.root.setProps({ machineId: nas.id, tab: undefined, overviewUrl });
+      play.root.setProps({ machineId: nas.id, tab: undefined, owner: null, overviewUrl });
       yield* TestHost.settle;
       yield* play.expect(link("nas")).toExist();
     }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(value))))),
@@ -97,6 +99,7 @@ test(
       const play = yield* HtmlPlay.make(MachineSidebar, {
         machineId: machine.id,
         tab: undefined,
+        owner: null,
         overviewUrl,
       });
 
@@ -117,6 +120,7 @@ test(
       const play = yield* HtmlPlay.make(MachineSidebar, {
         machineId: null,
         tab: undefined,
+        owner: null,
         overviewUrl,
       });
 

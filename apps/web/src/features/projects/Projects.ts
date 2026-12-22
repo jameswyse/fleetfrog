@@ -109,8 +109,8 @@ export const Projects = Html.component({
     },
   },
 
-  children: ({ model, props: { route }, queries }) =>
-    projectChildren(model, route, snapshotOf(queries.projects)),
+  children: ({ model, props, queries }) =>
+    projectChildren(model, props, snapshotOf(queries.projects)),
 })
   .make({
     init: ($) =>
@@ -433,6 +433,7 @@ export const Projects = Html.component({
           overview: h.children.overview(),
           sidebar: h.children.sidebar(),
           links: h.children.links(),
+          usage: h.children.usage(),
           editor:
             h.children.details() ??
             h.children.reference() ??

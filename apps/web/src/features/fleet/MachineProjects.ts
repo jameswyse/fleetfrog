@@ -4,12 +4,12 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { forwardLink } from "#/ui/forwardLink.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { sectionTitle } from "./MachineFacts.ts";
-import { forwardLink } from "./MachineNotices.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
 

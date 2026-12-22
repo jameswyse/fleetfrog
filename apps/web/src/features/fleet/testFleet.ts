@@ -120,7 +120,7 @@ export const testPreferences = Effect.gen(function* () {
     }),
   );
 
-  return { layer, saves, outcome };
+  return { layer, state, saves, outcome };
 });
 
 const unchangedPreferences = Layer.unwrap(Effect.map(testPreferences, ({ layer }) => layer));

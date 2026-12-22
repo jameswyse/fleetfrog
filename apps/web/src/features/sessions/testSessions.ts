@@ -8,8 +8,10 @@ import {
   CurrentCaller,
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
+
+import { usageCosting } from "../usage/testUsage.ts";
 
 import type {
   ConversationEntry,
@@ -66,6 +68,11 @@ const said = (ordinal: number, kind: "user" | "assistant", text: string): Conver
   length: text.length,
 });
 
+export const longReply = {
+  ordinal: 504,
+  text: "# Fitting the pump\n\n" + "- Tighten the clamp.\n".repeat(600),
+};
+
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
   { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2 },
@@ -104,6 +111,7 @@ export const testSessionHub = Effect.gen(function* () {
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
+  const usage = yield* Ref.make(usageCosting({}));
   const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
@@ -162,7 +170,11 @@ export const testSessionHub = Effect.gen(function* () {
       IssueReader: unexpected,
       Update: unexpected,
       Revoke: unexpected,
-      Usage: unexpected,
+      Usage: answer("Usage", () =>
+        Effect.flatMap(Ref.get(signedOut), (denied) =>
+          denied ? Effect.fail(new Denied()) : Ref.get(usage),
+        ),
+      ),
       Limits: unexpected,
       Session: unexpected,
       Permit: unexpected,
@@ -202,12 +214,16 @@ export const testSessionHub = Effect.gen(function* () {
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
       ),
-      Event: answer("Event", ({ session, ordinal }) =>
-        Effect.map(open(session), () => ({
-          kind: "result",
-          body: `Sent. Order 81 from event ${ordinal}`,
-          length: 32,
-        })),
+      Event: answer("Event", ({ session, ordinal, offset }) =>
+        Effect.map(open(session), () =>
+          ordinal === longReply.ordinal
+            ? {
+                kind: "assistant",
+                body: longReply.text.slice(offset, offset + windowSize),
+                length: longReply.text.length,
+              }
+            : { kind: "result", body: `Sent. Order 81 from event ${ordinal}`, length: 32 },
+        ),
       ),
       Search: answer("Search", ({ session = pumpSession }) =>
         Effect.map(open(session), ({ project, tool }) => ({
@@ -253,6 +269,7 @@ export const testSessionHub = Effect.gen(function* () {
 
   return {
     requests,
+    usage,
     hold,
     refuse: Ref.set(signedOut, true),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),

@@ -13,6 +13,7 @@ import {
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
+import { CostCell } from "../usage/CostCell.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
 
 import type { View } from "effect/ui";
@@ -20,6 +21,7 @@ import type { Html } from "effect/ui/html";
 
 import type { ProjectColumn, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
+import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { OverviewProject } from "./projectsView.ts";
 
 export const overviewColumns = [
@@ -27,6 +29,7 @@ export const overviewColumns = [
   { column: "machines", label: "Machines" },
   { column: "services", label: "Services" },
   { column: "activity", label: "Last commit" },
+  { column: "cost", label: "Cost" },
 ] as const satisfies ReadonlyArray<OverviewColumn<ProjectColumn>>;
 
 const shownMachines = 3;
@@ -190,7 +193,11 @@ function activityCell<M>(
     );
 }
 
-export function projectRow<M>(h: Html.H<M>, item: OverviewProject, view: ProjectsView) {
+export function projectRow<M>(
+  h: Html.H<M>,
+  item: OverviewProject,
+  { view, costs }: { view: ProjectsView; costs: RecentCosts | null },
+) {
   const { projectId } = item.project;
   const { compact, hiddenColumns } = view;
 
@@ -199,6 +206,7 @@ export function projectRow<M>(h: Html.H<M>, item: OverviewProject, view: Project
     machines: () => machinesCell(h, item),
     services: () => servicesCell(h, item),
     activity: () => activityCell(h, item, compact),
+    cost: () => CostCell(h, { costs, id: projectId, compact }),
   } satisfies Record<ProjectColumn, () => View.Content<M>>;
 
   return OverviewRow(h, {
