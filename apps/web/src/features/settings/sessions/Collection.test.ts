@@ -17,8 +17,6 @@ import { testSessionHub } from "../../sessions/testSessions.ts";
 import { Collection } from "./Collection.ts";
 import { CollectionSwitch } from "./CollectionSwitch.ts";
 
-import type { RpcMessage } from "effect/rpc";
-
 const label = "Collect Codex sessions on studio";
 const box = HtmlLocator.role("checkbox", { name: label });
 
@@ -56,7 +54,7 @@ test(
 );
 
 test(
-  "a switch changed twice says it saved only once the hub has the second choice",
+  "a switch keeps its first choice until the hub has it, so two changes can't arrive out of order",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, sent, write } = yield* controlledHub;
@@ -69,20 +67,15 @@ test(
         count: null,
       }).pipe(Effect.provide(yield* Layer.build(hub)));
 
-      const reply = (id: RpcMessage.RequestId) =>
-        write({ _tag: "Exit", clientId: 0, requestId: id, exit: Exit.void }).pipe(
-          Effect.andThen(TestHost.settle),
-        );
-
       yield* play.change(box, { checked: false });
       yield* play.change(box, { checked: true });
-      const first = yield* Queue.take(sent);
-      const second = yield* Queue.take(sent);
-      yield* reply(first.id);
-      assert.equal(play.root.query(Locator.text("Saved")), undefined);
-      yield* reply(second.id);
-      assert(play.root.query(Locator.text("Saved")));
-      assert.equal(HtmlLocator.checked(play.root.get(box)), true);
+      assert.equal(HtmlLocator.checked(play.root.get(box)), false);
+      const request = yield* Queue.take(sent);
+      assert.equal(yield* Queue.size(sent), 0);
+      yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: Exit.void });
+      yield* TestHost.settle;
+      yield* play.change(box, { checked: true });
+      assert.match((yield* Queue.take(sent)).payload, { enabled: true });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
