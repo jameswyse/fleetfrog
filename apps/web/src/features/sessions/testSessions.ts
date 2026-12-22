@@ -1,4 +1,4 @@
-import { Effect, Layer, Ref, Stream } from "effect";
+import { Deferred, Effect, Layer, Ref, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
 
 import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -100,15 +100,31 @@ const unexpected = () => Effect.die("Unexpected request");
 export const testSessionHub = Effect.gen(function* () {
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
+  const signedOut = yield* Ref.make(false);
+  const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
-    <Payload, A>(tag: string, run: (payload: Payload) => Effect.Effect<A, Denied>) =>
+    <Payload, A, E>(tag: string, run: (payload: Payload) => Effect.Effect<A, E>) =>
     (payload: Payload) =>
       Effect.suspend(() => {
         requests.push({ tag, payload });
+        const gate = held.get(tag);
 
-        return run(payload);
+        return gate === undefined
+          ? run(payload)
+          : Deferred.await(gate).pipe(Effect.andThen(run(payload)));
       });
+
+  const hold = Effect.fnUntraced(function* (tag: string) {
+    const gate = yield* Deferred.make<void>();
+    held.set(tag, gate);
+
+    return Effect.suspend(() => {
+      held.delete(tag);
+
+      return Deferred.succeed(gate, undefined);
+    });
+  });
 
   const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {
     const gone = yield* Ref.get(purged);
@@ -147,7 +163,13 @@ export const testSessionHub = Effect.gen(function* () {
       Session: unexpected,
       Permit: unexpected,
       Receipts: unexpected,
-      PurgeCount: () => Effect.map(Ref.get(purged), ({ length }) => length),
+      PurgeCount: Effect.fnUntraced(function* () {
+        if (yield* Ref.get(signedOut)) {
+          return yield* new Denied();
+        }
+
+        return (yield* Ref.get(purged)).length;
+      }),
       Sessions: answer("Sessions", ({ text }) =>
         Effect.map(visible, (items) => ({
           sessions:
@@ -226,6 +248,8 @@ export const testSessionHub = Effect.gen(function* () {
 
   return {
     requests,
+    hold,
+    refuse: Ref.set(signedOut, true),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(
       OwnerClient,

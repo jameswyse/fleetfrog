@@ -226,6 +226,29 @@ test(
 );
 
 test(
+  "text search covers messages and tools but not working folders",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [session] = yield* record([
+        { events: [{ kind: "context", body: "/pond" }, say("The pond is full")] },
+        { events: [say("Nothing to report")] },
+      ]);
+
+      const text = "pond";
+      const { sessions } = yield* reader.client("Sessions", { text });
+      assert.match(sessions, [{ session, match: { ordinal: 2 } }]);
+
+      for (const search of [{ text }, { text, session }]) {
+        const { hits } = yield* reader.client("Search", search);
+        assert.match(hits, [{ session, ordinal: 2 }]);
+      }
+    }),
+  ),
+);
+
+test(
   "text search ignores case, treats wildcards literally and counts characters to the match",
   liveEffect(() =>
     Effect.gen(function* () {

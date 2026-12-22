@@ -190,6 +190,8 @@ test(
           },
           { ordinal: 7, ...call, result: 11 },
           { ordinal: 8, ...call, result: 9 },
+          { ordinal: 9, kind: "result" },
+          { ordinal: 11, kind: "result" },
           { ordinal: 12, ...call, result: null },
           { ordinal: 13, ...call, result: null },
           { ordinal: 14, kind: "result" },

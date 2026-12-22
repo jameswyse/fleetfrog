@@ -13,11 +13,18 @@ test("session positions fit the record ordinal", () => {
 });
 
 test("search cursors name a start, session and event", () => {
-  const search = { _tag: "Search", text: "_%" };
+  const search = { _tag: "Search", text: "_%_" };
   const start = "2026-09-01T00:00:00.000Z";
   assert(valid({ ...search, before: `${start}/${session}/12` }));
   assert(valid({ ...search, before: `/${session}/0` }));
   assert(!valid({ ...search, before: `${start}/${session}` }));
   assert(!valid({ ...search, before: `yesterday/${session}/12` }));
   assert(!valid({ ...search, before: "12" }));
+});
+
+test("search text has at least three characters", () => {
+  for (const _tag of ["Search", "Sessions", "SessionCounts"]) {
+    assert(valid({ _tag, text: "pum" }));
+    assert(!valid({ _tag, text: "pu" }));
+  }
 });

@@ -2,6 +2,7 @@ import { Redacted } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import { startedBetween } from "./sessionDates.ts";
+import { isSearchable } from "./sessionQueries.ts";
 import { sessionFilter, sessionPlaces, type SessionPlaces } from "./sessionsView.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
@@ -28,18 +29,17 @@ export function loadedPlaces(result: AsyncResult.AsyncResult<Snapshot | null, un
     : null;
 }
 
-const isBlank = (text: typeof SearchText.Type) => Redacted.value(text).trim() === "";
+export const noText = Redacted.make("");
 
-const noText = Redacted.make("");
-
-export const typedArgs = ({ text }: SessionListing) => (isBlank(text) ? undefined : { text });
+export const typedArgs = ({ text }: SessionListing) => (isSearchable(text) ? { text } : undefined);
 
 export const settled = (
   listing: SessionListing,
   typed: AsyncResult.AsyncResult<typeof SearchText.Type, unknown>,
 ): SessionListing => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
 
-const wholeSessions = (text: typeof SearchText.Type) => (isBlank(text) ? { subagents: false } : {});
+const wholeSessions = (text: typeof SearchText.Type) =>
+  isSearchable(text) ? {} : { subagents: false };
 
 export function countArgs(
   { owner, route, text, purges }: SessionListing,

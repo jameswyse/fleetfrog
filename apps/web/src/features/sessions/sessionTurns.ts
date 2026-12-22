@@ -24,7 +24,15 @@ const sameGroup = (left: Step, right: Step) => (left.kind === "setup") === (righ
 export function sessionTurns(entries: ReadonlyArray<ConversationEntry>): ReadonlyArray<Turn> {
   const turns: Array<{ start: number; prompt: Message | null; blocks: Array<Block> }> = [];
 
+  const shownWithCall = new Set(
+    entries.map((entry) => (entry.kind === "call" ? entry.result : null)),
+  );
+
   for (const entry of entries) {
+    if (entry.kind === "result" && shownWithCall.has(entry.ordinal)) {
+      continue;
+    }
+
     if (isMessage(entry) && entry.kind === "user") {
       turns.push({ start: entry.ordinal, prompt: entry, blocks: [] });
       continue;
@@ -68,8 +76,11 @@ export function anchorOf(turns: ReadonlyArray<Turn>, ordinal: number) {
     ),
   ]);
 
-  return (anchors.find(({ holds }) => holds) ?? anchors.findLast(({ anchor }) => anchor <= ordinal))
-    ?.anchor;
+  return (
+    anchors.find(({ holds }) => holds) ??
+    anchors.findLast(({ anchor }) => anchor <= ordinal) ??
+    anchors[0]
+  )?.anchor;
 }
 
 export function promptAt(prompts: SessionOutline["prompts"], ordinal: number) {

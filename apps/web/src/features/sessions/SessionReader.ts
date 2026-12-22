@@ -21,6 +21,7 @@ import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
 import { SessionOptions } from "./SessionOptions.ts";
 import {
   FindInSession,
+  isSearchable,
   ListSessions,
   ReadConversation,
   ReadOutline,
@@ -41,7 +42,7 @@ export type SessionRoute = typeof SessionRoute.Type;
 const Message = UiSchema.TaggedEnum({
   Outlined: { events: Count },
   Loaded: {},
-  Opened: { at: Count },
+  Opened: { at: Count, keepFocus: Schema.Boolean },
   ChangedPlace: {},
   RequestedMore: {},
   ToggledPrompts: {},
@@ -56,13 +57,17 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumF
 const whole = new Intl.NumberFormat();
 const started = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-const scrollTo = (ordinal: number) =>
-  [
-    HtmlCommand.scrollIntoView(conversationEvent.at(ordinal), () => Component.noop, {
-      block: "start",
-    }),
-    HtmlCommand.focus(conversationEvent.at(ordinal), () => Component.noop, { preventScroll: true }),
-  ] as const;
+const heading = Html.ref("Session title", "h1");
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+
+function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
+  const event = conversationEvent.at(ordinal);
+  const scroll = HtmlCommand.scrollIntoView(event, () => Component.noop, { block: "start" });
+
+  return keepFocus
+    ? [scroll]
+    : [scroll, HtmlCommand.focus(event, () => Component.noop, { preventScroll: true })];
+}
 
 const pageTool =
   "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
@@ -85,6 +90,10 @@ function loadedPlace(conversation: Conversation | null, start: number | null, at
 
 function valueOf<A>(result: AsyncResult.AsyncResult<A, unknown>) {
   return AsyncResult.isSuccess(result) ? result.value : null;
+}
+
+function settledValue<A>(result: AsyncResult.AsyncResult<A, unknown>) {
+  return result.waiting ? null : valueOf(result);
 }
 
 function describeMatches({
@@ -126,6 +135,7 @@ export const SessionReader = Html.component({
     start: Schema.NullOr(Count),
     events: Schema.NullOr(Count),
     locating: Schema.Boolean,
+    keepFocus: Schema.Boolean,
     listed: Schema.Boolean,
     notice: Schema.String,
   }),
@@ -159,7 +169,7 @@ export const SessionReader = Html.component({
     found: {
       query: FindInSession,
       args: ({ props: { owner, purges, route, text } }) =>
-        purges === null || Redacted.value(text).trim() === ""
+        purges === null || !isSearchable(text)
           ? undefined
           : { owner, purges, session: route.params.session, text },
     },
@@ -170,13 +180,12 @@ export const SessionReader = Html.component({
       start: props.route.search.at === undefined ? 0 : null,
       events: null,
       locating: props.route.search.at !== undefined,
+      keepFocus: false,
       listed: false,
       notice: "",
     }),
     onPropsChange: ({ route }, previous) =>
-      route.search.at !== undefined && route.search.at !== previous.route.search.at
-        ? Message.ChangedPlace()
-        : undefined,
+      route.search.at === previous.route.search.at ? undefined : Message.ChangedPlace(),
     update: {
       Outlined: ($, { events }) => {
         const outline = valueOf($.queries.outline);
@@ -188,7 +197,11 @@ export const SessionReader = Html.component({
           ...(start === null && outline !== null && { start: startFor(outline.prompts, at ?? 0) }),
         });
 
-        return known === null || known === events ? next : next.run(refreshReader.make({}));
+        if (known === null) {
+          return at === undefined ? next.run(focusHeading) : next;
+        }
+
+        return known === events ? next : next.run(refreshReader.make({}));
       },
       Loaded: ($) => {
         const { at } = $.props.route.search;
@@ -201,25 +214,36 @@ export const SessionReader = Html.component({
         const place = loadedPlace(conversation.value, $.model.start, at);
 
         if (place !== null) {
-          return $.evolve({ locating: false }).run(...scrollTo(place));
+          return $.evolve({ locating: false }).run(...show(place, $.model));
         }
 
-        return conversation.value.more._tag === "Available"
+        const { more } = conversation.value;
+
+        if (more._tag === "Loading") {
+          return $.model;
+        }
+
+        return more._tag === "Available"
           ? $.loadMore("conversation")
           : $.evolve({ locating: false });
       },
       ChangedPlace: ($) => {
-        const { at = 0 } = $.props.route.search;
-        const place = loadedPlace(valueOf($.queries.conversation), $.model.start, at);
+        const { at } = $.props.route.search;
+
+        if (at === undefined) {
+          return $.evolve({ start: 0, locating: false }).run(focusHeading);
+        }
+
+        const place = loadedPlace(settledValue($.queries.conversation), $.model.start, at);
         const outline = valueOf($.queries.outline);
 
         return place === null
           ? $.evolve({ start: outline && startFor(outline.prompts, at), locating: true })
-          : $.evolve({ locating: false }).run(...scrollTo(place));
+          : $.evolve({ locating: false }).run(...show(place, $.model));
       },
-      Opened: ($, { at }) => {
+      Opened: ($, { at, keepFocus }) => {
         const { route } = $.props;
-        const next = $.evolve({ listed: false });
+        const next = $.evolve({ listed: false, keepFocus });
 
         if (route.search.at !== at) {
           return next.run(
@@ -227,9 +251,9 @@ export const SessionReader = Html.component({
           );
         }
 
-        const place = loadedPlace(valueOf($.queries.conversation), $.model.start, at);
+        const place = loadedPlace(settledValue($.queries.conversation), $.model.start, at);
 
-        return place === null ? next : next.run(...scrollTo(place));
+        return place === null ? next : next.run(...show(place, { keepFocus }));
       },
       RequestedMore: ($) => $.loadMore("conversation"),
       ToggledPrompts: ($) => $.evolve({ listed: !$.model.listed }),
@@ -297,6 +321,7 @@ export const SessionReader = Html.component({
       }
 
       const { session, prompts, tokens, subagents } = outline;
+      const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
       const agent = agentNames[session.tool];
       const current = promptAt(prompts, at ?? start ?? 0);
@@ -346,7 +371,9 @@ export const SessionReader = Html.component({
           size: "compact",
           disabled: target === undefined,
           focusableWhenDisabled: true,
-          ...(target !== undefined && { onPress: Message.Opened({ at: target.ordinal }) }),
+          ...(target !== undefined && {
+            onPress: Message.Opened({ at: target.ordinal, keepFocus: true }),
+          }),
         })
           .attrs({ "aria-label": label, title: label })
           .children(Icon(h, icon));
@@ -368,6 +395,9 @@ export const SessionReader = Html.component({
         duration === null || duration < 1000 ? null : formatDuration(duration),
         plural(prompts.length, "prompt"),
         tokens === null ? null : `${compact.format(tokens)} tokens`,
+        matchedProject === null || matchedProject === session.project
+          ? null
+          : `Matched to ${projectOf(places, matchedProject).name}`,
       ].filter((fact) => fact !== null);
 
       return ListPanelLayout(h, {
@@ -420,7 +450,7 @@ export const SessionReader = Html.component({
                             type: "button",
                             "aria-current": index === current ? "true" : undefined,
                           })
-                          .on("click", Message.Opened({ at: ordinal }))
+                          .on("click", Message.Opened({ at: ordinal, keepFocus: false }))
                           .class(sidebarList.row(index === current) + " flex gap-2.5 py-2")
                           .children(
                             h.span
@@ -459,8 +489,11 @@ export const SessionReader = Html.component({
                         "Subagent. Open the session that started it",
                       ),
                   h.h1
+                    .ref(heading)
                     .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
-                    .class("line-clamp-3 text-lg leading-snug font-semibold")
+                    .class(
+                      "line-clamp-3 scroll-mt-48 lg:scroll-mt-32 text-lg leading-snug font-semibold",
+                    )
                     .children(title),
                   h.div
                     .class(
@@ -502,7 +535,7 @@ export const SessionReader = Html.component({
               .key("found")
               .attrs({ role: "group", "aria-label": "Matches in this session" })
               .class(
-                "z-[1] flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:fixed max-md:inset-x-0 max-md:mb-0 max-md:bottom-0 max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-32 md:-mx-8 md:-mt-5 md:border-b lg:top-(--app-header-height)",
+                "z-[1] flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:fixed max-md:inset-x-0 max-md:mb-0 max-md:bottom-0 max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:-mx-8 md:-mt-5 md:border-b lg:top-(--app-header-height)",
               )
               .children(
                 h.p
@@ -552,7 +585,7 @@ export const SessionReader = Html.component({
                 ),
               ),
           earlier !== undefined &&
-            Button(h, { onPress: Message.Opened({ at: earlier.ordinal }) })
+            Button(h, { onPress: Message.Opened({ at: earlier.ordinal, keepFocus: false }) })
               .key("earlier")
               .children(Icon(h, ChevronUp), "Show the previous prompt"),
           loaded === null
@@ -567,7 +600,9 @@ export const SessionReader = Html.component({
                   .children("Nothing from this session has arrived yet.")
               : h.div
                   .key("conversation")
-                  .class("max-w-4xl space-y-8")
+                  .class(
+                    "max-w-4xl space-y-8 [&_:is(button,input,[tabindex])]:scroll-mt-48 [&_:is(button,input,[tabindex])]:scroll-mb-20 lg:[&_:is(button,input,[tabindex])]:scroll-mt-32",
+                  )
                   .children(
                     sessionTurns(loaded.items).map((turn) =>
                       conversationTurn(h, turn, event, agent),

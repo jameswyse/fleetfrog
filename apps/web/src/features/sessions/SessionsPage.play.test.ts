@@ -39,7 +39,7 @@ const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Ty
   );
 
   const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
-  const { navigate } = yield* Router.Router.pipe(Effect.provide(context));
+  const { navigate, back } = yield* Router.Router.pipe(Effect.provide(context));
 
   const follow = (locator: Locator.Locator) =>
     navigate(String(play.root.get(locator).attrs?.href)).pipe(Effect.andThen(TestHost.settle));
@@ -51,7 +51,7 @@ const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Ty
 
   yield* TestHost.settle;
 
-  return { play, hub, follow, pass, address };
+  return { play, hub, follow, pass, address, back: Effect.andThen(back, TestHost.settle) };
 });
 
 const link = (name: RegExp) => HtmlLocator.role("link", { name });
@@ -102,6 +102,80 @@ test(
 
       yield* play.click(button("Show the previous prompt"));
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Back from a chosen prompt returns to the start of the session",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, back } = yield* openPage(reader());
+      yield* play.click(button(/Order the spare valves/));
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      yield* back;
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* play.expect(Locator.text("Ordered.")).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("heading", { name: /Which pump/ })).toBeFocused();
+
+      const loaded = hub.requests.filter(({ tag }) => tag === "Conversation");
+      assert.deepEqual(
+        loaded.map(({ payload }) => payload),
+        [0, 500, 0].map((from) => ({ session: pumpSession, from })),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the last prompt chosen wins when an earlier choice is still loading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address } = yield* openPage(reader(500));
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      const release = yield* hub.hold("Conversation");
+      yield* play.click(button(/^1\s*Which pump/));
+      yield* play.click(button(/Order the spare valves/));
+      yield* release;
+      yield* TestHost.settle;
+      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      yield* play.expect(Locator.text("The diaphragm pump.")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "losing access removes loaded search results and the search text",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text("Sent. Order")).toExist();
+      yield* hub.refuse;
+      yield* pass("5 seconds");
+      assert(play.root.query(Locator.text("The hub refused this request.")));
+      yield* play.expect(link(/Which pump/)).toBeAbsent();
+      yield* play.expect(searchBox).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a search waits for three characters and says so",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      const before = hub.requests.length;
+      yield* play.type(searchBox, "pu ");
+      yield* pass("300 millis");
+      assert.equal(hub.requests.length, before);
+      yield* play.expect(Locator.text("Type at least 3 characters to search.")).toExist();
+      yield* play.expect(link(/Print a lid/)).toExist();
+      yield* play.type(searchBox, "pum");
+      yield* pass("300 millis");
+      yield* play.expect(link(/Print a lid/)).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

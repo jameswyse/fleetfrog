@@ -9,6 +9,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 import {
   defaultSessionsView,
   SessionsView,
@@ -26,9 +27,18 @@ import { SaveState } from "../settings/SaveState.ts";
 import { dayName } from "./sessionDates.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { activeFacets, noFacets, sessionFilterMenu, FacetPatch } from "./sessionFilterMenu.ts";
-import { countArgs, listArgs, loadedPlaces, noPlaces, settled, typedArgs } from "./sessionList.ts";
+import {
+  countArgs,
+  listArgs,
+  loadedPlaces,
+  noPlaces,
+  noText,
+  settled,
+  typedArgs,
+} from "./sessionList.ts";
 import {
   CountSessions,
+  isSearchable,
   ListSessions,
   refreshSessions,
   SearchText,
@@ -37,7 +47,7 @@ import {
   type Day,
 } from "./sessionQueries.ts";
 import { sessionRow, sessionTableColumns } from "./sessionRow.ts";
-import { describeCounts, sessionDays, sessionFilter } from "./sessionsView.ts";
+import { describeCounts, sessionDays, sessionFilter, shownGroup } from "./sessionsView.ts";
 
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
@@ -54,6 +64,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedSearch: {},
   ClearedSearch: {},
   Filtered: { patch: FacetPatch },
+  RemovedFilter: { patch: FacetPatch },
   FoundProject: { find: Schema.String },
   ShowedAll: {},
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
@@ -67,7 +78,7 @@ type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Session search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
-const noText = Redacted.make("");
+const filterButton = Html.ref("Session filter", "button");
 
 function narrow(route: SessionsRoute, search: Router.SearchPatch<SessionsRoute>) {
   return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
@@ -173,6 +184,10 @@ export const SessionsOverview = Html.component({
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
       Filtered: ($, { patch }) => $.run(narrow($.props.route, patch)),
+      RemovedFilter: ($, { patch }) =>
+        $.run(narrow($.props.route, patch)).run(
+          HtmlCommand.focus(filterButton, () => Component.noop),
+        ),
       FoundProject: ($, { find }) => $.evolve({ find }),
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText })).run(
@@ -202,11 +217,13 @@ export const SessionsOverview = Html.component({
       const { route, text } = h.props;
       const { projects, counts, sessions, preferences } = h.queries;
       const { search } = route;
-      const { group = null } = search;
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
       const places = loadedPlaces(projects);
+      const group = shownGroup(search, places ?? noPlaces);
       const view = savedView(preferences);
       const typed = Redacted.value(text).trim();
+      const searchable = isSearchable(text);
+      const tooShort = typed !== "" && !searchable;
 
       const page = h.div.class(
         "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
@@ -235,19 +252,25 @@ export const SessionsOverview = Html.component({
       );
 
       const facets = activeFacets(search, places ?? noPlaces);
-      const narrowed = typed !== "" || facets.length > 0;
+      const narrowed = searchable || facets.length > 0;
 
       const nothing =
         day !== null && places !== null && sessionFilter(search, places, day) === null;
 
       const list = AsyncResult.isSuccess(sessions) && !nothing ? sessions.value : null;
       const more = list?.more ?? { _tag: "End" as const };
-      const searching = typed !== "" && (h.queries.typed.waiting || sessions.waiting);
+      const searching = searchable && (h.queries.typed.waiting || sessions.waiting);
 
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
         Message.ToggledMenu({ menu: name, open });
 
       const found = counted.found === null || searching ? null : plural(counted.found, "session");
+
+      const status = tooShort
+        ? `Type at least ${minSearchLength} characters to search.`
+        : searching
+          ? "Searching…"
+          : found;
 
       const sections = list === null || day === null ? [] : sessionDays(list.items, day);
 
@@ -273,6 +296,7 @@ export const SessionsOverview = Html.component({
             search,
             counts: counted,
             find,
+            triggerRef: filterButton,
             open: menu === "filter",
             onOpenChange: toggleMenu("filter"),
             onFind: (value) => Message.FoundProject({ find: value }),
@@ -298,8 +322,10 @@ export const SessionsOverview = Html.component({
         h.p
           .attr("role", "status")
           .class("sr-only")
-          .children(searching ? "Searching" : narrowed && found !== null && `${found} found`),
-        narrowed &&
+          .children(
+            tooShort || searching ? status : narrowed && found !== null && `${found} found`,
+          ),
+        (narrowed || tooShort) &&
           h.div
             .key("facets")
             .class("flex min-h-8 flex-wrap items-center gap-2 text-sm")
@@ -308,7 +334,7 @@ export const SessionsOverview = Html.component({
                 h.button
                   .key(id)
                   .attrs({ type: "button", "aria-label": `Remove filter: ${label}` })
-                  .on("click", Message.Filtered({ patch }))
+                  .on("click", Message.RemovedFilter({ patch }))
                   .class(
                     "inline-flex min-h-8 max-w-60 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[0.8125rem] hover:bg-surface-raised",
                   )
@@ -321,7 +347,7 @@ export const SessionsOverview = Html.component({
                 .key("found")
                 .attr("aria-hidden", "true")
                 .class("flex items-center gap-2 text-ink-muted tabular-nums")
-                .children(searching ? [Spinner(h), "Searching…"] : found),
+                .children(searching && Spinner(h), status),
             ),
         saved._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
@@ -362,7 +388,9 @@ export const SessionsOverview = Html.component({
                 .key("none")
                 .class(emptyPanel)
                 .children(
-                  h.p.children("No sessions match."),
+                  h.p
+                    .attr("dir", "auto")
+                    .children(searchable ? `No sessions match "${typed}".` : "No sessions match."),
                   Button(h, { onPress: Message.ShowedAll() }).children("Show all sessions"),
                 )
             : h.div

@@ -12,6 +12,7 @@ import {
   SessionId,
   SessionList,
   SessionOutline,
+  minSearchLength,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
@@ -45,10 +46,12 @@ const read = <A>(
   call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
 ) => OwnerClient.use((api) => api.request(owner, call));
 
-function phrase(text: typeof SearchText.Type) {
-  const value = Redacted.value(text).trim();
+export function isSearchable(text: typeof SearchText.Type) {
+  return Redacted.value(text).trim().length >= minSearchLength;
+}
 
-  return value === "" ? {} : { text: value };
+function phrase(text: typeof SearchText.Type) {
+  return isSearchable(text) ? { text: Redacted.value(text).trim() } : {};
 }
 
 export const Day = Schema.Struct({ today: Schema.String, zone: Schema.TimeZone });
@@ -100,7 +103,7 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
   cursor: Schema.String,
   next: ({ before }) => Option.fromNullishOr(before),
   refetchInterval: (result, { text }) =>
-    result._tag === "Success" && result.value.length === 1 && Redacted.value(text).trim() === ""
+    result._tag === "Success" && result.value.length === 1 && !isSearchable(text)
       ? "30 seconds"
       : undefined,
 }) {
@@ -125,7 +128,7 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     subagents: listed.subagents,
   },
   success: SessionCounts,
-  refetchInterval: (_, { text }) => (Redacted.value(text).trim() === "" ? "30 seconds" : undefined),
+  refetchInterval: (_, { text }) => (isSearchable(text) ? undefined : "30 seconds"),
 }) {
   static readonly layer = this.toLayer(({ owner, text, purges: _, ...during }) =>
     read(owner, (client) => client("SessionCounts", { ...during, ...phrase(text) })),

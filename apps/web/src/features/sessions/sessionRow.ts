@@ -62,16 +62,18 @@ export function incompleteNote<M>(h: Html.H<M>) {
     .children(Icon(h, TriangleAlert, "size-3.5"), "Incomplete");
 }
 
+const excerptId = (session: string) => `match-${session}`;
+
 function detail<M>(
   h: Html.H<M>,
-  { match, reply, folder, incomplete, parent }: ListedSession,
+  { session, match, reply, folder, incomplete, parent }: ListedSession,
   { text: phrase, compact }: { readonly text: typeof SearchText.Type; readonly compact: boolean },
 ) {
   if (match !== undefined) {
     const wanted = Redacted.value(phrase).trim();
 
     return h.span
-      .attr("dir", "auto")
+      .attrs({ id: excerptId(session), dir: "auto" })
       .class("block truncate text-[0.8125rem] leading-snug text-ink-muted")
       .children(
         parent !== null && "Subagent · ",
@@ -147,10 +149,7 @@ export function sessionRow<M>(
     started: () =>
       h.span
         .key("started")
-        .class(
-          overviewCell +
-            "col-span-2 text-ink-muted tabular-nums @max-machines:col-start-5 @max-machines:row-start-1 @max-machines:text-end",
-        )
+        .class(cellClass + "text-ink-muted tabular-nums")
         .children(
           started === null
             ? h.span.class("sr-only").children("Start time unknown")
@@ -164,7 +163,6 @@ export function sessionRow<M>(
   } satisfies Record<SessionColumn, () => View.Content<M>>;
 
   const shown = sessionColumns.filter((column) => !hiddenColumns.includes(column));
-  const location = shown.filter((column) => column !== "started");
 
   return OverviewRow(h, {
     id: session,
@@ -173,32 +171,31 @@ export function sessionRow<M>(
       search: match === undefined ? {} : { at: match.ordinal },
     }),
     label: name,
+    ...(match !== undefined && { describedBy: excerptId(session) }),
     compact,
     grid: "wideName",
-    identity: h.span
-      .class(overviewCell + (shown.includes("started") ? "col-span-4" : "col-span-6"))
-      .children(
-        h.span
-          .attr("dir", "auto")
-          .class(
-            "block truncate leading-snug font-semibold text-ink group-hover:text-accent-text " +
-              (compact ? "text-[0.9375rem]" : "text-base"),
-          )
-          .children(name),
-        detail(h, item, { text, compact }),
-      ),
-    cells: [
-      ...(location.length === 0
+    identity: h.span.class(overviewCell + "col-span-6").children(
+      h.span
+        .attr("dir", "auto")
+        .class(
+          "leading-snug font-semibold text-ink group-hover:text-accent-text " +
+            (compact
+              ? "line-clamp-1 text-[0.9375rem]"
+              : "line-clamp-2 text-base @machines:line-clamp-1"),
+        )
+        .children(name),
+      detail(h, item, { text, compact }),
+    ),
+    cells:
+      shown.length === 0
         ? []
         : [
             h.span
-              .key("places")
+              .key("cells")
               .class(
                 "contents @max-machines:col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:text-[0.8125rem]",
               )
-              .children(location.map((column) => cells[column]())),
-          ]),
-      ...(shown.includes("started") ? [cells.started()] : []),
-    ],
+              .children(shown.map((column) => cells[column]())),
+          ],
   });
 }

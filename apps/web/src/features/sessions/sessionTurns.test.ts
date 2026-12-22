@@ -26,6 +26,7 @@ const session: ReadonlyArray<ConversationEntry> = [
   said(1, "user"),
   call(2, 5),
   call(3, null),
+  { ordinal: 5, kind: "result" },
   { ordinal: 6, kind: "result" },
   said(7, "assistant"),
   call(8, 9),
@@ -54,8 +55,14 @@ test("a match in a tool's output leads to the group that holds the call", () => 
   assert.equal(anchorOf(turns, 10), 10);
 });
 
-test("an event with nothing to show leads to the closest one before it", () => {
+test("an event with nothing to show leads to the closest one", () => {
   assert.equal(anchorOf(sessionTurns(session), 4), 2);
+  assert.equal(anchorOf(sessionTurns(session.slice(1)), 0), 1);
+});
+
+test("an output whose call hasn't loaded is shown on its own", () => {
+  const turns = sessionTurns(session.slice(4));
+  assert.equal(anchorOf(turns, 5), 5);
 });
 
 test("a far-off match loads from close by instead of from its prompt", () => {

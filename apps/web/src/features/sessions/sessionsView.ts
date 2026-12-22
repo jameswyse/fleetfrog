@@ -75,6 +75,12 @@ export function machineName({ machines }: SessionPlaces, id: string) {
   return machines.get(id) ?? "Unknown machine";
 }
 
+export function shownGroup({ group }: SessionSearch, { groups }: SessionPlaces): GroupSelection {
+  return groups.length > 0 && (group === ungrouped || groups.some(({ id }) => id === group))
+    ? (group ?? null)
+    : null;
+}
+
 function groupOf({ projects }: SessionPlaces, id: string | null): GroupSelection {
   const project = id === null ? undefined : projects.get(id);
 
@@ -105,7 +111,8 @@ export function sessionFilter(
   places: SessionPlaces,
   day: Day,
 ): SessionFilter | null {
-  const { group = null, machines, agents } = search;
+  const { machines, agents } = search;
+  const group = shownGroup(search, places);
 
   const candidates =
     group === null ? search.projects : (chosen(search.projects) ?? [...places.projects.keys()]);
@@ -163,7 +170,7 @@ export function describeCounts(
   search: SessionSearch,
   places: SessionPlaces,
 ): SessionCounted {
-  const { group = null } = search;
+  const group = shownGroup(search, places);
   const projects = chosen(search.projects);
   const machines = chosen<string>(search.machines);
   const agents = chosen(search.agents);
@@ -214,7 +221,7 @@ export function describeCounts(
       byProject,
       [
         ...places.projects.keys(),
-        ...(rows ?? []).map(({ project }) => project),
+        ...(rows === null ? [null] : rows.map(({ project }) => project)),
         ...(projects ?? []),
       ].filter((project) => inGroup(places, project, group)),
       (id) => projectOf(places, id).name,

@@ -7,7 +7,7 @@ import { Menu } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
 
-import type { View } from "effect/ui";
+import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
@@ -67,16 +67,18 @@ export function FilterMenu<M, R = never>(
   h: Html.H<M>,
   options: OpenState<M> & {
     readonly active: number;
+    readonly triggerRef?: Renderer.Ref<HTMLButtonElement>;
     readonly onClear: M;
     readonly content: View.Children<M, R>;
   },
 ) {
-  const { active, open, onOpenChange, onClear, content } = options;
+  const { active, triggerRef, open, onOpenChange, onClear, content } = options;
   const filtering = active > 0;
 
   return Menu(h, {
     key: "filter",
     label: filtering ? `Filter, ${active} active` : "Filter",
+    ...(triggerRef && { triggerRef }),
     open,
     onOpenChange,
     triggerClass: toolClass(filtering),

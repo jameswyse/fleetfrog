@@ -8,7 +8,8 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 const snippetMargin = 80;
 
 export function containsText(sql: SqlClient.SqlClient, text: string) {
-  return sql`e.body ilike ${"%" + text.replace(/[\\%_]/g, "\\$&") + "%"}`;
+  return sql`(e.kind not in ('session','context')
+    and e.body ilike ${"%" + text.replace(/[\\%_]/g, "\\$&") + "%"})`;
 }
 
 export function matchedText(sql: SqlClient.SqlClient, text: string) {

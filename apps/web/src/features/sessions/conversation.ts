@@ -1,6 +1,8 @@
 import { Redacted } from "effect";
 import { Html } from "effect/ui/html";
 
+import { windowSize } from "@fleetfrog/protocol/domain/history";
+
 import { EventText, type EventProps } from "./EventText.ts";
 import { highlighted } from "./highlighted.ts";
 import { SessionSteps } from "./SessionSteps.ts";
@@ -28,7 +30,7 @@ export function timeOf<M>(h: Html.H<M>, at: string | null, format = time) {
 function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
   const label = message.kind === "user" ? "Prompt" : "Reply";
 
-  return message.length > message.text.length
+  return message.length > windowSize
     ? EventText(h, { ...event, ordinal: message.ordinal, label, prose: true })
     : h.p
         .attr("dir", "auto")

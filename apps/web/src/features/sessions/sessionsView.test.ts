@@ -55,6 +55,11 @@ test("a search too common to count shows no totals", () => {
   const described = describeCounts(null, {}, places);
   assert.equal(described.found, null);
   assert.deepEqual(counts(described.groups), { All: null, Garden: null, "Other projects": null });
+  assert.deepEqual(counts(described.projects), {
+    "No project": null,
+    Orchard: null,
+    Workshop: null,
+  });
 });
 
 test("a group narrows the list to its projects", () => {
@@ -65,4 +70,9 @@ test("a group narrows the list to its projects", () => {
 
 test("a project outside the chosen group matches nothing instead of everything", () => {
   assert.equal(sessionFilter({ group: garden, projects: [workshop] }, places, day), null);
+});
+
+test("a link to a deleted group shows every session", () => {
+  assert.deepEqual(sessionFilter({ group: removed }, places, day), {});
+  assert.equal(describeCounts(rows, { group: removed }, places).found, 62);
 });

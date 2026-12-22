@@ -97,7 +97,10 @@ const matchCursor = Schema.String.check(
 const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
 const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
-const phrase = Schema.NonEmptyString.check(
+export const minSearchLength = 3;
+
+const phrase = Schema.String.check(
+  Schema.isMinLength(minSearchLength),
   Schema.isMaxLength(4096),
   Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")),
 );

@@ -25,7 +25,7 @@ const grid =
 
 export const overviewGrids = {
   even: grid + "@machines:grid-cols-[minmax(12rem,1.7fr)]",
-  wideName: grid + "@machines:grid-cols-[minmax(12rem,4fr)]",
+  wideName: grid + "@machines:grid-cols-[minmax(12rem,3fr)]",
 };
 
 export const overviewCell = "min-w-0 @machines:col-span-1 ";

@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema, type View } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { Ellipsis, FolderInput, Trash2 } from "lucide";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -23,6 +23,7 @@ const Change = Schema.Literals(["Move", "Delete"]);
 const Message = UiSchema.TaggedEnum({
   ToggledMenu: { open: Schema.Boolean },
   Proposed: { change: Change },
+  ClosedMenu: { change: Change },
   ChoseProject: { project: Schema.String },
   Cancelled: {},
   Confirmed: {},
@@ -66,6 +67,8 @@ export class ChangeSession extends Command.Service<ChangeSession>()("Sessions/ch
   );
 }
 
+const optionsButton = Html.ref("Session options", "button");
+
 const refusals = {
   Move: {
     Denied: "The hub refused this move. Close this and reload the page.",
@@ -106,7 +109,11 @@ export const SessionOptions = Html.component({
     update: {
       ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
       Proposed: ($, { change }) =>
-        $.evolve({ menu: false, change, project: "", saving: false, refused: null }),
+        $.evolve({ menu: false }).run(
+          HtmlCommand.focus(optionsButton, () => Message.ClosedMenu({ change })),
+        ),
+      ClosedMenu: ($, { change }) =>
+        $.evolve({ change, project: "", saving: false, refused: null }),
       ChoseProject: ($, { project }) => $.evolve({ project }),
       Cancelled: ($) => ($.model.saving ? $.model : $.evolve({ change: null })),
       Confirmed: ($) => {
@@ -205,6 +212,7 @@ export const SessionOptions = Html.component({
         Menu(h, {
           key: "options",
           label: "Session options",
+          triggerRef: optionsButton,
           open: menu,
           onOpenChange: (open) => Message.ToggledMenu({ open }),
           trigger: [Icon(h, Ellipsis)],
@@ -229,7 +237,8 @@ export const SessionOptions = Html.component({
               h.div
                 .class(menuDivider)
                 .children(
-                  destinations.length > 0 &&
+                  session.parent === null &&
+                    destinations.length > 0 &&
                     MenuItem(
                       h,
                       FolderInput,

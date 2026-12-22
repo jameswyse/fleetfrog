@@ -1,14 +1,17 @@
-import { Option, Redacted, Schema } from "effect";
+import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 
-import { describeFailure } from "./sessionFailure.ts";
-import { Purges, SearchText } from "./sessionQueries.ts";
+import { describeFailure, failureOf } from "./sessionFailure.ts";
+import { noText } from "./sessionList.ts";
+import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
 import { SessionsOverview, SessionsRoute } from "./SessionsOverview.ts";
+
+import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 export const SessionsPageRoute = AppRoute.subset(["Sessions", "Session"]);
 type SessionsPageRoute = typeof SessionsPageRoute.Type;
@@ -24,8 +27,8 @@ function overviewRoute({ overview }: { overview: SessionsRoute }, route: Session
   return route._tag === "Sessions" ? route : overview;
 }
 
-function purgeCount(result: AsyncResult.AsyncResult<number, unknown>) {
-  return Option.getOrNull(AsyncResult.value(result));
+function purgeCount(result: AsyncResult.AsyncResult<number, ClientError>) {
+  return failureOf(result)?._tag === "Denied" ? null : Option.getOrNull(AsyncResult.value(result));
 }
 
 export const SessionsPage = Html.component({
@@ -51,7 +54,7 @@ export const SessionsPage = Html.component({
   .make({
     init: ({ props }) => ({
       overview: overviewRoute({ overview: AppRoute.Sessions() }, props.route),
-      text: Redacted.make(""),
+      text: noText,
     }),
     onPropsChange: ({ route }, previous) =>
       route._tag !== "Sessions" && previous.route._tag === "Sessions"
@@ -66,10 +69,7 @@ export const SessionsPage = Html.component({
       const { purges } = h.queries;
       const count = purgeCount(purges);
 
-      const failure =
-        count === null && AsyncResult.isFailure(purges)
-          ? Option.getOrNull(AsyncResult.error(purges))
-          : undefined;
+      const failure = count === null ? failureOf(purges) : undefined;
 
       const alert =
         failure !== undefined &&
@@ -81,19 +81,30 @@ export const SessionsPage = Html.component({
 
       const page = h.div.class("flex flex-1 flex-col");
 
+      const heading = h.h1
+        .attrs({ tabindex: "-1", autofocus: "" })
+        .class("sr-only")
+        .children("Sessions");
+
+      if (failure?._tag === "Denied") {
+        return page.children(alert, heading);
+      }
+
       return route._tag === "Session"
         ? page.children(
             alert,
             SessionReader(h, {
               key: route.params.session,
-              props: { owner, purges: count, route, overview, text },
+              props: {
+                owner,
+                purges: count,
+                route,
+                overview,
+                text: isSearchable(text) ? text : noText,
+              },
             }),
           )
-        : page.children(
-            alert,
-            h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Sessions"),
-            h.children.overview(),
-          );
+        : page.children(alert, heading, h.children.overview());
     },
   })
   .pipe(Component.provide(Purges.layer));

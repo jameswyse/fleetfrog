@@ -46,7 +46,7 @@ function stepName(step: Step) {
     case "call":
       return step.name;
     case "result":
-      return "Output with no recorded call";
+      return "Output without its call";
     case "setup":
       return "Setup text";
 

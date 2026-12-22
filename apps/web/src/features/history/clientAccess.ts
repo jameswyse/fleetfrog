@@ -52,7 +52,7 @@ export function clientAccess<M>(
       ? h.p
           .class("mt-4")
           .children(
-            "No clients connected. Connect a reader to share projects. Reading sessions starts off.",
+            "No clients connected. Connect a reader to share projects. Session access is off by default.",
           )
       : h.ul.class("mt-3 divide-y divide-line").children(
           grants.map((grant) => {

@@ -270,7 +270,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
           )
         : h.p
             .class("text-ink-muted")
-            .children("Reading sessions starts off. You can allow it later in Edit access."),
+            .children("Session access is off by default. You can allow it later in Edit access."),
       h.div
         .class("flex flex-wrap gap-2")
         .children(

@@ -15,6 +15,7 @@ import {
 import { formatDate, SessionPeriod, StartDate } from "./sessionDates.ts";
 import { agentNames, filterCount, machineName, projectOf } from "./sessionsView.ts";
 
+import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { FacetOption, SessionCounted, SessionPlaces, SessionSearch } from "./sessionsView.ts";
@@ -62,12 +63,13 @@ export function sessionFilterMenu<M>(
     readonly counts: SessionCounted;
     readonly open: boolean;
     readonly find: string;
+    readonly triggerRef: Renderer.Ref<HTMLButtonElement>;
     readonly onOpenChange: (open: boolean) => M;
     readonly onFind: (find: string) => M;
     readonly onChange: (patch: FacetPatch) => M;
   },
 ) {
-  const { search, counts, open, find, onOpenChange, onFind, onChange } = options;
+  const { search, counts, open, find, triggerRef, onOpenChange, onFind, onChange } = options;
   const { period } = search;
 
   const checks = <Value extends string | null>(
@@ -90,14 +92,19 @@ export function sessionFilterMenu<M>(
 
   const projects = counts.projects.filter(({ label }) => label.toLowerCase().includes(wanted));
 
-  const date = (label: string, value: string | undefined, change: (date?: string) => FacetPatch) =>
+  const date = (
+    label: string,
+    value: string | undefined,
+    limits: { readonly min?: string | undefined; readonly max?: string | undefined },
+    change: (date?: string) => FacetPatch,
+  ) =>
     h.label
       .key(label)
       .class("min-w-0 text-xs text-ink-muted")
       .children(
         label,
         h.input
-          .attrs({ type: "date", max: "9999-12-31" })
+          .attrs({ type: "date", min: limits.min, max: limits.max ?? "9999-12-31" })
           .class(dateInput + " text-ink")
           .value(period === undefined ? (value ?? "") : "")
           .on("change", (event) =>
@@ -107,6 +114,7 @@ export function sessionFilterMenu<M>(
 
   return FilterMenu(h, {
     active: filterCount(search),
+    triggerRef,
     open,
     onOpenChange,
     onClear: onChange(noFacets),
@@ -177,8 +185,8 @@ export function sessionFilterMenu<M>(
             }),
           ),
           h.div.class("grid gap-2 px-3 pb-3 sm:grid-cols-2").children(
-            date("From", search.from, (from) => ({ from })),
-            date("To", search.to, (to) => ({ to })),
+            date("From", search.from, { max: search.to }, (from) => ({ from })),
+            date("To", search.to, { min: search.from }, (to) => ({ to })),
           ),
         ),
     ],

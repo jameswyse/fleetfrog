@@ -56,7 +56,7 @@ const decodePrompts = Schema.decodeUnknownEffect(
 
 const decodeSubagents = Schema.decodeUnknownEffect(SessionOutline.fields.subagents);
 
-const [Message, Call] = ConversationEntry.members;
+const [Message, Call, Step] = ConversationEntry.members;
 const next = ConversationPage.fields.next;
 const { call } = Event.members[1].fields;
 
@@ -72,8 +72,7 @@ const decodeEntries = Schema.decodeUnknownEffect(
         call,
         next,
       }),
-      Schema.Struct({ ordinal: Call.fields.ordinal, kind: Schema.Literal("result"), call, next }),
-      Schema.Struct({ ordinal: Call.fields.ordinal, kind: Schema.Literal("setup"), next }),
+      Schema.Struct({ ...Step.fields, next }),
     ]),
   ),
 );
@@ -173,26 +172,20 @@ export const readConversation = Effect.fnUntraced(function* (
   const counterpart = yield* toolCounterparts(
     owner,
     session,
-    rows.flatMap((row) => ("call" in row ? [row] : [])),
+    rows.flatMap((row) => (row.kind === "call" ? [row] : [])),
   );
 
-  const entries = rows.flatMap((row): readonly ConversationEntry[] => {
+  const entries = rows.map((row): ConversationEntry => {
     if (row.kind === "call") {
       const { ordinal, kind, name, summary } = row;
       const result = counterpart(row);
 
-      return [{ ordinal, kind, name, summary, result: Predicate.isNumber(result) ? result : null }];
+      return { ordinal, kind, name, summary, result: Predicate.isNumber(result) ? result : null };
     }
 
-    if (row.kind === "result" && Predicate.isNumber(counterpart(row))) {
-      return [];
-    }
-
-    if (row.kind === "result" || row.kind === "setup") {
-      return [{ ordinal: row.ordinal, kind: row.kind }];
-    }
-
-    return [{ ...Struct.omit(row, ["next"]), at: readTime(row.at) }];
+    return "text" in row
+      ? { ...Struct.omit(row, ["next"]), at: readTime(row.at) }
+      : { ordinal: row.ordinal, kind: row.kind };
   });
 
   return { entries, next: rows.at(-1)?.next ?? null };
