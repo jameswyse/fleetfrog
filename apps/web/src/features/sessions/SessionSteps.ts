@@ -106,7 +106,7 @@ export const SessionSteps = Html.component({
         .class("space-y-1")
         .children(
           h.p.class("text-xs font-medium text-ink-muted").children(label),
-          EventText(h, { ...event, ordinal, label }),
+          EventText(h, { ...event, ordinal, label, kind: "tool" }),
         );
 
     return h.div.children(

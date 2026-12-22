@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 import { windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { EventText, type EventProps } from "./EventText.ts";
+import { FormattedReply } from "./FormattedReply.ts";
 import { highlighted } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { SessionSteps } from "./SessionSteps.ts";
@@ -29,15 +30,21 @@ export function timeOf<M>(h: Html.H<M>, at: string | null, format = time) {
 }
 
 function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
-  const label = message.kind === "user" ? "Prompt" : "Reply";
+  const { kind, ordinal, text: body } = message;
+  const label = kind === "user" ? "Prompt" : "Reply";
+  const wanted = event.target?.ordinal === ordinal;
 
-  return message.length > windowSize
-    ? EventText(h, { ...event, ordinal: message.ordinal, label, prose: true })
+  if (message.length > windowSize) {
+    return EventText(h, { ...event, ordinal, label, kind });
+  }
+
+  return kind === "assistant"
+    ? FormattedReply(h, { key: String(ordinal), props: { body, text: event.text, wanted } })
     : h.p
-        .onMount(revealMatch({ wanted: event.target?.ordinal === message.ordinal }))
+        .onMount(revealMatch({ wanted }))
         .attr("dir", "auto")
         .class("whitespace-pre-wrap")
-        .children(highlighted(h, message.text, Redacted.value(event.text).trim()));
+        .children(highlighted(h, body, Redacted.value(event.text).trim()));
 }
 
 function anchor<M>(h: Html.H<M>, ordinal: number) {
