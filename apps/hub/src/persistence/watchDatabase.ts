@@ -3,7 +3,7 @@ import { SqlError } from "effect/sql";
 
 import { logStorageFailure, type StorageError } from "./storageFailure.ts";
 
-const unavailable = new Set(["53300", "55000", "57P01", "57P02", "57P03"]);
+const unavailable = new Set(["25006", "53300", "55000", "57P01", "57P02", "57P03"]);
 
 export function isDatabaseUnavailable(error: SqlError.SqlError) {
   const { cause } = error.reason;

@@ -792,7 +792,8 @@ test(
       const logs: string[] = [];
       const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
       yield* usageCounter.countStale.pipe(Effect.provide(logger));
-      assert(logs.join("").includes(session));
+      yield* usageCounter.countStale.pipe(Effect.provide(logger));
+      assert.equal(logs.filter((entry) => entry.includes(session)).length, 1);
       assert(!logs.join("").includes("private-model"));
       assert.match(yield* reader.client("Usage", usageRead), {
         total: { sessions: 1, output: 16 },
@@ -826,8 +827,8 @@ test(
 );
 
 test(
-  "a missing events table fails the counting pass",
-  liveEffect(() =>
+  "a missing events table fails the pass without hiding a later decoding error",
+  testEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, position, key, database, usageCounter } = yield* setup;
       yield* history.append(machineId, { ...key, position, target: 2, pieces: [header, usage] });
@@ -837,6 +838,17 @@ test(
         yield* sql`update history_sessions set counted_chain=null`;
       }).pipe(Effect.provide(database));
       assert.equal((yield* Effect.flip(usageCounter.countStale))._tag, "SqlError");
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`alter table unavailable_events rename to history_events`;
+        yield* sql`update history_events set details='{}' where kind='usage'`;
+      }).pipe(Effect.provide(database));
+
+      const logs: string[] = [];
+      const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
+      yield* usageCounter.countStale.pipe(Effect.provide(logger));
+      assert(logs.some((entry) => entry.includes(key.session) && entry.includes("SchemaError")));
     }),
   ),
 );

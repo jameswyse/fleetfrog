@@ -92,7 +92,7 @@ export function describeUnpriced(tokens: number) {
 }
 
 export function countingText(sessions: number) {
-  return `Still counting ${plural(sessions, "session")}. Totals may change.`;
+  return `Usage for ${plural(sessions, "session")} may be incomplete.`;
 }
 
 export function amountText(
