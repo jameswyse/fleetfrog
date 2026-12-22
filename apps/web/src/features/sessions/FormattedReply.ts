@@ -56,10 +56,13 @@ const views = <M>(phrase: string): Partial<Markdown.Views<M>> => ({
       ),
     ),
   Image: (h, { alt, url }) =>
-    h.span.children(
-      h.span.attr("title", url).children("Image: ", highlighted(h, alt || url, phrase)),
-      foundAddress(h, url, [alt || url], phrase),
-    ),
+    h.span
+      .attr("title", url)
+      .children(
+        "Image: ",
+        highlighted(h, alt || url, phrase),
+        foundAddress(h, url, [alt || url], phrase),
+      ),
   Heading: (h, { level }, content) =>
     (level === 1 ? h.h4 : level === 2 ? h.h5 : h.h6)
       .class("pt-2 font-semibold text-balance first:pt-0 " + (level === 1 ? "text-lg" : ""))
