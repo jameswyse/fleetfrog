@@ -125,6 +125,7 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/settings", "Scanning"],
     ["/", "Fleet"],
     ["/repos", "Repos"],
+    ["/library", "Library"],
     ["/fleet", "Fleet"],
     ["/settings/scanning", "Scanning"],
     ["/settings/authentication", "Authentication"],
