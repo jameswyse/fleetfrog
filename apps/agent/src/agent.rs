@@ -19,12 +19,13 @@ use crate::config::{
 };
 use crate::cpu_usage::CpuUsage;
 use crate::folders::create_repository_folder;
+use crate::history::Collector;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::log;
 use crate::machine::{read_machine_info, read_system_usage};
 use crate::protocol::{
-    ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli, HubCommand, Tier,
-    failed,
+    ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli, HistoryTool,
+    HubCommand, Tier, failed,
 };
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
@@ -133,6 +134,7 @@ struct Session {
     tasks: Mutex<Vec<tokio::task::AbortHandle>>,
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
+    collected_tools: watch::Sender<Vec<HistoryTool>>,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
 }
@@ -279,6 +281,9 @@ impl Session {
 
         match command {
             HubCommand::Configure(next) => {
+                self.collected_tools
+                    .send_replace(next.collect_sessions.clone());
+
                 // Each of these changes where checkouts are found or what's reported about them, so
                 // discovery runs again at once.
                 let discovery_changed = {
@@ -494,12 +499,19 @@ async fn run_session(
         })),
         tasks: Mutex::new(Vec::new()),
         inspections: Mutex::new(Vec::new()),
+        collected_tools: watch::channel(Vec::new()).0,
         installed: watch::channel(None).0,
     });
     let mut installed = session.installed.subscribe();
     let capabilities = read_capabilities();
 
     warn_if_unreadable(&capabilities);
+    session.track(tokio::spawn(Collector::start(
+        config.clone(),
+        client.clone(),
+        session.scanner.clone(),
+        session.collected_tools.subscribe(),
+    )));
 
     let usage = {
         let client = client.clone();

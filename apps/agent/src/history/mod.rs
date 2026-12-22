@@ -1,536 +1,616 @@
 mod claude;
 mod codex;
 mod content;
-mod preview;
+mod origin;
+mod record;
+mod sources;
+mod transcript;
 mod upload;
 
-use crate::{
-    config::{AgentConfig, load_policy},
-    hub::rpc::HubClient,
-    paths,
-    protocol::{AgentRequest, HistorySource, HistoryTool},
+use std::collections::{HashMap, HashSet};
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
+
+use crate::config::{AgentConfig, load_policy};
+use crate::hub::rpc::HubClient;
+use crate::log;
+use crate::protocol::{
+    AgentRequest, HISTORY_VERSION, HistoryBatch, HistoryOrigin, HistoryPieces, HistoryPosition,
+    HistoryPositions, HistoryReply, HistoryTool, SessionCounts, Tier,
 };
-use preview::{Preview, preview};
-use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
+use crate::scanner::Scanner;
+use origin::{Repositories, read_origin};
+use record::Record;
+use sources::{SessionFile, SessionKey};
+use transcript::{Checkpoint, read};
+use upload::Upload;
 
-pub enum Operation {
-    Preview,
-    Import,
+const POLL_INTERVAL: Duration = Duration::from_secs(15);
+const REPORT_INTERVAL: Duration = Duration::from_secs(10);
+const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const REPLY_TIMEOUT: Duration = Duration::from_secs(45);
+const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
+const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(60);
+const POSITIONS_PER_REQUEST: usize = 256;
+
+enum Interruption {
+    Unavailable,
+    Denied,
+    Held,
+    TurnedOff,
+    FileChanged,
 }
 
-async fn request(client: &HubClient, request: AgentRequest) -> Option<serde_json::Value> {
-    tokio::time::timeout(std::time::Duration::from_secs(45), client.call(request))
-        .await
-        .ok()?
-        .ok()
+#[derive(PartialEq, Eq)]
+enum Pass {
+    CaughtUp,
+    Unfinished,
 }
 
-pub async fn run(
-    config: &AgentConfig,
-    source: &str,
-    operation: Operation,
-) -> Result<(), &'static str> {
-    const UNAVAILABLE: &str =
-        "Cannot read the history source. Check the source ID, machine pairing and approval.";
-    const CHANGED: &str = "The source changed. Run the import again to review the new preview.";
-    load_policy().map_err(|_| "Repair the agent policy before importing history.")?;
-    let client = HubClient::connect(config)
+struct Scan {
+    from: Checkpoint,
+    end: Checkpoint,
+    continues: bool,
+}
+
+struct Session {
+    key: SessionKey,
+    copies: Vec<SessionFile>,
+}
+
+fn group_copies(files: Vec<SessionFile>) -> Vec<Session> {
+    let mut sessions: Vec<Session> = Vec::new();
+    let mut indexes = HashMap::new();
+
+    for file in files {
+        match indexes.get(&file.key) {
+            Some(&index) => {
+                let session: &mut Session = &mut sessions[index];
+
+                session.copies.push(file);
+            }
+            None => {
+                indexes.insert(file.key.clone(), sessions.len());
+                sessions.push(Session {
+                    key: file.key.clone(),
+                    copies: vec![file],
+                });
+            }
+        }
+    }
+
+    sessions
+}
+
+async fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    tokio::task::spawn_blocking(work)
         .await
-        .map_err(|_| UNAVAILABLE)?
-        .with_new_trace();
-    let result = async {
-        let read_source = async || {
-            let reply = request(
-                &client,
-                AgentRequest::HistorySource { source: source.into(), version: 3 },
-            )
+        .expect("background session work finishes")
+}
+
+pub struct Collector {
+    client: Arc<HubClient>,
+    configured: watch::Receiver<Vec<HistoryTool>>,
+    repositories: Repositories,
+    record: Record,
+    unsaved: bool,
+    saved_at: Option<Instant>,
+    positions: HashMap<SessionKey, Option<HistoryPosition>>,
+    denied: HashSet<HistoryTool>,
+    unreadable: HashMap<String, (u64, i64)>,
+    deferred: HashSet<SessionKey>,
+    retry_delay: Duration,
+    reported: Vec<SessionCounts>,
+    reported_at: Option<Instant>,
+    announced: bool,
+    caught_up: bool,
+}
+
+impl Collector {
+    pub async fn start(
+        config: AgentConfig,
+        client: Arc<HubClient>,
+        scanner: Arc<Scanner>,
+        configured: watch::Receiver<Vec<HistoryTool>>,
+    ) {
+        let record = in_background(move || Record::load(&config)).await;
+        let collector = Self {
+            client,
+            configured,
+            repositories: Repositories::new(scanner),
+            record,
+            unsaved: false,
+            saved_at: None,
+            positions: HashMap::new(),
+            denied: HashSet::new(),
+            unreadable: HashMap::new(),
+            deferred: HashSet::new(),
+            retry_delay: FIRST_RETRY_DELAY,
+            reported: Vec::new(),
+            reported_at: None,
+            announced: false,
+            caught_up: false,
+        };
+
+        collector.run().await;
+    }
+
+    async fn run(mut self) {
+        loop {
+            if self.configured.has_changed().unwrap_or(false) {
+                self.configured.borrow_and_update();
+                self.positions.retain(|_, position| position.is_none());
+            }
+
+            if self.collect_once().await == Pass::CaughtUp {
+                self.wait(POLL_INTERVAL).await;
+            }
+        }
+    }
+
+    async fn wait(&self, duration: Duration) {
+        let mut configured = self.configured.clone();
+
+        tokio::select! {
+            () = tokio::time::sleep(duration) => {}
+            Ok(()) = configured.changed() => {}
+        }
+    }
+
+    async fn back_off(&mut self) {
+        self.wait(self.retry_delay).await;
+        self.retry_delay = (self.retry_delay * 2).min(MAXIMUM_RETRY_DELAY);
+    }
+
+    fn collected_tools(&self) -> Vec<HistoryTool> {
+        if !load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions)) {
+            return Vec::new();
+        }
+
+        self.configured
+            .borrow()
+            .iter()
+            .copied()
+            .filter(|tool| !self.denied.contains(tool))
+            .collect()
+    }
+
+    async fn request<T: DeserializeOwned>(&self, request: AgentRequest) -> Option<T> {
+        let reply = tokio::time::timeout(REPLY_TIMEOUT, self.client.call(request))
             .await
-            .ok_or(UNAVAILABLE)?;
-            let source = serde_json::from_value::<HistorySource>(reply).map_err(|_| UNAVAILABLE)?;
-            tokio::task::spawn_blocking(move || resolve_conflicts(source))
-                .await
-                .map_err(|_| UNAVAILABLE)?
-                .map_err(|_| "Cannot check the project folders. Check for broken links and unreadable paths.")
-        };
-        let target = read_source().await?;
-        let url = config.agent_url.clone();
-        let (target, approved) = tokio::task::spawn_blocking(move || {
-            let approved = review(url, &target, operation)?;
-            Ok::<_, &'static str>((target, approved))
-        })
-        .await
-        .map_err(|_| "Cannot preview history. Check the local session files.")??;
-        if let Some((home, preview)) = approved {
-            let current = read_source().await?;
-            if current != target {
-                return Err(CHANGED);
+            .ok()?
+            .ok()?;
+
+        serde_json::from_value(reply).ok()
+    }
+
+    async fn collect_once(&mut self) -> Pass {
+        let started = Instant::now();
+
+        self.denied.clear();
+
+        let tools = self.collected_tools();
+
+        if tools.is_empty() {
+            return Pass::CaughtUp;
+        }
+
+        let listed = tools.clone();
+        let files = in_background(move || sources::list(&listed)).await;
+
+        self.record.keep_only(&files);
+
+        let mut sessions = group_copies(files);
+
+        if !self.announced {
+            self.announced = true;
+            log::info(&format!(
+                "Collecting sessions: {} found on this machine",
+                sessions.len()
+            ));
+        }
+
+        if self.find_positions(&tools, &sessions).await.is_err() {
+            self.back_off().await;
+            return Pass::Unfinished;
+        }
+
+        sessions.sort_by_key(|session| self.deferred.contains(&session.key));
+
+        for session in &sessions {
+            if self.is_settled(session) {
+                continue;
             }
-            let confirmed = tokio::task::spawn_blocking(move || preview.recheck(&home, &current))
-                .await
-                .map_err(|_| UNAVAILABLE)?
-                .ok_or(CHANGED)?;
-            if read_source().await? != target {
-                return Err(CHANGED);
+            if started.elapsed() > POLL_INTERVAL || self.configured.has_changed().unwrap_or(false) {
+                return Pass::Unfinished;
             }
-            upload::run(&client, source, confirmed).await?;
+
+            self.deferred.remove(&session.key);
+
+            match self.collect(session).await {
+                Ok(()) | Err(Interruption::FileChanged) => (),
+                Err(Interruption::Unavailable) => {
+                    self.positions.remove(&session.key);
+                    self.deferred.insert(session.key.clone());
+                    self.back_off().await;
+                }
+                Err(Interruption::Denied) => {
+                    self.denied.insert(session.key.tool);
+                }
+                Err(Interruption::Held) => {
+                    self.positions.insert(session.key.clone(), None);
+                }
+                Err(Interruption::TurnedOff) => return Pass::Unfinished,
+            }
+
+            if self
+                .reported_at
+                .is_none_or(|at| at.elapsed() >= REPORT_INTERVAL)
+            {
+                self.report(&tools, &sessions).await;
+            }
+            self.save_when_due().await;
         }
-        Ok(())
-    }
-    .await;
-    client.close().await;
-    result
-}
 
-fn resolve_conflicts(mut source: HistorySource) -> io::Result<HistorySource> {
-    let folder = paths::resolve_existing(&source.folder)?;
-    let mut conflicts = Vec::new();
-    for path in source.conflicts {
-        let resolved = paths::resolve_existing(&path)?;
-        if paths::is_within(&path, &source.folder) {
-            conflicts.push(path);
+        self.report(&tools, &sessions).await;
+
+        if sessions
+            .iter()
+            .any(|session| self.deferred.contains(&session.key))
+        {
+            return Pass::Unfinished;
         }
-        if paths::is_within(&resolved, &folder) {
-            conflicts.push(resolved);
+
+        if !self.caught_up && self.denied.is_empty() {
+            self.caught_up = true;
+            self.saved_at = None;
+            log::info(&format!(
+                "Session collection is up to date: {} of {} sessions are on the hub",
+                self.reported
+                    .iter()
+                    .map(|counts| counts.collected)
+                    .sum::<u64>(),
+                self.reported.iter().map(|counts| counts.found).sum::<u64>(),
+            ));
         }
-    }
-    conflicts.sort();
-    conflicts.dedup();
-    source.conflicts = conflicts;
-    Ok(source)
-}
+        self.save_when_due().await;
 
-fn review(
-    url: String,
-    target: &HistorySource,
-    operation: Operation,
-) -> Result<Option<(PathBuf, Preview)>, &'static str> {
-    let (tool, variable, default) = match target.tool {
-        HistoryTool::Codex => ("Codex", "CODEX_HOME", ".codex"),
-        HistoryTool::ClaudeCode => ("Claude Code", "CLAUDE_CONFIG_DIR", ".claude"),
-    };
-    let home = std::env::var_os(variable)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(paths::home()).join(default));
-    println!(
-        "{tool} history at {home:?}\nHub {:?}\nAccount {:?} ({:?})\nProject {:?}\nFolder {:?}",
-        url, target.account, target.owner, target.project, target.folder
-    );
-    for folder in &target.conflicts {
-        println!("Excluded folder {folder:?}");
+        Pass::CaughtUp
     }
-    if target.tool == HistoryTool::ClaudeCode {
-        println!(
-            "Sessions with subagents at the final check stay on this machine. If a subagent starts later, the hub keeps the history you confirmed. Thinking blocks and attachments are omitted."
-        );
-    }
-    let preview = preview(&home, target);
-    for (name, archived) in [("Active", false), ("Archived", true)] {
-        if archived && target.tool == HistoryTool::ClaudeCode {
-            continue;
-        }
-        let matches = preview
-            .sessions
-            .values()
-            .filter(|item| item.archived == archived);
-        let count = matches.clone().count();
-        let bytes: u64 = matches.map(|item| item.bytes).sum();
-        println!("{name} sessions: {count}, {bytes} uncompressed bytes");
-    }
-    println!(
-        "Duplicate copies: {}. Ambiguous or unreadable items held locally: {}. Unfinished lines skipped: {}.",
-        preview.duplicates, preview.held, preview.incomplete
-    );
-    println!("No history uploaded.");
-    if matches!(operation, Operation::Preview) || preview.sessions.is_empty() {
-        return Ok(None);
-    }
-    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err("Run the import in a terminal to review and confirm the upload.");
-    }
-    println!(
-        "Messages and tool output can contain secrets even after filtering. Clients with history access can read these sessions. This imports the previewed history once. Future collection stays off."
-    );
-    print!("Type import to upload all matches: ");
-    let mut answer = String::new();
-    io::stdout()
-        .flush()
-        .and_then(|_| io::stdin().read_line(&mut answer))
-        .map_err(|_| "Cannot read confirmation. Run the import again in a terminal.")?;
-    Ok((answer.trim() == "import").then_some((home, preview)))
-}
 
-#[cfg(test)]
-mod tests {
-    use super::{codex::Transcript, preview::preview};
-    use crate::protocol::HistorySource;
-    use crate::test_support::Sandbox;
-    use std::fs;
-    use std::io::Write;
-    use std::os::unix::fs::symlink;
-    use std::path::Path;
+    async fn find_positions(
+        &mut self,
+        tools: &[HistoryTool],
+        sessions: &[Session],
+    ) -> Result<(), Interruption> {
+        for &tool in tools {
+            let unknown: Vec<SessionKey> = sessions
+                .iter()
+                .map(|session| &session.key)
+                .filter(|key| key.tool == tool && !self.positions.contains_key(key))
+                .cloned()
+                .collect();
 
-    const FIXTURE: &str = include_str!("../../tests/fixtures/codex.jsonl");
+            for keys in unknown.chunks(POSITIONS_PER_REQUEST) {
+                let request = AgentRequest::HistoryPositions {
+                    version: HISTORY_VERSION,
+                    tool,
+                    sessions: keys.iter().map(|key| key.recording.clone()).collect(),
+                };
 
-    const CLAUDE: &str = include_str!("../../tests/fixtures/claude-code.jsonl");
-    const CLAUDE_ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
-
-    #[test]
-    fn a_mixed_claude_transcript_cannot_extend_an_approved_prefix() {
-        let dir = Sandbox::new();
-        for path in ["projects/fruit", "orchard/api", "orchard/shared", "outside"] {
-            fs::create_dir_all(dir.path(path)).unwrap();
-        }
-        symlink("../shared", dir.path("orchard/api/alias")).unwrap();
-        let target = HistorySource {
-            tool: crate::protocol::HistoryTool::ClaudeCode,
-            folder: dir.path("orchard"),
-            conflicts: vec![dir.path("orchard/shared")],
-            ..source()
-        };
-        let file = dir.path(&format!("projects/fruit/{CLAUDE_ID}.jsonl"));
-        let api = dir.path("orchard/api");
-        let original = CLAUDE.replace("/orchard/api", &api);
-        let home = dir.path("");
-        let scan = || preview(Path::new(&home), &target);
-        let call = |name: &str, input: serde_json::Value| {
-            serde_json::json!({
-                "type":"assistant","sessionId":CLAUDE_ID,"cwd":api,
-                "message":{"role":"assistant","content":[{"type":"tool_use","name":name,"input":input,"id":"tool_b"}]}
-            })
-        };
-        let extra = [
-            serde_json::json!({"type":"relocated","relocatedCwd":dir.path("outside")}),
-            serde_json::json!({"type":"system","cwd":"relative"}),
-            serde_json::json!({"type":"system","cwd":dir.path("orchard/shared")}),
-            serde_json::json!({"type":"assistant","cwd":api, "sessionId":"other"}),
-            serde_json::json!({"type":"user","cwd":api,"sessionId":CLAUDE_ID,"isSidechain":true}),
-            serde_json::json!({"type":"system","agentId":"child"}),
-            serde_json::json!({"type":"progress","data":{"type":"agent_progress"}}),
-            serde_json::json!({"type":"user","cwd":api,"sessionId":CLAUDE_ID,"forkedFrom":{"sessionId":"other"}}),
-            call("Bash", serde_json::json!({"workdir":"alias"})),
-            call(
-                "Read",
-                serde_json::json!({"file_path":dir.path("outside/fruit.txt")}),
-            ),
-            call("Edit", serde_json::json!({"file_path":"alias/fruit.txt"})),
-            call("Glob", serde_json::json!({"path":"~/other"})),
-            call("Bash", serde_json::json!({"cwd":"../shared"})),
-            call("Agent", serde_json::json!({})),
-            call("Task", serde_json::json!({})),
-        ];
-        let mut accepted = Vec::new();
-        for row in extra {
-            for newline in ["", "\n"] {
-                fs::write(&file, &original).unwrap();
-                let approval = scan();
-                assert_eq!(approval.sessions.len(), 1);
-                fs::write(&file, format!("{original}{row}{newline}")).unwrap();
-                if scan().held != 1 || approval.recheck(Path::new(&home), &target).is_some() {
-                    accepted.push(row.clone());
-                    break;
+                match self.request(request).await {
+                    Some(HistoryPositions::Positions { positions })
+                        if positions.len() == keys.len() =>
+                    {
+                        self.positions.extend(keys.iter().cloned().zip(positions));
+                    }
+                    Some(HistoryPositions::Denied) => {
+                        self.denied.insert(tool);
+                        break;
+                    }
+                    _ => return Err(Interruption::Unavailable),
                 }
             }
         }
-        assert!(accepted.is_empty(), "{accepted:?}");
+
+        Ok(())
     }
 
-    #[test]
-    fn a_claude_session_that_enters_the_folder_is_held_but_unrelated_work_is_skipped() {
-        let dir = Sandbox::new();
-        fs::create_dir_all(dir.path("projects/fruit")).unwrap();
-        let home = dir.path("");
-        let target = HistorySource {
-            tool: crate::protocol::HistoryTool::ClaudeCode,
-            ..source()
+    fn is_unreadable(&self, file: &SessionFile) -> bool {
+        self.unreadable.get(&file.path) == Some(&(file.size, file.modified))
+    }
+
+    fn longest<'a>(&self, session: &'a Session) -> Option<(&'a SessionFile, &Checkpoint)> {
+        session
+            .copies
+            .iter()
+            .rev()
+            .filter(|copy| !self.is_unreadable(copy))
+            .filter_map(|copy| Some((copy, self.record.current(copy)?)))
+            .max_by_key(|(_, end)| end.events)
+    }
+
+    fn is_empty(&self, session: &Session) -> bool {
+        session
+            .copies
+            .iter()
+            .all(|copy| self.record.current(copy).is_some_and(|end| end.events == 0))
+    }
+
+    fn is_collected(&self, session: &Session) -> bool {
+        let Some(Some(position)) = self.positions.get(&session.key) else {
+            return false;
         };
-        let file = dir.path(&format!("projects/fruit/{CLAUDE_ID}.jsonl"));
-        let other = CLAUDE.replace("/orchard/api", "/elsewhere");
-        for (destination, held) in [("/orchard/api", 1), ("/unrelated", 0)] {
-            let moved = serde_json::json!({"type":"relocated","relocatedCwd":destination});
-            fs::write(&file, format!("{other}{moved}\n")).unwrap();
-            let report = preview(Path::new(&home), &target);
-            assert!(report.sessions.is_empty());
-            assert_eq!(report.held, held);
+
+        self.longest(session)
+            .is_some_and(|(_, end)| end.events > 0 && end.position == *position)
+    }
+
+    fn is_settled(&self, session: &Session) -> bool {
+        if self.denied.contains(&session.key.tool)
+            || matches!(self.positions.get(&session.key), None | Some(None))
+        {
+            return true;
         }
-        for first in ["system", "user"] {
-            let row = serde_json::json!({"type":first, "cwd":"/elsewhere", "sessionId":CLAUDE_ID});
-            for (body, held) in [(&other[..], 0), (CLAUDE, 1)] {
-                fs::write(&file, format!("{row}\n{body}")).unwrap();
-                let report = preview(Path::new(&home), &target);
-                assert!(report.sessions.is_empty());
-                assert_eq!(report.held, held);
+
+        session
+            .copies
+            .iter()
+            .all(|copy| self.is_unreadable(copy) || self.record.current(copy).is_some())
+            && self
+                .longest(session)
+                .is_none_or(|(_, end)| end.events == 0 || self.is_collected(session))
+    }
+
+    async fn collect(&mut self, session: &Session) -> Result<(), Interruption> {
+        let Some(Some(position)) = self.positions.get(&session.key).cloned() else {
+            return Ok(());
+        };
+
+        if let [only] = session.copies.as_slice() {
+            let scan = self.scan(only, &position).await?;
+
+            return self.upload(only, scan, position).await;
+        }
+
+        for copy in &session.copies {
+            if !self.is_unreadable(copy) && self.record.current(copy).is_none() {
+                match self.scan(copy, &position).await {
+                    Ok(_) | Err(Interruption::FileChanged) => (),
+                    Err(interruption) => return Err(interruption),
+                }
+            }
+        }
+
+        let Some(copy) = self.longest(session).map(|(copy, _)| copy) else {
+            return Ok(());
+        };
+        let scan = self.scan(copy, &position).await?;
+
+        self.upload(copy, scan, position).await
+    }
+
+    async fn scan(
+        &mut self,
+        file: &SessionFile,
+        position: &HistoryPosition,
+    ) -> Result<Scan, Interruption> {
+        let beginning = Checkpoint::start(file.key.tool);
+
+        if let Some(end) = self.record.current(file)
+            && (position.pieces == 0 || end.position == *position)
+        {
+            return Ok(Scan {
+                from: beginning,
+                end: end.clone(),
+                continues: end.position == *position,
+            });
+        }
+
+        let earlier = self
+            .record
+            .earlier(file)
+            .filter(|end| end.position.pieces <= position.pieces)
+            .cloned();
+        let stopping = self.client.stop_retries.clone();
+        let (scanned, target) = (file.clone(), position.clone());
+        let result = in_background(move || {
+            let scan = |from: Checkpoint| -> io::Result<Scan> {
+                let mut continues = target.pieces > 0 && from.position == target;
+                let end = read(
+                    &scanned,
+                    &from,
+                    None,
+                    || stopping.is_cancelled(),
+                    |piece| {
+                        continues |= *piece.after == target;
+                        Ok(())
+                    },
+                )?;
+
+                Ok(Scan {
+                    from,
+                    end,
+                    continues,
+                })
+            };
+
+            if let Some(earlier) = earlier.filter(|earlier| earlier.precedes(&scanned)) {
+                let found = scan(earlier)?;
+
+                if found.continues {
+                    return Ok(found);
+                }
+            }
+
+            scan(beginning)
+        })
+        .await;
+
+        self.unsaved = true;
+
+        match result {
+            Ok(scan) => {
+                self.unreadable.remove(&file.path);
+                self.record.insert(file, scan.end.clone());
+                Ok(scan)
+            }
+            Err(_) => {
+                self.unreadable
+                    .insert(file.path.clone(), (file.size, file.modified));
+                Err(Interruption::FileChanged)
             }
         }
     }
 
-    #[test]
-    fn a_claude_session_with_nested_agent_work_stays_local() {
-        let dir = Sandbox::new();
-        let home = dir.path("");
-        let source = HistorySource {
-            tool: crate::protocol::HistoryTool::ClaudeCode,
-            ..source()
-        };
-        let path = format!("projects/fruit/{CLAUDE_ID}/subagents/workflows/run");
-        fs::create_dir_all(dir.path(&path)).unwrap();
-        fs::write(dir.path(&format!("{path}/{CLAUDE_ID}.jsonl")), CLAUDE).unwrap();
-        let file = dir.path(&format!("projects/fruit/{CLAUDE_ID}.jsonl"));
-        fs::write(&file, CLAUDE).unwrap();
-        let check = || {
-            let report = preview(Path::new(&home), &source);
-            assert!(report.sessions.is_empty());
-            assert_eq!(report.held, 1);
-        };
-        check();
-        fs::create_dir_all(dir.path("projects/moved")).unwrap();
-        fs::rename(file, dir.path(&format!("projects/moved/{CLAUDE_ID}.jsonl"))).unwrap();
-        check();
+    async fn describe_origin(&mut self, file: &SessionFile) -> Result<HistoryOrigin, Interruption> {
+        let read = file.clone();
+        let mut origin = in_background(move || read_origin(&read))
+            .await
+            .map_err(|_| Interruption::FileChanged)?;
 
-        let other = HistorySource {
-            folder: dir.path("elsewhere"),
-            ..source
-        };
-        let report = preview(Path::new(&home), &other);
-        assert!(report.sessions.is_empty());
-        assert_eq!(report.held, 0);
+        if origin.repository.is_none()
+            && let Some(folder) = &origin.folder
+        {
+            origin.repository = self.repositories.identify(folder).await;
+        }
+
+        Ok(origin)
     }
 
-    fn source() -> HistorySource {
-        HistorySource {
-            tool: crate::protocol::HistoryTool::Codex,
-            owner: "owner".into(),
-            account: "owner@example.test".into(),
-            project: "project".into(),
-            folder: "/orchard".into(),
-            conflicts: vec!["/orchard/shared".into()],
-        }
-    }
+    async fn upload(
+        &mut self,
+        file: &SessionFile,
+        scan: Scan,
+        position: HistoryPosition,
+    ) -> Result<(), Interruption> {
+        let Scan {
+            from,
+            end,
+            continues,
+        } = scan;
 
-    #[test]
-    fn checks_conflicting_folders_for_sessions_turns_and_tool_calls() {
-        let dir = Sandbox::new();
-        fs::create_dir(dir.path("sessions")).unwrap();
-        for (name, body) in [
-            (
-                "session",
-                FIXTURE.replace("/orchard/api", "/orchard/shared/"),
-            ),
-            (
-                "turn",
-                FIXTURE.replace("/orchard/api\",\"model", "/orchard/shared/\",\"model"),
-            ),
-            (
-                "tool",
-                FIXTURE.replace(r#"\"cmd\""#, r#"\"workdir\":\"../shared/\",\"cmd\""#),
-            ),
-        ] {
-            fs::write(dir.path("sessions/log.jsonl"), body).unwrap();
-            let report = preview(Path::new(&dir.path("")), &source());
-            assert_eq!(report.held, 1, "{name}");
-            assert!(report.sessions.is_empty());
+        if end.events == 0 || end.position == position {
+            return Ok(());
         }
-    }
 
-    #[test]
-    fn preview_holds_working_folders_that_resolve_outside_the_approval() {
-        let dir = Sandbox::new();
-        for folder in ["sessions", "orchard/api", "orchard/shared/sub", "other"] {
-            fs::create_dir_all(dir.path(folder)).unwrap();
-        }
-        symlink("../shared", dir.path("orchard/api/alias")).unwrap();
-        symlink("../shared/gone", dir.path("orchard/api/dangling")).unwrap();
-        symlink("../../other", dir.path("orchard/api/outside")).unwrap();
-        let target = HistorySource {
-            folder: dir.path("orchard"),
-            conflicts: vec![dir.path("orchard/shared")],
-            ..source()
+        let mut origin = if continues {
+            None
+        } else {
+            Some(self.describe_origin(file).await?)
         };
-        let fixture = FIXTURE.replace("/orchard/api", &dir.path("orchard/api"));
-        let check = |workdir: &str| {
-            let body = fixture.replace(
-                r#"\"cmd\""#,
-                &format!(r#"\"workdir\":\"{workdir}\",\"cmd\""#),
-            );
-            fs::write(dir.path("sessions/log.jsonl"), body).unwrap();
-            preview(Path::new(&dir.path("")), &target)
+        let upload = Upload {
+            file: file.clone(),
+            from: if continues {
+                from
+            } else {
+                Checkpoint::start(file.key.tool)
+            },
+            resume: if continues {
+                position
+            } else {
+                HistoryPosition::default()
+            },
+            end: end.clone(),
         };
+        let stopping = self.client.stop_retries.clone();
+        let (sender, mut batches) = mpsc::channel(1);
+        let reading = tokio::task::spawn_blocking(move || {
+            upload.read_batches(|| stopping.is_cancelled(), sender)
+        });
 
-        for path in [
-            "alias",
-            "alias/missing",
-            "removed/../alias",
-            "dangling",
-            "outside",
-            "outside/..",
-            "alias/sub/..",
-        ] {
-            assert_eq!(check(path).held, 1, "{path}");
+        while let Some(batch) = batches.recv().await {
+            if !self.collected_tools().contains(&file.key.tool) {
+                return Err(Interruption::TurnedOff);
+            }
+
+            let pieces = HistoryPieces {
+                version: HISTORY_VERSION,
+                tool: file.key.tool,
+                recording: file.key.recording.clone(),
+                target: end.events,
+                pieces: batch.pieces,
+            };
+            let request = match origin.take() {
+                Some(origin) => HistoryBatch::Start {
+                    batch: pieces,
+                    origin,
+                },
+                None => HistoryBatch::Continue {
+                    batch: pieces,
+                    position: batch.start,
+                },
+            };
+
+            match self.request(AgentRequest::HistoryBatch(request)).await {
+                Some(HistoryReply::Position { position }) if position == batch.end => {
+                    self.retry_delay = FIRST_RETRY_DELAY;
+                    self.positions.insert(file.key.clone(), Some(position));
+                }
+                Some(HistoryReply::Position { .. } | HistoryReply::Held) => {
+                    return Err(Interruption::Held);
+                }
+                Some(HistoryReply::Denied) => return Err(Interruption::Denied),
+                Some(HistoryReply::Unavailable) | None => return Err(Interruption::Unavailable),
+            }
         }
-        if Path::new(&dir.path("orchard/Shared")).exists() {
-            assert_eq!(check("../Shared/sub").held, 1);
+
+        match reading.await {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(Interruption::FileChanged),
         }
-        assert_eq!(check("no-longer-here").sessions.len(), 1);
     }
 
-    #[test]
-    fn preserves_rejected_command_and_following_correction() {
-        let dir = Sandbox::new();
-        fs::create_dir(dir.path("sessions")).unwrap();
-        fs::write(
-            dir.path("sessions/log.jsonl"),
-            FIXTURE.replace(r#"{\"cmd\":\"test --revision=1\"}"#, "{invalid"),
-        )
-        .unwrap();
-        let report = preview(Path::new(&dir.path("")), &source());
-        let mut events = Vec::new();
-        report
-            .sessions
-            .values()
-            .next()
-            .unwrap()
-            .read(|row| {
-                events.push(row);
-                Ok(())
+    async fn report(&mut self, tools: &[HistoryTool], sessions: &[Session]) {
+        let counts: Vec<SessionCounts> = tools
+            .iter()
+            .filter(|tool| !self.denied.contains(tool))
+            .map(|&tool| {
+                let found = sessions
+                    .iter()
+                    .filter(|session| session.key.tool == tool && !self.is_empty(session));
+
+                SessionCounts {
+                    tool,
+                    found: found.clone().count() as u64,
+                    collected: found.filter(|session| self.is_collected(session)).count() as u64,
+                }
             })
-            .unwrap();
-        assert_eq!(events[3]["body"], "{invalid");
-        assert_eq!(events[4]["call"], "call_one");
-        assert_eq!(events[7]["body"], "Fixed by switching to revision two.");
-    }
-
-    #[test]
-    fn checks_unterminated_records_before_selecting_a_duplicate() {
-        let dir = Sandbox::new();
-        fs::create_dir(dir.path("sessions")).unwrap();
-        fs::create_dir(dir.path("archived_sessions")).unwrap();
-        fs::write(dir.path("sessions/current.jsonl"), FIXTURE).unwrap();
-        for (cwd, expected) in [("/orchard/shared", 0), ("/orchard/api", 1)] {
-            let tail = serde_json::json!({"type":"turn_context","payload":{"cwd":cwd}});
-            fs::write(
-                dir.path("archived_sessions/copy.jsonl"),
-                format!("{FIXTURE}{tail}"),
-            )
-            .unwrap();
-            let report = preview(Path::new(&dir.path("")), &source());
-            assert_eq!(report.sessions.len(), expected);
-            assert_eq!(report.incomplete, 1);
-        }
-    }
-
-    #[test]
-    fn ambiguous_or_broken_copies_hold_the_whole_session() {
-        for extra in [
-            "{\"type\":\"turn_context\",\"payload\":{\"cwd\":\"/orchard/shared\"}}\n",
-            "broken\n",
-        ] {
-            let dir = Sandbox::new();
-            fs::create_dir(dir.path("sessions")).unwrap();
-            fs::create_dir(dir.path("archived_sessions")).unwrap();
-            fs::write(
-                dir.path("sessions/recent.jsonl"),
-                format!("{FIXTURE}{extra}"),
-            )
-            .unwrap();
-            fs::write(dir.path("archived_sessions/copy.jsonl"), FIXTURE).unwrap();
-            let report = preview(Path::new(&dir.path("")), &source());
-            assert!(report.sessions.is_empty());
-            assert_eq!(report.held, 1);
-        }
-    }
-
-    #[test]
-    fn preview_counts_matching_copies_once_and_holds_uncertain_or_mixed_folders() {
-        let dir = Sandbox::new();
-        fs::create_dir_all(dir.path("sessions/2026")).unwrap();
-        fs::create_dir(dir.path("archived_sessions")).unwrap();
-        let active = dir.path("sessions/2026/a.jsonl");
-        fs::write(&active, format!("{FIXTURE}unfinished")).unwrap();
-        let mut archived = flate2::write::GzEncoder::new(
-            fs::File::create(dir.path("archived_sessions/old.jsonl.gz")).unwrap(),
-            flate2::Compression::fast(),
-        );
-        archived.write_all(FIXTURE.as_bytes()).unwrap();
-        archived.finish().unwrap();
-        symlink(&active, dir.path("sessions/link.jsonl")).unwrap();
-        for (name, body) in [
-            (
-                "elsewhere",
-                FIXTURE
-                    .replace("0f8fad5b", "af8fad5b")
-                    .replace("/orchard/api", "/orchard2"),
-            ),
-            (
-                "shared",
-                FIXTURE
-                    .replace("0f8fad5b", "bf8fad5b")
-                    .replace("/orchard/api", "/orchard/shared"),
-            ),
-            (
-                "mixed",
-                FIXTURE
-                    .replace("0f8fad5b", "cf8fad5b")
-                    .replace("/orchard/api\",\"model", "/orchard/shared\",\"model"),
-            ),
-            ("missing", FIXTURE.replace("0f8fad5b", "bad")),
-            ("invalid", "broken\n".into()),
-        ] {
-            fs::write(dir.path(&format!("sessions/{name}.jsonl")), body).unwrap()
-        }
-        let report = preview(Path::new(&dir.path("")), &source());
-        assert_eq!(report.sessions.len(), 1);
-        assert_eq!(
-            (report.duplicates, report.held, report.incomplete),
-            (1, 5, 1)
-        );
-        let session = report.sessions.values().next().unwrap();
-        assert!(!session.archived);
-        assert_eq!(session.bytes, FIXTURE.len() as u64);
-        fs::write(&active, FIXTURE.replace("revision two", "revision six")).unwrap();
-        assert!(session.read(|_| Ok(())).is_err());
-        let report = preview(Path::new(&dir.path("")), &source());
-        assert!(report.sessions.is_empty());
-    }
-
-    #[test]
-    fn filters_before_upload_and_preserves_call_links_and_usage_evidence() {
-        let mut transcript = Transcript::default();
-        let events: Vec<_> = FIXTURE
-            .lines()
-            .map(|line| transcript.event(serde_json::from_str(line).unwrap()))
             .collect();
-        let text = serde_json::to_string(&events).unwrap();
-        assert!(!text.contains("synthetic_marker") && !text.contains("omit "));
-        assert_eq!(events[3]["call"], "call_one");
-        assert_eq!(events[4]["call"], "call_one");
-        assert_eq!(
-            events[4]["body"],
-            "failed Result_50%/end.ts\n[redacted]\nhttps://example.test/log"
-        );
-        assert_eq!(events[5]["last"]["input"], 40);
-        assert_eq!(events[6]["kind"], "gap");
-        assert_eq!(events[7]["body"], "Fixed by switching to revision two.");
-        assert_eq!(events[8]["total"]["input"], 80);
+
+        if counts.is_empty() || counts == self.reported {
+            return;
+        }
+
+        self.reported_at = Some(Instant::now());
+
+        let request = AgentRequest::ReportSessions {
+            counts: counts.clone(),
+        };
+        let answered = tokio::time::timeout(REPLY_TIMEOUT, self.client.call(request)).await;
+
+        if matches!(answered, Ok(Ok(_))) {
+            self.reported = counts;
+        }
     }
 
-    #[test]
-    fn checks_later_frames_of_a_compressed_session_for_project_changes() {
-        use ruzstd::encoding::{CompressionLevel, compress};
-        let dir = Sandbox::new();
-        fs::create_dir(dir.path("archived_sessions")).unwrap();
-        let mut encoded = Vec::new();
-        compress(FIXTURE.as_bytes(), &mut encoded, CompressionLevel::Fastest);
-        let moved = FIXTURE
-            .lines()
-            .nth(1)
-            .unwrap()
-            .replace("/orchard/api", "/elsewhere")
-            + "\n";
-        compress(moved.as_bytes(), &mut encoded, CompressionLevel::Fastest);
-        fs::write(dir.path("archived_sessions/session.jsonl.zst"), encoded).unwrap();
-        let report = preview(Path::new(&dir.path("")), &source());
-        assert_eq!(report.held, 1);
-        assert!(report.sessions.is_empty());
+    async fn save_when_due(&mut self) {
+        if !self.unsaved || self.saved_at.is_some_and(|at| at.elapsed() < SAVE_INTERVAL) {
+            return;
+        }
+
+        let encoded = self.record.encode();
+
+        self.saved_at = Some(Instant::now());
+
+        match in_background(move || Record::save(&encoded)).await {
+            Ok(()) => self.unsaved = false,
+            Err(error) => log::warning("Could not save which sessions were collected", error),
+        }
     }
 }

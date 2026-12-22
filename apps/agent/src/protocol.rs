@@ -20,25 +20,31 @@ pub enum Tier {
     Git,
     Cleanup,
     Update,
+    Sessions,
 }
 
 impl Tier {
-    pub const ALL: [Tier; 3] = [Tier::Git, Tier::Cleanup, Tier::Update];
+    pub const ALL: [Tier; 4] = [Tier::Git, Tier::Cleanup, Tier::Update, Tier::Sessions];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Tier::Git => "git",
             Tier::Cleanup => "cleanup",
             Tier::Update => "update",
+            Tier::Sessions => "sessions",
         }
     }
 
-    /// What the tier covers, as the subject of a sentence.
-    pub fn plural_name(self) -> &'static str {
-        match self {
-            Tier::Git => "Git actions",
-            Tier::Cleanup => "Cleanup actions",
-            Tier::Update => "Agent updates",
+    pub fn subject(self, present: bool) -> &'static str {
+        match (self, present) {
+            (Tier::Git, true) => "Git actions are",
+            (Tier::Git, false) => "Git actions were",
+            (Tier::Cleanup, true) => "Cleanup actions are",
+            (Tier::Cleanup, false) => "Cleanup actions were",
+            (Tier::Update, true) => "Agent updates are",
+            (Tier::Update, false) => "Agent updates were",
+            (Tier::Sessions, true) => "Session collection is",
+            (Tier::Sessions, false) => "Session collection was",
         }
     }
 
@@ -47,7 +53,7 @@ impl Tier {
     /// machines as they were.
     pub fn allowed_by_default(self) -> bool {
         match self {
-            Tier::Git | Tier::Cleanup | Tier::Update => true,
+            Tier::Git | Tier::Cleanup | Tier::Update | Tier::Sessions => true,
         }
     }
 
@@ -839,6 +845,8 @@ pub struct Configuration {
     pub schedule: AgentSchedule,
     #[serde(deserialize_with = "Option::deserialize")]
     pub archive_folder: Option<String>,
+    #[serde(default)]
+    pub collect_sessions: Vec<HistoryTool>,
 }
 
 #[cfg_attr(test, derive(Serialize))]
@@ -967,6 +975,7 @@ mod tests {
         match configure {
             HubCommand::Configure(configuration) => {
                 assert_eq!(configuration.archive_folder, None);
+                assert!(configuration.collect_sessions.is_empty());
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -1013,26 +1022,22 @@ mod tests {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "kebab-case")]
 pub enum HistoryTool {
     Codex,
     ClaudeCode,
 }
 
-#[cfg_attr(test, derive(Serialize))]
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct HistorySource {
-    pub tool: HistoryTool,
-    pub owner: String,
-    pub account: String,
-    pub project: String,
-    pub folder: String,
-    pub conflicts: Vec<String>,
+pub const HISTORY_VERSION: u8 = 4;
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+pub struct Recording {
+    pub session: String,
+    pub subagent: Option<String>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq, Eq, Clone)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct HistoryPosition {
     pub pieces: u64,
     pub chain: String,
@@ -1046,6 +1051,62 @@ pub enum HistoryReply {
     Held,
     Denied,
     Unavailable,
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize)]
+#[serde(tag = "_tag")]
+pub enum HistoryPositions {
+    Positions {
+        positions: Vec<Option<HistoryPosition>>,
+    },
+    Denied,
+    Unavailable,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryOrigin {
+    pub folder: Option<String>,
+    pub repository: Option<RepositoryIdentity>,
+    pub parent: Option<String>,
+    pub forked_from: Option<String>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize)]
+pub struct HistoryPieces {
+    pub version: u8,
+    pub tool: HistoryTool,
+    #[serde(flatten)]
+    pub recording: Recording,
+    pub target: Count,
+    pub pieces: Vec<String>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize)]
+#[serde(tag = "_tag")]
+pub enum HistoryBatch {
+    Start {
+        #[serde(flatten)]
+        batch: HistoryPieces,
+        origin: HistoryOrigin,
+    },
+    Continue {
+        #[serde(flatten)]
+        batch: HistoryPieces,
+        position: HistoryPosition,
+    },
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct SessionCounts {
+    pub tool: HistoryTool,
+    pub found: Count,
+    pub collected: Count,
 }
 
 #[derive(Serialize)]
@@ -1082,34 +1143,21 @@ pub enum AgentRequest {
         request_id: String,
         result: InspectionResult,
     },
-    HistorySource {
-        source: String,
+    ReportSessions {
+        counts: Vec<SessionCounts>,
+    },
+    HistoryPositions {
         version: u8,
+        tool: HistoryTool,
+        sessions: Vec<Recording>,
     },
-    HistoryPosition(HistoryKey),
-    HistoryBatch {
-        #[serde(flatten)]
-        key: HistoryKey,
-        target: usize,
-        position: HistoryPosition,
-        pieces: Vec<String>,
-    },
+    HistoryBatch(HistoryBatch),
     Heartbeat(()),
     TargetVersion(()),
     ReportUpdateFailure {
         version: String,
         message: String,
     },
-}
-
-#[derive(Serialize, Clone)]
-#[cfg_attr(test, derive(Deserialize))]
-pub struct HistoryKey {
-    pub version: u8,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub tool: Option<HistoryTool>,
-    pub source: String,
-    pub session: String,
 }
 
 impl AgentRequest {

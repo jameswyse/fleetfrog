@@ -15,7 +15,8 @@ use crate::git::{self, CheckoutLocation};
 use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
 use crate::protocol::{
-    AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot, ScanReport,
+    AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
+    RepositoryIdentity, ScanReport,
 };
 use crate::store;
 use crate::time::Utc;
@@ -343,6 +344,20 @@ impl Scanner {
     pub async fn discovered(&self) {
         let mut receiver = self.first_walk.subscribe();
         let _ = receiver.wait_for(|found| *found).await;
+    }
+
+    pub fn repository_named(&self, name: &str) -> Option<RepositoryIdentity> {
+        let state = self.state.lock().unwrap();
+        let mut identities = state
+            .locations
+            .iter()
+            .filter(|location| location.directory_name == name)
+            .map(|location| &location.identity);
+        let first = identities.next()?;
+
+        identities
+            .all(|identity| identity == first)
+            .then(|| first.clone())
     }
 
     /// The checkout at `path` from the last discovery walk, if any.

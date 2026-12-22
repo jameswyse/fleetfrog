@@ -46,7 +46,7 @@ The hub bypasses environment proxies and sends batches directly to `http://127.0
 
 Follow the [signed-in trial](projects-prototype.md) with the local viewer enabled. Keep the paired agent running and the reader grant active, then [collect the Codex example](codex-history.md#collect-a-codex-session). Under `fleetfrog-hub`, search for `HistoryBatch` to find the first upload. Search for `HistoryPositions` to include checks that found nothing to send.
 
-The Rust agent generates a new trace ID for each request. The hub keeps that ID and shows each request at the top of the trace. The agent sends no spans. A gap between batches can include reading files.
+The agent sends no spans or trace IDs, so the hub starts a trace for each request.
 
 | What to look for                        | How to read it                                                                                                                                                                       |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

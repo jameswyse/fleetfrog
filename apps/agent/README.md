@@ -33,4 +33,6 @@ Run `pnpm test:unit` in this folder to test the agent. The tests create temporar
 ## Runtime behaviour
 
 - Release builds can update to the hub's version with `fleetfrog update` or when the hub requests it.
+- While connected, the agent finds the Codex and Claude Code sessions on this machine and sends them to the hub, starting with the most recent, then follows files as they grow. It looks in `CODEX_HOME`, `~/.codex` and folders beside it such as `~/.codex-t3`, and in `CLAUDE_CONFIG_DIR`, `~/.claude` and folders beside it such as `~/.claude-work`. Known credential formats, thinking blocks and attachments are left out. The hub chooses which tools to collect, and `fleetfrog deny sessions` stops all collection from the machine.
+- The agent remembers what it has read in `collected-sessions.json`, in `~/.local/state/fleetfrog` on Linux or `~/Library/Application Support/FleetFrog` on macOS. Deleting the file is safe. The agent reads the sessions again and sends only what the hub lacks.
 - Git remotes with non-ASCII host names are not recognised, because the URL parser is built without Unicode host support to keep the binary small. Such a checkout falls back to its root commit for its identity and has no clone URL.

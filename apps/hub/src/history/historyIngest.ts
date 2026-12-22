@@ -412,14 +412,11 @@ export class HistoryIngest extends Context.Service<
           function* (machine, payload) {
             const batch = yield* Schema.decodeUnknownEffect(HistoryBatch, {
               onExcessProperty: "error",
-            })(payload).pipe(Effect.mapError(() => denied));
+            })(payload).pipe(Effect.mapError(() => held));
 
-            return acceptable(batch) ? yield* transact(append(machine, batch)) : denied;
+            return acceptable(batch) ? yield* transact(append(machine, batch)) : held;
           },
-          Effect.catchTags({
-            Denied: () => Effect.succeed(denied),
-            Held: () => Effect.succeed(held),
-          }),
+          Effect.catchTag("Held", () => Effect.succeed(held)),
           Effect.catchTag(["SqlError", "SchemaError"], (error) =>
             logStorageFailure(error).pipe(Effect.as(unavailable)),
           ),
