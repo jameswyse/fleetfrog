@@ -8,7 +8,7 @@ import { formatAge, speakAge, formatRelative } from "./formatRelativeTime.ts";
 const absolute = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 export class Now extends Query.StreamService<Now>()("web/Now", {
   args: {},
-  success: Schema.Number,
+  success: Schema.Int,
 }) {
   static readonly layer = this.toLayer(() =>
     Stream.fromEffect(Clock.currentTimeMillis).pipe(Stream.repeat(Schedule.spaced("15 seconds"))),

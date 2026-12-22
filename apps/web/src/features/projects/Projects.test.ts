@@ -444,6 +444,39 @@ for (const create of [false, true]) {
   );
 }
 
+for (const refused of [false, true]) {
+  test(
+    refused
+      ? "a refused appearance change after another tab deletes the project closes its editor"
+      : "renaming a project that another tab deletes meanwhile doesn't lock the page",
+    () => {
+      const scene = Story.start(Projects, at(other))
+        .loaded("projects", snapshot)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .send(Message.Opened({ page: detailsPage(snapshot, orchard), projectId: other }))
+        .send(details("Upper orchard", "leaf", null))
+        .keepPending(Save)
+        .loaded("projects", { ...snapshot, projects: snapshot.projects.slice(1) });
+
+      const receipt = {
+        projectId: other,
+        commandId: "cbbd7dd0-66a4-44d9-bf5f-6f3e0d6d8d4c",
+        revision: 2,
+        status: "Saved" as const,
+      };
+
+      scene.resolve(
+        Save,
+        refused
+          ? Message.FailedDirectory({ receipt, error: new Conflict() })
+          : Message.SavedDirectory({ receipt, revision: 1 }),
+      );
+      assert.equal(scene.model.page._tag, "Browse");
+      assert(!locked(scene.model));
+    },
+  );
+}
+
 test("copying a second path clears the previous confirmation while it is pending", () => {
   const scene = HtmlScene.start(Projects, at(other))
     .loaded("projects", snapshot)

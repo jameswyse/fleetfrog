@@ -77,7 +77,6 @@ export const FleetActions = Html.component({
   model: Model,
   message: Message,
   queries: { session: { query: CurrentSession, args: () => ({}) } },
-  restore: false,
 })
   .make({
     init: () => ({

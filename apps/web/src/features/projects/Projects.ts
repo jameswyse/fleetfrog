@@ -1,4 +1,4 @@
-import { Equal, Schema } from "effect";
+import { Equal, Predicate, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Head } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -38,11 +38,10 @@ import {
 } from "./projectSelection.ts";
 import { focusHeading, focusStatus, projectView } from "./projectView.ts";
 
-import type { ProjectCommand } from "@fleetfrog/protocol/projects";
+import type { ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 const initial = {
   ...closed,
-  visit: 0,
   managing: false,
 };
 
@@ -81,6 +80,18 @@ function focusPage(route: ProjectsRoute) {
 
 const afterRemoval = { ...closed, managing: false };
 
+function isRemoved(
+  { page }: Model,
+  snapshot: ProjectSnapshot | null,
+  projectIds: ReadonlyArray<string | null | undefined>,
+) {
+  return (
+    page._tag !== "Create" &&
+    snapshot !== null &&
+    projectIds.some((id) => Predicate.isNotNullish(id) && !hasProject(snapshot, id))
+  );
+}
+
 function deletedHere({ page, target }: Model, route: ProjectsRoute) {
   return page._tag === "Delete" && namedProject(route) === target;
 }
@@ -94,17 +105,11 @@ export const Projects = Html.component({
   props: Schema.Struct({ owner: Schema.String, route: ProjectsRoute }),
   model: Model,
   message: Message,
-  restore: false,
   queries: {
     projects: {
       query: LiveProjects,
       args: ({ model, props }) =>
-        model.edit._tag === "Denied"
-          ? undefined
-          : {
-              owner: props.owner,
-              visit: model.visit,
-            },
+        model.edit._tag === "Denied" ? undefined : { owner: props.owner },
       onChange: () => Message.Received(),
     },
   },
@@ -287,11 +292,7 @@ export const Projects = Html.component({
         const named = namedProject(route);
         const edited = target ?? (edit._tag === "Waiting" ? edit.receipt.projectId : null);
 
-        const removed = [named, edited].some(
-          (projectId) => projectId !== null && !hasProject(snapshot, projectId),
-        );
-
-        if (removed && page._tag !== "Create" && edit._tag !== "Saving") {
+        if (edit._tag !== "Saving" && isRemoved($.model, snapshot, [named, edited])) {
           return deletedHere($.model, route)
             ? $.evolve(afterRemoval).run(leaveProject($.model.overview))
             : $.evolve(afterRemoval);
@@ -313,10 +314,13 @@ export const Projects = Html.component({
           };
         }
 
+        if (isRemoved($.model, snapshotOf($.queries.projects), [$.model.target])) {
+          return $.evolve(afterRemoval).run(leaveRemoved($.model, route));
+        }
+
         return showsElsewhere($.model, namedProject(route))
           ? $.evolve({
               ...closed,
-              visit: $.model.visit + 1,
               edit: Edit.Problem({ text: forgottenEdit }),
             }).run(focusStatus)
           : $.evolve(directoryFailure($.model, error, receipt)).run(focusStatus);
@@ -324,7 +328,10 @@ export const Projects = Html.component({
       SavedDirectory: ($, { revision, receipt }) => {
         const creating = $.model.page._tag === "Create";
         const current = snapshotOf($.queries.projects);
-        const visit = $.model.visit + 1;
+
+        if (isRemoved($.model, current, [receipt?.projectId])) {
+          return $.evolve(afterRemoval).run(leaveRemoved($.model, $.props.route));
+        }
 
         if (
           receipt &&
@@ -334,7 +341,6 @@ export const Projects = Html.component({
         ) {
           return $.evolve({
             ...closed,
-            visit,
             page: creating ? $.model.page : Page.Browse(),
             edit: Edit.Waiting({ receipt, directoryRevision: revision }),
           }).run(creating ? focusStatus : focusProject);
@@ -344,7 +350,6 @@ export const Projects = Html.component({
 
         return $.evolve({
           ...closed,
-          visit,
           target: created,
           edit:
             current && current.directory.revision >= revision
@@ -358,7 +363,7 @@ export const Projects = Html.component({
         const creating = page._tag === "Create";
         const snapshot = snapshotOf($.queries.projects);
 
-        if (!creating && snapshot && !hasProject(snapshot, receipt.projectId)) {
+        if (isRemoved($.model, snapshot, [receipt.projectId])) {
           return $.evolve(afterRemoval).run(leaveRemoved($.model, route));
         }
 
@@ -392,11 +397,7 @@ export const Projects = Html.component({
           return { ...initial, overview: $.model.overview, edit };
         }
 
-        if (
-          $.model.page._tag !== "Create" &&
-          snapshot &&
-          !hasProject(snapshot, command.projectId)
-        ) {
+        if (isRemoved($.model, snapshot, [command.projectId])) {
           return $.evolve(afterRemoval).run(leaveRemoved($.model, route));
         }
 

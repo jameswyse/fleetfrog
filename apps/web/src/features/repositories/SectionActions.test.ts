@@ -295,9 +295,7 @@ test(
               if (attempts === 0) {
                 attempts = 1;
 
-                return yield* Effect.fail(
-                  new HubRequestFailed({ message: "Check your connection" }),
-                );
+                return yield* new HubRequestFailed({ message: "Check your connection" });
               }
 
               const updated = update(layout);

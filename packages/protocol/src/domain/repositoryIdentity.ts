@@ -56,13 +56,10 @@ export function remoteKey(remote: string) {
 export const RepositoryKeyFromRemote = Schema.String.pipe(
   Schema.decodeTo(RepositoryKey, {
     decode: SchemaGetter.transformEffect((remote, options) =>
-      Option.match(remoteKey(remote), {
-        onNone: () =>
-          Effect.fail(
-            new SchemaIssue.InvalidValue({ expected: "a Git remote URL" }, "[remote]", options),
-          ),
-        onSome: Effect.succeed,
-      }),
+      Effect.fromOption(
+        remoteKey(remote),
+        () => new SchemaIssue.InvalidValue({ expected: "a Git remote URL" }, "[remote]", options),
+      ),
     ),
     encode: SchemaGetter.forbidden(() => "A repository key can't become a remote URL"),
   }),

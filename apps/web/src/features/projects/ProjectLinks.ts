@@ -278,7 +278,7 @@ function directory(h: Html.H<Message>, model: Model, project: Project, snapshot:
     name: string,
     rows: ReadonlyArray<ReturnType<typeof repositoryRow>>,
     add: string,
-    page: typeof Page.Type,
+    page: Page,
   ) =>
     h.section
       .class("space-y-2")
@@ -343,7 +343,6 @@ export const ProjectLinks = Html.component({
   model: Schema.Array(Schema.String),
   message: Message,
   events: Events,
-  restore: false,
 }).make({
   init: () => [],
   update: {

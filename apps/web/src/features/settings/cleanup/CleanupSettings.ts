@@ -65,7 +65,6 @@ export const IgnoredBranches = Html.component({
     state: SaveState,
   }),
   message: BranchMessage,
-  restore: false,
 })
   .make({
     init: () => ({ draft: "", problem: null, submitted: [], state: SaveState.Idle() }),

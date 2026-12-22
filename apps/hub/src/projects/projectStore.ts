@@ -559,7 +559,7 @@ export const domainStore = Layer.effect(ProjectStore)(
         );
 
         if (Result.isFailure(result)) {
-          return yield* Effect.fail(result.failure);
+          return yield* result.failure;
         }
 
         const receipt = result.success;

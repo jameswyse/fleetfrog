@@ -118,7 +118,6 @@ const TrashRow = Html.component({
   model: Schema.Struct(submission),
   message: RowMessage,
   events: RowEvents,
-  restore: false,
 })
   .make({
     init: () => ready,
@@ -179,7 +178,6 @@ export const TrashPage = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Trash"]) }),
   model: Schema.NullOr(PurgeSelection),
   message: Message,
-  restore: false,
   queries: {
     hub: { query: LiveFleet, args: () => ({}) },
     runs: { query: LiveRuns, args: () => ({}) },

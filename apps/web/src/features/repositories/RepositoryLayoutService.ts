@@ -94,7 +94,7 @@ const makeLayout = Effect.gen(function* () {
       const layout = edit.update(base);
 
       if (layout instanceof WriteRejected) {
-        return yield* Effect.fail(layout);
+        return yield* layout;
       }
 
       const result = yield* client.SetRepositoryLayout({ layout, revision: expected }).pipe(

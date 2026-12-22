@@ -83,7 +83,6 @@ export const CloneDialog = Html.component({
   model: Model,
   message: Message,
   events: ActionEvents,
-  restore: false,
 })
   .make({
     init: () => ({

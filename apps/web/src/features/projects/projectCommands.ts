@@ -12,7 +12,7 @@ import { nextLink } from "./projectEdits.ts";
 import type { OwnerConnection } from "#/rpc/OwnerClient.ts";
 
 export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
-  args: { owner: Schema.String, visit: Schema.Int },
+  args: { owner: Schema.String },
   success: Schema.NullOr(Snapshot),
   error: Denied,
   idleTimeToLive: 0,
@@ -46,11 +46,7 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
   );
 }
 
-function arrange(
-  client: OwnerConnection,
-  change: DirectoryChange,
-  receipt?: typeof ProjectReceipt.Type,
-) {
+function arrange(client: OwnerConnection, change: DirectoryChange, receipt?: ProjectReceipt) {
   const saved = receipt ? { receipt } : {};
 
   return client.arrange(change).pipe(

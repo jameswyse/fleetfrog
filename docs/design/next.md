@@ -17,7 +17,7 @@ Done.
 2. **An agent finds the session.** Done in [#126](https://github.com/jameswyse/fleetfrog/pull/126). The command line and MCP filter sessions by machine, tool, dates and text, and return when each was last active.
 3. **An agent finds the project.** Done in [#127](https://github.com/jameswyse/fleetfrog/pull/127). `locate` needed a machine ID and an absolute path, and an agent doesn't know its machine ID. It now starts from a path, a repository's remote or a Jira key, and returns every match with what matched.
 4. **A project opens on its work.** Done in [#128](https://github.com/jameswyse/fleetfrog/pull/128). The project page starts with its five latest sessions, each linked to the reader. A project without any says how sessions join it.
-5. **A session without a project.** When you move a session that has no project, link its repository to the project too, so its other sessions and later ones join.
+5. **A session without a project.** Done in [#132](https://github.com/jameswyse/fleetfrog/pull/132). When you move a session that has no project, you can link its repository to the project too, so its other sessions and later ones join.
 
 Done when an agent in a fresh checkout on a second machine can name the project, find the last session about a topic and read it, using only FleetFrog's tools.
 

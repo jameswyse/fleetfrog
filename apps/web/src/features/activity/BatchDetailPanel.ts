@@ -107,7 +107,6 @@ const Panel = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Activity", "Running"]), batchId: BatchId }),
   model: Schema.Null,
   message: Message,
-  restore: false,
   queries: { detail: { query: LiveBatch, args: ({ props }) => ({ batchId: props.batchId }) } },
 })
   .make({

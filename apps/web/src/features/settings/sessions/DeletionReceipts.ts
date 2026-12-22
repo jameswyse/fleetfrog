@@ -60,7 +60,6 @@ export const DeletionReceipts = Html.component({
   props: Schema.Struct({ owner: Schema.String }),
   model: Schema.Struct({ notice: Schema.String, failure: Schema.String }),
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({ notice: "", failure: "" }),

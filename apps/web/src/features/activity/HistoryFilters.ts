@@ -87,7 +87,6 @@ export const HistoryFilters = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Activity"]), fleet: Schema.NullOr(Fleet) }),
   model: Schema.Struct({ query: Schema.String, shown: Schema.Boolean }),
   message: Message,
-  restore: false,
 }).make({
   init: () => ({ query: "", shown: false }),
   update: {

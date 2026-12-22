@@ -14,7 +14,7 @@ import type { TrashEntry } from "./trashEntries.ts";
 export const PurgeSelection = Schema.Struct({
   entries: Schema.NonEmptyArray(Schema.Struct({ machineId: MachineId, target: TrashTarget })),
   only: Schema.NullOr(Schema.Struct({ name: Schema.String, machine: Schema.String })),
-  checkoutBytes: Schema.Number,
+  checkoutBytes: Schema.Finite,
   total: Schema.Int,
 });
 

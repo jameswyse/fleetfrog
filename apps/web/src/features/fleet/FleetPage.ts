@@ -23,7 +23,6 @@ export const FleetPage = Html.component({
   props: Schema.Struct({ route: FleetRoute, owner: Schema.NullOr(Schema.String) }),
   model: Schema.Struct({ overview: OverviewRoute }),
   message: Message,
-  restore: false,
   children: ({ model, props: { route, owner } }) => ({
     overview: Component.child(FleetOverview, {
       props: { route: overviewRoute(model, route), owner, shown: route._tag === "Fleet" },

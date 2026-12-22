@@ -329,7 +329,7 @@ test(
       const request = yield* next;
       assert(request.tag === "StartBatch");
 
-      const { request: action } = Schema.decodeUnknownSync(
+      const { request: action } = yield* Schema.decodeUnknownEffect(
         Schema.Struct({ request: BatchRequest }),
       )(request.payload);
 

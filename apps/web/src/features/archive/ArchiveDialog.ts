@@ -71,7 +71,6 @@ export const ArchiveDialog = Html.component({
   model: Schema.Struct({ ...submission, save: SaveState }),
   message: Message,
   events: ActionEvents,
-  restore: false,
 })
   .make({
     init: () => ({ ...ready, save: SaveState.Idle() }),

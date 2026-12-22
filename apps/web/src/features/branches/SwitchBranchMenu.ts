@@ -55,7 +55,6 @@ export const SwitchBranchMenu = Html.component({
   }),
   message: SwitchBranchMenuMessage,
   events: SwitchBranchMenuEvents,
-  restore: false,
   queries: {
     runs: { query: LiveRuns, args: () => ({}) },
   },

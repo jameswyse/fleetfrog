@@ -66,7 +66,6 @@ export const SessionSteps = Html.component({
   }),
   model: Schema.Struct({ open: Schema.Boolean, shown: Schema.Array(Count) }),
   message: Message,
-  restore: false,
 }).make({
   init: ({ props }) => {
     const found = targeted(props.steps, props.target);

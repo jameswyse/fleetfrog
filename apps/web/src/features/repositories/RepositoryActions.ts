@@ -65,7 +65,6 @@ export const RepositoryActions = Html.component({
   props: RepositoryTarget,
   model: Schema.NullOr(RepositoryDialog),
   message: Message,
-  restore: false,
 }).make({
   init: () => null,
   update: { Opened: (_, { dialog }) => dialog, Closed: () => null },

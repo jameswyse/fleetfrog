@@ -35,7 +35,6 @@ export const SwitchBranchDialog = Html.component({
   message: Message,
   events: ActionEvents,
   queries: { session: { query: CurrentSession, args: () => ({}) } },
-  restore: false,
 })
   .make({
     init: () => ({ ...ready, handling: "Stash" }),

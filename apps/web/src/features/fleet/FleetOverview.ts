@@ -91,7 +91,6 @@ export const FleetOverview = Html.component({
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
-  restore: false,
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },

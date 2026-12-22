@@ -43,7 +43,7 @@ export function page<M>(
   const fleet = (route: typeof FleetRoute.Type) =>
     FleetPage(h, { key: `${revision}:fleet`, props: { route, owner } });
 
-  const projects = (route: typeof ProjectsRoute.Type) =>
+  const projects = (route: ProjectsRoute) =>
     owner === null
       ? null
       : h.div.class("flex flex-1 flex-col").children(

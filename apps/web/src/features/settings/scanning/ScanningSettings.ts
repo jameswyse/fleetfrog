@@ -68,7 +68,6 @@ export const Intervals = Html.component({
     invalid: Schema.Array(Name),
   }),
   message: IntervalMessage,
-  restore: false,
 }).make({
   init: () => ({ drafts: {}, invalid: [] }),
   update: {

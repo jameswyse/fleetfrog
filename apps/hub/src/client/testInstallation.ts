@@ -34,8 +34,7 @@ export function execute(client: Client, { _tag, ...payload }: ProjectCommand) {
 }
 
 const reply = Schema.fromJsonString(
-  Schema.Struct({
-    _tag: Schema.Literal("Exit"),
+  Schema.TaggedStruct("Exit", {
     exit: Schema.TaggedUnion({
       Success: { value: Schema.Unknown },
       Failure: {
@@ -128,7 +127,7 @@ function* serveInstallation(store: typeof configuredStore) {
     );
 
     const wire = yield* Effect.promise(() => response.text());
-    const { exit } = yield* Schema.decodeUnknownEffect(reply)(wire);
+    const { exit } = yield* Schema.decodeEffect(reply)(wire);
 
     const outcome =
       exit._tag === "Success"

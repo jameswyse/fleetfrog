@@ -105,13 +105,12 @@ export const ManageGroups = Html.component({
   }),
   model: Schema.Struct({
     order: Schema.NullOr(Order),
-    pending: Schema.Number,
+    pending: Schema.Int,
     error: Schema.String,
     editor: Schema.NullOr(Schema.Struct({ group: Schema.NullOr(Group) })),
   }),
   message: Message,
   events: Events,
-  restore: false,
 }).make({
   init: () => ({ order: null, pending: 0, error: "", editor: null }),
   onPropsChange: ({ groups }, previous) =>

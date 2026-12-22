@@ -40,7 +40,7 @@ test(
       const size = 17 * 1024 * 1024;
       yield* SqlClient.SqlClient.use(
         (sql) =>
-          sql`update history_events set body=repeat('x',${size}) where session=${key.session} and ordinal=1`,
+          sql`update history_events set body=repeat('-',${size}) where session=${key.session} and ordinal=1`,
       ).pipe(Effect.provide(database));
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
@@ -52,7 +52,7 @@ test(
         ),
       );
 
-      const page = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SessionPage))(output);
+      const page = yield* Schema.decodeEffect(Schema.fromJsonString(SessionPage))(output);
       const first = page.events[0]?.event;
       assert(first?.kind === "assistant");
       assert.equal(first.body.length, size);

@@ -215,7 +215,6 @@ export const TrashCheckoutDialog = Html.component({
   model: Model,
   message: Message,
   events: ActionEvents,
-  restore: false,
 })
   .make({
     init: ($) =>

@@ -14,14 +14,13 @@ import type { Group } from "../groups/groupCommands.ts";
 import type { Snapshot } from "../projects/directoryModel.ts";
 import type { Day, SessionFilter } from "./sessionQueries.ts";
 
-type Tool = typeof HistoryTool.Type;
 type Rows = NonNullable<SessionCounts>;
 type Row = Rows[number];
 
 export type SessionSearch = Extract<AppRoute, { _tag: "Sessions" }>["search"];
 
 export const agentNames = { "claude-code": "Claude Code", codex: "Codex" } satisfies Record<
-  Tool,
+  HistoryTool,
   string
 >;
 
@@ -163,7 +162,7 @@ export interface SessionCounted {
   readonly groups: ReadonlyArray<GroupChoice>;
   readonly projects: ReadonlyArray<FacetOption<string | null>>;
   readonly machines: ReadonlyArray<FacetOption<MachineId>>;
-  readonly agents: ReadonlyArray<FacetOption<Tool>>;
+  readonly agents: ReadonlyArray<FacetOption<HistoryTool>>;
 }
 
 export function describeCounts(

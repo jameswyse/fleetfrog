@@ -71,21 +71,17 @@ export function authResponse<R>(
 ) {
   return effect.pipe(
     httpStorage,
-    Effect.catchTag("TailscaleRejected", ({ reason }) =>
-      Effect.succeed(refuse(tailscaleMessages[reason])),
-    ),
-    Effect.catchTag("RoleManagedByGroup", () =>
-      Effect.succeed(
-        HttpServerResponse.text(
-          "The provider's admin group sets roles. Choose an existing admin or a new email address.",
-          { status: 409 },
+    Effect.catchTags({
+      TailscaleRejected: ({ reason }) => Effect.succeed(refuse(tailscaleMessages[reason])),
+      RoleManagedByGroup: () =>
+        Effect.succeed(
+          refuse(
+            "The provider's admin group sets roles. Choose an existing admin or a new email address.",
+          ),
         ),
-      ),
-    ),
+    }),
     Effect.catchTag(["UserNotFound", "EmailTaken", "LastAdmin", "CannotChangeOwnRole"], () =>
-      Effect.succeed(
-        HttpServerResponse.text("The account changed. Refresh and try again.", { status: 409 }),
-      ),
+      Effect.succeed(refuse("The account changed. Refresh and try again.")),
     ),
     Effect.catchTag(["CookiesError", "HttpBodyError"], (error) =>
       Effect.logError("Could not build the sign-in response", error._tag).pipe(

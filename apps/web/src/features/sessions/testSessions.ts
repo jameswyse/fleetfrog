@@ -138,11 +138,13 @@ export const testSessionHub = Effect.gen(function* () {
     const gate = yield* Deferred.make<void>();
     held.set(tag, gate);
 
-    return Effect.suspend(() => {
+    const release = Effect.suspend(() => {
       held.delete(tag);
 
       return Deferred.succeed(gate, undefined);
     });
+
+    return { release };
   });
 
   const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {

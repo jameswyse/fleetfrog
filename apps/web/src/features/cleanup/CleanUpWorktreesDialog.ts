@@ -81,7 +81,6 @@ export const CleanUpWorktreesDialog = Html.component({
   model: Model,
   message: Message,
   events: Events,
-  restore: false,
   queries: {
     detail: {
       query: LiveBatch,

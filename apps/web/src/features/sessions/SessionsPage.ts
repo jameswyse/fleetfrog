@@ -30,7 +30,6 @@ export const SessionsPage = Html.component({
   props: Schema.Struct({ route: SessionsPageRoute, owner: Schema.String }),
   model: Model,
   message: Message,
-  restore: false,
   queries: { purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) } },
   children: ({ model, props: { route, owner }, queries }) => ({
     overview: Component.child(SessionsOverview, {

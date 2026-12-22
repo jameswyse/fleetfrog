@@ -44,7 +44,6 @@ export const AuthenticationSettings = Html.component({
     gravatar: SaveState,
   }),
   message: Message,
-  restore: false,
   queries: {
     auth: { query: LiveAuth, args: () => ({}) },
     session: { query: CurrentSession, args: () => ({}) },

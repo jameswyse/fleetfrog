@@ -118,7 +118,6 @@ export const GroupDialog = Html.component({
   message: Message,
   events: Events,
   queries: { layout: { query: CurrentLayout, args: () => ({}) } },
-  restore: false,
 })
   .make({
     init: ({ props }) => ({

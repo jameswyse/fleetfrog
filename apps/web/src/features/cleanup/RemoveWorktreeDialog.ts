@@ -182,7 +182,6 @@ export const RemoveWorktreeDialog = Html.component({
   message: Message,
   events: ActionEvents,
   queries: { session: { query: CurrentSession, args: () => ({}) } },
-  restore: false,
 })
   .make({
     init: ($) =>

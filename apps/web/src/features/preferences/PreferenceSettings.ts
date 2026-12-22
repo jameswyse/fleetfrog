@@ -21,7 +21,6 @@ export const PreferenceSettings = Html.component({
   props: Schema.Struct({ title: Schema.String }),
   model: SaveState,
   message: Message,
-  restore: false,
   queries: { preferences: { query: CurrentPreferences, args: () => ({}) } },
 })
   .make({

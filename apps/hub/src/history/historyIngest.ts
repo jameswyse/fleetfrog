@@ -13,11 +13,11 @@ import {
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, SessionId } from "@fleetfrog/protocol/domain/history";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { joinConversation } from "./conversationProject.ts";
+import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
 import { isoTime } from "./sessionHeader.ts";
@@ -25,6 +25,7 @@ import { promptText, summarise } from "./sessionSummary.ts";
 
 import type { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const denied = HistoryReply.cases.Denied.make({});
 const held = HistoryReply.cases.Held.make({});
@@ -57,8 +58,6 @@ const decodeProgress = Schema.decodeUnknownEffect(
     }),
   ),
 );
-
-const decodeOwner = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), {
   onExcessProperty: "error",
@@ -94,18 +93,6 @@ export function hubSessionId(tool: HistoryTool, { session, subagent }: Recording
   );
 }
 
-export const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: HistoryTool) {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;
-
-  const [row] = yield* sql`select m.owner from machines m cross join history_access a
-    where m.id=${machine} and m.owner is not null and not ${tool}=any(m.uncollected_tools)
-      and not a.quarantined for share`.pipe(Effect.flatMap(decodeOwner));
-
-  return row?.owner ?? null;
-});
-
 const claimAbandoned = Effect.fnUntraced(function* (
   machine: MachineId,
   owner: UserId,
@@ -127,7 +114,7 @@ const readPositions = Effect.fnUntraced(function* (
   machine: MachineId,
   { tool, sessions }: HistoryKeys,
 ) {
-  const owner = yield* machineOwner(machine, tool);
+  const owner = yield* lockCollectionOwner(machine, tool);
 
   if (owner === null) {
     return HistoryPositions.cases.Denied.make({});
@@ -240,7 +227,7 @@ const restart = Effect.fnUntraced(function* (
 const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBatch) {
   const sql = yield* SqlClient.SqlClient;
   const { tool } = batch;
-  const owner = yield* machineOwner(machine, tool);
+  const owner = yield* lockCollectionOwner(machine, tool);
 
   if (owner === null) {
     return denied;

@@ -113,7 +113,6 @@ export const HistoryPage = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Activity"]) }),
   model: Schema.Int,
   message: Message,
-  restore: false,
   queries: {
     page: {
       query: LiveActivity,

@@ -40,7 +40,7 @@ export const PairMessage = UiSchema.TaggedEnum({
   CreatedCode: { offer: Offer },
   FailedCreation: { message: Schema.String },
   CheckedTime: {},
-  ExpiredCode: { expiresAt: Schema.Number },
+  ExpiredCode: { expiresAt: Schema.Finite },
   RequestedCopy: { target: Target },
   FinishedCopy: Copy.fields,
 });
@@ -212,7 +212,6 @@ export const PairMachine = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Pair"]) }),
   model: Model,
   message: PairMessage,
-  restore: false,
   queries: {
     now: { query: Now, args: () => ({}), onChange: () => PairMessage.CheckedTime() },
     fleet: { ...fleetQuery, onChange: () => PairMessage.ReceivedFleet() },

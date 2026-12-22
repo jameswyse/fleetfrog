@@ -63,7 +63,6 @@ function status(saves: typeof Saves.Type) {
 export const MachineConfiguration = Html.component({
   name: "MachineConfiguration",
   props: Schema.Struct({ machine: Machine, fleet: Fleet, receivedAt: Schema.DateTimeUtc }),
-  restore: false,
   model: Schema.Struct({
     name: Schema.NullOr(Schema.String),
     submitted: Schema.Array(Schema.String),

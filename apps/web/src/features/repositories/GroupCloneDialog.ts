@@ -39,7 +39,6 @@ export const GroupCloneDialog = Html.component({
   model: Schema.Struct({ ...submission, machineId: Schema.NullOr(MachineId) }),
   message: Message,
   events: ActionEvents,
-  restore: false,
 })
   .make({
     init: ({ props }) => {

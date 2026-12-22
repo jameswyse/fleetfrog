@@ -26,7 +26,6 @@ export const SymbolGrid = Html.component({
   model: Schema.String,
   message: Message,
   events: SymbolEvents,
-  restore: false,
 }).make({
   init: () => "",
   update: {

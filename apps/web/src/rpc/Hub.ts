@@ -101,11 +101,7 @@ export function makeHubClient(
   scope: Scope.Scope,
 ) {
   const connected = SubscriptionRef.get(current).pipe(
-    Effect.flatMap((client) =>
-      client === null
-        ? Effect.fail(new HubRequestFailed({ message: unreachable }))
-        : Effect.succeed(client),
-    ),
+    Effect.filterOrFail(Predicate.isNotNull, () => new HubRequestFailed({ message: unreachable })),
   );
 
   function run<A, E extends WriteError>(client: DashboardClient, call: Write<A, E>) {

@@ -29,7 +29,6 @@ const Redirect = Html.component({
   props: Schema.Struct({ href: Schema.String }),
   model: Schema.Null,
   message: Schema.Never,
-  restore: false,
 })
   .make({
     init: ($) => $.set(null).run(ReplaceLocation.make($.props).pipe(Command.asNoop)),
@@ -50,7 +49,6 @@ export const App = Html.component({
   props: location,
   model: location,
   message: Message,
-  restore: false,
   queries: { session: { query: CurrentSession, args: () => ({}) } },
 }).make({
   init: ($) => $.props,

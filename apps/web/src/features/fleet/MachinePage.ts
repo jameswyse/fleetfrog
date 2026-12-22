@@ -49,7 +49,6 @@ export const MachinePage = Html.component({
     overview: OverviewRoute,
   }),
   model: Schema.Struct({ removing: Schema.NullOr(Machine) }),
-  restore: false,
   message: Message,
   queries: { fleet: fleetQuery },
 }).make({

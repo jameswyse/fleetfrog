@@ -11,7 +11,7 @@ import { longReply, pumpSession, testSessionHub } from "./testSessions.ts";
 
 const Reply = Html.component({
   name: "TestLongReply",
-  props: Schema.Struct({ offset: Schema.Number }),
+  props: Schema.Struct({ offset: Schema.Int }),
   model: Schema.Null,
   message: Schema.Never,
 }).make({
@@ -44,7 +44,7 @@ test(
       yield* play.expect(Locator.text("- Tighten the clamp.")).toExist();
       assert.equal(play.root.all(listItem).length, 0);
 
-      const release = yield* hub.hold("Event");
+      const { release } = yield* hub.hold("Event");
       yield* play.click(HtmlLocator.role("button", { name: "Show from the start" }));
       assert.equal(play.root.all(listItem).length, 0);
       yield* release;

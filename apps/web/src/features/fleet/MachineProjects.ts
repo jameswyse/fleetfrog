@@ -26,9 +26,8 @@ export const MachineProjects = Html.component({
   props: Schema.Struct({ owner: Schema.String, machineId: MachineId }),
   model: Schema.Null,
   message: Schema.Never,
-  restore: false,
   queries: {
-    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner, visit: 0 }) },
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
   },
 })
   .make({

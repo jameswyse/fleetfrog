@@ -29,7 +29,6 @@ const args = () => ({});
 export const AppShell = Html.component({
   name: "AppShell",
   model: Schema.Struct({ pageRevision: Schema.Int }),
-  restore: false,
   message: Message,
   props: Schema.Struct({
     route: AppRoute,

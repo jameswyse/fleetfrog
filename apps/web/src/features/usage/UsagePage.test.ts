@@ -6,7 +6,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -90,7 +90,7 @@ const openPage = Effect.fnUntraced(function* (
       LiveProjects.toLayer(() => Stream.make(orchard).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
       SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),
-      Router.memory({ routes: AppRoute, history }),
+      Router.memory({ ...routing, history }),
     ),
   );
 

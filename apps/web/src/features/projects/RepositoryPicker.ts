@@ -25,7 +25,6 @@ export const RepositoryPicker = Html.component({
   model: Schema.Struct({ repoFilter: Schema.String, selected: Schema.Array(Schema.String) }),
   message: Message,
   events: EditorEvents,
-  restore: false,
 }).make({
   init: () => ({ repoFilter: "", selected: [] }),
   update: {

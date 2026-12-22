@@ -71,7 +71,6 @@ const EventWindows = Html.component({
   }),
   model: Schema.Struct({ start: Count }),
   message: Message,
-  restore: false,
   queries: {
     event: {
       query: ReadEvent,

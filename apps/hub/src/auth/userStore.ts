@@ -422,13 +422,13 @@ export class UserStore extends Context.Service<
               })
               .pipe(
                 Effect.timeout("10 seconds"),
-                Effect.catch((error): Effect.Effect<never, StorageError | ProjectsUnavailable> =>
-                  isStorageError(error)
-                    ? Effect.fail(error)
-                    : Effect.logWarning("Could not delete an account's project.").pipe(
-                        Effect.annotateLogs({ reason: error._tag }),
-                        Effect.andThen(Effect.fail(new ProjectsUnavailable())),
-                      ),
+                Effect.catchIf(
+                  (error) => !isStorageError(error),
+                  (error) =>
+                    Effect.logWarning("Could not delete an account's project.").pipe(
+                      Effect.annotateLogs({ reason: error._tag }),
+                      Effect.andThen(Effect.fail(new ProjectsUnavailable())),
+                    ),
                 ),
               );
           }

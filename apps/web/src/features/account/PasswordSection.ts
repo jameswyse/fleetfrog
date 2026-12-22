@@ -79,7 +79,6 @@ export const PasswordSection = Html.component({
     pending: Schema.Boolean,
   }),
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({ invalid: null, result: "", pending: false }),

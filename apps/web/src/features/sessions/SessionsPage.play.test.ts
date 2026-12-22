@@ -6,7 +6,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -35,7 +35,7 @@ const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Ty
   const preferences = yield* testPreferences;
 
   const context = yield* Layer.build(
-    Layer.mergeAll(hub.layer, preferences.layer, Router.memory({ routes: AppRoute, history })),
+    Layer.mergeAll(hub.layer, preferences.layer, Router.memory({ ...routing, history })),
   );
 
   const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
@@ -181,7 +181,7 @@ test(
     Effect.gen(function* () {
       const { play, hub, address } = yield* openPage(reader(500));
       yield* play.expect(Locator.text("Ordered.")).toExist();
-      const release = yield* hub.hold("Conversation");
+      const { release } = yield* hub.hold("Conversation");
       yield* play.click(button(/^1\s*Which pump/));
       yield* play.click(button(/Order the spare valves/));
       yield* release;
@@ -266,7 +266,7 @@ test(
       yield* play.click(button("Show more"));
       yield* play.expect(Locator.text("This session isn’t available")).toExist();
 
-      const release = yield* hub.hold("Conversation");
+      const { release } = yield* hub.hold("Conversation");
       yield* play.click(button("Try again"));
       assert.equal(play.root.query(Locator.text("The diaphragm pump.")), undefined);
 

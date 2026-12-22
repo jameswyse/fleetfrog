@@ -70,12 +70,11 @@ export const MachineIconControl = Html.component({
   model: Schema.Struct({
     open: Schema.Boolean,
     chosen: Schema.NullOr(Schema.Struct({ icon: Schema.NullOr(NamedMachineIcon) })),
-    pending: Schema.Number,
+    pending: Schema.Int,
     saving: SaveState,
   }),
   message: Message,
   events: SaveState,
-  restore: false,
 })
   .make({
     init: () => ({ open: false, chosen: null, pending: 0, saving: SaveState.Idle() }),

@@ -96,7 +96,6 @@ export const Submission = UiSchema.TaggedEnum({
 
 export const Model = Schema.Struct({
   target: Schema.NullOr(Schema.String),
-  visit: Schema.Int,
   page: Page,
   edit: Edit,
   managing: Schema.Boolean,

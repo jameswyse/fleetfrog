@@ -5,7 +5,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { HeldLimits, HomeLimits, LimitsTurn } from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { machineOwner } from "../history/historyIngest.ts";
+import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
@@ -114,7 +114,7 @@ export const recordLimits = Effect.fnUntraced(
     const now = yield* DateTime.now;
 
     const permitted = yield* Effect.filter(HistoryTool.literals, (tool) =>
-      machineOwner(machine, tool).pipe(Effect.map((owner) => owner !== null)),
+      lockCollectionOwner(machine, tool).pipe(Effect.map((owner) => owner !== null)),
     );
 
     const machines = yield* sql`select id as machine,uncollected_tools as uncollected,

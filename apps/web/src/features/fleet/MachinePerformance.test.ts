@@ -6,7 +6,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachinePerformance } from "./MachinePerformance.ts";
@@ -114,7 +114,7 @@ test(
         yield* play.expect(Locator.text("Peak 58%")).toExist();
       }).pipe(
         Effect.provide(
-          yield* Layer.build(Layer.merge(hub, Router.memory({ routes: AppRoute, history }))),
+          yield* Layer.build(Layer.merge(hub, Router.memory({ ...routing, history }))),
         ),
       );
     }).pipe(Effect.provide(TestHost.layer())),

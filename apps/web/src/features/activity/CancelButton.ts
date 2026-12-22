@@ -53,7 +53,6 @@ export const CancelButton = Html.component({
   props: Schema.Struct({ target: CancelTarget, subject: Schema.optionalKey(Schema.String) }),
   message: Message,
   model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String }),
-  restore: false,
 })
   .make({
     init: () => ({ pending: false, error: "" }),

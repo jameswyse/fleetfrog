@@ -31,7 +31,6 @@ export function confirmation<P extends Schema.Codec<unknown, unknown>>(
     model: Schema.Struct(submission),
     message: Message,
     events: ActionEvents,
-    restore: false,
   })
     .make({
       init: () => ready,

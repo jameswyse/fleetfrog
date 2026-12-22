@@ -119,7 +119,6 @@ export const FormattedReply = Html.component({
   props: Schema.Struct({ body: Schema.String, text: SearchText, wanted: Schema.Boolean }),
   model: Schema.Null,
   message: Schema.Never,
-  restore: false,
 }).make({
   init: () => null,
   update: () => null,
