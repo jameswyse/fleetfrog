@@ -1,6 +1,6 @@
 # Library
 
-Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). Nothing is built yet.
+Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first step](#order-of-work) is being built.
 
 ## What you get
 
@@ -11,6 +11,14 @@ A saved thing is an **item**. It has a title, one or more files, numbered versio
 - One link always opens the latest version. Another always opens that exact version.
 - A project shows its own items.
 - A [result](outcomes.md) can point to an exact version, so "this lid fits" still means revision 7 after revision 8 is saved.
+
+## Browsing the Library
+
+The Library page works like Repos, Projects and Sessions: one row with the type filters, search, Filter, View and Add item, then a full-width list. Each row has a small preview, the title, type, project, version, machine, number of files and when it was saved. View offers the same choices as the other pages, including compact rows, and a grid with large previews. It opens as a list the first time and remembers what you pick.
+
+An item opens on its own page. The preview gets most of the width, with the project, session, files, results and versions beside it. There is no sidebar of other items, because a library can hold thousands and a list that long doesn't help you find one. Previous and Next step through the list you came from, in its order and with its filters. A preview can also fill the screen.
+
+A project's page shows its latest items below its results. The Library link there opens the list filtered to that project.
 
 ## Saving an item
 
@@ -102,7 +110,7 @@ A client limited to some projects sees only their items. An item without a proje
 4. S3-compatible storage, starting with R2.
 5. Public links, on their own address, with an expiry and a way to withdraw them.
 
-Comments that an agent can read back, and saving from a session, can follow.
+Comparing two versions side by side, comments that an agent can read back, and saving from a session can follow.
 
 ## Left out
 
@@ -113,4 +121,5 @@ Comments that an agent can read back, and saving from a session, can follow.
 
 1. **FleetFrog keeps every version** until you delete one, and shows how much space each item uses. Deleting old versions automatically could remove the one a result points to.
 2. **Deleted items go to the trash for 30 days**, where you can restore them.
-3. **A file can be up to 2 GB.** The owner can change this in Settings. FleetFrog also refuses a save that would leave the storage nearly full.
+3. **The Library opens as a list**, with a grid in View.
+4. **A file can be up to 2 GB.** The owner can change this in Settings. FleetFrog also refuses a save that would leave the storage nearly full.
