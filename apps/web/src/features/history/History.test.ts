@@ -1,9 +1,12 @@
-import { Deferred, Effect, Layer, Redacted } from "effect";
-import { Component } from "effect/ui";
+import { Deferred, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Component, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute } from "#/app/routes.ts";
+import { patchedRoute } from "#/app/testNavigation.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
@@ -32,6 +35,7 @@ import {
   Timeline,
   Usage,
 } from "./historyModel.ts";
+import { HistoryRoute } from "./historyPlace.ts";
 
 const project = "f036d74d-b741-4c46-a7ea-cf941322049a";
 const draftProject = "55d465aa-9bad-4101-9980-137910dc4934";
@@ -45,25 +49,51 @@ const projects = {
   repositories: [],
 };
 
+const props = { owner: "tester", route: AppRoute.History() };
+
+const projectSessions = {
+  owner: "tester",
+  route: AppRoute.Projects({ search: { project, view: "sessions", list: project } }),
+};
+
+function settleFocus(scene: HtmlScene.Steps<typeof History>) {
+  while (scene.pending.some(({ command }) => command.name === focusHeading.name)) {
+    scene.resolve(focusHeading, { found: true });
+  }
+
+  return scene;
+}
+
+function land(scene: HtmlScene.Steps<typeof History>) {
+  const { route } = patchedRoute(HistoryRoute, scene.current.props.route, scene.pending);
+  settleFocus(scene.resolve(Router.PatchSearch, "navigated"));
+
+  return settleFocus(scene.props({ ...scene.current.props, route }));
+}
+
 const field = HtmlLocator.role("textbox", { name: /exact text/i });
 
 test(
   "History opens on its own with no project selected even before the hub is reachable",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(History, { owner: "tester" });
+      const play = yield* HtmlPlay.make(History, props);
       const picker = play.root.get(HtmlLocator.role("combobox"));
       assert.equal(HtmlLocator.value(picker), "");
       yield* play.expect(HtmlLocator.role("button", { name: "Back to project" })).toBeAbsent();
       yield* play.expect(HtmlLocator.role("heading", { name: "Session history" })).toBeFocused();
     }).pipe(
-      Effect.provide([TestHost.layer(), Layer.mock(OwnerClient, { request: () => Effect.never })]),
+      Effect.provide([
+        TestHost.layer(),
+        Router.memory({ routes: AppRoute, url: AppRoute.print(props.route) }),
+        Layer.mock(OwnerClient, { request: () => Effect.never }),
+      ]),
     ),
   ),
 );
 
 test("a project opens its session list and starts the next search in the same project", () => {
-  const scene = HtmlScene.start(History, { owner: "tester", fromProject: project })
+  const scene = HtmlScene.start(History, projectSessions)
     .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("usage", [])
@@ -80,10 +110,9 @@ test("a project opens its session list and starts the next search in the same pr
   assert(scene.query(HtmlLocator.role("heading", { name: /Sessions/ })));
   assert(scene.query(projectInResults));
   assert.equal(HtmlLocator.value(scene.get(picker)), project);
-  scene
-    .type(field, "pump schedule")
-    .click(HtmlLocator.role("button", { name: "Search" }))
-    .loaded("results", { hits: [], before: null });
+  settleFocus(
+    scene.type(field, "pump schedule").click(HtmlLocator.role("button", { name: "Search" })),
+  ).loaded("results", { hits: [], before: null });
   assert(scene.query(Locator.and(projectInResults, Locator.text("pump schedule"))));
 });
 
@@ -103,7 +132,7 @@ test("model rows separate unattributed tokens from a named model and keep zero d
     reasoning: 0,
   };
 
-  const scene = HtmlScene.start(History, { owner: "tester" })
+  const scene = HtmlScene.start(History, props)
     .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("usage", [totals])
@@ -139,9 +168,7 @@ test("model rows separate unattributed tokens from a named model and keep zero d
 });
 
 function browseFromUsage() {
-  const scene = HtmlScene.start(History, { owner: "tester" });
-
-  return scene
+  const scene = HtmlScene.start(History, props)
     .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("usage", [
@@ -163,14 +190,15 @@ function browseFromUsage() {
     .resolve(focusHeading, { found: true })
     .change(HtmlLocator.role("combobox"), draftProject)
     .type(field, "pump schedule")
-    .click(HtmlLocator.role("button", { name: /Browse sessions for Orchard/ }))
-    .resolve(focusHeading, { found: true });
+    .click(HtmlLocator.role("button", { name: /Browse sessions for Orchard/ }));
+
+  return land(scene);
 }
 
 test("browsing from project usage keeps an unfinished search when the list closes", () => {
-  const scene = browseFromUsage()
-    .loaded("results", { sessions: [], before: null })
-    .click("Close list");
+  const scene = land(
+    browseFromUsage().loaded("results", { sessions: [], before: null }).click("Close list"),
+  );
 
   assert.equal(HtmlLocator.value(scene.get(field)), "pump schedule");
   assert.equal(HtmlLocator.value(scene.get(HtmlLocator.role("combobox"))), draftProject);
@@ -210,13 +238,9 @@ test(
       const back = HtmlLocator.role("button", { name: "Back to project" });
       const picker = HtmlLocator.role("combobox");
 
-      const scene = yield* HtmlScene.make(
-        History,
-        { owner: "tester", fromProject: project },
-        {
-          slots: (h) => ({ back: h.button("Back to project") }),
-        },
-      );
+      const scene = yield* HtmlScene.make(History, projectSessions, {
+        slots: (h) => ({ back: h.button("Back to project") }),
+      });
 
       scene
         .resolve(focusHeading, { found: true })
@@ -225,9 +249,9 @@ test(
         .loaded("usage", [])
         .loaded("results", { sessions: [session], before: null });
       assert(scene.query(back));
-      scene.type(field, "Unfinished question").click(row).resolve(focusHeading, { found: true });
+      land(scene.type(field, "Unfinished question").click(row));
       assert.equal(scene.query(back), undefined);
-      scene.loadFailed("timeline", new Denied()).resolve(focusHeading, { found: true });
+      land(scene.loadFailed("timeline", new Denied()));
       assert.equal(scene.query(field), undefined);
       assert(scene.query(back));
       scene
@@ -257,9 +281,7 @@ function openLongSession() {
     event: { kind: "assistant" as const, body: "Update", at: null, turn: null, model: null },
   }));
 
-  scene
-    .click(row)
-    .resolve(focusHeading, { found: true })
+  land(scene.click(row))
     .loaded("timeline", {
       session,
       events,
@@ -359,7 +381,23 @@ test(
         ]),
       );
 
-      const play = yield* HtmlPlay.make(view, { owner: "tester" });
+      const Navigation = UiSchema.TaggedEnum({ ChangedRoute: { route: HistoryRoute } });
+
+      const page = Html.component({
+        name: "HistoryPage",
+        props: Schema.Struct({ route: HistoryRoute }),
+        model: HistoryRoute,
+        message: Navigation,
+      }).make({
+        init: ($) => $.set($.props.route),
+        update: { ChangedRoute: ($, { route }) => $.set(route) },
+        subscriptions: ({ model }) => [
+          Router.subscription(HistoryRoute, model, (route) => Navigation.ChangedRoute({ route })),
+        ],
+        view: (h, route) => view(h, { props: { owner: "tester", route } }),
+      });
+
+      const play = yield* HtmlPlay.make(page, { route: props.route });
       yield* play.click(HtmlLocator.role("button", { name: "Browse sessions" }));
       yield* play.click(row);
       yield* play.click("Next part");
@@ -401,7 +439,11 @@ test(
       yield* play.expect(HtmlLocator.role("button", { name: "Next part" })).toBeAbsent();
       assert(play.root.query(HtmlLocator.role("button", { name: "Back to sessions" })));
     }).pipe(
-      Effect.provide([TestHost.layer(), Layer.mock(OwnerClient, { request: () => Effect.never })]),
+      Effect.provide([
+        TestHost.layer(),
+        Router.memory({ routes: AppRoute, url: AppRoute.print(props.route) }),
+        Layer.mock(OwnerClient, { request: () => Effect.never }),
+      ]),
     ),
   ),
 );
@@ -490,7 +532,7 @@ test("a move names both projects and waits for the recording before showing the 
   assert(scene.query(HtmlLocator.role("heading", { name: /Lantern/ })));
   assert(scene.query(Locator.text("Originally imported into Orchard")));
   assert(scene.query(HtmlLocator.role("button", { name: /Move to Orchard/, hidden: true })));
-  scene.click("Back to sessions").resolve(focusHeading, { found: true });
+  land(scene.click("Back to sessions"));
   assert.equal(HtmlLocator.value(scene.get(field)), "pump schedule");
   assert.equal(HtmlLocator.value(scene.get(HtmlLocator.role("combobox"))), draftProject);
   assert.equal(scene.query(row), undefined);
@@ -559,71 +601,72 @@ test("a Claude search match opens the FleetFrog recording and identifies the ori
     incomplete: false,
   } as const;
 
-  const scene = HtmlScene.start(History, { owner: "tester" })
+  const scene = HtmlScene.start(History, props)
     .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("usage", [])
     .resolve(focusHeading, { found: true })
     .type(field, "pump schedule")
     .click(HtmlLocator.role("button", { name: "Search" }))
+    .resolve(refreshUsage, Component.noop);
+
+  land(scene)
     .loaded("results", { hits: [hit], before: null })
-    .resolve(refreshUsage, Component.noop)
-    .resolve(focusHeading, { found: true })
-    .click(HtmlLocator.role("button", { name: /Claude Code.*Event 2.*Open session/ }))
-    .resolve(focusHeading, { found: true })
-    .loaded("timeline", {
-      session: { ...session, tool: "claude-code", nativeSession, events: 4 },
-      events: [
-        {
-          ordinal: 1,
-          event: { kind: "assistant", at: null, turn: null, model: "swift", body: hit.snippet },
-        },
-        {
-          ordinal: 2,
-          event: {
-            kind: "usage",
-            at: null,
-            turn: null,
-            model: "swift",
-            request: "req",
-            last: null,
-            total: null,
-            claude: {
-              message: "msg",
-              uncached: 2,
-              cached: 1,
-              cacheWrite: 2,
-              output: 2,
-              reasoning: null,
-            },
+    .click(HtmlLocator.role("button", { name: /Claude Code.*Event 2.*Open session/ }));
+
+  land(scene).loaded("timeline", {
+    session: { ...session, tool: "claude-code", nativeSession, events: 4 },
+    events: [
+      {
+        ordinal: 1,
+        event: { kind: "assistant", at: null, turn: null, model: "swift", body: hit.snippet },
+      },
+      {
+        ordinal: 2,
+        event: {
+          kind: "usage",
+          at: null,
+          turn: null,
+          model: "swift",
+          request: "req",
+          last: null,
+          total: null,
+          claude: {
+            message: "msg",
+            uncached: 2,
+            cached: 1,
+            cacheWrite: 2,
+            output: 2,
+            reasoning: null,
           },
         },
-        {
-          ordinal: 3,
-          event: {
-            kind: "usage",
-            at: null,
-            turn: null,
-            model: "heron",
-            request: "req",
-            last: null,
-            total: null,
-            claude: {
-              message: "msg",
-              uncached: 6,
-              cached: 1,
-              cacheWrite: null,
-              output: 3,
-              reasoning: null,
-              advisor: 0,
-            },
+      },
+      {
+        ordinal: 3,
+        event: {
+          kind: "usage",
+          at: null,
+          turn: null,
+          model: "heron",
+          request: "req",
+          last: null,
+          total: null,
+          claude: {
+            message: "msg",
+            uncached: 6,
+            cached: 1,
+            cacheWrite: null,
+            output: 3,
+            reasoning: null,
+            advisor: 0,
           },
         },
-      ],
-      from: null,
-      reported: true,
-      usage: { input: 12, output: 5, cached: 2, reasoning: null, unresolved: 0 },
-    });
+      },
+    ],
+    from: null,
+    reported: true,
+    usage: { input: 12, output: 5, cached: 2, reasoning: null, unresolved: 0 },
+  });
 
   assert(scene.query(Locator.text(`FleetFrog session ID ${session.session}`)));
   assert(scene.query(Locator.text(`Claude Code session ID ${nativeSession}`)));
@@ -674,8 +717,9 @@ test("a Codex approval leaves the same checkout available for Claude Code", () =
 
   const scene = browseFromUsage()
     .loaded("results", { sessions: [], before: null })
-    .click(HtmlLocator.role("button", { name: "Sources and access" }))
-    .resolve(focusHeading, { found: true })
+    .click(HtmlLocator.role("button", { name: "Sources and access" }));
+
+  land(scene)
     .loaded("projects", snapshot)
     .loaded("deletions", 0)
     .loaded("sources", [{ ...codex, repository: "remote:example.test/veg" }])
@@ -750,8 +794,9 @@ test("a Codex approval leaves the same checkout available for Claude Code", () =
 test("the first reader's recovery notice survives a failed client list and retry", () => {
   const scene = browseFromUsage()
     .loaded("results", { sessions: [], before: null })
-    .click(HtmlLocator.role("button", { name: "Sources and access" }))
-    .resolve(focusHeading, { found: true })
+    .click(HtmlLocator.role("button", { name: "Sources and access" }));
+
+  land(scene)
     .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("sources", [])
@@ -790,8 +835,9 @@ test("an unconfirmed permission change reloads the client list without offering 
 
   const scene = browseFromUsage()
     .loaded("results", { sessions: [], before: null })
-    .click(HtmlLocator.role("button", { name: "Sources and access" }))
-    .resolve(focusHeading, { found: true })
+    .click(HtmlLocator.role("button", { name: "Sources and access" }));
+
+  land(scene)
     .loaded("projects", projects)
     .loaded("deletions", 0)
     .loaded("sources", [])
@@ -808,7 +854,7 @@ test("an unconfirmed permission change reloads the client list without offering 
 });
 
 test("going back hides old previews until the hub confirms which sessions remain", () => {
-  const scene = openLongSession().click("Back to sessions");
+  const scene = land(openLongSession().click("Back to sessions"));
   assert.equal(scene.query(row), undefined);
 });
 
@@ -819,4 +865,43 @@ test("cancelling deletion waits for the hub before showing the conversation agai
     .click("Cancel");
 
   assert.equal(scene.query(HtmlLocator.role("heading", { name: /49 to 68 of 68/ })), undefined);
+});
+
+test("a link to a part of a session reads that part", () => {
+  const url = `/history?session=${session.session}&from=48&event=50&offset=8192`;
+  const link = Option.getOrThrow(AppRoute.parse(url));
+  assert(link._tag === "History");
+  const scene = HtmlScene.start(History, { owner: "tester", route: link });
+  const timeline = scene.queryInfo.find(({ name }) => name === "timeline");
+
+  assert.match(timeline?.args, {
+    request: { session: session.session, from: 48, window: { ordinal: 50, offset: 8192 } },
+  });
+  assert.equal(AppRoute.print(link), url);
+});
+
+test("leaving a session closes its unconfirmed deletion", () => {
+  const scene = openLongSession();
+  const opened = scene.current.props;
+  const confirm = HtmlLocator.role("button", { name: "Delete session" });
+  settleFocus(scene.click("Delete session"));
+  assert.equal(scene.query(HtmlLocator.role("heading", { name: /49 to 68 of 68/ })), undefined);
+  assert(scene.query(confirm));
+
+  settleFocus(scene.props(props));
+  assert.equal(scene.query(confirm), undefined);
+
+  scene.loaded("usage", []);
+  settleFocus(scene.props(opened)).loaded("timeline", movable);
+  assert(scene.query(originalTitle));
+});
+
+test("deleting a session replaces its URL with the sources", () => {
+  const scene = openLongSession();
+  settleFocus(scene.click("Delete session"));
+  scene.click(HtmlLocator.role("button", { name: "Delete session" }));
+  scene.resolve(SaveHistory, Message.Saved());
+  const { history, route } = patchedRoute(HistoryRoute, scene.current.props.route, scene.pending);
+  assert.equal(history, "replace");
+  assert.equal(AppRoute.print(route), "/history?view=sources");
 });

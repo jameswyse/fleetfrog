@@ -1,6 +1,6 @@
 import { Component } from "effect/ui";
 
-import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
+import { locked, Message, Page, type ShownModel, type Snapshot } from "./directoryModel.ts";
 import { GroupEditor } from "./GroupEditor.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
@@ -9,13 +9,13 @@ import { ReferenceEditor } from "./ReferenceEditor.ts";
 import { RepositoryEditor } from "./RepositoryEditor.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 
-export function projectChildren(model: Model, snapshot: Snapshot | null) {
-  const { page, projectId, reveal } = model;
+export function projectChildren(model: ShownModel, snapshot: Snapshot | null) {
+  const { page, projectId, target, reveal } = model;
 
   const blocked = locked(model);
   const common = { snapshot, blocked };
 
-  const project = snapshot?.projects.find((p) => p.projectId === projectId);
+  const project = snapshot?.projects.find((p) => p.projectId === target);
 
   const list =
     page._tag !== "Groups" &&
@@ -59,26 +59,26 @@ export function projectChildren(model: Model, snapshot: Snapshot | null) {
       }),
     reference:
       page._tag === "Reference" &&
-      projectId !== null &&
+      target !== null &&
       Component.child(ReferenceEditor, {
-        key: projectId,
-        props: { ...common, projectId, initial: page.value },
+        key: target,
+        props: { ...common, projectId: target, initial: page.value },
         onEmit: (event) => event,
       }),
     repository:
       page._tag === "Repository" &&
-      projectId !== null &&
+      target !== null &&
       Component.child(RepositoryEditor, {
         key: page.linkId,
-        props: { ...common, projectId, page },
+        props: { ...common, projectId: target, page },
         onEmit: (event) => event,
       }),
     picker:
       page._tag === "LinkMany" &&
-      projectId !== null &&
+      target !== null &&
       Component.child(RepositoryPicker, {
-        key: projectId,
-        props: { ...common, projectId },
+        key: target,
+        props: { ...common, projectId: target },
         onEmit: (event) => event,
       }),
   };

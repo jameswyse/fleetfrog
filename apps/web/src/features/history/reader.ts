@@ -5,6 +5,7 @@ import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history"
 
 import { projectName, visibleSpaces } from "../projects/projectLabels.ts";
 import { Message, part, toolHeading } from "./historyModel.ts";
+import { eventPage } from "./historyPlace.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -269,10 +270,6 @@ function importedFrom(data: ProjectSnapshot | null, machine: string) {
   const label = data?.machines.find((m) => m.machineId === machine)?.label;
 
   return label ? `${label} · ${machine}` : machine;
-}
-
-export function eventPage(session: Request["session"], from: number) {
-  return { session, from, window: { ordinal: from, offset: 0 } };
 }
 
 function openSession(session: Request["session"], from: number | "latest") {

@@ -1,9 +1,12 @@
-import { DateTime, Effect, Exit, Queue } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachinePerformance } from "./MachinePerformance.ts";
@@ -20,6 +23,23 @@ const measured = (offset: number) => ({
     loadAverage: [1, 2, 3] as const,
     sampledAt: minute(offset),
   },
+});
+
+const MachineRoute = AppRoute.subset(["Machine"]);
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: MachineRoute } });
+
+const Performance = Html.component({
+  name: "Performance",
+  props: Schema.Struct({ route: MachineRoute }),
+  model: MachineRoute,
+  message: Message,
+}).make({
+  init: ($) => $.set($.props.route),
+  update: { ChangedRoute: ($, { route }) => $.set(route) },
+  subscriptions: ({ model }) => [
+    Router.subscription(MachineRoute, model, (route) => Message.ChangedRoute({ route })),
+  ],
+  view: (h, route) => MachinePerformance(h, { props: { route, machine: measured(0) } }),
 });
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -50,8 +70,11 @@ test(
         return request.payload;
       });
 
+      const route = AppRoute.Machine({ params: { machineId: machine.id } });
+      const history = Router.memoryHistory(AppRoute.print(route));
+
       yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(MachinePerformance, { machine: measured(0) });
+        const play = yield* HtmlPlay.make(Performance, { route });
 
         assert.deepEqual(yield* reply(null), { machineId: machine.id, range: "hour" });
         yield* play.expect(Locator.text("Unable to load the history.")).toExist();
@@ -63,6 +86,9 @@ test(
         yield* play.click(button(/Last 7 days/i));
         assert.deepEqual(yield* reply(0.77), { machineId: machine.id, range: "week" });
         yield* play.expect(Locator.text("Peak hourly average 77%")).toExist();
+        assert.deepEqual(history.entries(), [
+          AppRoute.Machine.href({ params: { machineId: machine.id }, search: { range: "week" } }),
+        ]);
 
         yield* play.click(button(/Last hour/i));
         yield* reply(0.31);
@@ -70,7 +96,11 @@ test(
         yield* TestHost.settle;
         yield* reply(0.58);
         yield* play.expect(Locator.text("Peak 58%")).toExist();
-      }).pipe(Effect.provide(hub));
+      }).pipe(
+        Effect.provide(
+          yield* Layer.build(Layer.merge(hub, Router.memory({ routes: AppRoute, history }))),
+        ),
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

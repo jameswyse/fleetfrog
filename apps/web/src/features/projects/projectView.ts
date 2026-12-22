@@ -12,7 +12,7 @@ import {
   Submission,
   action,
   locked,
-  type Model,
+  type ShownModel,
   type Snapshot,
 } from "./directoryModel.ts";
 import { projectPanel, type Children } from "./projectPanel.ts";
@@ -40,7 +40,7 @@ function loading(h: Html.H<Message>, label: string) {
 
 export function projectView(
   h: Html.H<Message>,
-  model: Model,
+  model: ShownModel,
   result: AsyncResult.AsyncResult<Snapshot | null, unknown>,
   children: Children,
 ) {

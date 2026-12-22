@@ -95,7 +95,7 @@ export const MachinePage = Html.component({
     const content = {
       overview: () => [
         MachineNotices(h, { described, hubVersion: fleet.hubVersion }),
-        MachinePerformance(h, { key: "performance", props: { machine } }),
+        MachinePerformance(h, { key: "performance", props: { route, machine } }),
         owner !== null &&
           LazyMachineProjects(h, {
             key: "projects",

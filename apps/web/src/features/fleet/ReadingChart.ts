@@ -8,10 +8,11 @@ import { percent } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { ReadingMetric } from "#/app/routes.ts";
 import type { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 
 import type { MachineHistory } from "./machineHistory.ts";
-import type { ReadingMetric, ReadingPoint } from "./readingSeries.ts";
+import type { ReadingPoint } from "./readingSeries.ts";
 
 const width = 600;
 const height = 140;

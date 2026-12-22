@@ -2,10 +2,9 @@ import { DateTime, Duration } from "effect";
 
 import { readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 
-import type { MachineHistory } from "./machineHistory.ts";
+import type { ReadingMetric } from "#/app/routes.ts";
 
-export const readingMetrics = ["cpu", "memory", "disk"] as const;
-export type ReadingMetric = (typeof readingMetrics)[number];
+import type { MachineHistory } from "./machineHistory.ts";
 
 export interface ReadingPoint {
   readonly at: DateTime.Utc;

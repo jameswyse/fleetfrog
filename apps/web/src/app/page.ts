@@ -18,6 +18,8 @@ import { AppRoute } from "./routes.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
+
 const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
 );
@@ -28,7 +30,7 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
   const fleet = (route: typeof FleetRoute.Type) =>
     FleetPage(h, { key: `${revision}:fleet`, props: { route, owner } });
 
-  const projects = (project?: string) =>
+  const projects = (route: typeof ProjectsRoute.Type) =>
     owner === null
       ? null
       : h.div.class("flex flex-1 flex-col").children(
@@ -43,7 +45,7 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
                     : "Loading Projects…",
                 ),
             key,
-            props: { owner, groups: current._tag === "Groups", ...(project && { project }) },
+            props: { owner, route },
           }),
         );
 
@@ -63,9 +65,10 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Machine: fleet,
     Pair: fleet,
 
-    Projects: ({ search }) => projects(search.project),
-    Groups: () => projects(),
-    History: () => (owner === null ? null : h.div(History(h, { key, props: { owner } }))),
+    Projects: projects,
+    Groups: projects,
+    History: (route) =>
+      owner === null ? null : h.div(History(h, { key, props: { owner, route } })),
     Home: () => null,
     NotFound: () => h.h1("Page not found"),
     Login: () => null,

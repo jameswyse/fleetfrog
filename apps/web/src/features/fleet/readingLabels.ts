@@ -1,6 +1,6 @@
 import { Cpu, HardDrive, MemoryStick } from "lucide";
 
-import type { ReadingMetric } from "./readingSeries.ts";
+import type { ReadingMetric } from "#/app/routes.ts";
 
 export const readingLabels = {
   cpu: "CPU",

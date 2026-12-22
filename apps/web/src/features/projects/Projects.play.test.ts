@@ -1,13 +1,17 @@
-import { Deferred, Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import { Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute } from "#/app/routes.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { Projects } from "./Projects.ts";
+import { ProjectsRoute } from "./projectSelection.ts";
 import { other, projectId, snapshot } from "./testProjects.ts";
 
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
@@ -29,7 +33,40 @@ function projectLayer(
   );
 }
 
-const owner = "tester";
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: ProjectsRoute } });
+
+const ProjectsPage = Html.component({
+  name: "ProjectsPage",
+  props: Schema.Struct({ route: ProjectsRoute }),
+  model: ProjectsRoute,
+  message: Message,
+}).make({
+  init: ($) => $.set($.props.route),
+  update: { ChangedRoute: ($, { route }) => $.set(route) },
+  subscriptions: ({ model }) => [
+    Router.subscription(ProjectsRoute, model, (route) => Message.ChangedRoute({ route })),
+  ],
+  view: (h, route) =>
+    Projects(h, { key: AppRoute.printPath(route), props: { owner: "tester", route } }),
+});
+
+function openPage(
+  services: Layer.Layer<OwnerClient>,
+  route: ProjectsRoute = AppRoute.Projects({ search: { project: other } }),
+) {
+  const history = Router.memoryHistory(AppRoute.print(route));
+
+  return Effect.gen(function* () {
+    const context = yield* Layer.build(
+      Layer.merge(services, Router.memory({ routes: AppRoute, history })),
+    );
+
+    const play = yield* HtmlPlay.make(ProjectsPage, { route }).pipe(Effect.provide(context));
+
+    return { play, history };
+  });
+}
+
 const button = (name: string) => HtmlLocator.role("button", { name });
 const title = HtmlLocator.role("textbox", { name: "Title" });
 
@@ -53,7 +90,7 @@ for (const denied of [false, true]) {
           },
         });
 
-        const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+        const { play } = yield* openPage(services);
 
         const selected = button("Orchard · " + projectId);
         yield* play.click(selected);
@@ -87,8 +124,9 @@ test(
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner, project: projectId }).pipe(
-        Effect.provide(services),
+      const { play } = yield* openPage(
+        services,
+        AppRoute.Projects({ search: { project: projectId } }),
       );
 
       assert.equal(play.root.get(button("Orchard · " + projectId)).attrs?.["aria-current"], "page");
@@ -116,9 +154,7 @@ test(
           }).pipe(Stream.concat(Stream.never)),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner, groups: true }).pipe(
-        Effect.provide(services),
-      );
+      const { play } = yield* openPage(services, AppRoute.Groups());
 
       yield* play.keydown(HtmlLocator.role("button", { name: /^Garden/ }), "F10", { shift: true });
       yield* play.click(button("Delete group"));
@@ -152,9 +188,7 @@ test(
         arrange: () => Deferred.await(appearance),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
-        Effect.provide(yield* Layer.build(services)),
-      );
+      const { play } = yield* openPage(services);
 
       yield* play.click(button("Edit project"));
       yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
@@ -208,7 +242,7 @@ test(
           ),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+      const { play } = yield* openPage(services, AppRoute.Projects());
 
       yield* play.click(button("1 copy of tools"));
       yield* play.click("Add service");
@@ -248,9 +282,7 @@ test(
           }),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
-        Effect.provide(yield* Layer.build(services)),
-      );
+      const { play } = yield* openPage(services);
 
       const filter = HtmlLocator.role("searchbox", { name: "Search projects" });
 
@@ -273,7 +305,7 @@ test(
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(Effect.provide(services));
+      const { play } = yield* openPage(services);
 
       const list = button("Project list");
       const search = HtmlLocator.role("searchbox", { name: "Search projects" });
@@ -307,9 +339,7 @@ test(
         arrange: () => Effect.fail(new Conflict()),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
-        Effect.provide(yield* Layer.build(services)),
-      );
+      const { play } = yield* openPage(services);
 
       const icon = HtmlLocator.role("button", { name: /Project icon/ });
       const leaf = HtmlLocator.role("radio", { name: "leaf" });
@@ -363,14 +393,14 @@ test(
 
       const context = yield* Layer.build(services);
       yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(Projects, { owner });
+        const { play } = yield* openPage(Layer.succeedContext(context));
         yield* play.click("Edit project");
         yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
         yield* play.click(HtmlLocator.role("button", { name: /Project icon/ }));
         yield* play.click(HtmlLocator.role("radio", { name: "leaf" }));
         yield* play.click("Save changes");
         assert(yield* Deferred.isDone(rename));
-      }).pipe(Effect.scoped, Effect.provide(context));
+      }).pipe(Effect.scoped);
       yield* Deferred.succeed(renamed, undefined);
       assert.equal(yield* Deferred.await(applied), "leaf");
     }).pipe(Effect.provide(TestHost.layer())),
@@ -409,9 +439,7 @@ test(
           }),
       });
 
-      const play = yield* HtmlPlay.make(Projects, { owner }).pipe(
-        Effect.provide(yield* Layer.build(services)),
-      );
+      const { play } = yield* openPage(services);
 
       yield* play.click(button("Link repositories"));
 
@@ -433,6 +461,102 @@ test(
         ],
       );
       assert.deepEqual(sent[2], sent[1]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+function savedProjects() {
+  return Effect.gen(function* () {
+    const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
+
+    const services = projectLayer({
+      watch: () => SubscriptionRef.changes(state),
+      save: (command) =>
+        Effect.gen(function* () {
+          const { commandId, projectId: id } = command;
+          assert(command._tag === "Create" || command._tag === "Delete");
+          yield* SubscriptionRef.update(state, (data) => ({
+            ...data,
+            projects:
+              command._tag === "Create"
+                ? [
+                    ...data.projects,
+                    { projectId: id, name: command.name, revision: 1, links: [], references: [] },
+                  ]
+                : data.projects.filter((project) => project.projectId !== id),
+          }));
+
+          return { commandId, projectId: id, status: "Saved" as const, revision: 1 };
+        }),
+    });
+
+    return { state, services };
+  });
+}
+
+const orchard = (id: string) => button("Orchard · " + id);
+const current = (name: Locator.Locator) => Locator.and(name, Locator.attr("aria-current", "page"));
+const projectUrl = (project: string) => AppRoute.Projects.href({ search: { project } });
+
+test(
+  "the URL names the shown project, and Back shows the one before it without its draft",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { services } = yield* savedProjects();
+      const { play, history } = yield* openPage(services, AppRoute.Projects());
+
+      yield* play.expect(current(orchard(other))).toExist();
+      assert.deepEqual(history.entries(), [projectUrl(other)]);
+
+      yield* play.click(orchard(projectId));
+      assert.deepEqual(history.entries(), [projectUrl(other), projectUrl(projectId)]);
+      yield* play.click("Add folder");
+      yield* play.type(title, "Climate station");
+
+      history.go(-1);
+      yield* play.expect(current(orchard(other))).toExist();
+      yield* play.expect(title).toBeAbsent();
+
+      history.go(1);
+      yield* play.expect(current(orchard(projectId))).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a created project opens at its own URL and says the change was saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { state, services } = yield* savedProjects();
+      const { play, history } = yield* openPage(services);
+
+      yield* play.click(button("Create project"));
+      yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Seedlings");
+      yield* play.click(Locator.inside(Locator.tag("form"), button("Create project")));
+      yield* play.expect(HtmlLocator.role("heading", { name: "Seedlings" })).toBeFocused();
+      yield* play.expect(Locator.text("Changes saved.")).toExist();
+
+      const { projects } = yield* SubscriptionRef.get(state);
+      const created = projects.find(({ name }) => name === "Seedlings");
+      assert(created);
+      assert.deepEqual(history.entries(), [projectUrl(other), projectUrl(created.projectId)]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "removing the shown project replaces its URL, so Back can't return to it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { services } = yield* savedProjects();
+      const { play, history } = yield* openPage(services);
+
+      yield* play.click(button("Edit project"));
+      yield* play.click(button("Delete project"));
+      yield* play.click(button("Delete project"));
+      yield* play.expect(orchard(other)).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("heading", { name: "Orchard" })).toBeFocused();
+      assert.deepEqual(history.entries(), [projectUrl(projectId)]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

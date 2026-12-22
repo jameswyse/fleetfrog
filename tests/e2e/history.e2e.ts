@@ -53,7 +53,6 @@ testOwner(
     await button(screen, "Save access").click();
     await expect(reader).toContainText("History on");
     await browser.reload();
-    await button(screen, "Sources and access").click();
     await expect(reader).toContainText("History on");
   },
 );
@@ -93,6 +92,8 @@ testOwner(
     await screen
       .getByRole("button", { name: /Orchard .*Codex .*Result_50%\/end.ts.*Open session/ })
       .click();
+    await expect(screen.getByRole("region", { name: "Tool call" })).toBeVisible();
+    await browser.reload();
     await expect(screen.getByRole("region", { name: "Tool call" })).toContainText(
       "test --revision=1",
     );
