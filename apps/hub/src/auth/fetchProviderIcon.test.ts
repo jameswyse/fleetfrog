@@ -1,4 +1,4 @@
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 
 import { Duration, Effect, Fiber, Option, Predicate } from "effect";
 import { assert, test } from "ubqtest";
@@ -52,10 +52,10 @@ test(
           type: "text/html",
           body: `<html><head>
           <link rel="shortcut icon" href="/favicon.ico">
-          <link href='/static/touch.png' rel="apple-touch-icon">
+          <link href='/static/touch.png?v=a%20b~c' rel="apple-touch-icon">
         </head></html>`,
         },
-        "/static/touch.png": { type: "image/png", body: png },
+        "/static/touch.png?v=a%20b~c": { type: "image/png", body: png },
         "/favicon.ico": { type: "image/x-icon", body: ico },
       });
 
@@ -122,50 +122,71 @@ test(
   ),
 );
 
-const stalledSite = Effect.acquireRelease(
-  Effect.promise(
-    () =>
-      new Promise<{
-        url: string;
-        requested: Promise<void>;
-        abandoned: Promise<void>;
-        close: () => void;
-      }>((resolve) => {
-        let markRequested = () => {};
-        let markAbandoned = () => {};
-        const requested = new Promise<void>((done) => (markRequested = done));
-        const abandoned = new Promise<void>((done) => (markAbandoned = done));
+const stalledSite = (answer: (response: ServerResponse) => void = () => {}) =>
+  Effect.acquireRelease(
+    Effect.promise(
+      () =>
+        new Promise<{
+          url: string;
+          requested: Promise<void>;
+          abandoned: Promise<void>;
+          close: () => void;
+        }>((resolve) => {
+          let markRequested = () => {};
+          let markAbandoned = () => {};
+          const requested = new Promise<void>((done) => (markRequested = done));
+          const abandoned = new Promise<void>((done) => (markAbandoned = done));
 
-        const server = createServer((request) => {
-          request.socket.once("close", markAbandoned);
-          markRequested();
-        });
-
-        server.listen(0, "127.0.0.1", () => {
-          const address = server.address();
-          const port = Predicate.isObject(address) ? address.port : 0;
-
-          resolve({
-            url: `http://127.0.0.1:${String(port)}`,
-            requested,
-            abandoned,
-            close: () => server.close(),
+          const server = createServer((request, response) => {
+            request.socket.once("close", markAbandoned);
+            markRequested();
+            answer(response);
           });
-        });
-      }),
-  ),
-  ({ close }) => Effect.sync(close),
-);
+
+          server.listen(0, "127.0.0.1", () => {
+            const address = server.address();
+            const port = Predicate.isObject(address) ? address.port : 0;
+
+            resolve({
+              url: `http://127.0.0.1:${String(port)}`,
+              requested,
+              abandoned,
+              close: () => server.close(),
+            });
+          });
+        }),
+    ),
+    ({ close }) => Effect.sync(close),
+  );
 
 test(
   "abandons a download when the request is cancelled",
   liveEffect(() =>
     Effect.gen(function* () {
-      const provider = yield* stalledSite;
+      const provider = yield* stalledSite();
       const discovery = yield* Effect.forkChild(fetchProviderIcon(provider.url));
 
       yield* Effect.promise(() => provider.requested);
       yield* Fiber.interrupt(discovery);
+
+      const abandoned = yield* Effect.promise(() => provider.abandoned).pipe(
+        Effect.timeoutOption(Duration.seconds(2)),
+      );
+
+      assert(Option.isSome(abandoned));
+    }).pipe(Effect.scoped),
+  ),
+);
+
+test(
+  "closes a page that answers with an error and never ends",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const provider = yield* stalledSite((response) => {
+        response.writeHead(503).write("Down for maintenance");
+      });
+
+      assert.deepEqual(yield* fetchProviderIcon(provider.url), Option.none());
 
       const abandoned = yield* Effect.promise(() => provider.abandoned).pipe(
         Effect.timeoutOption(Duration.seconds(2)),

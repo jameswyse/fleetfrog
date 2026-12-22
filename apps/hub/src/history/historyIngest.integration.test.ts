@@ -62,10 +62,17 @@ for (const tool of HistoryTool.literals) {
     `every event the agent reads from a ${tool} session is collected`,
     liveEffect(() =>
       Effect.gen(function* () {
-        const { history, machineId, key, position } = yield* setup;
+        const { database, history, machineId, key, position } = yield* setup;
         const pieces = recorded[tool].map(line);
         const batch = { ...key, tool, position, target: pieces.length, pieces };
         assert.equal((yield* history.append(machineId, batch))._tag, "Position");
+
+        assert.deepEqual(
+          yield* SqlClient.SqlClient.use(
+            (sql) => sql`select kind from history_events order by ordinal`,
+          ).pipe(Effect.provide(database)),
+          recorded[tool].map(({ kind }) => ({ kind })),
+        );
       }),
     ),
   );

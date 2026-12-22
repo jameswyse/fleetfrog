@@ -1,11 +1,5 @@
 import { Effect, Option, Schema, Stream } from "effect";
-import {
-  FetchHttpClient,
-  HttpClient,
-  HttpClientRequest,
-  HttpClientResponse,
-  type HttpClientError,
-} from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse, type HttpClientError } from "effect/http";
 
 import { iconType, maximumIconBytes } from "./providerIconStore.ts";
 
@@ -43,19 +37,26 @@ function iconLinks(html: string, page: URL) {
 
 const maximumCandidates = 5;
 
-const download = Effect.fnUntraced(function* (url: URL, limit: ByteSize.Input) {
-  const client = HttpClient.followRedirects(yield* HttpClient.HttpClient, 5);
-  const response = yield* client.get(url).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
+const download = Effect.fnUntraced(
+  function* (url: URL, limit: ByteSize.Input) {
+    const client = HttpClient.withScope(yield* HttpClient.HttpClient);
 
-  const data = yield* response.stream.pipe(
-    Stream.limitBytes<HttpClientError.HttpClientError | TooLarge, never>(limit, () =>
-      Stream.fail(new TooLarge()),
-    ),
-    Stream.mkUint8Array,
-  );
+    const response = yield* client
+      .get(url.href)
+      .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
 
-  return { data, url: yield* Effect.fromOption(HttpClientRequest.toUrl(response.request)) };
-}, Effect.timeout("5 seconds"));
+    const data = yield* response.stream.pipe(
+      Stream.limitBytes<HttpClientError.HttpClientError | TooLarge, never>(limit, () =>
+        Stream.fail(new TooLarge()),
+      ),
+      Stream.mkUint8Array,
+    );
+
+    return { data, url: new URL(response.url) };
+  },
+  Effect.scoped,
+  Effect.timeout("5 seconds"),
+);
 
 const downloadIcon = Effect.fnUntraced(function* (url: URL) {
   const { data } = yield* download(url, maximumIconBytes);
@@ -64,22 +65,18 @@ const downloadIcon = Effect.fnUntraced(function* (url: URL) {
   return { data, mediaType };
 });
 
-export const fetchProviderIcon = Effect.fn("fetchProviderIcon")(
-  function* (issuerUrl: string) {
-    const site = new URL("/", issuerUrl);
+export const fetchProviderIcon = Effect.fn("fetchProviderIcon")(function* (issuerUrl: string) {
+  const site = new URL("/", issuerUrl);
 
-    const linked = yield* download(site, "1 MiB").pipe(
-      Effect.map(({ data, url }) => iconLinks(new TextDecoder().decode(data), url)),
-      Effect.option,
-    );
+  const linked = yield* download(site, "1 MiB").pipe(
+    Effect.map(({ data, url }) => iconLinks(new TextDecoder().decode(data), url)),
+    Effect.option,
+  );
 
-    return yield* Effect.firstSuccessOf(
-      [
-        ...Option.getOrElse(linked, () => []).slice(0, maximumCandidates - 1),
-        new URL("/favicon.ico", site),
-      ].map(downloadIcon),
-    ).pipe(Effect.option);
-  },
-  Effect.provide(FetchHttpClient.layer),
-  Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-);
+  return yield* Effect.firstSuccessOf(
+    [
+      ...Option.getOrElse(linked, () => []).slice(0, maximumCandidates - 1),
+      new URL("/favicon.ico", site),
+    ].map(downloadIcon),
+  ).pipe(Effect.option);
+}, Effect.provide(FetchHttpClient.layer));
