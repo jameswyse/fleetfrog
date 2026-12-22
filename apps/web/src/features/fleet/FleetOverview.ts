@@ -1,9 +1,10 @@
 import { Effect, Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Mount, UiSchema } from "effect/ui";
+import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { Layers } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -11,8 +12,12 @@ import { plural } from "#/ui/plural.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
-import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
-import { defaultFleetView, FleetView } from "@fleetfrog/protocol/domain/preferences";
+import { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
+import {
+  defaultFleetView,
+  FleetView,
+  type Preferences,
+} from "@fleetfrog/protocol/domain/preferences";
 
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 import { save, SaveState } from "../settings/SaveState.ts";
@@ -25,18 +30,18 @@ import {
   ViewMenu,
 } from "./fleetToolbar.ts";
 import {
+  ChosenGroup,
   describeFleet,
   fleetSections,
   groupChoices,
-  machineFilters,
-  ungrouped,
+  MachineFilter,
 } from "./fleetView.ts";
 import { MachineGroupEditor } from "./MachineGroupEditor.ts";
 import { MachineSection } from "./machineTable.ts";
 import { ArrangeMachineGroups, ManageGroups } from "./ManageGroups.ts";
 
-const Selection = Schema.NullOr(Schema.Union([Schema.Literal(ungrouped), MachineGroupId]));
-const Filters = Schema.Array(Schema.Literals(machineFilters));
+export const OverviewRoute = AppRoute.subset(["Fleet"]);
+export type OverviewRoute = typeof OverviewRoute.Type;
 
 const GroupDialog = Schema.TaggedUnion({
   Manage: {},
@@ -46,11 +51,11 @@ const GroupDialog = Schema.TaggedUnion({
 const OpenMenu = Schema.Literals(["filter", "view"]);
 
 const Message = UiSchema.TaggedEnum({
-  ChoseGroup: { selection: Selection },
+  ChoseGroup: { selection: Schema.NullOr(ChosenGroup) },
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
-  Filtered: { filters: Filters },
+  Filtered: { filters: Schema.Array(MachineFilter) },
   ShowedAll: {},
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChangedView: { view: FleetView },
@@ -62,6 +67,14 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const searchRef = Html.ref("Machine search", "input");
+
+function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
+  return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
+}
+
+function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
+  return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
+}
 
 class SaveFleetView extends Command.Service<SaveFleetView>()("web/SaveFleetView", {
   args: { view: FleetView },
@@ -79,11 +92,8 @@ class SaveFleetView extends Command.Service<SaveFleetView>()("web/SaveFleetView"
 
 export const FleetOverview = Html.component({
   name: "FleetOverview",
-  props: Schema.Struct({ shown: Schema.Boolean }),
+  props: Schema.Struct({ route: OverviewRoute, shown: Schema.Boolean }),
   model: Schema.Struct({
-    selection: Selection,
-    search: Schema.String,
-    filters: Filters,
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
     chosenView: Schema.NullOr(FleetView),
@@ -100,9 +110,6 @@ export const FleetOverview = Html.component({
 })
   .make({
     init: () => ({
-      selection: null,
-      search: "",
-      filters: [],
       menu: null,
       folded: false,
       chosenView: null,
@@ -111,25 +118,36 @@ export const FleetOverview = Html.component({
       dialog: null,
     }),
     update: {
-      ChoseGroup: ($, { selection }) => $.evolve({ selection }),
-      Searched: ($, { search }) => $.evolve({ search }),
+      ChoseGroup: ($, { selection }) =>
+        $.run(narrow($.props.route, { group: selection ?? undefined })),
+      Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
       RequestedSearch: ($) =>
         $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
           HtmlCommand.select(searchRef, () => Component.noop),
         ),
       ClearedSearch: ($) =>
-        $.evolve({ search: "" }).run(HtmlCommand.focus(searchRef, () => Component.noop)),
-      Filtered: ($, { filters }) => $.evolve({ filters }),
+        $.run(
+          narrow($.props.route, { q: undefined }),
+          HtmlCommand.focus(searchRef, () => Component.noop),
+        ),
+      Filtered: ($, { filters }) =>
+        $.run(narrow($.props.route, { filters: filters.length > 0 ? filters : undefined })),
       ShowedAll: ($) =>
-        $.evolve({ search: "", filters: [], selection: null }).run(
+        $.run(
+          narrow($.props.route, { group: undefined, q: undefined, filters: undefined }),
           HtmlCommand.focus(searchRef, () => Component.noop),
         ),
       ToggledMenu: ($, { menu, open }) =>
         $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
-      ChangedView: ($, { view }) =>
-        $.evolve({ chosenView: view, pending: $.model.pending + 1, saved: SaveState.Idle() }).run(
+      ChangedView: ($, { view }) => {
+        const { chosenView, pending } = $.model;
+        const { grouped } = chosenView ?? savedView($.queries.preferences);
+
+        return $.evolve({ chosenView: view, pending: pending + 1, saved: SaveState.Idle() }).run(
           Command.map(SaveFleetView.make({ view }), (state) => Message.FinishedSave({ state })),
-        ),
+          ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
+        );
+      },
       FinishedSave: ($, { state }) => {
         const pending = $.model.pending - 1;
 
@@ -181,24 +199,22 @@ export const FleetOverview = Html.component({
         );
       }
 
-      const { preferences } = h.queries;
-
-      const view =
-        model.chosenView ??
-        (AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView);
+      const view = model.chosenView ?? savedView(h.queries.preferences);
 
       const machines = describeFleet(fleet);
       const hasGroups = fleet.groups.length > 0;
-      const grouping = view.grouped || !hasGroups;
-      const choices = view.grouped ? groupChoices(fleet, machines, view) : [];
+      const groups = groupChoices(fleet, machines, view);
 
-      const selection = choices.some((choice) => choice.selection === model.selection)
-        ? model.selection
-        : null;
+      const { route } = h.props;
+      const named = route.search.group ?? null;
+      const chosenGroup = groups.find(({ selection: id }) => id !== null && id === named);
+      const selection = chosenGroup?.selection ?? null;
+      const choices = view.grouped || selection !== null ? groups : [];
+      const grouping = view.grouped || selection !== null || !hasGroups;
 
       const several = machines.length > 1;
-      const search = several ? model.search : "";
-      const filters = several ? model.filters : [];
+      const search = (several && route.search.q) || "";
+      const filters = (several && route.search.filters) || [];
       const { menu, folded, saved, dialog } = model;
 
       const sections = fleetSections(fleet, machines, {
@@ -286,7 +302,10 @@ export const FleetOverview = Html.component({
           sections.map((section) =>
             MachineSection(h, {
               section,
-              title: section.group?.name ?? (choices.length > 0 ? "Other machines" : "Machines"),
+              title:
+                section.group?.name ??
+                chosenGroup?.label ??
+                (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
               hubVersion: fleet.hubVersion,
               view,
               onSort: (sort) => changeView({ ...view, sort }),

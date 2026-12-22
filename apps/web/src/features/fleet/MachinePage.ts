@@ -10,6 +10,7 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
+import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineFacts } from "./MachineFacts.ts";
@@ -41,6 +42,7 @@ export const MachinePage = Html.component({
   props: Schema.Struct({
     route: AppRoute.subset(["Machine"]),
     owner: Schema.NullOr(Schema.String),
+    overview: OverviewRoute,
   }),
   model: Schema.Struct({ removing: Schema.NullOr(Machine) }),
   restore: false,
@@ -52,7 +54,7 @@ export const MachinePage = Html.component({
     RequestedRemoval: ($, { machine }) => $.evolve({ removing: machine }),
     CancelledRemoval: ($) => $.evolve({ removing: null }),
     RemovedMachine: ($) =>
-      $.evolve({ removing: null }).run(Command.asNoop(Router.push(AppRoute, AppRoute.Fleet()))),
+      $.evolve({ removing: null }).run(Command.asNoop(Router.push(AppRoute, $.props.overview))),
   },
   head: ({ props, queries }) => {
     const machine = currentSnapshot(queries.fleet)?.fleet.machines.find(

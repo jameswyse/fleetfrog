@@ -31,6 +31,7 @@ test(
       const play = yield* HtmlPlay.make(MachinePage, {
         route: settings(machine.id),
         owner: null,
+        overview: AppRoute.Fleet(),
       });
 
       const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
@@ -84,16 +85,18 @@ test(
 );
 
 test(
-  "removal returns to Fleet when the machine disappears before the reply",
+  "removal returns to the narrowed Fleet when the machine disappears before the reply",
   testEffect(() =>
     Effect.gen(function* () {
       const { sent, write, hub, state } = yield* controlledHub;
       yield* Effect.gen(function* () {
         const router = yield* Router.Router;
+        const overview = AppRoute.Fleet({ search: { filters: ["offline"] } });
 
         const play = yield* HtmlPlay.make(MachinePage, {
           route: settings(machine.id),
           owner: null,
+          overview,
         });
 
         yield* play.click(HtmlLocator.role("button", { name: "Remove machine…" }));
@@ -104,7 +107,7 @@ test(
         yield* TestHost.settle;
         yield* write({ _tag: "Exit", clientId: 0, requestId: remove.id, exit: Exit.void });
         yield* TestHost.settle;
-        assert.equal(router.location().url, AppRoute.Fleet.href());
+        assert.equal(router.location().url, AppRoute.print(overview));
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

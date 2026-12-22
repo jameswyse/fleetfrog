@@ -1,19 +1,20 @@
-import { DateTime } from "effect";
+import { DateTime, Schema } from "effect";
 
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
+import { MachineGroupId, type MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
 import { shortProcessorName } from "./systemFormat.ts";
 
-import type { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import type { FleetSort, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
-export const machineFilters = ["online", "offline", "attention"] as const;
-export type MachineFilter = (typeof machineFilters)[number];
+export const MachineFilter = Schema.Literals(["online", "offline", "attention"]);
+export type MachineFilter = typeof MachineFilter.Type;
 
 export const ungrouped = "ungrouped";
-export type GroupSelection = MachineGroupId | typeof ungrouped | null;
+export const ChosenGroup = Schema.Union([Schema.Literal(ungrouped), MachineGroupId]);
+export type GroupSelection = typeof ChosenGroup.Type | null;
 
 export interface GroupChoice {
   readonly selection: GroupSelection;

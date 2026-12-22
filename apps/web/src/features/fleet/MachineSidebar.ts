@@ -156,6 +156,7 @@ export const MachineSidebar = Html.component({
   props: Schema.Struct({
     machineId: Schema.NullOr(MachineId),
     tab: Schema.UndefinedOr(MachineTab),
+    overviewUrl: Schema.String,
   }),
   model: Schema.Struct({
     search: Schema.String,
@@ -228,7 +229,7 @@ export const MachineSidebar = Html.component({
       h.div.class(sidebarList.toolbar).children(
         h.a
           .attrs({
-            href: AppRoute.Fleet.href(),
+            href: h.props.overviewUrl,
             "aria-label": "All machines",
             title: "All machines",
           })

@@ -18,12 +18,11 @@ import { Switch } from "#/ui/TextField.ts";
 import { fleetColumns, FleetSort } from "@fleetfrog/protocol/domain/preferences";
 
 import {
-  machineFilters,
+  MachineFilter,
   passesFilter,
   type FleetMachine,
   type GroupChoice,
   type GroupSelection,
-  type MachineFilter,
 } from "./fleetView.ts";
 import { columnLabels } from "./machineTable.ts";
 
@@ -192,7 +191,7 @@ export function FilterMenu<M>(
     content: [
       h.fieldset.children(
         h.legend.class("px-3 pt-2 pb-1 text-xs text-ink-muted").children("Show machines that are"),
-        machineFilters.map((filter) =>
+        MachineFilter.literals.map((filter) =>
           h.label
             .key(filter)
             .class(checkClass)
