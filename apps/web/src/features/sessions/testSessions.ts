@@ -8,7 +8,7 @@ import {
   CurrentCaller,
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { usageCosting } from "../usage/testUsage.ts";
@@ -67,6 +67,11 @@ const said = (ordinal: number, kind: "user" | "assistant", text: string): Conver
   text,
   length: text.length,
 });
+
+export const longReply = {
+  ordinal: 504,
+  text: "# Fitting the pump\n\n" + "- Tighten the clamp.\n".repeat(600),
+};
 
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
@@ -222,12 +227,16 @@ export const testSessionHub = Effect.gen(function* () {
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
       ),
-      Event: answer("Event", ({ session, ordinal }) =>
-        Effect.map(open(session), () => ({
-          kind: "result",
-          body: `Sent. Order 81 from event ${ordinal}`,
-          length: 32,
-        })),
+      Event: answer("Event", ({ session, ordinal, offset }) =>
+        Effect.map(open(session), () =>
+          ordinal === longReply.ordinal
+            ? {
+                kind: "assistant",
+                body: longReply.text.slice(offset, offset + windowSize),
+                length: longReply.text.length,
+              }
+            : { kind: "result", body: `Sent. Order 81 from event ${ordinal}`, length: 32 },
+        ),
       ),
       Search: answer("Search", ({ session = pumpSession }) =>
         Effect.map(open(session), ({ project, tool }) => ({
