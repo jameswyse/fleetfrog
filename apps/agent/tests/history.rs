@@ -592,6 +592,7 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
             json!({"_tag":"RootCommit","sha":root.trim()}),
         ),
         ("Projects/mango/deleted/deeper", remote("mango")),
+        ("branches/neighbour", remote("mango")),
         (".t3/worktrees/renamed/deleted", remote("mango")),
         (".t3/worktrees/renamed/deleted/src", remote("mango")),
         (".t3/worktrees/lime/deleted", remote("lime")),
@@ -622,7 +623,7 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
 #[tokio::test]
 async fn a_folder_outside_any_repository_does_not_wait_for_git() {
     let mut world = World::new().await;
-    world.git_never_answers_in("Documents");
+    world.git_never_answers_in_documents();
     fs::create_dir_all(world.path("Documents/Codex/apricot")).unwrap();
     world.write(
         &format!(".claude/projects/fruit/{ONE}.jsonl"),

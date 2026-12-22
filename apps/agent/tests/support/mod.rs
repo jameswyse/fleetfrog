@@ -326,20 +326,12 @@ impl World {
         assert!(output.status.success(), "{output:?}");
     }
 
-    pub fn git_never_answers_in(&self, folder: &str) {
-        let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
-            .map(|path| path.join("git"))
-            .find(|path| path.is_file())
-            .unwrap();
-        self.write(
-            "bin/git",
-            format!(
-                "#!/bin/sh\ncase \"$(pwd -P)/\" in '{}'/*) exec sleep 600 ;; esac\nexec '{}' \"$@\"\n",
-                self.text_path(folder),
-                git.display()
-            ),
-            0,
-        );
+    pub fn git_never_answers_in_documents(&self) {
+        let script = r#"#!/bin/sh
+case "$(pwd)" in */Documents/*) exec sleep 40 ;; esac
+PATH="${PATH#*:}" exec git "$@"
+"#;
+        self.write("bin/git", script, 0);
         fs::set_permissions(self.path("bin/git"), fs::Permissions::from_mode(0o700)).unwrap();
     }
 
