@@ -66,6 +66,7 @@ test(
         machines: [],
         repositories: [],
       });
+      assert.deepEqual(yield* reader("ReadMachines", {}), []);
       assert.equal((yield* Effect.flip(reader("Usage", usageRead)))._tag, "Denied");
       assert.equal(
         (yield* Effect.flip(
@@ -85,6 +86,9 @@ test(
         machines: [{ machineId }],
         repositories: [{ key: "remote:example.test/personal" }],
       });
+      assert.match(yield* reader("ReadMachines", {}), [
+        { machineId, connection: { _tag: "Offline" }, system: { cpu: {} } },
+      ]);
       assert.notContains(JSON.stringify(shared), "Private purpose");
       yield* scan("personal", "Archive");
       assert.match(yield* reader("ReadProjects", {}), {
@@ -128,6 +132,7 @@ test(
       assert.match(yield* reader("ReadProjects", {}), { projects: [{ projectId: other }] });
       assert.equal((yield* rpc(owner, { _tag: "Revoke", revision: 2, id })).outcome, "Success");
       assert.equal((yield* Effect.flip(reader("ReadProjects", {})))._tag, "Denied");
+      assert.equal((yield* Effect.flip(reader("ReadMachines", {})))._tag, "Denied");
     }),
   ),
 );

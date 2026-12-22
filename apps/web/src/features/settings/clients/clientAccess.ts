@@ -17,7 +17,7 @@ export function accessSummary(
 ) {
   const projects =
     grant.projects === "all"
-      ? "All current and future projects. Includes machine IDs and labels, plus active repository keys and labels across the fleet."
+      ? "All current and future projects. Includes every machine’s hardware and latest reading, plus active repository keys and labels across the fleet."
       : new Intl.ListFormat().format(grant.projects.map((id) => projectName(data, id)));
 
   return {

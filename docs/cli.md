@@ -22,7 +22,7 @@ To try an unreleased hub from a checkout, run `pnpm install --frozen-lockfile` a
 ## Connect a reader
 
 1. Sign in to the dashboard and open **Settings › Clients**. Choose **Connect reader**.
-2. Name the client, choose **Selected projects only** and select the projects to share. The reader can see folder paths and repository copies. The default selection shares all current and future projects.
+2. Name the client, choose **Selected projects only** and select the projects to share. The reader can see folder paths, repository copies, and the hardware and latest reading of the machines they're on. The default selection shares all current and future projects.
 3. Choose **Review access**, check the selection, then choose **Create token** and **Show token**. Save the token in your secret manager before choosing **Done**. You can only reveal it once.
 4. To let the reader search and read collected conversations, choose **Edit access**, select **Allow reading sessions**, review the projects and choose **Save access**. This can expose prompts and tool results.
 
@@ -53,6 +53,12 @@ Inside a checkout, `locate` finds its project from the Git remote. It also takes
 
 ```bash
 fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
+```
+
+`machines` shows each machine's operating system, hardware, free disk and memory, and whether it's online. A machine that is offline keeps its last reading, with the time it was taken.
+
+```bash
+fleetfrog-cli machines
 ```
 
 Narrow `history-sessions` by machine, agent, day or text to find an earlier session. `--from` and `--to` are the first and last days a session could have started, and both count. Days are in your computer's time zone, or the one you name, such as `--time-zone Australia/Brisbane`.

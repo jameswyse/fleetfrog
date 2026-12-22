@@ -175,7 +175,7 @@ test("a second click while connecting cannot issue another token and a lost repl
     .click(button("Review access"))
     .resolve(focusEditor, { found: true });
 
-  assert(scene.query(Locator.text("machine IDs")));
+  assert(scene.query(Locator.text("every machine’s hardware")));
   scene.click(button("Create token")).keepPending(SaveAccess).click(button("Create token"));
   assert(scene.query(Locator.text("Saving access")));
   scene

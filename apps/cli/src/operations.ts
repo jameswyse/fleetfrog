@@ -15,7 +15,12 @@ import {
   ProjectId,
 } from "@fleetfrog/protocol/domain/history";
 import { UsageFilters, UsageRead } from "@fleetfrog/protocol/domain/usage";
-import { locateProjects, ProjectClue, ProjectCommand } from "@fleetfrog/protocol/projects";
+import {
+  locateProjects,
+  ProjectClue,
+  ProjectCommand,
+  VisibleMachine,
+} from "@fleetfrog/protocol/projects";
 
 import {
   Invalid,
@@ -147,6 +152,7 @@ const days = {
 };
 
 const purpose = Link.fields.purpose.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
+const encodeMachines = Schema.encodeSync(Schema.toCodecJson(Schema.Array(VisibleMachine)));
 const read = (client: Client) => client("ReadProjects", {}).pipe(requestResult);
 
 export const operations = [
@@ -163,6 +169,23 @@ export const operations = [
             .filter((project) => name === undefined || project.name === name)
             .map(Struct.omit(["links", "references"])),
           repositories,
+        })),
+      ),
+  ),
+  operation(
+    "machines",
+    [],
+    "Show each machine you can see: its operating system, hardware and latest CPU, memory and disk reading. connection is Online, or Offline with the time the hub last heard from it, so check sampledAt before relying on free space. Installed apps aren't reported. Supply a machineId to see one machine.",
+    Schema.Struct({ machineId: Schema.optionalKey(VisibleMachine.fields.machineId) }),
+    (client, { machineId }) =>
+      client("ReadMachines", {}).pipe(
+        requestResult,
+        Effect.map((machines) => ({
+          machines: encodeMachines(
+            machines.filter(
+              (machine) => machineId === undefined || machine.machineId === machineId,
+            ),
+          ),
         })),
       ),
   ),

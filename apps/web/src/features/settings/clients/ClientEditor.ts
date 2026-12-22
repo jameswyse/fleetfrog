@@ -249,7 +249,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
             h.p
               .class("mt-2 text-ink-muted")
               .children(
-                "Readers see project references, linked folders and every reported copy of a linked repository.",
+                "Readers see project references, linked folders and every reported copy of a linked repository. They also see the hardware and latest reading of each machine that has one of these.",
               ),
           ),
       client
