@@ -108,6 +108,8 @@ Move the session back to Orchard. If another tab moved it or the connection drop
 
 Check the list of required projects in the session. A reader limited to Orchard loses access when you move the session to Lantern. Moving it back does not restore that access. To share this session, the reader needs both projects. Adding Lantern also shares its other eligible sessions. [Earlier versions](architecture.md#who-owns-the-history) kept fewer details about moves.
 
+A session without a project offers more. Collect one from a repository that no project links, then choose Move to a project. "Link" and the repository's name starts ticked. Leave it ticked to link the repository, so its other sessions without a project and later ones join too. Untick it to move only this session.
+
 ## Collect a Claude Code session from the same checkout
 
 Clients with history access can read both tools in their permitted projects. With the agent from the earlier step still running, add a synthetic session to the private Claude Code folder. By default the agent reads [Claude Code's local history](https://code.claude.com/docs/en/how-claude-code-works) under `~/.claude/projects`.

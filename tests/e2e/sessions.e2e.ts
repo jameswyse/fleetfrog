@@ -76,6 +76,32 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] moving a session without a project links its repository",
+  async ({ fleet, browser, screen }) => {
+    recordCodexSession(fleet.directory);
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await link(screen, "Sessions").click();
+    await screen
+      .getByRole("link", { name: /Find the failing revision/ })
+      .click({ timeout: 60_000 });
+
+    await button(screen, "Session options").click();
+    await button(screen, "Move to a project…").click();
+    const dialog = screen.getByRole("dialog", { name: "Move session" });
+    await dialog.getByRole("combobox", { name: "Project" }).selectOption({ label: "Orchard" });
+    await expect(dialog.getByRole("checkbox", { name: /clean-project/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Move session" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(screen.getByText("Orchard", { exact: true })).toBeVisible();
+
+    await link(screen, "Projects").click();
+    await link(screen, "Orchard").click();
+    await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] a session the agent collected on its own can be found, read, filtered, counted and deleted",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);

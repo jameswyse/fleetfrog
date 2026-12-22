@@ -31,8 +31,8 @@ import { firstProject } from "./firstProject.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
 import { overviewColumns, projectRow } from "./projectRow.ts";
 import { OverviewRoute } from "./projectSelection.ts";
-import { repositoriesWithoutProject } from "./ProjectsFromRepositories.ts";
 import { describeProjects, passesFilter, ProjectFilter, projectSections } from "./projectsView.ts";
+import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
 
