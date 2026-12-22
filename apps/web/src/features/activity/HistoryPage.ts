@@ -37,6 +37,7 @@ function eventMachine(event: HubEvent) {
 }
 
 const cellClass = "px-4 py-3 align-top max-md:px-3";
+const actionClass = `${cellClass} text-start max-md:wrap-anywhere`;
 const hiddenOnPhone = "max-md:hidden";
 const timeClass = `${cellClass} text-ink-muted md:whitespace-nowrap`;
 
@@ -56,7 +57,7 @@ function batchRow<M>(
         .children(RelativeTime(h, { key: batch.id, props: { at: batch.requestedAt } })),
       h.th
         .attr("scope", "row")
-        .class(`${cellClass} text-start font-medium`)
+        .class(`${actionClass} font-medium`)
         .children(
           h.a
             .attr("href", AppRoute.Activity.href({ search: { ...route.search, batch: batch.id } }))
@@ -99,7 +100,7 @@ function eventRow<M>(
     h.td.class(timeClass).children(RelativeTime(h, { key, props: { at: entry.at } })),
     h.th
       .attr("scope", "row")
-      .class(`${cellClass} text-start font-normal max-md:wrap-anywhere`)
+      .class(`${actionClass} font-normal`)
       .children(
         describeEvent(entry.event),
         entry.by !== null &&

@@ -87,7 +87,7 @@ const ArchivedRow = Html.component({
       return h.li.class("flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3").children(
         Icon(h, Archive, "mt-0.5 text-ink-muted"),
         h.div
-          .class("min-w-0 flex-1 space-y-0.5 max-md:basis-48")
+          .class("min-w-0 flex-1 space-y-0.5 wrap-anywhere max-md:basis-48")
           .children(
             h.p
               .class("flex flex-wrap items-center gap-x-1.5 text-sm")
