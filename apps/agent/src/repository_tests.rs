@@ -298,6 +298,47 @@ async fn linked_checkout_reports_recoverable_branches_and_stashes_without_the_ma
 }
 
 #[tokio::test]
+async fn a_branch_keeps_its_upstream_through_the_trash_until_it_is_purged() {
+    use crate::actions::{Context, git_actions};
+    use crate::protocol::BranchAtCommit;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    git(&main.path, &["branch", "--track", "fix/lid", "main"]).await;
+    git(&main.path, &["config", "branch.fix/lid.rebase", "true"]).await;
+    let branch = BranchAtCommit {
+        name: "fix/lid".into(),
+        sha: git(&main.path, &["rev-parse", "fix/lid"]).await,
+    };
+    let settings = || async { git(&main.path, &["config", "--local", "--list"]).await };
+    let before = settings().await;
+    let delete = || async {
+        git_actions::delete_branches(&main, std::slice::from_ref(&branch), &context)
+            .await
+            .unwrap();
+        let status = read_git_status(&main).await.unwrap();
+
+        status.deleted_branches.items[0].r#ref.clone()
+    };
+
+    let deleted = delete().await;
+    assert!(!settings().await.contains("branch.fix/lid"));
+    git_actions::restore_branch(&main, &deleted, &context)
+        .await
+        .unwrap();
+    assert_eq!(settings().await, before);
+
+    let deleted = delete().await;
+    git_actions::purge_branch(&main, &deleted, &context)
+        .await
+        .unwrap();
+    assert!(!settings().await.contains("fix/lid"));
+}
+
+#[tokio::test]
 async fn cleanup_requires_the_reviewed_branch_and_commit_and_keeps_its_work_recoverable() {
     use crate::actions::{Context, git_actions, worktree};
     use crate::protocol::{ActionOutcome, ActionResult, BranchAtCommit, SkipReason, skipped};

@@ -485,6 +485,10 @@ async fn branch_skip_reason(
     })
 }
 
+fn deleted_branch_settings(deleted: &str) -> String {
+    format!("fleetfrog-deleted.{deleted}")
+}
+
 /// Moves branches to the trash: each is kept as `refs/fleetfrog/deleted/<time>/<name>` and removed
 /// from `refs/heads` in one transaction, which Git applies only if every branch in it still points
 /// at the commit the dashboard showed. A branch that moved or is in use by a worktree is left out
@@ -518,7 +522,11 @@ pub async fn delete_branches(
     let mut input = String::new();
 
     for (name, sha) in &deletable {
-        input.push_str(&format!("create {DELETED_BRANCH_PREFIX}{deleted_at}/{name} {sha}\ndelete refs/heads/{name} {sha}\n"));
+        let deleted = format!("{DELETED_BRANCH_PREFIX}{deleted_at}/{name}");
+
+        input.push_str(&format!(
+            "create {deleted} {sha}\ndelete refs/heads/{name} {sha}\n"
+        ));
     }
 
     let mut action = GitAction::new(&location.path, &["update-ref", "--stdin"], context.output);
@@ -526,11 +534,15 @@ pub async fn delete_branches(
     action.input = Some(input);
     run_git_action(action, context.cancel).await?;
 
-    // The branch's upstream and other settings go too, as `git branch -D` would remove them.
     for (name, _) in &deletable {
         let _ = run_git(
             &location.path,
-            &["config", "--remove-section", &format!("branch.{name}")],
+            &[
+                "config",
+                "--rename-section",
+                &format!("branch.{name}"),
+                &deleted_branch_settings(&format!("{DELETED_BRANCH_PREFIX}{deleted_at}/{name}")),
+            ],
         )
         .await;
     }
@@ -589,6 +601,17 @@ pub async fn restore_branch(
     ));
     run_git_action(action, context.cancel).await?;
 
+    let _ = run_git(
+        &location.path,
+        &[
+            "config",
+            "--rename-section",
+            &deleted_branch_settings(deleted),
+            &format!("branch.{branch}"),
+        ],
+    )
+    .await;
+
     Ok(succeeded(ActionResult::Restored {
         path: None,
         branch: Some(branch),
@@ -618,6 +641,16 @@ pub async fn purge_branch(
         context.cancel,
     )
     .await?;
+
+    let _ = run_git(
+        &location.path,
+        &[
+            "config",
+            "--remove-section",
+            &deleted_branch_settings(deleted),
+        ],
+    )
+    .await;
 
     Ok(succeeded(ActionResult::Purged))
 }
