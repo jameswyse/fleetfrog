@@ -113,18 +113,26 @@ function outline(session: ListedSession): SessionOutline {
 
 const span = (start: number, end: number) => ({ start: start * 1000, end: end * 1000 });
 
-const replied = (ordinal: number, start: number, end: number, excerpt: string): ReplyStep => ({
+const replied = (
+  ordinal: number,
+  [start, end]: readonly [number, number],
+  excerpt: string | null,
+): ReplyStep => ({
   kind: "reply",
   ordinal,
   ...span(start, end),
-  texts: [ordinal],
+  texts: excerpt === null ? [] : [ordinal],
   excerpt,
   model: "claude-opus-5-6",
   tokens: { input: 1000, cached: 800, output: 50 },
   cost: 0.25,
 });
 
-const ran = (ordinal: number, start: number, end: number, summary: string): ToolStep => ({
+export const ran = (
+  ordinal: number,
+  [start, end]: readonly [number, number],
+  summary: string,
+): ToolStep => ({
   kind: "tool",
   ordinal,
   ...span(start, end),
@@ -134,7 +142,7 @@ const ran = (ordinal: number, start: number, end: number, summary: string): Tool
   failure: null,
 });
 
-export const timeline: PromptSteps = {
+export const orderedValves: PromptSteps = {
   startedAt: "2026-09-01T03:00:00.000Z",
   runs: [
     {
@@ -145,9 +153,9 @@ export const timeline: PromptSteps = {
       ...span(0, 100),
       cost: { known: 1.5, complete: true },
       steps: [
-        replied(503, 0, 10, "Ordering the valves."),
-        { ...ran(504, 10, 30, "order valves"), failure: { exitCode: 2 } },
-        replied(520, 80, 100, "Ordered."),
+        replied(501, [0, 10], null),
+        { ...ran(501, [10, 30], "order valves"), failure: { exitCode: 2 } },
+        replied(503, [80, 100], "Ordered."),
       ],
     },
     {
@@ -157,7 +165,7 @@ export const timeline: PromptSteps = {
       title: "Compare the suppliers",
       ...span(30, 80),
       cost: { known: 1, complete: true },
-      steps: [replied(2, 30, 40, "Comparing."), ran(3, 40, 80, "open catalogue")],
+      steps: [replied(3, [30, 40], "Comparing."), ran(4, [40, 80], "open catalogue")],
     },
   ],
 };
@@ -172,6 +180,7 @@ export const testSessionHub = Effect.gen(function* () {
   const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
+  const steps = yield* Ref.make(orderedValves);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -338,7 +347,9 @@ export const testSessionHub = Effect.gen(function* () {
           { ordinal: 500, duration: 100_000, cost: { known: 1.5, complete: true } },
         ]),
       ),
-      PromptSteps: answer("PromptSteps", ({ session }) => Effect.as(open(session), timeline)),
+      PromptSteps: answer("PromptSteps", ({ session }) =>
+        Effect.andThen(open(session), Ref.get(steps)),
+      ),
       Search: unexpected,
       SessionMatches: answer("SessionMatches", ({ session }) =>
         Effect.andThen(open(session), Ref.get(matches)),
@@ -375,6 +386,7 @@ export const testSessionHub = Effect.gen(function* () {
     request,
     usage,
     matches,
+    steps,
     hold,
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),

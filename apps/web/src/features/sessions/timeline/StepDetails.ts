@@ -1,0 +1,165 @@
+import { X } from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { Icon } from "#/ui/Icon.ts";
+
+import { EventText, type EventProps } from "../EventText.ts";
+import {
+  describeFailedTool,
+  describeRow,
+  rowColors,
+  rowName,
+  rowSummary,
+} from "./timelineLabels.ts";
+import { ordinalOf, type TimelineRow } from "./timelineRows.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { SessionId } from "@fleetfrog/protocol/domain/history";
+
+function recordedText<M>(
+  h: Html.H<M>,
+  event: EventProps,
+  options: {
+    readonly ordinal: number;
+    readonly label: string;
+    readonly kind: "assistant" | "tool";
+  },
+) {
+  return h.div
+    .key(`${options.label}-${options.ordinal}`)
+    .class("min-w-0 space-y-1")
+    .children(
+      h.h4.class("text-xs font-medium text-ink-muted").children(options.label),
+      EventText(h, { ...event, ...options }),
+    );
+}
+
+function missing<M>(h: Html.H<M>, text: string) {
+  return h.p.key("missing").class("text-ink-muted").children(text);
+}
+
+function recorded<M>(h: Html.H<M>, { item }: TimelineRow, event: EventProps) {
+  switch (item.kind) {
+    case "reply":
+      return item.texts.length === 0
+        ? [missing(h, "This reply only called tools.")]
+        : item.texts.map((ordinal) =>
+            recordedText(h, event, { ordinal, label: "Reply", kind: "assistant" }),
+          );
+    case "tool":
+      return [
+        recordedText(h, event, { ordinal: item.ordinal, label: "Input", kind: "tool" }),
+        item.result === null
+          ? missing(h, "No output recorded for this call.")
+          : recordedText(h, event, { ordinal: item.result, label: "Output", kind: "tool" }),
+      ];
+    case "subagent":
+      return [];
+
+    default: {
+      const _exhaustive: never = item;
+
+      return _exhaustive;
+    }
+  }
+}
+
+const timingNotes = {
+  reply:
+    "Agents don’t record when a reply starts, so its time is counted from the end of the step before it.",
+  tool: "The time includes any wait for your approval.",
+  subagent: "The time and cost include the subagents it started.",
+} satisfies Record<TimelineRow["item"]["kind"], string>;
+
+export function StepDetails<M>(
+  h: Html.H<M>,
+  {
+    row,
+    opened,
+    event,
+    onClose,
+  }: {
+    readonly row: TimelineRow;
+    readonly opened: typeof SessionId.Type;
+    readonly event: Omit<EventProps, "session" | "target">;
+    readonly onClose: M;
+  },
+) {
+  const { item, place } = row;
+  const { session } = place;
+  const summary = rowSummary(row);
+
+  const at = ordinalOf(place.step);
+
+  return h.section
+    .key("details")
+    .attr("aria-labelledby", "step-details")
+    .on("keydown", ({ key }) => (key === "Escape" ? onClose : undefined), { preventDefault: true })
+    .class(
+      "@container sticky bottom-4 z-[2] flex h-[min(20rem,45dvh)] flex-col rounded-lg border border-line bg-surface shadow-lg",
+    )
+    .children(
+      h.div.class("flex items-start gap-2 border-b border-line py-2 ps-4 pe-2").children(
+        h.div.class("min-w-0 flex-1 space-y-1 py-1").children(
+          h.h3
+            .attr("id", "step-details")
+            .class("flex min-w-0 items-center gap-2 font-semibold")
+            .children(
+              h.span
+                .attr("aria-hidden", "true")
+                .class("size-2.5 shrink-0 rounded-xs " + rowColors[item.kind].swatch),
+              h.span.class("max-w-[60%] shrink-0 truncate").children(rowName(row)),
+              summary !== null &&
+                item.kind !== "reply" &&
+                h.span
+                  .attr("dir", "auto")
+                  .class("min-w-0 truncate font-normal text-ink-muted")
+                  .children(summary),
+            ),
+          h.p
+            .class("flex flex-wrap gap-x-3 gap-y-0.5 text-[0.8125rem] text-ink-muted tabular-nums")
+            .children(
+              item.kind === "tool" &&
+                item.failure !== null &&
+                h.span
+                  .key("failure")
+                  .class("font-semibold text-danger")
+                  .children(describeFailedTool(item.failure.exitCode)),
+              describeRow(row).map((fact) => h.span.key(fact).children(fact)),
+            ),
+          h.a
+            .attr("href", AppRoute.Session.href({ params: { session }, search: { at } }))
+            .class(
+              "inline-flex min-h-6 items-center text-[0.8125rem] font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
+            )
+            .children(
+              session === opened ? "Open in conversation" : "Open in the subagent’s conversation",
+            ),
+        ),
+        h.button
+          .attrs({ type: "button", "aria-label": "Close details", title: "Close details" })
+          .on("click", onClose)
+          .class(
+            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+          )
+          .children(Icon(h, X)),
+      ),
+      h.div
+        .key(row.key)
+        .attrs({ tabindex: "0", role: "region", "aria-label": "Step contents" })
+        .class(
+          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 [&_pre]:max-h-none",
+        )
+        .children(
+          h.div
+            .class(
+              item.kind === "tool"
+                ? "grid gap-x-4 gap-y-3 @3xl:grid-cols-2"
+                : "max-w-prose space-y-3",
+            )
+            .children(recorded(h, row, { ...event, session, target: null })),
+          h.p.class("text-xs text-ink-muted").children(timingNotes[item.kind]),
+        ),
+    );
+}

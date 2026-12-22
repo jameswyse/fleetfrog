@@ -6,6 +6,7 @@ import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
+import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
 import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
@@ -101,7 +102,12 @@ export const AppRoute = Route.union({
   }),
   Session: Route.make("/sessions/:session", {
     params: { session: SessionId },
-    search: { at: Schema.optionalKey(BodyWindow.fields.ordinal) },
+    search: {
+      at: Schema.optionalKey(BodyWindow.fields.ordinal),
+      view: Schema.optionalKey(Schema.Literal("timeline")),
+      step: Schema.optionalKey(StepName),
+      subagent: Schema.optionalKey(SessionId),
+    },
   }),
   Usage: Route.make("/usage", {
     search: {
