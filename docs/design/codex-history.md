@@ -100,7 +100,7 @@ Open Usage and add `?from=2026-12-19&to=2026-12-21` to the address, because the 
 
 Create a second project called Lantern. It doesn't need a linked checkout. Open the example session, then open Session options and choose Move to another project. Select Lantern and choose Move session. The machine can be offline.
 
-Choose All sessions. The session should disappear from the Orchard results. Filter by Lantern, search for `Result_50%/end.ts` and open the same result. Usage should now count the 120 tokens under Lantern.
+Choose All sessions. The session should disappear from the Orchard results. Filter by Lantern, search for `Result_50%/end.ts` and open the same result. Its header should say Matched to Orchard, because its folder still matches that project. Usage should now count the 120 tokens under Lantern.
 
 Run `fleetfrog-cli history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.matchedProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
 

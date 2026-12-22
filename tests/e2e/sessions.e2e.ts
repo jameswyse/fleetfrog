@@ -79,6 +79,9 @@ testOwner(
     await expect(screen.getByText("No sessions match.")).toBeVisible();
     await browser.reload();
     await expect(screen.getByText("No sessions match.")).toBeVisible();
+    await button(screen, "Show all sessions").click();
+    await expect(session).toBeVisible();
+
     await browser.goto(`${fleet.url}/usage?from=2026-12-19&to=2026-12-21`);
     const usage = screen.getByRole("row", { name: /Orchard/ });
     await expect(usage).toContainText("120");
