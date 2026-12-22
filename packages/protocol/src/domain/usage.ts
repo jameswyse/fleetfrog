@@ -1,31 +1,12 @@
 import { Schema } from "effect";
 
+import { CalendarDay } from "./calendarDay.ts";
 import { Count } from "./count.ts";
 import { HistoryTool, ProjectId, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
 
 export const UsageGrouping = Schema.Literals(["project", "machine", "model", "agent", "day"]);
 export type UsageGrouping = typeof UsageGrouping.Type;
-
-export const CalendarDay = Schema.String.check(
-  Schema.isPattern(/^2\d{3}-\d{2}-\d{2}$/),
-  Schema.makeFilter((day) => {
-    const date = new Date(day + "T00:00:00Z");
-
-    return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day);
-  }),
-);
-
-export function calendarDay(time: Date, timeZone: string) {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short" }).format(time);
-}
-
-export function addDays(day: string, days: number) {
-  const date = new Date(day + "T00:00:00Z");
-  date.setUTCDate(date.getUTCDate() + days);
-
-  return date.toISOString().slice(0, 10);
-}
 
 export const TimeZoneName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/),

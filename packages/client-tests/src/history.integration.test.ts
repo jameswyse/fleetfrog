@@ -124,6 +124,38 @@ test(
 );
 
 test(
+  "MCP finds a session by machine, agent, day and text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, key, machineId, text } = yield* mcpHistory;
+
+      const found = Effect.fnUntraced(function* (filters: Schema.JsonObject) {
+        const answer = yield* query("history-sessions", filters);
+        assert(!answer.isError, JSON.stringify(answer));
+
+        return answer.structuredContent;
+      });
+
+      const day = "2026-06-03";
+      const started = { from: day, to: day, timeZone: "Australia/Brisbane" };
+
+      assert.match(yield* found({ machine: machineId, agent: "codex", text, ...started }), {
+        sessions: [{ session: key.session, match: { ordinal: 2, offset: 8192 } }],
+      });
+
+      for (const elsewhere of [
+        { machine: randomUUID() },
+        { agent: "claude-code" },
+        { text: "a red lid" },
+        { ...started, timeZone: "Pacific/Midway" },
+      ]) {
+        assert.deepEqual(yield* found(elsewhere), { sessions: [], before: null });
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "MCP search returns the character offset of a hit across import chunks",
   liveEffect(() =>
     Effect.gen(function* () {

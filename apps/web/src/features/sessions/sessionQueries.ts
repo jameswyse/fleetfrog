@@ -2,6 +2,7 @@ import { DateTime, Effect, Option, Redacted, Schedule, Schema, Stream } from "ef
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   ConversationPage,
@@ -15,8 +16,6 @@ import {
   isLongEnoughToSearch,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
-
-import { localDate } from "./sessionDates.ts";
 
 import type { RpcClientError } from "effect/rpc";
 
@@ -66,7 +65,7 @@ export class Today extends Query.StreamService<Today>()("Sessions/today", {
 
     return Stream.fromEffect(DateTime.now).pipe(
       Stream.repeat(Schedule.spaced("30 seconds")),
-      Stream.map((now) => localDate(now, zone)),
+      Stream.map((now) => calendarDay(now, zone)),
       Stream.changes,
       Stream.map((today) => ({ today, zone })),
     );

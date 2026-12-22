@@ -1,10 +1,11 @@
 import { Array, DateTime, Option, Schema } from "effect";
 
+import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { ungrouped, type GroupChoice, type GroupSelection } from "../overview/overviewSections.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
-import { localDate, startedBetween } from "./sessionDates.ts";
+import { startedBetween } from "./sessionDates.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
 import type { HistoryTool, ListedSession, SessionCounts } from "@fleetfrog/protocol/domain/history";
@@ -254,7 +255,7 @@ export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Da
   const days = Map.groupBy(sessions, (session) => {
     const at = startOf(session);
 
-    return at === null ? null : localDate(at, zone);
+    return at === null ? null : calendarDay(at, zone);
   });
 
   return [...days].map(([date, items]) => ({ date, items }));

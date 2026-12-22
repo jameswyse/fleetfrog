@@ -49,6 +49,14 @@ fleetfrog-cli history-sessions --project "$project"
 fleetfrog-cli --help
 ```
 
+Narrow `history-sessions` by machine, agent, day or text to find an earlier session. Days are in your computer's time zone.
+
+```bash
+fleetfrog-cli history-sessions --agent claude-code --from 2026-12-01 --to 2026-12-07 --text 'connector clearance'
+```
+
+Each session shows when it was last active. When you search for text, `match` names the first event that contains it. Pass its `ordinal` to `history-session` as `--from` to read from there.
+
 With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.
 
 The CLI writes JSON results to standard output. Before sending any edit, it prints the project and command IDs and any link ID to standard error. Keep them. A failed command exits with code 1 and prints a reason and advice to standard error. If the outcome is `Unknown`, check whether the edit was saved before retrying. Reuse the same IDs and arguments for a retry.

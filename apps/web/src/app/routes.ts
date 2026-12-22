@@ -5,15 +5,16 @@ import { MachineFilter } from "#/features/fleet/fleetView.ts";
 import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
-import { SessionPeriod, StartDate } from "#/features/sessions/sessionDates.ts";
+import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
 import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { BodyWindow, HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { CalendarDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 const activity = {
   machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
@@ -93,8 +94,8 @@ export const AppRoute = Route.union({
       machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
       agents: Schema.optionalKey(Schema.fromJsonString(Schema.Array(HistoryTool))),
       period: Schema.optionalKey(SessionPeriod),
-      from: Schema.optionalKey(StartDate),
-      to: Schema.optionalKey(StartDate),
+      from: Schema.optionalKey(CalendarDay),
+      to: Schema.optionalKey(CalendarDay),
     },
   }),
   Session: Route.make("/sessions/:session", {

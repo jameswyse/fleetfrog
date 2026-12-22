@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { Select } from "#/ui/Select.ts";
+import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -12,7 +13,7 @@ import {
   menuRow,
   toggled,
 } from "../overview/overviewMenus.ts";
-import { formatDate, SessionPeriod, StartDate } from "./sessionDates.ts";
+import { formatDate, SessionPeriod } from "./sessionDates.ts";
 import { agentNames, filterCount, machineName, projectOf } from "./sessionsView.ts";
 
 import type { Renderer } from "effect/ui";
@@ -36,8 +37,8 @@ export const FacetPatch = Schema.Struct({
   machines: Schema.optional(Schema.Array(MachineId)),
   agents: Schema.optional(Schema.Array(HistoryTool)),
   period: Schema.optional(SessionPeriod),
-  from: Schema.optional(StartDate),
-  to: Schema.optional(StartDate),
+  from: Schema.optional(CalendarDay),
+  to: Schema.optional(CalendarDay),
 });
 export type FacetPatch = typeof FacetPatch.Type;
 

@@ -1,13 +1,8 @@
 import { Schema } from "effect";
 
+import { addDays, CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
-import {
-  addDays,
-  CalendarDay,
-  totalTokens,
-  UsageGrouping,
-  UsageReport,
-} from "@fleetfrog/protocol/domain/usage";
+import { totalTokens, UsageGrouping, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageFilters, UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
