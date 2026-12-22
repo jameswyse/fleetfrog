@@ -534,7 +534,7 @@ test("a move names both projects and waits for the recording before showing the 
   assert(scene.query(HtmlLocator.role("button", { name: /Move to Orchard/, hidden: true })));
   land(scene.click("Back to sessions"));
   assert.equal(HtmlLocator.value(scene.get(field)), "pump schedule");
-  assert.equal(HtmlLocator.value(scene.get(HtmlLocator.role("combobox"))), draftProject);
+  assert.equal(HtmlLocator.value(scene.get(HtmlLocator.role("combobox"))), project);
   assert.equal(scene.query(row), undefined);
 });
 
@@ -964,23 +964,45 @@ test("the notice about a moved session doesn't follow the reader to another sess
   assert.equal(scene.query(status("Session moved")), undefined);
 });
 
-test("leaving a session while its deletion saves keeps the list the reader went back to", () => {
-  const scene = openLongSession();
-  settleFocus(scene.click("Delete session"));
-  scene
-    .click(HtmlLocator.role("button", { name: "Delete session" }))
-    .keepPending(SaveHistory)
-    .props({ owner: "tester", route: listRoute });
-  settleFocus(scene);
-  settleFocus(scene.resolve(SaveHistory, Message.Saved()));
+test("a project picked but not submitted stays with the list it was picked on", () => {
+  const scene = browseFromUsage().loaded("results", { sessions: [], before: null });
+  assert.equal(HtmlLocator.value(scene.get(picker)), project);
 
-  assert.deepEqual(scene.current.props.route, listRoute);
-  assert.equal(scene.pending.length, 0);
-  scene
-    .loaded("deletions", 1)
-    .loaded("deletions", 1)
-    .loaded("projects", projects)
-    .loaded("usage", [])
-    .loaded("results", { sessions: [], before: null });
-  assert(scene.query(status("Session deleted")));
+  scene.change(picker, "");
+  goTo(scene, AppRoute.History({ search: { list: draftProject } }));
+  assert.equal(HtmlLocator.value(scene.get(picker)), draftProject);
 });
+
+for (const saved of [true, false]) {
+  test(
+    saved
+      ? "a deletion that saves after Back keeps the list the reader returned to"
+      : "a deletion that fails after Back explains itself and keeps the reader's list",
+    () => {
+      const scene = openLongSession();
+      settleFocus(scene.click("Delete session"));
+      scene
+        .click(HtmlLocator.role("button", { name: "Delete session" }))
+        .keepPending(SaveHistory)
+        .props({ owner: "tester", route: listRoute });
+      settleFocus(scene);
+      settleFocus(
+        scene.resolve(
+          SaveHistory,
+          saved ? Message.Saved() : Message.Failed({ reason: "Unavailable" }),
+        ),
+      );
+
+      assert.deepEqual(scene.current.props.route, listRoute);
+      assert.equal(scene.pending.length, 0);
+      scene
+        .loaded("deletions", 1)
+        .loaded("deletions", 1)
+        .loaded("projects", projects)
+        .loaded("usage", [])
+        .loaded("results", { sessions: [], before: null });
+      assert(scene.query(status(saved ? "Session deleted" : "didn't confirm")));
+      assert.equal(scene.query(HtmlLocator.role("button", { name: "Delete session" })), undefined);
+    },
+  );
+}

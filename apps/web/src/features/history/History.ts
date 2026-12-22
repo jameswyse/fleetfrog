@@ -36,6 +36,7 @@ import { confirmation, management, clientAccess, deletionReceipts } from "./mana
 import { action, resultCount, searchForm, searchResults, timeline, totals } from "./reader.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
+import type { SessionOrSourceChange } from "@fleetfrog/protocol/dashboard/history";
 
 import type { Search } from "./historyModel.ts";
 
@@ -43,8 +44,12 @@ function denied(model: Model): Model {
   return { ...initial, revision: model.revision + 1, error: "Denied" };
 }
 
-function chosenProject({ project }: Model, { listed }: HistoryPlace) {
-  return project ?? listed ?? "";
+function chosenProject({ picked }: Model, { listed }: HistoryPlace) {
+  return picked?.listed === listed ? picked.project : (listed ?? "");
+}
+
+function showsChange(change: SessionOrSourceChange, { sources, request }: HistoryPlace) {
+  return "session" in change ? request?.session === change.session : sources;
 }
 
 function currentSearch({ submitted }: Model, { listed }: HistoryPlace): Search | null {
@@ -226,7 +231,7 @@ export const HistoryView = Html.component({
       return $.evolve({
         submitted: null,
         saved: "",
-        ...(search && Redacted.value(search.text) && { text: initial.text, project: null }),
+        ...(search && Redacted.value(search.text) && { text: initial.text, picked: null }),
       }).run(focusHeading, ...showHistory($.props.route, { ...place, listed: null }, "push"));
     },
     Manage: ($) => {
@@ -237,7 +242,8 @@ export const HistoryView = Html.component({
       );
     },
     Typed: ($, { text }) => $.evolve({ text }),
-    Filtered: ($, { project }) => $.evolve({ project }),
+    Filtered: ($, { project }) =>
+      $.evolve({ picked: { project, listed: historyPlace($.props.route).listed } }),
     Searched: ($) => {
       const { owner, route } = $.props;
       const { text, submission, revision } = $.model;
@@ -246,7 +252,7 @@ export const HistoryView = Html.component({
 
       return $.evolve({
         submission: submission + 1,
-        project: null,
+        picked: null,
         submitted: { text, project, cursors: [] },
         saved: "",
       }).run(
@@ -373,21 +379,23 @@ export const HistoryView = Html.component({
         return $.model;
       }
 
-      const operation = Redacted.value(change)._tag;
+      const refused = Redacted.value(change);
 
-      if (operation === "Move") {
-        return $.evolve({
-          saving: false,
-          change: null,
-          saved:
-            reason === "Conflict"
-              ? "The session changed elsewhere. Check its current project before moving it again."
-              : "The hub didn't confirm the move. Check the session's current project before trying again.",
-          revision: revision + 1,
-        }).run(focusHeading);
+      if (refused._tag !== "Move" && showsChange(refused, historyPlace(route))) {
+        return $.evolve({ saving: false, error: reason });
       }
 
-      return $.evolve({ saving: false, error: reason });
+      return $.evolve({
+        saving: false,
+        change: null,
+        saved:
+          refused._tag !== "Move"
+            ? "The hub didn't confirm your last change. Check the session or source before trying again."
+            : reason === "Conflict"
+              ? "The session changed elsewhere. Check its current project before moving it again."
+              : "The hub didn't confirm the move. Check the session's current project before trying again.",
+        revision: revision + 1,
+      }).run(focusHeading);
     },
     Saved: ($) => {
       const { route } = $.props;
@@ -408,7 +416,7 @@ export const HistoryView = Html.component({
       }[applied._tag];
 
       const next =
-        applied._tag === "Purge" && place.request?.session === applied.session
+        applied._tag === "Purge" && showsChange(applied, place)
           ? { sources: true, listed: null, request: null }
           : place;
 

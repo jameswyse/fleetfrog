@@ -74,10 +74,6 @@ function focusesItself(page: Page) {
   return page._tag === "Details" || page._tag === "Repository";
 }
 
-function unconfirmed({ edit }: Pick<Model, "edit">) {
-  return edit._tag === "Saving" || edit._tag === "Retryable";
-}
-
 function changedElsewhere({ page }: Model, command: ProjectCommand, projectId: string | null) {
   return page._tag !== "Create" && command.projectId !== projectId;
 }
@@ -105,7 +101,7 @@ function nameShownProject(
     projectId === namedProject(route) ||
     sessionsProject(route) !== null ||
     model.page._tag === "Create" ||
-    unconfirmed(model)
+    model.edit._tag === "Saving"
     ? []
     : openProject(route, projectId, "replace");
 }
@@ -339,7 +335,7 @@ export const Projects = Html.component({
           (projectId) => projectId !== null && !hasProject(snapshot, projectId),
         );
 
-        if (removed && page._tag !== "Create" && !unconfirmed($.model)) {
+        if (removed && page._tag !== "Create" && edit._tag !== "Saving") {
           return $.evolve(afterRemoval($.model)).run(
             ...(named !== null && !hasProject(snapshot, named) ? [focusProject] : []),
             ...nameShownProject(route, snapshot, closed),
@@ -460,8 +456,6 @@ export const Projects = Html.component({
         }
 
         if (
-          edit._tag === "Conflict" &&
-          command._tag !== "Create" &&
           $.model.page._tag !== "Create" &&
           snapshot &&
           !hasProject(snapshot, command.projectId)

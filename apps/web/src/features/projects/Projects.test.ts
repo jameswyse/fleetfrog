@@ -548,3 +548,40 @@ for (const leftFirst of [false, true]) {
     },
   );
 }
+
+for (const removedFirst of [false, true]) {
+  test(
+    removedFirst
+      ? "a lost delete reply after the project disappears shows the remaining project"
+      : "the project disappearing after a lost delete reply shows the remaining project",
+    () => {
+      const remaining = { ...snapshot, projects: snapshot.projects.slice(1) };
+
+      const scene = HtmlScene.start(Projects, at(other))
+        .loaded("projects", snapshot)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click("Edit project")
+        .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click(HtmlLocator.role("button", { name: "Delete project" }));
+
+      const lost = Message.Failed({
+        command: pendingChange(scene),
+        error: new ProjectsUnavailable(),
+      });
+
+      if (removedFirst) {
+        scene.keepPending(Save).loaded("projects", remaining).resolve(Save, lost);
+      } else {
+        scene
+          .resolve(Save, lost)
+          .resolve(HtmlCommand.Focus, { found: true })
+          .loaded("projects", remaining);
+      }
+
+      scene.resolve(HtmlCommand.Focus, { found: true });
+      assert.equal(namedProject(land(scene).current.props.route), projectId);
+      assert.equal(scene.query(HtmlLocator.role("button", { name: "Retry" })), undefined);
+    },
+  );
+}
