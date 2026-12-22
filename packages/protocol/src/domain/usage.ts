@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { CalendarDay } from "./calendarDay.ts";
 import { Count } from "./count.ts";
-import { HistoryTool, ProjectId, Usage } from "./history.ts";
+import { HistoryTool, ProjectId, SessionId, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
 
 export const UsageGrouping = Schema.Literals(["project", "machine", "model", "agent", "day"]);
@@ -64,6 +64,18 @@ export const UsageGroup = Schema.Struct({
 });
 export type UsageGroup = typeof UsageGroup.Type;
 
+export const SessionUsage = Schema.Struct({
+  session: SessionId,
+  title: Schema.NullOr(Schema.String),
+  project: Schema.NullOr(ProjectId),
+  machine: Schema.String,
+  agent: HistoryTool,
+  tokens: Amount,
+  cost: Schema.NullOr(Amount),
+  unpriced: Amount,
+});
+export type SessionUsage = typeof SessionUsage.Type;
+
 export const UsageReport = Schema.Struct({
   total: UsageTotal,
   agents: Schema.Array(UsageGroup),
@@ -77,6 +89,10 @@ export const UsageReport = Schema.Struct({
       unpriced: Amount,
     }),
   ),
+  topSessions: Schema.Struct({
+    cost: Schema.Array(SessionUsage),
+    tokens: Schema.Array(SessionUsage),
+  }),
   uncounted: Count,
 });
 export type UsageReport = typeof UsageReport.Type;

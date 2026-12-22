@@ -22,6 +22,7 @@ import { SaveState } from "../settings/SaveState.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
+import { TopSessions } from "./TopSessions.ts";
 import { UsageChart } from "./UsageChart.ts";
 import {
   agentName,
@@ -474,6 +475,7 @@ export const UsageView = Html.component({
               }),
             onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
           }),
+          TopSessions(h, { period, measure, names }),
         ),
     );
   },

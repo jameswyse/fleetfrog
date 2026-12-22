@@ -107,11 +107,11 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
       (table current except table saved) union (table saved except table current)
     ), recounted as (
       update history_sessions s set counted_chain=null
-      where s.owner=${owner} and s.session<>${session} and s.session in (
+      where s.owner=${owner} and s.session<>${session} and s.session=any(array(
         select holder.session from changed c cross join lateral (
           select r.session from history_responses r where r.owner=${owner} and r.key=c.key offset 0
         ) holder
-      )
+      ))
     ), released as (
       delete from history_responses where owner=${owner} and session=${session}
         and key not in (select key from current)
