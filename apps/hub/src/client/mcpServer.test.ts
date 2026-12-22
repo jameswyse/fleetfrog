@@ -151,7 +151,9 @@ test(
         }
       }
 
-      assert.equal((yield* send(url, bearer(token))).status, 200);
+      for (const authorization of [`Bearer ${token}`, `bearer ${token}`, `BEARER  ${token}`]) {
+        assert.equal((yield* send(url, { authorization })).status, 200);
+      }
     }),
   ),
 );

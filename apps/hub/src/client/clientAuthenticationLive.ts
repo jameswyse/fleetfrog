@@ -109,18 +109,20 @@ const authenticateBrowser = Effect.fn(
   });
 });
 
-const bearerScheme = "Bearer ";
+const bearerCredentials = /^Bearer +(\S+)$/i;
 
 export const authenticateClient = Effect.fn(
   "Projects.authorize",
   diagnostic("step"),
 )(function* (authorization: string) {
-  if (!authorization.startsWith(bearerScheme)) {
+  const token = bearerCredentials.exec(authorization)?.[1];
+
+  if (token === undefined) {
     return yield* denied;
   }
 
   const sql = yield* SqlClient.SqlClient;
-  const digest = hashGrant(authorization.slice(bearerScheme.length));
+  const digest = hashGrant(token);
 
   const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
     const permission = operation === "history" ? sql`and history_read ` : sql``;
