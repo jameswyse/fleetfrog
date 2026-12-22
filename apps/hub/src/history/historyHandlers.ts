@@ -9,7 +9,7 @@ import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { readUsage } from "../usage/readUsage.ts";
-import { readSessionCounts, readSessions } from "./listSessions.ts";
+import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import {
   checkHistoryAccess,
@@ -71,6 +71,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     return HistoryRpcs.of({
       Sessions: (input) => read((reader) => readSessions(reader, input)),
       SessionCounts: (input) => read((reader) => readSessionCounts(reader, input)),
+      RecentSessions: (input) => read((reader) => readRecentSessions(reader, input)),
       Outline: (input) => read((reader) => readOutline(reader, input)),
       Conversation: (input) => read((reader) => readConversation(reader, input)),
       Event: (input) => read((reader) => readEvent(reader, input)),

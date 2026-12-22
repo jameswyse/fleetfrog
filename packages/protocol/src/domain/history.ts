@@ -146,6 +146,7 @@ export const HistoryRead = {
     before: Schema.optionalKey(sessionCursor),
   }),
   SessionCounts: Schema.Struct(listed),
+  RecentSessions: Schema.Struct({ project: ProjectId }),
   Outline: Schema.Struct({ session: SessionId }),
   Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
   Event: Schema.Struct({ session: SessionId, ordinal, offset }),

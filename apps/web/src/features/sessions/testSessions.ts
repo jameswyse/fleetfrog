@@ -38,9 +38,7 @@ export const snapshot = {
   repositories: [],
 };
 
-export function listed(
-  changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
-): ListedSession {
+function listed(changes: Pick<ListedSession, "session" | "title" | "project">): ListedSession {
   return {
     tool: "codex",
     machine: studio,
@@ -59,12 +57,7 @@ export function listed(
 
 const sessions = [
   listed({ session: pumpSession, title: "Which pump suits the orchard?", project: orchard }),
-  listed({
-    session: lidSession,
-    title: "Print a lid",
-    project: null,
-    activeAt: "2026-09-01T04:00:00.000Z",
-  }),
+  listed({ session: lidSession, title: "Print a lid", project: null }),
 ];
 
 const said = (ordinal: number, kind: "user" | "assistant", text: string): ConversationEntry => ({
@@ -120,7 +113,6 @@ export const testSessionHub = Effect.gen(function* () {
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
   const interrupted = yield* Ref.make(false);
-  const stored = yield* Ref.make<ReadonlyArray<ListedSession>>(sessions);
   const usage = yield* Ref.make(usageCosting({}));
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -149,16 +141,13 @@ export const testSessionHub = Effect.gen(function* () {
 
   const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {
     const gone = yield* Ref.get(purged);
-
-    const found = (yield* Ref.get(stored)).find(
-      ({ session }) => session === id && !gone.includes(id),
-    );
+    const found = sessions.find(({ session }) => session === id && !gone.includes(id));
 
     return found ?? (yield* new Denied());
   });
 
-  const visible = Effect.zipWith(Ref.get(stored), Ref.get(purged), (items, gone) =>
-    items.filter(({ session }) => !gone.includes(session)),
+  const visible = Effect.map(Ref.get(purged), (gone) =>
+    sessions.filter(({ session }) => !gone.includes(session)),
   );
 
   const allowed = Effect.gen(function* () {
@@ -235,6 +224,7 @@ export const testSessionHub = Effect.gen(function* () {
           before: null,
         })),
       ),
+      RecentSessions: answer("RecentSessions", () => allowed),
       SessionCounts: answer("SessionCounts", () =>
         Effect.map(visible, (items) =>
           items.map(({ project, machine, tool }) => ({ project, machine, tool, sessions: 1 })),
@@ -311,7 +301,6 @@ export const testSessionHub = Effect.gen(function* () {
     hold,
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, true),
-    stored,
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(
       OwnerClient,

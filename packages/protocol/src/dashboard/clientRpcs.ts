@@ -201,6 +201,10 @@ export const HistoryRpcs = RpcGroup.make(
     success: SessionCounts,
     error: SearchTimeout,
   }),
+  Rpc.make("RecentSessions", {
+    payload: HistoryRead.RecentSessions,
+    success: SessionList.fields.sessions,
+  }),
   Rpc.make("Outline", {
     payload: HistoryRead.Outline,
     success: SessionOutline,
