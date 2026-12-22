@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Stream } from "effect";
+import { Context, Effect, Layer, SubscriptionRef } from "effect";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { SessionService, type SessionState } from "#/rpc/SessionService.ts";
@@ -14,11 +14,11 @@ import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 export const testLayoutDashboard = Effect.fn("testLayoutDashboard")(function* (
   layout: RepositoryLayout = defaultRepositoryLayout,
 ) {
-  const session: SessionState = {
+  const session = yield* SubscriptionRef.make<SessionState>({
     _tag: "Open",
     preferences: defaultPreferences,
     repositoryLayout: { layout, revision: 0 },
-  };
+  });
 
   const { hub, requests, write, current } = yield* testDashboard;
 
@@ -26,13 +26,13 @@ export const testLayoutDashboard = Effect.fn("testLayoutDashboard")(function* (
     Layer.provide([
       Layer.mock(Hub, hub),
       Layer.mock(SessionService, {
-        current: Effect.succeed(session),
-        changes: Stream.make(session),
+        current: SubscriptionRef.get(session),
+        changes: SubscriptionRef.changes(session),
       }),
     ]),
   );
 
   const service = Context.get(yield* Layer.build(services), RepositoryLayoutService);
 
-  return { service, requests, write, current };
+  return { service, requests, write, current, session };
 });
