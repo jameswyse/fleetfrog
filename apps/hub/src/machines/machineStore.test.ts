@@ -37,7 +37,7 @@ const info: MachineInfo = {
     cpu: { model: "Apple M4", cores: 10 },
     memoryBytes: 64,
     bootedAt: pairedAt,
-    versions: { node: null, git: null },
+    versions: { git: null },
   },
 };
 

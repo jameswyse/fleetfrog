@@ -47,10 +47,7 @@ export const SystemInfo = Schema.Struct({
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
   memoryBytes: Bytes,
   bootedAt: Schema.DateTimeUtc,
-  versions: Schema.Struct({
-    node: Schema.NullOr(ReportedText),
-    git: Schema.NullOr(ReportedText),
-  }),
+  versions: Schema.Struct({ git: Schema.NullOr(ReportedText) }),
 });
 export type SystemInfo = typeof SystemInfo.Type;
 
