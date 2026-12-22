@@ -11,6 +11,7 @@ import { projectTitle } from "../projects/projectLabels.ts";
 import type { Html } from "effect/ui/html";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { SessionCost } from "@fleetfrog/protocol/domain/history";
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
@@ -53,6 +54,7 @@ const currency = {
 } as const;
 
 const dollars = new Intl.NumberFormat(undefined, currency);
+const fullDollars = new Intl.NumberFormat(undefined, { ...currency, roundingMode: "floor" });
 
 const compactDollars = new Intl.NumberFormat(undefined, {
   ...currency,
@@ -69,6 +71,17 @@ export function money(cost: number) {
 
 export function shortMoney(cost: number) {
   return Math.abs(cost) >= 1000 ? wholeDollars.format(cost) : money(cost);
+}
+
+export function describeCost(
+  { known, complete }: SessionCost,
+  { withSubagents }: { readonly withSubagents: boolean },
+) {
+  const cost = complete
+    ? `About ${dollars.format(known)}`
+    : `At least ${fullDollars.format(known)}`;
+
+  return withSubagents ? `${cost} with subagents` : cost;
 }
 
 export function describeUnpriced(tokens: number) {
