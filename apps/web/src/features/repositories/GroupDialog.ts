@@ -65,7 +65,7 @@ const Message = UiSchema.TaggedEnum({
 const Events = UiSchema.TaggedEnum({ Closed: {} });
 const nameRef = Html.ref("Group name", "input");
 
-class SaveGroup extends Command.Service<SaveGroup>()("web/SaveGroup", {
+class SaveGroup extends Command.Service<SaveGroup>()("web/SaveRepositoryGroup", {
   args: {
     id: RepositoryGroupId,
     name: Schema.String,
