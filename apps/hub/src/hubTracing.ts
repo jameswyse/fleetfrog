@@ -81,6 +81,7 @@ function traceHub(otlp: Tracer.Tracer) {
 const reads = new Set([
   "Sessions",
   "SessionCounts",
+  "RecentSessions",
   "Outline",
   "Conversation",
   "Event",

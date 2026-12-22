@@ -2,6 +2,8 @@ import { Effect, Logger } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
@@ -54,6 +56,27 @@ test(
     }),
   ),
 );
+
+for (const tool of HistoryTool.literals) {
+  test(
+    `every event the agent reads from a ${tool} session is collected`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { database, history, machineId, key, position } = yield* setup;
+        const pieces = recorded[tool].map(line);
+        const batch = { ...key, tool, position, target: pieces.length, pieces };
+        assert.equal((yield* history.append(machineId, batch))._tag, "Position");
+
+        assert.deepEqual(
+          yield* SqlClient.SqlClient.use(
+            (sql) => sql`select kind from history_events order by ordinal`,
+          ).pipe(Effect.provide(database)),
+          recorded[tool].map(({ kind }) => ({ kind })),
+        );
+      }),
+    ),
+  );
+}
 
 test(
   "an event the hub doesn't recognise is logged without its text",

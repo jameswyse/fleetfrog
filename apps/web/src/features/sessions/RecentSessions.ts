@@ -1,4 +1,4 @@
-import { Array, Effect, Order, Schema } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Query } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -14,13 +14,6 @@ import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { agentNames, instant, machineName, sessionTitle } from "./sessionsView.ts";
 
-const shown = 5;
-
-const latestActivity = Order.mapInput(
-  Order.flip(Order.String),
-  ({ activeAt }: ListedSession) => activeAt ?? "",
-);
-
 class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/recent", {
   args: { owner: Schema.String, project: ProjectId },
   success: SessionList.fields.sessions,
@@ -30,9 +23,7 @@ class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/r
   idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(({ owner, project }) =>
-    OwnerClient.use((api) =>
-      api.request(owner, (client) => client("Sessions", { projects: [project], subagents: false })),
-    ).pipe(Effect.map(({ sessions }) => Array.take(Array.sort(sessions, latestActivity), shown))),
+    OwnerClient.use((api) => api.request(owner, (client) => client("RecentSessions", { project }))),
   );
 }
 

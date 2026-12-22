@@ -14,9 +14,10 @@ import { AuthSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { fetchProviderIcon } from "../auth/fetchProviderIcon.ts";
 import { lockoutReason } from "../auth/lockoutReason.ts";
 import { callbackUrl, OidcSignIn } from "../auth/oidcSignIn.ts";
-import { fetchProviderIcon, iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
+import { iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { logStorageFailure, rpcStorage } from "../persistence/storageFailure.ts";

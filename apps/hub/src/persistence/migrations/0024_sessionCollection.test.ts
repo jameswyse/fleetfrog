@@ -98,10 +98,9 @@ test(
           { session: undated, started_at: null, active_at: null, prompts: 0, title: null },
         ],
       );
-      assert.match(
-        yield* readSession({ owner, projects: [project] }, { _tag: "Session", session: codex }),
-        { session: { events: 5, machine: "shed" } },
-      );
+      assert.match(yield* readSession({ owner, projects: [project] }, { session: codex }), {
+        session: { events: 5, machine: "shed" },
+      });
       assert.deepEqual(yield* listReceipts(owner), [{ owner, session: purged }]);
     }).pipe(Effect.provide(upgrade)),
   ),
