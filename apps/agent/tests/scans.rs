@@ -12,8 +12,17 @@ async fn keeps_reporting_its_scans_while_nothing_changes() {
     world.start();
 
     world
-        .until("three scans follow the first", |state| {
-            state.requests.iter().filter(|tag| *tag == "Report").count() >= 4
+        .until("two scans report no changes", |state| {
+            state
+                .reports
+                .iter()
+                .filter(|report| {
+                    report["_tag"] == "Status"
+                        && report["changed"] == json!([])
+                        && report["removedPaths"] == json!([])
+                })
+                .count()
+                >= 2
         })
         .await;
 
