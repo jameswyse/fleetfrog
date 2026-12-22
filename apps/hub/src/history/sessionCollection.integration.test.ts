@@ -424,7 +424,7 @@ test(
       const owner = yield* machineOwner(machineId).pipe(Effect.provide(database));
 
       const [, reply] = yield* overlapWrites(
-        purgeSession(owner, { _tag: "Purge", session: main.session }),
+        purgeSession(owner, { session: main.session }),
         history.append(machineId, {
           ...batch,
           subagent: "a1b2c3",

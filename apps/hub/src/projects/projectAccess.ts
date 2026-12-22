@@ -62,19 +62,3 @@ export const selectedProjectsExist = Effect.fn("Projects.selection")(function* (
 
   return rows.length === ids.length;
 });
-
-export const historyProjects = Effect.fn("Projects.history")(function* (owner: UserId) {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`select id from users where id=${owner} for share`;
-
-  const [blocked] =
-    yield* sql`select project_id from projects where owner=${owner} and pending is not null limit 1`.pipe(
-      Effect.flatMap(
-        Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ project_id: Schema.String }))),
-      ),
-    );
-
-  yield* checkPending(blocked);
-
-  return yield* listProjects(owner);
-});

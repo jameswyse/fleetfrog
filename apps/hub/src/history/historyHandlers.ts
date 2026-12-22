@@ -69,23 +69,21 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
         .pipe(rpcStorage);
 
     return HistoryRpcs.of({
-      Sessions: (input) => read((reader) => readSessions(reader, { ...input, _tag: "Sessions" })),
-      SessionCounts: (input) =>
-        read((reader) => readSessionCounts(reader, { ...input, _tag: "SessionCounts" })),
-      Outline: (input) => read((reader) => readOutline(reader, { ...input, _tag: "Outline" })),
-      Conversation: (input) =>
-        read((reader) => readConversation(reader, { ...input, _tag: "Conversation" })),
-      Event: (input) => read((reader) => readEvent(reader, { ...input, _tag: "Event" })),
+      Sessions: (input) => read((reader) => readSessions(reader, input)),
+      SessionCounts: (input) => read((reader) => readSessionCounts(reader, input)),
+      Outline: (input) => read((reader) => readOutline(reader, input)),
+      Conversation: (input) => read((reader) => readConversation(reader, input)),
+      Event: (input) => read((reader) => readEvent(reader, input)),
       Usage: (input) => read((reader) => readUsage(reader, input)),
-      Search: (input) => read((reader) => searchHistory(reader, { ...input, _tag: "Search" })),
-      Session: (input) => read((reader) => readSession(reader, { ...input, _tag: "Session" })),
+      Search: (input) => read((reader) => searchHistory(reader, input)),
+      Session: (input) => read((reader) => readSession(reader, input)),
       Receipts: () => manage(listReceipts, "read"),
       PurgeCount: () => manage(purgeCount, "read"),
       CollectionCounts: () => manage(collectionCounts, "read"),
       RepositoriesWithoutProject: () => manage(repositoriesWithoutProject, "read"),
       Limits: () => manage(readLimits, "read"),
-      Purge: (input) => manage((owner) => purgeSession(owner, { ...input, _tag: "Purge" })),
-      Permit: (input) => manage((owner) => permitHistory(owner, { ...input, _tag: "Permit" })),
+      Purge: (input) => manage((owner) => purgeSession(owner, input)),
+      Permit: (input) => manage((owner) => permitHistory(owner, input)),
       Move: (input) =>
         Effect.gen(function* () {
           yield* requireOwner;
@@ -99,7 +97,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
                 return yield* denied;
               }
 
-              return yield* moveSession(owner, { ...input, _tag: "Move" });
+              return yield* moveSession(owner, input);
             }),
           );
         }),

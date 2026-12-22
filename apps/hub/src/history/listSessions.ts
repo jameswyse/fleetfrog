@@ -14,8 +14,8 @@ import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "./visibleHistory.ts";
 
-type Sessions = Extract<HistoryRead, { _tag: "Sessions" }>;
-type Counts = Extract<HistoryRead, { _tag: "SessionCounts" }>;
+type Sessions = HistoryRead["Sessions"];
+type Counts = HistoryRead["SessionCounts"];
 
 const sessionsPerPage = 50;
 const limit = sessionsPerPage + 1;

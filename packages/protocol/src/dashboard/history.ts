@@ -7,24 +7,14 @@ import { UserId } from "../domain/user.ts";
 
 const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 
-const changes = {
-  Move: { session: SessionId, from: Schema.NullOr(id), project: id },
-  Purge: { session: SessionId },
+export const HistoryChange = {
+  Move: Schema.Struct({ session: SessionId, from: Schema.NullOr(id), project: id }),
+  Purge: Schema.Struct({ session: SessionId }),
+  Permit: Schema.Struct({ grant: id, read: Schema.Boolean }),
 };
-
-export const SessionChange = Schema.TaggedUnion(changes);
-export type SessionChange = typeof SessionChange.Type;
-
-const writes = { ...changes, Permit: { grant: id, read: Schema.Boolean } };
-
-export const ManageHistory = Schema.TaggedUnion({
-  ...writes,
-  Receipts: {},
-  PurgeCount: {},
-  CollectionCounts: {},
-  RepositoriesWithoutProject: {},
-});
-export type ManageHistory = typeof ManageHistory.Type;
+export type HistoryChange = {
+  [Name in keyof typeof HistoryChange]: (typeof HistoryChange)[Name]["Type"];
+};
 
 export const MoveReceipt = Schema.Struct({ session: SessionId, project: id });
 export const PurgeReceipt = Schema.Struct({ owner: UserId, session: SessionId });

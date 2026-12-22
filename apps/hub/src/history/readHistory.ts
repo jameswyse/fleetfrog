@@ -45,7 +45,7 @@ const decodePage = Schema.decodeUnknownEffect(
 
 export const searchHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { text, project, session, before }: Extract<HistoryRead, { _tag: "Search" }>,
+  { text, project, session, before }: HistoryRead["Search"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { offset, snippet } = matchedText(sql, text);
@@ -103,7 +103,7 @@ export const searchHistory = Effect.fnUntraced(function* (
 
 export const readSession = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  input: Extract<HistoryRead, { _tag: "Session" }>,
+  input: HistoryRead["Session"],
 ) {
   const { owner } = reader;
   const sql = yield* SqlClient.SqlClient;
