@@ -96,7 +96,10 @@ describe("bodyLimit", () => {
         const origin = yield* served;
 
         const post = (body: string) =>
-          Effect.tryPromise(() => fetch(`${origin}/echo`, { method: "POST", body }));
+          Effect.tryPromise({
+            try: () => fetch(`${origin}/echo`, { method: "POST", body }),
+            catch: () => "Unreachable" as const,
+          });
 
         const small = yield* post("x".repeat(16));
 

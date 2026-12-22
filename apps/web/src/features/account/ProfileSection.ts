@@ -54,10 +54,9 @@ class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
               const avatar =
                 file === null
                   ? null
-                  : yield* Effect.tryPromise({
-                      try: () => resizeImage(file, "cover"),
-                      catch: () => new WriteRejected("UnreadableAvatar"),
-                    });
+                  : yield* resizeImage(file, "cover").pipe(
+                      Effect.mapError((unreadable) => new WriteRejected(unreadable)),
+                    );
 
               return yield* client.SetAvatar({ avatar });
             }).pipe(Effect.flatMap(session.replaceUser)),

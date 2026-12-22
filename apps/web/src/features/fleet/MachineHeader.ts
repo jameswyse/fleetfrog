@@ -6,6 +6,7 @@ import { Activity, Copy, Ellipsis, RefreshCw, Settings, Trash2 } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { copyText } from "#/ui/copyText.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
@@ -72,14 +73,11 @@ const copySshCommand = Command.make(
   "web/CopySshCommand",
   { args: { command: Schema.String } },
   ({ command }) =>
-    Effect.tryPromise(() => navigator.clipboard.writeText(command)).pipe(
-      Effect.match({
-        onSuccess: () =>
-          Message.Reported({ notice: { text: `Copied "${command}".`, failed: false } }),
-        onFailure: () =>
-          Message.Reported({
-            notice: { text: `Couldn't copy. To connect, run ${command}`, failed: true },
-          }),
+    Effect.map(copyText(command), (copied) =>
+      Message.Reported({
+        notice: copied
+          ? { text: `Copied "${command}".`, failed: false }
+          : { text: `Couldn't copy. To connect, run ${command}`, failed: true },
       }),
     ),
 );

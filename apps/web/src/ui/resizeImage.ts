@@ -1,6 +1,8 @@
+import { Effect, Schema } from "effect";
+
 import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 
-import type { ImageMediaType, UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
+import type { ImageMediaType } from "@fleetfrog/protocol/domain/uploadedImage";
 
 const side = 256;
 
@@ -34,24 +36,40 @@ function frame({ width, height }: ImageBitmap, fit: "cover" | "contain") {
   };
 }
 
-export async function resizeImage(file: File, fit: "cover" | "contain"): Promise<UploadedImage> {
-  const bitmap = await createImageBitmap(file);
+export class UnreadableImage extends Schema.TaggedError<
+  UnreadableImage,
+  { readonly brand: unique symbol }
+>()("UnreadableImage", {}) {}
+
+const readImage = <A>(read: () => Promise<A>) =>
+  Effect.tryPromise({ try: read, catch: () => new UnreadableImage() });
+
+export const openImage = (file: File) =>
+  Effect.acquireRelease(
+    readImage(() => createImageBitmap(file)),
+    (bitmap) => Effect.sync(() => bitmap.close()),
+  );
+
+export const resizeImage = Effect.fnUntraced(function* (file: File, fit: "cover" | "contain") {
+  const bitmap = yield* openImage(file);
   const { left, top, sourceWidth, sourceHeight, width, height } = frame(bitmap, fit);
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext("2d");
 
   if (context === null) {
-    throw new Error("This browser can't resize images.");
+    return yield* new UnreadableImage();
   }
 
   context.drawImage(bitmap, left, top, sourceWidth, sourceHeight, 0, 0, width, height);
-  bitmap.close();
 
-  const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
+  const blob = yield* readImage(() => canvas.convertToBlob({ type: "image/webp", quality: 0.9 }));
+  const { type } = blob;
 
-  if (!isImageMediaType(blob.type)) {
-    throw new Error(`This browser saved the image as ${blob.type}.`);
+  if (!isImageMediaType(type)) {
+    return yield* new UnreadableImage();
   }
 
-  return { mediaType: blob.type, data: new Uint8Array(await blob.arrayBuffer()) };
-}
+  const data = yield* readImage(() => blob.arrayBuffer());
+
+  return { mediaType: type, data: new Uint8Array(data) };
+}, Effect.scoped);

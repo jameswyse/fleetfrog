@@ -170,8 +170,8 @@ test(
 
 test(
   "deletion requires the current revision and retires the project ID across retries",
-  liveEffect(() => {
-    return Effect.gen(function* () {
+  liveEffect(() =>
+    Effect.gen(function* () {
       const store = yield* ProjectStore;
 
       yield* store.execute(caller, create);
@@ -193,8 +193,8 @@ test(
       assert.deepEqual(yield* store.list(owner), []);
       const late = { ...backend, commandId: randomUUID(), linkId: randomUUID() };
       assert.equal((yield* Effect.flip(store.execute(caller, late)))._tag, "ProjectMissing");
-    }).pipe(Effect.provide(live));
-  }),
+    }).pipe(Effect.provide(live)),
+  ),
 );
 
 test(

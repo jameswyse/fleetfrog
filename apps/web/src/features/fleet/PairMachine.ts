@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { copyText } from "#/ui/copyText.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -88,11 +89,8 @@ class CopyCommand extends Command.Service<CopyCommand>()("web/CopyCommand", {
   success: PairMessage,
 }) {
   static readonly layer = this.toLayer(({ command, target, key }) =>
-    Effect.tryPromise(() => navigator.clipboard.writeText(Redacted.value(command))).pipe(
-      Effect.match({
-        onSuccess: () => PairMessage.FinishedCopy({ target, key, success: true }),
-        onFailure: () => PairMessage.FinishedCopy({ target, key, success: false }),
-      }),
+    Effect.map(copyText(Redacted.value(command)), (success) =>
+      PairMessage.FinishedCopy({ target, key, success }),
     ),
   );
 }

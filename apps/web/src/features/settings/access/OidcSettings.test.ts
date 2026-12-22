@@ -108,15 +108,13 @@ test(
         undefined,
       );
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          TestHost.layer(),
-          Router.memory(routing),
-          Layer.mock(Hub, {
-            write: () => Effect.fail(new HubRequestFailed({ message: "Provider unreachable" })),
-          }),
-        ),
-      ),
+      Effect.provide([
+        TestHost.layer(),
+        Router.memory(routing),
+        Layer.mock(Hub, {
+          write: () => Effect.fail(new HubRequestFailed({ message: "Provider unreachable" })),
+        }),
+      ]),
     ),
   ),
 );
