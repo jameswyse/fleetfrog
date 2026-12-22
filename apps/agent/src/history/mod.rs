@@ -155,6 +155,7 @@ impl Collector {
             }
 
             if self.collect_once().await == Pass::CaughtUp {
+                self.repositories.forget();
                 self.wait(POLL_INTERVAL).await;
             }
         }

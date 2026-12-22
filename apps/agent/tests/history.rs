@@ -620,6 +620,44 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
 }
 
 #[tokio::test]
+async fn a_later_session_reports_the_remote_its_folder_has_gained() {
+    let mut world = World::new().await;
+    world.repository("Projects/guava", None);
+    let transcript =
+        |id: &str| claude(id).replace("/orchard/api", &world.text_path("Projects/guava"));
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        transcript(ONE),
+        5,
+    );
+    let second = transcript(TWO);
+    world.start();
+    let (before, after) = (key("claude-code", ONE, None), key("claude-code", TWO, None));
+    world.until_collected(std::slice::from_ref(&before)).await;
+    assert_eq!(
+        world.stored(&before).origin["repository"]["_tag"],
+        "RootCommit"
+    );
+
+    world.git(
+        "Projects/guava",
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.test/fruit/guava.git",
+        ],
+    );
+    world.write(&format!(".claude/projects/fruit/{TWO}.jsonl"), second, 1);
+    world.check_again();
+    world.until_collected(std::slice::from_ref(&after)).await;
+    assert_eq!(
+        world.stored(&after).origin["repository"],
+        json!({"_tag":"Remote","host":"example.test","path":"fruit/guava"})
+    );
+}
+
+#[tokio::test]
 async fn links_children_and_forks_to_the_sessions_they_came_from() {
     let mut world = World::new().await;
     let meta = |id: &str, extra: Value| {
