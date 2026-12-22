@@ -22,7 +22,7 @@ export class SavePolling extends Command.Service<SavePolling>()("web/SavePolling
 
 interface Edit {
   readonly change: Change;
-  readonly stage: "Queued" | "Sending" | "Reported" | "Saved";
+  readonly stage: "Queued" | "Sending" | "Settled" | "Saved";
 }
 
 interface State {
@@ -80,7 +80,7 @@ function report(state: State, next: PollingSettings, connected: boolean): State 
       const settled =
         !connected || (!unchanged && match < 0 && next[change.name] === change.seconds);
 
-      return [stage === "Sending" && settled ? { change, stage: "Reported" } : edit];
+      return [stage === "Sending" && settled ? { change, stage: "Settled" } : edit];
     }),
   };
 }
@@ -91,7 +91,7 @@ function saved(state: State, change: Change): State {
       return [edit];
     }
 
-    return edit.stage === "Reported" ? [] : [{ change, stage: "Saved" }];
+    return edit.stage === "Settled" ? [] : [{ change, stage: "Saved" }];
   });
 
   return {
