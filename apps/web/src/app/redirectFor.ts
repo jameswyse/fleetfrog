@@ -8,8 +8,9 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Projects",
   "Project",
   "Sessions",
-  "SessionAccess",
   "Session",
+  "SessionSettings",
+  "ClientSettings",
 ];
 
 const adminPath = /^\/(settings|fleet|cleanup)(\/|$)/u;
@@ -26,7 +27,7 @@ function sessionsAddress(route: AppRoute) {
   const { view, list, session, from, event } = route.search;
 
   if (view === "sources") {
-    return AppRoute.SessionAccess.href();
+    return AppRoute.SessionSettings.href();
   }
 
   if (session !== undefined) {
@@ -77,14 +78,14 @@ export function redirectFor(
     return access === "admin" || access === "user" ? sessions : start;
   }
 
+  if (route._tag === "Settings") {
+    return access === "user" ? AppRoute.SessionSettings.href() : AppRoute.Scanning.href();
+  }
+
   const path = AppRoute.printPath(route);
 
   if (access === "user" && adminPath.test(path)) {
     return start;
-  }
-
-  if (route._tag === "Settings") {
-    return AppRoute.Scanning.href();
   }
 
   if (route._tag === "Cleanup") {

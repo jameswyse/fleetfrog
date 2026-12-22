@@ -150,7 +150,7 @@ To erase the Codex example, verify its FleetFrog session ID first. Choose Delete
 jq -n --arg session "$session" '{_tag:"Purge",$session}' | history_request
 ```
 
-After deletion, open Access and deletions in Sessions. Download `purges.json` under Deletion receipts. If the connection drops, reload the dashboard first. The file includes all recorded deletions for the signed-in owner. Combine it with any earlier records and the other owners' receipts, keeping just one copy of each owner and session pair. Keep that file up to date outside the backup.
+After deletion, open **Settings › Sessions** and download `purges.json` under **Deletion receipts**. If the connection drops, reload the dashboard first. The file includes all recorded deletions for the signed-in owner. Combine it with any earlier records and the other owners' receipts, keeping just one copy of each owner and session pair. Keep that file up to date outside the backup.
 
 ## Restore a backup without reopening deleted sessions
 

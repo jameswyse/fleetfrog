@@ -105,12 +105,10 @@ export const AppShell = Html.component({
           ),
       );
 
-    const body = page(h, route, user?.id ?? null, pageRevision);
+    const body = page(h, route, user, pageRevision);
 
     const withSidebar =
-      path.startsWith("/activity") ||
-      path.startsWith("/cleanup/") ||
-      (admin && path.startsWith("/settings/"));
+      path.startsWith("/activity") || path.startsWith("/cleanup/") || path.startsWith("/settings/");
 
     return h.div.class("flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh").children(
       h.a
@@ -151,7 +149,7 @@ export const AppShell = Html.component({
                       user && link(AppRoute.Usage.href(), "Usage"),
                       admin && link(AppRoute.Cleanup.href(), "Cleanup"),
                       link(AppRoute.Activity.href(), "Activity"),
-                      admin && link(AppRoute.Settings.href(), "Settings"),
+                      link(AppRoute.Settings.href(), "Settings"),
                     ),
                 ),
               h.div.class("ms-auto flex flex-wrap items-center gap-x-4 gap-y-2").children(
@@ -199,7 +197,7 @@ export const AppShell = Html.component({
                 sidebar(
                   h,
                   route,
-                  fleet,
+                  { fleet, account: user === null ? "Open" : user.role },
                   AsyncResult.isSuccess(runs) ? runs.value.activeBatches.length : 0,
                 ),
                 body,

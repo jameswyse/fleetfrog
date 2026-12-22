@@ -2,7 +2,7 @@ import { Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { CalendarDays, KeyRound, X } from "lucide";
+import { CalendarDays, X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
@@ -16,7 +16,7 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
-import { toolClass, ViewMenu } from "../overview/overviewMenus.ts";
+import { ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
 import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
@@ -311,13 +311,6 @@ export const SessionsOverview = Html.component({
             onChange: (next) => Message.ChangedView({ view: next }),
           }),
           several: true,
-          add: h.a
-            .attrs({ href: AppRoute.SessionAccess.href() })
-            .class(toolClass(false))
-            .children(
-              Icon(h, KeyRound),
-              h.span.class("max-md:sr-only").children("Access and deletions"),
-            ),
         }),
         h.p
           .attr("role", "status")
@@ -401,12 +394,8 @@ export const SessionsOverview = Html.component({
                   h.p
                     .class("max-w-md")
                     .children(
-                      "FleetFrog collects Codex and Claude Code sessions from every paired machine. New ones appear here.",
+                      "Codex and Claude Code sessions appear here once a machine collects them. An admin chooses what each machine collects in Settings › Sessions.",
                     ),
-                  h.a
-                    .attr("href", AppRoute.SessionAccess.href())
-                    .class(toolClass(false))
-                    .children("See access and deletions"),
                 )),
         more._tag !== "End" &&
           h.div

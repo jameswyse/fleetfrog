@@ -143,7 +143,7 @@ export function OverviewToolbar<M, R = never>(
     readonly filterMenu: View.Content<M, R>;
     readonly viewMenu: View.Content<M, R>;
     readonly several: boolean;
-    readonly add: View.Content<M>;
+    readonly add?: View.Content<M>;
   },
 ) {
   const { groups, search, several } = options;

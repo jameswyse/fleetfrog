@@ -1,7 +1,7 @@
 import { Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
 
-import { projectName } from "../projects/projectLabels.ts";
+import { projectName } from "../../projects/projectLabels.ts";
 import { action, panel, primary, row } from "./accessStyles.ts";
 
 import type { Html } from "effect/ui/html";
