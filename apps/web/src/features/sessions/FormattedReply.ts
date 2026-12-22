@@ -4,7 +4,7 @@ import { Square, SquareCheck } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
-import { highlighted } from "./highlighted.ts";
+import { hasMatch, highlighted } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { SearchText } from "./sessionQueries.ts";
 
@@ -19,10 +19,15 @@ const alignments = {
   Right: "text-end",
 } satisfies Record<Markdown.Alignment, string>;
 
-function webLink<M>(h: Html.H<M>, url: string) {
-  return h.a
-    .attrs({ href: url, target: "_blank", rel: "noopener noreferrer" })
-    .class("text-accent-text underline underline-offset-2");
+function foundAddress<M>(h: Html.H<M>, url: string, label: ReadonlyArray<string>, phrase: string) {
+  return (
+    hasMatch(url, phrase) &&
+    !label.some((text) => hasMatch(text, phrase)) &&
+    h.span
+      .attr("dir", "ltr")
+      .class("wrap-anywhere text-ink-muted")
+      .children(" (", highlighted(h, url, phrase), ")")
+  );
 }
 
 const views = <M>(phrase: string): Partial<Markdown.Views<M>> => ({
@@ -32,17 +37,29 @@ const views = <M>(phrase: string): Partial<Markdown.Views<M>> => ({
       .attr("dir", "ltr")
       .class(codeClass)
       .children(highlighted(h, value, phrase)),
-  Link: (h, { url }, content) =>
-    isWebAddress(url)
-      ? webLink(h, url).children(content)
-      : h.span
-          .attr("title", url)
-          .class("underline decoration-dotted underline-offset-2")
-          .children(content),
+  Link: (h, { url, content: label }, content) =>
+    h.span.children(
+      isWebAddress(url)
+        ? h.a
+            .attrs({ href: url, target: "_blank", rel: "noopener noreferrer" })
+            .class("text-accent-text underline underline-offset-2")
+            .children(content)
+        : h.span
+            .attr("title", url)
+            .class("underline decoration-dotted underline-offset-2")
+            .children(content),
+      foundAddress(
+        h,
+        url,
+        label.flatMap((inline) => ("value" in inline ? [inline.value] : [])),
+        phrase,
+      ),
+    ),
   Image: (h, { alt, url }) =>
-    isWebAddress(url)
-      ? webLink(h, url).children("Image: ", alt || url)
-      : h.span.attr("title", url).children("Image: ", alt || url),
+    h.span.children(
+      h.span.attr("title", url).children("Image: ", highlighted(h, alt || url, phrase)),
+      foundAddress(h, url, [alt || url], phrase),
+    ),
   Heading: (h, { level }, content) =>
     (level === 1 ? h.h4 : level === 2 ? h.h5 : h.h6)
       .class("pt-2 font-semibold text-balance first:pt-0 " + (level === 1 ? "text-lg" : ""))

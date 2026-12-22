@@ -94,7 +94,7 @@ const EventWindows = Html.component({
       RequestedStart: () => ({ start: 0 }),
       Targeted: (_$, { from }) => ({ start: from }),
     },
-    view: (h, { start }) => {
+    view: (h) => {
       const { from, label, kind, text } = h.props;
       const { event } = h.queries;
 
@@ -112,10 +112,10 @@ const EventWindows = Html.component({
       }
 
       const { pages, more } = event.value;
-      const length = pages[0]?.length ?? 0;
+      const { length, offset: start } = pages[0] ?? { length: 0, offset: 0 };
       const body = pages.map((page) => page.body).join("");
       const ids = [...new Set(pages.flatMap(({ executorCalls = [] }) => executorCalls))];
-      const wanted = pages[0]?.offset === from;
+      const wanted = start === from;
       const left = length - start - pages.length * windowSize;
 
       return h.div.class("space-y-2").children(

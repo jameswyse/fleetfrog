@@ -30,10 +30,8 @@ test("a session can't load an image or run markup", () => {
   );
 
   assert.equal(scene.all(Locator.tag("img")).length, 0);
-  assert.deepEqual(
-    scene.all(links).map(({ attrs }) => attrs?.href),
-    ["https://example.com/lid.png"],
-  );
+  assert.equal(scene.all(links).length, 0);
+  assert(Locator.textOf(scene.root).includes("Image: Lid render"));
   assert(Locator.textOf(scene.root).includes("<img src=x onerror=alert(1)>"));
 });
 
@@ -51,6 +49,36 @@ test("a search marks its matches in text, code and code blocks", () => {
   const scene = open("The pump.\n\nRun `pump --lift`.\n\n```\norder pump\n```", "pump");
 
   assert.equal(scene.all(marks).length, 3);
+});
+
+test("a build badge leads to the page it links", () => {
+  const scene = open("[![Build](https://example.com/badge.svg)](https://example.com/builds/1)");
+
+  assert.deepEqual(
+    scene.all(links).map((link) => [link.attrs?.href, Locator.textOf(link)]),
+    [["https://example.com/builds/1", "Image: Build"]],
+  );
+});
+
+test("a search shows a match that is only in the address behind a link or image", () => {
+  const scene = open(
+    "[app.ts](/srv/pump/app.ts:12), [guide](https://example.com/pump), ![Lid](https://example.com/pump.png)",
+    "pump",
+  );
+
+  assert.equal(scene.all(marks).length, 3);
+});
+
+test("a search leaves the address hidden when the link's own text matches", () => {
+  const scene = open("[`pump.ts`](/srv/pump/pump.ts:12)", "pump");
+
+  assert.equal(Locator.textOf(scene.root), "pump.ts");
+});
+
+test("a search marks a match in an image's caption", () => {
+  const scene = open("![Pump](https://example.com/lid.png)", "pump");
+
+  assert.equal(scene.all(marks).length, 1);
 });
 
 test("directives an agent writes for its own app stay readable", () => {
