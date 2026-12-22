@@ -19,15 +19,11 @@ const alignments = {
   Right: "text-end",
 } satisfies Record<Markdown.Alignment, string>;
 
-function foundAddress<M>(h: Html.H<M>, url: string, label: ReadonlyArray<string>, phrase: string) {
-  return (
-    hasMatch(url, phrase) &&
-    !label.some((text) => hasMatch(text, phrase)) &&
-    h.span
-      .attr("dir", "ltr")
-      .class("wrap-anywhere text-ink-muted")
-      .children(" (", highlighted(h, url, phrase), ")")
-  );
+function address<M>(h: Html.H<M>, url: string, phrase: string) {
+  return h.span
+    .attr("dir", "ltr")
+    .class("wrap-anywhere text-ink-muted")
+    .children("(", highlighted(h, url, phrase), ")");
 }
 
 const views = <M>(phrase: string): Partial<Markdown.Views<M>> => ({
@@ -37,32 +33,38 @@ const views = <M>(phrase: string): Partial<Markdown.Views<M>> => ({
       .attr("dir", "ltr")
       .class(codeClass)
       .children(highlighted(h, value, phrase)),
-  Link: (h, { url, content: label }, content) =>
-    h.span.children(
-      isWebAddress(url)
-        ? h.a
+  Link: (h, { url, content: label }, content) => {
+    const matchesOnlyAddress =
+      hasMatch(url, phrase) &&
+      !label.some((inline) => "value" in inline && hasMatch(inline.value, phrase));
+
+    return isWebAddress(url)
+      ? h.span.children(
+          h.a
             .attrs({ href: url, target: "_blank", rel: "noopener noreferrer" })
             .class("text-accent-text underline underline-offset-2")
-            .children(content)
-        : h.span
-            .attr("title", url)
-            .class("underline decoration-dotted underline-offset-2")
             .children(content),
-      foundAddress(
-        h,
-        url,
-        label.flatMap((inline) => ("value" in inline ? [inline.value] : [])),
-        phrase,
-      ),
-    ),
+          matchesOnlyAddress && [" ", address(h, url, phrase)],
+        )
+      : h.details
+          .attr("open", matchesOnlyAddress ? "" : undefined)
+          .class("inline details-content:inline")
+          .children(
+            h.summary
+              .class(
+                "inline cursor-pointer list-none underline decoration-dotted underline-offset-2",
+              )
+              .children(content),
+            " ",
+            address(h, url, phrase),
+          );
+  },
   Image: (h, { alt, url }) =>
-    h.span
-      .attr("title", url)
-      .children(
-        "Image: ",
-        highlighted(h, alt || url, phrase),
-        foundAddress(h, url, [alt || url], phrase),
-      ),
+    h.span.children(
+      "Image: ",
+      highlighted(h, alt || url, phrase),
+      alt !== "" && [" ", address(h, url, phrase)],
+    ),
   Heading: (h, { level }, content) =>
     (level === 1 ? h.h4 : level === 2 ? h.h5 : h.h6)
       .class("pt-2 font-semibold text-balance first:pt-0 " + (level === 1 ? "text-lg" : ""))

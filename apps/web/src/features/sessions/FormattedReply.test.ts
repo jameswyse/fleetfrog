@@ -10,6 +10,7 @@ const open = (body: string, phrase = "") =>
 
 const links = HtmlLocator.role("link");
 const marks = Locator.tag("mark");
+const paths = Locator.tag("details");
 
 test("headings in a reply sit below the reader's own headings", () => {
   const scene = open("# Pumps\n\n## Lift\n\nThe **diaphragm** pump.");
@@ -35,14 +36,13 @@ test("a session can't load an image or run markup", () => {
   assert(Locator.textOf(scene.root).includes("<img src=x onerror=alert(1)>"));
 });
 
-test("a link to a file on the machine keeps its path without leading anywhere", () => {
+test("a link to a file on the machine opens to show its path without leading anywhere", () => {
   const scene = open("See [lid.scad](/srv/lamp/lid.scad:12).");
 
   assert.equal(scene.all(links).length, 0);
-  assert.equal(
-    Locator.textOf(scene.get(Locator.attr("title", "/srv/lamp/lid.scad:12"))),
-    "lid.scad",
-  );
+  assert.equal(Locator.textOf(scene.get(Locator.tag("summary"))), "lid.scad");
+  assert(Locator.textOf(scene.get(paths)).includes("/srv/lamp/lid.scad:12"));
+  assert.equal(scene.get(paths).attrs?.open, undefined);
 });
 
 test("a search marks its matches in text, code and code blocks", () => {
@@ -56,7 +56,7 @@ test("a build badge leads to the page it links", () => {
 
   assert.deepEqual(
     scene.all(links).map((link) => [link.attrs?.href, Locator.textOf(link)]),
-    [["https://example.com/builds/1", "Image: Build"]],
+    [["https://example.com/builds/1", "Image: Build (https://example.com/badge.svg)"]],
   );
 });
 
@@ -69,10 +69,11 @@ test("a search shows a match that is only in the address behind a link or image"
   assert.equal(scene.all(marks).length, 3);
 });
 
-test("a search leaves the address hidden when the link's own text matches", () => {
-  const scene = open("[`pump.ts`](/srv/pump/pump.ts:12)", "pump");
+test("a search opens a file's path only when the link's own text doesn't match", () => {
+  const isOpen = (body: string) => open(body, "pump").get(paths).attrs?.open !== undefined;
 
-  assert.equal(Locator.textOf(scene.root), "pump.ts");
+  assert(isOpen("[app.ts](/srv/pump/app.ts:12)"));
+  assert(!isOpen("[`pump.ts`](/srv/pump/pump.ts:12)"));
 });
 
 test("a search marks a match in an image's caption", () => {
