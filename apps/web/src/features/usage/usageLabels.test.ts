@@ -1,12 +1,11 @@
 import { assert, test } from "ubqtest";
 
-import { describeCost } from "./usageLabels.ts";
-
-const digits = (text: string) => text.replaceAll(/\D/gu, "");
+import { describeCost, money } from "./usageLabels.ts";
 
 test("a minimum cost never rounds up past what's known", () => {
   const alone = { withSubagents: false };
 
-  assert.equal(digits(describeCost({ known: 3.556, complete: true }, alone)), "356");
-  assert.equal(digits(describeCost({ known: 3.556, complete: false }, alone)), "355");
+  assert.equal(describeCost({ known: 3.556, complete: true }, alone), `About ${money(3.56)}`);
+  assert.equal(describeCost({ known: 3.556, complete: false }, alone), `At least ${money(3.55)}`);
+  assert.equal(describeCost({ known: 0.003, complete: false }, alone), `At least ${money(0)}`);
 });
