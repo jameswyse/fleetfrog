@@ -227,6 +227,44 @@ async fn sends_only_what_a_growing_file_gained_and_starts_again_when_its_past_ch
 }
 
 #[tokio::test]
+async fn a_new_schedule_does_not_check_sessions_or_plan_limits_again() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world.start();
+    world.until_collected(&[key("codex", ONE, None)]).await;
+    world
+        .until("plan limits are reported", |state| {
+            state.requests.iter().any(|tag| tag == "ReportLimits")
+        })
+        .await;
+    let checks = |state: &support::State| {
+        state
+            .requests
+            .iter()
+            .filter(|tag| *tag == "HistoryPositions" || *tag == "ReportLimits")
+            .count()
+    };
+    let (checked, reported) = {
+        let mut state = world.state();
+        state.configuration["schedule"]["statusSeconds"] = json!(1);
+        (checks(&state), state.reports.len())
+    };
+
+    world.configure();
+    world
+        .until("the new schedule applies", |state| {
+            state.reports.len() >= reported + 2
+        })
+        .await;
+
+    assert_eq!(checks(&world.state()), checked);
+}
+
+#[tokio::test]
 async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
     let mut world = World::new().await;
     let kept = format!(".codex/sessions/{}", codex_name(ONE));

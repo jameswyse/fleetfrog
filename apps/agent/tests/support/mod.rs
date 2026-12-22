@@ -165,11 +165,16 @@ impl State {
     }
 }
 
+enum Configuring {
+    Once,
+    AfterTurningCollectionOff,
+}
+
 pub struct World {
     home: PathBuf,
     state: Arc<Mutex<State>>,
     changed: watch::Sender<()>,
-    configured: watch::Sender<()>,
+    configured: watch::Sender<Configuring>,
     agent: Option<Child>,
 }
 
@@ -198,7 +203,7 @@ impl World {
             home,
             state: Arc::default(),
             changed: watch::channel(()).0,
-            configured: watch::channel(()).0,
+            configured: watch::channel(Configuring::Once).0,
             agent: None,
         };
         world.collect(&["codex", "claude-code"]);
@@ -245,11 +250,16 @@ impl World {
             "archiveFolder": null,
             "collectSessions": tools
         });
-        self.configured.send_replace(());
+        self.configure();
+    }
+
+    pub fn configure(&self) {
+        self.configured.send_replace(Configuring::Once);
     }
 
     pub fn check_again(&self) {
-        self.configured.send_replace(());
+        self.configured
+            .send_replace(Configuring::AfterTurningCollectionOff);
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -362,7 +372,7 @@ async fn serve(
     socket: TcpStream,
     state: &Mutex<State>,
     changed: &watch::Sender<()>,
-    mut configured: watch::Receiver<()>,
+    mut configured: watch::Receiver<Configuring>,
 ) {
     let mut socket = accept_async(socket).await.unwrap();
     let mut commands = None;
@@ -371,11 +381,16 @@ async fn serve(
         let frame = tokio::select! {
             frame = socket.next() => frame,
             Ok(()) = configured.changed(), if commands.is_some() => {
-                let chunk = json!({
-                    "_tag":"Chunk",
-                    "requestId":commands,
-                    "values":[state.lock().unwrap().configuration]
-                });
+                let configuration = state.lock().unwrap().configuration.clone();
+                let values = match *configured.borrow_and_update() {
+                    Configuring::Once => vec![configuration],
+                    Configuring::AfterTurningCollectionOff => {
+                        let mut off = configuration.clone();
+                        off["collectSessions"] = json!([]);
+                        vec![off, configuration]
+                    }
+                };
+                let chunk = json!({"_tag":"Chunk","requestId":commands,"values":values});
                 if socket.send(Message::text(chunk.to_string())).await.is_err() {
                     return;
                 }

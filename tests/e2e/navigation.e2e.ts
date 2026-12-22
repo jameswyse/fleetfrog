@@ -1,3 +1,5 @@
+import { setTimeout } from "node:timers/promises";
+
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
@@ -155,4 +157,35 @@ test("[deterministic] leaving a page saves none of its data in browser history",
   }
 
   expect(pagesWithSavedData).toEqual([]);
+});
+
+test("[deterministic] a page left open through a hub update waits to be reloaded", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.addInitScript(`
+    globalThis.connections = 0;
+    globalThis.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url);
+        connections++;
+        this.addEventListener("message", (event) => {
+          if (event.data.includes('"hubVersion"')) {
+            const data = event.data.replaceAll('"hubVersion"', '"renamed"');
+
+            event.stopImmediatePropagation();
+            this.dispatchEvent(new MessageEvent("message", { data }));
+          }
+        });
+      }
+    };
+  `);
+  await app.open("/repos");
+  await expect(
+    screen.getByText("FleetFrog was updated. Reload the page to keep using it."),
+  ).toBeVisible();
+  await expect(screen.getByText("Hub unreachable, retrying")).toHaveCount(0);
+  await setTimeout(5_000);
+  expect(await browser.evaluate<number>("() => connections")).toBe(1);
 });

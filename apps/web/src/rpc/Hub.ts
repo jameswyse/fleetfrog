@@ -199,12 +199,15 @@ const makeHub = Effect.gen(function* () {
     ),
   );
 
-  const reconnect = Effect.andThen(
-    session.refresh(),
-    Effect.flatMap(session.current, (current) =>
-      viewer(current) === null ? Effect.never : connect,
-    ),
-  );
+  const reconnect = Effect.gen(function* () {
+    if ((yield* SubscriptionRef.get(state)).outdated) {
+      return yield* Effect.never;
+    }
+
+    yield* session.refresh();
+
+    return yield* viewer(yield* session.current) === null ? Effect.never : connect;
+  });
 
   yield* session.changes.pipe(
     Stream.map(viewer),

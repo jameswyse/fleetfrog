@@ -152,15 +152,16 @@ export const AppShell = Html.component({
                     ),
                 ),
               h.div.class("ms-auto flex flex-wrap items-center gap-x-4 gap-y-2").children(
-                HubStatus(h, {
-                  props: {
-                    status: state?.status ?? "Connecting",
-                    stale:
-                      state?.status === "Reconnecting"
-                        ? (state.snapshot?.receivedAt ?? null)
-                        : null,
-                  },
-                }),
+                !state?.outdated &&
+                  HubStatus(h, {
+                    props: {
+                      status: state?.status ?? "Connecting",
+                      stale:
+                        state?.status === "Reconnecting"
+                          ? (state.snapshot?.receivedAt ?? null)
+                          : null,
+                    },
+                  }),
                 active > 0 &&
                   h.a
                     .attr("href", AppRoute.Running.href())

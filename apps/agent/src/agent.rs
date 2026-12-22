@@ -282,8 +282,11 @@ impl Session {
 
         match command {
             HubCommand::Configure(next) => {
-                self.collected_tools
-                    .send_replace(next.collect_sessions.clone());
+                self.collected_tools.send_if_modified(|tools| {
+                    let changed = *tools != next.collect_sessions;
+                    tools.clone_from(&next.collect_sessions);
+                    changed
+                });
 
                 // Each of these changes where checkouts are found or what's reported about them, so
                 // discovery runs again at once.
