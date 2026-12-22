@@ -91,7 +91,7 @@ test(
 );
 
 test(
-  "a link to a match deep in a long result shows the text there",
+  "a link to a match deep in a long result marks the text there",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, address } = yield* openPage(
@@ -99,30 +99,12 @@ test(
       );
 
       yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
+      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare");
       yield* play.click(button(/Order the spare valves/));
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
-
-for (const [offset, skipsStart] of [
-  [400, false],
-  [2_000, true],
-] as const) {
-  test(
-    `a link to character ${offset} of a result ${skipsStart ? "skips to" : "opens above"} the match`,
-    testEffect(() =>
-      Effect.gen(function* () {
-        const { play } = yield* openPage(
-          AppRoute.Session({ params: { session: pumpSession }, search: { at: 502, offset } }),
-        );
-
-        yield* play.expect(HtmlLocator.role("region", { name: "Output" })).toExist();
-        assert.equal(play.root.all(button("Show from the start")).length, skipsStart ? 1 : 0);
-      }).pipe(Effect.provide(TestHost.layer())),
-    ),
-  );
-}
 
 test(
   "choosing a prompt that hasn't loaded opens the conversation there",

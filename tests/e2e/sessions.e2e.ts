@@ -13,7 +13,9 @@ function recordCodexSession(directory: string) {
   const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
   writeFileSync(
     path.join(folder, "rollout-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl"),
-    log.replaceAll("/orchard/api", fixturePaths(directory).clean),
+    log
+      .replaceAll("/orchard/api", fixturePaths(directory).clean)
+      .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%"),
   );
 }
 
@@ -58,9 +60,9 @@ testOwner(
     expect(found.links).toHaveLength(1);
     await browser.goto(String(found.links?.[0]));
     await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
-    await expect(screen.getByRole("region", { name: "Output" })).toContainText(
-      "failed Result_50%/end.ts",
-    );
+    const output = screen.getByRole("region", { name: "Output" });
+    const match = output.getByText("Result_50%/end.ts", { exact: true });
+    await expect(match).toBeInViewport();
   },
 );
 
