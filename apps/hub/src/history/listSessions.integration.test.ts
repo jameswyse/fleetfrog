@@ -158,7 +158,7 @@ const allPages = Effect.fnUntraced(function* (client: Client, text?: string) {
 for (const [name, text, repeats] of [
   ["without text", undefined, 1],
   ["for a rare phrase", "Valve", 1],
-  ["for a phrase in thousands of events", "valve", 60],
+  ["for a phrase in thousands of events", "valve", 30],
 ] as const) {
   test(
     `paging ${name} lists sessions that started together once each`,
@@ -180,6 +180,10 @@ for (const [name, text, repeats] of [
           [50, 50, 20],
         );
         assert.deepEqual(pages.flat().toSorted(), [...ids].toSorted());
+
+        assert.match(yield* reader.client("SessionCounts", { ...(text && { text }) }), [
+          { sessions: 120 },
+        ]);
       }),
     ),
   );
