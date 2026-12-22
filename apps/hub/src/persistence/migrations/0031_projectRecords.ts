@@ -14,15 +14,27 @@ export const projectRecords = Effect.gen(function* () {
     foreign key (owner,project_id) references projects on delete cascade,
     unique (owner,project_id,command_id)
   )`;
-  yield* sql`alter table history_events add column record_ids uuid[], add column record_call text`;
-  yield* sql`create index history_records on history_events using gin(record_ids) where record_ids is not null`;
+  yield* sql`alter table history_events add column record_receipts text[]`;
+  yield* sql`create index history_records on history_events using gin(record_receipts) where record_receipts is not null`;
   yield* sql`alter table history_sessions add column fork_seen_at timestamptz`;
-  yield* sql`create function clear_session_fork() returns trigger language plpgsql as $$
-    begin
-      new.fork_seen_at := null;
-      return new;
-    end
+
+  yield* sql`create or replace function clear_session_metadata() returns trigger language plpgsql as $$
+  begin
+    new.assigned_project := null;
+    new.previous_projects := '{}';
+    new.claude_session := null;
+    new.claude_collector := null;
+    new.subagent := null;
+    new.parent := null;
+    new.fork_seen_at := null;
+    new.folder := null;
+    new.repository := null;
+    new.started_at := null;
+    new.active_at := null;
+    new.prompts := 0;
+    new.title := null;
+    new.reply := null;
+    return new;
+  end
   $$`;
-  yield* sql`create trigger clear_session_fork before update of purged on history_sessions
-    for each row when (new.purged) execute function clear_session_fork()`;
 });

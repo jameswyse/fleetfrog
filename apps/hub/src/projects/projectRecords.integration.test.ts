@@ -173,7 +173,7 @@ test(
 );
 
 test(
-  "a record links only to the readable original call, including after a move, quarantine or purge",
+  "a record links only to a readable source, including after a move, quarantine or purge",
   liveEffect(() =>
     Effect.gen(function* () {
       const {
@@ -221,46 +221,34 @@ test(
       assert.match(yield* read, linked);
       assert.match(yield* editor.client("ReadRecords", { projectId: project }), [{ source: null }]);
 
-      for (const copy of [
+      for (const event of [
+        { kind: "assistant", body: JSON.stringify(receipt) },
         {
-          ...batch,
-          pieces: [
-            header,
-            line({
-              ...common,
-              kind: "call",
-              call: "one",
-              name: "Bash",
-              body: JSON.stringify({ command: "echo fleetfrog-cli record --help" }),
-            }),
-            line({ ...common, kind: "result", call: "one", body: JSON.stringify(receipt) }),
-          ],
+          kind: "result",
+          call: "one",
+          body: JSON.stringify([
+            { ...receipt, commandId: randomUUID() },
+            { ...receipt, projectId: randomUUID() },
+          ]),
         },
+        { kind: "result", call: "one", body: `See record ${receipt.recordId}` },
         {
-          ...batch,
-          pieces: [header, line({ ...common, kind: "assistant", body: JSON.stringify(receipt) })],
-          target: 2,
-        },
-        {
-          ...batch,
-          pieces: pieces.map((p) => p.replace("mcp__fleetfrog__record", "mcp__fleetfrog__locate")),
+          kind: "result",
+          call: "one",
+          body: JSON.stringify(yield* editor.client("Record", input)),
         },
       ]) {
-        assert.equal(
-          (yield* history.append(machineId, { ...copy, session: randomUUID() }))._tag,
-          "Position",
-        );
+        const reply = yield* history.append(machineId, {
+          ...batch,
+          session: randomUUID(),
+          pieces: [header, line({ ...common, ...event })],
+          target: 2,
+        });
+
+        assert.equal(reply._tag, "Position");
         assert.match(yield* read, linked);
       }
 
-      const duplicate = randomUUID();
-      assert.equal(
-        (yield* history.append(machineId, { ...batch, session: duplicate }))._tag,
-        "Position",
-      );
-      assert.match(yield* read, [{ source: null }]);
-      assert.equal((yield* rpc(owner, { _tag: "Purge", session: duplicate })).outcome, "Success");
-      assert.match(yield* read, linked);
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
       yield* sql`update history_access set quarantined=true`;
       assert.match(yield* read, [{ source: null }]);
@@ -285,11 +273,30 @@ test(
         "Success",
       );
       assert.match(yield* read, [{ source: null }]);
+      const duplicate = randomUUID();
+      assert.equal(
+        (yield* history.append(machineId, { ...batch, session: duplicate }))._tag,
+        "Position",
+      );
+      assert.match(yield* read, [{ source: null }]);
+      assert.match((yield* rpc(owner, { _tag: "ReadRecords", projectId: project })).value, [
+        { source: null },
+      ]);
+      assert.equal((yield* rpc(owner, { _tag: "Purge", session: duplicate })).outcome, "Success");
+      assert.match(yield* read, [{ source: null }]);
       assert.match((yield* rpc(owner, { _tag: "ReadRecords", projectId: project })).value, linked);
       assert.equal((yield* rpc(owner, { _tag: "Purge", session: key.session })).outcome, "Success");
       assert.match((yield* rpc(owner, { _tag: "ReadRecords", projectId: project })).value, [
         { source: null, title: input.title },
       ]);
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session: fork.session })).outcome,
+        "Success",
+      );
+      assert.deepEqual(
+        yield* sql`select session from history_sessions where purged and fork_seen_at is not null`,
+        [],
+      );
     }),
   ),
 );
@@ -357,118 +364,25 @@ test(
 );
 
 test(
-  "a shell can run two record commands but displaying a saved reply cannot claim either",
+  "a wrapper can return several receipts, including the same one twice in a session",
   liveEffect(() =>
     Effect.gen(function* () {
       const { editor, reader, project, history, machineId, key, position } = yield* setup;
       const first = yield* editor.client("Record", result(project));
       const second = yield* editor.client("Record", { ...result(project), kind: "decision" });
-      const read = reader.client("ReadRecords", { projectId: project });
+      const output = `Saved: ${JSON.stringify(first)}\n  ${JSON.stringify(second, null, 2)} done`;
 
-      const append = (cmd: string, body: string, session: string) =>
-        history.append(machineId, {
-          ...key,
-          session,
-          position,
-          target: 3,
-          pieces: [
-            header,
-            line({
-              ...common,
-              kind: "call",
-              call: "one",
-              name: "exec_command",
-              body: JSON.stringify({ cmd }),
-            }),
-            line({ ...common, kind: "result", call: "one", body }),
-          ],
-        });
-
-      yield* append(
-        "fleetfrog-cli record --help >/dev/null && cat receipt.json",
-        JSON.stringify(first),
-        randomUUID(),
-      );
-      assert.deepEqual(
-        (yield* read).map((r) => r.source),
-        [null, null],
-      );
-
-      const output = [first, second]
-        .flatMap((r) => [
-          JSON.stringify({ projectId: project, commandId: r.commandId }),
-          JSON.stringify(r, null, 2),
-        ])
-        .join("\n");
-
-      for (const cmd of [
-        "echo record --project-id x --kind result --title Test >/dev/null && cat run.log",
-        "grep -A7 'cd /tmp && fleetfrog-cli record --project-id x --kind result --title' run.log",
-        `fleetfrog-cli record --project-id ${project} --kind decision --title Test "--help" > /dev/null && cat run.log`,
-        `fleetfrog-cli record --project-id ${project} --kind decision --title Test > /dev/null "--help" && cat run.log`,
-        "grep -A7 'fleetfrog-cli record --project-id' run.log",
-        `fleetfrog-cli record --project-id ${project} --help >/dev/null && cat run.log`,
-      ]) {
-        yield* append(cmd, output, randomUUID());
-        assert.deepEqual(
-          (yield* read).map((r) => r.source),
-          [null, null],
-        );
-      }
-
-      const cmd = `cd /tmp && "/a b/fleetfrog-cli" record --project-id ${project} --kind result --title "Revision seven fits"
-      NODE_NO_WARNINGS=1 fleetfrog-cli record --project-id ${project} --kind decision --title "Revision seven fits"`;
-
-      yield* append(cmd, "Output:\n" + output, key.session);
-      assert.deepEqual(
-        (yield* read).map((r) => r.source?.session),
-        [key.session, key.session],
-      );
-    }),
-  ),
-);
-
-test(
-  "a CLI call can use a continued line or an executable variable",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { editor, reader, project, history, machineId, key, position } = yield* setup;
-      const pieces = [header];
-
-      const commands = [
-        "# save the decision\nfleetfrog-cli record " +
-          "\\\n" +
-          ` --project-id ${project} --kind result --title "Revision seven fits"`,
-        "fleetfrog-cli record " +
-          "\\\n" +
-          ` --project-id ${project} --kind result --title "Revision seven fits"`,
-        `node "$CLI" record --project-id ${project} --kind result --title "Revision seven fits"`,
-        'node "${CLI}" record --project-id "$project" --kind result --title "Revision seven fits"',
-        `fleetfrog-cli record --title "Revision seven fits; keep it" --project-id ${project} --kind result`,
-        `fleetfrog-cli record --title "The --help flag works" --project-id ${project} --kind result`,
+      const pieces = [
+        header,
+        line({ ...common, kind: "result", call: "one", body: "Output:\n" + output }),
+        line({ ...common, kind: "result", call: "two", body: "Saved: " + JSON.stringify(first) }),
       ];
-
-      for (const cmd of commands) {
-        const call = randomUUID();
-        const receipt = yield* editor.client("Record", result(project));
-        const ids = JSON.stringify({ projectId: project, commandId: receipt.commandId });
-        pieces.push(
-          line({
-            ...common,
-            kind: "call",
-            call,
-            name: "exec_command",
-            body: JSON.stringify({ cmd }),
-          }),
-          line({ ...common, kind: "result", call, body: ids + "\n" + JSON.stringify(receipt) }),
-        );
-      }
 
       yield* history.append(machineId, { ...key, position, pieces, target: pieces.length });
       const records = yield* reader.client("ReadRecords", { projectId: project });
       assert.deepEqual(
         records.map((r) => r.source?.session),
-        commands.map(() => key.session),
+        [key.session, key.session],
       );
     }),
   ),

@@ -28,11 +28,11 @@ A result also shows the strongest evidence behind it, and the three levels never
 
 ## How a record finds its session
 
-An agent often doesn't know its own session ID, and asking it for one invites wrong answers. FleetFrog doesn't need to ask. Each record has an ID, the agent's call to record it carries that ID, and the call is part of the session that FleetFrog collects a moment later. Finding the ID in the session links the two exactly, for every client FleetFrog collects.
+An agent often doesn't know its session ID. The hub gives it a receipt with the project, command and record IDs when it saves a record. FleetFrog looks for that complete `Recorded` reply in collected tool results. A mention of the ID or an `Unchanged` reply from a retry doesn't count.
 
-A machine that isn't collected still records. The entry has no session link, and says so.
+FleetFrog links the record when one session has the receipt and you can read that session. Two unrelated sessions with the same receipt leave the link blank. If the only collected copy is a tool printing a saved reply, the link can point to that copy.
 
-The session files support this. In the latest 20,000 MCP calls collected from Claude Code and Codex, every call kept its input. A real `record` call still has to be followed from the agent to the project page.
+A fork can upload its parent's replies before the parent catches up. FleetFrog only credits the fork for records made after its first upload. A machine with collection off can still record decisions and results.
 
 ## Who can do what
 

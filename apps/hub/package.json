@@ -27,8 +27,7 @@
     "@effect/sql-pg": "catalog:",
     "alchemy": "2.0.0-beta.88",
     "effect": "catalog:",
-    "openid-client": "catalog:",
-    "shell-quote": "1.12.0"
+    "openid-client": "catalog:"
   },
   "devDependencies": {
     "@fleetfrog/domain": "workspace:*",

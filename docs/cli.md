@@ -68,7 +68,9 @@ fleetfrog-cli record --project-id "$project" --kind result \
 
 To replace a decision or result, pass its `recordId` from `locate` as `--replaces` on a new record of the same kind. The project page shows the five newest records in force. **Show earlier** reveals the rest, including replaced records. Deleting the replacement puts the previous surviving record back in force. Deleting the project removes its records.
 
-FleetFrog links the record to the session when it collects the call and the original successful reply. Keep both output streams when using the CLI. A retry alone cannot identify the original session. A fork can only claim records made after the hub first saw it. A missing or ambiguous match, or a session you can't read, gives `source: null`. Moving or purging a session leaves the record in its original project. Purging removes the session link. Deleting a record leaves the session intact.
+FleetFrog looks for the complete `Recorded` reply in collected tool results, even inside wrapper output. A retry returns `Unchanged` and cannot establish a link. A fork can only claim records made after the hub first saw it. If the reply is missing, appears in two unrelated sessions or belongs to a session you can't read, you'll see `source: null`.
+
+Moving or purging a session leaves the record in its original project. Purging removes that session from consideration. If the only remaining copy of the reply is in a saved log printed by another session, the link can point there. Deleting a record leaves the session intact.
 
 `machines` shows each machine's operating system, hardware, free disk space, memory use and whether it's online. The disk is the one that holds the home folder of the user running the agent. A machine that is offline keeps its last reading, with the time it was taken.
 

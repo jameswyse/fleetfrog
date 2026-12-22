@@ -20,7 +20,7 @@ import { joinConversation } from "./conversationProject.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
-import { recordCall, recordedIds } from "./recordSources.ts";
+import { recordReceiptKeys } from "./recordSources.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 
@@ -354,8 +354,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
         ordinal: row.events + index,
         kind: event.kind,
         body,
-        record_ids: recordedIds(event),
-        record_call: recordCall(event),
+        record_receipts: recordReceiptKeys(event),
         prompt: promptText(event) !== "",
         details: JSON.stringify(details),
       };
@@ -364,7 +363,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     yield* sql`insert into history_events ${sql.insert(rows)}
       on conflict(owner,session,ordinal) do update
       set kind=excluded.kind,body=excluded.body,prompt=excluded.prompt,details=excluded.details,
-          record_ids=excluded.record_ids,record_call=excluded.record_call`;
+          record_receipts=excluded.record_receipts`;
   }
 
   if (Array.isArrayNonEmpty(parts)) {
