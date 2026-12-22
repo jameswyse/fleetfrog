@@ -1,6 +1,11 @@
 import { assert, describe, test } from "ubqtest";
 
-import { describeReadingAmount, freeSpace, shortProcessorName } from "./systemFormat.ts";
+import {
+  describeReadingAmount,
+  formatMemory,
+  freeSpace,
+  shortProcessorName,
+} from "./systemFormat.ts";
 import { machine } from "./testFleet.ts";
 
 describe("shortProcessorName", () => {
@@ -64,10 +69,7 @@ test("the amount used and the total are equally precise, and give a unit they sh
     `${shown(15.2)} of ${shown(15.4)} GB`,
     "800 GB of 2 TB",
   ]);
-  assert.deepEqual(amounts(measured([0.2, 0.4], [0.1, 0.5])), [
-    `${shown(0.2)} of ${shown(0.4)} GB`,
-    "100 of 500 GB",
-  ]);
+  assert.deepEqual(amounts(measured([0.25, 0.5], [0.1, 0.5])), ["256 of 512 MB", "100 of 500 GB"]);
 });
 
 test("free space is what the used amount leaves of the total, with the part macOS can purge", () => {
@@ -83,4 +85,12 @@ test("free space is what the used amount leaves of the total, with the part macO
     free: "500 GB",
     purgeable: "100 GB",
   });
+});
+
+test("less than a gigabyte shows in megabytes, so a nearly full machine never reads 0 GB", () => {
+  const fixture = measured([63.75, 64], [1.9996, 2]);
+
+  assert.deepEqual(freeSpace(fixture, "memory"), { free: "256 MB", purgeable: null });
+  assert.deepEqual(freeSpace(fixture, "disk"), { free: "400 MB", purgeable: null });
+  assert.equal(formatMemory(512 * 1024 ** 2), "512 MB");
 });
