@@ -23,7 +23,7 @@ const identifier = Schema.NonEmptyString.check(
 
 export const SubagentId = identifier.pipe(Schema.brand("SubagentId"));
 
-export const Speed = Schema.Literals(["standard", "fast"]);
+export const Speed = Schema.Literals(["standard", "fast", "ultrafast"]);
 export type Speed = typeof Speed.Type;
 
 const text = Schema.String.check(Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")));
