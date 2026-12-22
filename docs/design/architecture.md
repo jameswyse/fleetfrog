@@ -123,7 +123,7 @@ A limit belongs to an account, not a machine. People in one workspace can each h
 
 The hub keeps this schedule and the agent keeps none, so reconnecting never brings a read forward. The agent reports each folder with the result of any read it just made. The hub answers with one folder to read now, or how long to wait before asking again. It saves the turn as it gives it, holding a lock for the owner, so two machines never get the same turn. The hub doesn't know a folder's account until its first read, so that read can come close to another machine's.
 
-The hub refuses limits wherever it refuses sessions, such as for a tool that is turned off or from a machine without an owner. The hub keeps the latest reading for each folder on its machine's row, and [reading limits](../../apps/hub/src/limits/machineLimits.ts) returns the newest one for each account from the last week. Only the machine's owner can read them.
+The hub refuses limits wherever it refuses sessions, such as for a tool that is turned off or from a machine without an owner. The hub keeps the latest reading for each folder on its machine's row, and [reading limits](../../apps/hub/src/limits/machineLimits.ts) returns the newest one for each account from the last week. Only the machine's owner can read the full report, including machine IDs and folder paths. Clients that can read sessions in all projects can use [`plan-limits`](../cli.md#run-a-command) to read the limits without those details.
 
 Limits never mix with cost. A percentage of a plan says nothing about dollars, and an estimated cost says nothing about how much of a plan is left.
 
