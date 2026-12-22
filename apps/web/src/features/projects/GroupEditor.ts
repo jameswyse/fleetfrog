@@ -2,15 +2,11 @@ import { Schema } from "effect";
 import { UiSchema, Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import {
-  DirectoryIcon,
-  DirectoryGroup,
-  GroupColor,
-  groupColors,
-} from "@fleetfrog/protocol/dashboard/projectDirectory";
+import { GroupColorPicker } from "#/ui/GroupColorPicker.ts";
+import { DirectoryIcon, DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import { GroupColor } from "@fleetfrog/protocol/domain/groupColor";
 
 import { cancelButton } from "./cancelButton.ts";
-import { icon as glyph } from "./directoryIcons.ts";
 import {
   action,
   Edit,
@@ -152,38 +148,12 @@ export const GroupEditor = Html.component({
             .value(model.name)
             .on("input", ({ value }) => Message.Named({ name: value })),
         ),
-        h.fieldset.children(
-          h.legend.class("mb-2 font-medium").children("Background colour"),
-          h.div.class("flex flex-wrap gap-1").children(
-            [null, ...groupColors].map((color) =>
-              h.label
-                .class(
-                  "group-mark grid size-10 cursor-pointer place-items-center rounded-lg has-checked:bg-ink/10 focus-within:outline-2",
-                )
-                .attr("title", color ?? "No colour")
-                .attr("data-color", color ?? "none")
-                .children(
-                  h.input
-                    .class("sr-only")
-                    .attrs({ type: "radio", name: "color", "aria-label": color ?? "No colour" })
-                    .disabled(blocked)
-                    .checked(model.color === color)
-                    .on("change", () => Message.Tinted({ color })),
-                  h.span
-                    .class(
-                      "grid size-6 place-items-center rounded-full border border-ink-muted/60 " +
-                        (color ? "bg-current" : "bg-canvas"),
-                    )
-                    .children(
-                      model.color === color &&
-                        h.span
-                          .class("grid size-4 place-items-center rounded-full bg-surface text-ink")
-                          .children(glyph(h, "done")),
-                    ),
-                ),
-            ),
-          ),
-        ),
+        GroupColorPicker(h, {
+          legend: "Background colour",
+          value: model.color,
+          disabled: blocked,
+          onChoose: (color) => Message.Tinted({ color }),
+        }),
         h.children.icons(),
         h.div.class("flex flex-wrap items-center gap-2").children(
           h.button

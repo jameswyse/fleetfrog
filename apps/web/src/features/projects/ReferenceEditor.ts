@@ -3,6 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { UiSchema, Component } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { Select } from "#/ui/Select.ts";
 import {
   referencePatterns,
   type ProjectReference,
@@ -38,7 +39,7 @@ function savedReference(item: ProjectReference) {
 }
 
 function machinePrompt(machines: ProjectSnapshot["machines"]) {
-  return machines.length ? "Choose a machine" : "Pair a machine first";
+  return machines.length ? "Choose a machine" : "Add a machine first";
 }
 
 function machineOptions(
@@ -183,13 +184,15 @@ export const ReferenceEditor = Html.component({
           kind === "Folder" &&
             h.label.class("min-w-0").children(
               "Machine",
-              h.select
-                .class(input)
-                .attrs({ name: "machineId", required: "" })
-                .disabled(blocked)
-                .value(machineId)
-                .on("change", ({ value: id }) => update("machineId", id))
-                .children(machineOptions(h, snapshot.machines, machineId)),
+              Select(h, {
+                className: "mt-1",
+                element: h.select
+                  .attrs({ name: "machineId", required: "" })
+                  .disabled(blocked)
+                  .value(machineId)
+                  .on("change", ({ value: id }) => update("machineId", id)),
+                children: machineOptions(h, snapshot.machines, machineId),
+              }),
             ),
           kind === "Folder" &&
             field("path", "Absolute folder path", {

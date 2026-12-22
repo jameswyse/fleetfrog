@@ -1,0 +1,53 @@
+import { Search, X } from "lucide";
+
+import { Icon } from "./Icon.ts";
+
+import type { Renderer } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+export function SearchBox<M>(
+  h: Html.H<M>,
+  options: {
+    inputRef: Renderer.Ref<HTMLInputElement>;
+    label: string;
+    placeholder: string;
+    value: string;
+    className: string;
+    onSearch: (query: string) => M;
+    onClear: M;
+  },
+) {
+  return h.div.class("relative " + options.className).children(
+    Icon(
+      h,
+      Search,
+      "pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-ink-muted",
+    ),
+    h.input
+      .ref(options.inputRef)
+      .attrs({
+        type: "search",
+        "aria-label": options.label,
+        "aria-keyshortcuts": "/",
+        placeholder: options.placeholder,
+      })
+      .value(options.value)
+      .on("input", ({ value }) => options.onSearch(value))
+      .class(
+        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 [&::-webkit-search-cancel-button]:appearance-none",
+      ),
+    h.button
+      .attrs({ type: "button", "aria-label": "Clear the search" })
+      .on("click", options.onClear)
+      .class(
+        "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
+      )
+      .children(Icon(h, X)),
+    h.kbd
+      .attr("aria-hidden", "true")
+      .class(
+        "pointer-events-none absolute end-2 top-1/2 hidden min-w-5 -translate-y-1/2 rounded border border-line bg-surface-raised px-1 text-center font-mono text-xs leading-5 text-ink-muted sm:peer-[:placeholder-shown:not(:focus)]:block",
+      )
+      .children("/"),
+  );
+}

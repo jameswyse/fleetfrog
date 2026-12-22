@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema, Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { Select } from "#/ui/Select.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
 import { cancelButton } from "./cancelButton.ts";
@@ -39,17 +40,19 @@ type Model = typeof Model.Type;
 function groupPicker(h: Html.H<Message>, model: Model, snapshot: Snapshot, blocked: boolean) {
   return h.label.class("font-medium").children(
     "Group",
-    h.select
-      .class(input)
-      .disabled(blocked)
-      .value(model.groupId ?? "")
-      .on("change", ({ value }) => Message.ChoseGroup({ id: value || null }))
-      .children(
+    Select(h, {
+      className: "mt-1",
+      element: h.select
+        .disabled(blocked)
+        .value(model.groupId ?? "")
+        .on("change", ({ value }) => Message.ChoseGroup({ id: value || null })),
+      children: [
         h.option.attr("value", "").children("Ungrouped"),
-        snapshot.directory.groups.map((group) =>
+        ...snapshot.directory.groups.map((group) =>
           h.option.attr("value", group.id).children(groupLabel(group)),
         ),
-      ),
+      ],
+    }),
   );
 }
 

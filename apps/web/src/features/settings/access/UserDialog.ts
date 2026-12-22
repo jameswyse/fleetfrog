@@ -1,14 +1,13 @@
 import { Array, Effect, Option, Redacted, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ChevronDown } from "lucide";
 
 import { sessionFailure } from "#/features/account/signInFailures.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
-import { Icon } from "#/ui/Icon.ts";
+import { Select } from "#/ui/Select.ts";
 import { TextField } from "#/ui/TextField.ts";
 import {
   DisplayName,
@@ -191,26 +190,19 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
 function roleField<M>(h: Html.H<M>, role: Role, reason: string | null) {
   return h.div.class("space-y-1.5").children(
     h.label.attr("for", "user-role").class("block text-sm font-medium").children("Role"),
-    h.span.class("relative block").children(
-      h.select
+    Select(h, {
+      tone: "soft",
+      element: h.select
         .key(role + (reason ?? ""))
         .attrs({ id: "user-role", name: "role", "aria-describedby": "user-role-note" })
-        .disabled(reason !== null)
-        .class(
-          "min-h-9 w-full appearance-none rounded-md border border-line bg-canvas ps-2.5 pe-8 text-sm disabled:opacity-60",
-        )
-        .children(
-          h.option.attr("value", "user").children("User"),
-          h.option
-            .attrs({ value: "admin", selected: role === "admin" ? "" : undefined })
-            .children("Admin"),
-        ),
-      Icon(
-        h,
-        ChevronDown,
-        "pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-ink-muted",
-      ),
-    ),
+        .disabled(reason !== null),
+      children: [
+        h.option.attr("value", "user").children("User"),
+        h.option
+          .attrs({ value: "admin", selected: role === "admin" ? "" : undefined })
+          .children("Admin"),
+      ],
+    }),
     h.p
       .attr("id", "user-role-note")
       .class("text-sm text-ink-muted")

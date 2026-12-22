@@ -1,5 +1,6 @@
 import { DateTime, Option, Redacted } from "effect";
 
+import { Select } from "#/ui/Select.ts";
 import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { projectName, visibleSpaces } from "../projects/projectLabels.ts";
@@ -65,22 +66,24 @@ export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
       ),
       h.label.class("min-w-0 grow basis-48 font-medium").children(
         "Project",
-        h.select
-          .class(input)
-          .value(model.project)
-          .on("change", ({ value }) => Message.Filtered({ project: value }))
-          .children(
+        Select(h, {
+          className: "mt-1",
+          element: h.select
+            .value(model.project)
+            .on("change", ({ value }) => Message.Filtered({ project: value })),
+          children: [
             h.option.attr("value", "").children("All projects"),
             model.project !== "" &&
               !projects.some((p) => p.projectId === model.project) &&
               h.option.attr("value", model.project).children(model.project),
-            projects.map((p) =>
+            ...projects.map((p) =>
               h.option
                 .key(p.projectId)
                 .attr("value", p.projectId)
                 .children(projectName(data, p.projectId)),
             ),
-          ),
+          ],
+        }),
       ),
       h.button
         .class(primary)

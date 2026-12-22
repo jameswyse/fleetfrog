@@ -1,21 +1,9 @@
 import { Schema } from "effect";
 
+import { GroupColor } from "../domain/groupColor.ts";
+
 const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 const revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
-
-export const groupColors = [
-  "rose",
-  "orange",
-  "amber",
-  "green",
-  "teal",
-  "blue",
-  "violet",
-  "pink",
-] as const;
-
-export const GroupColor = Schema.Literals(groupColors);
-export type GroupColor = typeof GroupColor.Type;
 
 export const DirectoryIcon = Schema.NullOr(
   Schema.Union([

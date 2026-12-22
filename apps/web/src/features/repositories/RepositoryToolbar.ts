@@ -1,9 +1,8 @@
 import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { Search, X } from "lucide";
 
-import { Icon } from "#/ui/Icon.ts";
+import { SearchBox } from "#/ui/SearchBox.ts";
 
 import { repositoryMatches } from "./checkoutSummary.ts";
 import { FleetActions } from "./FleetActions.ts";
@@ -59,39 +58,15 @@ export const RepositoryToolbar = Html.component({
     const { repositories } = fleet;
 
     return h.div.class("flex max-w-repositories flex-wrap items-center gap-x-3 gap-y-2").children(
-      h.div.class("relative").children(
-        Icon(
-          h,
-          Search,
-          "pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-ink-muted",
-        ),
-        h.input
-          .ref(search)
-          .attrs({
-            type: "search",
-            "aria-label": "Search repositories",
-            "aria-keyshortcuts": "/",
-            placeholder: "Search",
-          })
-          .value(query)
-          .on("input", ({ value }) => Message.Searched({ query: value }))
-          .class(
-            "peer min-h-9 w-56 rounded-md border border-line bg-surface ps-8 pe-9 [&::-webkit-search-cancel-button]:appearance-none",
-          ),
-        h.button
-          .attrs({ type: "button", "aria-label": "Clear the search" })
-          .on("click", Message.Cleared())
-          .class(
-            "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
-          )
-          .children(Icon(h, X)),
-        h.kbd
-          .attr("aria-hidden", "true")
-          .class(
-            "pointer-events-none absolute end-2 top-1/2 hidden min-w-5 -translate-y-1/2 rounded border border-line bg-surface-raised px-1 text-center font-mono text-xs leading-5 text-ink-muted peer-[:placeholder-shown:not(:focus)]:block",
-          )
-          .children("/"),
-      ),
+      SearchBox(h, {
+        inputRef: search,
+        label: "Search repositories",
+        placeholder: "Search",
+        value: query,
+        className: "w-56",
+        onSearch: (value) => Message.Searched({ query: value }),
+        onClear: Message.Cleared(),
+      }),
       h.fieldset.class("flex rounded-md border border-line bg-surface p-0.5").children(
         h.legend.class("sr-only").children("Show"),
         filters.map(({ value, label, symbol }) =>
