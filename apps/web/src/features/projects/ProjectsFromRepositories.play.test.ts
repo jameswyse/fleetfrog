@@ -18,6 +18,8 @@ import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 const garden = "f036d74d-1111-4101-9980-137910dc4934";
 const repository = (label: string) => ({ key: `remote:example.test/${label}`, label });
 
+const longLabel = "group/".repeat(20) + "kettle";
+
 const saved = {
   ...snapshot,
   directory: {
@@ -39,7 +41,7 @@ const saved = {
           ]
         : [],
   })),
-  repositories: ["lamp", "linked", "pond", "pump"].map(repository),
+  repositories: ["lamp", "linked", "pond", "pump", longLabel].map(repository),
 };
 
 const Message = UiSchema.TaggedEnum({ Closed: { created: Schema.Boolean } });
@@ -56,7 +58,12 @@ const Page = Html.component({
     created === null
       ? ProjectsFromRepositories(h, {
           props: { owner: "tester", snapshot: saved, groupId: h.props.groupId },
-          onEmit: { Created: () => Message.Closed({ created: true }), Cancelled: () => undefined },
+          onEmit: {
+            Created: () => Message.Closed({ created: true }),
+            Saving: () => undefined,
+            Refused: () => undefined,
+            Cancelled: () => undefined,
+          },
         })
       : h.p(created ? "Created" : "Cancelled"),
 });
@@ -117,7 +124,7 @@ test(
 
       assert.match(
         play.root.all(HtmlLocator.role("listitem")).map((item) => Locator.textOf(item)),
-        [/^pump1 session/, /^pond12 sessions/, /^lamp$/],
+        [/^pump1 session/, /^pond12 sessions/, /^lampNo sessions$/, /kettleNo sessions$/],
       );
 
       yield* play.click(checkbox(/pond/));
@@ -157,9 +164,24 @@ test(
           ),
         )
         .toExist();
-      yield* play.click(button("Create project"));
+      assert.equal(play.root.get(checkbox(/pond/)).attrs?.disabled, "");
+      assert.equal(play.root.get(HtmlLocator.role("combobox")).attrs?.disabled, "");
+      yield* play.click(button("Try again"));
       yield* play.expect(Locator.text("Created")).toExist();
       assert.deepEqual(commands.slice(2), commands.slice(0, 2));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a repository with a very long name still becomes a project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, commands } = yield* openPage(null);
+      yield* play.click(checkbox(/kettle/));
+      yield* play.click(button("Create project"));
+      yield* play.expect(Locator.text("Created")).toExist();
+      assert.match(commands[0], { _tag: "Create", name: longLabel.slice(-100) });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -14,6 +14,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
+import { testSessionHub } from "../sessions/testSessions.ts";
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
 import { other, projectId, snapshot } from "./testProjects.ts";
@@ -700,6 +701,73 @@ test(
       yield* play.expect(button("Create project")).toExist();
       assert(!play.root.query(Locator.text("No projects match.")));
       assert(!play.root.query(Locator.text("0 projects found")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "creating several projects keeps its dialog open until the hub answers, and a lost reply can be retried",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const pump = { key: "remote:example.test/pump", label: "pump" };
+
+      const state = yield* SubscriptionRef.make<Snapshot>({
+        ...snapshot,
+        projects: [],
+        repositories: [pump],
+      });
+
+      const replied = yield* Deferred.make<void>();
+      const links: Array<ProjectCommand> = [];
+      const { request } = yield* testSessionHub;
+
+      const services = projectLayer({
+        request,
+        watch: () => SubscriptionRef.changes(state),
+        save: Effect.fnUntraced(function* (command) {
+          const { commandId, projectId: id } = command;
+
+          if (command._tag === "Link") {
+            links.push(command);
+            const { linkId, key, purpose } = command;
+            yield* SubscriptionRef.update(state, (data) => ({
+              ...data,
+              projects: [
+                {
+                  projectId: id,
+                  name: "pump",
+                  revision: 2,
+                  links: [{ linkId, key, purpose, revision: 1, copies: [] }],
+                  references: [],
+                },
+              ],
+            }));
+
+            if (links.length === 1) {
+              yield* Deferred.await(replied);
+
+              return yield* Effect.fail(new ProjectsUnavailable());
+            }
+          }
+
+          return { commandId, projectId: id, revision: 1, status: "Saved" as const };
+        }),
+      });
+
+      const { play } = yield* openPage(services, AppRoute.Projects());
+      const dialog = HtmlLocator.role("dialog", { name: "Create projects from repositories" });
+      yield* play.click(button("Create from repositories"));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /pump/ }));
+      yield* play.click(Locator.inside(dialog, button("Create project")));
+
+      assert.equal(play.root.get(button("Cancel")).attrs?.disabled, "");
+      assert(!play.root.query(button("Close")));
+
+      yield* Deferred.succeed(replied, undefined);
+      yield* play.click(button("Try again"));
+      yield* play.expect(Locator.text("Changes saved.")).toExist();
+      assert(!play.root.query(dialog));
+      assert.deepEqual(links[1], links[0]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -11,7 +11,7 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { Select } from "#/ui/Select.ts";
 import { RepositorySessions } from "@fleetfrog/protocol/dashboard/history";
-import { ProjectCommand } from "@fleetfrog/protocol/projects";
+import { nameLimit, ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import { icon as glyph } from "./directoryIcons.ts";
 import { Snapshot } from "./directoryModel.ts";
@@ -28,6 +28,11 @@ const NewProject = Schema.Struct({
   key: linked.key,
 });
 type NewProject = typeof NewProject.Type;
+
+const Batch = Schema.Struct({
+  groupId: Schema.NullOr(Schema.String),
+  projects: Schema.Array(NewProject),
+});
 
 const validKey = Schema.is(linked.key);
 const manyRepositories = 8;
@@ -51,7 +56,7 @@ const Message = UiSchema.TaggedEnum({
   Cancelled: {},
 });
 
-const Events = UiSchema.TaggedEnum({ Created: {}, Cancelled: {} });
+const Events = UiSchema.TaggedEnum({ Saving: {}, Refused: {}, Created: {}, Cancelled: {} });
 
 class WaitingSessions extends Query.Service<WaitingSessions>()("Projects/waitingSessions", {
   args: { owner: Schema.String },
@@ -92,11 +97,7 @@ const create = Effect.fnUntraced(function* (
 });
 
 export class CreateProjects extends Command.Service<CreateProjects>()("Projects/createSeveral", {
-  args: {
-    owner: Schema.String,
-    groupId: Schema.NullOr(Schema.String),
-    projects: Schema.Array(NewProject),
-  },
+  args: { owner: Schema.String, ...Batch.fields },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
@@ -145,7 +146,7 @@ export const ProjectsFromRepositories = Html.component({
     search: Schema.String,
     chosen: Schema.Array(NewProject),
     groupId: Schema.NullOr(Schema.String),
-    saving: Schema.Boolean,
+    submitted: Schema.NullOr(Batch),
     problem: Schema.NullOr(Schema.String),
   }),
   message: Message,
@@ -160,7 +161,7 @@ export const ProjectsFromRepositories = Html.component({
         search: "",
         chosen: [],
         groupId: $.props.groupId,
-        saving: false,
+        submitted: null,
         problem: null,
       }).run(HtmlCommand.focus(listRef, () => Component.noop)),
     update: {
@@ -174,7 +175,7 @@ export const ProjectsFromRepositories = Html.component({
                 ...$.model.chosen,
                 {
                   key,
-                  name,
+                  name: name.trim().slice(-nameLimit).trim(),
                   projectId: SecureRandom.uuidV4Unsafe(),
                   commandId: SecureRandom.uuidV4Unsafe(),
                   linkId: SecureRandom.uuidV4Unsafe(),
@@ -186,27 +187,35 @@ export const ProjectsFromRepositories = Html.component({
       ChoseGroup: ($, { groupId }) => $.evolve({ groupId }),
       Submitted: ($) => {
         const { owner, snapshot } = $.props;
-        const { chosen, groupId, saving } = $.model;
-        const waiting = new Set(repositoriesWithoutProject(snapshot).map(({ key }) => key));
-        const projects = chosen.filter(({ key }) => waiting.has(key));
+        const { chosen, groupId, submitted, problem } = $.model;
 
-        if (saving) {
+        if (submitted !== null && problem === null) {
           return $.model;
         }
 
-        return projects.length === 0
+        const waiting = new Set(repositoriesWithoutProject(snapshot).map(({ key }) => key));
+
+        const batch = submitted ?? {
+          groupId,
+          projects: chosen.filter(({ key }) => waiting.has(key)),
+        };
+
+        return batch.projects.length === 0
           ? $.evolve({ problem: "Choose at least one repository." }).run(
               HtmlCommand.focus(listRef, () => Component.noop),
             )
-          : $.evolve({ saving: true, problem: null }).run(
-              CreateProjects.make({ owner, groupId, projects }),
-            );
+          : $.evolve({ submitted: batch, problem: null })
+              .emit(Events.Saving())
+              .run(CreateProjects.make({ owner, ...batch }));
       },
       Created: ($) => $.emit(Events.Created()),
-      Refused: ($, { reason }) => $.evolve({ saving: false, problem: refusals[reason] }),
+      Refused: ($, { reason }) => $.evolve({ problem: refusals[reason] }).emit(Events.Refused()),
       Cancelled: ($) => $.emit(Events.Cancelled()),
     },
-    view: (h, { search, chosen, groupId, saving, problem }) => {
+    view: (h, { search, chosen, groupId, submitted, problem }) => {
+      const locked = submitted !== null;
+      const saving = locked && problem === null;
+      const retry = saving ? "Creating…" : "Try again";
       const { snapshot } = h.props;
       const { waiting } = h.queries;
       const { groups } = snapshot.directory;
@@ -252,7 +261,7 @@ export const ProjectsFromRepositories = Html.component({
                     .class("py-8 text-center text-ink-muted")
                     .children("Loading repositories…")
                 : h.div.class("overflow-hidden rounded-md border border-line").children(
-                    repositories.length > manyRepositories &&
+                    (repositories.length > manyRepositories || search !== "") &&
                       h.label.class("flex items-center gap-2 border-b border-line px-3").children(
                         glyph(h, "search"),
                         h.input
@@ -288,7 +297,7 @@ export const ProjectsFromRepositories = Html.component({
                                 h.input
                                   .attr("type", "checkbox")
                                   .class("size-4 shrink-0 accent-accent")
-                                  .disabled(saving)
+                                  .disabled(locked)
                                   .checked(isChosen(key))
                                   .on("change", ({ checked }) =>
                                     Message.Checked({ key, name: label, checked }),
@@ -296,14 +305,18 @@ export const ProjectsFromRepositories = Html.component({
                                 h.span
                                   .class("min-w-0 flex-1 font-medium wrap-anywhere")
                                   .children(label),
-                                history !== undefined &&
+                                AsyncResult.isSuccess(waiting) &&
                                   h.span
                                     .class("shrink-0 text-end text-ink-muted tabular-nums")
                                     .children(
                                       h.span
                                         .class("block")
-                                        .children(plural(history.sessions, "session")),
-                                      history.activeAt !== null &&
+                                        .children(
+                                          history
+                                            ? plural(history.sessions, "session")
+                                            : "No sessions",
+                                        ),
+                                      history?.activeAt &&
                                         h.span.class("block text-xs").children(
                                           RelativeTime(h, {
                                             key,
@@ -338,7 +351,7 @@ export const ProjectsFromRepositories = Html.component({
               Select(h, {
                 className: "mt-1",
                 element: h.select
-                  .disabled(saving)
+                  .disabled(locked)
                   .value(groupId ?? "")
                   .on("change", ({ value }) => Message.ChoseGroup({ groupId: value || null })),
                 children: [
@@ -351,15 +364,13 @@ export const ProjectsFromRepositories = Html.component({
             ),
           h.p.attr("role", "status").class("text-danger empty:sr-only").children(problem),
           h.div.class("flex flex-wrap justify-end gap-2").children(
-            Button(h, { onPress: Message.Cancelled() }).children("Cancel"),
+            Button(h, { disabled: saving, onPress: Message.Cancelled() }).children("Cancel"),
             Button(h, {
               type: "submit",
               tone: "primary",
               disabled: saving,
               focusableWhenDisabled: true,
-            }).children(
-              saving ? "Creating…" : count > 1 ? `Create ${count} projects` : "Create project",
-            ),
+            }).children(locked ? retry : count > 1 ? `Create ${count} projects` : "Create project"),
           ),
         );
     },

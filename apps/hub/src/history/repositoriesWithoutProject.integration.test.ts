@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
+
 import { Effect } from "effect";
 import { assert, test } from "ubqtest";
 
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { sessionLibrary } from "./testSessions.ts";
@@ -8,6 +11,7 @@ import { sessionLibrary } from "./testSessions.ts";
 const read = { _tag: "RepositoriesWithoutProject" };
 const pump = "remote:example.test/pump";
 const lamp = "remote:example.test/lamp";
+const missing = SessionId.make(randomUUID());
 
 test(
   "an owner sees which repositories have sessions without a project, latest first",
@@ -18,7 +22,7 @@ test(
       const [main] = yield* record([
         { project: null, repository: pump, at: "2026-09-01T00:00:00Z" },
         { project: null, repository: pump, at: "2026-09-02T00:00:00Z" },
-        { project: null, repository: lamp, at: "2026-09-03T00:00:00Z" },
+        { project: null, repository: lamp, at: "2026-09-03T00:00:00Z", parent: missing },
         { project: null, repository: null, at: "2026-09-04T00:00:00Z" },
         { repository: pump, at: "2026-09-05T00:00:00Z" },
       ]);

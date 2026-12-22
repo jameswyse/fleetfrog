@@ -113,6 +113,8 @@ export const Message = UiSchema.TaggedEnum({
   ToggledManagement: {},
   Opened: { page: Page, projectId: Schema.optionalKey(Schema.String) },
   Cancelled: {},
+  CreatingSeveral: {},
+  RefusedSeveral: {},
   CreatedSeveral: {},
   Submitted: { submission: Submission },
   ChangedFeedback: { edit: Feedback },

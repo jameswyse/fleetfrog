@@ -174,6 +174,8 @@ export const Projects = Html.component({
 
         return $.props.route._tag === "Project" ? next.run(focusProject) : next;
       },
+      CreatingSeveral: ($) => $.evolve({ edit: Edit.Saving() }),
+      RefusedSeveral: ($) => $.evolve({ edit: Edit.Idle() }),
       CreatedSeveral: ($) => $.evolve({ ...closed, edit: Edit.Saved() }),
       ToggledManagement: ($) =>
         $.evolve({ ...closed, managing: !$.model.managing }).run(focusProject),

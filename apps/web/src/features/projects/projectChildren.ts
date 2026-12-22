@@ -13,6 +13,13 @@ import { ReferenceEditor } from "./ReferenceEditor.ts";
 import { RepositoryEditor } from "./RepositoryEditor.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 
+const severalMessages = {
+  Saving: Message.CreatingSeveral(),
+  Refused: Message.RefusedSeveral(),
+  Created: Message.CreatedSeveral(),
+  Cancelled: Message.Cancelled(),
+};
+
 export function projectChildren(
   model: Model,
   { owner, route }: { owner: string; route: ProjectsRoute },
@@ -71,8 +78,7 @@ export function projectChildren(
       snapshot !== null &&
       Component.child(ProjectsFromRepositories, {
         props: { owner, snapshot, groupId: page.groupId },
-        onEmit: (event) =>
-          event._tag === "Created" ? Message.CreatedSeveral() : Message.Cancelled(),
+        onEmit: ({ _tag }) => severalMessages[_tag],
       }),
     reference:
       page._tag === "Reference" &&

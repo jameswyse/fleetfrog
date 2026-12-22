@@ -69,12 +69,15 @@ const decodeMatched = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId })),
 );
 
+const hasParent = (sql: SqlClient.SqlClient) =>
+  sql`exists(select 1 from history_sessions p
+    where p.owner=h.owner and p.session=h.parent and not p.purged)`;
+
 const match = Effect.fnUntraced(function* (owner: UserId, session?: typeof SessionId.Type) {
   const sql = yield* SqlClient.SqlClient;
 
   const matchable = sql`h.owner=${owner} and not h.purged and h.assigned_project is null
-    and not exists(select 1 from history_sessions p
-      where p.owner=h.owner and p.session=h.parent and not p.purged)
+    and not ${hasParent(sql)}
     ${session ? sql`and h.session=${session}` : sql``}`;
 
   const places = yield* sql`select distinct h.machine,h.folder,h.repository,h.project
@@ -131,8 +134,8 @@ export const repositoriesWithoutProject = Effect.fn("History.repositoriesWithout
 
     return yield* sql`select repository,count(*)::integer as sessions,
         ${isoTime(sql, sql`max(active_at)`)} as "activeAt"
-      from retained_history_sessions
-      where owner=${owner} and project is null and parent is null and repository is not null
+      from retained_history_sessions h
+      where owner=${owner} and project is null and repository is not null and not ${hasParent(sql)}
       group by repository order by max(active_at) desc nulls last,repository`.pipe(
       Effect.flatMap(decodeRepositories),
     );
