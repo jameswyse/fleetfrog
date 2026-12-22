@@ -74,6 +74,8 @@ read -r -p 'Session ID: ' session
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 ```
 
+Only the first page of `history-session` includes `usage` for the whole session. Leave out `--from` and `--offset` to get it. Add `input`, `cacheRead`, `cacheWrite` and `output` for the total. Input excludes cache reads and writes. Output includes reasoning. Use `history-usage` for totals across sessions so a response copied into a fork counts once.
+
 Run `fleetfrog-cli plan-limits` or use the `plan-limits` MCP tool to see the latest reading for each account from the past week. Filter with `--agent codex` or `--agent claude-code`. Check `ageSeconds` before relying on `usedPercent`. If the provider gives a reset time, `resetsAt` shows it in UTC. Account numbers distinguish accounts within one result and can change between calls.
 
 With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.

@@ -67,6 +67,7 @@ export const AppRoute = Route.union({
   Home: Route.make("/"),
   Repositories: Route.make("/repos", {
     search: {
+      mode: Schema.optionalKey(Schema.Literals(["activity", "usage"])),
       filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync"])),
       q: Schema.optionalKey(searchText),
       repo: Schema.optionalKey(RepositoryKey),

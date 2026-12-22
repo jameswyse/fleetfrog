@@ -84,12 +84,22 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Sessions
 
-- **Better titles and lineage for sessions.** Many sessions are subagents, or were started by another agent or app, so their titles are the first line of a machine-written prompt, such as `[T3 Code: the agent in T3 thread "…" sent this message, not the user.]`. The list should read like a list of work: a useful title for each session, the ones you started first, and the ones they started beneath them. Look at skipping wrappers that apps add to a prompt, using the titles Claude Code and Codex save for their own sessions, working out which session started another from what both files record, and hiding or grouping subagents by default. T3 Code has good titles for its own threads and a supported command line that lists them, but FleetFrog should read well without it, so treat any app's titles as an optional extra behind one small interface.
+- **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
+- **OpenTelemetry.** Claude Code and Codex can export retries, approval waits and time to first response, but only after a settings change on each machine. Rely on the files agents already write, and accept telemetry only from people who already run it.
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
+
+## Integrations
+
+Sources beyond the files agents write, to fill in what those files leave out. Look at them together, because each needs an account or a token, and the same answers about where credentials live, who can see the result and how it's matched to a session, project or machine.
+
+- **Provider accounts.** Usage and billing from OpenAI, Anthropic, xAI and Fireworks, to compare the estimated cost with what was charged and to cover work done away from a paired machine. These report totals by day, key or model, so they can't all be tied to a session.
+- **Older Grok Build usage.** Grok Build, which replaced Cursor, records each session's models and tokens on the machine only since October 2026. Anything earlier is in the Cursor account.
+- **T3 Code.** Its own thread titles, through its MCP server or command line. Never its database. FleetFrog should read well without it, so any app's titles are an optional extra behind one small interface.
+- **Jev.** Its API could label or summarise sessions, beside the uses under [Tidying with Jev](#tidying-with-jev).
 
 ## Networking and platforms
 

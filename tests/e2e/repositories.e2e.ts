@@ -18,6 +18,7 @@ test("[deterministic] search and changes filters show the matching repositories"
   const table = screen.getByRole("table");
 
   await expect(table).toContainText("clean-project");
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await screen.getByRole("searchbox", { name: "Search repositories" }).fill("dirty-project");
   await expect(table.getByRole("row")).toHaveCount(2);
   await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();

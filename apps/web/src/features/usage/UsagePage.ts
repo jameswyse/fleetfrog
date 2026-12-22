@@ -7,7 +7,6 @@ import { ChartNoAxesColumn } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
-import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -27,6 +26,7 @@ import { TopSessions } from "./TopSessions.ts";
 import { UsageChart } from "./UsageChart.ts";
 import {
   agentName,
+  UsageAgentIcon,
   amountText,
   countingText,
   describeDays,
@@ -448,10 +448,7 @@ export const UsageView = Html.component({
                       .children(
                         h.span
                           .class("flex items-center gap-2 font-medium whitespace-nowrap")
-                          .children(
-                            AgentIcon(h, agent.id === "claude-code" ? agent.id : "codex"),
-                            agentName(agent.id),
-                          ),
+                          .children(UsageAgentIcon(h, agent.id, "size-4"), agentName(agent.id)),
                         h.span
                           .class("font-semibold tabular-nums")
                           .children(amountText(measure, amountOf(measure, agent), "compact")),

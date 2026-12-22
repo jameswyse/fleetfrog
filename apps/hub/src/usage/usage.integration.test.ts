@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect, Record } from "effect";
+import { Array, Effect, Logger, Record } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { NativeSessionId, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { hubSessionId } from "../history/historyIngest.ts";
 import { lockHistory } from "../history/lockHistory.ts";
@@ -783,6 +783,105 @@ test(
       }).pipe(Effect.provide(database));
 
       assert.match(yield* readTokens(hub, hub.reader.client), [{ input: 30, output: 7 }]);
+    }),
+  ),
+);
+
+test(
+  "an unreadable usage event leaves only its session waiting and a later pass retries it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, position, claude, reader, database, usageCounter } = yield* setup;
+
+      const session = hubSessionId(claude.tool, {
+        ...claude,
+        session: NativeSessionId.make(claude.session),
+      });
+
+      const at = "2026-06-03T10:00:00Z";
+
+      const batch = {
+        ...claude,
+        position,
+        target: 2,
+        pieces: [header, response("shared", at, 3548)],
+      };
+
+      yield* history.append(machineId, batch);
+      yield* history.append(machineId, {
+        ...batch,
+        session: randomUUID(),
+        pieces: [header, response("shared", at, 16)],
+      });
+      yield* usageCounter.countStale;
+
+      yield* history.append(machineId, { ...batch, pieces: [header, response("shared", at, 42)] });
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_events set details='{"model":"private-model"}'
+          where session=${session} and kind='usage'`,
+      ).pipe(Effect.provide(database));
+
+      const logs: string[] = [];
+      const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
+      yield* usageCounter.countStale.pipe(Effect.provide(logger));
+      yield* usageCounter.countStale.pipe(Effect.provide(logger));
+      assert.equal(logs.filter((entry) => entry.includes(session)).length, 1);
+      assert(!logs.join("").includes("private-model"));
+      assert.match(yield* reader.client("Usage", usageRead), {
+        total: { sessions: 1, output: 16 },
+        uncounted: 1,
+      });
+
+      yield* history.append(machineId, batch);
+      yield* usageCounter.countStale;
+      assert.match(yield* reader.client("Usage", usageRead), {
+        total: { sessions: 1, output: 3548 },
+        uncounted: 0,
+      });
+    }),
+  ),
+);
+
+test(
+  "responses outside the supported years use a valid time in the session",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const report = yield* costs([
+        response("early", "0000-01-01T00:00:00.000Z", 1),
+        response("dated", "2026-06-03T10:00:00Z", 2),
+        response("late", "+012345-01-01T00:00:00.000Z", 4),
+        response("rollover", "9999-12-31T24:00:00.000Z", 8),
+      ]);
+
+      assert.match(report, { total: { sessions: 1, output: 15 }, uncounted: 0 });
+    }),
+  ),
+);
+
+test(
+  "a missing events table fails the pass without hiding a later decoding error",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, position, key, database, usageCounter } = yield* setup;
+      yield* history.append(machineId, { ...key, position, target: 2, pieces: [header, usage] });
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`alter table history_events rename to unavailable_events`;
+        yield* sql`update history_sessions set counted_chain=null`;
+      }).pipe(Effect.provide(database));
+      assert.equal((yield* Effect.flip(usageCounter.countStale))._tag, "SqlError");
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`alter table unavailable_events rename to history_events`;
+        yield* sql`update history_events set details='{}' where kind='usage'`;
+      }).pipe(Effect.provide(database));
+
+      const logs: string[] = [];
+      const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
+      yield* usageCounter.countStale.pipe(Effect.provide(logger));
+      assert(logs.some((entry) => entry.includes(key.session) && entry.includes("SchemaError")));
     }),
   ),
 );

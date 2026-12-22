@@ -24,7 +24,7 @@ const recentlyActive = 5;
 const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
 const decodeCounts = Schema.decodeUnknownEffect(SessionCounts);
 
-function listed(
+export function listed(
   sql: SqlClient.SqlClient,
   reader: HistoryReader,
   { from, to, subagents }: Pick<Counts, "from" | "to" | "subagents">,

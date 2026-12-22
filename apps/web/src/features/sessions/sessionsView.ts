@@ -1,5 +1,6 @@
 import { Array, DateTime, Option, Schema } from "effect";
 
+import { agentNames } from "#/ui/agentNames.ts";
 import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -19,11 +20,6 @@ type Rows = ReadonlyArray<Pick<Counted, "project" | "machine" | "tool" | "sessio
 type Row = Rows[number];
 
 export type SessionSearch = Extract<AppRoute, { _tag: "Sessions" }>["search"];
-
-export const agentNames = { "claude-code": "Claude Code", codex: "Codex" } satisfies Record<
-  HistoryTool,
-  string
->;
 
 export interface SessionProject {
   readonly id: string | null;
