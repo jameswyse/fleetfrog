@@ -339,7 +339,7 @@ export const SessionOptions = Html.component({
               h.div
                 .class(menuDivider)
                 .children(
-                  session.parent === null &&
+                  session.startedBy?.kind !== "subagent" &&
                     destinations.length > 0 &&
                     MenuItem(
                       h,

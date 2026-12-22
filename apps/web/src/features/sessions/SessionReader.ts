@@ -2,7 +2,7 @@ import { DateTime, Effect, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
+import { ArrowLeft, ChevronDown, ChevronRight, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
@@ -16,11 +16,13 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { defaultSessionsView } from "@fleetfrog/protocol/domain/preferences";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { describeCost } from "../usage/usageLabels.ts";
-import { conversationEvent, conversationTurn, timeOf } from "./conversation.ts";
+import { conversationEvent, conversationTurn } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
 import { SessionOptions } from "./SessionOptions.ts";
@@ -37,11 +39,20 @@ import {
   Today,
 } from "./sessionQueries.ts";
 import { incompleteNote, projectLabel } from "./sessionRow.ts";
-import { instant, machineName, projectOf, sessionTitle } from "./sessionsView.ts";
+import {
+  instant,
+  machineName,
+  projectOf,
+  sessionTitle,
+  startDay,
+  starterText,
+} from "./sessionsView.ts";
+import { OpenedSessions, StartedSessions, toggleOpened } from "./SessionTree.ts";
 import { anchorOf, promptAt, sessionTurns, startFor } from "./sessionTurns.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
-import type { ConversationPage } from "@fleetfrog/protocol/domain/history";
+import type { ConversationPage, StartedBy } from "@fleetfrog/protocol/domain/history";
+import type { SessionsView } from "@fleetfrog/protocol/domain/preferences";
 
 export const SessionRoute = AppRoute.subset(["Session"]);
 export type SessionRoute = typeof SessionRoute.Type;
@@ -54,6 +65,7 @@ const Message = UiSchema.TaggedEnum({
   ChangedPlace: {},
   RequestedMore: {},
   ToggledPrompts: {},
+  ToggledSession: { session: SessionId },
   Retried: {},
   Moved: {},
   Outdated: {},
@@ -79,6 +91,35 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
 
 const pageTool =
   "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
+
+const startedView = {
+  ...defaultSessionsView,
+  hiddenColumns: ["project", "prompts", "active"],
+} satisfies SessionsView;
+
+function starterLine<M>(h: Html.H<M>, startedBy: StartedBy) {
+  const { kind, session } = startedBy;
+
+  if (session === null) {
+    return h.p
+      .class("text-[0.8125rem] text-ink-muted")
+      .children(
+        kind === "subagent"
+          ? "Subagent. FleetFrog doesn’t have the session that started it."
+          : "Started by another agent. FleetFrog can’t tell which session.",
+      );
+  }
+
+  return h.a
+    .attr("href", AppRoute.Session.href({ params: { session } }))
+    .class(
+      "flex w-fit max-w-full items-center gap-1.5 text-[0.8125rem] font-medium text-accent-text hover:underline",
+    )
+    .children(
+      Icon(h, CornerLeftUp, "size-3.5 shrink-0 rtl:-scale-x-100"),
+      h.span.attr("dir", "auto").class("truncate").children(starterText(startedBy)),
+    );
+}
 
 interface Conversation {
   readonly pages: ReadonlyArray<typeof ConversationPage.Type>;
@@ -138,6 +179,7 @@ export const SessionReader = Html.component({
     locating: Schema.Boolean,
     keepFocus: Schema.Boolean,
     listed: Schema.Boolean,
+    opened: OpenedSessions,
     refused: Schema.Boolean,
     notice: Schema.String,
   }),
@@ -185,6 +227,7 @@ export const SessionReader = Html.component({
       locating: props.route.search.at !== undefined,
       keepFocus: false,
       listed: false,
+      opened: [],
       refused: false,
       notice: "",
     }),
@@ -282,6 +325,8 @@ export const SessionReader = Html.component({
       },
       RequestedMore: ($) => $.loadMore("conversation"),
       ToggledPrompts: ($) => $.evolve({ listed: !$.model.listed }),
+      ToggledSession: ($, { session }) =>
+        $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       Retried: ($) => $.run(refreshReader.make({})),
       Moved: ($) =>
         $.evolve({ notice: "Session moved with its token counts." }).run(
@@ -295,7 +340,7 @@ export const SessionReader = Html.component({
           refreshSessions.make({}),
         ),
     },
-    view: (h, { start, listed, refused, notice }) => {
+    view: (h, { start, listed, opened, refused, notice }) => {
       const { owner, purges, route, overview, text } = h.props;
       const { sessions, projects } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
@@ -305,6 +350,7 @@ export const SessionReader = Html.component({
       const { at } = route.search;
       const back = AppRoute.print(overview);
       const phrase = Redacted.value(text).trim();
+      const startedOpen = opened.includes(id);
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = refused ? new Denied() : failureOf(outlined, conversation);
 
@@ -424,7 +470,7 @@ export const SessionReader = Html.component({
         tokens === null
           ? null
           : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
-        cost === null ? null : describeCost(cost, { withSubagents: subagents.length > 0 }),
+        cost === null ? null : describeCost(cost, { withSubagents: subagents > 0 }),
         matchedProject === null || matchedProject === session.project
           ? null
           : `Matched to ${projectOf(places, matchedProject).name}`,
@@ -508,16 +554,7 @@ export const SessionReader = Html.component({
             .children(
               h.div.class("flex items-start gap-3").children(
                 h.div.class("min-w-0 flex-1 space-y-1.5").children(
-                  session.parent !== null &&
-                    h.a
-                      .attr("href", AppRoute.Session.href({ params: { session: session.parent } }))
-                      .class(
-                        "inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-accent-text hover:underline",
-                      )
-                      .children(
-                        Icon(h, CornerLeftUp, "size-3.5"),
-                        "Subagent. Open the session that started it",
-                      ),
+                  session.startedBy !== null && starterLine(h, session.startedBy),
                   h.h1
                     .ref(heading)
                     .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
@@ -609,34 +646,53 @@ export const SessionReader = Html.component({
                     hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
                   ),
             ),
-          subagents.length > 0 &&
-            h.details
-              .key("subagents")
-              .class("rounded-lg border border-line bg-surface")
+          session.started > 0 &&
+            h.section
+              .key("started")
+              .class("@container overflow-hidden rounded-xl border border-line bg-surface")
               .children(
-                h.summary
-                  .class("cursor-pointer px-4 py-2.5 font-medium")
-                  .children(plural(subagents.length, "subagent")),
-                h.ul.class("border-t border-line p-1").children(
-                  subagents.map((item) =>
-                    h.li.key(item.session).children(
-                      h.a
-                        .attr("href", AppRoute.Session.href({ params: { session: item.session } }))
-                        .class(
-                          "flex min-h-9 items-center gap-3 rounded-md px-3 hover:bg-surface-raised",
-                        )
-                        .children(
-                          h.span
-                            .attr("dir", "auto")
-                            .class("min-w-0 flex-1 truncate")
-                            .children(sessionTitle(item)),
-                          h.span
-                            .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-                            .children(timeOf(h, item.startedAt)),
-                        ),
+                h.h2.class("text-sm font-medium").children(
+                  h.button
+                    .attrs({
+                      type: "button",
+                      "aria-expanded": startedOpen ? "true" : "false",
+                      "aria-controls": startedOpen ? `started-${id}` : undefined,
+                    })
+                    .on("click", Message.ToggledSession({ session: id }))
+                    .class(
+                      "flex min-h-10 w-full items-center gap-2.5 px-4 text-start hover:bg-surface-raised focus-visible:-outline-offset-2 @min-[68rem]:px-6",
+                    )
+                    .children(
+                      Icon(
+                        h,
+                        ChevronRight,
+                        "size-4.5 shrink-0 text-ink-muted " +
+                          (startedOpen ? "rotate-90" : "rtl:-scale-x-100"),
+                      ),
+                      `Started ${plural(session.started, "session")}`,
                     ),
-                  ),
                 ),
+                startedOpen &&
+                  StartedSessions(h, {
+                    key: id,
+                    props: {
+                      owner,
+                      purges,
+                      session: id,
+                      expected: session.started,
+                      filter: {},
+                      view: startedView,
+                      depth: 1,
+                      date: AsyncResult.isSuccess(h.queries.day)
+                        ? startDay(session, h.queries.day.value.zone)
+                        : null,
+                      opened,
+                    },
+                    onEmit: {
+                      Toggled: ({ session: toggled }) =>
+                        Message.ToggledSession({ session: toggled }),
+                    },
+                  }),
               ),
           start !== null &&
             start > 0 &&

@@ -10,12 +10,16 @@ const scheduleNote =
 
 const delegatedRole = /^Act as the [a-z_-]{1,40} sub-agent for this task\.\n\n\s*/;
 
-const ownThread: Readonly<Record<string, RegExp>> = {
-  orchestrator_capabilities:
+const currentThread = /"currentThreadId":\s*"([^"\\]{1,200})"/;
+
+const ownThread = new Map([
+  [
+    "orchestrator_capabilities",
     /"parentThreadId":\s*"([^"\\]{1,200})",\s*"inheritedProviderInstanceId"/,
-  t3_thread_list: /"currentThreadId":\s*"([^"\\]{1,200})"/,
-  t3_thread_search: /"currentThreadId":\s*"([^"\\]{1,200})"/,
-};
+  ],
+  ["t3_thread_list", currentThread],
+  ["t3_thread_search", currentThread],
+]);
 
 const updatedThread = /"threadId":\s*"([^"\\]{1,200})",\s*"action"/;
 const namesThread = /\bthreadId\b["']?\s*[:,}]/;
@@ -24,10 +28,11 @@ const givenTitle = /\btitle["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'([^'\\\n]*)'|`(
 const decodeQuoted = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
 
 function readTitle(input: string) {
-  const [, quoted, ...plain] = givenTitle.exec(input) ?? [];
+  const found = givenTitle.exec(input);
+  const quoted = found?.[1];
 
   return quoted === undefined
-    ? (plain.find((title) => title !== undefined) ?? null)
+    ? (found?.[2] ?? found?.[3] ?? null)
     : Option.getOrNull(decodeQuoted(`"${quoted}"`));
 }
 
@@ -49,7 +54,7 @@ export const t3Code: SessionApp = {
   },
   readCall: ({ tool, input, result }) => {
     if (tool !== "t3_thread_update") {
-      return { thread: ownThread[tool]?.exec(result)?.[1] ?? null, title: null };
+      return { thread: ownThread.get(tool)?.exec(result)?.[1] ?? null, title: null };
     }
 
     return input === null || namesThread.test(input)

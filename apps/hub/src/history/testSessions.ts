@@ -52,7 +52,7 @@ export const sessionLibrary = Effect.gen(function* () {
 
     const saved = Array.map(sessions, (session) => {
       const id = SessionId.make(randomUUID());
-      const { owner = account.owner, at = null, events = [], parent = null } = session;
+      const { owner: holder = account.owner, at = null, events = [], parent = null } = session;
 
       const all = decodeEvents(
         [{ kind: "session", body: "/pond", at }, ...events].map((event) =>
@@ -65,7 +65,7 @@ export const sessionLibrary = Effect.gen(function* () {
       return {
         id,
         header: {
-          owner,
+          owner: holder,
           session: id,
           project: session.project === undefined ? project : session.project,
           machine: session.machine ?? workshop,
@@ -83,7 +83,7 @@ export const sessionLibrary = Effect.gen(function* () {
           reply,
         },
         events: all.map((event, ordinal) => ({
-          owner,
+          owner: holder,
           session: id,
           ordinal,
           kind: event.kind,

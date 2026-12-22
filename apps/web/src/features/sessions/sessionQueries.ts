@@ -31,7 +31,7 @@ export const SessionFilter = Schema.Struct({
   projects: listed.projects,
   machines: listed.machines,
   tools: listed.tools,
-  subagents: listed.subagents,
+  startedBy: listed.startedBy,
   from: listed.from,
   to: listed.to,
 });
@@ -123,13 +123,7 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
 
 export class CountSessions extends Query.Service<CountSessions>()("Sessions/counts", {
   ...options,
-  args: {
-    ...reader,
-    text: SearchText,
-    from: listed.from,
-    to: listed.to,
-    subagents: listed.subagents,
-  },
+  args: { ...reader, text: SearchText, from: listed.from, to: listed.to },
   success: SessionCounts,
   refetchInterval: (result, { text }) =>
     isSearchable(text) && AsyncResult.isSuccess(result) ? undefined : "30 seconds",

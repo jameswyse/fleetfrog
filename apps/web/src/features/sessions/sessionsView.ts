@@ -9,7 +9,12 @@ import { projectTitle } from "../projects/projectLabels.ts";
 import { startedBetween } from "./sessionDates.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
-import type { HistoryTool, ListedSession, SessionCounts } from "@fleetfrog/protocol/domain/history";
+import type {
+  HistoryTool,
+  ListedSession,
+  SessionCounts,
+  StartedBy,
+} from "@fleetfrog/protocol/domain/history";
 
 import type { Group } from "../groups/groupCommands.ts";
 import type { Snapshot } from "../projects/directoryModel.ts";
@@ -243,16 +248,30 @@ export function startOf({ startedAt }: Pick<ListedSession, "startedAt">) {
   return instant(startedAt);
 }
 
+export function startDay(session: Pick<ListedSession, "startedAt">, zone: DateTime.TimeZone) {
+  const at = startOf(session);
+
+  return at === null ? null : calendarDay(at, zone);
+}
+
 export function sessionTitle({ title }: Pick<ListedSession, "title">) {
   return title?.trim() || "No opening prompt";
 }
 
-export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Day) {
-  const days = Map.groupBy(sessions, (session) => {
-    const at = startOf(session);
+export function starterText({ kind, session, title }: StartedBy) {
+  if (session === null) {
+    return kind === "subagent"
+      ? "Subagent of a session FleetFrog doesn’t have"
+      : "Started by another agent";
+  }
 
-    return at === null ? null : calendarDay(at, zone);
-  });
+  const starter = title?.trim() || "a session with no opening prompt";
+
+  return kind === "subagent" ? `Subagent of ${starter}` : `Started by ${starter}`;
+}
+
+export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Day) {
+  const days = Map.groupBy(sessions, (session) => startDay(session, zone));
 
   return [...days].map(([date, items]) => ({ date, items }));
 }

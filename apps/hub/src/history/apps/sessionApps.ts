@@ -27,7 +27,7 @@ const offeredTools = apps.flatMap((app) =>
     tool,
     name: `mcp__${app.server}__${tool}`,
     scripted: new RegExp(
-      `mcp__${app.server.replaceAll("-", "_")}__${tool}\\s*\\(\\s*(\\{[^}]*\\})`,
+      `${RegExp.escape(`mcp__${app.server.replaceAll("-", "_")}__${tool}`)}\\s*\\(\\s*(\\{[^}]*\\})`,
       "g",
     ),
   })),

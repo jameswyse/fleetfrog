@@ -108,6 +108,7 @@ test(
 
 const family = Effect.gen(function* () {
   const hub = yield* sessionLibrary;
+
   const [parent] = yield* hub.record([
     { at: "2026-09-01T00:00:00Z", events: [{ kind: "user", body: "Fill the pond" }] },
   ]);

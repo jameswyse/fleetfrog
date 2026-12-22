@@ -20,8 +20,10 @@ const subagent = newId();
 const untouched = newId();
 
 const plugins = "<recommended_plugins>\n- pond\n</recommended_plugins>";
+
 const instructions =
   "# AGENTS.md instructions for /pond\n\n<INSTRUCTIONS>\nBe kind.\n</INSTRUCTIONS>";
+
 const environment = "<environment_context>\n<cwd>/pond</cwd>\n</environment_context>";
 
 const upgrade = upgradedTestDatabase(
@@ -49,6 +51,7 @@ const upgrade = upgradedTestDatabase(
       const [startedAt, activeAt] = minutes.map(
         (minute) => new Date(Date.UTC(2026, 8, 1, 0, minute)),
       );
+
       const prompts = events.filter(([kind]) => kind === "user").length;
 
       yield* sql`insert into history_sessions ${sql.insert({

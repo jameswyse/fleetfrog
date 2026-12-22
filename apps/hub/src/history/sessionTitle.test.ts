@@ -24,6 +24,7 @@ test("a title is the opening of the request, as whole sentences", () => {
     "Look at the [pump log](https://example.test/log) and\nexplain the gap":
       "Look at the pump log and explain the gap",
     "[$tidy](/skills/tidy/SKILL.md) the orchard notes": "$tidy the orchard notes",
+    "Paint the **north** shed": "Paint the north shed",
     "Wait...": "Wait...",
     "# Context from my IDE setup:\n\n## Open tabs:\n- pond.ts\n\n## My request for Codex:\nDrain the pond":
       "Drain the pond",

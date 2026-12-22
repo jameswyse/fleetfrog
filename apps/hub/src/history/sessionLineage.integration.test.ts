@@ -10,6 +10,8 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { common, header, line, setup } from "./testHistory.ts";
 import { sessionLibrary } from "./testSessions.ts";
 
+import type { Schema } from "effect";
+
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
 
@@ -172,6 +174,7 @@ test(
     Effect.gen(function* () {
       const { reader, record } = yield* sessionLibrary;
       const child = sentFrom("orchard", 40);
+
       const forkedLater = {
         ...inThread("orchard", 0, 90),
         events: [...threadCall("orchard"), response(60)],
@@ -391,8 +394,10 @@ test(
     Effect.gen(function* () {
       const { reader, record } = yield* sessionLibrary;
       const updated = (thread: string) => JSON.stringify({ threadId: thread, action: "updated" });
+
       const update = (input: string) =>
         `text(await tools.mcp__t3_code__t3_thread_update(${input}))`;
+
       const listed = JSON.stringify({ threads: [], currentThreadId: "listed" });
 
       const scripts = [
@@ -430,7 +435,7 @@ test(
     Effect.gen(function* () {
       const { history, machineId, key, position, reader, describer } = yield* setup;
       const { client } = reader;
-      const session = (event: object) => line({ ...common, ...event });
+      const session = (event: Schema.JsonObject) => line(Struct.assign(common, event));
       const sender = { ...key, session: randomUUID() };
       const child = { ...key, session: randomUUID() };
 
@@ -455,7 +460,7 @@ test(
       yield* upload(child, [
         header,
         ...(sentFrom("orchard", 10).events ?? []).map((event) =>
-          session({ at: time(10), ...event }),
+          session(Struct.assign({ at: time(10) }, event)),
         ),
       ]);
 

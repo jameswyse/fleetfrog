@@ -25,7 +25,7 @@ export function readableBy(
 export const visibleHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
   selected?: ReadonlyArray<string | null>,
-  session = "s",
+  session: string = "s",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { projects } = reader;

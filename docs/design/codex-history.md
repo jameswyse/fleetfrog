@@ -86,11 +86,11 @@ If an imported tool result contains Executor call references, the dashboard show
 
 ## Check the dashboard
 
-In Projects, select Orchard. Recent sessions shows the five that were active last. Choose Browse sessions to see them all. Sessions opens with Orchard as a filter. The list groups sessions by the day they started and shows each one's first prompt, latest reply, project, machine and agent. Reload the page or copy its address to keep the filters.
+In Projects, select Orchard. Recent sessions shows the five that were active last. Choose Browse sessions to see them all. Sessions opens with Orchard as a filter. The list groups sessions by the day they started and shows each one's title, latest reply, project, machine and agent. Reload the page or copy its address to keep the filters.
 
 Search for `result_50%/end.ts`. Search needs at least three characters. It ignores case and otherwise matches the exact text, including punctuation, in messages, tool calls and tool results. The search text stays out of the address and clears when you reload. Open the session. It opens at the first match with the tool call expanded. Use the arrows beside the match count to step between matches, and choose a prompt from the list to jump to it. Check the failing command, its output and the correction below it. Choose All sessions to return to the same search and filters.
 
-A subagent's session appears in the list only while you search. Otherwise open it from the session that started it.
+A session that started others shows how many. Open its row to list its subagents and the sessions it started through an app such as T3 Code. A search lists every match by itself and says which session started it. A session's own page links to the one that started it and lists what it started.
 
 The dashboard shows a session's total tokens in its header. The example contributes 120.
 
