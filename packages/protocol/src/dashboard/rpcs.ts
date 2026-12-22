@@ -243,6 +243,7 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) },
     error: MachineNotFound,
   }),
+  Rpc.make("ArrangeMachineGroups", { payload: { groupIds: Schema.Array(MachineGroupId) } }),
   Rpc.make("DeleteMachineGroup", { payload: { groupId: MachineGroupId } }),
   Rpc.make("ReadMachineReadings", {
     payload: { machineId: MachineId, range: ReadingRange },

@@ -17,6 +17,7 @@ export const FleetView = Schema.Struct({
   sort: Schema.NullOr(FleetSort),
   compact: Schema.Boolean,
   grouped: Schema.Boolean,
+  hideEmptyGroups: Schema.Boolean,
   hiddenColumns: Schema.Array(FleetColumn),
 });
 export type FleetView = typeof FleetView.Type;
@@ -25,6 +26,7 @@ export const defaultFleetView: FleetView = {
   sort: null,
   compact: false,
   grouped: true,
+  hideEmptyGroups: false,
   hiddenColumns: [],
 };
 

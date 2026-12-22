@@ -9,7 +9,6 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
-import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
 
 import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
@@ -17,14 +16,7 @@ import { ReadMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { pointNear, ReadingMetric, readingMetrics, readingSeries } from "./readingSeries.ts";
-import {
-  describeProcessorCount,
-  formatDiskSize,
-  formatLoad,
-  formatMemory,
-  formatMemoryInUse,
-  percent,
-} from "./systemFormat.ts";
+import { describeReadingAmount, formatDiskSize, formatLoad, percent } from "./systemFormat.ts";
 
 import type { MachineHistory } from "./machineHistory.ts";
 
@@ -51,20 +43,6 @@ const peakLabels = {
   week: "Peak hourly average",
 } satisfies Record<ReadingRange, string>;
 
-function metricNote({ usage, info: { system } }: Machine, metric: ReadingMetric) {
-  const disk = usage?.disk ?? null;
-  const memoryUsedBytes = usage?.memoryUsedBytes ?? null;
-
-  return {
-    cpu: system && describeProcessorCount(system),
-    memory:
-      system && memoryUsedBytes !== null
-        ? `${formatMemoryInUse(memoryUsedBytes)} of ${formatMemory(system.memoryBytes)}`
-        : null,
-    disk: disk && `${formatDiskSize(diskUsedBytes(disk))} of ${formatDiskSize(disk.totalBytes)}`,
-  }[metric];
-}
-
 function metricButton(
   h: Html.H<Message>,
   machine: Machine,
@@ -88,7 +66,7 @@ function metricButton(
           h.span.class("shrink-0 text-[0.9375rem] font-semibold").children(readingLabels[metric]),
           h.span
             .class("min-w-0 truncate text-[0.8125rem] text-ink-muted")
-            .children(metricNote(machine, metric)),
+            .children(describeReadingAmount(machine, metric)),
           h.span
             .class(
               "ms-auto inline-flex shrink-0 items-center gap-1 text-[0.9375rem] font-semibold tabular-nums " +

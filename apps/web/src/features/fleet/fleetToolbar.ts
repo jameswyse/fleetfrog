@@ -2,6 +2,7 @@ import { Html } from "effect/ui/html";
 import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
+  FolderCog,
   FolderPlus,
   ListFilter,
   Plus,
@@ -30,7 +31,7 @@ import type { View } from "effect/ui";
 
 import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 
-export const newGroupRef = Html.ref("New group", "button");
+export const manageGroupsRef = Html.ref("Manage groups", "button");
 
 const toolClass = (active: boolean) =>
   "relative inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium max-md:px-2.5 " +
@@ -52,36 +53,43 @@ export function addMachineLink<M>(h: Html.H<M>, labelClass = "") {
     .children(Icon(h, Plus), h.span.class(labelClass).children("Add machine"));
 }
 
-function newGroupButton<M>(h: Html.H<M>, { named, onPress }: { named: boolean; onPress: M }) {
+function manageGroupsButton<M>(
+  h: Html.H<M>,
+  { hasGroups, onPress }: { hasGroups: boolean; onPress: M },
+) {
   return h.button
-    .key("new-group")
-    .ref(newGroupRef)
+    .key("manage-groups")
+    .ref(manageGroupsRef)
     .attrs({
       type: "button",
-      "aria-label": named ? undefined : "New group",
-      title: named ? undefined : "New group",
+      "aria-label": hasGroups ? "Manage groups" : undefined,
+      title: hasGroups ? "Manage groups" : undefined,
     })
     .on("click", onPress)
     .class(
       "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
     )
-    .children(Icon(h, FolderPlus), named && h.span.class("max-md:sr-only").children("New group"));
+    .children(
+      Icon(h, hasGroups ? FolderCog : FolderPlus),
+      !hasGroups && h.span.class("max-md:sr-only").children("New group"),
+    );
 }
 
 export function GroupChoices<M>(
   h: Html.H<M>,
   options: {
     choices: ReadonlyArray<GroupChoice>;
+    hasGroups: boolean;
     selection: GroupSelection;
     folded: boolean;
     onChoose: (selection: GroupSelection) => M;
-    onAdd: M;
+    onManage: M;
   },
 ): View.Children<M, never> {
-  const { choices, selection, onChoose, onAdd } = options;
+  const { choices, hasGroups, selection, onChoose, onManage } = options;
   const folded = options.folded && choices.length > 0;
   const key = (value: GroupSelection) => value ?? "all";
-  const add = newGroupButton(h, { named: choices.length === 0, onPress: onAdd });
+  const manage = manageGroupsButton(h, { hasGroups, onPress: onManage });
 
   return [
     h.div
@@ -115,7 +123,7 @@ export function GroupChoices<M>(
                       ),
                   ),
                 ),
-            folded ? h.span.class("w-9 shrink-0") : add,
+            folded ? h.span.class("w-9 shrink-0") : manage,
           ),
       ),
     folded &&
@@ -141,7 +149,7 @@ export function GroupChoices<M>(
                 .children(choice.label),
             ),
           }),
-          add,
+          manage,
         ),
   ];
 }
@@ -235,7 +243,7 @@ export function ViewMenu<M>(
   },
 ) {
   const { view, changed, hasGroups, onChange } = options;
-  const { sort, compact, grouped, hiddenColumns } = view;
+  const { sort, compact, grouped, hideEmptyGroups, hiddenColumns } = view;
   const row = "flex min-h-11 items-center justify-between gap-3 px-3";
 
   return Menu(h, {
@@ -312,6 +320,16 @@ export function ViewMenu<M>(
             label: "Groups",
             checked: grouped,
             onToggle: (on) => onChange({ ...view, grouped: on }),
+          }),
+        ),
+      hasGroups &&
+        grouped &&
+        h.div.class(row).children(
+          h.span.attr("aria-hidden", "true").children("Hide empty groups"),
+          Switch(h, {
+            label: "Hide empty groups",
+            checked: hideEmptyGroups,
+            onToggle: (on) => onChange({ ...view, hideEmptyGroups: on }),
           }),
         ),
       h.fieldset.class(menuDivider + " grid grid-cols-2").children(

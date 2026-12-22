@@ -7,7 +7,7 @@ import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts"
 import { shortProcessorName } from "./systemFormat.ts";
 
 import type { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
-import type { FleetSort } from "@fleetfrog/protocol/domain/preferences";
+import type { FleetSort, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 export const machineFilters = ["online", "offline", "attention"] as const;
 export type MachineFilter = (typeof machineFilters)[number];
@@ -202,8 +202,17 @@ const groupOf = (fleet: Fleet, { machine }: FleetMachine) =>
 export function groupChoices(
   fleet: Fleet,
   machines: ReadonlyArray<FleetMachine>,
+  { hideEmptyGroups }: Pick<FleetView, "hideEmptyGroups">,
 ): ReadonlyArray<GroupChoice> {
-  if (fleet.groups.length === 0) {
+  const groups = fleet.groups
+    .map(({ id, name }) => ({
+      selection: id,
+      label: name,
+      count: machines.filter((machine) => groupOf(fleet, machine) === id).length,
+    }))
+    .filter(({ count }) => count > 0 || !hideEmptyGroups);
+
+  if (groups.length === 0) {
     return [];
   }
 
@@ -211,11 +220,7 @@ export function groupChoices(
 
   return [
     { selection: null, label: "All", count: machines.length },
-    ...fleet.groups.map(({ id, name }) => ({
-      selection: id,
-      label: name,
-      count: machines.filter((machine) => groupOf(fleet, machine) === id).length,
-    })),
+    ...groups,
     ...(loose > 0
       ? [{ selection: ungrouped, label: "Other machines", count: loose } as const]
       : []),
@@ -231,9 +236,10 @@ export function fleetSections(
     readonly filters: ReadonlyArray<MachineFilter>;
     readonly sort: FleetSort | null;
     readonly grouped: boolean;
+    readonly hideEmptyGroups: boolean;
   },
 ): ReadonlyArray<FleetSection> {
-  const { selection, filters, sort, grouped } = options;
+  const { selection, filters, sort, grouped, hideEmptyGroups } = options;
   const search = options.search.trim().toLowerCase();
   const narrowed = search !== "" || filters.length > 0;
 
@@ -260,7 +266,7 @@ export function fleetSections(
         group,
         machines: sorted.filter((machine) => groupOf(fleet, machine) === group.id),
       }))
-      .filter(({ machines: { length } }) => length > 0 || !narrowed),
+      .filter(({ machines: { length } }) => length > 0 || !(narrowed || hideEmptyGroups)),
     {
       group: null,
       machines: sorted.filter((machine) => groupOf(fleet, machine) === null),
