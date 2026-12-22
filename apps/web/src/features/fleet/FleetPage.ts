@@ -63,7 +63,7 @@ export const FleetPage = Html.component({
         current._tag === "Machine"
           ? MachinePage(h, {
               key: current.params.machineId,
-              props: { route: current, owner },
+              props: { route: current, owner, overview: model.overview },
             })
           : PairMachine(h, { props: { route: current } }),
       ],

@@ -220,6 +220,7 @@ test(
         yield* play.expect(link("laptop")).toBeAbsent();
         yield* play.expect(link("nas")).toExist();
         yield* play.expect(button(/^Homelab/)).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(HtmlLocator.role("heading", { name: /^Homelab/ })).toExist();
 
         yield* play.click(button(/^All/));
         yield* play.expect(link("laptop")).toExist();

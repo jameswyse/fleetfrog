@@ -207,7 +207,8 @@ export const FleetOverview = Html.component({
 
       const { route } = h.props;
       const named = route.search.group ?? null;
-      const selection = groups.some((choice) => choice.selection === named) ? named : null;
+      const chosenGroup = groups.find(({ selection: id }) => id !== null && id === named);
+      const selection = chosenGroup?.selection ?? null;
       const choices = view.grouped || selection !== null ? groups : [];
       const grouping = view.grouped || selection !== null || !hasGroups;
 
@@ -303,6 +304,7 @@ export const FleetOverview = Html.component({
               section,
               title:
                 section.group?.name ??
+                chosenGroup?.label ??
                 (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
               hubVersion: fleet.hubVersion,
               view,
