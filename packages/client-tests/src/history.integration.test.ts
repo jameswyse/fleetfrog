@@ -85,7 +85,13 @@ const recordedSession = Effect.gen(function* () {
   assert.equal(saved._tag, "Position");
 
   yield* hub.usageCounter.countStale;
-  const expected = { groups: [{ id: project, sessions: 1, ...tokens }], uncounted: 0 };
+  const top = [{ session: key.session, title: question, project, machine: machineId, tokens: 60 }];
+
+  const expected = {
+    groups: [{ id: project, sessions: 1, ...tokens }],
+    topSessions: { cost: top, tokens: top },
+    uncounted: 0,
+  };
 
   return { ...hub, question, text, firstPart, expected };
 });
