@@ -154,6 +154,11 @@ impl Repositories {
         }
     }
 
+    pub fn forget(&mut self) {
+        self.folders.clear();
+        self.siblings.clear();
+    }
+
     pub async fn identify(&mut self, folder: &str) -> Option<RepositoryIdentity> {
         let folder = paths::resolve("/", folder);
 
