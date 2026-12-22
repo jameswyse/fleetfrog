@@ -13,7 +13,7 @@ import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { agentNames, instant, machineName, sessionTitle } from "./sessionsView.ts";
+import { agentNames, instant, machineName, plainText, sessionTitle } from "./sessionsView.ts";
 
 class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/recent", {
   args: { owner: Schema.String, project: ProjectId },
@@ -51,7 +51,7 @@ function recentRow(h: Html.H<never>, item: ListedSession, machines: ReadonlyMap<
           h.span
             .attr("dir", "auto")
             .class("truncate text-[13px] text-ink-muted")
-            .children(reply?.trim() || "No reply yet"),
+            .children(plainText(reply ?? "") || "No reply yet"),
         ),
         h.span
           .class(

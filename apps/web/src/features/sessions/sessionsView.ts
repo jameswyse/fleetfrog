@@ -246,8 +246,17 @@ export function startOf({ startedAt }: Pick<ListedSession, "startedAt">) {
   return instant(startedAt);
 }
 
+export function plainText(markdown: string) {
+  return markdown
+    .replace(/\[([^\]]+)\]\([^)]*\)?/g, "$1")
+    .replace(/(?<![\w/*])\*\*(?=[^\s/*])|(?<=[^\s/*])\*\*(?![\w/*])/g, "")
+    .replace(/(^| )#{2,6} |^# /g, "$1")
+    .replaceAll("`", "")
+    .trim();
+}
+
 export function sessionTitle({ title }: Pick<ListedSession, "title">) {
-  return title?.trim() || "No opening prompt";
+  return plainText(title ?? "") || "No opening prompt";
 }
 
 export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Day) {

@@ -44,6 +44,14 @@ test("a later batch keeps the first title and start and takes the latest reply",
     activeAt: "2026-01-02T11:00:00.000Z",
     prompts: 2,
     title: "Water the pears",
-    reply: "🍐".repeat(180),
+    reply: "🍐".repeat(179) + "…",
   });
+});
+
+test("a long title ends after a whole word and says it was shortened", () => {
+  const sentence = "Prune every apple tree in the orchard before spring. ";
+  const { title } = summarise(empty, [user(sentence.repeat(4))]);
+
+  assert.equal(title, sentence.repeat(3) + "Prune every apple…");
+  assert.equal(summarise(empty, [user("x".repeat(180))]).title, "x".repeat(180));
 });

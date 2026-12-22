@@ -76,7 +76,18 @@ function excerpt(body: string) {
     .replace(/\s+/g, " ")
     .trim();
 
-  return String.isEmpty(start) ? null : Array.from(start).slice(0, excerptLength).join("");
+  if (String.isEmpty(start)) {
+    return null;
+  }
+
+  const characters = Array.from(start);
+
+  return characters.length <= excerptLength
+    ? start
+    : characters
+        .slice(0, excerptLength - 1)
+        .join("")
+        .replace(/\s\S{0,30}$/, "") + "…";
 }
 
 export function promptExcerpt(body: string) {
