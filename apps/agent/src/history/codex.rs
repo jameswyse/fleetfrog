@@ -31,10 +31,11 @@ enum Speed {
 impl Speed {
     fn from_service_tier(tier: &Value) -> Self {
         match tier.as_str() {
-            None | Some("default") => Self::Standard,
+            Some("default") => Self::Standard,
             Some("priority" | "fast") => Self::Fast,
             Some("ultrafast") => Self::Ultrafast,
-            Some(_) => Self::Unknown,
+            None if tier.is_null() => Self::Standard,
+            _ => Self::Unknown,
         }
     }
 
@@ -185,6 +186,7 @@ mod tests {
             (json!("priority"), json!("fast")),
             (json!("ultrafast"), json!("ultrafast")),
             (json!("undocumented"), Value::Null),
+            (json!(7), Value::Null),
             (Value::Null, json!("standard")),
         ] {
             assert_eq!(speed_after(Some(tier)), Some(speed.clone()));
