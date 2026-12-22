@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
+import { Effect, Record } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -117,7 +117,7 @@ const costs = Effect.fnUntraced(function* (
 const cents = (cost: number | null | undefined) => cost && Number(cost.toFixed(6));
 
 test(
-  "a long Codex prompt costs the long price throughout, with cache writes priced on their own",
+  "a long Codex prompt costs the long price throughout, at the speed it ran, with cache writes priced on their own",
   liveEffect(() =>
     Effect.gen(function* () {
       const long = {
@@ -128,25 +128,27 @@ test(
         reasoning: 0,
       };
 
+      const prompt = (model: string, turn: number, fields: { speed?: string }) =>
+        line({
+          ...common,
+          ...fields,
+          at: "2026-06-03T10:00:00Z",
+          kind: "usage",
+          model,
+          turn: `turn-${turn}`,
+          request: null,
+          last: long,
+          total: Record.map(long, (count) => count * turn),
+        });
+
       const { groups } = yield* costs(
-        [
-          line({
-            ...common,
-            at: "2026-06-03T10:00:00Z",
-            kind: "usage",
-            model: "gpt-6-sol-2026-05-01",
-            turn: "turn-1",
-            request: null,
-            last: long,
-            total: long,
-          }),
-        ],
+        [prompt("gpt-6-sol-2026-05-01", 1, {}), prompt("gpt-6.2-sol", 2, { speed: "ultrafast" })],
         "codex",
       );
 
       assert.deepEqual(
-        groups.map(({ input, cost }) => [input, cents(cost)]),
-        [[100_000, 1.09]],
+        Object.fromEntries(groups.map(({ id, input, cost }) => [id, [input, cents(cost)]])),
+        { "gpt-6-sol-2026-05-01": [100_000, 1.09], "gpt-6.2-sol": [100_000, 3.21] },
       );
     }),
   ),
@@ -201,12 +203,13 @@ test(
 );
 
 test(
-  "tokens without a known price are reported as unpriced and add nothing to the cost",
+  "tokens from an unknown model, or at a speed with no price, are unpriced and add nothing to the cost",
   liveEffect(() =>
     Effect.gen(function* () {
       const { groups, total, series } = yield* costs([
         priced("known", "claude-opus-5-6", { uncached: 1_000_000, output: 0 }),
         priced("unknown", "heron", { uncached: 500, output: 20 }),
+        priced("quick", "claude-opus-4-8", { uncached: 100, output: 10 }, "fast"),
       ]);
 
       assert.match(
@@ -214,10 +217,14 @@ test(
         { cost: null, cacheSaving: null, unpriced: 520 },
       );
       assert.match(
+        groups.find(({ id }) => id === "claude-opus-4-8"),
+        { cost: null, cacheSaving: null, unpriced: 110 },
+      );
+      assert.match(
         series.find(({ id }) => id === "heron"),
         { cost: null, tokens: 520 },
       );
-      assert.match(total, { cost: 4, unpriced: 520 });
+      assert.match(total, { cost: 4, unpriced: 630 });
     }),
   ),
 );

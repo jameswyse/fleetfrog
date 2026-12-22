@@ -9,6 +9,7 @@ interface ModelPrice {
   readonly cacheRead: number;
   readonly output: number;
   readonly fast?: number;
+  readonly ultrafast?: number;
   readonly long?: {
     readonly over: PromptStep;
     readonly input: number;
@@ -50,10 +51,10 @@ const modelPrices = {
   },
   "claude-haiku-4-5": { input: 1, cacheRead: 0.1, output: 5 },
   "gpt-6.3-astra": { input: 8, cacheRead: 0.4, output: 40, fast: 2, long: longGpt },
-  "gpt-6.2-astra": { input: 8, cacheRead: 0.4, output: 40, fast: 2, long: longGpt },
-  "gpt-6-astra": { input: 10, cacheRead: 1, output: 50, fast: 2, long: longGpt },
-  "gpt-6.2-sol": { input: 2, cacheRead: 0.1, output: 10, fast: 2, long: longGpt },
-  "gpt-6.1-sol": { input: 2, cacheRead: 0.1, output: 10, fast: 2, long: longGpt },
+  "gpt-6.2-astra": { input: 8, cacheRead: 0.4, output: 40, fast: 2, ultrafast: 3, long: longGpt },
+  "gpt-6-astra": { input: 10, cacheRead: 1, output: 50, fast: 2, ultrafast: 6, long: longGpt },
+  "gpt-6.2-sol": { input: 2, cacheRead: 0.1, output: 10, fast: 2, ultrafast: 3, long: longGpt },
+  "gpt-6.1-sol": { input: 2, cacheRead: 0.1, output: 10, fast: 2, ultrafast: 6, long: longGpt },
   "gpt-6-sol": { input: 2, cacheRead: 0.2, output: 10, fast: 2, long: longGpt },
   "gpt-6.1-terra": { input: 1, cacheRead: 0.05, output: 5, fast: 2, long: longGpt },
   "gpt-6-luna": { input: 0.1, cacheRead: 0.01, output: 0.5, fast: 2, long: longGpt },
@@ -86,6 +87,7 @@ function ratesFor(model: string, price: ModelPrice) {
   const speeds: ReadonlyArray<readonly [Speed, number | undefined]> = [
     ["standard", 1],
     ["fast", price.fast],
+    ["ultrafast", price.ultrafast],
   ];
 
   return speeds.flatMap(([speed, factor]) =>
@@ -94,7 +96,7 @@ function ratesFor(model: string, price: ModelPrice) {
       : [0, ...promptSteps].flatMap((promptOver) => {
           const long = price.long && promptOver >= price.long.over ? price.long : null;
 
-          if (speed === "fast" && long?.standardOnly) {
+          if (speed !== "standard" && long?.standardOnly) {
             return [];
           }
 
