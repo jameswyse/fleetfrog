@@ -21,6 +21,7 @@ interface RecordedSession {
   readonly at?: string | null;
   readonly events?: readonly Schema.JsonObject[];
   readonly parent?: typeof SessionId.Type;
+  readonly repository?: string | null;
 }
 
 const unknown = { at: null, turn: null, model: null };
@@ -70,7 +71,8 @@ export const sessionLibrary = Effect.gen(function* () {
           events: all.length,
           target: all.length,
           folder: "/pond",
-          repository: "remote:example.test/pond",
+          repository:
+            session.repository === undefined ? "remote:example.test/pond" : session.repository,
           subagent: parent && helper,
           parent,
           started_at: startedAt,

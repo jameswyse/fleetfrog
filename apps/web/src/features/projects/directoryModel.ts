@@ -58,6 +58,7 @@ export const Page = UiSchema.TaggedEnum({
     groupId: Schema.NullOr(Schema.String),
     created: Schema.optionalKey(Schema.Struct({ receipt: ProjectReceipt, name: Schema.String })),
   },
+  CreateSeveral: { groupId: Schema.NullOr(Schema.String) },
   Details: {
     revision: Schema.Int,
     originalName: Schema.String,
@@ -112,6 +113,9 @@ export const Message = UiSchema.TaggedEnum({
   ToggledManagement: {},
   Opened: { page: Page, projectId: Schema.optionalKey(Schema.String) },
   Cancelled: {},
+  CreatingSeveral: {},
+  RefusedSeveral: {},
+  CreatedSeveral: {},
   Submitted: { submission: Submission },
   ChangedFeedback: { edit: Feedback },
   Committed: { receipt: ProjectReceipt },
@@ -155,7 +159,12 @@ export function acceptsFeedback(model: Model, next: typeof Feedback.Type) {
 }
 
 export function opensDialog(page: Page) {
-  return page._tag === "Create" || page._tag === "Details" || page._tag === "Delete";
+  return (
+    page._tag === "Create" ||
+    page._tag === "CreateSeveral" ||
+    page._tag === "Details" ||
+    page._tag === "Delete"
+  );
 }
 
 export const action =

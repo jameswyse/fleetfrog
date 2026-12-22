@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { Count } from "../domain/count.ts";
 import { CollectionCounts, SessionId } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { UserId } from "../domain/user.ts";
@@ -21,6 +22,7 @@ export const ManageHistory = Schema.TaggedUnion({
   Receipts: {},
   PurgeCount: {},
   CollectionCounts: {},
+  RepositoriesWithoutProject: {},
 });
 export type ManageHistory = typeof ManageHistory.Type;
 
@@ -32,3 +34,10 @@ export const MachineCollection = Schema.Struct({
   machine: MachineId,
   counts: Schema.Array(CollectionCounts),
 });
+
+export const RepositorySessions = Schema.Struct({
+  repository: Schema.String,
+  sessions: Count,
+  activeAt: Schema.NullOr(Schema.String),
+});
+export type RepositorySessions = typeof RepositorySessions.Type;

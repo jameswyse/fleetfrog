@@ -1,11 +1,13 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { RepositorySessions } from "@fleetfrog/protocol/dashboard/history";
 import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
 import { shareProjectWithSubagents } from "./conversationProject.ts";
+import { isoTime } from "./sessionHeader.ts";
 
 import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -67,12 +69,15 @@ const decodeMatched = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId })),
 );
 
+const hasParent = (sql: SqlClient.SqlClient) =>
+  sql`exists(select 1 from history_sessions p
+    where p.owner=h.owner and p.session=h.parent and not p.purged)`;
+
 const match = Effect.fnUntraced(function* (owner: UserId, session?: typeof SessionId.Type) {
   const sql = yield* SqlClient.SqlClient;
 
   const matchable = sql`h.owner=${owner} and not h.purged and h.assigned_project is null
-    and not exists(select 1 from history_sessions p
-      where p.owner=h.owner and p.session=h.parent and not p.purged)
+    and not ${hasParent(sql)}
     ${session ? sql`and h.session=${session}` : sql``}`;
 
   const places = yield* sql`select distinct h.machine,h.folder,h.repository,h.project
@@ -120,3 +125,19 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (owner
     matched.map(({ session }) => session),
   );
 });
+
+const decodeRepositories = Schema.decodeUnknownEffect(Schema.Array(RepositorySessions));
+
+export const repositoriesWithoutProject = Effect.fn("History.repositoriesWithoutProject")(
+  function* (owner: UserId) {
+    const sql = yield* SqlClient.SqlClient;
+
+    return yield* sql`select repository,count(*)::integer as sessions,
+        ${isoTime(sql, sql`max(active_at)`)} as "activeAt"
+      from retained_history_sessions h
+      where owner=${owner} and project is null and repository is not null and not ${hasParent(sql)}
+      group by repository order by max(active_at) desc nulls last,repository`.pipe(
+      Effect.flatMap(decodeRepositories),
+    );
+  },
+);
