@@ -57,7 +57,7 @@ export type Search = typeof Search.Type;
 
 export const Model = Schema.Struct({
   text: Text,
-  project: Schema.String,
+  project: Schema.NullOr(Schema.String),
   submitted: Schema.NullOr(Search),
   returnTo: Schema.NullOr(ToolOrigin),
   focus: Schema.NullOr(Schema.Union([Schema.Literal("part"), Count])),
@@ -74,7 +74,7 @@ export type Model = typeof Model.Type;
 
 export const initial: Model = {
   text: Redacted.make(""),
-  project: "",
+  project: null,
   submitted: null,
   returnTo: null,
   focus: null,

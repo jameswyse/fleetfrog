@@ -4,7 +4,7 @@ import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, Folder, TriangleAlert } from "lucide";
 
-import { AppRoute, MachineTab, readingMetrics } from "#/app/routes.ts";
+import { AppRoute, MachineTab } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { LucideSymbol, MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
@@ -18,6 +18,7 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { describeFleet, fleetSections } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
+import { readingMetrics } from "./readingSeries.ts";
 import { percent } from "./systemFormat.ts";
 
 import type { FleetMachine, FleetSection } from "./fleetView.ts";

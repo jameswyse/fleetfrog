@@ -21,7 +21,7 @@ import { Projects } from "./Projects.ts";
 import { namedProject, ProjectsRoute } from "./projectSelection.ts";
 import { draft } from "./referenceDraft.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
-import { snapshot, other } from "./testProjects.ts";
+import { snapshot, other, projectId } from "./testProjects.ts";
 
 const orchard = { name: "Orchard", projectId: other, revision: 1, links: [], references: [] };
 
@@ -511,3 +511,40 @@ test("copying a second path clears the previous confirmation while it is pending
   scene.childEmit(ProjectLinks, pending);
   assert.equal(scene.query(confirmation), undefined);
 });
+
+for (const leftFirst of [false, true]) {
+  test(
+    leftFirst
+      ? "a deletion that fails after Back offers no retry on another project"
+      : "Back from an unconfirmed deletion offers no retry on another project",
+    () => {
+      const submit = HtmlLocator.role("button", { name: "Delete project" });
+
+      const scene = HtmlScene.start(Projects, at(other))
+        .loaded("projects", snapshot)
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click("Edit project")
+        .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
+        .resolve(HtmlCommand.Focus, { found: true })
+        .click(submit);
+
+      const lost = Message.Failed({
+        command: pendingChange(scene),
+        error: new ProjectsUnavailable(),
+      });
+
+      if (leftFirst) {
+        scene
+          .keepPending(Save)
+          .props(at(projectId))
+          .resolve(HtmlCommand.Focus, { found: true })
+          .resolve(Save, lost);
+      } else {
+        scene.resolve(Save, lost).resolve(HtmlCommand.Focus, { found: true }).props(at(projectId));
+      }
+
+      assert.equal(scene.query(HtmlLocator.role("button", { name: "Retry" })), undefined);
+      assert(scene.query(Locator.text("may not have saved")));
+    },
+  );
+}

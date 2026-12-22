@@ -69,7 +69,7 @@ export const Event = Schema.Union([
 ]);
 export type Event = typeof Event.Type;
 
-const projectId = uuid;
+export const ProjectId = uuid;
 
 const cursor = Schema.String.check(
   Schema.isPattern(/^[1-9][0-9]{0,18}$/),
@@ -97,7 +97,7 @@ export const validSessionWindow = (read: {
 
 export const HistoryRead = Schema.TaggedUnion({
   Sessions: {
-    project: Schema.optionalKey(projectId),
+    project: Schema.optionalKey(ProjectId),
     before: Schema.optionalKey(sessionCursor),
   },
   Search: {
@@ -105,10 +105,10 @@ export const HistoryRead = Schema.TaggedUnion({
       Schema.isMaxLength(4096),
       Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")),
     ),
-    project: Schema.optionalKey(projectId),
+    project: Schema.optionalKey(ProjectId),
     before: Schema.optionalKey(cursor),
   },
-  Usage: { project: Schema.optionalKey(projectId) },
+  Usage: { project: Schema.optionalKey(ProjectId) },
   Session: {
     session: SessionId,
     window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
@@ -120,7 +120,7 @@ export type HistoryRead = typeof HistoryRead.Type;
 const Hit = Schema.Struct({
   id: cursor,
   tool: HistoryTool,
-  project: projectId,
+  project: ProjectId,
   session: SessionId,
   ordinal: Count,
   kind: Schema.String,
@@ -131,7 +131,7 @@ const Hit = Schema.Struct({
 
 const Session = Schema.Struct({
   tool: HistoryTool,
-  project: projectId,
+  project: ProjectId,
   source: Schema.String,
   machine: Schema.String,
   events: Count,
@@ -163,8 +163,8 @@ export const ExecutorCallId = Schema.String.check(
 export const SessionPage = Schema.Struct({
   session: Schema.Struct({
     ...Session.fields,
-    importProject: projectId,
-    requiredProjects: Schema.NonEmptyArray(projectId),
+    importProject: ProjectId,
+    requiredProjects: Schema.NonEmptyArray(ProjectId),
     nativeSession: NativeSessionId,
   }),
   reported: Schema.Boolean,
@@ -195,7 +195,7 @@ export const ProjectUsage = Schema.Struct({
   ...SessionPage.fields.usage.fields,
   ...tokenTotals,
   byModel: Schema.Array(ModelUsage),
-  project: projectId,
+  project: ProjectId,
   sessions: Count,
   unknown: Count,
   unknownCached: Count,

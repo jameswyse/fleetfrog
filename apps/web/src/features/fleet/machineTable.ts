@@ -31,11 +31,11 @@ import {
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { ReadingMetric } from "#/app/routes.ts";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import type { FleetColumn, FleetSort, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { FleetMachine, FleetSection } from "./fleetView.ts";
+import type { ReadingMetric } from "./readingSeries.ts";
 
 export const columnLabels = {
   status: "Status",

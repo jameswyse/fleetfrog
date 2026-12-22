@@ -43,6 +43,7 @@ const Performance = Html.component({
 });
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const pressed = (name: RegExp) => Locator.and(button(name), Locator.attr("aria-pressed", "true"));
 
 test(
   "the chart follows the chosen range, retries a failed read and refreshes every minute",
@@ -70,11 +71,20 @@ test(
         return request.payload;
       });
 
-      const route = AppRoute.Machine({ params: { machineId: machine.id } });
+      const params = { machineId: machine.id };
+      const route = AppRoute.Machine({ params, search: { metric: "memory" } });
       const history = Router.memoryHistory(AppRoute.print(route));
 
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(Performance, { route });
+
+        yield* play.expect(pressed(/^Memory/)).toExist();
+        yield* play.click(button(/^Disk/));
+        yield* play.expect(pressed(/^Disk/)).toExist();
+        assert.deepEqual(history.entries(), [
+          AppRoute.Machine.href({ params, search: { metric: "disk" } }),
+        ]);
+        yield* play.click(button(/^CPU/));
 
         assert.deepEqual(yield* reply(null), { machineId: machine.id, range: "hour" });
         yield* play.expect(Locator.text("Unable to load the history.")).toExist();
@@ -87,7 +97,7 @@ test(
         assert.deepEqual(yield* reply(0.77), { machineId: machine.id, range: "week" });
         yield* play.expect(Locator.text("Peak hourly average 77%")).toExist();
         assert.deepEqual(history.entries(), [
-          AppRoute.Machine.href({ params: { machineId: machine.id }, search: { range: "week" } }),
+          AppRoute.Machine.href({ params, search: { range: "week" } }),
         ]);
 
         yield* play.click(button(/Last hour/i));

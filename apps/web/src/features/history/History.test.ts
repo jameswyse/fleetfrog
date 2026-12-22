@@ -904,4 +904,83 @@ test("deleting a session replaces its URL with the sources", () => {
   const { history, route } = patchedRoute(HistoryRoute, scene.current.props.route, scene.pending);
   assert.equal(history, "replace");
   assert.equal(AppRoute.print(route), "/history?view=sources");
+  land(scene.keepPending("deletions").keepPending("projects"))
+    .loaded("projects", projects)
+    .loaded("deletions", 1)
+    .loaded("sources", [])
+    .loaded("grants", []);
+  assert(scene.query(Locator.and(HtmlLocator.role("status"), Locator.text("Session deleted"))));
+});
+
+const picker = HtmlLocator.role("combobox");
+
+const goTo = (scene: HtmlScene.Steps<typeof History>, route: HistoryRoute) =>
+  settleFocus(scene.props({ owner: "tester", route }));
+
+test("Back shows the listed project in the picker, and Forward doesn't repeat a search phrase", () => {
+  const orchard = AppRoute.History({ search: { list: project } });
+  const lantern = AppRoute.History({ search: { list: draftProject } });
+  const empty = { sessions: [], before: null };
+
+  const scene = settleFocus(
+    HtmlScene.start(History, { owner: "tester", route: orchard })
+      .loaded("projects", projects)
+      .loaded("deletions", 0)
+      .loaded("usage", [])
+      .loaded("results", empty),
+  );
+
+  land(
+    scene
+      .change(picker, draftProject)
+      .type(field, "pump schedule")
+      .click(HtmlLocator.role("button", { name: "Search" }))
+      .resolve(refreshUsage, Component.noop)
+      .keepPending("results"),
+  ).loaded("results", { hits: [], before: null });
+
+  goTo(scene, orchard).loaded("results", empty);
+  assert.equal(HtmlLocator.value(scene.get(picker)), project);
+
+  goTo(scene, lantern);
+  const results = scene.queryInfo.find(({ name }) => name === "results");
+  assert.match(results?.args, {
+    search: { project: draftProject, text: Redacted.make("") },
+  });
+});
+
+const status = (text: string) => Locator.and(HtmlLocator.role("status"), Locator.text(text));
+const listRoute = AppRoute.History({ search: { list: project } });
+
+test("the notice about a moved session doesn't follow the reader to another session", () => {
+  const scene = chooseDestination();
+  settleFocus(scene.click(commitMove).resolve(SaveHistory, Message.Saved()))
+    .loaded("projects", projects)
+    .loaded("deletions", 0)
+    .loaded("timeline", movable);
+  assert(scene.query(status("Session moved")));
+
+  goTo(scene, listRoute).loaded("results", { sessions: [], before: null });
+  assert.equal(scene.query(status("Session moved")), undefined);
+});
+
+test("leaving a session while its deletion saves keeps the list the reader went back to", () => {
+  const scene = openLongSession();
+  settleFocus(scene.click("Delete session"));
+  scene
+    .click(HtmlLocator.role("button", { name: "Delete session" }))
+    .keepPending(SaveHistory)
+    .props({ owner: "tester", route: listRoute });
+  settleFocus(scene);
+  settleFocus(scene.resolve(SaveHistory, Message.Saved()));
+
+  assert.deepEqual(scene.current.props.route, listRoute);
+  assert.equal(scene.pending.length, 0);
+  scene
+    .loaded("deletions", 1)
+    .loaded("deletions", 1)
+    .loaded("projects", projects)
+    .loaded("usage", [])
+    .loaded("results", { sessions: [], before: null });
+  assert(scene.query(status("Session deleted")));
 });

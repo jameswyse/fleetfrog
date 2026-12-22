@@ -85,3 +85,9 @@ test("repository links ignore an unknown tab and keep the search", () => {
   assert.deepEqual(route.search, { q: "fleetfrog" });
   assert.deepEqual(parse("/repos?tab=about").search, { tab: "about" });
 });
+
+test("a link with an invalid project ID opens the page without it", () => {
+  assert.deepEqual(parse("/history?list=garbage").search, {});
+  assert.deepEqual(parse("/history?list=all").search, { list: "all" });
+  assert.deepEqual(parse("/projects?project=garbage&view=sessions").search, { view: "sessions" });
+});

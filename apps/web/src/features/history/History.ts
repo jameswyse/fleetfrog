@@ -39,16 +39,12 @@ import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 import type { Search } from "./historyModel.ts";
 
-function startingModel({ listed }: HistoryPlace): Model {
-  return { ...initial, project: listed ?? "" };
+function denied(model: Model): Model {
+  return { ...initial, revision: model.revision + 1, error: "Denied" };
 }
 
-function denied(model: Model, route: HistoryRoute): Model {
-  return {
-    ...startingModel(startingPlace(route)),
-    revision: model.revision + 1,
-    error: "Denied",
-  };
+function chosenProject({ project }: Model, { listed }: HistoryPlace) {
+  return project ?? listed ?? "";
 }
 
 function currentSearch({ submitted }: Model, { listed }: HistoryPlace): Search | null {
@@ -170,7 +166,7 @@ export const HistoryView = Html.component({
     },
   },
 }).make({
-  init: ($) => $.set(startingModel(historyPlace($.props.route))).run(focusHeading),
+  init: ($) => $.set(initial).run(focusHeading),
   onPropsChange: ({ route }, previous) =>
     Equal.equals(historyPlace(route), historyPlace(previous.route))
       ? undefined
@@ -184,6 +180,8 @@ export const HistoryView = Html.component({
 
       const next = $.evolve({
         ...(!model.saving && { change: null, client: null }),
+        ...(!model.change && { saved: "" }),
+        ...(model.submitted?.project !== place.listed && { submitted: null }),
         ...(place.sources !== before.sources && { revision: model.revision + 1 }),
         ...(reopened && { submission: model.submission + 1 }),
         ...(reopened &&
@@ -198,7 +196,7 @@ export const HistoryView = Html.component({
     Denied: ($) => {
       const { route } = $.props;
 
-      return $.set(denied($.model, route)).run(
+      return $.set(denied($.model)).run(
         focusHeading,
         ...showHistory(route, startingPlace(route), "replace"),
       );
@@ -228,13 +226,13 @@ export const HistoryView = Html.component({
       return $.evolve({
         submitted: null,
         saved: "",
-        ...(search && Redacted.value(search.text) && { text: initial.text, project: "" }),
+        ...(search && Redacted.value(search.text) && { text: initial.text, project: null }),
       }).run(focusHeading, ...showHistory($.props.route, { ...place, listed: null }, "push"));
     },
     Manage: ($) => {
       const place = historyPlace($.props.route);
 
-      return $.evolve({ error: null, saved: "" }).run(
+      return $.evolve({ error: null }).run(
         ...showHistory($.props.route, { ...place, sources: !place.sources, request: null }, "push"),
       );
     },
@@ -242,16 +240,19 @@ export const HistoryView = Html.component({
     Filtered: ($, { project }) => $.evolve({ project }),
     Searched: ($) => {
       const { owner, route } = $.props;
-      const { text, project, submission, revision } = $.model;
+      const { text, submission, revision } = $.model;
+      const place = historyPlace(route);
+      const project = chosenProject($.model, place);
 
       return $.evolve({
         submission: submission + 1,
+        project: null,
         submitted: { text, project, cursors: [] },
         saved: "",
       }).run(
         focusHeading,
         refreshUsage.make({ owner, revision }),
-        ...showHistory(route, { ...historyPlace(route), listed: project }, "push"),
+        ...showHistory(route, { ...place, listed: project }, "push"),
       );
     },
     BrowsedProject: ($, { project }) => {
@@ -325,9 +326,7 @@ export const HistoryView = Html.component({
     Returned: ($) => {
       const { route } = $.props;
 
-      return $.evolve({ saved: "" }).run(
-        ...showHistory(route, { ...historyPlace(route), request: null }, "push"),
-      );
+      return $.run(...showHistory(route, { ...historyPlace(route), request: null }, "push"));
     },
     OpenedClient: ($, { task }) => $.evolve({ client: task, error: null, saved: "" }),
     ClosedClient: ($, { notice }) =>
@@ -364,7 +363,7 @@ export const HistoryView = Html.component({
       const { change, revision } = $.model;
 
       if (reason === "Denied") {
-        return $.set(denied($.model, route)).run(
+        return $.set(denied($.model)).run(
           focusHeading,
           ...showHistory(route, startingPlace(route), "replace"),
         );
@@ -399,22 +398,24 @@ export const HistoryView = Html.component({
         return $.model;
       }
 
-      const operation = Redacted.value(change)._tag;
+      const applied = Redacted.value(change);
 
       const saved = {
         Approve: "Source approved. Preview the import on the paired machine.",
         Stop: "Imports stopped.",
         Move: "Session moved with its token counts.",
         Purge: "Session deleted.",
-      }[operation];
+      }[applied._tag];
 
-      const next = operation === "Purge" ? { sources: true, listed: null, request: null } : place;
+      const next =
+        applied._tag === "Purge" && place.request?.session === applied.session
+          ? { sources: true, listed: null, request: null }
+          : place;
 
       return $.evolve({
         saving: false,
         saved,
         ...(Equal.equals(next, place) && { change: null }),
-        ...(operation === "Purge" && { submitted: null }),
         revision: revision + 1,
       }).run(focusHeading, ...showHistory(route, next, "replace"));
     },
@@ -529,7 +530,7 @@ export const HistoryView = Html.component({
       }
 
       return h.div.class("space-y-4").children(
-        searchForm(h, model, data),
+        searchForm(h, { text: model.text, project: chosenProject(model, place) }, data),
         search &&
           (pageResults
             ? searchResults(h, data, search, pageResults)

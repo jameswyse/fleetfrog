@@ -4,7 +4,7 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TriangleAlert } from "lucide";
 
-import { AppRoute, ReadingMetric, readingMetrics } from "#/app/routes.ts";
+import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -16,7 +16,7 @@ import { Gauge } from "./Gauge.ts";
 import { ReadMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { pointNear, readingSeries } from "./readingSeries.ts";
+import { pointNear, ReadingMetric, readingMetrics, readingSeries } from "./readingSeries.ts";
 import {
   describeProcessorCount,
   formatDiskSize,

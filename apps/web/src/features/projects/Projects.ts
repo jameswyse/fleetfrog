@@ -39,6 +39,8 @@ import {
 } from "./projectSelection.ts";
 import { focusHeading, focusStatus, projectView } from "./projectView.ts";
 
+import type { ProjectCommand } from "@fleetfrog/protocol/projects";
+
 const initial: Model = {
   ...closed,
   returning: false,
@@ -74,6 +76,10 @@ function focusesItself(page: Page) {
 
 function unconfirmed({ edit }: Pick<Model, "edit">) {
   return edit._tag === "Saving" || edit._tag === "Retryable";
+}
+
+function changedElsewhere({ page }: Model, command: ProjectCommand, projectId: string | null) {
+  return page._tag !== "Create" && command.projectId !== projectId;
 }
 
 function showsElsewhere({ target }: Model, projectId: string | null) {
@@ -149,9 +155,14 @@ export const Projects = Html.component({
         const moved = named !== before;
         const returned = sessionsProject(previous) !== null && sessionsProject(route) === null;
 
+        const unconfirmedElsewhere =
+          model.edit._tag === "Retryable" &&
+          changedElsewhere(model, model.edit.write.command, named);
+
         const next = {
           ...model,
           ...(moved && { managing: false }),
+          ...(unconfirmedElsewhere && { ...closed, edit: Edit.Problem({ text: forgottenEdit }) }),
           ...(moved &&
             model.target !== named &&
             !locked(model) &&
@@ -461,7 +472,7 @@ export const Projects = Html.component({
           );
         }
 
-        if (edit._tag !== "Retryable" && showsElsewhere($.model, shownProject(route, snapshot))) {
+        if (changedElsewhere($.model, command, namedProject(route))) {
           return $.evolve({ ...closed, edit: Edit.Problem({ text: forgottenEdit }) }).run(
             focusStatus,
           );
