@@ -1,10 +1,11 @@
 import { CircleDashed } from "lucide";
 
+import { agentNames } from "#/ui/agentNames.ts";
 import { formatAge, speakAge } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 
-import { agentNames, instant, sessionTitle } from "../sessions/sessionsView.ts";
+import { instant, sessionTitle } from "../sessions/sessionsView.ts";
 import { amountText } from "../usage/usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
