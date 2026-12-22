@@ -75,8 +75,9 @@ verify() {
     fail "Check that the runner has no access to hub tables."
 }
 
+runner_base=node:26.15.1-trixie-slim
 new_manager source false
-(unset DOCKER_HOST; docker save postgres:17 node:26.15.1-trixie-slim) | docker load
+(unset DOCKER_HOST; docker save postgres:17 "$runner_base") | docker load
 pnpm exec node --input-type=module -e "$(cat tools/projects-cluster/probe.mjs)" owner > "$work/owner"
 if host install < "$work/owner"; then fail "Installation ignored a missing hub image."; fi
 [[ ! -e $FLEETFROG_STATE && -z $(docker service ls -q) ]]
@@ -146,11 +147,13 @@ docker rm -f "$stray" >/dev/null
 verify
 host backup "$work/backup"
 printf 'FROM fleetfrog-hub:v1\nLABEL drill=upgrade\n' | docker build --network none -t fleetfrog-hub:v1 - > "$work/build" 2>&1
-docker tag node:26.15.1-trixie-slim runner-base
-docker image rm node:26.15.1-trixie-slim >/dev/null
+records=("$FLEETFROG_STATE"/{installed,image,backup})
+before=$(cat "${records[@]}")
+docker tag "$runner_base" runner-base
+docker image rm "$runner_base" >/dev/null
 if host upgrade; then fail "Upgrade started without the runner's base image."; fi
-[[ $(cat "$FLEETFROG_STATE/installed") == "$(git rev-parse HEAD)" ]]
-docker tag runner-base node:26.15.1-trixie-slim
+[[ $(cat "${records[@]}") == "$before" ]]
+docker tag runner-base "$runner_base"
 host upgrade
 [[ $(docker inspect "$(task_id Hub)" --format '{{.Config.Labels.drill}}') == upgrade ]]
 identity | cmp "$work/identity" -
