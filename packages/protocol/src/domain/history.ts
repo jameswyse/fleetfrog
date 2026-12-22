@@ -260,6 +260,7 @@ export const SessionPage = Schema.Struct({
 });
 
 export const SessionCost = Schema.Struct({ known: Amount, complete: Schema.Boolean });
+export type SessionCost = typeof SessionCost.Type;
 
 export const SessionOutline = Schema.Struct({
   session: Schema.Struct({

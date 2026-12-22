@@ -18,7 +18,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { shortMoney } from "../usage/usageLabels.ts";
+import { describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn, timeOf } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
@@ -423,9 +423,7 @@ export const SessionReader = Html.component({
         tokens === null
           ? null
           : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
-        cost === null
-          ? null
-          : `${cost.complete ? "About" : "At least"} ${shortMoney(cost.known)}${subagents.length > 0 ? " with subagents" : ""}`,
+        cost === null ? null : describeCost(cost, { withSubagents: subagents.length > 0 }),
         matchedProject === null || matchedProject === session.project
           ? null
           : `Matched to ${projectOf(places, matchedProject).name}`,

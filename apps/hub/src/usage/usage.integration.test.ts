@@ -468,13 +468,19 @@ const spentSessions = Effect.gen(function* () {
       project = null,
       previous = [],
       parent = null,
-    }: { project?: string | null; previous?: readonly string[]; parent?: string | null } = {},
+      counted = true,
+    }: {
+      project?: string | null;
+      previous?: readonly string[];
+      parent?: string | null;
+      counted?: boolean;
+    } = {},
   ) {
     const session = SessionId.make(randomUUID());
 
     yield* sql`insert into history_sessions
       (owner,session,machine,project,previous_projects,events,target,chain,counted_chain,parent,title)
-      values (${owner},${session},${machine},${project},${previous}::text[],1,1,'one','one',${parent},${`${model} ${output}`})`;
+      values (${owner},${session},${machine},${project},${previous}::text[],1,1,'one',${counted ? "one" : null},${parent},${`${model} ${output}`})`;
     yield* sql`insert into history_usage
       (owner,session,start,model,input,cache_read,cache_write,output)
       values (${owner},${session},'2026-06-03T10:00:00Z',${model},0,0,0,${output})`;
@@ -541,7 +547,7 @@ test(
 );
 
 test(
-  "a session's cost includes the subagents the reader can see, and says when it leaves tokens out",
+  "a session's cost includes the subagents the reader can see, and says when some of it isn't counted or priced",
   liveEffect(() =>
     Effect.gen(function* () {
       const { spend, cost } = yield* spentSessions;
@@ -560,6 +566,11 @@ test(
       const unpriced = yield* spend("heron", 100, { project, parent: main });
 
       assert.deepEqual(yield* cost(main), { known: 71, complete: false });
+
+      const alone = yield* spend("claude-opus-5-6", 1_000_000);
+      yield* spend("claude-opus-5-6", 50_000, { parent: alone, counted: false });
+
+      assert.deepEqual(yield* cost(alone), { known: 21, complete: false });
       assert.equal(yield* cost(unpriced), null);
     }).pipe(Effect.provide(TestDatabase)),
   ),
