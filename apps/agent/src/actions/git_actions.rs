@@ -586,9 +586,9 @@ pub async fn delete_branches(
         let branch = format!("branch.{name}");
         let kept = deleted_branch_settings(&format!("{DELETED_BRANCH_PREFIX}{deleted_at}/{name}"));
 
-        if copy_settings(&location.path, &branch, &kept).await.is_ok() {
-            let _ = clear_settings(&location.path, &branch).await;
-        }
+        let copied = copy_settings(&location.path, &branch, &kept).await.is_ok();
+        let redundant = if copied { &branch } else { &kept };
+        let _ = clear_settings(&location.path, redundant).await;
     }
 
     Ok(succeeded(ActionResult::BranchesDeleted {

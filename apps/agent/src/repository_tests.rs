@@ -364,6 +364,40 @@ async fn branches_with_similar_names_keep_their_own_settings_through_the_trash()
     assert_eq!(settings().await, kept);
 }
 
+#[tokio::test]
+async fn a_branch_keeps_settings_that_are_too_long_to_copy() {
+    use crate::actions::{Context, git_actions};
+    use crate::protocol::BranchAtCommit;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    git(&main.path, &["branch", "--track", "fix/lid", "main"]).await;
+    let config = home.path("main/.git/config");
+    let longer_than_an_argument = "x".repeat(2 * 1024 * 1024);
+    let described = format!(
+        "{}[branch \"fix/lid\"]\n\tdescription = {longer_than_an_argument}\n\trebase = true\n",
+        fs::read_to_string(&config).unwrap()
+    );
+    fs::write(&config, described).unwrap();
+    let settings = || git(&main.path, &["config", "--local", "--list"]);
+    let before = settings().await;
+    let branch = BranchAtCommit {
+        name: "fix/lid".into(),
+        sha: git(&main.path, &["rev-parse", "main"]).await,
+    };
+    git_actions::delete_branches(&main, &[branch], &context)
+        .await
+        .unwrap();
+    let deleted = deleted_ref(&main, "fix/lid").await;
+    git_actions::restore_branch(&main, &deleted, &context)
+        .await
+        .unwrap();
+    assert!(settings().await == before);
+}
+
 async fn deleted_ref(location: &CheckoutLocation, name: &str) -> String {
     let status = read_git_status(location).await.unwrap();
 
