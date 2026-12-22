@@ -58,7 +58,9 @@ export function TopSessions<M>(
                     .children(
                       h.span
                         .attr("dir", "auto")
-                        .class("truncate font-semibold group-hover:text-accent-text")
+                        .class(
+                          "line-clamp-2 font-semibold wrap-anywhere group-hover:text-accent-text sm:line-clamp-1",
+                        )
                         .children(sessionTitle(item)),
                       h.span
                         .class("truncate text-[0.8125rem] text-ink-muted")
