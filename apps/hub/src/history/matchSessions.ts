@@ -1,11 +1,13 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { RepositorySessions } from "@fleetfrog/protocol/dashboard/history";
 import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
 import { shareProjectWithSubagents } from "./conversationProject.ts";
+import { isoTime } from "./sessionHeader.ts";
 
 import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -120,3 +122,19 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (owner
     matched.map(({ session }) => session),
   );
 });
+
+const decodeRepositories = Schema.decodeUnknownEffect(Schema.Array(RepositorySessions));
+
+export const repositoriesWithoutProject = Effect.fn("History.repositoriesWithoutProject")(
+  function* (owner: UserId) {
+    const sql = yield* SqlClient.SqlClient;
+
+    return yield* sql`select repository,count(*)::integer as sessions,
+        ${isoTime(sql, sql`max(active_at)`)} as "activeAt"
+      from retained_history_sessions
+      where owner=${owner} and project is null and parent is null and repository is not null
+      group by repository order by max(active_at) desc nulls last,repository`.pipe(
+      Effect.flatMap(decodeRepositories),
+    );
+  },
+);

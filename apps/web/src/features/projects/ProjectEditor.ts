@@ -18,9 +18,11 @@ import {
   input,
   primary,
   type Snapshot,
+  action,
   Page,
   Details,
 } from "./directoryModel.ts";
+import { repositoriesWithoutProject } from "./ProjectsFromRepositories.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedIcon: { icon: DirectoryIcon },
@@ -32,6 +34,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseGroup: { id: Schema.NullOr(Schema.String) },
   SubmittedDetails: {},
   RequestedDelete: {},
+  RequestedRepositories: {},
 });
 type Message = typeof Message.Type;
 const Model = Schema.Struct({ ...Details.fields, picking: Schema.Boolean });
@@ -67,6 +70,7 @@ export const ProjectEditor = Html.component({
   message: Message,
   events: UiSchema.TaggedEnum({
     RequestedDelete: {},
+    RequestedRepositories: { groupId: Details.fields.groupId },
     Cancelled: {},
     Submitted: { submission: Submission },
     ChangedFeedback: { edit: EditorFeedback },
@@ -106,6 +110,8 @@ export const ProjectEditor = Html.component({
     ToggledIcons: ($) => $.evolve({ picking: !$.model.picking }),
     ChoseGroup: ($, { id }) => $.evolve({ groupId: id }),
     RequestedDelete: ($) => $.emit({ _tag: "RequestedDelete" }),
+    RequestedRepositories: ($) =>
+      $.emit({ _tag: "RequestedRepositories", groupId: $.model.groupId }),
     SubmittedDetails: ($) =>
       $.emit(
         EditorEvents.Submitted({
@@ -130,6 +136,14 @@ export const ProjectEditor = Html.component({
       .class("grid gap-4 text-left")
       .on("submit", Message.SubmittedDetails())
       .children(
+        creating &&
+          repositoriesWithoutProject(snapshot).length > 0 &&
+          h.button
+            .attr("type", "button")
+            .disabled(blocked)
+            .class(action + " -mx-2.5 justify-self-start")
+            .on("click", Message.RequestedRepositories())
+            .children(glyph(h, "branch"), "Create from repositories instead"),
         h.label.class("font-medium").children(
           "Project name",
           h.input

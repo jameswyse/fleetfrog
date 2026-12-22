@@ -1,3 +1,5 @@
+import { Button } from "#/ui/Button.ts";
+
 import { icon } from "./directoryIcons.ts";
 import { primary } from "./directoryModel.ts";
 
@@ -29,7 +31,11 @@ function projectMark<M>(h: Html.H<M>) {
 
 export function firstProject<M>(
   h: Html.H<M>,
-  { blocked, onCreate }: { blocked: boolean; onCreate: M },
+  {
+    blocked,
+    onCreate,
+    onChooseRepositories,
+  }: { blocked: boolean; onCreate: M; onChooseRepositories: M | null },
 ) {
   return h.div.class("mx-auto max-w-md text-center").children(
     projectMark(h),
@@ -37,11 +43,19 @@ export function firstProject<M>(
     h.p
       .class("mx-auto mt-2 max-w-sm text-base text-balance text-ink-muted")
       .children("A project brings related repos, services and folders together."),
-    h.button
-      .attr("type", "button")
-      .disabled(blocked)
-      .class(primary + " mt-6 min-h-11")
-      .on("click", onCreate)
-      .children(icon(h, "plus"), "Create project"),
+    h.div.class("mt-6 flex flex-wrap justify-center gap-3").children(
+      h.button
+        .attr("type", "button")
+        .disabled(blocked)
+        .class(primary + " min-h-11")
+        .on("click", onCreate)
+        .children(icon(h, "plus"), "Create project"),
+      onChooseRepositories !== null &&
+        Button(h, {
+          disabled: blocked,
+          className: "min-h-11",
+          onPress: onChooseRepositories,
+        }).children(icon(h, "branch"), "Create from repositories"),
+    ),
   );
 }

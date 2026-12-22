@@ -109,8 +109,8 @@ export const Projects = Html.component({
     },
   },
 
-  children: ({ model, props: { route }, queries }) =>
-    projectChildren(model, route, snapshotOf(queries.projects)),
+  children: ({ model, props: { owner, route }, queries }) =>
+    projectChildren(model, { owner, route }, snapshotOf(queries.projects)),
 })
   .make({
     init: ($) =>
@@ -174,6 +174,7 @@ export const Projects = Html.component({
 
         return $.props.route._tag === "Project" ? next.run(focusProject) : next;
       },
+      CreatedSeveral: ($) => $.evolve({ ...closed, edit: Edit.Saved() }),
       ToggledManagement: ($) =>
         $.evolve({ ...closed, managing: !$.model.managing }).run(focusProject),
       ChangedFeedback: ($, { edit }) =>
@@ -435,6 +436,7 @@ export const Projects = Html.component({
           links: h.children.links(),
           editor:
             h.children.details() ??
+            h.children.several() ??
             h.children.reference() ??
             h.children.repository() ??
             h.children.picker(),

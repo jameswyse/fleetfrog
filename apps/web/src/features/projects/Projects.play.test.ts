@@ -9,7 +9,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
-import { Conflict, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -24,7 +24,8 @@ import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 import type { Snapshot } from "./directoryModel.ts";
 
 function projectLayer(
-  operations: Pick<OwnerConnection, "watch" | "save"> & { arrange?: OwnerConnection["arrange"] },
+  operations: Pick<OwnerConnection, "watch" | "save"> &
+    Partial<Pick<OwnerConnection, "arrange" | "request">>,
 ) {
   return Layer.effect(
     OwnerClient,
@@ -91,7 +92,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const services = Layer.mock(OwnerClient, {
-        request: () => Effect.never,
+        request: () => Effect.fail(new Denied()),
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       });
 
@@ -456,6 +457,7 @@ function savedProjects({ reply = Effect.void }: { reply?: Effect.Effect<void> } 
 
     const services = projectLayer({
       watch: () => SubscriptionRef.changes(state),
+      request: () => Effect.fail(new Denied()),
       save: (command) =>
         Effect.gen(function* () {
           const { commandId, projectId: id } = command;
@@ -539,6 +541,41 @@ test(
         projectUrl(created.projectId),
       ]);
       assert.equal(play.root.get(link("All projects")).attrs?.href, AppRoute.print(overview));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "creating a project offers the repositories that aren't in one, in the same group",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = { id: other, name: "Garden", color: null, icon: null };
+      const { state, services } = yield* savedProjects();
+      const offer = button("Create from repositories instead");
+      const overview = AppRoute.Projects({ search: { group: ChosenGroup.make(group.id) } });
+      yield* SubscriptionRef.update(state, (data) => ({
+        ...data,
+        directory: { ...data.directory, groups: [group] },
+      }));
+
+      const { play } = yield* openPage(services, overview);
+      yield* play.click(button("Create project"));
+      assert(!play.root.query(offer));
+
+      yield* SubscriptionRef.update(state, (data) => ({
+        ...data,
+        repositories: [{ key: "remote:example.test/pump", label: "pump" }],
+      }));
+      yield* play.click(offer);
+      yield* play
+        .expect(HtmlLocator.role("dialog", { name: "Create projects from repositories" }))
+        .toExist();
+      yield* play.expect(HtmlLocator.role("checkbox", { name: "pump" })).toExist();
+      yield* play
+        .expect(HtmlLocator.role("group", { name: "Repositories without a project" }))
+        .toBeFocused();
+      const chosen = HtmlLocator.role("combobox", { name: "Group" });
+      assert.equal(HtmlLocator.value(play.root.get(chosen)), group.id);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

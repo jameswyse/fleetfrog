@@ -28,6 +28,7 @@ import { firstProject } from "./firstProject.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
 import { overviewColumns, projectRow } from "./projectRow.ts";
 import { OverviewRoute } from "./projectSelection.ts";
+import { repositoriesWithoutProject } from "./ProjectsFromRepositories.ts";
 import { describeProjects, passesFilter, ProjectFilter, projectSections } from "./projectsView.ts";
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
@@ -49,6 +50,7 @@ const Message = UiSchema.TaggedEnum({
   ClosedDialog: {},
   ReturnedToToolbar: {},
   RequestedProject: { groupId: Schema.NullOr(Schema.String) },
+  RequestedRepositories: {},
 });
 
 const searchRef = Html.ref("Project search", "input");
@@ -131,6 +133,8 @@ export const ProjectsOverview = Html.component({
         $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
       RequestedProject: ($, { groupId }) =>
         $.emit(Events.Opened({ page: Page.Create({ groupId }) })),
+      RequestedRepositories: ($) =>
+        $.emit(Events.Opened({ page: Page.CreateSeveral({ groupId: null }) })),
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
@@ -161,7 +165,14 @@ export const ProjectsOverview = Html.component({
         return h.div
           .class("flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-sm")
           .children(
-            firstProject(h, { blocked, onCreate: Message.RequestedProject({ groupId: null }) }),
+            firstProject(h, {
+              blocked,
+              onCreate: Message.RequestedProject({ groupId: null }),
+              onChooseRepositories:
+                repositoriesWithoutProject(snapshot).length > 0
+                  ? Message.RequestedRepositories()
+                  : null,
+            }),
             groups.length > 0 &&
               Button(h, { tone: "quiet", onPress: manageGroups })
                 .ref(manageGroupsRef)

@@ -38,12 +38,15 @@ export function missingProject(h: Html.H<Message>) {
     );
 }
 
-export function projectPanel(
+export function projectPanel<EditorServices>(
   h: Html.H<Message>,
   model: Model,
   project: Project,
   snapshot: Snapshot,
-  children: { links: View.Content<Message> | null; editor: View.Content<Message> | null },
+  children: {
+    links: View.Content<Message> | null;
+    editor: View.Content<Message, EditorServices> | null;
+  },
 ) {
   const { page, managing } = model;
 
@@ -53,6 +56,7 @@ export function projectPanel(
     Browse: () => project.name,
     Details: () => project.name,
     Create: () => project.name,
+    CreateSeveral: () => project.name,
     Delete: () => project.name,
     Repository: () => "Edit repository",
     LinkMany: () => "Link repositories",
