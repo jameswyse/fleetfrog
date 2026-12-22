@@ -4,18 +4,15 @@ import { Command, Component, Query } from "effect/ui";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { addDays, calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
-import { UsageDay, UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
-import { rangeDays, UsagePeriod, UsageRange } from "./usageView.ts";
+import { rangeDays, UsagePeriod, UsageScope } from "./usageView.ts";
 
 export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
   args: {
     owner: Schema.String,
-    range: UsageRange,
-    from: Schema.optionalKey(UsageDay),
-    to: Schema.optionalKey(UsageDay),
     by: UsageGrouping,
-    ...UsageFilters.fields,
+    ...UsageScope.fields,
   },
   success: UsagePeriod,
   error: ClientError,
@@ -26,7 +23,8 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
   static readonly layer = this.toLayer(
     Effect.flatMap(OwnerClient, (api) =>
       stayRefused(
-        Effect.fnUntraced(function* ({ owner, range, from, to, by, ...filters }) {
+        Effect.fnUntraced(function* ({ owner, by, ...scope }) {
+          const { range, from, to, ...filters } = scope;
           const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
           const last = to ?? calendarDay(yield* DateTime.now, DateTime.zoneMakeLocal());
           const first = from ?? addDays(last, 1 - rangeDays[range]);
@@ -36,7 +34,7 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
             client("Usage", { ...read, timeZone, ...filters }),
           );
 
-          return { ...report, ...read };
+          return { ...report, ...read, scope };
         }),
       ),
     ),

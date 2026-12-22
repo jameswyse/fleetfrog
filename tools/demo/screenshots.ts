@@ -51,13 +51,13 @@ const otherScreens: ReadonlyArray<Screen> = [
   {
     path: "/projects",
     link: 'main a[href^="/projects/"]',
-    ready: "Recent sessions",
+    ready: "Claude Code on MacBook Pro",
     outputs: [...readmeOutputs("project"), ...siteOutputs("project")],
   },
   {
     path: "/sessions",
     link: 'main a[href^="/sessions/"]',
-    ready: "Prompts",
+    ready: "tool calls",
     outputs: [...readmeOutputs("session"), ...siteOutputs("session")],
   },
   {
