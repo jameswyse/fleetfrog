@@ -46,18 +46,24 @@ Small gaps in what already works, from the [backlog](../backlog.md) and from rev
 14. **Which report you're reading.** Done. After you chose another period or filter on Usage, the old figures stayed on screen as if they were the answer. They now dim until the new report arrives.
 15. **What was collected, and when.** Done. Settings counted the sessions collected from each machine and agent. It now shows the dates they cover too.
 
+## Agreed and under way
+
+Decided on 23/12/2026. Each has its own pull request.
+
+- **Decisions and results.** Agents record a project's decisions and results as they work, and you confirm the results. The project opens on the ones still in force. See [how it works](outcomes.md).
+- **Repos by activity and usage.** A switch on the Repos page shows each cell's Git state, latest session or cost.
+- **Machine charts for everyone.** Only admins could load the readings behind a machine's chart. Everyone who can open the page will.
+- **Plan limits for agents.** An agent will be able to read how much of each Claude and Codex plan is used and choose a tool, if its client can read every project's sessions.
+- **Missing Claude usage.** Claude Code deletes sessions after 30 days, so totals that reach back before FleetFrog first collected are too low. Usage will say so.
+
 ## Decisions to make first
 
 Most of these change what FleetFrog is, or are hard to take back, so they need a decision and usually a concept before any code.
 
-- **Outcomes.** The vision opens a project on confirmed results, decisions and open questions, and keeps an agent's claim, a passing check and your confirmation apart. Who records them, and is it worth the effort of confirming? My suggestion is to let agents record a decision or a result against a session through MCP, and to ask you to confirm only results.
-- **Machine charts for people who aren't admins.** Everyone can open a machine's page and see its live readings, but only admins can load the readings behind its chart, so other people always see "Unable to load the history". The README says users can see everything, so I suggest adding `ReadMachineReadings` to the RPCs that people who aren't admins can call.
-- **Plan limits for agents.** The Usage page shows how much of each Claude and Codex plan is used, but only to the person signed in. An agent could use the same figures to choose a tool. I suggest offering them to clients that can read every project's sessions, because a plan isn't tied to a project.
 - **Library.** Versions of published files need storage, limits and deletion rules. Outcomes could link to files that stay where they are, which postpones all three.
 - **Skills.** Comparing skills across machines needs the agent to read skill folders, which widens what it collects. Start with names and content hashes.
 - **Work running now.** Collection reports finished lines, so it can say when a session was last active, but not that it's waiting for you.
 - **Export.** A project's links, references, sessions and usage, written by the command line. A documented format is a promise to the people who build on it, so agree on its shape first.
-- **Repos by activity and usage.** Each cell in the Repos grid shows Git state today. It could also show when a session last ran there and what it cost. Both come from collected sessions, but they need a control and two cell designs.
 - **Shared toolbar controls and saved views.** Sessions, Usage, Projects and Fleet each define their own toolbar controls, date ranges and saved views. Sharing them changes how the pages look.
 
 ## Left out
