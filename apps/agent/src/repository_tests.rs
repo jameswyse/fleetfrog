@@ -339,7 +339,7 @@ async fn branches_with_similar_names_keep_their_own_settings_through_the_trash()
             .any(|line| line.starts_with("branch.fix/"))
     );
 
-    let purged = deleted_ref(&main, "fix/lid.v2").await;
+    let purged = deleted_ref(&main, "fix/lid").await;
     git_actions::purge_branch(&main, &purged, &context)
         .await
         .unwrap();
@@ -347,17 +347,19 @@ async fn branches_with_similar_names_keep_their_own_settings_through_the_trash()
 
     let lock = home.path("main/.git/config.lock");
     fs::write(&lock, "").unwrap();
-    assert!(restore("fix/lid").await.is_err());
+    assert!(restore("fix/lid.v2").await.is_err());
     fs::remove_file(&lock).unwrap();
 
-    git(&main.path, &["branch", "fix/lid/in-the-way"]).await;
-    assert!(restore("fix/lid").await.is_err());
-    git(&main.path, &["branch", "-D", "fix/lid/in-the-way"]).await;
-    restore("fix/lid").await.unwrap();
+    git(&main.path, &["branch", "fix/lid.v2/in-the-way"]).await;
+    assert!(restore("fix/lid.v2").await.is_err());
+    git(&main.path, &["branch", "-D", "fix/lid.v2/in-the-way"]).await;
+    git(&main.path, &["config", "branch.fix/lid.v2.rebase", "false"]).await;
+    restore("fix/lid.v2").await.unwrap();
 
+    let purged = ["remote", "merge", "rebase"].map(|key| format!("branch.fix/lid.{key}="));
     let kept: Vec<String> = before
         .into_iter()
-        .filter(|line| !line.starts_with("branch.fix/lid.v2."))
+        .filter(|line| !purged.iter().any(|setting| line.starts_with(setting)))
         .collect();
     assert_eq!(settings().await, kept);
 }
