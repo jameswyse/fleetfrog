@@ -1,10 +1,10 @@
 import { Schema } from "effect";
 
-import type { ClientError } from "#/rpc/OwnerClient.ts";
+import type { ClientError } from "./OwnerClient.ts";
 
-export const HistoryFailure = Schema.Literals(["Denied", "Invalid", "Conflict", "Unavailable"]);
+export const ClientFailure = Schema.Literals(["Denied", "Invalid", "Conflict", "Unavailable"]);
 
-export function historyFailure(error: ClientError): typeof HistoryFailure.Type {
+export function clientFailure(error: ClientError): typeof ClientFailure.Type {
   switch (error._tag) {
     case "Denied":
       return "Denied";

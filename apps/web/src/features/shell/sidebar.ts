@@ -4,6 +4,8 @@ import {
   CirclePlay,
   History,
   KeyRound,
+  MessagesSquare,
+  Plug,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -26,8 +28,14 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { Role } from "@fleetfrog/protocol/domain/user";
 
-export function sidebar<M>(h: Html.H<M>, route: AppRoute, fleet: Fleet | null, batches: number) {
+export function sidebar<M>(
+  h: Html.H<M>,
+  route: AppRoute,
+  { fleet, account }: { readonly fleet: Fleet | null; readonly account: Role | "Open" },
+  batches: number,
+) {
   const link = (
     level: "top" | "sub",
     href: string,
@@ -111,20 +119,26 @@ export function sidebar<M>(h: Html.H<M>, route: AppRoute, fleet: Fleet | null, b
     );
   }
 
+  const admin = account !== "user";
+
   return nav(
     "Settings",
-    link("top", AppRoute.Scanning.href(), "Scanning", Icon(h, RefreshCw)),
-    link("top", AppRoute.CleanupSettings.href(), "Cleanup", Icon(h, BrushCleaning)),
-    link(
-      "top",
-      AppRoute.Authentication.href(),
-      "Authentication",
-      Icon(h, KeyRound),
-      [],
-      [
-        link("sub", AppRoute.Users.href(), "Users", Icon(h, Users)),
-        link("sub", AppRoute.Oidc.href(), "OpenID Connect", Icon(h, ShieldCheck)),
-      ],
-    ),
+    admin && link("top", AppRoute.Scanning.href(), "Scanning", Icon(h, RefreshCw)),
+    account !== "Open" &&
+      link("top", AppRoute.SessionSettings.href(), "Sessions", Icon(h, MessagesSquare)),
+    account !== "Open" && link("top", AppRoute.ClientSettings.href(), "Clients", Icon(h, Plug)),
+    admin && link("top", AppRoute.CleanupSettings.href(), "Cleanup", Icon(h, BrushCleaning)),
+    admin &&
+      link(
+        "top",
+        AppRoute.Authentication.href(),
+        "Authentication",
+        Icon(h, KeyRound),
+        [],
+        [
+          link("sub", AppRoute.Users.href(), "Users", Icon(h, Users)),
+          link("sub", AppRoute.Oidc.href(), "OpenID Connect", Icon(h, ShieldCheck)),
+        ],
+      ),
   );
 }
