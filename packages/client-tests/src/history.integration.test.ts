@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -18,7 +18,9 @@ import {
   tokens,
   usageRead,
 } from "@fleetfrog/hub/testHistory";
+import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionPage } from "@fleetfrog/protocol/domain/history";
+import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath, connect } from "./testCli.ts";
@@ -96,21 +98,23 @@ const recordedSession = Effect.gen(function* () {
   return { ...hub, question, text, firstPart, expected };
 });
 
-const mcpHistory = Effect.gen(function* () {
-  const hub = yield* recordedSession;
-  const { reader } = hub;
-  const mcp = yield* connect(reader.env);
+const readOnlyTools = Effect.fnUntraced(function* (env: Record<string, string>) {
+  const mcp = yield* connect(env);
   const tools = yield* mcp.listTools();
 
-  const query = (name: string, args: Schema.JsonObject) => {
+  return (name: string, args: Schema.JsonObject) => {
     const tool = tools.find((item) => item.name === name);
     assert(tool);
     assert.equal(tool.annotations?.readOnlyHint, true);
 
     return mcp.callTool({ tool, arguments: args });
   };
+});
 
-  return { ...hub, query };
+const mcpHistory = Effect.gen(function* () {
+  const hub = yield* recordedSession;
+
+  return { ...hub, query: yield* readOnlyTools(hub.reader.env) };
 });
 
 test(
@@ -350,6 +354,50 @@ test(
       assert.match(JSON.parse(full), {
         events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP reports plan limits as JSON and explains when session access is missing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, permit, reportLimits } = yield* setup;
+      const query = yield* readOnlyTools(reader.env);
+      const resetsAt = "2026-06-03T10:00:00.000Z";
+      const window = { minutes: 300, name: null, usedPercent: 25, resetsAt };
+      yield* reportLimits([
+        HomeLimits.cases.Read.make({
+          tool: "claude-code",
+          home: "/private-folder",
+          account: "private-account",
+          plan: "max",
+          windows: [{ ...window, resetsAt: DateTime.makeUnsafe(resetsAt) }],
+        }),
+      ]);
+
+      const plans = query("plan-limits", {});
+      const result = yield* plans;
+      assert.matchOnly(result.structuredContent, {
+        accounts: [
+          {
+            tool: "claude-code",
+            plan: "max",
+            accountNumber: 1,
+            ageSeconds: Schema.is(Count),
+            readAt: /^\d{4}-\d{2}-\d{2}T/,
+            windows: [window],
+          },
+        ],
+      });
+      assert.deepEqual((yield* query("plan-limits", { agent: "codex" })).structuredContent, {
+        accounts: [],
+      });
+
+      assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
+      const denied = yield* plans;
+      assert(denied.isError);
+      assert.contains(JSON.stringify(denied.content), "sessions in all projects");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

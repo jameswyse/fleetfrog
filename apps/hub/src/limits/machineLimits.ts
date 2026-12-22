@@ -1,6 +1,7 @@
 import { Array, DateTime, Duration, Effect, Order, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { HeldLimits, HomeLimits, LimitsTurn } from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -10,6 +11,8 @@ import { JsonColumn } from "../persistence/database.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { HistoryReader } from "../history/visibleHistory.ts";
 
 const readEvery = Duration.minutes(10);
 const longestRest = 6;
@@ -214,4 +217,22 @@ export const readLimits = Effect.fnUntraced(function* (owner: UserId) {
       };
     }),
   );
+});
+
+export const readPlanLimits = Effect.fnUntraced(function* ({ owner, projects }: HistoryReader) {
+  if (projects !== "all") {
+    return yield* new Denied();
+  }
+
+  const accounts = yield* readLimits(owner);
+  const now = yield* DateTime.now;
+
+  return accounts.map(({ tool, plan, windows, readAt }, index) => ({
+    accountNumber: index + 1,
+    tool,
+    plan,
+    windows,
+    readAt,
+    ageSeconds: Math.max(0, Math.floor((now.epochMilliseconds - readAt.epochMilliseconds) / 1000)),
+  }));
 });

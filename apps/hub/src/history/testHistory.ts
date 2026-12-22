@@ -6,12 +6,14 @@ import { assert } from "ubqtest";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { execute, installationWithMachine } from "../client/testInstallation.ts";
+import { recordLimits } from "../limits/machineLimits.ts";
 
 import type { Schema } from "effect";
 
 import type { HistoryOrigin, HistoryPosition } from "@fleetfrog/protocol/agent/history";
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import type { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
@@ -109,6 +111,10 @@ export const setup = Effect.gen(function* () {
   return {
     ...hub,
     history: uploads(hub.history),
+    reportLimits: (homes: readonly HomeLimits[]) =>
+      recordLimits({ machine: hub.machineId, homes, online: new Set([hub.machineId]) }).pipe(
+        Effect.provide(hub.database),
+      ),
     owner,
     editor,
     reader,
