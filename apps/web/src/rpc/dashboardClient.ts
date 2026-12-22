@@ -16,8 +16,7 @@ type Failure<T> = T extends
   : never;
 export type DashboardError = Failure<ReturnType<DashboardClient[keyof DashboardClient]>>;
 
-export const unreachable =
-  "Can't reach the hub right now. Try again once it reconnects, or reload the page.";
+export const unreachable = "Can't reach the hub right now. Try again, or reload the page.";
 
 export const storageUnavailable = "The hub couldn't access its data. Try again.";
 
