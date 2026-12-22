@@ -159,7 +159,7 @@ const TrashRow = Html.component({
           ? h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`)
           : blocked !== null
             ? h.span.class("text-sm text-ink-muted").children(blocked)
-            : h.div.class("flex gap-2").children(
+            : h.div.class("flex flex-wrap gap-2").children(
                 Button(h, {
                   disabled: pending,
                   onPress: RowMessage.RequestedRestore(),

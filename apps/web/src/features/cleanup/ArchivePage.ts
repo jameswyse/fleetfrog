@@ -139,7 +139,7 @@ const ArchivedRow = Html.component({
           plan._tag === "Blocked" &&
           h.span.class("text-sm text-ink-muted").children(plan.reason),
         run === undefined &&
-          h.div.class("flex gap-2").children(
+          h.div.class("flex flex-wrap gap-2").children(
             plan._tag === "Ready" &&
               Button(h, { disabled: pending, onPress: Message.RequestedUnarchive() }).children(
                 "Unarchive",
