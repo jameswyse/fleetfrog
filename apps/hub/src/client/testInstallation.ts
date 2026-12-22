@@ -11,7 +11,7 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { DashboardSessions, sessionCookie } from "../auth/dashboardSessions.ts";
+import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -83,7 +83,7 @@ function* serveInstallation(store: typeof configuredStore) {
       role: "admin",
     });
 
-    return `${sessionCookie}=${yield* sessions.start(user.id)}`;
+    return `${sessions.cookie}=${yield* sessions.start(user.id)}`;
   });
 
   const post = (path: string, cookie: string, body: unknown, owner?: string) =>

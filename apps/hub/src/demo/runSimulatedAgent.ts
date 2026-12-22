@@ -15,6 +15,7 @@ import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/ag
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
 
 import { createFolder, inspect, planAction } from "./demoActions.ts";
+import { sampleLimits } from "./demoLimits.ts";
 import { machineInfo, renderCheckouts, renderTrash, sampleUsage } from "./demoWorld.ts";
 
 import type { RpcGroup } from "effect/rpc";
@@ -30,12 +31,13 @@ type AgentClient = RpcClient.RpcClient<RpcGroup.Rpcs<typeof AgentRpcs>>;
 const isHubCommand = Schema.is(HubCommand);
 
 const capabilities: AgentCapabilities = {
-  allowedTiers: ["git", "cleanup"],
+  allowedTiers: ["git", "cleanup", "sessions"],
   policyReadable: true,
   updatesItself: false,
 };
 
 const usageInterval = Duration.minutes(1);
+const limitsInterval = Duration.minutes(10);
 const inspectionTime = Duration.millis(700);
 const concurrentActions = 3;
 
@@ -155,6 +157,11 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
     Effect.forkScoped,
   );
 
+  const reportLimits = DateTime.now.pipe(
+    Effect.flatMap((now) => send(client.ReportLimits({ homes: sampleLimits(machine.spec, now) }))),
+  );
+
+  yield* reportLimits.pipe(Effect.repeat(Schedule.spaced(limitsInterval)), Effect.forkScoped);
   yield* reportUsage.pipe(Effect.repeat(Schedule.spaced(usageInterval)), Effect.forkScoped);
 
   yield* Effect.suspend(() => Effect.sleep(Duration.seconds(statusSeconds))).pipe(

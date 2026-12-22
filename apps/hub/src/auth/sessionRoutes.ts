@@ -3,7 +3,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { authResponse, cookieOptions, forbidden, sessionResponse } from "./authResponse.ts";
-import { DashboardSessions, sessionCookie } from "./dashboardSessions.ts";
+import { DashboardSessions } from "./dashboardSessions.ts";
 
 const session = HttpRouter.add(
   "GET",
@@ -45,7 +45,7 @@ const logout = HttpRouter.add(
 
     return yield* HttpServerResponse.expireCookie(
       HttpServerResponse.empty({ status: 204 }),
-      sessionCookie,
+      sessions.cookie,
       cookieOptions(request),
     );
   }).pipe(authResponse),

@@ -1,0 +1,713 @@
+import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+
+import type { DemoMachineKey } from "./demoFleetData.ts";
+
+export const demoAgents = {
+  opus: { tool: "claude-code", model: "claude-opus-5-6" },
+  sonnet: { tool: "claude-code", model: "claude-sonnet-5-6" },
+  haiku: { tool: "claude-code", model: "claude-haiku-5-5" },
+  astra: { tool: "codex", model: "gpt-6.3-astra" },
+  sol: { tool: "codex", model: "gpt-6.2-sol" },
+} as const satisfies Record<string, { readonly tool: HistoryTool; readonly model: string }>;
+
+export interface DemoTurn {
+  readonly prompt: string;
+  readonly steps?: ReadonlyArray<{ readonly command: string; readonly output: string }>;
+  readonly reply: string;
+}
+
+export interface DemoSession {
+  readonly repository: string;
+  readonly machine: DemoMachineKey;
+  readonly agent: keyof typeof demoAgents;
+  readonly hoursAgo: number;
+  readonly minutes: number;
+  readonly turns: ReadonlyArray<DemoTurn>;
+  readonly helper?: DemoTurn;
+}
+
+const day = 24;
+
+export const demoSessions: ReadonlyArray<DemoSession> = [
+  {
+    repository: "lilypad-api",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 1.4,
+    minutes: 48,
+    turns: [
+      {
+        prompt:
+          "A customer's endpoint was down for three days and we kept retrying their webhooks the whole time. Cap retries at 24 hours, then mark the delivery as failed so they can resend it from the dashboard.",
+        steps: [
+          {
+            command: "rg -n 'nextAttempt|maxAttempts' src/webhooks",
+            output:
+              "src/webhooks/deliver.ts:41:  const nextAttempt = backoff(delivery.attempts);\nsrc/webhooks/backoff.ts:7:export function backoff(attempts: number) {",
+          },
+          {
+            command: "pnpm test src/webhooks",
+            output:
+              " ✓ src/webhooks/backoff.test.ts (4)\n ✗ src/webhooks/deliver.test.ts (6)\n   → stops retrying a day after the first attempt\n     expected 'pending' to be 'failed'",
+          },
+          {
+            command: "pnpm test src/webhooks",
+            output: " ✓ src/webhooks/backoff.test.ts (4)\n ✓ src/webhooks/deliver.test.ts (6)",
+          },
+        ],
+        reply:
+          "Deliveries now stop retrying 24 hours after their **first** attempt and move to `failed`.\n\n- `deliver.ts` compares the next attempt with the delivery's `createdAt`, so a slow queue can't stretch the limit.\n- Failed deliveries keep their payload, so **Resend** in the dashboard works as it does today.\n- I wrote the test first and watched it fail before the change.\n\nThere are 1,900 deliveries older than a day in the staging queue. They'll fail on their next attempt instead of retrying.",
+      },
+      {
+        prompt: "What happens to a delivery that's in flight when it crosses the 24 hours?",
+        steps: [
+          {
+            command: "sed -n '30,70p' src/webhooks/deliver.ts",
+            output:
+              "const response = await post(delivery);\n\nif (response.ok) {\n  return markDelivered(delivery);\n}\n\nconst nextAttempt = backoff(delivery.attempts);",
+          },
+        ],
+        reply:
+          "It finishes. The limit is only checked after an attempt fails, when the next one is scheduled. If the request that crosses the limit succeeds, the delivery is marked as delivered.",
+      },
+      {
+        prompt: "Good. Add a test for the edges and open a PR.",
+        steps: [
+          {
+            command: "git push -u origin fix/webhook-retries",
+            output: "branch 'fix/webhook-retries' set up to track 'origin/fix/webhook-retries'.",
+          },
+        ],
+        reply:
+          "I added tests for one second before the limit, exactly at it and one second after. The pull request is open as #1284, **Cap webhook retries at 24 hours**.",
+      },
+    ],
+    helper: {
+      prompt:
+        "Find every place that reads a webhook delivery's status, and say what each one does with a status it doesn't recognise.",
+      steps: [
+        {
+          command: "rg -n 'delivery.status' src ../web/src",
+          output:
+            "src/webhooks/deliver.ts:55\nsrc/webhooks/resend.ts:12\n../web/src/settings/webhooks/DeliveryRow.tsx:31",
+        },
+      ],
+      reply:
+        "Three places read it. `resend.ts` accepts `failed` already. `DeliveryRow.tsx` shows a grey label for anything it doesn't know, so it needs a **Failed** label.",
+    },
+  },
+  {
+    repository: "lilypad-web",
+    machine: "studio",
+    agent: "astra",
+    hoursAgo: 2.2,
+    minutes: 95,
+    turns: [
+      {
+        prompt:
+          "Split checkout into steps: address, delivery, payment. Keep the order summary visible the whole way through.",
+        steps: [
+          {
+            command: "ls src/checkout",
+            output: "CheckoutPage.tsx\nPaymentForm.tsx\nsteps.ts",
+          },
+          { command: "pnpm typecheck", output: "Found 0 errors." },
+        ],
+        reply:
+          "Checkout has three steps, and the summary stays beside them on wide screens and above them on phones.\n\nEach step has its own address, such as `/checkout/delivery`, so Back returns to the previous step with everything still filled in.",
+      },
+      {
+        prompt: "Validate addresses as you leave each field instead of on submit.",
+        steps: [
+          {
+            command: "pnpm test src/checkout",
+            output: " ✓ src/checkout/CheckoutPage.test.tsx (9)",
+          },
+        ],
+        reply:
+          "Each field is checked when you leave it, and again when you continue. An empty field you haven't touched doesn't show an error until you try to continue.",
+      },
+    ],
+  },
+  {
+    repository: "fleetfrog",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 4,
+    minutes: 70,
+    turns: [
+      {
+        prompt:
+          "I want people to try the dashboard without pairing anything. Run the hub with a demo fleet that behaves like real machines.",
+        steps: [
+          { command: "cargo test --locked", output: "test result: ok. 214 passed; 0 failed" },
+          { command: "pnpm verify", output: " Tasks:    38 successful, 38 total" },
+        ],
+        reply:
+          "Set `FLEETFROG_DEMO=1` and the hub starts with five simulated machines. They connect through the same protocol as real agents, so fetching, pulling and cloning all work.\n\nNothing is saved when the hub stops.",
+      },
+    ],
+    helper: {
+      prompt: "List what an agent sends in the first minute after it connects, in order.",
+      reply:
+        "1. `Connect` with the machine's details\n2. A discovery scan of every folder\n3. A usage reading, then one each minute\n4. A heartbeat every 15 seconds",
+    },
+  },
+  {
+    repository: "terraform-modules",
+    machine: "devbox",
+    agent: "sol",
+    hoursAgo: 6,
+    minutes: 52,
+    turns: [
+      {
+        prompt: "Upgrade the EKS module to 1.34 and move the node groups to Graviton.",
+        steps: [
+          { command: "terraform validate", output: "Success! The configuration is valid." },
+          {
+            command: "terraform plan -target=module.eks",
+            output: "Plan: 2 to add, 1 to change, 2 to destroy.",
+          },
+        ],
+        reply:
+          "The module is on 1.34 and both node groups use `m8g.large`.\n\nThe plan **replaces** the node groups instead of changing them. Add the new groups first, drain the old ones, then remove them. I haven't applied anything.",
+      },
+    ],
+  },
+  {
+    repository: "homelab",
+    machine: "homelab",
+    agent: "sonnet",
+    hoursAgo: 9,
+    minutes: 34,
+    turns: [
+      {
+        prompt: "Immich runs out of memory during face detection. Move it to its own VM.",
+        steps: [
+          {
+            command: "docker stats --no-stream immich-ml",
+            output: "immich-ml   212.4%   7.61GiB / 8GiB   95.1%",
+          },
+        ],
+        reply:
+          "`stacks/immich` now targets a VM with 12 GB of memory. The library stays on the NAS, so only the database and thumbnails move.\n\nTo switch over: stop the old stack, copy the Postgres volume, then start the new one.",
+      },
+    ],
+  },
+  {
+    repository: "design-system",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 20,
+    minutes: 41,
+    turns: [
+      {
+        prompt: "Rename the colour tokens by role instead of by shade.",
+        steps: [{ command: "rg -c 'gray-' src | wc -l", output: "86" }],
+        reply:
+          "Tokens now say what they're for, such as `ink-muted` and `surface-raised`. The old names still work and log a warning in development, so apps can move over one at a time.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-api",
+    machine: "devbox",
+    agent: "astra",
+    hoursAgo: 1.2 * day,
+    minutes: 88,
+    turns: [
+      {
+        prompt: "Rate limit by API key. The limit has to hold across all of our instances.",
+        steps: [
+          {
+            command: "pnpm test src/limits",
+            output: " ✓ src/limits/rateLimit.test.ts (7)",
+          },
+        ],
+        reply:
+          "Each key gets 600 requests a minute, counted in Redis with a sliding window. A request over the limit gets a `429` with `Retry-After`.\n\nIf Redis is down, requests go through and the API logs a warning. Tell me if you'd rather refuse them.",
+      },
+    ],
+  },
+  {
+    repository: "recipe-box",
+    machine: "macbook",
+    agent: "sonnet",
+    hoursAgo: 1.3 * day,
+    minutes: 57,
+    turns: [
+      {
+        prompt: "Add a meal planner: a week at a time, and I can drag recipes onto days.",
+        steps: [{ command: "pnpm test", output: " ✓ 48 passed" }],
+        reply:
+          "The planner shows Monday to Sunday. Drag a recipe onto a day, or use **Add to day** in its menu if you're on a phone.\n\nThe shopping list adds up ingredients for the whole week.",
+      },
+    ],
+  },
+  {
+    repository: "effect",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 2 * day,
+    minutes: 63,
+    turns: [
+      {
+        prompt:
+          "Stream.timeout drops the last element when the source ends at the same moment. Find out why.",
+        steps: [
+          {
+            command: "pnpm vitest run packages/effect/test/Stream.test.ts -t timeout",
+            output: " ✗ keeps the final element when the source ends on the deadline",
+          },
+        ],
+        reply:
+          "The deadline and the final pull race, and the timeout wins ties. The pull has already taken the element by then, so it's lost.\n\nChecking the pull's result before giving up fixes it. I have a failing test and a four-line change.",
+      },
+    ],
+  },
+  {
+    repository: "ops-runbooks",
+    machine: "devbox",
+    agent: "haiku",
+    hoursAgo: 2.3 * day,
+    minutes: 12,
+    turns: [
+      {
+        prompt: "Turn my notes from last night's queue backlog into a runbook.",
+        reply:
+          "I wrote `runbooks/queue-backlog.md`: how to tell a backlog from a stuck worker, how to add workers, and when to pause imports. I left the escalation contact blank because your notes don't name one.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-mobile",
+    machine: "macbook",
+    agent: "sol",
+    hoursAgo: 2.6 * day,
+    minutes: 38,
+    turns: [
+      {
+        prompt: "The app shows a blank screen when it resumes with an expired session.",
+        steps: [{ command: "pnpm test session", output: " ✓ src/session/resume.test.ts (5)" }],
+        reply:
+          "The app tried to load the home screen before the refresh finished. It now waits for the refresh, and goes to sign-in if that fails.",
+      },
+    ],
+  },
+  {
+    repository: "fleetfrog",
+    machine: "studio",
+    agent: "astra",
+    hoursAgo: 3.1 * day,
+    minutes: 104,
+    turns: [
+      {
+        prompt: "The grid's header scrolls away. Keep it in view.",
+        steps: [{ command: "pnpm test:e2e --grep header", output: "  1 passed (4.2s)" }],
+        reply:
+          "The header stays at the top while the rows scroll beneath it, including when you scroll sideways. A browser test covers both directions.",
+      },
+    ],
+  },
+  {
+    repository: "blog",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 3.4 * day,
+    minutes: 26,
+    turns: [
+      {
+        prompt: "Edit my draft about running one dashboard for every machine. Keep my voice.",
+        reply:
+          "I cut about a fifth, mostly the setup before you get to the point. The opening now starts with the stash you lost on the old laptop. I left your jokes alone.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-api",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 4.2 * day,
+    minutes: 45,
+    turns: [
+      {
+        prompt: "Listing invoices for a big customer takes four seconds. Make it fast.",
+        steps: [
+          {
+            command: "psql -f explain.sql",
+            output: "Seq Scan on invoices  (actual time=0.03..3812.44 rows=212 loops=1)",
+          },
+        ],
+        reply:
+          "The query read every invoice to find one customer's. An index on `(customer_id, created_at)` takes it from 3.8 seconds to 6 ms.\n\nThe migration builds the index concurrently, so it doesn't lock the table.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-web",
+    machine: "macbook",
+    agent: "sonnet",
+    hoursAgo: 5 * day,
+    minutes: 22,
+    turns: [
+      {
+        prompt: "Focus jumps to the top of the page when the invite dialog closes.",
+        reply:
+          "Closing the dialog now returns focus to the button that opened it. If that button is gone, focus goes to the list's heading.",
+      },
+    ],
+  },
+  {
+    repository: "home-assistant",
+    machine: "homelab",
+    agent: "haiku",
+    hoursAgo: 5.5 * day,
+    minutes: 9,
+    turns: [
+      {
+        prompt: "Why does my hallway light turn on at sunset when the automation is off?",
+        reply:
+          "A second automation, **Evening lights**, includes the hallway through its area. Turn that one off, or take the light out of the Hallway area.",
+      },
+    ],
+  },
+  {
+    repository: "terraform-modules",
+    machine: "workstation",
+    agent: "sol",
+    hoursAgo: 6.2 * day,
+    minutes: 31,
+    turns: [
+      {
+        prompt: "Our log buckets grow forever. Add lifecycle rules.",
+        reply:
+          "Logs move to infrequent access after 30 days and are deleted after a year. Audit logs are kept for seven years, as the tags say.",
+      },
+    ],
+  },
+  {
+    repository: "fleetfrog",
+    machine: "workstation",
+    agent: "opus",
+    hoursAgo: 7.3 * day,
+    minutes: 82,
+    turns: [
+      {
+        prompt: "Before switching branches, offer to stash what's changed.",
+        steps: [{ command: "cargo test --locked switch", output: "test result: ok. 11 passed" }],
+        reply:
+          "**Stash and switch** saves your changes under the branch's name first. If the switch fails, the stash is put back, so you're never left halfway.",
+      },
+    ],
+  },
+  {
+    repository: "design-system",
+    machine: "studio",
+    agent: "astra",
+    hoursAgo: 8.4 * day,
+    minutes: 36,
+    turns: [
+      {
+        prompt: "Add a compact size to Select for dense tables.",
+        reply:
+          '`size="compact"` is 28 px high with the same text size. The target is still 40 px on touch screens.',
+      },
+    ],
+  },
+  {
+    repository: "lilypad-mobile",
+    machine: "studio",
+    agent: "opus",
+    hoursAgo: 9.1 * day,
+    minutes: 74,
+    turns: [
+      {
+        prompt: "Queue receipts while the phone is offline and send them when it reconnects.",
+        steps: [{ command: "pnpm test receipts", output: " ✓ src/receipts/queue.test.ts (8)" }],
+        reply:
+          "Receipts are saved on the phone first, then sent in order. Each has an idempotency key, so a retry can't send one twice.",
+      },
+    ],
+  },
+  {
+    repository: "homelab",
+    machine: "workstation",
+    agent: "sonnet",
+    hoursAgo: 10.5 * day,
+    minutes: 28,
+    turns: [
+      {
+        prompt: "Back up Postgres every night and tell me if one fails.",
+        reply:
+          "A timer dumps each database at 02:00 and keeps 14 days. It pings a health check when it finishes, so you hear about a night that didn't run as well as one that failed.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-api",
+    machine: "studio",
+    agent: "sol",
+    hoursAgo: 11.3 * day,
+    minutes: 33,
+    turns: [
+      {
+        prompt: "Return a 409 when someone reuses an idempotency key with a different body.",
+        reply:
+          "The API stores a hash of the request with each key. The same body gets the original response, and a different one gets a `409` that names the key.",
+      },
+    ],
+  },
+  {
+    repository: "recipe-box",
+    machine: "studio",
+    agent: "haiku",
+    hoursAgo: 12.7 * day,
+    minutes: 14,
+    turns: [
+      {
+        prompt: "Scale ingredients when I change the number of servings.",
+        reply:
+          "Quantities scale and round to something you can measure, so 1.33 cups shows as 1⅓. Pinches stay pinches.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-web",
+    machine: "devbox",
+    agent: "opus",
+    hoursAgo: 13.6 * day,
+    minutes: 66,
+    turns: [
+      {
+        prompt: "Show plan limits on the billing page, with a warning when someone's close.",
+        reply:
+          "Each limit shows what's used and what's left. It turns amber at 80%, with a link to compare plans.",
+      },
+    ],
+  },
+  {
+    repository: "fleetfrog",
+    machine: "devbox",
+    agent: "sol",
+    hoursAgo: 15.2 * day,
+    minutes: 49,
+    turns: [
+      {
+        prompt: "Hide the update banner once every agent is on the new version.",
+        reply:
+          "The banner goes when the last agent reconnects with the new version. An agent that's offline is listed by name, so you know what's left.",
+      },
+    ],
+  },
+  {
+    repository: "terraform-modules",
+    machine: "devbox",
+    agent: "astra",
+    hoursAgo: 16.8 * day,
+    minutes: 58,
+    turns: [
+      {
+        prompt: "Tag every resource with its cost centre.",
+        reply:
+          "The provider's default tags cover everything except the autoscaled instances, which need them on the launch template. Both are done, and a policy check fails a plan that misses one.",
+      },
+    ],
+  },
+  {
+    repository: "effect",
+    machine: "workstation",
+    agent: "sol",
+    hoursAgo: 18.1 * day,
+    minutes: 24,
+    turns: [
+      {
+        prompt: "Explain how Layer memoisation decides that two layers are the same.",
+        reply:
+          "By reference. Two calls to a function that returns a layer give you two layers, and both are built. Store the layer in a constant to share it.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-mobile",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 19.5 * day,
+    minutes: 43,
+    turns: [
+      {
+        prompt: "The Android back gesture closes the app from the payment sheet.",
+        reply:
+          "Back now closes the sheet first. While a payment is going through it does nothing, so nobody leaves halfway.",
+      },
+    ],
+  },
+  {
+    repository: "ops-runbooks",
+    machine: "macbook",
+    agent: "sonnet",
+    hoursAgo: 21.4 * day,
+    minutes: 37,
+    turns: [
+      {
+        prompt: "Write up the database failover drill, with the times we measured.",
+        reply:
+          "The drill took 74 seconds from failover to the first successful write. I split the steps into what's automatic and what on-call does, and listed the two alerts that fired late.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-api",
+    machine: "devbox",
+    agent: "opus",
+    hoursAgo: 23.2 * day,
+    minutes: 77,
+    turns: [
+      {
+        prompt: "Upgrade the Postgres driver. The changelog mentions numeric types.",
+        steps: [{ command: "pnpm test", output: " ✓ 612 passed" }],
+        reply:
+          "Numeric columns now arrive as strings. We use them for money in four places, and each now parses to cents where it reads the row. All 612 tests pass.",
+      },
+    ],
+  },
+  {
+    repository: "homelab",
+    machine: "macbook",
+    agent: "astra",
+    hoursAgo: 25 * day,
+    minutes: 40,
+    turns: [
+      {
+        prompt: "Make a Grafana dashboard for the UPS.",
+        reply:
+          "It shows load, battery charge and minutes left, and marks each outage. An alert fires when there's under ten minutes left.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-web",
+    machine: "studio",
+    agent: "astra",
+    hoursAgo: 27.3 * day,
+    minutes: 91,
+    turns: [
+      {
+        prompt: "Move the dashboard charts to the new colour tokens and check them in dark mode.",
+        reply:
+          "All nine charts use the new tokens. Two series were too close in dark mode, so I swapped teal for amber in the second one.",
+      },
+    ],
+  },
+  {
+    repository: "fleetfrog",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 29.6 * day,
+    minutes: 86,
+    turns: [
+      {
+        prompt: "Show how much space the Trash takes up on each machine.",
+        reply:
+          "The agent measures each folder as it moves to the Trash, so nothing is walked again later. The total shows beside **Empty trash**.",
+      },
+    ],
+  },
+  {
+    repository: "design-system",
+    machine: "workstation",
+    agent: "sonnet",
+    hoursAgo: 32.4 * day,
+    minutes: 19,
+    turns: [
+      {
+        prompt: "The focus ring is hard to see in dark mode.",
+        reply:
+          "It was 2.1:1 against the raised surface. The new ring is 4.6:1 on every surface we have.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-mobile",
+    machine: "studio",
+    agent: "astra",
+    hoursAgo: 35.7 * day,
+    minutes: 69,
+    turns: [
+      {
+        prompt: "Update the Expo SDK and fix what breaks.",
+        reply:
+          "Two things broke: the splash screen's config moved, and one camera permission has a new name. Both platforms build and start.",
+      },
+    ],
+  },
+  {
+    repository: "homelab",
+    machine: "homelab",
+    agent: "opus",
+    hoursAgo: 38.9 * day,
+    minutes: 51,
+    turns: [
+      {
+        prompt: "Renew certificates with DNS challenges so nothing needs port 80.",
+        reply:
+          "Caddy now proves ownership with a DNS record. Port 80 is closed, and I forced one renewal to check it works.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-api",
+    machine: "macbook",
+    agent: "astra",
+    hoursAgo: 42.3 * day,
+    minutes: 60,
+    turns: [
+      {
+        prompt: "Log queries slower than 200 ms, without logging customer data.",
+        reply:
+          "Slow queries log their text with placeholders, how long they took and the route. Parameters are never logged.",
+      },
+    ],
+  },
+  {
+    repository: "blog",
+    machine: "studio",
+    agent: "haiku",
+    hoursAgo: 46.1 * day,
+    minutes: 11,
+    turns: [
+      {
+        prompt: "Add an RSS feed with full posts.",
+        reply:
+          "The feed is at `/rss.xml` with the 20 newest posts in full. Images use full addresses.",
+      },
+    ],
+  },
+  {
+    repository: "lilypad-web",
+    machine: "macbook",
+    agent: "opus",
+    hoursAgo: 50.5 * day,
+    minutes: 72,
+    turns: [
+      {
+        prompt: "The first load is 1.4 MB. Find what we don't need up front.",
+        reply:
+          "The onboarding checklist pulled in the whole chart library. Loading it when it opens takes the first load to 610 KB.",
+      },
+    ],
+  },
+  {
+    repository: "recipe-box",
+    machine: "macbook",
+    agent: "sonnet",
+    hoursAgo: 54.2 * day,
+    minutes: 46,
+    turns: [
+      {
+        prompt: "Import a recipe from a URL.",
+        reply:
+          "Paste an address and it reads the recipe's structured data. Sites without any fall back to the page's headings, and you can fix the result before you save it.",
+      },
+    ],
+  },
+];
