@@ -52,7 +52,7 @@ create_database() {
 }
 
 dump_database() {
-  docker exec "$(postgres_task)" pg_dump -U postgres -Fc fleetfrog > "$1" 2>/dev/null ||
+  docker exec "$(postgres_task)" pg_dump -U postgres -Fc --compress=zstd fleetfrog > "$1" 2>/dev/null ||
     fail "Postgres backup failed. Check free space."
 }
 
