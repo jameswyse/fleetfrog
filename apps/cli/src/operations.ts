@@ -1,4 +1,4 @@
-import { Config, Effect, Redacted, Schema, Struct } from "effect";
+import { Config, Effect, Predicate, Redacted, Schema, Struct } from "effect";
 
 import { makeClient, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import {
@@ -7,13 +7,19 @@ import {
   type ProjectsUnavailable,
   type SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { BodyWindow, HistoryRead, ProjectId } from "@fleetfrog/protocol/domain/history";
+import {
+  BodyWindow,
+  HistoryRead,
+  isLongEnoughToSearch,
+  ProjectId,
+} from "@fleetfrog/protocol/domain/history";
 import { ProjectCommand, ProjectLocation, locateProjects } from "@fleetfrog/protocol/projects";
 
 import {
   Invalid,
   Configuration,
   Rejected,
+  SearchTooShort,
   Unavailable,
   Unconfirmed,
   type ClientFailure,
@@ -104,6 +110,11 @@ const execute = Effect.fnUntraced(function* (client: Client, command: ProjectCom
   );
 });
 
+const hasShortSearch = (args: unknown) =>
+  Predicate.hasProperty(args, "text") &&
+  Predicate.isString(args.text) &&
+  !isLongEnoughToSearch(args.text);
+
 function operation<const Name extends string, A>(
   name: Name,
   newIds: ReadonlyArray<keyof A & ("projectId" | "commandId" | "linkId")>,
@@ -114,7 +125,7 @@ function operation<const Name extends string, A>(
   const run = Effect.fnUntraced(function* (args: unknown) {
     const input = yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
       args,
-    ).pipe(Effect.catchTag("SchemaError", () => new Invalid()));
+    ).pipe(Effect.mapError(() => (hasShortSearch(args) ? new SearchTooShort() : new Invalid())));
 
     return yield* handle(yield* connection, input);
   }, Effect.scoped);

@@ -41,8 +41,9 @@ const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Ty
   const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
   const { navigate, back } = yield* Router.Router.pipe(Effect.provide(context));
 
-  const follow = (locator: Locator.Locator) =>
-    navigate(String(play.root.get(locator).attrs?.href)).pipe(Effect.andThen(TestHost.settle));
+  const go = (href: string) => navigate(href).pipe(Effect.andThen(TestHost.settle));
+
+  const follow = (locator: Locator.Locator) => go(String(play.root.get(locator).attrs?.href));
 
   const pass = (time: "300 millis" | "5 seconds") =>
     TestClock.adjust(time).pipe(Effect.andThen(TestHost.settle));
@@ -51,7 +52,7 @@ const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Ty
 
   yield* TestHost.settle;
 
-  return { play, hub, follow, pass, address, back: Effect.andThen(back, TestHost.settle) };
+  return { play, hub, go, follow, pass, address, back: Effect.andThen(back, TestHost.settle) };
 });
 
 const link = (name: RegExp) => HtmlLocator.role("link", { name });
@@ -123,6 +124,19 @@ test(
         loaded.map(({ payload }) => payload),
         [0, 500, 0].map((from) => ({ session: pumpSession, from })),
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a place on the next page of the same prompt loads that page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, go } = yield* openPage(reader(3));
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      assert.equal(play.root.query(Locator.text("It lifts 40 m.")), undefined);
+      yield* go(AppRoute.print(reader(4)));
+      yield* play.expect(Locator.text("It lifts 40 m.")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

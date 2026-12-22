@@ -76,7 +76,7 @@ testOwner(
     await button(screen, "Filter").click();
     await screen.getByRole("checkbox", { name: /Claude Code/ }).check();
     await browser.keyboard.press("Escape");
-    await expect(screen.getByText('No sessions match "result_50%/end.ts".')).toBeVisible();
+    await expect(screen.getByText("No sessions match.")).toBeVisible();
     await browser.reload();
     await expect(screen.getByText("No sessions match.")).toBeVisible();
     await button(screen, "Show all sessions").click();

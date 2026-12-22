@@ -1,12 +1,17 @@
 import { Schema } from "effect";
 
 import { Denied, EditRejection, SearchTimeout } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: unique symbol }>()(
   "Invalid",
   {},
 ) {}
+export class SearchTooShort extends Schema.TaggedError<
+  SearchTooShort,
+  { readonly brand: unique symbol }
+>()("SearchTooShort", {}) {}
 export class Configuration extends Schema.TaggedError<
   Configuration,
   { readonly brand: unique symbol }
@@ -36,6 +41,7 @@ export class Unconfirmed extends Schema.TaggedError<
 
 export type ClientFailure =
   | Invalid
+  | SearchTooShort
   | Configuration
   | Unavailable
   | Denied
@@ -45,6 +51,7 @@ export type ClientFailure =
 
 const messages = {
   Invalid: "Check the arguments against the command or tool description.",
+  SearchTooShort: `Search text needs at least ${minSearchLength} characters.`,
   Configuration:
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
   Denied: "Access denied. Check the grant and its permissions.",

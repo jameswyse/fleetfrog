@@ -26,5 +26,6 @@ test("search text has at least three characters", () => {
   for (const _tag of ["Search", "Sessions", "SessionCounts"]) {
     assert(valid({ _tag, text: "pum" }));
     assert(!valid({ _tag, text: "pu" }));
+    assert(!valid({ _tag, text: "🌏a" }));
   }
 });

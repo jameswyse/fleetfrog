@@ -106,8 +106,10 @@ const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
 export const minSearchLength = 3;
 
-const phrase = Schema.String.check(
-  Schema.isMinLength(minSearchLength),
+const longEnough = Schema.String.check(Schema.isMinCodePoints(minSearchLength));
+export const isLongEnoughToSearch = Schema.is(longEnough);
+
+const phrase = longEnough.check(
   Schema.isMaxLength(4096),
   Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")),
 );

@@ -8,9 +8,14 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { highlighted } from "./highlighted.ts";
+import { revealMatch } from "./revealMatch.ts";
 import { ReadEvent, SearchText } from "./sessionQueries.ts";
 
-const Message = UiSchema.TaggedEnum({ RequestedMore: {}, RequestedStart: {} });
+const Message = UiSchema.TaggedEnum({
+  RequestedMore: {},
+  RequestedStart: {},
+  Targeted: { from: Count },
+});
 
 const Target = Schema.Struct({ ordinal: Count, offset: Count });
 
@@ -57,7 +62,7 @@ const EventWindows = Html.component({
   props: Schema.Struct({
     ...Struct.omit(eventProps, ["target"]),
     ordinal: Count,
-    start: Count,
+    from: Schema.NullOr(Count),
     label: Schema.String,
     prose: Schema.optionalKey(Schema.Boolean),
   }),
@@ -78,13 +83,16 @@ const EventWindows = Html.component({
   },
 })
   .make({
-    init: ({ props }) => ({ start: props.start }),
+    init: ({ props }) => ({ start: props.from ?? 0 }),
+    onPropsChange: ({ from }, previous) =>
+      from === null || from === previous.from ? undefined : Message.Targeted({ from }),
     update: {
       RequestedMore: ($) => $.loadMore("event"),
       RequestedStart: () => ({ start: 0 }),
+      Targeted: (_$, { from }) => ({ start: from }),
     },
     view: (h, { start }) => {
-      const { label, prose = false, text } = h.props;
+      const { from, label, prose = false, text } = h.props;
       const { event } = h.queries;
 
       if (AsyncResult.isFailure(event)) {
@@ -112,6 +120,7 @@ const EventWindows = Html.component({
             "Show from the start",
           ),
         (prose ? h.p : h.pre)
+          .onMount(revealMatch({ wanted: from !== null }))
           .attrs(
             prose
               ? { dir: "auto" }
@@ -152,10 +161,12 @@ export function EventText<M>(
     readonly prose?: boolean;
   },
 ) {
-  const start =
-    target?.ordinal === options.ordinal && target.offset > windowSize / 2
-      ? target.offset - matchLeadIn
-      : 0;
+  const from =
+    target?.ordinal === options.ordinal
+      ? target.offset > windowSize / 2
+        ? target.offset - matchLeadIn
+        : 0
+      : null;
 
-  return EventWindows(h, { key: `${options.ordinal}:${start}`, props: { ...options, start } });
+  return EventWindows(h, { key: String(options.ordinal), props: { ...options, from } });
 }

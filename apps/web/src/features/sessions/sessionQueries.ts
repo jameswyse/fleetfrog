@@ -12,7 +12,7 @@ import {
   SessionId,
   SessionList,
   SessionOutline,
-  minSearchLength,
+  isLongEnoughToSearch,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
@@ -47,7 +47,7 @@ const read = <A>(
 ) => OwnerClient.use((api) => api.request(owner, call));
 
 export function isSearchable(text: typeof SearchText.Type) {
-  return Redacted.value(text).trim().length >= minSearchLength;
+  return isLongEnoughToSearch(Redacted.value(text).trim());
 }
 
 function phrase(text: typeof SearchText.Type) {

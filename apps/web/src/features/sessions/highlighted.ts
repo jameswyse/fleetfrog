@@ -39,7 +39,9 @@ export function highlighted<M>(h: Html.H<M>, body: string, phrase: string) {
     found
       ? h.mark
           .key(String(index))
-          .class("rounded-xs bg-changes-soft font-semibold text-changes")
+          .class(
+            "scroll-mt-48 scroll-mb-40 rounded-xs bg-changes-soft font-semibold text-changes lg:scroll-mt-32",
+          )
           .children(text)
       : text,
   );

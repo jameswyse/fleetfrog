@@ -5,6 +5,7 @@ import { windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { EventText, type EventProps } from "./EventText.ts";
 import { highlighted } from "./highlighted.ts";
+import { revealMatch } from "./revealMatch.ts";
 import { SessionSteps } from "./SessionSteps.ts";
 import { instant } from "./sessionsView.ts";
 
@@ -33,6 +34,7 @@ function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
   return message.length > windowSize
     ? EventText(h, { ...event, ordinal: message.ordinal, label, prose: true })
     : h.p
+        .onMount(revealMatch({ wanted: event.target?.ordinal === message.ordinal }))
         .attr("dir", "auto")
         .class("whitespace-pre-wrap")
         .children(highlighted(h, message.text, Redacted.value(event.text).trim()));

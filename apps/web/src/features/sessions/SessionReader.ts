@@ -234,12 +234,20 @@ export const SessionReader = Html.component({
           return $.evolve({ start: 0, locating: false }).run(focusHeading);
         }
 
-        const place = loadedPlace(settledValue($.queries.conversation), $.model.start, at);
-        const outline = valueOf($.queries.outline);
+        const conversation = settledValue($.queries.conversation);
+        const place = loadedPlace(conversation, $.model.start, at);
 
-        return place === null
-          ? $.evolve({ start: outline && startFor(outline.prompts, at), locating: true })
-          : $.evolve({ locating: false }).run(...show(place, $.model));
+        if (place !== null) {
+          return $.evolve({ locating: false }).run(...show(place, $.model));
+        }
+
+        const outline = valueOf($.queries.outline);
+        const start = outline && startFor(outline.prompts, at);
+        const next = $.evolve({ start, locating: true });
+
+        return start === $.model.start && conversation?.more._tag === "Available"
+          ? next.loadMore("conversation")
+          : next;
       },
       Opened: ($, { at, keepFocus }) => {
         const { route } = $.props;

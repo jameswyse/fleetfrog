@@ -138,6 +138,17 @@ test(
 );
 
 test(
+  "a search that is too short says how many characters it needs",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query } = yield* mcpHistory;
+      const answer = JSON.stringify(yield* query("history-search", { text: "pu" }));
+      assert.contains(answer, "Search text needs at least 3 characters.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "MCP reads a result from the requested offset with its session usage",
   liveEffect(() =>
     Effect.gen(function* () {
