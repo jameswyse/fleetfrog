@@ -47,7 +47,7 @@ export const AgentServer = Layer.unwrap(
         nodeServer(server, {
           port: config.agentPort,
           host: config.host ?? undefined,
-          maximumMessageBytes,
+          websocket: { maxPayload: maximumMessageBytes },
         }),
       ),
     );
