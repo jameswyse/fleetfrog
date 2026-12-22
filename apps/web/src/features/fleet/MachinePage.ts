@@ -13,7 +13,7 @@ import { AgentUpdate } from "./AgentUpdate.ts";
 import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
-import { MachineFacts } from "./MachineFacts.ts";
+import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
 import { MachineHeader } from "./MachineHeader.ts";
 import { MachineNotices } from "./MachineNotices.ts";
 import { MachinePerformance } from "./MachinePerformance.ts";
@@ -23,6 +23,10 @@ import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 
 const LazyMachineProjects = Component.lazy("MachineProjects", () =>
   import("./MachineProjects.ts").then((module) => module.MachineProjects),
+);
+
+const LazyUsageSummary = Component.lazy("UsageSummary", () =>
+  import("../usage/UsageSummary.ts").then((module) => module.UsageSummary),
 );
 
 const tabs = [
@@ -102,6 +106,12 @@ export const MachinePage = Html.component({
           LazyMachineProjects(h, {
             key: "projects",
             props: { owner, machineId },
+            fallback: () => h.text(""),
+          }),
+        owner !== null &&
+          LazyUsageSummary(h, {
+            key: "usage",
+            props: { owner, of: { machine: machineId }, titleClass: sectionTitle },
             fallback: () => h.text(""),
           }),
         MachineFacts(h, { machine }),

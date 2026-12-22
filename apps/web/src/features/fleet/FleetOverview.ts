@@ -24,6 +24,9 @@ import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/Ov
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { SaveState } from "../settings/SaveState.ts";
+import { CostNote } from "../usage/CostNote.ts";
+import { ReadUsage } from "../usage/readUsage.ts";
+import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
 import { describeFleet, fleetSections, MachineFilter, passesFilter } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
@@ -76,7 +79,11 @@ function addMachineLink(h: Html.H<Message>, labelClass = "") {
 
 export const FleetOverview = Html.component({
   name: "FleetOverview",
-  props: Schema.Struct({ route: OverviewRoute, shown: Schema.Boolean }),
+  props: Schema.Struct({
+    route: OverviewRoute,
+    owner: Schema.NullOr(Schema.String),
+    shown: Schema.Boolean,
+  }),
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
@@ -88,6 +95,16 @@ export const FleetOverview = Html.component({
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
+    usage: {
+      query: ReadUsage,
+      args: ({ props: { owner, shown }, queries }) =>
+        owner !== null &&
+        shown &&
+        !AsyncResult.isInitial(queries.preferences) &&
+        usesCosts(savedView(queries.preferences))
+          ? recentUsage(owner, "machine")
+          : undefined,
+    },
   },
 })
   .make({
@@ -173,6 +190,13 @@ export const FleetOverview = Html.component({
       const several = machines.length > 1;
       const search = (several && route.search.q) || "";
       const filters = (several && route.search.filters) || [];
+      const costs = recentCosts(h.queries.usage);
+
+      const offeredColumns = machineColumns.filter(
+        ({ column }) => column !== "cost" || h.props.owner !== null,
+      );
+
+      const columns = offeredColumns.filter(({ column }) => !view.hiddenColumns.includes(column));
 
       const choices = groupChoices(fleet.groups, machines, {
         hideEmptyGroups: view.hideEmptyGroups,
@@ -184,7 +208,7 @@ export const FleetOverview = Html.component({
       );
 
       const selection = chosenGroup?.selection ?? null;
-      const sections = fleetSections(fleet, machines, { selection, search, filters, view });
+      const sections = fleetSections(fleet, machines, { selection, search, filters, view, costs });
       const found = sections.reduce((sum, { items }) => sum + items.length, 0);
       const narrowed = search.trim() !== "" || filters.length > 0;
       const changeView = (next: FleetView) => Message.ChangedView({ view: next });
@@ -229,7 +253,7 @@ export const FleetOverview = Html.component({
             view,
             hasGroups: fleet.groups.length > 0,
             defaultView: defaultFleetView,
-            columns: machineColumns,
+            columns: offeredColumns,
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: changeView,
@@ -252,10 +276,16 @@ export const FleetOverview = Html.component({
                 section.group?.name ??
                 chosenGroup?.label ??
                 (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
-              columns: machineColumns.filter(({ column }) => !view.hiddenColumns.includes(column)),
+              columns,
               sort: view.sort,
               defaultSort: defaultFleetView.sort,
-              row: (machine) => machineRow(h, machine, { hubVersion: fleet.hubVersion, view }),
+              row: (machine) =>
+                machineRow(h, machine, {
+                  hubVersion: fleet.hubVersion,
+                  compact: view.compact,
+                  columns,
+                  costs,
+                }),
               onSort: (sort) => changeView({ ...view, sort }),
               onChooseMembers: (group) => Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
             }),
@@ -270,6 +300,8 @@ export const FleetOverview = Html.component({
                 Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
               ),
         ),
+        columns.some(({ column }) => column === "cost") &&
+          CostNote(h, { costs, failed: AsyncResult.isFailure(h.queries.usage), by: "machine" }),
         h.div
           .class("flex flex-wrap justify-end gap-2 empty:hidden")
           .children(UpdateAllAgents(h, { key: "updates", props: { fleet } })),
@@ -284,4 +316,4 @@ export const FleetOverview = Html.component({
       );
     },
   })
-  .pipe(Component.provide([SavePreference.layer, machineGroupCommands]));
+  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer, machineGroupCommands]));

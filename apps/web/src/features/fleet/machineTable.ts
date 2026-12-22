@@ -5,7 +5,6 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
-import { fleetColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import {
   detailNote,
@@ -14,6 +13,7 @@ import {
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
+import { CostCell } from "../usage/CostCell.ts";
 import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { Gauge } from "./Gauge.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
@@ -23,8 +23,9 @@ import { describeReadingAmount, percent } from "./systemFormat.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
+import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
+import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { FleetMachine } from "./fleetView.ts";
 import type { ReadingMetric } from "./readingSeries.ts";
 
@@ -34,6 +35,7 @@ export const machineColumns = [
   { column: "memory", label: readingLabels.memory, icon: readingIcons.memory },
   { column: "disk", label: readingLabels.disk, icon: readingIcons.disk },
   { column: "repositories", label: "Repos" },
+  { column: "cost", label: "Cost" },
 ] as const satisfies ReadonlyArray<OverviewColumn<FleetColumn>>;
 
 function readingCell<M>(
@@ -196,10 +198,19 @@ function tallyCell(compact: boolean) {
 export function machineRow<M>(
   h: Html.H<M>,
   machine: FleetMachine,
-  { hubVersion, view }: { hubVersion: string; view: FleetView },
+  {
+    hubVersion,
+    compact,
+    columns,
+    costs,
+  }: {
+    readonly hubVersion: string;
+    readonly compact: boolean;
+    readonly columns: ReadonlyArray<OverviewColumn<FleetColumn>>;
+    readonly costs: RecentCosts | null;
+  },
 ) {
   const { id } = machine.machine;
-  const { compact, hiddenColumns } = view;
 
   const cells = {
     status: () => statusCell(h, machine, compact),
@@ -207,6 +218,7 @@ export function machineRow<M>(
     memory: () => readingCell(h, machine, { reading: "memory", compact }),
     disk: () => readingCell(h, machine, { reading: "disk", compact }),
     repositories: () => RepositoryTallies(h, machine.repositories, tallyCell(compact)),
+    cost: () => CostCell(h, { costs, id, compact }),
   } satisfies Record<FleetColumn, () => View.Content<M>>;
 
   return OverviewRow(h, {
@@ -216,8 +228,6 @@ export function machineRow<M>(
     describedBy: "machine-note-" + id,
     compact,
     identity: identity(h, machine, { hubVersion, compact }),
-    cells: fleetColumns
-      .filter((column) => !hiddenColumns.includes(column))
-      .map((column) => cells[column]()),
+    cells: columns.map(({ column }) => cells[column]()),
   });
 }

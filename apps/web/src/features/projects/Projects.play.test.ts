@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Layer, Ref, Schema, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -10,11 +10,17 @@ import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
-import { testSessionHub } from "../sessions/testSessions.ts";
+import {
+  orchard as orchardId,
+  testSessionHub,
+  workshop as workshopId,
+} from "../sessions/testSessions.ts";
+import { usageCosting } from "../usage/testUsage.ts";
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
 import { other, projectId, snapshot } from "./testProjects.ts";
@@ -32,7 +38,7 @@ function projectLayer(
     OwnerClient,
     makeOwnerClient(() =>
       Effect.succeed({
-        request: () => Effect.die("Unexpected read"),
+        request: () => Effect.never,
         arrange: () => Effect.die("Unexpected directory change"),
         ...operations,
       }),
@@ -117,6 +123,7 @@ test(
       } as const;
 
       const services = Layer.mock(OwnerClient, {
+        request: () => Effect.never,
         watch: () =>
           Stream.make({
             ...snapshot,
@@ -149,6 +156,7 @@ test(
       const group = { id: other, name: "Garden", color: null, icon: null };
 
       const services = Layer.mock(OwnerClient, {
+        request: () => Effect.never,
         watch: () =>
           Stream.make({
             ...snapshot,
@@ -291,6 +299,7 @@ test(
       };
 
       const services = Layer.mock(OwnerClient, {
+        request: () => Effect.never,
         watch: () =>
           Stream.make({ ...snapshot, projects: [project, ...snapshot.projects.slice(0, 1)] }).pipe(
             Stream.concat(Stream.never),
@@ -709,6 +718,7 @@ test(
   "creating several projects keeps its dialog open until the hub answers, and a lost reply can be retried",
   testEffect(() =>
     Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
       const pump = { key: "remote:example.test/pump", label: "pump" };
 
       const state = yield* SubscriptionRef.make<Snapshot>({
@@ -768,6 +778,39 @@ test(
       yield* play.expect(Locator.text("Changes saved.")).toExist();
       assert(!play.root.query(dialog));
       assert.deepEqual(links[1], links[0]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "projects sorted by cost start with the most expensive, and each opens with its own usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const hub = yield* testSessionHub;
+
+      yield* Ref.set(
+        hub.usage,
+        usageCosting({ [orchardId]: { "2026-09-01": 5 }, [workshopId]: { "2026-09-01": 20 } }),
+      );
+
+      const reads = () =>
+        hub.requests.map(({ payload }) => Schema.decodeUnknownSync(UsageRead)(payload));
+
+      const { play, visit } = yield* openPage(hub.layer, AppRoute.Projects());
+      const names = HtmlLocator.role("link", { name: /^(Orchard|Workshop)$/ });
+      const listed = () => play.root.all(names).map(({ attrs }) => attrs?.["aria-label"]);
+
+      yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();
+      assert.deepEqual(listed(), ["Orchard", "Workshop"]);
+      assert.equal(reads().at(-1)?.by, "project");
+
+      yield* play.click(button("Sort by Cost"));
+      assert.deepEqual(listed(), ["Workshop", "Orchard"]);
+
+      yield* visit(projectRoute(orchardId));
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
+      assert.equal(reads().at(-1)?.project, orchardId);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

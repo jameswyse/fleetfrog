@@ -4,6 +4,7 @@ import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { plural } from "#/ui/plural.ts";
 
 import { projectTitle } from "../projects/projectLabels.ts";
 
@@ -72,6 +73,10 @@ export function shortMoney(cost: number) {
 
 export function describeUnpriced(tokens: number) {
   return `Leaves out ${compactNumber.format(tokens)} tokens with no known price.`;
+}
+
+export function countingText(sessions: number) {
+  return `Still counting ${plural(sessions, "session")}. Totals may change.`;
 }
 
 export function amountText(

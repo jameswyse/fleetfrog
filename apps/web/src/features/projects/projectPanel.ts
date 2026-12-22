@@ -38,13 +38,14 @@ export function missingProject(h: Html.H<Message>) {
     );
 }
 
-export function projectPanel<EditorServices>(
+export function projectPanel<UsageServices, EditorServices>(
   h: Html.H<Message>,
   model: Model,
   project: Project,
   snapshot: Snapshot,
   children: {
     links: View.Content<Message> | null;
+    usage: View.Content<Message, UsageServices> | null;
     editor: View.Content<Message, EditorServices> | null;
   },
 ) {
@@ -143,6 +144,6 @@ export function projectPanel<EditorServices>(
           managing &&
           h.code.class("basis-full text-xs text-ink-muted").children(project.projectId),
       ),
-    overview ? children.links : children.editor,
+    overview ? [children.links, children.usage] : children.editor,
   );
 }

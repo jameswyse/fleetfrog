@@ -107,6 +107,8 @@ Cache savings compare cache reads with the input price, less the extra paid for 
 
 Tokens have no price when the model isn't in the list, when its speed has no listed price, or when a Codex rise covers several responses and its model is unknown. Usage reports those tokens as unpriced and leaves them out of the cost. A group with no priced tokens has no cost, which is different from zero.
 
+Fleet and Projects show each machine's and project's cost for the last 30 days, and a machine's or project's own page charts it by model. They read the same report as the Usage page, so the figures agree. Fleet and Projects stop reading it when the Cost column is hidden and the list isn't sorted by cost.
+
 To price a new model, add it to `prices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those two steps, which needs a new step and a migration that sets `counted_chain` to null.
 
 ## Reading subscription limits

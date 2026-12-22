@@ -20,10 +20,11 @@ import {
 import { projectDeletion } from "./projectDeletion.ts";
 import { missingProject, projectPanel } from "./projectPanel.ts";
 
-interface Children<OverviewServices, SidebarServices, EditorServices> {
+interface Children<OverviewServices, SidebarServices, UsageServices, EditorServices> {
   readonly overview: View.Content<Message, OverviewServices> | null;
   readonly sidebar: View.Content<Message, SidebarServices> | null;
   readonly links: View.Content<Message> | null;
+  readonly usage: View.Content<Message, UsageServices> | null;
   readonly editor: View.Content<Message, EditorServices> | null;
 }
 
@@ -60,7 +61,7 @@ function dialogTitle(page: Page) {
   return page._tag === "Create" && !page.created ? "Create project" : "Edit project";
 }
 
-export function projectView<OverviewServices, SidebarServices, EditorServices>(
+export function projectView<OverviewServices, SidebarServices, UsageServices, EditorServices>(
   h: Html.H<Message>,
   model: Model,
   {
@@ -70,7 +71,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
     projectId: string | null;
     result: AsyncResult.AsyncResult<Snapshot | null, unknown>;
   },
-  children: Children<OverviewServices, SidebarServices, EditorServices>,
+  children: Children<OverviewServices, SidebarServices, UsageServices, EditorServices>,
 ) {
   const { edit, page } = model;
   const denied = edit._tag === "Denied" || AsyncResult.isFailure(result);
