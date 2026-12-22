@@ -224,7 +224,9 @@ export const testSessionHub = Effect.gen(function* () {
           before: null,
         })),
       ),
-      RecentSessions: answer("RecentSessions", () => allowed),
+      RecentSessions: answer("RecentSessions", ({ project }) =>
+        Effect.map(allowed, (items) => items.filter((item) => item.project === project)),
+      ),
       SessionCounts: answer("SessionCounts", () =>
         Effect.map(visible, (items) =>
           items.map(({ project, machine, tool }) => ({ project, machine, tool, sessions: 1 })),
