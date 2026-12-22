@@ -323,6 +323,44 @@ test(
 );
 
 test(
+  "a first match search that fails offers another try and catches up by itself",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* hub.interruptOnly("Search");
+      yield* follow(link(/Which pump/));
+      yield* play.expect(Locator.text("Couldn’t search this session.")).toExist();
+      yield* play.expect(button("Try again")).toExist();
+
+      yield* hub.recover;
+      yield* pass("30 seconds");
+      assert.equal(play.root.query(button("Try again")), undefined);
+      assert(play.root.query(button("Next match")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "new replies that couldn't load appear once the hub answers again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(reader(500));
+      yield* hub.interruptConversationFrom(600);
+      yield* hub.addEvent;
+      yield* pass("30 seconds");
+      yield* play.expect(Locator.text("Couldn’t load more of this session.")).toExist();
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+
+      yield* hub.recover;
+      yield* pass("30 seconds");
+      assert(play.root.query(Locator.text("Later reply 1.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a search waits for three characters and says so",
   testEffect(() =>
     Effect.gen(function* () {

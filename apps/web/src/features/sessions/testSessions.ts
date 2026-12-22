@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Ref, Stream } from "effect";
+import { Deferred, Effect, Layer, Predicate, Ref, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
 
 import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
@@ -112,7 +112,7 @@ export const testSessionHub = Effect.gen(function* () {
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
-  const interrupted = yield* Ref.make<(tag: string) => boolean>(() => false);
+  const interrupted = yield* Ref.make<(tag: string, payload: unknown) => boolean>(() => false);
   const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
@@ -129,7 +129,7 @@ export const testSessionHub = Effect.gen(function* () {
           yield* Deferred.await(gate);
         }
 
-        return (yield* Ref.get(interrupted))(tag)
+        return (yield* Ref.get(interrupted))(tag, payload)
           ? yield* new StorageUnavailable()
           : yield* run(payload);
       });
@@ -206,7 +206,7 @@ export const testSessionHub = Effect.gen(function* () {
         ]),
       CollectionCounts: () => Effect.succeed([]),
       PurgeCount: Effect.fnUntraced(function* () {
-        if ((yield* Ref.get(interrupted))("PurgeCount")) {
+        if ((yield* Ref.get(interrupted))("PurgeCount", {})) {
           return yield* new StorageUnavailable();
         }
 
@@ -318,6 +318,12 @@ export const testSessionHub = Effect.gen(function* () {
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),
     interruptOnly: (only: string) => Ref.set(interrupted, (tag) => tag === only),
+    interruptConversationFrom: (from: number) =>
+      Ref.set(
+        interrupted,
+        (tag, payload) =>
+          tag === "Conversation" && Predicate.isObject(payload) && payload.from === from,
+      ),
     recover: Ref.set(interrupted, () => false),
     keepOlder: Ref.set(older, true),
     addEvent: Ref.update(added, (count) => count + 1),

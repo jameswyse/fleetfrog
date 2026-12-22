@@ -308,6 +308,11 @@
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
   pointer-events: none;
 }
+@media (width < 48rem) {
+  main:has(.refresh-notice) {
+    padding-bottom: 8rem;
+  }
+}
 .project-saved {
   animation: floating-notice-hide 0.2s ease-out 2s forwards;
 }

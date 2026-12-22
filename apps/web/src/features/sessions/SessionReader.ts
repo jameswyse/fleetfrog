@@ -5,7 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { isOutdated, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
+import { keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -45,7 +45,7 @@ export type SessionRoute = typeof SessionRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   Outlined: { events: Count },
-  RefreshingConversation: {},
+  ReadOn: {},
   Loaded: {},
   Opened: { at: Count, keepFocus: Schema.Boolean },
   ChangedPlace: {},
@@ -123,8 +123,11 @@ function describeMatches({
   return more ? `Showing ${total}` : total;
 }
 
-const refreshConversation = Command.make("Sessions/refreshConversation", {}, () =>
-  invalidateConversation.pipe(Effect.as(Message.RefreshingConversation())),
+const refreshConversation = Command.make(
+  "Sessions/refreshConversation",
+  { args: { readOn: Schema.Boolean } },
+  ({ readOn }) =>
+    invalidateConversation.pipe(Effect.as(readOn ? Message.ReadOn() : Component.noop)),
 );
 
 export const SessionReader = Html.component({
@@ -208,14 +211,16 @@ export const SessionReader = Html.component({
 
         const { conversation, found } = $.queries;
 
-        return known === events && !isOutdated([conversation, found])
+        const more = loadedValue(conversation)?.more._tag;
+
+        const failed =
+          more === "Failed" || AsyncResult.isFailure(conversation) || AsyncResult.isFailure(found);
+
+        return known === events && !failed
           ? next
-          : next.run(refreshConversation.make({}));
+          : next.run(refreshConversation.make({ readOn: more === "Failed" || more === "End" }));
       },
-      RefreshingConversation: ($) =>
-        loadedValue($.queries.conversation)?.more._tag === "End"
-          ? $.loadMore("conversation")
-          : $.model,
+      ReadOn: ($) => $.loadMore("conversation"),
       Loaded: ($) => {
         const { at } = $.props.route.search;
         const { conversation } = $.queries;
@@ -301,7 +306,7 @@ export const SessionReader = Html.component({
       const { at } = route.search;
       const back = AppRoute.print(overview);
       const phrase = Redacted.value(text).trim();
-      const outline = loadedValue(outlined);
+      const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = failureOf(outlined, conversation);
 
       const backLink = h.a
@@ -586,6 +591,11 @@ export const SessionReader = Html.component({
                               current: exact ? hit : null,
                               more: AsyncResult.isSuccess(found) && found.value.before !== null,
                             }),
+                      ),
+                    failureOf(found) !== undefined &&
+                      failureOf(found)?._tag !== "Denied" &&
+                      Button(h, { size: "compact", onPress: Message.Retried() }).children(
+                        "Try again",
                       ),
                     hits !== null &&
                       hits.length > 0 &&
