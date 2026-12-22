@@ -128,10 +128,8 @@ export const readSession = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const session = yield* openSession(reader, input.session);
 
-  const from =
-    input.window === "latest" ? Math.max(0, session.events - eventsPerWindow) : (input.from ?? 0);
-
-  const window = input.window === "latest" ? { ordinal: from, offset: 0 } : input.window;
+  const from = input.from ?? 0;
+  const window = input.window;
 
   const rows = yield* (
     window
@@ -170,13 +168,12 @@ export const readSession = Effect.fnUntraced(function* (
   });
 
   const next = from + events.length;
-  const { reported, usage } = yield* sessionUsage(owner, input.session);
+  const firstPage = from === 0 && (window?.offset ?? 0) === 0;
 
   return {
     session,
     events,
-    reported,
-    usage,
+    ...(firstPage && { usage: yield* sessionUsage(owner, input.session) }),
     from: next < session.events ? next : null,
   };
 });

@@ -8,12 +8,12 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-import { agentNames } from "../../sessions/sessionsView.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { CollectedSessions, collectedText } from "./collectedText.ts";
 import { CollectionSwitch } from "./CollectionSwitch.ts";

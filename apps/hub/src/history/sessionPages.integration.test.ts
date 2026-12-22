@@ -234,7 +234,7 @@ test(
 );
 
 test(
-  "paging events preserves session usage without counting a repeated total twice",
+  "only the first page includes whole-session usage and counts a repeated total once",
   liveEffect(() =>
     Effect.gen(function* () {
       const { hub, reader, key } = yield* repeatedHits;
@@ -248,8 +248,39 @@ test(
         more.events.map((e) => e.ordinal),
         [50, 51, 52, 53, 54],
       );
-      assert.deepEqual(page.usage, { ...counts, unresolved: 1 });
-      assert.deepEqual(more.usage, page.usage);
+      assert.equal(more.usage, undefined);
+      assert.deepEqual(page.usage, { ...tokens, reported: true, unresolved: 1 });
+    }),
+  ),
+);
+
+test(
+  "continuing a session or an event skips unreadable usage outside the page",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { hub, reader, key } = yield* repeatedHits;
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_events set details='{}' where session=${key.session} and kind='usage'`,
+      ).pipe(Effect.provide(hub.database));
+
+      const page = yield* reader.client("Session", {
+        session: key.session,
+        window: { ordinal: 0, offset: 1 },
+      });
+
+      assert.match(page.events[0], { ordinal: 0, event: { body: folder.slice(1) } });
+      assert.equal(page.usage, undefined);
+
+      const next = yield* reader.client("Session", {
+        session: key.session,
+        from: 20,
+        window: { ordinal: 20, offset: 0 },
+      });
+
+      assert.equal(next.events[0]?.ordinal, 20);
+      assert.equal(next.usage, undefined);
     }),
   ),
 );

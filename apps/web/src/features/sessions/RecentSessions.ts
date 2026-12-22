@@ -7,13 +7,14 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/domain/history";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { agentNames, instant, machineName, sessionTitle } from "./sessionsView.ts";
+import { instant, machineName, sessionTitle } from "./sessionsView.ts";
 
 class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/recent", {
   args: { owner: Schema.String, project: ProjectId },

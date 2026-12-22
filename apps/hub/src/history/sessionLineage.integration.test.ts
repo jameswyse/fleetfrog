@@ -349,7 +349,7 @@ test(
 
       const script = `const { done } = await tools.mcp__t3_code__t3_thread_update({ title: "Replace the \\"north\\" valve" });\ntext(done);`;
 
-      const [claude, codex, quoted] = yield* record([
+      const [claude, codex, garbled, quoted] = yield* record([
         {
           tool: "claude-code",
           events: [
@@ -361,6 +361,10 @@ test(
         },
         { events: [prompt("Work on ABC-13"), ...toolCall("exec", script, "true")] },
         {
+          tool: "claude-code",
+          events: [prompt("Work on ABC-14"), ...rename({ title: "Drain\u0000the \ud83d pond" })],
+        },
+        {
           events: [
             prompt("Explain the tools"),
             ...toolCall("exec", `grep -r 't3_thread_update({ title: "Wrong" })' src`, "none"),
@@ -368,13 +372,14 @@ test(
         },
       ]);
 
-      assert(codex && quoted);
+      assert(codex && garbled && quoted);
 
       const title = (session: typeof SessionId.Type) =>
         reader.client("Session", { session }).pipe(Effect.map((page) => page.session.title));
 
       assert.equal(yield* title(claude), "ABC-12: drain and refill the pond");
       assert.equal(yield* title(codex), 'Replace the "north" valve');
+      assert.equal(yield* title(garbled), "Drain the \ufffd pond");
       assert.equal(yield* title(quoted), "Explain the tools");
     }),
   ),

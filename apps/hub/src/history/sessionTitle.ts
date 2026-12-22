@@ -1,4 +1,4 @@
-import { excerpt, readRequest } from "./sessionSummary.ts";
+import { excerpt, readRequest, sample } from "./sessionSummary.ts";
 
 const enoughToRecognise = 40;
 
@@ -34,6 +34,10 @@ function titleOf(request: string) {
   return excerpt(
     openingSentences(work === words ? words : work.replace(/^./u, (first) => first.toUpperCase())),
   );
+}
+
+export function givenTitle(title: string | null) {
+  return title === null ? null : excerpt(sample(title));
 }
 
 interface Opening {

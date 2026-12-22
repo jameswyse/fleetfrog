@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schedule, Schema, Semaphore } from "effect";
+import { Context, Effect, Layer, Predicate, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -6,18 +6,18 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
-import { logStorageFailure } from "../persistence/storageFailure.ts";
+import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { appToolMention, appToolNames, readAppCalls, scriptTool } from "./apps/sessionApps.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { promptBody } from "./sessionHeader.ts";
 import { readTime } from "./sessionSummary.ts";
-import { readOpening } from "./sessionTitle.ts";
+import { givenTitle, readOpening } from "./sessionTitle.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const sessionsPerPass = 100;
 const openingPrompts = 3;
-const maxResultLength = 262_144;
+const maxCallLength = 262_144;
 
 const text = Schema.NullOr(Schema.String);
 
@@ -84,8 +84,8 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
     ),
   );
 
-  return yield* sql`select s.session,c.details::json->>'name' as name,c.body as input,
-      left(r.body,${maxResultLength}::integer) as result
+  return yield* sql`select s.session,c.details::json->>'name' as name,
+      left(c.body,${maxCallLength}::integer) as input,left(r.body,${maxCallLength}::integer) as result
     from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
     cross join lateral (
       select ordinal,body,details::json->>'call' as call from history_events
@@ -136,7 +136,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     ({ session, read, events, subagent, title, prompts, respondedAt }) => {
       const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
       const opening = readOpening(prompts);
-      const given = facts.findLast((fact) => fact.title !== null)?.title;
+      const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
 
       return {
         session,
@@ -212,11 +212,7 @@ export class SessionDescriber extends Context.Service<
         Effect.withSpan("SessionDescriber.describeUnread", diagnostic("history")),
       );
 
-      yield* describeUnread.pipe(
-        Effect.catch(logStorageFailure),
-        Effect.repeat(Schedule.spaced("2 seconds")),
-        Effect.forkScoped,
-      );
+      yield* repeatInBackground(describeUnread, "Describing sessions");
 
       return SessionDescriber.of({ describeUnread });
     }),

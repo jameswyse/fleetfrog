@@ -60,7 +60,7 @@ fleetfrog-cli history-sessions --project "$project"
 fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
 
-The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, the hub is still counting that many sessions, so run it again. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
+The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, usage for that many sessions may be incomplete. Run the command again later. If the number stays the same, check the hub log for sessions it couldn't read. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
 
 Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted upload can appear before its first event arrives.
 
@@ -74,7 +74,7 @@ fleetfrog-cli history-session --session "$session"
 
 Look for `call_one`. The call at ordinal 3 has `counterpart: 4`. The result at ordinal 4 points back to 3. Pass the number as `--from` in the CLI or `from` in MCP to read the other event, even when it's on a different page. A `missing` value means only one side has arrived. `ambiguous` means the ID repeats or the result came first.
 
-Check the failing call, its output and the correction. Expect 80 input and 40 output tokens. If the search text starts with a hyphen, attach it to the flag with an equals sign, as in `--text=--revision=1`.
+Check the failing call, its output and the correction. On the first page, expect `usage` to show 60 input tokens, 20 cache reads, no cache writes and 40 output tokens. If the search text starts with a hyphen, attach it to the flag with an equals sign, as in `--text=--revision=1`.
 
 For more sessions or hits, repeat the same command with the returned `before` value as `--before`. For more events, use `from` as `--from`. A null value ends the results. Refresh the list after an upload finishes because a newly dated session can move to an earlier page.
 

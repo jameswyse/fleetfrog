@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -36,7 +37,7 @@ import {
   Today,
 } from "./sessionQueries.ts";
 import { incompleteNote, projectLabel } from "./sessionRow.ts";
-import { agentNames, instant, machineName, projectOf, sessionTitle } from "./sessionsView.ts";
+import { instant, machineName, projectOf, sessionTitle } from "./sessionsView.ts";
 import { anchorOf, promptAt, sessionTurns, startFor } from "./sessionTurns.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";

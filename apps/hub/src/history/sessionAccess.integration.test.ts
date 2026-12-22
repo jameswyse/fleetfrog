@@ -150,7 +150,8 @@ test(
 
       assert.deepEqual(yield* readTokens(hub, client, { project: end }), []);
       assert.equal(
-        (yield* Effect.flip(client("Session", { session, window: "latest" })))._tag,
+        (yield* Effect.flip(client("Session", { session, window: { ordinal: 0, offset: 0 } })))
+          ._tag,
         "Denied",
       );
       assert.deepEqual((yield* client("Search", { text: "Corrected" })).hits, []);
