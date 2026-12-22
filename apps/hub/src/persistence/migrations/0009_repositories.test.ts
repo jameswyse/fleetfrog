@@ -176,10 +176,10 @@ test(
       const machineId = folder.machineId;
 
       const checkouts = yield* CheckoutStore;
-      const [entry] = yield* checkouts.onMachine(machineId);
-      assert(entry);
-      assert.equal(entry.checkout.placement._tag, "Repositories");
-      assert.deepEqual(entry.checkout.status, { _tag: "Failed", message: "Projects" });
+      const [checkout] = (yield* checkouts.onMachine(machineId)).values();
+      assert(checkout);
+      assert.equal(checkout.placement._tag, "Repositories");
+      assert.deepEqual(checkout.status, { _tag: "Failed", message: "Projects" });
 
       assert.equal((yield* machines.find(machineId)).info.hostname, "studio");
       const sql = yield* SqlClient.SqlClient;

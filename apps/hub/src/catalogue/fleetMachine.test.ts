@@ -1,0 +1,61 @@
+import { DateTime } from "effect";
+import { assert, test } from "ubqtest";
+
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { fleetMachine } from "./fleetMachine.ts";
+
+import type { MachineRecord } from "../machines/machineStore.ts";
+
+const at = DateTime.makeUnsafe("2026-09-01T00:00:00Z");
+
+const record: MachineRecord = {
+  id: MachineId.make("5b0c7a1e-7a0e-4f3e-9d63-2f8f7a8d0a01"),
+  info: {
+    hostname: "laptop",
+    prettyName: null,
+    platform: "linux",
+    homeDirectory: "/home/dev",
+    agentVersion: "0.0.0",
+    agentRuntime: "node",
+    githubCli: { _tag: "Unavailable", reason: "not installed" },
+    system: null,
+  },
+  customName: null,
+  customIcon: null,
+  groupId: null,
+  discoveryRoots: ["~/Projects", "~/Code"],
+  rootStatuses: [{ path: "~/Projects", status: "Folder" }],
+  usage: null,
+  archiveFolder: null,
+  trash: [],
+  pairedAt: at,
+  lastSeenAt: at,
+  lastDiscoveryAt: null,
+  lastStatusAt: null,
+  sessionCollection: [],
+};
+
+test("pairs each configured discovery folder with what the agent last found there", () => {
+  assert.deepEqual(fleetMachine(record, undefined, null).discoveryRoots, [
+    { path: "~/Projects", status: "Folder" },
+    { path: "~/Code", status: null },
+  ]);
+});
+
+test("an offline machine shows when it was last seen and an online one shows its session", () => {
+  const capabilities = {
+    allowedTiers: ["git" as const],
+    policyReadable: true,
+    updatesItself: false,
+  };
+
+  assert.deepEqual(fleetMachine(record, undefined, null).connection, {
+    _tag: "Offline",
+    lastSeenAt: at,
+  });
+  assert.deepEqual(
+    fleetMachine(record, { since: at, sessionId: "session", capabilities }, null).connection,
+    { _tag: "Online", since: at, capabilities },
+  );
+});

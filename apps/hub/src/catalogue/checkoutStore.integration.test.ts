@@ -64,17 +64,15 @@ test(
       const reporting = yield* pairMachine();
       const quiet = yield* pairMachine();
 
-      const paths = Effect.map(store.onMachine(reporting), (copies) =>
-        copies.map(({ checkout: { path } }) => path),
-      );
+      const paths = Effect.map(store.onMachine(reporting), (copies) => new Set(copies.keys()));
 
-      assert.deepEqual(yield* paths, []);
+      assert.deepEqual(yield* paths, new Set());
       yield* store.replace({
         machineId: reporting,
         checkouts: [checkout("pump"), checkout("gate")],
       });
       yield* store.replace({ machineId: quiet, checkouts: [checkout("pump")] });
-      assert.deepEqual(yield* paths, ["/work/gate", "/work/pump"]);
+      assert.deepEqual(yield* paths, new Set(["/work/gate", "/work/pump"]));
 
       const untouched = yield* store.onMachine(quiet);
 
@@ -84,10 +82,13 @@ test(
         removedPaths: ["/work/gate"],
       });
 
-      assert.deepEqual(yield* store.onMachine(reporting), [
-        { machineId: reporting, checkout: checkout("pump", "Unreadable") },
-        { machineId: reporting, checkout: checkout("roof") },
-      ]);
+      assert.deepEqual(
+        yield* store.onMachine(reporting),
+        new Map([
+          ["/work/pump", checkout("pump", "Unreadable")],
+          ["/work/roof", checkout("roof")],
+        ]),
+      );
       assert.equal(yield* store.onMachine(quiet), untouched);
     }).pipe(
       Effect.provide(

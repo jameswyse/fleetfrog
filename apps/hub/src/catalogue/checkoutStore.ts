@@ -6,10 +6,11 @@ import { maximumReportedItems } from "@fleetfrog/protocol/domain/reported";
 
 import { JsonColumn } from "../persistence/database.ts";
 
-import type { MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
+
+const rereadAfter = Duration.minutes(5);
 
 const CheckoutJson = JsonColumn(Checkout);
 const encodeCheckout = Schema.encodeSync(CheckoutJson);
@@ -33,7 +34,7 @@ export class CheckoutStore extends Context.Service<
   {
     readonly onMachine: (
       machineId: MachineId,
-    ) => Effect.Effect<ReadonlyArray<MachineCheckout>, StorageError>;
+    ) => Effect.Effect<ReadonlyMap<string, Checkout>, StorageError>;
     readonly replace: (inventory: {
       readonly machineId: MachineId;
       readonly checkouts: ReadonlyArray<Checkout>;
@@ -57,24 +58,29 @@ export class CheckoutStore extends Context.Service<
           { discard: true },
         );
 
-      const held = yield* Cache.makeWith(
+      const checkoutsByMachine = yield* Cache.makeWith(
         (machineId: MachineId) =>
-          sql`select checkout_json from checkouts where machine_id = ${machineId} order by path`.pipe(
+          sql`select checkout_json from checkouts where machine_id = ${machineId}`.pipe(
             Effect.flatMap(decodeRows),
-            Effect.map((rows) =>
-              rows.map((row): MachineCheckout => ({ machineId, checkout: row.checkout_json })),
+            Effect.map(
+              (rows) =>
+                new Map(rows.map(({ checkout_json }) => [checkout_json.path, checkout_json])),
             ),
           ),
         {
           capacity: Number.POSITIVE_INFINITY,
-          timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+          timeToLive: (exit) => (Exit.isSuccess(exit) ? rereadAfter : Duration.zero),
         },
       );
 
       const write = <A, E, R>(
         change: Effect.Effect<A, E, R>,
         { machineId }: { readonly machineId: MachineId },
-      ) => change.pipe(sql.withTransaction, Effect.ensuring(Cache.invalidate(held, machineId)));
+      ) =>
+        change.pipe(
+          sql.withTransaction,
+          Effect.ensuring(Cache.invalidate(checkoutsByMachine, machineId)),
+        );
 
       const applyChanges = Effect.fn("CheckoutStore.apply")(function* ({
         machineId,
@@ -110,7 +116,7 @@ export class CheckoutStore extends Context.Service<
 
       return {
         onMachine: Effect.fnUntraced(function* (machineId) {
-          return yield* Cache.get(held, machineId);
+          return yield* Cache.get(checkoutsByMachine, machineId);
         }),
         replace: Effect.fn("CheckoutStore.replace")(function* ({ machineId, checkouts }) {
           yield* sql`select id from machines where id = ${machineId} for no key update`;

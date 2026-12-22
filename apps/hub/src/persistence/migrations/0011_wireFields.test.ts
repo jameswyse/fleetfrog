@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Order } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -188,9 +188,12 @@ test(
         trash: [{ worktrees: [], originalPath: path }, { worktrees: [linked] }],
       });
       const checkouts = yield* CheckoutStore;
-      assert.match(yield* checkouts.onMachine(machine), [
-        {
-          checkout: {
+      assert.match(
+        [...(yield* checkouts.onMachine(machine)).values()].toSorted((left, right) =>
+          Order.String(left.path, right.path),
+        ),
+        [
+          {
             originUrl: null,
             placement: { _tag: "Repositories" },
             github: { mergedPullRequests: [] },
@@ -206,9 +209,9 @@ test(
               },
             },
           },
-        },
-        { checkout: { path: "/src/previous", placement: { _tag: "Repositories" } } },
-      ]);
+          { path: "/src/previous", placement: { _tag: "Repositories" } },
+        ],
+      );
       const activity = yield* ActivityStore;
       const runs = yield* activity.latestRuns;
 

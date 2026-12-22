@@ -1,5 +1,4 @@
 import {
-  Array,
   Cache,
   Context,
   Duration,
@@ -11,16 +10,21 @@ import {
   SubscriptionRef,
 } from "effect";
 
+import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { fleetChanges } from "@fleetfrog/protocol/domain/fleetChange";
+
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import { buildFleet } from "./buildFleet.ts";
 import { CheckoutStore } from "./checkoutStore.ts";
+import { fleetMachine } from "./fleetMachine.ts";
 
+import type { FleetParts } from "@fleetfrog/protocol/domain/buildFleet";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { FleetChange } from "@fleetfrog/protocol/domain/fleetChange";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -30,6 +34,7 @@ export class FleetFeed extends Context.Service<
     readonly invalidate: Effect.Effect<void>;
     readonly current: Effect.Effect<Fleet, StorageError>;
     readonly watch: Stream.Stream<Fleet, StorageError>;
+    readonly changes: Stream.Stream<FleetChange, StorageError>;
   }
 >()("fleetfrog/FleetFeed") {
   static readonly layer = Layer.effect(this)(
@@ -42,31 +47,44 @@ export class FleetFeed extends Context.Service<
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
 
-      const read = Effect.all({
-        machines: machines.all,
-        groups: groups.all,
-        online: sessions.online,
-        hubVersion: Effect.succeed(agentUpdates.targetVersion),
-        updates: SubscriptionRef.get(agentUpdates.updates),
-        polling: SubscriptionRef.get(polling.settings),
-        cleanup: SubscriptionRef.get(cleanup.settings),
-      }).pipe(
-        Effect.bind("checkouts", (sources) =>
-          Effect.forEach(sources.machines, ({ id }) => checkouts.onMachine(id), {
-            concurrency: 4,
-          }).pipe(Effect.map(Array.flatten)),
-        ),
-        Effect.map(buildFleet),
-      );
+      const read = Effect.gen(function* () {
+        const { records, online, updates, ...settings } = yield* Effect.all({
+          records: machines.all,
+          online: sessions.online,
+          updates: SubscriptionRef.get(agentUpdates.updates),
+          groups: groups.all,
+          polling: SubscriptionRef.get(polling.settings),
+          cleanup: SubscriptionRef.get(cleanup.settings),
+        });
+
+        const known = yield* Effect.forEach(
+          records,
+          Effect.fnUntraced(function* (record) {
+            const { id } = record;
+            const machine = fleetMachine(record, online.get(id), updates.get(id) ?? null);
+
+            return [id, { machine, checkouts: yield* checkouts.onMachine(id) }] as const;
+          }),
+          { concurrency: 4 },
+        );
+
+        const parts: FleetParts = {
+          ...settings,
+          hubVersion: agentUpdates.targetVersion,
+          machines: new Map(known),
+        };
+
+        return { parts, fleet: yield* Effect.cached(Effect.sync(() => buildFleet(parts))) };
+      });
 
       const cache = yield* Cache.makeWith(() => read, {
         capacity: 1,
         timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
       });
 
-      const current = Cache.get(cache, undefined);
+      const latest = Cache.get(cache, undefined);
       const invalidations = yield* Queue.sliding<void>(1);
-      const changes = yield* SubscriptionRef.make(0);
+      const revision = yield* SubscriptionRef.make(0);
 
       const invalidate = Cache.invalidate(cache, undefined).pipe(
         Effect.andThen(Queue.offer(invalidations, undefined)),
@@ -75,7 +93,7 @@ export class FleetFeed extends Context.Service<
 
       yield* Stream.fromQueue(invalidations).pipe(
         Stream.throttle({ cost: () => 1, units: 1, duration: "150 millis", strategy: "shape" }),
-        Stream.runForEach(() => SubscriptionRef.update(changes, (n) => n + 1)),
+        Stream.runForEach(() => SubscriptionRef.update(revision, (n) => n + 1)),
         Effect.forkScoped,
       );
 
@@ -92,12 +110,18 @@ export class FleetFeed extends Context.Service<
         Effect.forkScoped,
       );
 
+      const states = SubscriptionRef.changes(revision).pipe(
+        Stream.mapEffect(() => latest),
+        Stream.changesWith((previous, next) => previous === next),
+      );
+
       return {
-        current,
         invalidate,
-        watch: SubscriptionRef.changes(changes).pipe(
-          Stream.mapEffect(() => current),
-          Stream.changesWith((previous, next) => previous === next),
+        current: Effect.flatMap(latest, ({ fleet }) => fleet),
+        watch: Stream.mapEffect(states, ({ fleet }) => fleet),
+        changes: states.pipe(
+          Stream.map(({ parts }) => parts),
+          fleetChanges,
         ),
       };
     }),

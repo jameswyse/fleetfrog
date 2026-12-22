@@ -12,7 +12,8 @@ import {
 } from "../domain/activity.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
-import { Fleet, FolderOutcome } from "../domain/fleet.ts";
+import { FolderOutcome } from "../domain/fleet.ts";
+import { FleetChange } from "../domain/fleetChange.ts";
 import { HistoryTool } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
@@ -221,7 +222,7 @@ export const PairingOffer = Schema.Struct({
 export type PairingOffer = typeof PairingOffer.Type;
 
 export const FleetRpcs = RpcGroup.make(
-  Rpc.make("WatchFleet", { success: Fleet, stream: true }).annotate(Access, "user"),
+  Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
   Rpc.make("Refresh", { payload: { target: RefreshTarget }, error: MachineNotFound }).annotate(
     Access,
     "user",
