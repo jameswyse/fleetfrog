@@ -8,7 +8,7 @@ import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { SessionOptions } from "./SessionOptions.ts";
-import { lidSession, orchard, snapshot, testSessionHub, workshop } from "./testSessions.ts";
+import { lidSession, orchard, snapshot, studio, testSessionHub, workshop } from "./testSessions.ts";
 
 import type { Project, ProjectCommand } from "@fleetfrog/protocol/projects";
 
@@ -16,10 +16,21 @@ const pump = { key: "remote:example.test/pump", label: "example.test/pump" };
 const linked = HtmlLocator.role("checkbox", { name: `Link ${pump.label} to this project` });
 const button = (name: string) => HtmlLocator.role("button", { name });
 
-const openMove = Effect.fnUntraced(function* (
-  projects: ReadonlyArray<Project> = snapshot.projects,
-  lostAnswers = 0,
-) {
+const linkElsewhere: Project["links"] = [
+  { linkId: workshop, key: pump.key, purpose: "", revision: 1, copies: [] },
+];
+
+const folderElsewhere: Project["references"] = [
+  {
+    linkId: workshop,
+    label: "",
+    purpose: "",
+    revision: 1,
+    target: { _tag: "Folder", machineId: studio, path: "/srv" },
+  },
+];
+
+const openMove = Effect.fnUntraced(function* (lostAnswers = 0) {
   const commands: Array<ProjectCommand> = [];
   const hub = yield* testSessionHub;
   const { session } = yield* hub.request((client) => client("Outline", { session: lidSession }));
@@ -50,29 +61,45 @@ const openMove = Effect.fnUntraced(function* (
     ),
   );
 
-  const play = yield* HtmlPlay.make(SessionOptions, {
+  const propsWith = (workshopChanges: Partial<Project>) => ({
     owner: "tester",
     id: lidSession,
     session: { ...session, repository: pump.key },
-    snapshot: { ...snapshot, projects, repositories: [pump] },
-  }).pipe(Effect.provide(context));
+    snapshot: {
+      ...snapshot,
+      projects: snapshot.projects.map((project) =>
+        project.projectId === workshop ? { ...project, ...workshopChanges } : project,
+      ),
+      repositories: [pump],
+    },
+  });
+
+  const play = yield* HtmlPlay.make(SessionOptions, propsWith({})).pipe(Effect.provide(context));
+
+  const changeWorkshop = Effect.fnUntraced(function* (changes: Partial<Project>) {
+    play.root.setProps(propsWith(changes));
+    yield* TestHost.settle;
+  });
 
   yield* play.click(button("Session options"));
   yield* play.click(button("Move to a project…"));
 
   yield* play.change(HtmlLocator.role("combobox", { name: "Project" }), { value: orchard });
 
-  return { play, commands, moves: () => hub.requests.filter(({ tag }) => tag === "Move") };
+  const moves = () => hub.requests.flatMap(({ tag, payload }) => (tag === "Move" ? [payload] : []));
+
+  return { play, changeWorkshop, commands, moves };
 });
 
 test(
-  "moving a session without a project links its repository, and a retry repeats the same command",
+  "moving a session without a project links its repository, and a retry repeats the same command even when the first one worked",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, commands, moves } = yield* openMove(snapshot.projects, 1);
+      const { play, changeWorkshop, commands, moves } = yield* openMove(1);
 
       yield* play.click(button("Move session"));
       yield* play.expect(Locator.text("The hub didn’t confirm the move.")).toExist();
+      yield* changeWorkshop({ links: linkElsewhere });
       yield* play.click(button("Try again"));
       yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
 
@@ -98,27 +125,26 @@ test(
 
       assert.deepEqual(commands, []);
 
-      assert.deepEqual(
-        moves().map(({ payload }) => payload),
-        [{ session: lidSession, from: null, project: orchard }],
-      );
+      assert.deepEqual(moves(), [{ session: lidSession, from: null, project: orchard }]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a repository that another project links isn't offered",
+  "the offer goes when another project links the repository or holds the session's folder",
   testEffect(() =>
     Effect.gen(function* () {
-      const link = { linkId: workshop, key: pump.key, purpose: "", revision: 1, copies: [] };
+      for (const placed of [{ links: linkElsewhere }, { references: folderElsewhere }]) {
+        const { play, changeWorkshop, commands, moves } = yield* openMove();
+        yield* play.expect(linked).toExist();
 
-      const { play } = yield* openMove(
-        snapshot.projects.map((project) =>
-          project.projectId === workshop ? { ...project, links: [link] } : project,
-        ),
-      );
+        yield* changeWorkshop(placed);
+        yield* play.expect(linked).toBeAbsent();
+        yield* play.click(button("Move session"));
 
-      assert.equal(play.root.query(linked), undefined);
+        assert.deepEqual(commands, []);
+        assert.deepEqual(moves(), [{ session: lidSession, from: null, project: orchard }]);
+      }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -12,8 +12,10 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { Select } from "#/ui/Select.ts";
-import { ProjectId, SessionId, SessionOutline } from "@fleetfrog/protocol/domain/history";
-import { ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
+import { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
+import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
+import { SessionId, SessionOutline } from "@fleetfrog/protocol/domain/history";
+import { linkedFolders, ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
@@ -39,12 +41,8 @@ type Message = typeof Message.Type;
 const Events = UiSchema.TaggedEnum({ Moved: {}, Deleted: {}, Outdated: {} });
 
 const Write = Schema.Union([
-  Schema.TaggedStruct("Purge", { session: SessionId }),
-  Schema.TaggedStruct("Move", {
-    session: SessionId,
-    from: Schema.NullOr(ProjectId),
-    project: ProjectId,
-  }),
+  Schema.TaggedStruct("Purge", HistoryChange.Purge.fields),
+  Schema.TaggedStruct("Move", HistoryChange.Move.fields),
   ProjectCommand.cases.Link,
 ]);
 
@@ -96,12 +94,21 @@ function repositoryToLink({
   readonly session: typeof Session.Type;
   readonly snapshot: ProjectSnapshot | null;
 }) {
-  const found =
-    session.project === null && snapshot !== null
-      ? repositoriesWithoutProject(snapshot).find(({ key }) => key === session.repository)
-      : undefined;
+  if (session.project !== null || snapshot === null) {
+    return null;
+  }
 
-  return found ?? null;
+  const { folder, machine, repository } = session;
+
+  const placedByFolder = snapshot.projects
+    .flatMap(linkedFolders)
+    .some(
+      ({ machineId, path }) => machineId === machine && folder !== null && isWithin(folder, path),
+    );
+
+  return placedByFolder
+    ? null
+    : (repositoriesWithoutProject(snapshot).find(({ key }) => key === repository) ?? null);
 }
 
 const optionsButton = Html.ref("Session options", "button");
@@ -135,10 +142,8 @@ export const SessionOptions = Html.component({
     menu: Schema.Boolean,
     change: Schema.NullOr(Change),
     project: Schema.String,
-    repository: Schema.NullOr(ProjectSnapshot.fields.repositories.value),
     linking: Schema.Boolean,
-    linkId: Schema.String,
-    commandId: Schema.String,
+    write: Schema.NullOr(Write),
     saving: Schema.Boolean,
     refused: Schema.NullOr(ClientFailure),
   }),
@@ -151,10 +156,8 @@ export const SessionOptions = Html.component({
       menu: false,
       change: null,
       project: "",
-      repository: null,
       linking: true,
-      linkId: "",
-      commandId: "",
+      write: null,
       saving: false,
       refused: null,
     }),
@@ -168,54 +171,57 @@ export const SessionOptions = Html.component({
         $.evolve({
           change,
           project: "",
-          repository: repositoryToLink($.props),
           linking: true,
+          write: null,
           saving: false,
           refused: null,
         }),
-      ChoseProject: ($, { project }) =>
-        $.evolve({
-          project,
-          linkId: SecureRandom.uuidV4Unsafe(),
-          commandId: SecureRandom.uuidV4Unsafe(),
-        }),
-      ToggledLink: ($, { linking }) => $.evolve({ linking }),
+      ChoseProject: ($, { project }) => $.evolve({ project, write: null, refused: null }),
+      ToggledLink: ($, { linking }) => $.evolve({ linking, write: null, refused: null }),
       Cancelled: ($) => ($.model.saving ? $.model : $.evolve({ change: null })),
       Confirmed: ($) => {
         const { owner, id, session } = $.props;
-        const { change, project, repository, linking, linkId, commandId, saving } = $.model;
+        const { change, project, linking, saving } = $.model;
 
         if (change === null || saving || (change === "Move" && project === "")) {
           return $.model;
         }
 
+        const repository = linking ? repositoryToLink($.props) : null;
+
         const write: typeof Write.Type =
-          change === "Delete"
+          $.model.write ??
+          (change === "Delete"
             ? { _tag: "Purge", session: id }
-            : repository === null || !linking
+            : repository === null
               ? { _tag: "Move", session: id, from: session.project, project }
               : {
                   _tag: "Link",
                   projectId: project,
-                  commandId,
-                  linkId,
+                  commandId: SecureRandom.uuidV4Unsafe(),
+                  linkId: SecureRandom.uuidV4Unsafe(),
                   key: repository.key,
                   purpose: "",
-                };
+                });
 
-        return $.evolve({ saving: true, refused: null }).run(ChangeSession.make({ owner, write }));
+        return $.evolve({ saving: true, refused: null, write }).run(
+          ChangeSession.make({ owner, write }),
+        );
       },
       Saved: ($) =>
         $.evolve({ change: null, saving: false }).emit(
           $.model.change === "Move" ? Events.Moved() : Events.Deleted(),
         ),
-      Refused: ($, { reason }) =>
-        $.model.change === "Move"
-          ? $.evolve({ saving: false, refused: reason }).emit(Events.Outdated())
-          : $.evolve({ saving: false, refused: reason }),
+      Refused: ($, { reason }) => {
+        const write = reason === "Unavailable" ? $.model.write : null;
+        const next = $.evolve({ saving: false, refused: reason, write });
+
+        return $.model.change === "Move" ? next.emit(Events.Outdated()) : next;
+      },
     },
-    view: (h, { menu, change, project, repository, linking, saving, refused }) => {
+    view: (h, { menu, change, project, linking, saving, refused }) => {
       const { id, session, snapshot } = h.props;
+      const repository = repositoryToLink(h.props);
       const { folder, matchedProject, requiredProjects, nativeSession, tool } = session;
 
       const name = (projectId: string | null) => {
@@ -336,6 +342,7 @@ export const SessionOptions = Html.component({
                 element: h.select
                   .attrs({ id: "session-destination", required: "" })
                   .value(project)
+                  .disabled(saving)
                   .on("change", ({ value }) => Message.ChoseProject({ project: value })),
                 children: [
                   h.option.attrs({ value: "", disabled: "" }).children("Choose a project"),
@@ -352,6 +359,7 @@ export const SessionOptions = Html.component({
                     .attrs({ type: "checkbox", "aria-describedby": "session-repository" })
                     .class("mt-0.5 size-4 shrink-0 accent-accent")
                     .checked(linking)
+                    .disabled(saving)
                     .on("change", ({ checked }) => Message.ToggledLink({ linking: checked })),
                   h.span
                     .class("min-w-0 wrap-anywhere")

@@ -93,6 +93,7 @@ testOwner(
     await expect(dialog.getByRole("checkbox", { name: /clean-project/ })).toBeChecked();
     await dialog.getByRole("button", { name: "Move session" }).click();
     await expect(dialog).toBeHidden();
+    await expect(screen.getByText("Orchard", { exact: true })).toBeVisible();
 
     await link(screen, "Projects").click();
     await link(screen, "Orchard").click();
