@@ -25,7 +25,7 @@ export function RefreshNotice<M>(
   return h.div
     .key("refresh-notice")
     .attr("role", "status")
-    .class(failed ? `floating-notice refresh-notice text-sm ${className}` : "sr-only")
+    .class("refresh-notice " + (failed ? `floating-notice text-sm ${className}` : "sr-only"))
     .children(
       failed &&
         h.div.class("flex items-center gap-3").children(

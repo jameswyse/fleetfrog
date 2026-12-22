@@ -104,7 +104,7 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
   cursor: Schema.String,
   next: ({ before }) => Option.fromNullishOr(before),
   refetchInterval: (result, { text }) =>
-    isSearchable(text) || Option.exists(AsyncResult.value(result), ({ length }) => length > 1)
+    AsyncResult.isSuccess(result) && (isSearchable(text) || result.value.length > 1)
       ? undefined
       : "30 seconds",
 }) {
@@ -132,8 +132,8 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     subagents: listed.subagents,
   },
   success: SessionCounts,
-  refetchInterval: (_, { shown, text }) =>
-    !shown || isSearchable(text) ? undefined : "30 seconds",
+  refetchInterval: (result, { shown, text }) =>
+    !shown || (isSearchable(text) && AsyncResult.isSuccess(result)) ? undefined : "30 seconds",
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, purges: _, shown: __, ...during }) =>

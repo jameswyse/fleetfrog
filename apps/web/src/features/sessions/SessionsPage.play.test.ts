@@ -234,6 +234,50 @@ test(
 );
 
 test(
+  "search results that couldn't refresh catch up by themselves",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text("Sent. Order")).toExist();
+      yield* hub.interrupt;
+      yield* TestHost.setVisible(false);
+      yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Couldn’t refresh the session list.")).toExist();
+
+      yield* hub.recover;
+      yield* pass("30 seconds");
+      assert.equal(play.root.query(Locator.text("Couldn’t refresh")), undefined);
+      yield* play.expect(Locator.text("Sent. Order")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session the hub refuses to continue stays hidden while it's tried again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* hub.purge(pumpSession);
+      yield* play.click(button("Show more"));
+      yield* play.expect(Locator.text("This session isn’t available")).toExist();
+
+      const release = yield* hub.hold("Conversation");
+      yield* play.click(button("Try again"));
+      assert.equal(play.root.query(Locator.text("The diaphragm pump.")), undefined);
+
+      yield* release;
+      yield* TestHost.settle;
+      assert.equal(play.root.query(Locator.text("The diaphragm pump.")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a list with older sessions still offers them after a failed refresh",
   testEffect(() =>
     Effect.gen(function* () {

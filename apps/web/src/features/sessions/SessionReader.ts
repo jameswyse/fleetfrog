@@ -5,7 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
+import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -13,6 +13,7 @@ import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
@@ -46,7 +47,7 @@ export type SessionRoute = typeof SessionRoute.Type;
 const Message = UiSchema.TaggedEnum({
   Outlined: { events: Count },
   ReadOn: {},
-  Loaded: {},
+  Loaded: { refused: Schema.Boolean },
   Opened: { at: Count, keepFocus: Schema.Boolean },
   ChangedPlace: {},
   RequestedMore: {},
@@ -145,6 +146,7 @@ export const SessionReader = Html.component({
     locating: Schema.Boolean,
     keepFocus: Schema.Boolean,
     listed: Schema.Boolean,
+    refused: Schema.Boolean,
     notice: Schema.String,
   }),
   message: Message,
@@ -172,7 +174,9 @@ export const SessionReader = Html.component({
           ? undefined
           : { owner, purges, session: route.params.session, from: start },
       onChange: (result) =>
-        AsyncResult.isSuccess(result) && !result.waiting ? Message.Loaded() : undefined,
+        AsyncResult.isSuccess(result) && !result.waiting
+          ? Message.Loaded({ refused: isNextRefused(result.value) })
+          : undefined,
     },
     found: {
       query: FindInSession,
@@ -190,6 +194,7 @@ export const SessionReader = Html.component({
       locating: props.route.search.at !== undefined,
       keepFocus: false,
       listed: false,
+      refused: false,
       notice: "",
     }),
     onPropsChange: ({ route }, previous) =>
@@ -221,29 +226,30 @@ export const SessionReader = Html.component({
           : next.run(refreshConversation.make({ readOn: more === "Failed" || more === "End" }));
       },
       ReadOn: ($) => $.loadMore("conversation"),
-      Loaded: ($) => {
+      Loaded: ($, { refused }) => {
         const { at } = $.props.route.search;
         const { conversation } = $.queries;
+        const next = $.evolve({ refused });
 
         if (!$.model.locating || at === undefined || !AsyncResult.isSuccess(conversation)) {
-          return $.model;
+          return next;
         }
 
         const place = loadedPlace(conversation.value, $.model.start, at);
 
         if (place !== null) {
-          return $.evolve({ locating: false }).run(...show(place, $.model));
+          return next.evolve({ locating: false }).run(...show(place, $.model));
         }
 
         const { more } = conversation.value;
 
         if (more._tag === "Loading") {
-          return $.model;
+          return next;
         }
 
         return more._tag === "Available"
-          ? $.loadMore("conversation")
-          : $.evolve({ locating: false });
+          ? next.loadMore("conversation")
+          : next.evolve({ locating: false });
       },
       ChangedPlace: ($) => {
         const { at } = $.props.route.search;
@@ -296,7 +302,7 @@ export const SessionReader = Html.component({
           refreshSessions.make({}),
         ),
     },
-    view: (h, { start, listed, notice }) => {
+    view: (h, { start, listed, refused, notice }) => {
       const { owner, purges, route, overview, text } = h.props;
       const { sessions, projects } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
@@ -307,7 +313,7 @@ export const SessionReader = Html.component({
       const back = AppRoute.print(overview);
       const phrase = Redacted.value(text).trim();
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
-      const failure = failureOf(outlined, conversation);
+      const failure = refused ? new Denied() : failureOf(outlined, conversation);
 
       const backLink = h.a
         .attrs({ href: back, "aria-label": "All sessions", title: "All sessions" })
@@ -563,7 +569,7 @@ export const SessionReader = Html.component({
           h.div
             .key("floating")
             .class(
-              "z-[1] flex flex-col max-md:pointer-events-none max-md:fixed max-md:inset-x-0 max-md:bottom-0 md:contents",
+              "z-[1] flex flex-col max-md:pointer-events-none max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:mb-0 md:contents",
             )
             .children(
               RefreshNotice(h, {
@@ -679,7 +685,7 @@ export const SessionReader = Html.component({
                   more._tag === "Failed" ? "Try again" : "Show more",
                 ),
               ),
-          phrase !== "" && h.div.key("room-for-matches").class("h-8 md:hidden"),
+          phrase !== "" && h.div.key("room-for-matches").class("h-28 md:hidden"),
         ],
       });
     },

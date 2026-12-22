@@ -310,7 +310,7 @@
 }
 @media (width < 48rem) {
   main:has(.refresh-notice) {
-    padding-bottom: 8rem;
+    padding-bottom: 6rem;
   }
 }
 .project-saved {

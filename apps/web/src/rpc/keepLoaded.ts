@@ -1,4 +1,4 @@
-import { Cause, Option } from "effect";
+import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import type { Query } from "effect/ui";
@@ -28,14 +28,6 @@ export function keepLoadedPages<
 >(result: AsyncResult.AsyncResult<A, E>, hasNext: (last: A["pages"][number]) => boolean) {
   const kept = keepLoaded(result);
 
-  if (
-    AsyncResult.isSuccess(kept) &&
-    kept.value.more._tag === "Failed" &&
-    kept.value.more.error._tag === "Denied"
-  ) {
-    return AsyncResult.failure<A, E>(Cause.fail(kept.value.more.error), { waiting: kept.waiting });
-  }
-
   return Option.isNone(outdatedSuccess(result))
     ? kept
     : AsyncResult.map(kept, (list) => {
@@ -45,6 +37,10 @@ export function keepLoadedPages<
           ? { ...list, more: { _tag: "Available" as const } }
           : list;
       });
+}
+
+export function isNextRefused({ more }: { readonly more: Query.More<Failable> }) {
+  return more._tag === "Failed" && more.error._tag === "Denied";
 }
 
 export function loadedValue<A, E extends Failable>(result: AsyncResult.AsyncResult<A, E>) {
