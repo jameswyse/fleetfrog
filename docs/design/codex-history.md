@@ -24,7 +24,7 @@ The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-read
 
 ## Collect a Codex session
 
-The agent collects every Codex and Claude Code session it finds on its machine. It reads `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when they are set, the default `~/.codex` and `~/.claude` folders, and other folders in the home directory whose names extend those with a hyphen or underscore, such as `~/.codex-work`. Collection starts on its own, newest session first, and continues as sessions grow.
+The agent collects every Codex and Claude Code session it finds on its machine. It reads `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when they are set, the default `~/.codex` and `~/.claude` folders, and other folders in the home directory whose names extend those with a hyphen or underscore, such as `~/.codex-work`. Collection starts on its own, newest session first, and continues as sessions grow. The agent also [reads the plan limits](architecture.md#reading-subscription-limits) of the accounts those folders use.
 
 After a hub upgrade, [rebuild the trial agent](../../apps/agent/README.md#build-and-install). Keep the synthetic files inside the private `trial` directory and restart the test agent with these variables, so it never reads your own sessions.
 
