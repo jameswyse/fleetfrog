@@ -69,16 +69,14 @@ describe("preferencesStore", () => {
         const preferences = yield* PreferencesStore;
 
         for (const viewer of [ada, null]) {
-          yield* overlapWrites(
+          const [, second] = yield* overlapWrites(
             preferences.update(viewer, { colorScheme: "dark" }),
             preferences.update(viewer, { blurPersonal: true }),
           );
 
-          assert.deepEqual(yield* preferences.get(viewer), {
-            ...defaultPreferences,
-            colorScheme: "dark",
-            blurPersonal: true,
-          });
+          const both = { ...defaultPreferences, colorScheme: "dark", blurPersonal: true };
+          assert.deepEqual<unknown>(second, both);
+          assert.deepEqual<unknown>(yield* preferences.get(viewer), both);
         }
       }).pipe(Effect.provide(WithUser)),
     ),
