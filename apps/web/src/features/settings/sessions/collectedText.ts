@@ -26,6 +26,13 @@ function describeDays(held: ReadonlyArray<{ startedAt: string | null; activeAt: 
   return times.length === 0 ? null : day.formatRange(Math.min(...times), Math.max(...times));
 }
 
+const countSessions = (sessions: number) => `${sessions.toLocaleString()} collected`;
+
+export const longCollectedText: typeof CollectedText.Type = {
+  sessions: countSessions(10_000),
+  days: day.formatRange(new Date(2025, 8, 28), new Date(2026, 8, 28)),
+};
+
 export function collectedText(
   counts: typeof CollectedSessions.Type | null,
   { machine, tool }: { readonly machine: MachineId; readonly tool: HistoryTool },
@@ -44,5 +51,5 @@ export function collectedText(
 
   const sessions = held.reduce((total, count) => total + count.sessions, 0);
 
-  return { sessions: `${sessions.toLocaleString()} collected`, days: describeDays(held) };
+  return { sessions: countSessions(sessions), days: describeDays(held) };
 }
