@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Keep paths in the Archive readable on phones, and names in the Problems list visible beside long problems.
+On phones, keep paths in the Archive readable and show each result in the Activity history without scrolling sideways. Repository names stay visible beside long problems in the Repos panel.

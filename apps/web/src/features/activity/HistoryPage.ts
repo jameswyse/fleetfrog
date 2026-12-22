@@ -36,8 +36,9 @@ function eventMachine(event: HubEvent) {
   });
 }
 
-const cellClass = "px-4 py-3 align-top";
-const timeClass = `${cellClass} whitespace-nowrap text-ink-muted`;
+const cellClass = "px-4 py-3 align-top max-md:px-3";
+const hiddenOnPhone = "max-md:hidden";
+const timeClass = `${cellClass} text-ink-muted md:whitespace-nowrap`;
 
 function batchRow<M>(
   h: Html.H<M>,
@@ -66,10 +67,14 @@ function batchRow<M>(
               .class("block text-sm font-normal text-ink-muted")
               .children(`by ${batch.requestedBy.name}`),
         ),
-      h.td.class(`${cellClass} text-ink-muted`).children(batch.machineNames.join(", ")),
+      h.td
+        .class(`${cellClass} text-ink-muted ${hiddenOnPhone}`)
+        .children(batch.machineNames.join(", ")),
       h.td.class(cellClass).children(RunCountChips(h, batch.counts)),
       h.td
-        .class(`${cellClass} text-end whitespace-nowrap text-ink-muted tabular-nums`)
+        .class(
+          `${cellClass} text-end whitespace-nowrap text-ink-muted tabular-nums ${hiddenOnPhone}`,
+        )
         .children(
           batch.finishedAt === null
             ? h.span
@@ -100,9 +105,9 @@ function eventRow<M>(
         entry.by !== null &&
           h.span.class("block text-sm text-ink-muted").children(`by ${entry.by.name}`),
       ),
-    h.td.class(`${cellClass} text-ink-muted`).children(eventMachine(entry.event)),
+    h.td.class(`${cellClass} text-ink-muted ${hiddenOnPhone}`).children(eventMachine(entry.event)),
     h.td.class(cellClass),
-    h.td.class(cellClass),
+    h.td.class(`${cellClass} ${hiddenOnPhone}`),
   );
 }
 
@@ -157,10 +162,10 @@ export const HistoryPage = Html.component({
         onPress: Message.ClearedFilters(),
       }).children("Clear filters");
 
-      const heading = (text: string) =>
+      const heading = (text: string, className = "text-start") =>
         h.th
           .attr("scope", "col")
-          .class(`px-4 py-2.5 font-medium ${text === "Duration" ? "text-end" : "text-start"}`)
+          .class(`px-4 py-2.5 font-medium max-md:px-3 ${className}`)
           .children(text);
 
       return SidebarPage(h, {
@@ -210,7 +215,7 @@ export const HistoryPage = Html.component({
                 .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
                 .children(
                   h.table
-                    .class("w-full min-w-2xl text-sm")
+                    .class("w-full text-sm md:min-w-2xl")
                     .children(
                       h.caption
                         .class("sr-only")
@@ -221,7 +226,11 @@ export const HistoryPage = Html.component({
                         .class("border-b border-line text-xs text-ink-muted")
                         .children(
                           h.tr.children(
-                            ["When", "Action", "Machines", "Result", "Duration"].map(heading),
+                            heading("When"),
+                            heading("Action"),
+                            heading("Machines", `text-start ${hiddenOnPhone}`),
+                            heading("Result"),
+                            heading("Duration", `text-end ${hiddenOnPhone}`),
                           ),
                         ),
                       h.tbody
