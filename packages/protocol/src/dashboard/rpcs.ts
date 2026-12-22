@@ -16,6 +16,7 @@ import { Fleet, FolderOutcome } from "../domain/fleet.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
+import { MachineReadings, ReadingRange } from "../domain/machineReading.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
@@ -238,7 +239,15 @@ export const FleetRpcs = RpcGroup.make(
     payload: { group: MachineGroup, machines: Schema.Array(MachineId) },
     error: MachineGroupNameTaken,
   }),
+  Rpc.make("SetMachineGroup", {
+    payload: { machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) },
+    error: MachineNotFound,
+  }),
   Rpc.make("DeleteMachineGroup", { payload: { groupId: MachineGroupId } }),
+  Rpc.make("ReadMachineReadings", {
+    payload: { machineId: MachineId, range: ReadingRange },
+    success: MachineReadings,
+  }),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
     error: MachineNotFound,

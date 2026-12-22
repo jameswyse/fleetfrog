@@ -19,6 +19,7 @@ import { buildWorld, machineInfo } from "./demoWorld.ts";
 import { liven } from "./liven.ts";
 import { runSimulatedAgent } from "./runSimulatedAgent.ts";
 import { seedHistory } from "./seedHistory.ts";
+import { seedReadings } from "./seedReadings.ts";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
 import type { DemoWorld } from "./demoWorld.ts";
@@ -74,6 +75,7 @@ export const DemoFleet = Layer.effectDiscard(
         pairedAt: DateTime.subtract(now, { days: machine.spec.pairedDaysAgo }),
       });
       yield* machines.setArchiveFolder({ machineId, folder: machine.spec.archive });
+      yield* seedReadings({ machineId, spec: machine.spec, agentVersion: targetVersion });
       yield* runSimulatedAgent({
         client,
         token,
