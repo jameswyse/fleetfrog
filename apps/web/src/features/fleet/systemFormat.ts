@@ -1,6 +1,10 @@
 import { plural } from "#/ui/plural.ts";
+import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
 
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
+
+import type { ReadingMetric } from "./readingSeries.ts";
 
 const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -19,7 +23,7 @@ export function formatMemory(bytes: number): string {
   return `${wholeNumber.format(bytes / 1024 ** 3)} GB`;
 }
 
-export function formatMemoryInUse(bytes: number) {
+function formatMemoryInUse(bytes: number) {
   return `${oneDecimal.format(bytes / 1024 ** 3)} GB`;
 }
 
@@ -50,6 +54,23 @@ export function describeProcessorCount(system: SystemInfo): string {
   const unit = system.hypervisor === null ? "core" : "vCPU";
 
   return plural(cores, unit);
+}
+
+export function describeReadingAmount(
+  { usage, info: { system } }: Machine,
+  metric: ReadingMetric,
+): string | null {
+  const disk = usage?.disk ?? null;
+  const memoryUsedBytes = usage?.memoryUsedBytes ?? null;
+
+  return {
+    cpu: system && describeProcessorCount(system),
+    memory:
+      system && memoryUsedBytes !== null
+        ? `${formatMemoryInUse(memoryUsedBytes)} of ${formatMemory(system.memoryBytes)}`
+        : null,
+    disk: disk && `${formatDiskSize(diskUsedBytes(disk))} of ${formatDiskSize(disk.totalBytes)}`,
+  }[metric];
 }
 
 export function formatLoad(load: number): string {
