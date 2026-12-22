@@ -19,7 +19,7 @@ export const GithubCli = Schema.TaggedUnion({
 export type GithubCli = typeof GithubCli.Type;
 
 const Bytes = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
-const Share = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+export const Share = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
 
 export const MachineKind = Schema.Literals([
   "server",

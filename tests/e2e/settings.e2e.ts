@@ -82,6 +82,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
 }) => {
   await machineSettings(app, screen);
   const name = screen.getByRole("textbox", { name: "Display name" });
+  const changeIcon = screen.getByRole("button").filter({ hasText: "Change icon" });
 
   try {
     await name.fill("Renamed E2E machine");
@@ -93,7 +94,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
         ),
       )
       .toBe(true);
-    await screen.getByRole("button", { name: "Change icon", exact: true }).click();
+    await changeIcon.click();
     await screen.getByRole("tab", { name: "Devices", exact: true }).click();
     await screen.getByRole("radio", { name: "NAS, four bays", exact: true }).check();
     await expect
@@ -105,7 +106,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
       .toBe(true);
     await browser.reload();
     await expect(name).toHaveValue("Renamed E2E machine");
-    await screen.getByRole("button", { name: "Change icon", exact: true }).click();
+    await changeIcon.click();
     await expect(screen.getByRole("radio", { name: "NAS, four bays", exact: true })).toBeChecked();
     await app.open("/repos");
     await expect(
@@ -116,7 +117,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
     const machine = fleet.machines.find((item) => item.customName === "Renamed E2E machine");
 
     if (machine !== undefined) {
-      await app.open(`/fleet/${machine.id}`);
+      await app.open(`/fleet/${machine.id}?tab=settings`);
       await name.fill("E2E machine");
       await name.press("Enter");
       await expect(name).toHaveValue("E2E machine");
@@ -232,8 +233,8 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
     readFileSync(path.join(directory, "paired-agent-config/agent.json"), "utf8"),
   );
 
-  await app.open(`/fleet/${config.machineId}`);
-  await expect(screen.getByRole("button", { name: "Rescan now", exact: true })).toBeDisabled();
+  await app.open(`/fleet/${config.machineId}?tab=settings`);
+  await expect(screen.getByRole("button", { name: "Rescan", exact: true })).toBeDisabled();
   await screen.getByRole("button", { name: "Remove machine…", exact: true }).click();
   const dialog = screen.getByRole("dialog");
   await expect(dialog).toContainText("token will stop working");

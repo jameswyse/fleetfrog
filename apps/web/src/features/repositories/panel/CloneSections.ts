@@ -253,7 +253,13 @@ export const CloneSections = Html.component({
           machine.discoveryRoots.length === 0 &&
             isAdmin(h.queries.session) &&
             h.a
-              .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+              .attr(
+                "href",
+                AppRoute.Machine.href({
+                  params: { machineId: machine.id },
+                  search: { tab: "settings" },
+                }),
+              )
               .class("inline-block text-accent-text underline-offset-2 hover:underline")
               .children("Set its repository folders"),
         );

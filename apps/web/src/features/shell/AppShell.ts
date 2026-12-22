@@ -121,7 +121,7 @@ export const AppShell = Html.component({
         .children("Skip to content"),
       h.header
         .class(
-          "sticky top-0 z-[5] border-b border-line bg-surface/90 backdrop-blur lg:h-(--app-header-height)",
+          "app-header sticky top-0 z-[5] border-b border-line bg-surface/90 backdrop-blur lg:h-(--app-header-height)",
         )
         .children(
           h.div

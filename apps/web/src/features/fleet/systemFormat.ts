@@ -1,7 +1,6 @@
 import { plural } from "#/ui/plural.ts";
-import { diskUsedBytes, usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
-import type { SystemInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 
 const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -20,7 +19,7 @@ export function formatMemory(bytes: number): string {
   return `${wholeNumber.format(bytes / 1024 ** 3)} GB`;
 }
 
-function formatMemoryInUse(bytes: number) {
+export function formatMemoryInUse(bytes: number) {
   return `${oneDecimal.format(bytes / 1024 ** 3)} GB`;
 }
 
@@ -30,38 +29,6 @@ export function formatDiskSize(bytes: number): string {
   return terabytes >= 1
     ? `${oneDecimal.format(terabytes)} TB`
     : `${wholeNumber.format(bytes / 1000 ** 3)} GB`;
-}
-
-export function describeUsage(usage: SystemUsage, system: SystemInfo) {
-  const { memoryUsedBytes, disk } = usage;
-  const shares = usageShares(usage, system);
-
-  return {
-    cpuUsedShare: shares.cpu,
-    memory:
-      memoryUsedBytes === null || shares.memory === null
-        ? null
-        : {
-            used: formatMemoryInUse(memoryUsedBytes),
-            total: formatMemory(system.memoryBytes),
-            usedShare: shares.memory,
-          },
-    disk:
-      disk === null || shares.disk === null
-        ? null
-        : {
-            used: formatDiskSize(diskUsedBytes(disk)),
-            total: formatDiskSize(disk.totalBytes),
-            usedShare: shares.disk,
-            purgeable:
-              disk.purgeableBytes === 0
-                ? null
-                : {
-                    amount: formatDiskSize(disk.purgeableBytes),
-                    share: disk.purgeableBytes / disk.totalBytes,
-                  },
-          },
-  };
 }
 
 const trademarks = /\((?:R|TM)\)/gi;

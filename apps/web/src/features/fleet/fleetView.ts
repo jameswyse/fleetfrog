@@ -31,15 +31,18 @@ interface RepositoryTotals {
   readonly toPull: number;
 }
 
-export interface FleetMachine {
-  readonly machine: Machine;
-  readonly name: string;
-  readonly processor: string | null;
-  readonly online: boolean;
+interface CurrentReadings {
   readonly cpu: number | null;
   readonly memory: number | null;
   readonly disk: number | null;
   readonly diskNearlyFull: boolean;
+}
+
+export interface FleetMachine extends CurrentReadings {
+  readonly machine: Machine;
+  readonly name: string;
+  readonly processor: string | null;
+  readonly online: boolean;
   readonly repositories: RepositoryTotals;
   readonly needsAttention: boolean;
 }
@@ -70,26 +73,34 @@ function repositoryTotals(cells: ReadonlyArray<CellSummary>): RepositoryTotals {
   };
 }
 
-function describe(machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMachine {
-  const { usage, info } = machine;
-  const online = machine.connection._tag === "Online";
-  const shares = online && usage !== null ? usageShares(usage, info.system) : null;
+export function currentReadings({ connection, usage, info }: Machine): CurrentReadings {
+  const shares =
+    connection._tag === "Online" && usage !== null ? usageShares(usage, info.system) : null;
+
   const disk = shares?.disk ?? null;
-  const diskNearlyFull = disk !== null && disk >= nearlyFull;
+
+  return {
+    cpu: shares?.cpu ?? null,
+    memory: shares?.memory ?? null,
+    disk,
+    diskNearlyFull: disk !== null && disk >= nearlyFull,
+  };
+}
+
+function describe(machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMachine {
+  const { info } = machine;
+  const readings = currentReadings(machine);
   const repositories = repositoryTotals(cells);
 
   return {
     machine,
     name: machineLabel(machine),
     processor: info.system && shortProcessorName(info.system.cpu.model),
-    online,
-    cpu: shares?.cpu ?? null,
-    memory: shares?.memory ?? null,
-    disk,
-    diskNearlyFull,
+    online: machine.connection._tag === "Online",
+    ...readings,
     repositories,
     needsAttention:
-      diskNearlyFull || repositories.problems > 0 || machine.update?._tag === "Failed",
+      readings.diskNearlyFull || repositories.problems > 0 || machine.update?._tag === "Failed",
   };
 }
 
@@ -98,6 +109,9 @@ export function describeFleet(fleet: Fleet) {
 
   return fleet.machines.map((machine) => describe(machine, cells.get(machine.id) ?? []));
 }
+
+export const describeMachine = (fleet: Fleet, machine: Machine) =>
+  describe(machine, cellsByMachine(fleet).get(machine.id) ?? []);
 
 export function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
   switch (filter) {

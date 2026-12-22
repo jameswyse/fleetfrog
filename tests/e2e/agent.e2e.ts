@@ -74,7 +74,7 @@ test("[agent] find a machine's configuration without changing it", async ({
   await expect(screen.getByRole("textbox", { name: "Archive folder", exact: true })).toHaveValue(
     fixtures.archive,
   );
-  await expect(screen.getByRole("button", { name: "Rescan now", exact: true })).toBeEnabled();
+  await expect(screen.getByRole("button", { name: "Rescan", exact: true })).toBeEnabled();
 });
 
 test("[agent] navigate to running activity", async ({ app, agent, screen }) => {

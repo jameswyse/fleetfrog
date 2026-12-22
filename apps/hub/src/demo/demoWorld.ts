@@ -658,12 +658,16 @@ export function machineInfo(
   };
 }
 
+const minutesInDay = 24 * 60;
+
 export function sampleUsage(spec: DemoMachine, now: DateTime.Utc): SystemUsage {
   const minutes = DateTime.toEpochMillis(now) / 60_000;
   const wobble = (period: number) => Math.sin(minutes / period + spec.load);
   const load = (base: number) => Math.max(0.05, Math.round(base * 100) / 100);
 
-  const latestLoad = load(spec.load * (1 + 0.35 * wobble(3)));
+  const latestLoad = load(
+    spec.load * (1 + 0.25 * wobble(3) + 0.3 * wobble(minutesInDay / (2 * Math.PI))),
+  );
 
   return {
     cpuUsedShare: latestLoad / spec.cpu.cores,
@@ -672,7 +676,9 @@ export function sampleUsage(spec: DemoMachine, now: DateTime.Utc): SystemUsage {
       freeBytes: spec.disk.freeGiB * gibibyte,
       purgeableBytes: spec.disk.purgeableGiB * gibibyte,
     },
-    memoryUsedBytes: Math.round((spec.memoryUsedGiB + wobble(7) * 1.5) * gibibyte),
+    memoryUsedBytes: Math.round(
+      (spec.memoryUsedGiB + wobble(7) * 0.6 + wobble(300) * 1.2) * gibibyte,
+    ),
     loadAverage: [latestLoad, load(spec.load * (1 + 0.15 * wobble(11))), load(spec.load)],
     sampledAt: now,
   };

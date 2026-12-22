@@ -1,44 +1,8 @@
-import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { Tier } from "@fleetfrog/protocol/domain/action";
-
-import { shortProcessorName } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
-
-export function ConnectionText<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
-  const { connection } = machine;
-
-  if (connection._tag === "Online") {
-    return h.span.children(
-      "Online since ",
-      RelativeTime(h, { key: machine.id, props: { at: connection.since } }),
-    );
-  }
-
-  if (connection.lastSeenAt === null) {
-    return h.span.children("Never connected");
-  }
-
-  return h.span.children(
-    "Offline, last seen ",
-    RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
-  );
-}
-
-export function ConnectionStatus<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
-  const online = machine.connection._tag === "Online";
-
-  return h.span
-    .class(`flex items-center gap-2 ${online ? "text-clean" : "text-ink-muted"}`)
-    .children(
-      h.span
-        .attr("aria-hidden", "true")
-        .class(`size-2 shrink-0 rounded-full ${online ? "bg-clean" : "bg-ink-muted"}`),
-      ConnectionText(h, { machine }),
-    );
-}
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 const tierPhrases = {
   git: "Git actions",
@@ -83,28 +47,4 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
     ),
     " on the machine.",
   );
-}
-
-export function repositoryCount(fleet: Fleet, machine: Machine): number {
-  return fleet.repositories.filter(({ checkouts }) =>
-    checkouts.some(({ machineId }) => machineId === machine.id),
-  ).length;
-}
-
-export function describePlatform(machine: Machine): string {
-  return machine.info.platform === "darwin" ? "macOS" : "Linux";
-}
-
-export function describeHardware(machine: Machine): string {
-  const { system } = machine.info;
-
-  if (system === null) {
-    return describePlatform(machine);
-  }
-
-  const kind = system.model?.name ?? (system.hypervisor === null ? null : "Virtual machine");
-
-  return [kind, shortProcessorName(system.cpu.model), system.os]
-    .filter((part) => part !== null)
-    .join(" · ");
 }

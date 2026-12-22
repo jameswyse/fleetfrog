@@ -28,7 +28,7 @@ const grouped = {
   ],
 };
 
-const openFleet = HtmlPlay.make(FleetPage, { route: AppRoute.Fleet() }).pipe(
+const openFleet = HtmlPlay.make(FleetPage, { route: AppRoute.Fleet(), owner: null }).pipe(
   Effect.tap(TestHost.settle),
 );
 
@@ -81,9 +81,12 @@ test(
       Effect.gen(function* () {
         yield* play.type(HtmlLocator.role("searchbox", { name: "Search machines" }), "nas");
         yield* play.expect(link("laptop")).toBeAbsent();
-        play.root.setProps({ route: AppRoute.Machine({ params: { machineId: machine.id } }) });
+        play.root.setProps({
+          route: AppRoute.Machine({ params: { machineId: machine.id } }),
+          owner: null,
+        });
         yield* TestHost.settle;
-        play.root.setProps({ route: AppRoute.Fleet() });
+        play.root.setProps({ route: AppRoute.Fleet(), owner: null });
         yield* TestHost.settle;
 
         assert(play.root.query(link("nas")));

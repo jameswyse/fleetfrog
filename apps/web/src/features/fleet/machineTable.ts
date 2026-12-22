@@ -3,10 +3,7 @@ import {
   ArrowDownUp,
   ArrowUp,
   ChevronRight,
-  Cpu,
   Folder,
-  HardDrive,
-  MemoryStick,
   Pencil,
   TriangleAlert,
 } from "lucide";
@@ -16,13 +13,20 @@ import { Icon } from "#/ui/Icon.ts";
 import { LucideSymbol, MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { sharedElement } from "#/ui/sharedElement.ts";
 import { fleetColumns } from "@fleetfrog/protocol/domain/preferences";
 import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
 
 import { describeAgentUpdate } from "./AgentUpdate.ts";
+import { Gauge } from "./Gauge.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
-import { formatDiskSize, describeProcessorCount, describeUsage, percent } from "./systemFormat.ts";
-import { Gauge } from "./SystemMeters.ts";
+import { readingIcons, readingLabels } from "./readingLabels.ts";
+import {
+  formatDiskSize,
+  describeProcessorCount,
+  formatMemoryInUse,
+  percent,
+} from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -31,17 +35,13 @@ import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import type { FleetColumn, FleetSort, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { FleetMachine, FleetSection } from "./fleetView.ts";
+import type { ReadingMetric } from "./readingSeries.ts";
 
 export const columnLabels = {
   status: "Status",
-  cpu: "CPU",
-  memory: "Memory",
-  disk: "Disk",
+  ...readingLabels,
   repositories: "Repos",
 } satisfies Record<FleetColumn, string>;
-
-const readingIcons = { cpu: Cpu, memory: MemoryStick, disk: HardDrive };
-type Reading = keyof typeof readingIcons;
 
 const columns =
   "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)] @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12";
@@ -53,19 +53,18 @@ function detailNote(compact: boolean) {
   return note + (compact ? "hidden " : "block truncate ");
 }
 
-function readingNote({ machine: { usage, info } }: FleetMachine, reading: Reading) {
+function readingNote({ machine: { usage, info } }: FleetMachine, reading: ReadingMetric) {
   const { system } = info;
 
   if (usage === null || system === null) {
     return null;
   }
 
-  const { memory } = describeUsage(usage, system);
-  const { disk } = usage;
+  const { memoryUsedBytes, disk } = usage;
 
   return {
     cpu: describeProcessorCount(system),
-    memory: memory && `${memory.used} used`,
+    memory: memoryUsedBytes === null ? null : `${formatMemoryInUse(memoryUsedBytes)} used`,
     disk: disk && `${formatDiskSize(disk.totalBytes - diskUsedBytes(disk))} free`,
   }[reading];
 }
@@ -73,7 +72,7 @@ function readingNote({ machine: { usage, info } }: FleetMachine, reading: Readin
 function readingCell<M>(
   h: Html.H<M>,
   machine: FleetMachine,
-  { reading, compact }: { reading: Reading; compact: boolean },
+  { reading, compact }: { reading: ReadingMetric; compact: boolean },
 ) {
   const share = machine[reading];
   const problem = reading === "disk" && machine.diskNearlyFull;
@@ -247,22 +246,28 @@ function identity<M>(
   return h.span
     .class(cell + "col-span-4 flex items-center " + (compact ? "gap-3" : "gap-3.5"))
     .children(
-      MachineArt(h, {
-        key: "art",
-        machine,
-        className:
-          "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-          (compact ? "w-8 " : "w-11.25 ") +
-          (online ? "" : "grayscale"),
-      }),
+      h.span
+        .class("shared-element shrink-0")
+        .onMount(sharedElement({ name: "machine-art-" + machine.id }))
+        .children(
+          MachineArt(h, {
+            key: "art",
+            machine,
+            className:
+              "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
+              (compact ? "w-8 " : "w-11.25 ") +
+              (online ? "" : "grayscale"),
+          }),
+        ),
       h.span
         .class(
           "min-w-0 " + (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
         )
         .children(
           h.span
+            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
             .class(
-              "block truncate leading-snug font-semibold group-hover:text-accent-text " +
+              "shared-element block w-fit max-w-full truncate leading-snug font-semibold group-hover:text-accent-text " +
                 (compact ? "text-[0.9375rem] " : "text-base ") +
                 (online ? "text-ink" : "text-ink-muted"),
             )
@@ -416,7 +421,10 @@ export function MachineSection<M>(
             .attr("id", headingId)
             .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
             .children(
-              h.span.class("truncate").children(title),
+              h.span
+                .class("shared-element truncate")
+                .onMount(sharedElement({ name: headingId }))
+                .children(title),
               h.span
                 .class("text-sm font-normal text-ink-muted tabular-nums")
                 .children(String(machines.length)),

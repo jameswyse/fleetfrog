@@ -120,7 +120,7 @@ test(
       yield* play.expect(settings).toExist();
       assert.equal(
         play.root.get(settings).attrs?.href,
-        AppRoute.Machine.href({ params: { machineId: machine.id } }),
+        AppRoute.Machine.href({ params: { machineId: machine.id }, search: { tab: "settings" } }),
       );
       yield* play.expect(HtmlLocator.role("button", { name: "Rescan now" })).toExist();
       yield* play.expect(fetch).toExist();

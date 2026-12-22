@@ -85,3 +85,47 @@ test(
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );
+
+test(
+  "readings are averaged over each step of the range, leaving out the time without any",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const machineId = MachineId.make(randomUUID());
+
+      const report = (cpuUsedShare: number | null) =>
+        machines.recordUsage({ machineId, usage: { ...usage, cpuUsedShare } });
+
+      yield* machines.create({
+        id: machineId,
+        tokenHash: machineId,
+        info,
+        discoveryRoots: [],
+        pairedAt,
+      });
+      yield* report(1);
+      yield* TestClock.adjust({ hours: 23, minutes: 1 });
+      yield* report(0.25);
+      yield* TestClock.adjust({ minutes: 1 });
+      yield* report(0.75);
+      yield* TestClock.adjust({ minutes: 38 });
+      yield* report(null);
+
+      const day = yield* machines.readings({ machineId, range: "day" });
+
+      const shown = day.readings.map(({ at, cpu, memory }) => [
+        DateTime.formatIso(at),
+        cpu,
+        memory,
+      ]);
+
+      assert.equal(DateTime.formatIso(day.until), "1970-01-01T23:40:00.000Z");
+      assert.deepEqual(shown, [
+        ["1970-01-01T00:00:00.000Z", 1, 0.25],
+        ["1970-01-01T23:00:00.000Z", 0.5, 0.25],
+        ["1970-01-01T23:40:00.000Z", null, 0.25],
+      ]);
+      assert.equal((yield* machines.readings({ machineId, range: "hour" })).readings.length, 3);
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);

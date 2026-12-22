@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
@@ -8,6 +8,7 @@ import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
+import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
@@ -18,6 +19,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import type { SqlError } from "effect/sql";
 
 import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
+import type { MachineReadings, ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -60,6 +62,11 @@ export interface MachineRecord {
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
 const decodeImages = Schema.decodeUnknownEffect(Schema.Array(UploadedImage));
+
+const decodeReadings = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ...MachineReading.fields, at: Schema.DateTimeUtcFromDate })),
+);
+
 const encodeIcon = Schema.encodeSync(JsonColumn(MachineIcon));
 
 const decodeInfo = Schema.decodeUnknownEffect(
@@ -112,6 +119,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly usage: SystemUsage;
     }) => Effect.Effect<void, StorageError>;
+    readonly readings: (query: {
+      readonly machineId: MachineId;
+      readonly range: ReadingRange;
+    }) => Effect.Effect<MachineReadings, StorageError>;
     readonly recordRootStatuses: (report: {
       readonly machineId: MachineId;
       readonly roots: ReadonlyArray<ReportedRoot>;
@@ -123,6 +134,10 @@ export class MachineStore extends Context.Service<
     readonly setIcon: (update: {
       readonly machineId: MachineId;
       readonly icon: MachineIconChoice | null;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly setGroup: (update: {
+      readonly machineId: MachineId;
+      readonly groupId: MachineGroupId | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly findImage: (id: string) => Effect.Effect<Option.Option<UploadedImage>, StorageError>;
     readonly setDiscoveryRoots: (update: {
@@ -246,6 +261,20 @@ export class MachineStore extends Context.Service<
           })} on conflict (machine_id, at) do nothing`;
           yield* sql`delete from machine_readings where machine_id = ${machineId} and at < ${DateTime.formatIso(DateTime.subtract(at, readingsKept))}`;
         }, sql.withTransaction),
+        readings: Effect.fn("MachineStore.readings")(function* ({ machineId, range }) {
+          const { length, step } = readingRanges[range];
+          const until = yield* DateTime.now;
+          const since = DateTime.subtractDuration(until, length);
+
+          const readings =
+            yield* sql`select date_bin(make_interval(secs => ${Duration.toSeconds(step)}), at, 'epoch') as at,
+              avg(cpu) as cpu, avg(memory) as memory, avg(disk) as disk
+            from machine_readings
+            where machine_id = ${machineId} and at > ${DateTime.formatIso(since)}
+            group by 1 order by 1`.pipe(Effect.flatMap(decodeReadings));
+
+          return { until, readings };
+        }),
         recordRootStatuses: Effect.fn("MachineStore.recordRootStatuses")(
           ({ machineId, roots }) =>
             sql`update machines set root_statuses_json = ${encodeRootStatuses(roots)} where id = ${machineId}`,
@@ -278,6 +307,12 @@ export class MachineStore extends Context.Service<
             })}`;
           }
         }, sql.withTransaction),
+        setGroup: Effect.fn("MachineStore.setGroup")(({ machineId, groupId }) =>
+          updateOne(
+            machineId,
+            sql`update machines set group_id = ${groupId} where id = ${machineId} returning id`,
+          ),
+        ),
         findImage: Effect.fn("MachineStore.findImage")((id) =>
           sql`select media_type as "mediaType", data from machine_images where id = ${id} limit 1`.pipe(
             Effect.flatMap(decodeImages),

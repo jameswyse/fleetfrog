@@ -184,7 +184,13 @@ export const FleetActions = Html.component({
             machine !== null &&
               admin &&
               h.a
-                .attr("href", AppRoute.Machine.href({ params: { machineId: machine.id } }))
+                .attr(
+                  "href",
+                  AppRoute.Machine.href({
+                    params: { machineId: machine.id },
+                    search: { tab: "settings" },
+                  }),
+                )
                 .class(menuItemClass)
                 .children(
                   Icon(h, Settings, "text-ink-muted"),
