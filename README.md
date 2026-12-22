@@ -45,7 +45,7 @@ Once an owner starts a private write, including issuing a client grant, the hub 
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
-## Use Projects and History from a terminal or an MCP client
+## Use projects and sessions from a terminal or an MCP client
 
 [Install fleetfrog-cli](docs/cli.md) from the same release as the hub. It requires Node 26. Run `fleetfrog-cli list` in a terminal or configure your MCP client to start `fleetfrog-cli mcp`.
 

@@ -36,8 +36,8 @@ test("FleetFrog opens on Fleet, or on Repos for people who can't see Fleet", () 
   }
 });
 
-test("a signed-in owner can open projects and history without administration access", () => {
-  for (const path of ["/history", "/projects"]) {
+test("a signed-in owner can open projects and sessions without administration access", () => {
+  for (const path of ["/sessions", "/sessions/access", "/projects"]) {
     assert.equal(redirectFor(parse(path), "user"), null);
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
@@ -70,9 +70,9 @@ test("repository links preserve numeric and quoted search text", () => {
 });
 
 test("a sign-in round trip keeps the fragment on the original page", () => {
-  const login = redirectFor(parse("/history"), "SignedOut", "#content");
+  const login = redirectFor(parse("/sessions"), "SignedOut", "#content");
   assert(login !== null);
-  assert.equal(redirectFor(parse(login), "user"), "/history#content");
+  assert.equal(redirectFor(parse(login), "user"), "/sessions#content");
 });
 
 test("a failed session lookup does not discard a private page link", () => {
@@ -90,4 +90,28 @@ test("a link with an invalid project ID opens the page without it, or no page wh
   assert.deepEqual(parse("/history?list=garbage").search, {});
   assert.deepEqual(parse("/history?list=all").search, { list: "all" });
   assert.equal(parse("/projects/garbage")._tag, "NotFound");
+});
+
+test("links to the old history pages open the same session, project or access page", () => {
+  const project = "f036d74d-b741-4c46-a7ea-cf941322049a";
+  const session = "a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01";
+  const projects = "/sessions?projects=" + encodeURIComponent(JSON.stringify([project]));
+
+  for (const [old, next] of [
+    ["/history", "/sessions"],
+    ["/history?list=all", "/sessions"],
+    [`/history?list=${project}`, projects],
+    [`/history?session=${session}`, `/sessions/${session}`],
+    [`/history?list=all&session=${session}&from=40&event=47`, `/sessions/${session}?at=47`],
+    [`/history?session=${session}&from=40`, `/sessions/${session}?at=40`],
+    ["/history?view=sources", "/sessions/access"],
+    [`/projects/${project}?view=sessions&list=${project}`, projects],
+    [`/projects/${project}?view=sessions`, projects],
+    [`/projects/${project}?view=sessions&session=${session}`, `/sessions/${session}`],
+  ] as const) {
+    assert.equal(redirectFor(parse(old), "user"), next);
+  }
+
+  assert.equal(redirectFor(parse(`/projects/${project}`), "user"), null);
+  assert.equal(redirectFor(parse("/history"), "Open"), "/fleet");
 });

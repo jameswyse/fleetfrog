@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
@@ -45,11 +45,33 @@ export const defaultProjectsView: ProjectsView = {
   compact: true,
 };
 
+export const sessionColumns = [
+  "project",
+  "machine",
+  "agent",
+  "prompts",
+  "active",
+  "started",
+] as const;
+export type SessionColumn = (typeof sessionColumns)[number];
+
+export const SessionsView = Schema.Struct({
+  compact: Schema.Boolean,
+  hiddenColumns: Schema.Array(Schema.Literals(sessionColumns)),
+});
+export type SessionsView = typeof SessionsView.Type;
+
+export const defaultSessionsView: SessionsView = {
+  compact: false,
+  hiddenColumns: ["active"],
+};
+
 export const Preferences = Schema.Struct({
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
   projects: ProjectsView,
+  sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -58,4 +80,5 @@ export const defaultPreferences: Preferences = {
   blurPersonal: false,
   fleet: defaultFleetView,
   projects: defaultProjectsView,
+  sessions: defaultSessionsView,
 };

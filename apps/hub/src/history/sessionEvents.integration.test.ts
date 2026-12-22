@@ -307,9 +307,9 @@ test(
     Effect.gen(function* () {
       const { reader, project, question } = yield* setupMessages;
 
-      const list = yield* reader.client("Sessions", { project });
+      const list = yield* reader.client("Sessions", { projects: [project] });
       assert.deepEqual(
-        list.sessions.map((item) => item.preview),
+        list.sessions.map((item) => item.title),
         [question, question, question, question],
       );
     }),
@@ -322,7 +322,7 @@ test(
     Effect.gen(function* () {
       const { reader, project } = yield* setupMessages;
 
-      const list = yield* reader.client("Sessions", { project });
+      const list = yield* reader.client("Sessions", { projects: [project] });
 
       assert(list.sessions[0]);
 

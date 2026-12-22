@@ -144,6 +144,7 @@ export function rejection(write: ProjectWrite, error: ClientError) {
     case "ProjectNotVisible":
       return Edit.Retryable({ write, reason: "ProjectNotVisible" });
     case "ProjectsUnavailable":
+    case "SearchTimeout":
     case "StorageUnavailable":
     case "ConnectionFailed":
       return Edit.Retryable({ write, reason: "Unavailable" });

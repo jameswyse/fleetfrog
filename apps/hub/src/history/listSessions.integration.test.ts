@@ -1,0 +1,404 @@
+import { randomUUID } from "node:crypto";
+
+import { Array, Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { sessionLibrary, workshop } from "./testSessions.ts";
+
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { SearchResults, SessionList } from "@fleetfrog/protocol/domain/history";
+
+const say = (body: string) => ({ kind: "assistant", body }) as const;
+
+const greenhouse = randomUUID();
+
+const datedLibrary = Effect.gen(function* () {
+  const hub = yield* sessionLibrary;
+  const { otherProject, record } = hub;
+
+  const ids = yield* record([
+    { at: "2026-09-01T00:00:00Z", events: [say("Drain the pond")] },
+    { at: "2026-09-02T00:00:00Z", machine: greenhouse, tool: "claude-code" },
+    { at: "2026-09-02T23:59:59.999Z", project: otherProject, events: [say("drain it")] },
+    { at: "2026-09-03T00:00:00Z", project: otherProject },
+    { at: null, events: [say("Drain twice")] },
+  ]);
+
+  return { ...hub, ids };
+});
+
+for (const [name, expected, filter] of [
+  ["every session", [3, 2, 1, 0, 4], () => ({})],
+  ["one project", [1, 0, 4], (project: string) => ({ projects: [project] })],
+  ["two projects", [3, 2, 1, 0, 4], (a: string, b: string) => ({ projects: [a, b] })],
+  ["one machine", [1], () => ({ machines: [greenhouse] })],
+  ["one agent", [3, 2, 0, 4], () => ({ tools: ["codex"] })],
+  [
+    "a range that includes its start and excludes its end",
+    [2, 1],
+    () => ({ from: "2026-09-02T00:00:00.000Z", to: "2026-09-03T00:00:00.000Z" }),
+  ],
+  ["an open range without undated sessions", [2, 1, 0], () => ({ to: "2026-09-03T00:00:00.000Z" })],
+  [
+    "every filter with text",
+    [2],
+    (_: string, project: string) => ({
+      projects: [project],
+      machines: [workshop],
+      tools: ["codex"],
+      from: "2026-09-02T00:00:00.000Z",
+      text: "DRAIN",
+    }),
+  ],
+] as const) {
+  test(
+    `the session list narrows to ${name}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { rpc, owner, project, otherProject, ids } = yield* datedLibrary;
+        const input = { _tag: "Sessions", ...filter(project, otherProject) };
+        const { value } = yield* rpc(owner, input);
+
+        assert.match(value, {
+          sessions: expected.map((index) => ({ session: ids[index] })),
+          before: null,
+        });
+      }),
+    ),
+  );
+}
+
+test(
+  "session counts split by project, machine and agent within the dates and text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, project, otherProject } = yield* datedLibrary;
+
+      const byProject = (row: { project: string | null; machine: string }) =>
+        (row.project === project ? "own " : "other ") +
+        (row.machine === greenhouse ? "greenhouse" : "workshop");
+
+      const totals = (rows: Effect.Success<ReturnType<typeof read>>) =>
+        rows && Object.fromEntries(rows.map((row) => [byProject(row), [row.tool, row.sessions]]));
+
+      const read = (input: Parameters<typeof reader.client<"SessionCounts">>[1]) =>
+        reader.client("SessionCounts", input);
+
+      assert(project !== otherProject);
+      assert.deepEqual(totals(yield* read({})), {
+        "own workshop": ["codex", 2],
+        "own greenhouse": ["claude-code", 1],
+        "other workshop": ["codex", 2],
+      });
+      assert.deepEqual(totals(yield* read({ from: "2026-09-02T00:00:00.000Z" })), {
+        "own greenhouse": ["claude-code", 1],
+        "other workshop": ["codex", 2],
+      });
+      assert.deepEqual(totals(yield* read({ text: "drain" })), {
+        "own workshop": ["codex", 2],
+        "other workshop": ["codex", 1],
+      });
+      assert.deepEqual(yield* read({ text: "no such phrase" }), []);
+    }),
+  ),
+);
+
+const allPages = Effect.fnUntraced(function* (client: Client, text?: string) {
+  const pages: Array<typeof SessionList.Type> = [];
+  let before: string | null = null;
+
+  do {
+    const page: typeof SessionList.Type = yield* client("Sessions", {
+      ...(text && { text }),
+      ...(before && { before }),
+    });
+
+    pages.push(page);
+    before = page.before;
+  } while (before);
+
+  return pages.map(({ sessions }) => sessions.map(({ session }) => session));
+});
+
+for (const [name, text, repeats] of [
+  ["without text", undefined, 1],
+  ["for a rare phrase", "Valve", 1],
+  ["for a phrase in thousands of events", "valve", 60],
+] as const) {
+  test(
+    `paging ${name} lists sessions that started together once each`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { reader, record } = yield* sessionLibrary;
+
+        const ids = yield* record(
+          Array.makeBy(120, () => ({
+            at: "2026-09-02T00:00:00Z",
+            events: Array.makeBy(repeats, () => say("Open the valve")),
+          })),
+        );
+
+        const pages = yield* allPages(reader.client, text);
+
+        assert.deepEqual(
+          pages.map((page) => page.length),
+          [50, 50, 20],
+        );
+        assert.deepEqual(pages.flat().toSorted(), [...ids].toSorted());
+      }),
+    ),
+  );
+}
+
+const repeatedLongAgo = Effect.gen(function* () {
+  const hub = yield* sessionLibrary;
+  const { record, otherProject } = hub;
+
+  yield* record(Array.makeBy(501, () => ({ at: "2026-09-05T00:00:00Z", events: [say("Prune")] })));
+
+  const [repeated, rare] = yield* record([
+    {
+      at: "2026-09-02T00:00:00Z",
+      project: otherProject,
+      events: Array.makeBy(5000, () => say("Check valve")),
+    },
+    { at: "2026-09-01T00:00:00Z", events: [say("Prune"), say("Valve closed")] },
+  ]);
+
+  assert(rare);
+
+  return { ...hub, repeated, rare };
+});
+
+test(
+  "a phrase repeated thousands of times in old sessions is found but not counted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, repeated, rare } = yield* repeatedLongAgo;
+
+      assert.match(yield* reader.client("Sessions", { text: "valve" }), {
+        sessions: [
+          { session: repeated, match: { ordinal: 1, offset: 6 } },
+          { session: rare, match: { ordinal: 2, offset: 0 } },
+        ],
+        before: null,
+      });
+      assert.equal(yield* reader.client("SessionCounts", { text: "valve" }), null);
+    }),
+  ),
+);
+
+test(
+  "a limited reader sees no session, count or snippet from another project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, repeated, rare, project, otherProject, limitReader } = yield* repeatedLongAgo;
+      const { client } = reader;
+      yield* limitReader([project]);
+
+      assert.match(yield* client("Sessions", { text: "valve" }), {
+        sessions: [{ session: rare, match: { snippet: "Valve closed" } }],
+        before: null,
+      });
+      assert.match(yield* client("SessionCounts", { text: "valve" }), [{ project, sessions: 1 }]);
+      assert.match(yield* client("SessionCounts", {}), [{ project, sessions: 502 }]);
+      assert.equal(
+        (yield* Effect.flip(client("Sessions", { projects: [project, otherProject] })))._tag,
+        "Denied",
+      );
+      assert.deepEqual((yield* client("Search", { text: "valve", session: repeated })).hits, []);
+
+      const denials = yield* Effect.all([
+        Effect.flip(client("Outline", { session: repeated })),
+        Effect.flip(client("Conversation", { session: repeated, from: 0 })),
+        Effect.flip(client("Event", { session: repeated, ordinal: 1, offset: 0 })),
+      ]);
+
+      assert.deepEqual(
+        denials.map(({ _tag }) => _tag),
+        ["Denied", "Denied", "Denied"],
+      );
+    }),
+  ),
+);
+
+test(
+  "text search ignores case, treats wildcards literally and counts characters to the match",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [session] = yield* record([
+        {
+          events: [
+            say("Saved 50 percent done\\x"),
+            say("İ🌏 Saved 50%_DONE\\X today"),
+            say("50%_done\\x again"),
+          ],
+        },
+        { events: [say("Saved 50%-done/x")] },
+      ]);
+
+      const text = "50%_Done\\x";
+      const found = { ordinal: 2, kind: "assistant", offset: 9 };
+      const snippet = "İ🌏 Saved 50%_DONE\\X today";
+      assert.match(yield* reader.client("Sessions", { text }), {
+        sessions: [{ session, match: { ...found, snippet } }],
+        before: null,
+      });
+      assert.match((yield* reader.client("Search", { text })).hits, [
+        { session, ...found, snippet },
+        { session, ordinal: 3, offset: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "sessions without a project are listed and counted, but not for a limited reader",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, project, limitReader } = yield* sessionLibrary;
+      const { client } = reader;
+      const [own, stray] = yield* record([{}, { project: null, events: [say("valve")] }]);
+      assert(own && stray);
+
+      const listed = (projects: Array.NonEmptyReadonlyArray<string | null>) =>
+        client("Sessions", { projects }).pipe(
+          Effect.map(({ sessions }) => sessions.map(({ session }) => session).toSorted()),
+        );
+
+      assert.deepEqual(yield* listed([null]), [stray]);
+      assert.deepEqual(yield* listed([null, project]), [own, stray].toSorted());
+      assert.match(yield* client("SessionCounts", { text: "valve" }), [
+        { project: null, sessions: 1 },
+      ]);
+
+      yield* limitReader([project]);
+      assert.equal((yield* Effect.flip(listed([project, null])))._tag, "Denied");
+      assert.match((yield* client("Sessions", {})).sessions, [{ session: own }]);
+      assert.deepEqual(yield* client("SessionCounts", { text: "valve" }), []);
+    }),
+  ),
+);
+
+test(
+  "leaving out subagents keeps those whose parent the reader cannot see",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, project, otherProject, limitReader } = yield* sessionLibrary;
+      const { client } = reader;
+      const [parent] = yield* record([{ at: "2026-09-01T00:00:00Z", project: otherProject }]);
+
+      const [child, orphan] = yield* record([
+        { at: "2026-09-02T00:00:00Z", parent },
+        { at: "2026-09-03T00:00:00Z", parent: SessionId.make(randomUUID()) },
+      ]);
+
+      assert(child && orphan);
+
+      const read = (subagents?: boolean) => {
+        const filter = subagents === undefined ? {} : { subagents };
+
+        return Effect.all([client("Sessions", filter), client("SessionCounts", filter)]).pipe(
+          Effect.map(([{ sessions }, counts]) => [
+            sessions.map(({ session }) => session),
+            counts?.reduce((total, row) => total + row.sessions, 0),
+          ]),
+        );
+      };
+
+      assert.deepEqual(yield* read(), [[orphan, child, parent], 3]);
+      assert.deepEqual(yield* read(true), [[orphan, child, parent], 3]);
+      assert.deepEqual(yield* read(false), [[orphan, parent], 2]);
+      yield* limitReader([project]);
+      assert.deepEqual(yield* read(false), [[orphan, child], 2]);
+    }),
+  ),
+);
+
+for (const [name, repeats] of [
+  ["a rare phrase", 1],
+  ["a phrase in thousands of events", 50],
+] as const) {
+  test(
+    `searching for ${name} pages from the newest session, in event order`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { reader, record } = yield* sessionLibrary;
+        const events = Array.makeBy(30 * repeats, () => say("Open the valve"));
+
+        const ids = yield* record([
+          { at: null, events },
+          { at: "2026-09-01T00:00:00Z", events },
+          { at: "2026-09-03T00:00:00Z", events },
+          { at: "2026-09-02T00:00:00Z", events },
+        ]);
+
+        const found: Array<readonly [string, number]> = [];
+        let before: string | null = null;
+
+        do {
+          const page: typeof SearchResults.Type = yield* reader.client("Search", {
+            text: "VALVE",
+            ...(before && { before }),
+          });
+
+          found.push(...page.hits.map(({ session, ordinal }) => [session, ordinal] as const));
+          before = page.before;
+        } while (before && found.length < 200);
+
+        const expected = [ids[2], ids[3], ids[1], ids[0]].flatMap((id) =>
+          events.map((_, index) => [id, index + 1] as const),
+        );
+
+        assert.greaterThanOrEqual(found.length, 120);
+        assert.deepEqual<unknown>(found, expected.slice(0, found.length));
+      }),
+    ),
+  );
+}
+
+test(
+  "a snippet keeps 80 characters either side of the match",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      yield* record([{ events: [say("a".repeat(200) + "VALVE" + "b".repeat(200))] }]);
+
+      const { sessions } = yield* reader.client("Sessions", { text: "valve" });
+
+      assert.match(sessions, [
+        { match: { offset: 200, snippet: "a".repeat(80) + "VALVE" + "b".repeat(80) } },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "search inside one session reads its matches from the start, a page at a time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [session] = yield* record([
+        { events: Array.makeBy(60, () => say("Open the valve")) },
+        { events: [say("valve two")] },
+      ]);
+
+      const search = { text: "Valve", session };
+      const first = yield* reader.client("Search", search);
+      assert(first.before);
+      const rest = yield* reader.client("Search", { ...search, before: first.before });
+
+      assert.deepEqual(
+        [first, rest].map(({ hits }) => hits.map(({ ordinal }) => ordinal)),
+        [Array.range(1, 50), Array.range(51, 60)],
+      );
+      assert.equal(rest.before, null);
+    }),
+  ),
+);

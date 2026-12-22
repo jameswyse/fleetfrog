@@ -95,7 +95,6 @@ export const Submission = UiSchema.TaggedEnum({
 
 export const Model = Schema.Struct({
   target: Schema.NullOr(Schema.String),
-  returning: Schema.Boolean,
   visit: Schema.Int,
   page: Page,
   edit: Edit,
@@ -110,8 +109,6 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   Received: {},
   ChangedRoute: { previous: ProjectsRoute },
-  OpenedHistory: {},
-  ClosedHistory: {},
   ToggledManagement: {},
   Opened: { page: Page, projectId: Schema.optionalKey(Schema.String) },
   Cancelled: {},

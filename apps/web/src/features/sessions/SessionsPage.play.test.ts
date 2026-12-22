@@ -1,0 +1,158 @@
+import { Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute } from "#/app/routes.ts";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { testPreferences } from "../fleet/testFleet.ts";
+import { SessionsPage, SessionsPageRoute } from "./SessionsPage.ts";
+import { pumpSession, testSessionHub } from "./testSessions.ts";
+
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: SessionsPageRoute } });
+
+const Page = Html.component({
+  name: "TestSessionsPage",
+  props: Schema.Struct({ route: SessionsPageRoute }),
+  model: SessionsPageRoute,
+  message: Message,
+}).make({
+  init: ($) => $.set($.props.route),
+  update: { ChangedRoute: ($, { route }) => $.set(route) },
+  subscriptions: ({ model }) => [
+    Router.subscription(SessionsPageRoute, model, (route) => Message.ChangedRoute({ route })),
+  ],
+  view: (h, route) => SessionsPage(h, { props: { owner: "tester", route } }),
+});
+
+const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Type) {
+  const history = Router.memoryHistory(AppRoute.print(route));
+  const hub = yield* testSessionHub;
+  const preferences = yield* testPreferences;
+
+  const context = yield* Layer.build(
+    Layer.mergeAll(hub.layer, preferences.layer, Router.memory({ routes: AppRoute, history })),
+  );
+
+  const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
+  const { navigate } = yield* Router.Router.pipe(Effect.provide(context));
+
+  const follow = (locator: Locator.Locator) =>
+    navigate(String(play.root.get(locator).attrs?.href)).pipe(Effect.andThen(TestHost.settle));
+
+  const pass = (time: "300 millis" | "5 seconds") =>
+    TestClock.adjust(time).pipe(Effect.andThen(TestHost.settle));
+
+  const address = () => history.entries().at(-1);
+
+  yield* TestHost.settle;
+
+  return { play, hub, follow, pass, address };
+});
+
+const link = (name: RegExp) => HtmlLocator.role("link", { name });
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const searchBox = HtmlLocator.role("searchbox", { name: "Search messages and tools" });
+const list = AppRoute.Sessions();
+
+const reader = (at?: number) =>
+  AppRoute.Session({ params: { session: pumpSession }, search: at === undefined ? {} : { at } });
+
+test(
+  "a search finds a session, opens it at the match and stays out of the address",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass, address } = yield* openPage(list);
+      yield* play.expect(link(/Print a lid/)).toExist();
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(link(/Print a lid/)).toBeAbsent();
+      assert.equal(address(), "/sessions");
+
+      yield* follow(link(/Which pump/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      yield* play.expect(Locator.text("Match 1 of 1")).toExist();
+      yield* play.expect(Locator.text("from event 502")).toExist();
+
+      const loaded = hub.requests.filter(({ tag }) => tag === "Conversation");
+      assert.deepEqual(loaded, [
+        { tag: "Conversation", payload: { session: pumpSession, from: 500 } },
+      ]);
+
+      yield* follow(link(/All sessions/));
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "sent. order");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "choosing a prompt that hasn't loaded opens the conversation there",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, address } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* play.click(button(/Order the spare valves/));
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      yield* play.expect(Locator.text("The diaphragm pump.")).toBeAbsent();
+      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+
+      yield* play.click(button("Show the previous prompt"));
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting a session asks first, then returns to a list without it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass, address } = yield* openPage(reader());
+      yield* play.click(button("Session options"));
+      yield* play.click(button("Delete session…"));
+      assert.equal(
+        hub.requests.some(({ tag }) => tag === "Purge"),
+        false,
+      );
+      yield* play.click(button("Delete session"));
+      yield* pass("300 millis");
+      assert.equal(address(), "/sessions");
+      yield* play.expect(link(/Print a lid/)).toExist();
+      yield* play.expect(link(/Which pump/)).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session disappears after someone deletes it elsewhere",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass, address } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* hub.purge(pumpSession);
+      yield* pass("5 seconds");
+      yield* play.expect(Locator.text("This session isn’t available")).toExist();
+      yield* play.expect(Locator.text("The diaphragm pump.")).toBeAbsent();
+      assert.equal(address(), `/sessions/${pumpSession}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project filter is kept in the address and reaches the hub",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass, address } = yield* openPage(list);
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /No project/ }));
+      yield* pass("300 millis");
+      assert.equal(address(), "/sessions?projects=" + encodeURIComponent("[null]"));
+      const last = hub.requests.findLast(({ tag }) => tag === "Sessions");
+      assert.deepEqual(last?.payload, { projects: [null], subagents: false });
+      yield* play.expect(link(/Print a lid/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

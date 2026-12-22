@@ -1,0 +1,77 @@
+import { Redacted } from "effect";
+import { AsyncResult } from "effect/reactivity";
+
+import { startedBetween } from "./sessionDates.ts";
+import { sessionFilter, sessionPlaces, type SessionPlaces } from "./sessionsView.ts";
+
+import type { AppRoute } from "#/app/routes.ts";
+
+import type { Snapshot } from "../projects/directoryModel.ts";
+import type { Day, SearchText } from "./sessionQueries.ts";
+
+type SessionsRoute = Extract<AppRoute, { _tag: "Sessions" }>;
+
+export interface SessionListing {
+  readonly owner: string;
+  readonly route: SessionsRoute;
+  readonly text: typeof SearchText.Type;
+  readonly purges: number | null;
+}
+
+export const noPlaces: SessionPlaces = { groups: [], projects: new Map(), machines: new Map() };
+
+export function loadedPlaces(result: AsyncResult.AsyncResult<Snapshot | null, unknown>) {
+  return AsyncResult.isSuccess(result)
+    ? result.value === null
+      ? noPlaces
+      : sessionPlaces(result.value)
+    : null;
+}
+
+const isBlank = (text: typeof SearchText.Type) => Redacted.value(text).trim() === "";
+
+const noText = Redacted.make("");
+
+export const typedArgs = ({ text }: SessionListing) => (isBlank(text) ? undefined : { text });
+
+export const settled = (
+  listing: SessionListing,
+  typed: AsyncResult.AsyncResult<typeof SearchText.Type, unknown>,
+): SessionListing => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
+
+const wholeSessions = (text: typeof SearchText.Type) => (isBlank(text) ? { subagents: false } : {});
+
+export function countArgs(
+  { owner, route, text, purges }: SessionListing,
+  day: AsyncResult.AsyncResult<Day, unknown>,
+) {
+  return purges === null || !AsyncResult.isSuccess(day)
+    ? undefined
+    : {
+        owner,
+        purges,
+        text,
+        ...wholeSessions(text),
+        ...startedBetween(route.search, day.value),
+      };
+}
+
+export function listArgs(
+  { owner, route, text, purges }: SessionListing,
+  queries: {
+    readonly projects: AsyncResult.AsyncResult<Snapshot | null, unknown>;
+    readonly day: AsyncResult.AsyncResult<Day, unknown>;
+  },
+) {
+  const places = loadedPlaces(queries.projects);
+
+  if (purges === null || places === null || !AsyncResult.isSuccess(queries.day)) {
+    return undefined;
+  }
+
+  const filter = sessionFilter(route.search, places, queries.day.value);
+
+  return filter === null
+    ? undefined
+    : { owner, purges, text, filter: { ...filter, ...wholeSessions(text) } };
+}

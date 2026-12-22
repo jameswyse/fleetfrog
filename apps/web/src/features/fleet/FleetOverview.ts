@@ -17,6 +17,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
@@ -193,10 +194,10 @@ export const FleetOverview = Html.component({
 
       return page.children(
         OverviewToolbar(h, {
-          kind: "machine",
           groups: {
             choices,
             saved: fleet.groups.length > 0,
+            shown: view.grouped,
             selection,
             folded,
             onFold: (value) => Message.Folded({ folded: value }),
@@ -207,11 +208,12 @@ export const FleetOverview = Html.component({
           },
           search: {
             inputRef: searchRef,
+            label: "Search machines",
             value: search,
             onSearch: (text) => Message.Searched({ search: text }),
             onClear: Message.ClearedSearch(),
           },
-          filter: {
+          filterMenu: overviewFilterMenu(h, {
             legend: "Show machines that are",
             filters: MachineFilter.literals.map((value) => ({
               value,
@@ -222,15 +224,16 @@ export const FleetOverview = Html.component({
             open: menu === "filter",
             onOpenChange: toggleMenu("filter"),
             onChange: (next) => Message.Filtered({ filters: next }),
-          },
-          view: {
+          }),
+          viewMenu: overviewViewMenu(h, {
             view,
+            hasGroups: fleet.groups.length > 0,
             defaultView: defaultFleetView,
             columns: machineColumns,
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: changeView,
-          },
+          }),
           several,
           add: addMachineLink(h, "max-md:sr-only"),
         }),

@@ -143,7 +143,7 @@ If you are recovering a backup, leave both ports blocked and return to the recov
 
 Before enabling history for a limited reader, check any sessions moved more than once before migration 0007. Earlier hubs kept only the original and current projects. A reader with both can see the session even if it lacks an intermediate project.
 
-Existing clients keep their project and history permissions. Review them under **History**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
+Existing clients keep their project and history permissions. Review them under **Sessions**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
 
 After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
 

@@ -3,10 +3,14 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
 import { Count } from "../domain/count.ts";
 import {
+  ConversationPage,
+  EventBody,
   HistoryRead,
   ProjectUsage,
   SearchResults,
+  SessionCounts,
   SessionList,
+  SessionOutline,
   SessionPage,
   validSessionWindow,
 } from "../domain/history.ts";
@@ -39,6 +43,10 @@ export class ProjectsUnavailable extends Schema.TaggedError<
   ProjectsUnavailable,
   { readonly brand: unique symbol }
 >()("ProjectsUnavailable", {}) {}
+export class SearchTimeout extends Schema.TaggedError<
+  SearchTimeout,
+  { readonly brand: unique symbol }
+>()("SearchTimeout", {}) {}
 
 export const EditRejection = Schema.TaggedUnion({
   CommandIdReused: {},
@@ -185,10 +193,29 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Sessions", {
     payload: Struct.omit(read.Sessions.fields, ["_tag"]),
     success: SessionList,
+    error: SearchTimeout,
+  }),
+  Rpc.make("SessionCounts", {
+    payload: Struct.omit(read.SessionCounts.fields, ["_tag"]),
+    success: SessionCounts,
+    error: SearchTimeout,
+  }),
+  Rpc.make("Outline", {
+    payload: Struct.omit(read.Outline.fields, ["_tag"]),
+    success: SessionOutline,
+  }),
+  Rpc.make("Conversation", {
+    payload: Struct.omit(read.Conversation.fields, ["_tag"]),
+    success: ConversationPage,
+  }),
+  Rpc.make("Event", {
+    payload: Struct.omit(read.Event.fields, ["_tag"]),
+    success: EventBody,
   }),
   Rpc.make("Search", {
     payload: Struct.omit(read.Search.fields, ["_tag"]),
     success: SearchResults,
+    error: SearchTimeout,
   }),
   Rpc.make("Usage", {
     payload: Struct.omit(read.Usage.fields, ["_tag"]),

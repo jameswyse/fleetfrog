@@ -122,8 +122,8 @@ test(
     Effect.gen(function* () {
       const { session, client, destination, project } = yield* finishedImport;
 
-      assert.deepEqual((yield* client("Sessions", { project })).sessions, []);
-      assert.match((yield* client("Sessions", { project: destination })).sessions, [
+      assert.deepEqual((yield* client("Sessions", { projects: [project] })).sessions, []);
+      assert.match((yield* client("Sessions", { projects: [destination] })).sessions, [
         { session, project: destination, folder },
       ]);
       const query = { text: "Pump ready" };

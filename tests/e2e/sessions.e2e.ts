@@ -1,0 +1,90 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import { expect } from "e2e";
+
+import { fixturePaths } from "../../tools/e2e/repositories.ts";
+import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
+
+function recordCodexSession(directory: string) {
+  const folder = path.join(directory, ".codex/sessions");
+  mkdirSync(folder, { recursive: true });
+  const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
+  writeFileSync(
+    path.join(folder, "rollout-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl"),
+    log.replaceAll("/orchard/api", fixturePaths(directory).clean),
+  );
+}
+
+testOwner(
+  "[deterministic] a new reader can't read sessions until someone allows it",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/history?view=sources`);
+    await button(screen, "Connect reader").click();
+    expect(await browser.url()).toBe(`${fleet.url}/sessions/access`);
+    await screen.getByRole("textbox", { name: "Client name" }).fill("Orchard reader");
+    await screen.getByRole("radio", { name: "All current and future projects" }).check();
+    await button(screen, "Review access").click();
+    await button(screen, "Create token").click();
+    await button(screen, "Done").click();
+
+    const reader = screen
+      .getByRole("listitem")
+      .filter({ has: screen.getByRole("heading", { name: "Orchard reader" }) });
+
+    await expect(reader).toContainText("Can’t read sessions");
+    await reader.getByRole("button", { name: /Edit access/ }).click();
+    await screen.getByRole("checkbox", { name: "Allow reading sessions" }).check();
+    await button(screen, "Review access").click();
+    await button(screen, "Save access").click();
+    await expect(reader).toContainText("Can read sessions");
+    await browser.reload();
+    await expect(reader).toContainText("Can read sessions");
+  },
+);
+
+testOwner(
+  "[deterministic] a session the agent collected on its own can be found, read, filtered and deleted",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await linkRepository(screen, "clean-project");
+    await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
+    recordCodexSession(fleet.directory);
+
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await link(screen, "Sessions").click();
+    await expect(session).toBeVisible({ timeout: 60_000 });
+    await expect(session).toContainText("Fixed by switching to revision two.");
+
+    await screen
+      .getByRole("searchbox", { name: "Search messages and tools" })
+      .fill("result_50%/end.ts");
+    await expect(session).toContainText("Result_50%/end.ts");
+    expect(await browser.url()).toBe(`${fleet.url}/sessions`);
+    await session.click();
+    await expect(screen.getByText("Match 1 of 1")).toBeVisible();
+    await expect(screen.getByRole("region", { name: "Output" })).toContainText(
+      "failed Result_50%/end.ts",
+    );
+    await browser.reload();
+    await expect(screen.getByRole("region", { name: "Output" })).toContainText(
+      "failed Result_50%/end.ts",
+    );
+
+    await link(screen, "All sessions").click();
+    await button(screen, "Filter").click();
+    await screen.getByRole("checkbox", { name: /Claude Code/ }).check();
+    await browser.keyboard.press("Escape");
+    await expect(screen.getByText("No sessions match.")).toBeVisible();
+    await browser.reload();
+    await expect(screen.getByText("No sessions match.")).toBeVisible();
+    await button(screen, "Show all sessions").click();
+    await session.click();
+
+    await button(screen, "Session options").click();
+    await button(screen, "Delete session…").click();
+    await button(screen, "Delete session").click();
+    await expect(screen.getByRole("heading", { name: "No sessions yet" })).toBeVisible();
+  },
+);

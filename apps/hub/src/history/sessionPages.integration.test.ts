@@ -68,11 +68,11 @@ const datedSessions = Effect.gen(function* () {
 
           return id;
         }),
-      { concurrency: 2 },
+      { concurrency: 4 },
     );
 
-  const ids = yield* appendSessions(21, sameDay);
-  const undated = yield* appendSessions(20, header);
+  const ids = yield* appendSessions(50, sameDay);
+  const undated = yield* appendSessions(50, header);
   const partial = SessionId.make(randomUUID());
 
   assert.equal((yield* append(partial, header.slice(0, 8)))._tag, "Position");
@@ -88,8 +88,8 @@ test(
       const { reader, project, key, latest, ids, undated, partial, owner, rpc } =
         yield* datedSessions;
 
-      const first = yield* reader.client("Sessions", { project });
-      assert.equal(first.sessions.length, 20);
+      const first = yield* reader.client("Sessions", { projects: [project] });
+      assert.equal(first.sessions.length, 50);
       assert.match(first.sessions[0], { session: key.session, startedAt: latest });
       assert(first.before);
       const boundary = first.sessions.at(-1);
@@ -98,10 +98,20 @@ test(
         (yield* rpc(owner, { _tag: "Purge", session: boundary.session })).outcome,
         "Success",
       );
-      const second = yield* reader.client("Sessions", { project, before: first.before });
+
+      const second = yield* reader.client("Sessions", {
+        projects: [project],
+        before: first.before,
+      });
+
       assert(second.before);
       assert.equal(second.sessions.at(-1)?.startedAt, null);
-      const third = yield* reader.client("Sessions", { project, before: second.before });
+
+      const third = yield* reader.client("Sessions", {
+        projects: [project],
+        before: second.before,
+      });
+
       assert.equal(third.before, null);
       const all = [...first.sessions, ...second.sessions, ...third.sessions];
       assert.deepEqual(
@@ -121,7 +131,11 @@ test(
         );
       }
 
-      const lastPage = yield* reader.client("Sessions", { project, before: first.before });
+      const lastPage = yield* reader.client("Sessions", {
+        projects: [project],
+        before: first.before,
+      });
+
       assert.deepEqual(lastPage, { sessions: second.sessions, before: null });
     }),
   ),
@@ -141,14 +155,14 @@ test(
       });
 
       assert.equal(result._tag, "Position");
-      const list = { _tag: "Sessions", project };
+      const list = { _tag: "Sessions", projects: [project] };
       assert.match((yield* rpc(owner, list)).value, { sessions: [{ session: key.session }] });
 
       const other = yield* signIn("other");
 
       for (const response of [
         yield* rpc(other, list),
-        yield* rpc(owner, { ...list, project: randomUUID() }),
+        yield* rpc(owner, { ...list, projects: [randomUUID()] }),
       ]) {
         assert.deepEqual(response.value, {
           sessions: [],
@@ -193,10 +207,10 @@ test(
       yield* hideNewerSession(hub);
       const hits = yield* reader.client("Search", search);
       assert.equal(hits.hits.length, 50);
-      assert.match(hits.hits[0], { session: key.session, ordinal: 51 });
+      assert.match(hits.hits[0], { session: key.session, ordinal: 1 });
       assert(hits.before);
       const rest = yield* reader.client("Search", { ...search, before: hits.before });
-      assert.match(rest, { hits: [{ ordinal: 1 }], before: null });
+      assert.match(rest, { hits: [{ ordinal: 51 }], before: null });
     }),
   ),
 );

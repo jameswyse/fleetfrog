@@ -15,7 +15,7 @@ import type { Html } from "effect/ui/html";
 
 import type { Group } from "../groups/groupCommands.ts";
 
-const revealCurrent = Mount.make(
+export const revealCurrent = Mount.make(
   "RevealCurrent",
   {
     args: {
@@ -30,7 +30,7 @@ const revealCurrent = Mount.make(
       Stream.filter(({ searching }) => !searching),
       Stream.runForEach(() =>
         Effect.sync(() => {
-          const row = list.querySelector("[aria-current=page]")?.getBoundingClientRect();
+          const row = list.querySelector("[aria-current]")?.getBoundingClientRect();
           const area = list.getBoundingClientRect();
 
           if (row && (row.top < area.top || row.bottom > area.bottom)) {

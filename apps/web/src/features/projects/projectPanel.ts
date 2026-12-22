@@ -1,7 +1,9 @@
 import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { AppRoute } from "#/app/routes.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { groupIcon } from "../groups/groupIcon.ts";
 import { detailsPage } from "./detailsPage.ts";
@@ -103,14 +105,21 @@ export function projectPanel(
             .children(name),
         ),
         h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
-          h.button
-            .class(action)
-            .disabled(blocked)
-            .on("click", Message.OpenedHistory())
-            .children(
-              "Browse sessions",
-              h.span.class("sr-only").children(" for " + projectName(snapshot, project.projectId)),
-            ),
+          overview &&
+            h.a
+              .class(action + " inline-flex items-center")
+              .attr(
+                "href",
+                AppRoute.Sessions.href({
+                  search: { projects: [ProjectId.make(project.projectId)] },
+                }),
+              )
+              .children(
+                "Browse sessions",
+                h.span
+                  .class("sr-only")
+                  .children(" for " + projectName(snapshot, project.projectId)),
+              ),
           overview &&
             h.button
               .class(action + " border border-line bg-surface text-ink")

@@ -48,7 +48,7 @@ test(
 
       yield* sql`select purge_codex_session(${owner},${session})`;
       yield* sql`select purge_codex_session(${owner},${session})`;
-      assert.equal(yield* read, null);
+      assert.equal((yield* Effect.flip(read))._tag, "Denied");
       assert.deepEqual(yield* sql`select project,assigned_project from history_sessions`, [
         { project: null, assigned_project: null },
       ]);

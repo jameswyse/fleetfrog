@@ -1,7 +1,12 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
-import { ColorScheme, FleetView, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
+import {
+  ColorScheme,
+  FleetView,
+  ProjectsView,
+  SessionsView,
+} from "@fleetfrog/protocol/domain/preferences";
 
 import { save, SaveState } from "../settings/SaveState.ts";
 import { PreferencesService } from "./PreferencesService.ts";
@@ -11,6 +16,7 @@ export const PreferencePatch = Schema.Union([
   Schema.Struct({ blurPersonal: Schema.Boolean }),
   Schema.Struct({ fleet: FleetView }),
   Schema.Struct({ projects: ProjectsView }),
+  Schema.Struct({ sessions: SessionsView }),
 ]);
 export type PreferencePatch = typeof PreferencePatch.Type;
 

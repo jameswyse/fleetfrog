@@ -9,7 +9,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
-import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -85,49 +85,6 @@ const button = (name: string) => HtmlLocator.role("button", { name });
 const link = (name: string) => HtmlLocator.role("link", { name });
 const orchard = (id: string) => link("Orchard · " + id);
 const title = HtmlLocator.role("textbox", { name: "Title" });
-
-for (const denied of [false, true]) {
-  test(
-    denied
-      ? "returning from sessions hides the draft if the hub refuses access"
-      : "returning from sessions restores the selected project and its unfinished reference",
-    testEffect(() =>
-      Effect.gen(function* () {
-        const back = yield* Deferred.make<Snapshot, Denied>();
-        let initial = true;
-
-        const services = Layer.mock(OwnerClient, {
-          request: () => Effect.never,
-          watch: () => {
-            const read = initial ? Stream.make(snapshot) : Stream.fromEffect(Deferred.await(back));
-            initial = false;
-
-            return read.pipe(Stream.concat(Stream.never));
-          },
-        });
-
-        const { play } = yield* openPage(services, projectRoute(projectId));
-        const selected = orchard(projectId);
-        yield* play.click("Add folder");
-        yield* play.type(title, "Climate station");
-        yield* play.click("Browse sessions");
-        yield* play.expect(title).toBeAbsent();
-        yield* play.click(button("Back to project"));
-        yield* play.expect(title).toBeAbsent();
-
-        if (denied) {
-          yield* Deferred.fail(back, new Denied());
-          yield* play.expect(Locator.text("don't have access")).toExist();
-          assert.equal(play.root.query(title), undefined);
-        } else {
-          yield* Deferred.succeed(back, snapshot);
-          yield* play.expect(Locator.and(selected, Locator.attr("aria-current", "page"))).toExist();
-          assert.equal(HtmlLocator.value(play.root.get(title)), "Climate station");
-        }
-      }).pipe(Effect.provide(TestHost.layer())),
-    ),
-  );
-}
 
 test(
   "a link to a project opens it",

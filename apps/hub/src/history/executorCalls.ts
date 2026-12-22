@@ -2,7 +2,9 @@ import { Option, Schema } from "effect";
 
 import { ExecutorCallId } from "@fleetfrog/protocol/domain/history";
 
-export const maxExecutorResultBytes = 512 * 1024;
+import type { SqlClient } from "effect/sql";
+
+const maxExecutorResultBytes = 512 * 1024;
 
 const toolCalls = Schema.Array(Schema.Unknown).check(Schema.isMaxLength(100));
 
@@ -36,6 +38,11 @@ const decodeCall = Schema.decodeUnknownOption(
     reference: ExecutorCallId,
   }),
 );
+
+export function executorResult(sql: SqlClient.SqlClient) {
+  return sql`case when kind='result' and octet_length(body)<=${maxExecutorResultBytes}
+    and strpos(body,'"call_')>0 then body end`;
+}
 
 export function executorCalls(body: string) {
   if (Buffer.byteLength(body) > maxExecutorResultBytes || !body.includes('"call_')) {

@@ -88,7 +88,7 @@ test(
 
       assert.match(yield* totals, expected);
       assert.match(yield* totals, expected);
-      const { sessions } = yield* reader.client("Sessions", { project });
+      const { sessions } = yield* reader.client("Sessions", { projects: [project] });
       const [recording] = sessions;
       assert(recording);
       const page = yield* reader.client("Session", { session: recording.session });
