@@ -141,7 +141,7 @@ for (const [tag, rpc] of rpcs) {
 }
 
 test("the hub reads every event the agent records", () => {
-  checkMessages("session event", Event, [...recorded.codex, ...recorded["claude-code"]]);
+  checkMessages("session event", Event, Object.values(recorded).flat());
 });
 
 function requireFields(

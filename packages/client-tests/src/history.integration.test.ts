@@ -256,6 +256,7 @@ test(
       const totals = query("history-usage", range);
       const elsewhere = query("history-usage", { ...range, project: randomUUID() });
       assert.match((yield* elsewhere).structuredContent, {
+        total: null,
         groups: [],
         claudeUsageMayBeIncompleteBefore: null,
       });

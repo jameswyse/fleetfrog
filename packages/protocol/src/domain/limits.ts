@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 
 import { Count } from "./count.ts";
-import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
 
@@ -13,7 +12,9 @@ export const LimitWindow = Schema.Struct({
 });
 export type LimitWindow = typeof LimitWindow.Type;
 
-const home = { tool: HistoryTool, home: Schema.String };
+export const LimitTool = Schema.Literals(["codex", "claude-code"]);
+
+const home = { tool: LimitTool, home: Schema.String };
 
 const reading = {
   plan: Schema.NullOr(ReportedText),
@@ -49,7 +50,7 @@ export const HeldLimits = Schema.Struct({
 export type HeldLimits = typeof HeldLimits.Type;
 
 export const AccountLimits = Schema.Struct({
-  tool: HistoryTool,
+  tool: LimitTool,
   ...reading,
   readAt: Schema.DateTimeUtc,
   homes: Schema.NonEmptyArray(Schema.Struct({ machine: MachineId, home: Schema.String })),
@@ -57,7 +58,7 @@ export const AccountLimits = Schema.Struct({
 export type AccountLimits = typeof AccountLimits.Type;
 
 export const PlanLimits = Schema.Struct({
-  tool: HistoryTool,
+  tool: LimitTool,
   ...reading,
   readAt: Schema.DateTimeUtc,
   ageSeconds: Count,

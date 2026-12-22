@@ -80,7 +80,7 @@ Tiers:
   git       Git actions: fetch, pull (fast-forward only), clone into a repository folder, switch branches and stash changes
   cleanup   Cleanup actions: delete branches, archive checkouts, move them to the trash or delete them, and restore or empty the trash
   update    Agent updates: let the hub update this agent to the hub's version
-  sessions  Session collection: send this machine's Codex and Claude Code sessions and plan limits to the hub while connected
+  sessions  Session collection: send this machine's sessions and available plan limits to the hub while connected
 
 Every tier is allowed until you deny it. A tier added in an update starts at its default, which the
 agent records in its policy the first time it runs.

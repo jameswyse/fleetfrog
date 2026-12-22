@@ -166,3 +166,34 @@ testOwner(
     await expect(screen.getByRole("heading", { name: "No sessions yet" })).toBeVisible();
   },
 );
+
+testOwner(
+  "[deterministic] DeepSeek collection reports known tokens and can stop independently on one machine",
+  async ({ fleet, browser, screen }) => {
+    const folder = path.join(
+      fleet.directory,
+      ".dsh/sessions/orchard/0f8fad5b-d9cb-469f-a165-70867728950e",
+    );
+
+    mkdirSync(folder, { recursive: true });
+    const log = readFileSync("apps/agent/tests/fixtures/deepseek.jsonl", "utf8");
+    writeFileSync(
+      path.join(folder, "session.v4.jsonl"),
+      log.replaceAll("/orchard/api", fixturePaths(fleet.directory).clean),
+    );
+
+    await browser.goto(`${fleet.url}/sessions`);
+    await screen.getByRole("link", { name: /Count the mangoes/ }).click({ timeout: 60_000 });
+    await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
+    await link(screen, "Settings").click();
+    await link(screen, "Sessions").last().click();
+    const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
+    const deepseek = machine.getByRole("checkbox", { name: /DeepSeek Harness/ });
+    await expect(deepseek).toBeChecked();
+    await deepseek.uncheck();
+    await expect(screen.getByText("Saved")).toBeVisible();
+    await browser.reload();
+    await expect(deepseek).not.toBeChecked();
+    await expect(machine.getByRole("checkbox", { name: /Codex/ })).toBeChecked();
+  },
+);
