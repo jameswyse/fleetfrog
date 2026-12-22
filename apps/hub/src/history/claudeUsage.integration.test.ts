@@ -80,12 +80,10 @@ test(
     Effect.gen(function* () {
       const { reader, project, totals, block } = yield* completedResponse;
 
-      const expected = {
-        total: { sessions: 1, input: 13, cacheRead: 8, cacheWrite: 4, output: 7, reasoning: 2 },
-      };
+      const tokens = { input: 13, cacheRead: 8, cacheWrite: 4, output: 7, reasoning: 2 };
 
       const { groups } = yield* totals;
-      assert.match(yield* totals, expected);
+      assert.match(yield* totals, { total: { sessions: 1, ...tokens } });
       assert.match(
         groups.toSorted((left, right) => (left.id ?? "").localeCompare(right.id ?? "")),
         [
@@ -97,13 +95,7 @@ test(
       const [recording] = sessions;
       assert(recording);
       const page = yield* reader.client("Session", { session: recording.session });
-      assert.deepEqual(page.usage, {
-        input: 25,
-        output: 7,
-        cached: 8,
-        reasoning: 2,
-        unresolved: 0,
-      });
+      assert.deepEqual(page.usage, { ...tokens, reported: true, unresolved: 0 });
       assert.match(page.events[1]?.event, { last: block.last, claude: block.claude });
     }),
   ),

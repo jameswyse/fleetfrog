@@ -10,6 +10,7 @@ import {
   SessionOutline,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
+import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { sessionCost } from "../usage/sessionCost.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
@@ -112,13 +113,13 @@ export const readOutline = Effect.fnUntraced(function* (
     from retained_history_sessions s where ${readableBy(sql, reader, "s")} and s.parent=${session}
     order by s.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeSubagents));
 
-  const { reported, usage } = yield* sessionUsage(owner, session);
+  const usage = yield* sessionUsage(owner, session);
   const counted = usage.unresolved === 0;
   const cost = yield* sessionCost(reader, session);
 
   return {
     session: { ...header, ...about },
-    tokens: reported ? { known: usage.input + usage.output, complete: counted } : null,
+    tokens: usage.reported ? { known: totalTokens(usage), complete: counted } : null,
     cost: cost && { ...cost, complete: cost.complete && counted },
     prompts: prompts.flatMap(({ ordinal, body }) => {
       const text = promptExcerpt(body);

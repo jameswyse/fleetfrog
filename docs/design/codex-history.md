@@ -74,7 +74,7 @@ fleetfrog-cli history-session --session "$session"
 
 Look for `call_one`. The call at ordinal 3 has `counterpart: 4`. The result at ordinal 4 points back to 3. Pass the number as `--from` in the CLI or `from` in MCP to read the other event, even when it's on a different page. A `missing` value means only one side has arrived. `ambiguous` means the ID repeats or the result came first.
 
-Check the failing call, its output and the correction. Expect 80 input and 40 output tokens. If the search text starts with a hyphen, attach it to the flag with an equals sign, as in `--text=--revision=1`.
+Check the failing call, its output and the correction. On the first page, expect `usage` to show 60 input tokens, 20 cache reads, no cache writes and 40 output tokens. If the search text starts with a hyphen, attach it to the flag with an equals sign, as in `--text=--revision=1`.
 
 For more sessions or hits, repeat the same command with the returned `before` value as `--before`. For more events, use `from` as `--from`. A null value ends the results. Refresh the list after an upload finishes because a newly dated session can move to an earlier page.
 
