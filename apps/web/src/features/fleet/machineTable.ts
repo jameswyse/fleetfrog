@@ -7,19 +7,13 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { fleetColumns } from "@fleetfrog/protocol/domain/preferences";
-import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
 
 import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { Gauge } from "./Gauge.ts";
 import { groupIcon } from "./groupIcon.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import {
-  formatDiskSize,
-  describeProcessorCount,
-  formatMemoryInUse,
-  percent,
-} from "./systemFormat.ts";
+import { describeReadingAmount, percent } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -46,22 +40,6 @@ function detailNote(compact: boolean) {
   return note + (compact ? "hidden " : "block truncate ");
 }
 
-function readingNote({ machine: { usage, info } }: FleetMachine, reading: ReadingMetric) {
-  const { system } = info;
-
-  if (usage === null || system === null) {
-    return null;
-  }
-
-  const { memoryUsedBytes, disk } = usage;
-
-  return {
-    cpu: describeProcessorCount(system),
-    memory: memoryUsedBytes === null ? null : `${formatMemoryInUse(memoryUsedBytes)} used`,
-    disk: disk && `${formatDiskSize(disk.totalBytes - diskUsedBytes(disk))} free`,
-  }[reading];
-}
-
 function readingCell<M>(
   h: Html.H<M>,
   machine: FleetMachine,
@@ -77,13 +55,13 @@ function readingCell<M>(
         "col-span-2 " +
         (compact
           ? "@machines:grid @machines:grid-cols-[3.75rem_minmax(0,1fr)] @machines:items-center @machines:gap-2"
-          : ""),
+          : "@min-[64rem]:grid @min-[64rem]:grid-cols-[3.75rem_minmax(0,1fr)] @min-[64rem]:items-center @min-[64rem]:gap-x-2"),
     )
     .children(
       h.span
         .class(
           "flex items-baseline justify-between gap-2 " +
-            (compact ? "@max-machines:mb-1" : "mb-1.5"),
+            (compact ? "@max-machines:mb-1" : "@max-[64rem]:mb-1.5"),
         )
         .children(
           h.span
@@ -111,16 +89,13 @@ function readingCell<M>(
                   percent.format(share),
                   problem && h.span.class("sr-only").children("nearly full"),
                 ),
-          share !== null &&
-            h.span
-              .class(
-                note +
-                  "hidden truncate font-normal whitespace-nowrap " +
-                  (compact ? "" : "@min-[68rem]:block"),
-              )
-              .children(readingNote(machine, reading)),
         ),
       share !== null && Gauge(h, { share, problem }),
+      share !== null &&
+        !compact &&
+        h.span
+          .class(note + "col-span-2 hidden truncate @min-[64rem]:block")
+          .children(describeReadingAmount(machine.machine, reading)),
     );
 }
 

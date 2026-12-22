@@ -36,6 +36,7 @@ const everything = {
   filters: [],
   sort: null,
   grouped: true,
+  hideEmptyGroups: false,
 } as const;
 
 function shown(
@@ -119,7 +120,9 @@ test("the choice for machines without a group appears only when there are some",
   const labels = (machines: ReadonlyArray<Machine>) => {
     const value = { ...fleet, groups: [homelab], machines };
 
-    return groupChoices(value, describeFleet(value)).map(({ label, count }) => [label, count]);
+    return groupChoices(value, describeFleet(value), { hideEmptyGroups: false }).map(
+      ({ label, count }) => [label, count],
+    );
   };
 
   assert.deepEqual(labels([nas]), [

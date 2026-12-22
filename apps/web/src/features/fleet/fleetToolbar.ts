@@ -243,7 +243,7 @@ export function ViewMenu<M>(
   },
 ) {
   const { view, changed, hasGroups, onChange } = options;
-  const { sort, compact, grouped, hiddenColumns } = view;
+  const { sort, compact, grouped, hideEmptyGroups, hiddenColumns } = view;
   const row = "flex min-h-11 items-center justify-between gap-3 px-3";
 
   return Menu(h, {
@@ -320,6 +320,16 @@ export function ViewMenu<M>(
             label: "Groups",
             checked: grouped,
             onToggle: (on) => onChange({ ...view, grouped: on }),
+          }),
+        ),
+      hasGroups &&
+        grouped &&
+        h.div.class(row).children(
+          h.span.attr("aria-hidden", "true").children("Hide empty groups"),
+          Switch(h, {
+            label: "Hide empty groups",
+            checked: hideEmptyGroups,
+            onToggle: (on) => onChange({ ...view, hideEmptyGroups: on }),
           }),
         ),
       h.fieldset.class(menuDivider + " grid grid-cols-2").children(

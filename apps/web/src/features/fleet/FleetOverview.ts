@@ -190,7 +190,7 @@ export const FleetOverview = Html.component({
       const machines = describeFleet(fleet);
       const hasGroups = fleet.groups.length > 0;
       const grouping = view.grouped || !hasGroups;
-      const choices = view.grouped ? groupChoices(fleet, machines) : [];
+      const choices = view.grouped ? groupChoices(fleet, machines, view) : [];
 
       const selection = choices.some((choice) => choice.selection === model.selection)
         ? model.selection
@@ -207,6 +207,7 @@ export const FleetOverview = Html.component({
         filters,
         sort: view.sort,
         grouped: view.grouped,
+        hideEmptyGroups: view.hideEmptyGroups,
       });
 
       const changeView = (next: FleetView) => Message.ChangedView({ view: next });
