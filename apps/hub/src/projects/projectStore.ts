@@ -44,6 +44,7 @@ import {
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, type ProjectReceipt } from "@fleetfrog/protocol/projects";
 
+import { lockHistory } from "../history/lockHistory.ts";
 import { matchSessions } from "../history/matchSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
@@ -355,6 +356,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       saved: SavedProject | null,
     ) {
       yield* sql`select id from users where id=${owner} for no key update`;
+      yield* lockHistory(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
       if (saved) {
         yield* sql`update projects set saved=${JSON.stringify(saved)},pending=null,attempt=null
