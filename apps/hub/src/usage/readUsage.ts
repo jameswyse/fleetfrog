@@ -28,7 +28,7 @@ const decodeReport = Schema.decodeUnknownEffect(
 );
 
 const ratesJson = JSON.stringify(rates);
-const dateSuffix = String.raw`-\d{8}$`;
+const dateSuffix = String.raw`-\d{4}-?\d{2}-?\d{2}$`;
 
 const usageReport = Effect.fnUntraced(function* (
   visible: Statement.Fragment,

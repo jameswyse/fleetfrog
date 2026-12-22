@@ -94,11 +94,15 @@ export function axisText(measure: UsageMeasure, value: number) {
   return (measure === "cost" ? compactDollars : compactNumber).format(value);
 }
 
-export const share = new Intl.NumberFormat(undefined, {
+export const percent = new Intl.NumberFormat(undefined, {
   style: "percent",
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 });
+
+export function shareText({ value, unpriced }: Amount, all: number) {
+  return value === 0 && unpriced > 0 ? "–" : percent.format(all === 0 ? 0 : value / all);
+}
 
 const dayFormat = new Intl.DateTimeFormat(undefined, {
   weekday: "short",

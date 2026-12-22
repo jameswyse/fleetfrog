@@ -89,6 +89,10 @@ The hub saves each session's responses in 15-minute steps by model, speed and pr
 
 If the counting rules change, add a migration that sets `counted_chain` to null so the hub counts every session again. [Migration 0025](../../apps/hub/src/persistence/migrations/0025_usage.ts) did this when it replaced the counts saved on each session.
 
+Keep one copy of each permitted event. This lets the hub rebuild search and correct accounting after a laptop retires. A separate archive of compressed, filtered source records would also let the hub rerun a newer parser on the fields those records retained. That adds a second sensitive store to secure, back up and purge. With the proposed design, recovering discarded fields requires an authorised reimport while the originals still exist.
+
+Keep history until the owner purges it or an administrator deletes the account. Warn the administrator that older backups can still contain the history. Record account removals separately and apply them before reopening a restored hub. Stopping collection keeps existing history. For a purge, use the same stable identity as collection, serialise it with writers across all copies, delete derived rows and keep a marker with no conversation text. A purge covers the session's subagents, and the hub refuses later subagents and forks of a purged session. A missing native ID or uncertain match must surface for reconciliation. A changed file path cannot prove that a purged session is new. The [restore procedure](v1.md#fresh-installs-and-recovery) must account for deletions after the snapshot before making a restored hub accessible.
+
 ### Estimating cost
 
 Cost is an estimate of what the tokens would cost through each provider's API at its list prices, in US dollars. It isn't a charge, and it says nothing about what a subscription costs. The prices are in [`prices.ts`](../../apps/hub/src/usage/prices.ts), copied from the [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI](https://developers.openai.com/api/docs/pricing) price lists. The hub applies them when it reads usage and saves no cost, so adding or correcting a price also changes past days. It keeps one price for each model, so after a provider changes a price, earlier days show the new one.
@@ -97,17 +101,13 @@ A price depends on the model, its speed, the size of the prompt and how long a c
 
 - A response with no recorded speed gets the standard price.
 - Some models charge more for the whole response once its prompt passes 100,000 or 272,000 tokens. The hub saves the highest of those steps each prompt passed, even for a model without a long-prompt price.
-- Claude cache writes cost 1.25 times the input price when they last five minutes and twice the input price when they last an hour. Logs that don't split the two get the five-minute price. Codex cache writes cost 1.25 times the input price.
+- Claude cache writes cost 1.25 times the input price when they last five minutes and twice the input price when they last an hour. Logs that don't split the two get the five-minute price. Codex cache writes cost 1.25 times the input price, which is OpenAI's price for a 30-minute write, because the logs don't say how long each lasts.
 
 Cache savings compare cache reads with the input price, less the extra paid for cache writes, so they can be negative.
 
 Tokens have no price when the model isn't in the list, when its speed has no listed price, or when a Codex rise covers several responses and its model is unknown. Usage reports those tokens as unpriced and leaves them out of the cost. A group with no priced tokens has no cost, which is different from zero.
 
 To price a new model, add it to `prices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those two steps, which needs a new step and a migration that sets `counted_chain` to null.
-
-Keep one copy of each permitted event. This lets the hub rebuild search and correct accounting after a laptop retires. A separate archive of compressed, filtered source records would also let the hub rerun a newer parser on the fields those records retained. That adds a second sensitive store to secure, back up and purge. With the proposed design, recovering discarded fields requires an authorised reimport while the originals still exist.
-
-Keep history until the owner purges it or an administrator deletes the account. Warn the administrator that older backups can still contain the history. Record account removals separately and apply them before reopening a restored hub. Stopping collection keeps existing history. For a purge, use the same stable identity as collection, serialise it with writers across all copies, delete derived rows and keep a marker with no conversation text. A purge covers the session's subagents, and the hub refuses later subagents and forks of a purged session. A missing native ID or uncertain match must surface for reconciliation. A changed file path cannot prove that a purged session is new. The [restore procedure](v1.md#fresh-installs-and-recovery) must account for deletions after the snapshot before making a restored hub accessible.
 
 ## What to prove before expanding
 

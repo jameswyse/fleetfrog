@@ -21,7 +21,7 @@ const nothing = {
 function group(
   id: string | null,
   output: number,
-  changes: Partial<Pick<UsageGroup, "reasoning" | "cost" | "unpriced">> = {},
+  changes: Partial<Pick<UsageGroup, "reasoning" | "cost" | "cacheSaving" | "unpriced">> = {},
 ): UsageGroup {
   return { ...nothing, id, output, ...changes };
 }
@@ -120,6 +120,22 @@ test("reasoning that was never reported sorts below a reported zero", () => {
   assert.deepEqual(
     sorted.map(({ id }) => id),
     ["some", "zero", "silent"],
+  );
+});
+
+test("groups without a price sort below ones where caching cost more than it saved", () => {
+  const sorted = sortGroups(
+    [
+      group("saved", 1, { cacheSaving: 3 }),
+      group("unpriced", 1, { cacheSaving: null }),
+      group("lost", 1, { cacheSaving: -2 }),
+    ],
+    { sort: "cacheSaving", ascending: false, name: String },
+  );
+
+  assert.deepEqual(
+    sorted.map(({ id }) => id),
+    ["saved", "lost", "unpriced"],
   );
 });
 

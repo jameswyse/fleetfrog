@@ -9,10 +9,16 @@ interface ModelPrice {
   readonly cacheRead: number;
   readonly output: number;
   readonly fast?: number;
-  readonly long?: { readonly over: PromptStep; readonly input: number; readonly output: number };
+  readonly long?: {
+    readonly over: PromptStep;
+    readonly input: number;
+    readonly output: number;
+    readonly standardOnly?: true;
+  };
 }
 
 const longGpt = { over: 272_000, input: 2, output: 1.5 } as const;
+const longGpt5 = { ...longGpt, standardOnly: true } as const;
 
 const modelPrices = {
   "claude-fable-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
@@ -54,13 +60,19 @@ const modelPrices = {
   "gpt-5.6-sol": { input: 5, cacheRead: 0.5, output: 30, fast: 2, long: longGpt },
   "gpt-5.6-terra": { input: 2, cacheRead: 0.2, output: 12, fast: 2, long: longGpt },
   "gpt-5.6-luna": { input: 0.2, cacheRead: 0.02, output: 1.2, fast: 2, long: longGpt },
-  "gpt-5.5": { input: 5, cacheRead: 0.5, output: 30, fast: 2.5, long: longGpt },
-  "gpt-5.4": { input: 2.5, cacheRead: 0.25, output: 15, fast: 2, long: longGpt },
+  "gpt-5.5": { input: 5, cacheRead: 0.5, output: 30, fast: 2.5, long: longGpt5 },
+  "gpt-5.4": { input: 2.5, cacheRead: 0.25, output: 15, fast: 2, long: longGpt5 },
   "gpt-5.4-mini": { input: 0.75, cacheRead: 0.075, output: 4.5, fast: 2 },
   "gpt-5.4-nano": { input: 0.2, cacheRead: 0.02, output: 1.25 },
   "gpt-5.3-codex": { input: 1.75, cacheRead: 0.175, output: 14, fast: 2 },
+  "gpt-5.2-codex": { input: 1.75, cacheRead: 0.175, output: 14 },
   "gpt-5.2": { input: 1.75, cacheRead: 0.175, output: 14, fast: 2 },
+  "gpt-5.1-codex-max": { input: 1.25, cacheRead: 0.125, output: 10 },
+  "gpt-5.1-codex-mini": { input: 0.25, cacheRead: 0.025, output: 2 },
+  "gpt-5.1-codex": { input: 1.25, cacheRead: 0.125, output: 10 },
   "gpt-5.1": { input: 1.25, cacheRead: 0.125, output: 10, fast: 2 },
+  "gpt-5-codex": { input: 1.25, cacheRead: 0.125, output: 10 },
+  "gpt-5": { input: 1.25, cacheRead: 0.125, output: 10 },
 } satisfies Record<string, ModelPrice>;
 
 const cacheWriteFactor = 1.25;
@@ -79,8 +91,13 @@ function ratesFor(model: string, price: ModelPrice) {
   return speeds.flatMap(([speed, factor]) =>
     factor === undefined
       ? []
-      : [0, ...promptSteps].map((promptOver) => {
+      : [0, ...promptSteps].flatMap((promptOver) => {
           const long = price.long && promptOver >= price.long.over ? price.long : null;
+
+          if (speed === "fast" && long?.standardOnly) {
+            return [];
+          }
+
           const input = price.input * factor * (long?.input ?? 1);
 
           return {

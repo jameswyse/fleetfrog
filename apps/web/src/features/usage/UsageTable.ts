@@ -13,7 +13,7 @@ import {
   GroupPicture,
   measureLabels,
   money,
-  share as sharePercent,
+  shareText,
   shortMoney,
   wholeNumber,
 } from "./usageLabels.ts";
@@ -145,7 +145,9 @@ export function UsageTable<M>(
               .class("px-1.5 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-8")
               .children(
                 "Share",
-                h.span.class("sr-only").children(` of ${measureLabels[measure].toLowerCase()}`),
+                h.span
+                  .class("max-sm:sr-only")
+                  .children(` of ${measureLabels[measure].toLowerCase()}`),
               ),
             columns.map((column) => heading(column, columnLabels[column])),
             heading("sessions", "Sessions"),
@@ -159,66 +161,60 @@ export function UsageTable<M>(
             const share = all === 0 ? 0 : amount.value / all;
             const color = colors.indexOf(groupKey(id));
 
-            return h.tr
+            const row = h.tr
               .key(groupKey(id))
               .class(
                 "relative border-t border-line " +
-                  (onDrill === null ? "" : "group hover:bg-surface-raised"),
-              )
-              .children(
-                h.th
-                  .attr("scope", "row")
-                  .class(
-                    "max-w-64 py-1.5 ps-3 pe-2 text-start font-semibold sm:max-w-none sm:ps-4 sm:pe-3",
-                  )
-                  .children(
-                    h.span.class("flex min-h-8 min-w-22 items-center gap-2 sm:gap-3").children(
-                      by !== "day" &&
-                        h.span
-                          .attr("aria-hidden", "true")
-                          .class(
-                            "size-2.5 shrink-0 rounded-xs lg:hidden " +
-                              seriesSwatch(color < 0 ? null : color),
-                          ),
-                      h.span
-                        .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
-                        .children(GroupPicture(h, { by, id, names })),
-                      onDrill === null
-                        ? h.span.class("min-w-0 wrap-anywhere").children(name)
-                        : h.button
-                            .attrs({ type: "button", "aria-label": `Show only ${name}` })
-                            .on("click", onDrill(id))
-                            .class(
-                              "min-w-0 text-start wrap-anywhere group-hover:text-accent-text after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
-                            )
-                            .children(name),
-                    ),
-                  ),
-                amounts(group, "font-semibold"),
-                h.td
-                  .key("share")
-                  .class(cell + "text-ink-muted")
-                  .children(
-                    h.span.class("flex items-center justify-end gap-3").children(
-                      h.svg
-                        .attr("aria-hidden", "true")
-                        .class("h-1.5 w-24 rounded-xs bg-chip max-lg:hidden")
-                        .children(
-                          h.rect
-                            .attrs({ width: `${(share * 100).toFixed(2)}%`, height: "100%" })
-                            .class(seriesFill(by === "day" ? 0 : color < 0 ? null : color)),
-                        ),
-                      h.span
-                        .class("min-w-10 sm:min-w-12")
-                        .children(
-                          amount.value === 0 && amount.unpriced > 0
-                            ? "–"
-                            : sharePercent.format(share),
-                        ),
-                    ),
-                  ),
-                rest(group),
+                  (onDrill === null ? "" : "group cursor-pointer hover:bg-surface-raised"),
               );
+
+            return (onDrill === null ? row : row.on("click", onDrill(id))).children(
+              h.th
+                .attr("scope", "row")
+                .class(
+                  "max-w-64 py-1.5 ps-3 pe-2 text-start font-semibold sm:max-w-none sm:ps-4 sm:pe-3",
+                )
+                .children(
+                  h.span.class("flex min-h-8 min-w-22 items-center gap-2 sm:gap-3").children(
+                    by !== "day" &&
+                      h.span
+                        .attr("aria-hidden", "true")
+                        .class(
+                          "size-2.5 shrink-0 rounded-xs lg:hidden " +
+                            seriesSwatch(color < 0 ? null : color),
+                        ),
+                    h.span
+                      .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
+                      .children(GroupPicture(h, { by, id, names })),
+                    onDrill === null
+                      ? h.span.class("min-w-0 wrap-anywhere").children(name)
+                      : h.button
+                          .attrs({ type: "button", "aria-label": `Show only ${name}` })
+                          .class(
+                            "min-w-0 text-start wrap-anywhere group-hover:text-accent-text after:pointer-events-none after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
+                          )
+                          .children(name),
+                  ),
+                ),
+              amounts(group, "font-semibold"),
+              h.td
+                .key("share")
+                .class(cell + "text-ink-muted")
+                .children(
+                  h.span.class("flex items-center justify-end gap-3").children(
+                    h.svg
+                      .attr("aria-hidden", "true")
+                      .class("h-1.5 w-24 rounded-xs bg-chip max-lg:hidden")
+                      .children(
+                        h.rect
+                          .attrs({ width: `${(share * 100).toFixed(2)}%`, height: "100%" })
+                          .class(seriesFill(by === "day" ? 0 : color < 0 ? null : color)),
+                      ),
+                    h.span.class("min-w-10 sm:min-w-12").children(shareText(amount, all)),
+                  ),
+                ),
+              rest(group),
+            );
           }),
         ),
         h.tfoot(

@@ -207,6 +207,10 @@ test(
         Effect.succeed({
           ...report(by),
           total: { ...counts, unpriced: 30 },
+          agents: [
+            { ...counts, id: "claude-code" },
+            { ...counts, id: "codex", cost: null, cacheSaving: null, unpriced: 30 },
+          ],
           groups: [
             { ...counts, id: projectId },
             { ...counts, id: null, cost: null, cacheSaving: null, unpriced: 30 },
@@ -215,6 +219,7 @@ test(
       );
 
       yield* play.expect(HtmlLocator.role("cell", { name: "Unpriced" })).toExist();
+      yield* play.expect(Locator.text("0.0%", { exact: true })).toBeAbsent();
       assert(
         play.root.query(
           Locator.text(
@@ -227,17 +232,28 @@ test(
 );
 
 test(
-  "when nothing has a price the page shows tokens",
+  "when nothing has a price the page shows tokens and lists the largest first",
   testEffect(() =>
     Effect.gen(function* () {
       const free = { ...counts, cost: null, cacheSaving: null, unpriced: 100 };
 
       const { play } = yield* openPage(({ by }) =>
-        Effect.succeed({ ...report(by), total: free, groups: [{ ...free, id: projectId }] }),
+        Effect.succeed({
+          ...report(by),
+          total: free,
+          groups: [
+            { ...free, id: null, input: 0 },
+            { ...free, id: projectId },
+          ],
+        }),
       );
 
       yield* play.expect(HtmlLocator.role("figure", { name: "Daily tokens" })).toExist();
       assert(play.root.query(button(/^Estimated cost.*Unpriced$/)));
+      assert.deepEqual(play.root.all(button(/^Show only/)).map(Locator.textOf), [
+        "Orchard",
+        "No project",
+      ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

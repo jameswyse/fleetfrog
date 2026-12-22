@@ -22,6 +22,8 @@ import {
 } from "../history/testHistory.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 
+import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+
 const response = (message: string, at: string, output: number) =>
   line({
     ...common,
@@ -93,9 +95,12 @@ const priced = (
     total: null,
   });
 
-const costs = Effect.fnUntraced(function* (pieces: readonly string[]) {
+const costs = Effect.fnUntraced(function* (
+  pieces: readonly string[],
+  tool: HistoryTool = "claude-code",
+) {
   const hub = yield* setup;
-  const session = { ...hub.claude, session: NativeSessionId.make(randomUUID()) };
+  const session = { ...hub.key, tool, session: NativeSessionId.make(randomUUID()) };
 
   yield* hub.history.append(hub.machineId, {
     ...session,
@@ -110,6 +115,42 @@ const costs = Effect.fnUntraced(function* (pieces: readonly string[]) {
 });
 
 const cents = (cost: number | null | undefined) => cost && Number(cost.toFixed(6));
+
+test(
+  "a long Codex prompt costs the long price throughout, with cache writes priced on their own",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const long = {
+        input: 300_000,
+        cached: 100_000,
+        cacheWrite: 100_000,
+        output: 10_000,
+        reasoning: 0,
+      };
+
+      const { groups } = yield* costs(
+        [
+          line({
+            ...common,
+            at: "2026-06-03T10:00:00Z",
+            kind: "usage",
+            model: "gpt-6-sol-2026-05-01",
+            turn: "turn-1",
+            request: null,
+            last: long,
+            total: long,
+          }),
+        ],
+        "codex",
+      );
+
+      assert.deepEqual(
+        groups.map(({ input, cost }) => [input, cents(cost)]),
+        [[100_000, 1.09]],
+      );
+    }),
+  ),
+);
 
 test(
   "each model's tokens cost what its provider lists for that prompt size, speed and cache",

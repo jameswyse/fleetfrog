@@ -26,7 +26,8 @@ import {
   describeDays,
   describeUnpriced,
   shortMoney,
-  share,
+  percent,
+  shareText,
 } from "./usageLabels.ts";
 import { UsageTable } from "./UsageTable.ts";
 import { UsageToolbar } from "./UsageToolbar.ts";
@@ -58,7 +59,7 @@ const Message = UiSchema.TaggedEnum({
   Filtered: { name: FilterName, id: Schema.UndefinedOr(GroupId) },
   ClearedFilters: {},
   Drilled: { by: UsageGrouping, id: GroupId },
-  Sorted: { sort: UsageSort },
+  Sorted: { sort: UsageSort, ascending: Schema.Boolean },
   Pointed: { position: Schema.NullOr(Schema.Number) },
   Received: { period: UsagePeriod },
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
@@ -94,9 +95,10 @@ function periodOf(route: UsageRoute) {
   return { range: route.search.range ?? defaultRange, ...chosenDays(route) };
 }
 
-function sortOf({
-  search: { by = defaultGrouping, measure = defaultMeasure, sort, order },
-}: UsageRoute) {
+function sortOf(
+  { search: { by = defaultGrouping, sort, order } }: UsageRoute,
+  measure: UsageMeasure,
+) {
   return {
     sort: sort ?? (by === "day" ? "name" : measure),
     ascending: order === "ascending",
@@ -223,13 +225,8 @@ export const UsageView = Html.component({
         focusFilter,
       );
     },
-    Sorted: ($, { sort }) => {
-      const { route } = $.props;
-      const current = sortOf(route);
-      const ascending = current.sort === sort ? !current.ascending : sort === "name";
-
-      return $.run(patch(route, { sort, order: ascending ? "ascending" : undefined }));
-    },
+    Sorted: ($, { sort, ascending }) =>
+      $.run(patch($.props.route, { sort, order: ascending ? "ascending" : undefined })),
     Pointed: ($, { position }) => $.evolve({ cursor: position }),
     Received: ($, { period }) =>
       $.evolve({
@@ -331,6 +328,7 @@ export const UsageView = Html.component({
     const measure = total.cost === null ? "tokens" : (route.search.measure ?? defaultMeasure);
     const colors = assignColors(period.by === colored ? held : [], period, measure);
     const all = amountOf(measure, total).value;
+    const sorting = sortOf(route, measure);
 
     const drillable =
       period.by === "day" ? period.from !== period.to : filters[period.by] === undefined;
@@ -429,9 +427,7 @@ export const UsageView = Html.component({
                             .children(amountText(measure, amountOf(measure, agent), "compact")),
                           h.span
                             .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
-                            .children(
-                              share.format(all === 0 ? 0 : amountOf(measure, agent).value / all),
-                            ),
+                            .children(shareText(amountOf(measure, agent), all)),
                         ),
                     ),
                   ),
@@ -446,7 +442,7 @@ export const UsageView = Html.component({
                         .children(
                           measure === "cost"
                             ? shortMoney(total.cacheSaving ?? 0)
-                            : share.format(total.cacheRead / tokens),
+                            : percent.format(total.cacheRead / tokens),
                         ),
                     ),
                 ),
@@ -465,8 +461,12 @@ export const UsageView = Html.component({
             names,
             colors,
             columns,
-            ...sortOf(route),
-            onSort: (sort) => Message.Sorted({ sort }),
+            ...sorting,
+            onSort: (sort) =>
+              Message.Sorted({
+                sort,
+                ascending: sort === sorting.sort ? !sorting.ascending : sort === "name",
+              }),
             onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
           }),
         ),

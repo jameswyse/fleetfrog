@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -33,8 +33,6 @@ test(
   "usage counted before the upgrade keeps its tokens, and a recount adds what its price needs",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { countStale } = yield* UsageCounter;
-
       const report = readUsage(
         { owner, projects: "all" },
         { from: "2026-06-01", to: "2026-06-30", timeZone: "UTC", by: "model" },
@@ -42,8 +40,10 @@ test(
 
       assert.match(yield* report, { total: { cacheWrite: 1_000_000, cost: 5 }, uncounted: 1 });
 
-      yield* countStale;
+      yield* UsageCounter.use(({ countStale }) => countStale).pipe(
+        Effect.provide(UsageCounter.layer),
+      );
       assert.match(yield* report, { total: { cacheWrite: 1_000_000, cost: 16 }, uncounted: 0 });
-    }).pipe(Effect.provide(UsageCounter.layer.pipe(Layer.provideMerge(upgrade)))),
+    }).pipe(Effect.provide(upgrade)),
   ),
 );

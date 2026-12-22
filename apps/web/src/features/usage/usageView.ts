@@ -193,7 +193,7 @@ export function sortGroups(
   const { sort, ascending, name } = options;
 
   const amount = (group: UsageGroup) =>
-    sort === "tokens" ? totalTokens(group) : sort === "name" ? 0 : (group[sort] ?? -1);
+    sort === "tokens" ? totalTokens(group) : sort === "name" ? 0 : (group[sort] ?? -Infinity);
 
   return groups.toSorted((left, right) => {
     const order =
