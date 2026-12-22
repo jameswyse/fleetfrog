@@ -57,7 +57,7 @@ pub struct State {
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
     pub connections: usize,
-    configuration: Value,
+    pub configuration: Value,
 }
 
 pub fn key(tool: &str, session: &str, subagent: Option<&str>) -> String {
