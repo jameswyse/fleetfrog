@@ -139,7 +139,6 @@ export const MachineSidebar = Html.component({
     listed: Schema.Boolean,
   }),
   message: Message,
-  restore: false,
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },

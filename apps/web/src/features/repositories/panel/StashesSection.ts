@@ -92,7 +92,6 @@ export const StashesSection = Html.component({
   model: Schema.NullOr(Stashes),
   message: Message,
   queries: panelQueries,
-  restore: false,
 }).make({
   init: () => null,
   update: { RequestedDrop: (_$, { stashes }) => stashes, Closed: () => null },

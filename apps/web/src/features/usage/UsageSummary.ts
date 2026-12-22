@@ -40,7 +40,6 @@ export const UsageSummary = Html.component({
     colors: Schema.Array(Schema.String),
   }),
   message: Message,
-  restore: false,
   queries: {
     usage: {
       query: ReadUsage,

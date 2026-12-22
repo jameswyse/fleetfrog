@@ -146,7 +146,6 @@ export const ProviderForm = Html.component({
   }),
   model: Model,
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({

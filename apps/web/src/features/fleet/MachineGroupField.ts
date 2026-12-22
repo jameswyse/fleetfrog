@@ -40,7 +40,6 @@ export const MachineGroupField = Html.component({
   }),
   message: Message,
   events: SaveState,
-  restore: false,
 })
   .make({
     init: () => ({ chosen: null }),

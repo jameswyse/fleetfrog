@@ -75,7 +75,6 @@ export const ProjectEditor = Html.component({
     Submitted: { submission: Submission },
     ChangedFeedback: { edit: EditorFeedback },
   }),
-  restore: false,
   children: ({ model, props }) => ({
     icons: Component.child(IconPicker, {
       props: { icon: model.icon, disabled: props.blocked, fallback: "project", uploads: true },

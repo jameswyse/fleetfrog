@@ -134,7 +134,6 @@ export const TidyBranchesDialog = Html.component({
   model: Schema.Struct({ ...submission, chosen: Schema.Array(Schema.String) }),
   message: Message,
   events: ActionEvents,
-  restore: false,
 })
   .make({
     init: ($) => ({

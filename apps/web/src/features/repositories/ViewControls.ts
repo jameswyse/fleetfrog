@@ -76,7 +76,6 @@ export const ViewControls = Html.component({
     error: Schema.String,
   }),
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({ sortOpen: false, groupsOpen: false, groupId: null, error: "" }),

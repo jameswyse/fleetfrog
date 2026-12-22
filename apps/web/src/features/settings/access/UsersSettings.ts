@@ -34,7 +34,6 @@ export const UsersSettings = Html.component({
   name: "UsersSettings",
   props: Schema.Struct({ route: AppRoute.subset(["Users"]) }),
   model: Schema.Struct({ menu: Schema.NullOr(UserId), action: Schema.NullOr(UserAction) }),
-  restore: false,
   message: Message,
   queries: {
     session: { query: CurrentSession, args: () => ({}) },

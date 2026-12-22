@@ -343,7 +343,6 @@ export const ProjectLinks = Html.component({
   model: Schema.Array(Schema.String),
   message: Message,
   events: Events,
-  restore: false,
 }).make({
   init: () => [],
   update: {

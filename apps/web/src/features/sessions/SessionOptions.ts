@@ -165,7 +165,6 @@ export const SessionOptions = Html.component({
   }),
   message: Message,
   events: Events,
-  restore: false,
 })
   .make({
     init: () => ({

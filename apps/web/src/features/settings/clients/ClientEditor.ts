@@ -290,7 +290,6 @@ export const ClientEditor = Html.component({
   model: Model,
   message: ClientMessage,
   events: ClientEvents,
-  restore: false,
 })
   .make({
     init: ($) => $.set(start($.props.task)).run(focusEditor),

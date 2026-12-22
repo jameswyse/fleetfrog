@@ -65,7 +65,6 @@ export const ClientSettings = Html.component({
     revision: Schema.Int,
   }),
   message: Message,
-  restore: false,
   queries: {
     projects: {
       query: ClientProjects,

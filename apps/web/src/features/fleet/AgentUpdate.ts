@@ -133,7 +133,6 @@ export const AgentUpdate = Html.component({
   props: Schema.Struct({ fleet: Fleet, machine: Machine }),
   model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String }),
   message: AgentUpdateMessage,
-  restore: false,
 })
   .make({
     init: () => ({ pending: false, error: "" }),
@@ -217,7 +216,6 @@ export const UpdateAllAgents = Html.component({
   props: Schema.Struct({ fleet: Fleet }),
   model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String }),
   message: UpdateAllAgentsMessage,
-  restore: false,
 })
   .make({
     init: () => ({ pending: false, error: "" }),

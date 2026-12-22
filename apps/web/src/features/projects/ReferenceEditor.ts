@@ -78,7 +78,6 @@ export const ReferenceEditor = Html.component({
   model: Schema.Struct({ value: Draft, confirm: Schema.Boolean }),
   message: Message,
   events: EditorEvents,
-  restore: false,
 }).make({
   init: ($) => ({ value: $.props.initial, confirm: false }),
   update: {

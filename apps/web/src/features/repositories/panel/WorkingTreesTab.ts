@@ -86,7 +86,6 @@ export const WorkingTreesTab = Html.component({
   queries: panelQueries,
   message: TreeMessage,
   events: TreeEvents,
-  restore: false,
 })
   .make({
     init: () => ({ ...ready, ...expanded, dialog: null }),

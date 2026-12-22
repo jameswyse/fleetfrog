@@ -82,7 +82,6 @@ export const GroupEditor = Html.component({
   }),
   message: Message,
   events: Events,
-  restore: false,
 }).make({
   init: ({ props: { group } }) => ({
     name: group?.name ?? "",

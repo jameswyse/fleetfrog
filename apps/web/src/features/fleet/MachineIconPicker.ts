@@ -107,7 +107,6 @@ export const MachineIconPicker = Html.component({
   model: Schema.Struct({ source: Source, query: Schema.String }),
   message: Message,
   events: MachineIconPickerEvents,
-  restore: false,
 }).make({
   init: ({ props }) => ({ source: sources[shownIcon(props.machine)._tag], query: "" }),
   update: {

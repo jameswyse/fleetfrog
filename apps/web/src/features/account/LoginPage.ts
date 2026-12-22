@@ -119,7 +119,6 @@ export const LoginPage = Html.component({
   props: Schema.Struct({ methods: SignInMethods, route: AppRoute.subset(["Login"]) }),
   model: Model,
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({

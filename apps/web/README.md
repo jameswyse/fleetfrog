@@ -117,7 +117,6 @@ export const RepositoryPull = Html.component({
   props: Schema.Struct({ fleet: Fleet, repository: Repository }),
   model: Schema.NullOr(Fleet),
   message: Message,
-  restore: false,
 }).make({
   init: () => null,
   update: {

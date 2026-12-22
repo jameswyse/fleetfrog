@@ -85,7 +85,6 @@ export const ProfileSection = Html.component({
   props: Schema.Struct({ user: User }),
   model: Schema.Struct({ draft: Schema.NullOr(Schema.String), state: SaveState }),
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({ draft: null, state: SaveState.Idle() }),

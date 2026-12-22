@@ -14,7 +14,7 @@ export const OidcSettings = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Oidc"]) }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { auth: { query: LiveAuth, args: () => ({}), restore: false } },
+  queries: { auth: { query: LiveAuth, args: () => ({}) } },
 })
   .make({
     init: () => null,

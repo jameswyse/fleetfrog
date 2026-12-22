@@ -23,7 +23,6 @@ export const HubStatus = Html.component({
   }),
   model: Schema.Boolean,
   message: Message,
-  restore: false,
 }).make({
   init: () => false,
   update: {

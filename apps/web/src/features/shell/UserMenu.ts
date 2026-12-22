@@ -71,7 +71,6 @@ export const UserMenu = Html.component({
     signOut: Schema.Literals(["Idle", "Pending", "Failed"]),
   }),
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({ open: false, error: "", signOut: "Idle" }),

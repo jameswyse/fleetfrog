@@ -33,7 +33,6 @@ export const RepositoryEditor = Html.component({
   }),
   message: Message,
   events: EditorEvents,
-  restore: false,
 }).make({
   init: ($) => {
     const { key, title, purpose } = $.props.page;

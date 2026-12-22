@@ -63,7 +63,6 @@ export const ButtonSection = Html.component({
   props: Schema.Struct({ icon: Schema.NullOr(ProviderIcon), name: Schema.String }),
   model: SaveState,
   message: Message,
-  restore: false,
 })
   .make({
     init: () => SaveState.Idle(),

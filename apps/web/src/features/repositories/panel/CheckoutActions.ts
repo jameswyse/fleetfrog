@@ -168,7 +168,6 @@ export const CheckoutActions = Html.component({
   message: CheckoutMessage,
   events: Events,
   queries: { ...panelQueries, now: { query: Now, args: () => ({}) } },
-  restore: false,
 })
   .make({
     init: () => ({ ...ready, menu: false, dialog: null, cancelling: false }),

@@ -104,7 +104,6 @@ export const CloneForm = Html.component({
   }),
   model: Schema.Struct({ ...submission, draft: Draft, problem: Schema.NullOr(Schema.String) }),
   message: Message,
-  restore: false,
 })
   .make({
     init: ($) => {

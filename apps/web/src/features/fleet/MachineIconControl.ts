@@ -75,7 +75,6 @@ export const MachineIconControl = Html.component({
   }),
   message: Message,
   events: SaveState,
-  restore: false,
 })
   .make({
     init: () => ({ open: false, chosen: null, pending: 0, saving: SaveState.Idle() }),

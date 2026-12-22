@@ -32,7 +32,6 @@ export const DeleteGroupDialog = Html.component({
   }),
   message: Message,
   events: Events,
-  restore: false,
 })
   .make({
     init: () => ({ deleting: false, error: null }),

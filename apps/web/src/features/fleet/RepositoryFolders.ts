@@ -196,7 +196,6 @@ export const RepositoryFolders = Html.component({
   model: Model,
   message: FolderMessage,
   events: SaveState,
-  restore: false,
 })
   .make({
     init: () => ({

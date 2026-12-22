@@ -89,7 +89,6 @@ export const ProjectsOverview = Html.component({
   }),
   message: Message,
   events: Events,
-  restore: false,
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },

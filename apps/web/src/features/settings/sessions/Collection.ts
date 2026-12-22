@@ -70,7 +70,6 @@ export const Collection = Html.component({
   props: Schema.Struct({ owner: Schema.String }),
   model: Schema.Null,
   message: Schema.Never,
-  restore: false,
   queries: {
     fleet: fleetQuery,
     counts: { query: CountCollection, args: ({ props }) => ({ owner: props.owner }) },

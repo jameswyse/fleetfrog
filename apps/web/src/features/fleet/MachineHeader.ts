@@ -120,7 +120,6 @@ export const MachineHeader = Html.component({
   }),
   message: Message,
   events: Events,
-  restore: false,
 })
   .make({
     init: () => ({ menu: false, notice: null, icon: SaveState.Idle() }),

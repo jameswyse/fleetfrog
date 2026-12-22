@@ -44,7 +44,6 @@ export const RemoveMachineDialog = Html.component({
   model: Schema.Struct({ error: Schema.String, removing: Schema.Boolean }),
   message: Message,
   events: RemovalEvent,
-  restore: false,
 })
   .make({
     init: () => ({ error: "", removing: false }),

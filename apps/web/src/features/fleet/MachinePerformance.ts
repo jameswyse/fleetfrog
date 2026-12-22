@@ -185,7 +185,6 @@ export const MachinePerformance = Html.component({
     cursor: Schema.NullOr(Schema.Finite),
   }),
   message: Message,
-  restore: false,
   queries: {
     history: {
       query: ReadMachineHistory,

@@ -51,7 +51,6 @@ const ArchivedRow = Html.component({
   props: Schema.Struct({ entry: Entry, run: Schema.UndefinedOr(ActionRun) }),
   model: Schema.Struct({ ...submission, trashing: Schema.NullOr(Entry) }),
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({ ...ready, trashing: null }),

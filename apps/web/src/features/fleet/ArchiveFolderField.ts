@@ -78,7 +78,6 @@ export const ArchiveFolderField = Html.component({
   name: "ArchiveFolderField",
   props: Schema.Struct({ machine: Machine, id: Schema.String, receivedAt: Schema.DateTimeUtc }),
   events: SaveState,
-  restore: false,
   model: Schema.Struct({
     draft: Schema.NullOr(Schema.String),
     submitted: Schema.Array(Schema.String),

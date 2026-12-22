@@ -111,7 +111,6 @@ export const ManageGroups = Html.component({
   }),
   message: Message,
   events: Events,
-  restore: false,
 }).make({
   init: () => ({ order: null, pending: 0, error: "", editor: null }),
   onPropsChange: ({ groups }, previous) =>

@@ -148,7 +148,6 @@ export const IconPicker = Html.component({
   model: Schema.Null,
   message: Message,
   events: IconEvents,
-  restore: false,
 }).make({
   init: () => null,
   update: {

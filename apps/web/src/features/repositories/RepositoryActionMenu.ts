@@ -90,7 +90,6 @@ export const RepositoryActionMenu = Html.component({
   queries: { layout: { query: CurrentLayout, args: () => ({}) } },
   message: Message,
   events: Events,
-  restore: false,
 })
   .make({
     init: () => ({ ...ready, open: false, placementError: null }),

@@ -98,7 +98,6 @@ export const RepositoriesPage = Html.component({
   name: "RepositoriesPage",
   props: Schema.Struct({ route: AppRoute.subset(["Repositories"]) }),
   model: Schema.Struct({ narrow: Schema.Boolean }),
-  restore: false,
   message: Message,
   queries: {
     hub: { query: LiveFleet, args: () => ({}) },

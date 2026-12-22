@@ -40,7 +40,6 @@ export const CollectionSwitch = Html.component({
   }),
   model: Schema.Struct({ chosen: Schema.NullOr(Schema.Boolean), state: SaveState }),
   message: Message,
-  restore: false,
 })
   .make({
     init: () => ({ chosen: null, state: SaveState.Idle() }),

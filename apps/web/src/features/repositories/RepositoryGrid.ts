@@ -60,7 +60,6 @@ export const RepositoryGrid = Html.component({
   message: Message,
   events: Events,
   queries: { runs: { query: LiveRuns, args: () => ({}) } },
-  restore: false,
   children: ({ props: { fleet }, model: { dialog } }) => {
     const repositories = HashMap.fromIterable<string, Repository>(
       fleet.repositories.map((repository) => [repository.key, repository]),

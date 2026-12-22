@@ -111,7 +111,6 @@ export const MethodDialog = Html.component({
   model: Schema.Struct({ pending: Schema.Boolean, failure: Schema.String }),
   message: Message,
   events: Events,
-  restore: false,
 })
   .make({
     init: () => ({ pending: false, failure: "" }),

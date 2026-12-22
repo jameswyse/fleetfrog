@@ -330,7 +330,6 @@ export const UserDialog = Html.component({
   model: Model,
   message: Message,
   events: Events,
-  restore: false,
 })
   .make({
     init: () => ({ errors: [], failure: "", pending: false }),
