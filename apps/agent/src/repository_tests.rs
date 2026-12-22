@@ -298,6 +298,120 @@ async fn linked_checkout_reports_recoverable_branches_and_stashes_without_the_ma
 }
 
 #[tokio::test]
+async fn branches_with_similar_names_keep_their_own_settings_through_the_trash() {
+    use crate::actions::{Context, git_actions};
+    use crate::protocol::BranchAtCommit;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    let names = ["fix/lid", "fix/lid.v2", "fix/lid]v2"];
+    for name in names {
+        git(&main.path, &["branch", "--track", name, "main"]).await;
+        let rebase = format!("branch.{name}.rebase");
+        git(&main.path, &["config", &rebase, "true"]).await;
+    }
+    let settings = || async {
+        let listed = git(&main.path, &["config", "--local", "--list"]).await;
+        let mut settings: Vec<String> = listed.lines().map(String::from).collect();
+        settings.sort();
+        settings
+    };
+    let restore = async |name: &str| {
+        let deleted = deleted_ref(&main, name).await;
+        git_actions::restore_branch(&main, &deleted, &context).await
+    };
+    let before = settings().await;
+    let sha = git(&main.path, &["rev-parse", "main"]).await;
+    let branches = names.map(|name| BranchAtCommit {
+        name: name.into(),
+        sha: sha.clone(),
+    });
+    git_actions::delete_branches(&main, &branches, &context)
+        .await
+        .unwrap();
+    assert!(
+        !settings()
+            .await
+            .iter()
+            .any(|line| line.starts_with("branch.fix/"))
+    );
+
+    let purged = deleted_ref(&main, "fix/lid").await;
+    git_actions::purge_branch(&main, &purged, &context)
+        .await
+        .unwrap();
+    restore("fix/lid]v2").await.unwrap();
+
+    let lock = home.path("main/.git/config.lock");
+    fs::write(&lock, "").unwrap();
+    assert!(restore("fix/lid.v2").await.is_err());
+    fs::remove_file(&lock).unwrap();
+
+    git(&main.path, &["branch", "fix/lid.v2/in-the-way"]).await;
+    assert!(restore("fix/lid.v2").await.is_err());
+    git(&main.path, &["branch", "-D", "fix/lid.v2/in-the-way"]).await;
+    git(&main.path, &["config", "branch.fix/lid.v2.rebase", "false"]).await;
+    restore("fix/lid.v2").await.unwrap();
+
+    let purged = ["remote", "merge", "rebase"].map(|key| format!("branch.fix/lid.{key}="));
+    let kept: Vec<String> = before
+        .into_iter()
+        .filter(|line| !purged.iter().any(|setting| line.starts_with(setting)))
+        .collect();
+    assert_eq!(settings().await, kept);
+}
+
+#[tokio::test]
+async fn a_branch_keeps_settings_that_are_too_long_to_copy() {
+    use crate::actions::{Context, git_actions};
+    use crate::protocol::BranchAtCommit;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let context = Context {
+        cancel: &Cancel::new(),
+        output: &crate::output::ActionOutput::new(),
+    };
+    git(&main.path, &["branch", "--track", "fix/lid", "main"]).await;
+    let config = home.path("main/.git/config");
+    let longer_than_an_argument = "x".repeat(2 * 1024 * 1024);
+    let described = format!(
+        "{}[branch \"fix/lid\"]\n\tdescription = {longer_than_an_argument}\n\trebase = true\n",
+        fs::read_to_string(&config).unwrap()
+    );
+    fs::write(&config, described).unwrap();
+    let settings = || git(&main.path, &["config", "--local", "--list"]);
+    let before = settings().await;
+    let branch = BranchAtCommit {
+        name: "fix/lid".into(),
+        sha: git(&main.path, &["rev-parse", "main"]).await,
+    };
+    git_actions::delete_branches(&main, &[branch], &context)
+        .await
+        .unwrap();
+    let deleted = deleted_ref(&main, "fix/lid").await;
+    git_actions::restore_branch(&main, &deleted, &context)
+        .await
+        .unwrap();
+    assert!(settings().await == before);
+}
+
+async fn deleted_ref(location: &CheckoutLocation, name: &str) -> String {
+    let status = read_git_status(location).await.unwrap();
+
+    status
+        .deleted_branches
+        .items
+        .iter()
+        .find(|branch| branch.r#ref.ends_with(&format!("/{name}")))
+        .unwrap()
+        .r#ref
+        .clone()
+}
+
+#[tokio::test]
 async fn cleanup_requires_the_reviewed_branch_and_commit_and_keeps_its_work_recoverable() {
     use crate::actions::{Context, git_actions, worktree};
     use crate::protocol::{ActionOutcome, ActionResult, BranchAtCommit, SkipReason, skipped};
