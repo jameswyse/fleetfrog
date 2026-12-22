@@ -91,6 +91,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Stepping through every match.** The session reader steps through the first 50 matches in a session. Load the next page of matches when someone reaches the last one.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
+- **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 
 ## Networking and platforms
 

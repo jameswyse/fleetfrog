@@ -66,9 +66,16 @@ export const defaultSessionsView: SessionsView = {
   hiddenColumns: ["active"],
 };
 
-export const tokenColumns = ["input", "cacheRead", "cacheWrite", "output", "reasoning"] as const;
-export type TokenColumn = (typeof tokenColumns)[number];
-export const UsageView = Schema.Struct({ columns: Schema.Array(Schema.Literals(tokenColumns)) });
+export const usageColumns = [
+  "input",
+  "cacheRead",
+  "cacheWrite",
+  "output",
+  "reasoning",
+  "cacheSaving",
+] as const;
+export type UsageColumn = (typeof usageColumns)[number];
+export const UsageView = Schema.Struct({ columns: Schema.Array(Schema.Literals(usageColumns)) });
 export type UsageView = typeof UsageView.Type;
 export const defaultUsageView: UsageView = { columns: [] };
 

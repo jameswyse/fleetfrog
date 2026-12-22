@@ -11,7 +11,7 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { defaultUsageView, tokenColumns } from "@fleetfrog/protocol/domain/preferences";
+import { defaultUsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -20,14 +20,25 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { SaveState } from "../settings/SaveState.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { UsageChart } from "./UsageChart.ts";
-import { agentName, compactNumber, describeDays, share, wholeNumber } from "./usageLabels.ts";
+import {
+  agentName,
+  amountText,
+  describeDays,
+  describeUnpriced,
+  shortMoney,
+  percent,
+  shareText,
+} from "./usageLabels.ts";
 import { UsageTable } from "./UsageTable.ts";
 import { UsageToolbar } from "./UsageToolbar.ts";
 import {
+  amountOf,
   assignColors,
   defaultGrouping,
+  defaultMeasure,
   defaultRange,
   groupingAfter,
+  UsageMeasure,
   UsagePeriod,
   UsageRange,
   UsageSort,
@@ -44,14 +55,15 @@ const GroupId = Schema.NullOr(Schema.String);
 const Message = UiSchema.TaggedEnum({
   ChoseRange: { range: UsageRange },
   Grouped: { by: UsageGrouping },
+  Measured: { measure: UsageMeasure },
   Filtered: { name: FilterName, id: Schema.UndefinedOr(GroupId) },
   ClearedFilters: {},
   Drilled: { by: UsageGrouping, id: GroupId },
-  Sorted: { sort: UsageSort },
+  Sorted: { sort: UsageSort, ascending: Schema.Boolean },
   Pointed: { position: Schema.NullOr(Schema.Number) },
   Received: { period: UsagePeriod },
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
-  ChoseColumns: { columns: Schema.Array(Schema.Literals(tokenColumns)) },
+  ChoseColumns: { columns: Schema.Array(Schema.Literals(usageColumns)) },
   FinishedSave: { state: SaveState },
   Retried: {},
 });
@@ -83,9 +95,12 @@ function periodOf(route: UsageRoute) {
   return { range: route.search.range ?? defaultRange, ...chosenDays(route) };
 }
 
-function sortOf({ search: { by = defaultGrouping, sort, order } }: UsageRoute) {
+function sortOf(
+  { search: { by = defaultGrouping, sort, order } }: UsageRoute,
+  measure: UsageMeasure,
+) {
   return {
-    sort: sort ?? (by === "day" ? "name" : "tokens"),
+    sort: sort ?? (by === "day" ? "name" : measure),
     ascending: order === "ascending",
   } as const;
 }
@@ -171,6 +186,20 @@ export const UsageView = Html.component({
           order: undefined,
         }),
       ),
+    Measured: ($, { measure }) => {
+      const { route } = $.props;
+      const sorting = route.search.sort;
+
+      return $.run(
+        patch(route, {
+          measure: measure === defaultMeasure ? undefined : measure,
+          ...((sorting === "cost" || sorting === "tokens") && {
+            sort: undefined,
+            order: undefined,
+          }),
+        }),
+      );
+    },
     Filtered: ($, { name, id }) =>
       $.model.menu === null
         ? $.run(patch($.props.route, filterPatch(name, id)), focusFilter)
@@ -196,18 +225,17 @@ export const UsageView = Html.component({
         focusFilter,
       );
     },
-    Sorted: ($, { sort }) => {
-      const { route } = $.props;
-      const current = sortOf(route);
-      const ascending = current.sort === sort ? !current.ascending : sort === "name";
-
-      return $.run(patch(route, { sort, order: ascending ? "ascending" : undefined }));
-    },
+    Sorted: ($, { sort, ascending }) =>
+      $.run(patch($.props.route, { sort, order: ascending ? "ascending" : undefined })),
     Pointed: ($, { position }) => $.evolve({ cursor: position }),
     Received: ($, { period }) =>
       $.evolve({
         colored: period.by,
-        colors: assignColors(period.by === $.model.colored ? $.model.colors : [], period),
+        colors: assignColors(
+          period.by === $.model.colored ? $.model.colors : [],
+          period,
+          $.props.route.search.measure ?? defaultMeasure,
+        ),
       }),
     ToggledMenu: ($, { menu, open }) =>
       $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
@@ -297,7 +325,10 @@ export const UsageView = Html.component({
 
     const { total, agents, uncounted } = period;
     const tokens = totalTokens(total);
-    const colors = assignColors(period.by === colored ? held : [], period);
+    const measure = total.cost === null ? "tokens" : (route.search.measure ?? defaultMeasure);
+    const colors = assignColors(period.by === colored ? held : [], period, measure);
+    const all = amountOf(measure, total).value;
+    const sorting = sortOf(route, measure);
 
     const drillable =
       period.by === "day" ? period.from !== period.to : filters[period.by] === undefined;
@@ -305,7 +336,9 @@ export const UsageView = Html.component({
     const counting = h.p
       .attr("role", "status")
       .class("text-[0.8125rem] text-ink-muted empty:hidden")
-      .children(uncounted > 0 && `Still counting ${plural(uncounted, "session")}.`);
+      .children(
+        uncounted > 0 && `Still counting ${plural(uncounted, "session")}. Totals may change.`,
+      );
 
     if (tokens === 0) {
       return page.children(
@@ -343,12 +376,40 @@ export const UsageView = Html.component({
               h.div
                 .class("flex flex-col justify-center gap-4 lg:border-e lg:border-line lg:pe-7")
                 .children(
-                  h.div.children(
-                    h.p.class("font-medium text-ink-muted").children("Total tokens"),
+                  h.div.class("space-y-2").children(
+                    h.div
+                      .attrs({ role: "group", "aria-label": "Show in chart" })
+                      .class("-mx-3 grid gap-1")
+                      .children(
+                        UsageMeasure.literals.map((option) =>
+                          h.button
+                            .key(option)
+                            .attrs({
+                              type: "button",
+                              "aria-pressed": option === measure ? "true" : "false",
+                              title: amountText(option, amountOf(option, total), "whole"),
+                            })
+                            .disabled(option === "cost" && total.cost === null)
+                            .on("click", Message.Measured({ measure: option }))
+                            .class(
+                              "flex items-baseline justify-between gap-2 rounded-lg px-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
+                            )
+                            .children(
+                              h.span
+                                .class("text-[0.9375rem] font-semibold")
+                                .children(option === "cost" ? "Estimated cost" : "Tokens"),
+                              h.span
+                                .class("text-2xl font-semibold tracking-tight tabular-nums")
+                                .children(amountText(option, amountOf(option, total), "compact")),
+                            ),
+                        ),
+                      ),
                     h.p
-                      .class("text-4xl font-semibold tracking-tight tabular-nums")
-                      .attr("title", wholeNumber.format(tokens))
-                      .children(compactNumber.format(tokens)),
+                      .class("text-[0.8125rem] text-ink-muted")
+                      .children(
+                        "Cost is in US dollars at API list prices.",
+                        total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
+                      ),
                     counting,
                   ),
                   h.ul.class("grid gap-1").children(
@@ -365,10 +426,10 @@ export const UsageView = Html.component({
                             ),
                           h.span
                             .class("font-semibold tabular-nums")
-                            .children(compactNumber.format(totalTokens(agent))),
+                            .children(amountText(measure, amountOf(measure, agent), "compact")),
                           h.span
                             .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
-                            .children(share.format(totalTokens(agent) / tokens)),
+                            .children(shareText(amountOf(measure, agent), all)),
                         ),
                     ),
                   ),
@@ -377,14 +438,19 @@ export const UsageView = Html.component({
                       "flex justify-between gap-2 border-t border-line pt-3 text-[0.8125rem] text-ink-muted",
                     )
                     .children(
-                      "Read from cache",
+                      measure === "cost" ? "Saved by caching" : "Read from cache",
                       h.span
                         .class("font-semibold text-ink tabular-nums")
-                        .children(share.format(total.cacheRead / tokens)),
+                        .children(
+                          measure === "cost"
+                            ? shortMoney(total.cacheSaving ?? 0)
+                            : percent.format(total.cacheRead / tokens),
+                        ),
                     ),
                 ),
               UsageChart(h, {
                 period,
+                measure,
                 names,
                 colors,
                 cursor,
@@ -393,11 +459,16 @@ export const UsageView = Html.component({
             ),
           UsageTable(h, {
             period,
+            measure,
             names,
             colors,
             columns,
-            ...sortOf(route),
-            onSort: (sort) => Message.Sorted({ sort }),
+            ...sorting,
+            onSort: (sort) =>
+              Message.Sorted({
+                sort,
+                ascending: sort === sorting.sort ? !sorting.ascending : sort === "name",
+              }),
             onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
           }),
         ),

@@ -1,12 +1,17 @@
-import type { Counts, Usage } from "@fleetfrog/protocol/domain/history";
+import { promptStep } from "./prices.ts";
+
+import type { Counts, Speed, Usage } from "@fleetfrog/protocol/domain/history";
 
 export interface ModelResponse {
   readonly key: string | null;
   readonly at: string | null;
   readonly model: string | null;
+  readonly speed: Speed | null;
+  readonly promptOver: number;
   readonly input: number;
   readonly cacheRead: number | null;
   readonly cacheWrite: number;
+  readonly cacheWriteHour: number;
   readonly output: number;
   readonly reasoning: number | null;
 }
@@ -20,12 +25,12 @@ function highest(left: number | null, right: number | null) {
 function claudeResponses(reports: readonly Usage[]) {
   const merged = new Map<
     string,
-    { report: Pick<Usage, "at" | "model">; counts: ClaudeCounts; reports: number }
+    { report: Pick<ModelResponse, "at" | "model" | "speed">; counts: ClaudeCounts; reports: number }
   >();
 
   let unusable = 0;
 
-  for (const { at, model, request, claude } of reports) {
+  for (const { at, model, speed = null, request, claude } of reports) {
     if (!claude || (claude.message === null && request === null)) {
       unusable++;
       continue;
@@ -35,13 +40,23 @@ function claudeResponses(reports: readonly Usage[]) {
     const prior = merged.get(key);
 
     merged.set(key, {
-      report: prior ? { at: prior.report.at, model: prior.report.model ?? model } : { at, model },
+      report: prior
+        ? {
+            at: prior.report.at,
+            model: prior.report.model ?? model,
+            speed: prior.report.speed ?? speed,
+          }
+        : { at, model, speed },
       counts: prior
         ? {
             ...claude,
             uncached: highest(claude.uncached, prior.counts.uncached),
             cached: highest(claude.cached, prior.counts.cached),
             cacheWrite: highest(claude.cacheWrite, prior.counts.cacheWrite),
+            cacheWriteHour: highest(
+              claude.cacheWriteHour ?? null,
+              prior.counts.cacheWriteHour ?? null,
+            ),
             output: highest(claude.output, prior.counts.output),
             reasoning: highest(claude.reasoning, prior.counts.reasoning),
           }
@@ -53,19 +68,28 @@ function claudeResponses(reports: readonly Usage[]) {
   const responses: ModelResponse[] = [];
 
   for (const [key, { report, counts, reports: merges }] of merged) {
-    const { uncached, cached, cacheWrite, output, reasoning } = counts;
+    const { uncached, cached, output, reasoning } = counts;
+    const cacheWrite = counts.cacheWrite ?? 0;
 
     if (uncached === null || output === null) {
       unusable += merges;
       continue;
     }
 
+    const prompt = uncached + (cached ?? 0) + cacheWrite;
+
+    if (prompt === 0 && output === 0) {
+      continue;
+    }
+
     responses.push({
       key,
       ...report,
+      promptOver: promptStep(prompt),
       input: uncached,
       cacheRead: cached,
-      cacheWrite: cacheWrite ?? 0,
+      cacheWrite,
+      cacheWriteHour: Math.min(cacheWrite, counts.cacheWriteHour ?? 0),
       output,
       reasoning,
     });
@@ -87,6 +111,7 @@ function chargeFor({ last, total }: { last: Counts | null; total: Counts }, prio
     input: total.input - prior.input,
     output: total.output - prior.output,
     cached: rise(total.cached, prior.cached),
+    cacheWrite: rise(total.cacheWrite ?? null, prior.cacheWrite ?? null),
     reasoning: rise(total.reasoning, prior.reasoning),
   };
 }
@@ -97,7 +122,7 @@ function codexResponses(reports: readonly Usage[]) {
   let prior: Counts | null = null;
   let unusable = 0;
 
-  for (const { at, model, turn, last, total } of reports) {
+  for (const { at, model, speed = null, turn, last, total } of reports) {
     if (total === null) {
       unusable++;
       continue;
@@ -120,13 +145,19 @@ function codexResponses(reports: readonly Usage[]) {
       continue;
     }
 
+    const alone = last?.input === charge.input && last.output === charge.output;
+    const cacheWrite = charge.cacheWrite ?? 0;
+
     responses.push({
       key,
       at,
-      model: last?.input === charge.input && last.output === charge.output ? model : null,
-      input: Math.max(0, charge.input - (charge.cached ?? 0)),
+      model: alone ? model : null,
+      speed: alone ? speed : null,
+      promptOver: alone ? promptStep(charge.input) : 0,
+      input: Math.max(0, charge.input - (charge.cached ?? 0) - cacheWrite),
       cacheRead: charge.cached,
-      cacheWrite: 0,
+      cacheWrite,
+      cacheWriteHour: 0,
       output: charge.output,
       reasoning: charge.reasoning,
     });

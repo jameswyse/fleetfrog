@@ -291,7 +291,7 @@ export const operations = [
   operation(
     "history-usage",
     [],
-    "Show tokens used in permitted sessions between two days, both included. Defaults to the last 30 days in this computer's time zone, grouped by project. Set by to project, machine, model, agent or day, and filter by project ID, machine ID, model or agent. Input excludes cacheRead and cacheWrite. Output includes reasoning. A response copied into a forked session counts once. A null id means the project or model is unknown. Totals can still rise while uncounted, the number of sessions waiting to be counted, is above zero.",
+    "Show tokens used in permitted sessions between two days, both included. Defaults to the last 30 days in this computer's time zone, grouped by project. Set by to project, machine, model, agent or day, and filter by project ID, machine ID, model or agent. Input excludes cacheRead and cacheWrite. Output includes reasoning. A response copied into a forked session counts once. Cost and cacheSaving are estimates in US dollars at API list prices, not charges. Tokens without a known price are counted in unpriced and left out of cost, which is null when nothing has a price. A null id means the project or model is unknown. Totals can still rise while uncounted, the number of sessions waiting to be counted, is above zero.",
     Schema.Struct({
       ...UsageFilters.fields,
       from: Schema.optionalKey(UsageRead.fields.from),

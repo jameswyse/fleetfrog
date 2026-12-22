@@ -55,30 +55,44 @@ export const UsageRead = Schema.Struct({
 });
 export type UsageRead = typeof UsageRead.Type;
 
-const Tokens = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const Amount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const TokenCounts = Schema.Struct({
-  input: Tokens,
-  cacheRead: Tokens,
-  cacheWrite: Tokens,
-  output: Tokens,
-  reasoning: Schema.NullOr(Tokens),
+  input: Amount,
+  cacheRead: Amount,
+  cacheWrite: Amount,
+  output: Amount,
+  reasoning: Schema.NullOr(Amount),
 });
 export type TokenCounts = typeof TokenCounts.Type;
 
-export const UsageGroup = Schema.Struct({
-  id: Schema.NullOr(Schema.String),
+const UsageTotal = Schema.Struct({
   sessions: Count,
   ...TokenCounts.fields,
+  cost: Schema.NullOr(Amount),
+  cacheSaving: Schema.NullOr(Schema.Finite),
+  unpriced: Amount,
+});
+export type UsageTotal = typeof UsageTotal.Type;
+
+export const UsageGroup = Schema.Struct({
+  id: Schema.NullOr(Schema.String),
+  ...UsageTotal.fields,
 });
 export type UsageGroup = typeof UsageGroup.Type;
 
 export const UsageReport = Schema.Struct({
-  total: Schema.Struct({ sessions: Count, ...TokenCounts.fields }),
+  total: UsageTotal,
   agents: Schema.Array(UsageGroup),
   groups: Schema.Array(UsageGroup),
   series: Schema.Array(
-    Schema.Struct({ start: Schema.String, id: Schema.NullOr(Schema.String), tokens: Tokens }),
+    Schema.Struct({
+      start: Schema.String,
+      id: Schema.NullOr(Schema.String),
+      tokens: Amount,
+      cost: Schema.NullOr(Amount),
+      unpriced: Amount,
+    }),
   ),
   uncounted: Count,
 });

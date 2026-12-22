@@ -6,7 +6,7 @@ import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { SessionPeriod, StartDate } from "#/features/sessions/sessionDates.ts";
-import { UsageRange, UsageSort } from "#/features/usage/usageView.ts";
+import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { BodyWindow, HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -104,6 +104,7 @@ export const AppRoute = Route.union({
   Usage: Route.make("/usage", {
     search: {
       by: Schema.optionalKey(UsageGrouping),
+      measure: Schema.optionalKey(UsageMeasure),
       range: Schema.optionalKey(UsageRange),
       from: Schema.optionalKey(CalendarDay),
       to: Schema.optionalKey(CalendarDay),
