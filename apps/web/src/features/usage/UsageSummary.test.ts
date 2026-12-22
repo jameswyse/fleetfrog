@@ -79,27 +79,35 @@ test(
   ),
 );
 
-test(
-  "a failed refresh keeps the last figures and says they may be out of date",
-  testEffect(() =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
-      const { layer, usage, refuse } = yield* testSessionHub;
-      yield* Ref.set(usage, usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }));
+const unavailable = "Unable to load the latest usage.";
 
-      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
-        Effect.provide(yield* Layer.build(layer)),
-      );
+for (const [state, report, kept] of [
+  ["figures", usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }), "$12.50"],
+  ["heading while sessions are counted", { ...usageCosting({}), uncounted: 1 }, "Usage"],
+  ["heading with nothing used", usageCosting({}), "Usage"],
+] as const) {
+  test(
+    `a failed refresh says so and shows the ${state}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+        const { layer, usage, refuse } = yield* testSessionHub;
+        yield* Ref.set(usage, report);
 
-      const warning = Locator.text("Unable to load the latest usage.");
-      yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
-      assert.equal(play.root.query(warning), undefined);
+        const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+          Effect.provide(yield* Layer.build(layer)),
+        );
 
-      yield* refuse;
-      yield* TestClock.adjust("1 minute");
-      yield* TestHost.settle;
-      assert(play.root.query(warning));
-      assert(play.root.all(Locator.text("$12.50", { exact: true })).length > 0);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        yield* TestHost.settle;
+        assert.equal(play.root.query(Locator.text(unavailable)), undefined);
+
+        yield* refuse;
+        yield* TestClock.adjust("1 minute");
+        yield* TestHost.settle;
+        assert(play.root.query(Locator.text(unavailable)));
+        assert.equal(play.root.query(Locator.text("Still counting")), undefined);
+        assert(play.root.all(Locator.text(kept, { exact: true })).length > 0);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

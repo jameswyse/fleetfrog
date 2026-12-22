@@ -59,7 +59,7 @@ export function CostCell<M>(
   if (costs === null || cost === undefined) {
     return h.span
       .key("cost")
-      .class(overviewCell + "text-ink-muted @max-machines:hidden")
+      .class(overviewCell + "text-ink-muted @max-machines:sr-only")
       .children(
         costs !== null && [
           h.span.attr("aria-hidden", "true").children("–"),
