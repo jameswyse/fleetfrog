@@ -96,7 +96,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 Sources beyond the files agents write, to fill in what those files leave out. Look at them together, because each needs an account or a token, and the same answers about where credentials live, who can see the result and how it's matched to a session, project or machine.
 
 - **Provider accounts.** Usage and billing from OpenAI, Anthropic, xAI and Fireworks, to compare the estimated cost with what was charged and to cover work done away from a paired machine. These report totals by day, key or model, so they can't all be tied to a session.
-- **Cursor's agent.** T3 Code calls it Grok Build. Its local transcripts hold text and tool inputs, without models, tokens or message times, and sessions run through T3 Code leave only a short description. Its usage is in the Cursor account.
+- **Older Grok Build usage.** Grok Build, which replaced Cursor, records each session's models and tokens on the machine only since October 2026. Anything earlier is in the Cursor account.
 - **T3 Code.** Thread titles, and which thread started another, through its MCP server or command line. Never its database.
 - **Jev.** Its API could label or summarise sessions, beside the uses under [Tidying with Jev](#tidying-with-jev).
 
