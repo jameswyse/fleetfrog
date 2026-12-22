@@ -29,7 +29,7 @@ A project brings together its repositories, links and sessions, whichever machin
 
 ### Sessions
 
-Browse and search Codex and Claude Code sessions from all your machines, then read a whole conversation with its tool calls. Your agents can read the same history from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+Browse and search Codex and Claude Code sessions from all your machines, then read the conversation with its tool calls. You can also let your agents read them from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">
@@ -38,7 +38,7 @@ Browse and search Codex and Claude Code sessions from all your machines, then re
 
 ### Usage
 
-What the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude and Codex plan you've used.
+An estimate of what the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude and Codex plan you've used.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
