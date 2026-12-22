@@ -204,6 +204,15 @@
     text-wrap: pretty;
   }
 
+  .feature-title {
+    font-family: var(--font-display);
+    font-size: clamp(1.625rem, 3.5vw, 2.125rem);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
   .text-link {
     color: var(--frog);
     font-weight: 500;
