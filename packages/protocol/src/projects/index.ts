@@ -13,4 +13,5 @@ export {
   ProjectSnapshot,
   SavedLink,
 } from "./projectSnapshot.ts";
+export { VisibleMachine } from "./visibleMachine.ts";
 export { linkedFolders, locateProjects, ProjectClue } from "./locateProjects.ts";

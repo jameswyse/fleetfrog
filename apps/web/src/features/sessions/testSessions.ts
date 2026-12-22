@@ -167,6 +167,7 @@ export const testSessionHub = Effect.gen(function* () {
   const handlers = ClientRpcs.toLayer(
     ClientRpcs.of({
       ReadProjects: unexpected,
+      ReadMachines: unexpected,
       WatchProjects: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       Create: unexpected,
       Rename: unexpected,

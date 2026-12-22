@@ -15,6 +15,7 @@ import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
+import { visibleMachines } from "../projects/visibleMachines.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
 
@@ -59,6 +60,14 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
     const changes = yield* PubSub.unbounded<UserId>();
     const notify = (owner: UserId) => PubSub.publish(changes, owner);
 
+    const read = Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+      const saved = yield* store.list(caller.owner);
+      const fleet = yield* feed.current;
+
+      return { fleet, snapshot: projectSnapshot(saved, fleet, yield* caller.projects) };
+    }).pipe(rpcStorage);
+
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
       const caller = yield* CurrentCaller;
 
@@ -83,14 +92,9 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       );
 
     return ProjectRpcs.of({
-      ReadProjects: () =>
-        Effect.gen(function* () {
-          const caller = yield* CurrentCaller;
-          const saved = yield* store.list(caller.owner);
-          const fleet = yield* feed.current;
-
-          return projectSnapshot(saved, fleet, yield* caller.projects);
-        }).pipe(rpcStorage),
+      ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
+      ReadMachines: () =>
+        read.pipe(Effect.map(({ fleet, snapshot }) => visibleMachines(fleet, snapshot))),
       WatchProjects: () =>
         Stream.unwrap(
           Effect.gen(function* () {
