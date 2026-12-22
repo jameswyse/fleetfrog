@@ -5,12 +5,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
-import {
-  namedProject,
-  overviewRoute,
-  sessionsRoute,
-  type ProjectsRoute,
-} from "./projectSelection.ts";
+import { namedProject, overviewRoute, type ProjectsRoute } from "./projectSelection.ts";
 import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { ProjectsOverview } from "./ProjectsOverview.ts";
 import { ReferenceEditor } from "./ReferenceEditor.ts";
@@ -20,7 +15,7 @@ import { RepositoryPicker } from "./RepositoryPicker.ts";
 export function projectChildren(model: Model, route: ProjectsRoute, snapshot: Snapshot | null) {
   const { page, target } = model;
   const overview = overviewRoute(model, route);
-  const projectId = sessionsRoute(route) === null ? namedProject(route) : null;
+  const projectId = namedProject(route);
 
   const blocked = locked(model);
   const common = { snapshot, blocked };

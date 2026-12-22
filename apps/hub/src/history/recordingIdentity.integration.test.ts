@@ -56,7 +56,7 @@ test(
     Effect.gen(function* () {
       const { client, project, session, recorded } = yield* sharedSessionId;
 
-      const listed = yield* client("Sessions", { project });
+      const listed = yield* client("Sessions", { projects: [project] });
       assert.equal(listed.sessions.length, 2);
       assert.match(
         listed.sessions.find((item) => item.session === recorded),

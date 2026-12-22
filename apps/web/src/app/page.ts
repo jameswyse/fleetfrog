@@ -6,8 +6,9 @@ import { RunningPage } from "#/features/activity/RunningPage.ts";
 import { ArchivePage } from "#/features/cleanup/ArchivePage.ts";
 import { TrashPage } from "#/features/cleanup/TrashPage.ts";
 import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
-import { History } from "#/features/history/History.ts";
+import { SessionAccess } from "#/features/history/SessionAccess.ts";
 import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
+import { SessionsPage, type SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
 import { AuthenticationSettings } from "#/features/settings/access/AuthenticationSettings.ts";
 import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
 import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
@@ -53,6 +54,11 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
           }),
         );
 
+  const sessions = (route: typeof SessionsPageRoute.Type) =>
+    owner === null
+      ? null
+      : SessionsPage(h, { key: `${revision}:sessions`, props: { owner, route } });
+
   return AppRoute.match(current, {
     Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
     Account: (route) => AccountPage(h, { key, props: { route } }),
@@ -71,8 +77,11 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
 
     Projects: projects,
     Project: projects,
-    History: (route) =>
-      owner === null ? null : h.div(History(h, { key, props: { owner, route } })),
+    Sessions: sessions,
+    Session: sessions,
+    SessionAccess: () =>
+      owner === null ? null : h.div(SessionAccess(h, { key, props: { owner } })),
+    History: () => null,
     Usage: (route) =>
       owner === null
         ? null

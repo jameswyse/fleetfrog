@@ -25,19 +25,8 @@ export function namedProject(route: ProjectsRoute) {
   return route._tag === "Project" ? route.params.projectId : null;
 }
 
-export function sessionsRoute(route: ProjectsRoute) {
-  return route._tag === "Project" && route.search.view !== undefined ? route : null;
-}
-
 export function openProject(projectId: string) {
   return Router.push(AppRoute, AppRoute.Project({ params: { projectId } })).pipe(Command.asNoop);
-}
-
-export function openSessions(projectId: string) {
-  return Router.push(
-    AppRoute,
-    AppRoute.Project({ params: { projectId }, search: { view: "sessions", list: projectId } }),
-  ).pipe(Command.asNoop);
 }
 
 export function leaveProject(overview: OverviewRoute) {

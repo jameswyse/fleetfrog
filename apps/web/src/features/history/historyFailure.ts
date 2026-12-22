@@ -19,6 +19,7 @@ export function historyFailure(error: ClientError): typeof HistoryFailure.Type {
       return "Conflict";
     case "ConnectionFailed":
     case "ProjectsUnavailable":
+    case "SearchTimeout":
     case "StorageUnavailable":
     case "ProjectNotVisible":
       return "Unavailable";

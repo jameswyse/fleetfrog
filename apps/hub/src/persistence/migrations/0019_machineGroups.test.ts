@@ -8,6 +8,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   defaultFleetView,
   defaultProjectsView,
+  defaultSessionsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -56,6 +57,7 @@ test(
         blurPersonal: true,
         fleet: defaultFleetView,
         projects: defaultProjectsView,
+        sessions: defaultSessionsView,
         usage: defaultUsageView,
       };
 

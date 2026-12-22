@@ -16,6 +16,7 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
 import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
@@ -200,10 +201,10 @@ export const ProjectsOverview = Html.component({
         .class("mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8")
         .children(
           OverviewToolbar(h, {
-            kind: "project",
             groups: {
               choices,
               saved: groups.length > 0,
+              shown: view.grouped,
               selection,
               folded,
               onFold: (value) => Message.Folded({ folded: value }),
@@ -212,11 +213,12 @@ export const ProjectsOverview = Html.component({
             },
             search: {
               inputRef: searchRef,
+              label: "Search projects",
               value: search,
               onSearch: (text) => Message.Searched({ search: text }),
               onClear: Message.ClearedSearch(),
             },
-            filter: {
+            filterMenu: overviewFilterMenu(h, {
               legend: "Show projects with",
               filters: ProjectFilter.literals.map((value) => ({
                 value,
@@ -227,15 +229,16 @@ export const ProjectsOverview = Html.component({
               open: menu === "filter",
               onOpenChange: toggleMenu("filter"),
               onChange: (next) => Message.Filtered({ filters: next }),
-            },
-            view: {
+            }),
+            viewMenu: overviewViewMenu(h, {
               view,
+              hasGroups: groups.length > 0,
               defaultView: defaultProjectsView,
               columns: overviewColumns,
               open: menu === "view",
               onOpenChange: toggleMenu("view"),
               onChange: changeView,
-            },
+            }),
             several,
             add: h.button
               .attr("type", "button")

@@ -41,7 +41,7 @@ const button = (name: string) => HtmlLocator.role("button", { name });
 const nameField = HtmlLocator.role("textbox", { name: "Client name" });
 const selected = HtmlLocator.role("radio", { name: "Selected projects only" });
 const orchard = HtmlLocator.role("checkbox", { name: /Orchard/ });
-const history = HtmlLocator.role("checkbox", { name: "Allow history access" });
+const history = HtmlLocator.role("checkbox", { name: "Allow reading sessions" });
 const tokenField = HtmlLocator.role("textbox", { name: "Reader token" });
 
 test("a new connection needs a name and an explicit selection, and only reveals its token on request", () => {
@@ -73,7 +73,7 @@ test("a new connection needs a name and an explicit selection, and only reveals 
     .change(orchard, { checked: true })
     .click(button("Review access"))
     .resolve(focusEditor, { found: true });
-  assert(scene.query(Locator.text("Read only · History off")));
+  assert(scene.query(Locator.text("Read only · Can’t read sessions")));
   assert(scene.query(Locator.text("Orchard")));
   scene.click(button("Create token")).expectExact(
     SaveAccess.make({

@@ -78,7 +78,17 @@ function traceHub(otlp: Tracer.Tracer) {
   });
 }
 
-const reads = new Set(["Sessions", "Session", "Search", "Usage"]);
+const reads = new Set([
+  "Sessions",
+  "SessionCounts",
+  "Outline",
+  "Conversation",
+  "Event",
+  "Search",
+  "Usage",
+  "Session",
+]);
+
 const outcomes = new Set(["Denied", "Held", "Invalid", "Conflict", "Unavailable"]);
 
 function optedIn(span: OtlpTracer.ScopeSpan["spans"][number]) {

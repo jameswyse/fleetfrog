@@ -336,7 +336,9 @@ export const UsageView = Html.component({
     const counting = h.p
       .attr("role", "status")
       .class("text-[0.8125rem] text-ink-muted empty:hidden")
-      .children(uncounted > 0 && `Still counting ${plural(uncounted, "session")}.`);
+      .children(
+        uncounted > 0 && `Still counting ${plural(uncounted, "session")}. Totals may change.`,
+      );
 
     if (tokens === 0) {
       return page.children(

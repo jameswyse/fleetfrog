@@ -118,8 +118,8 @@ test(
       const hub = yield* finishedImport;
       const { session, client, destination, project } = hub;
 
-      assert.deepEqual((yield* client("Sessions", { project })).sessions, []);
-      assert.match((yield* client("Sessions", { project: destination })).sessions, [
+      assert.deepEqual((yield* client("Sessions", { projects: [project] })).sessions, []);
+      assert.match((yield* client("Sessions", { projects: [destination] })).sessions, [
         { session, project: destination, folder },
       ]);
       const query = { text: "Pump ready" };

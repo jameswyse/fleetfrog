@@ -10,7 +10,7 @@ export interface SessionSummary {
   readonly reply: string | null;
 }
 
-const excerptLength = 180;
+export const excerptLength = 180;
 
 const setupTags = [
   "environment_context",
@@ -58,7 +58,7 @@ function withoutSetup(body: string) {
     const end = rest.indexOf(closing);
 
     if (end === -1) {
-      return "";
+      return instructionFile.test(rest) ? "" : rest.trimEnd();
     }
 
     rest = rest.slice(end + closing.length).trimStart();
@@ -79,9 +79,13 @@ function excerpt(body: string) {
   return String.isEmpty(start) ? null : Array.from(start).slice(0, excerptLength).join("");
 }
 
+export function promptExcerpt(body: string) {
+  return excerpt(withoutSetup(body));
+}
+
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
-function readTime(at: string | null) {
+export function readTime(at: string | null) {
   return at !== null && isoTimestamp.test(at)
     ? Option.getOrNull(Option.map(DateTime.make(at), DateTime.formatIso))
     : null;

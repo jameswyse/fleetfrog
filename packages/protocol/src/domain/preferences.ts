@@ -45,6 +45,27 @@ export const defaultProjectsView: ProjectsView = {
   compact: true,
 };
 
+export const sessionColumns = [
+  "project",
+  "machine",
+  "agent",
+  "prompts",
+  "active",
+  "started",
+] as const;
+export type SessionColumn = (typeof sessionColumns)[number];
+
+export const SessionsView = Schema.Struct({
+  compact: Schema.Boolean,
+  hiddenColumns: Schema.Array(Schema.Literals(sessionColumns)),
+});
+export type SessionsView = typeof SessionsView.Type;
+
+export const defaultSessionsView: SessionsView = {
+  compact: false,
+  hiddenColumns: ["active"],
+};
+
 export const usageColumns = [
   "input",
   "cacheRead",
@@ -63,6 +84,7 @@ export const Preferences = Schema.Struct({
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
   projects: ProjectsView,
+  sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
   usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
 });
 export type Preferences = typeof Preferences.Type;
@@ -72,5 +94,6 @@ export const defaultPreferences: Preferences = {
   blurPersonal: false,
   fleet: defaultFleetView,
   projects: defaultProjectsView,
+  sessions: defaultSessionsView,
   usage: defaultUsageView,
 };

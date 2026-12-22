@@ -16,6 +16,7 @@ import {
   EditRejection,
   InvalidSelection,
   ProjectsUnavailable,
+  SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
@@ -34,6 +35,7 @@ export const ClientError = Schema.Union([
   EditRejection,
   InvalidSelection,
   ProjectsUnavailable,
+  SearchTimeout,
   StorageUnavailable,
   ConnectionFailed,
 ]);

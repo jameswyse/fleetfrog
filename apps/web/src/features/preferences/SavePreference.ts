@@ -5,6 +5,7 @@ import {
   ColorScheme,
   FleetView,
   ProjectsView,
+  SessionsView,
   UsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 
@@ -16,6 +17,7 @@ export const PreferencePatch = Schema.Union([
   Schema.Struct({ blurPersonal: Schema.Boolean }),
   Schema.Struct({ fleet: FleetView }),
   Schema.Struct({ projects: ProjectsView }),
+  Schema.Struct({ sessions: SessionsView }),
   Schema.Struct({ usage: UsageView }),
 ]);
 export type PreferencePatch = typeof PreferencePatch.Type;

@@ -108,11 +108,13 @@ test(
         Effect.succeed({ ...report(by), uncounted: project === projectId ? 0 : 3 }),
       );
 
-      yield* play.expect(Locator.text("Still counting 3 sessions.")).toExist();
+      yield* play.expect(Locator.text("Still counting 3 sessions. Totals may change.")).toExist();
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Show only swift")).toExist();
       yield* play.expect(button("Remove project filter, Orchard")).toExist();
-      yield* play.expect(Locator.text("Still counting 3 sessions.")).toBeAbsent();
+      yield* play
+        .expect(Locator.text("Still counting 3 sessions. Totals may change."))
+        .toBeAbsent();
       yield* play.expect(button(/^Filter/)).toBeFocused();
 
       history.go(-1);

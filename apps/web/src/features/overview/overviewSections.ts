@@ -11,7 +11,7 @@ export type GroupSelection = typeof ChosenGroup.Type | null;
 export interface GroupChoice {
   readonly selection: GroupSelection;
   readonly label: string;
-  readonly count: number;
+  readonly count: number | null;
 }
 
 interface Grouped {

@@ -21,7 +21,12 @@ export interface OverviewColumn<Column extends string> {
 }
 
 const grid =
-  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)] @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12";
+  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
+
+export const overviewGrids = {
+  even: grid + "@machines:grid-cols-[minmax(12rem,1.7fr)]",
+  wideName: grid + "@machines:grid-cols-[minmax(12rem,3fr)]",
+};
 
 export const overviewCell = "min-w-0 @machines:col-span-1 ";
 
@@ -39,11 +44,22 @@ export function OverviewRow<M>(
     readonly label: string;
     readonly describedBy?: string;
     readonly compact: boolean;
+    readonly grid?: keyof typeof overviewGrids;
     readonly identity: View.Content<M>;
     readonly cells: ReadonlyArray<View.Content<M>>;
   },
 ) {
-  const { id, href, label, describedBy, compact, identity, cells } = options;
+  const {
+    id,
+    href,
+    label,
+    describedBy,
+    compact,
+    grid: columns = "even",
+    identity,
+    cells,
+  } = options;
+
   const cellsId = "row-" + id;
 
   return h.li
@@ -57,7 +73,7 @@ export function OverviewRow<M>(
           "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
         })
         .class(
-          grid +
+          overviewGrids[columns] +
             " group relative items-center text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 " +
             (compact
               ? "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1"
@@ -146,7 +162,7 @@ export function OverviewTable<M, Item, Column extends string>(
     .attrs({ "aria-labelledby": headingId, "data-color": group?.color ?? "none" })
     .class("space-y-1.5")
     .children(
-      h.div.class(grid + " items-center border-x border-transparent").children(
+      h.div.class(overviewGrids.even + " items-center border-x border-transparent").children(
         h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
           group !== null && groupIcon(h, group, "size-4.5"),
           h.h2
