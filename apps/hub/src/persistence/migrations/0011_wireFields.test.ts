@@ -188,7 +188,7 @@ test(
         trash: [{ worktrees: [], originalPath: path }, { worktrees: [linked] }],
       });
       const checkouts = yield* CheckoutStore;
-      assert.match(yield* checkouts.all, [
+      assert.match(yield* checkouts.onMachine(machine), [
         {
           checkout: {
             originUrl: null,

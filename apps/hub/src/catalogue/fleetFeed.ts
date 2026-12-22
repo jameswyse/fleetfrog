@@ -1,4 +1,5 @@
 import {
+  Array,
   Cache,
   Context,
   Duration,
@@ -27,7 +28,6 @@ export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
-    readonly fresh: Effect.Effect<Fleet, StorageError>;
     readonly current: Effect.Effect<Fleet, StorageError>;
     readonly watch: Stream.Stream<Fleet, StorageError>;
   }
@@ -42,18 +42,24 @@ export class FleetFeed extends Context.Service<
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
 
-      const fresh = Effect.all({
+      const read = Effect.all({
         machines: machines.all,
         groups: groups.all,
-        checkouts: checkouts.all,
         online: sessions.online,
         hubVersion: Effect.succeed(agentUpdates.targetVersion),
         updates: SubscriptionRef.get(agentUpdates.updates),
         polling: SubscriptionRef.get(polling.settings),
         cleanup: SubscriptionRef.get(cleanup.settings),
-      }).pipe(Effect.map(buildFleet));
+      }).pipe(
+        Effect.bind("checkouts", (sources) =>
+          Effect.forEach(sources.machines, ({ id }) => checkouts.onMachine(id), {
+            concurrency: 4,
+          }).pipe(Effect.map(Array.flatten)),
+        ),
+        Effect.map(buildFleet),
+      );
 
-      const cache = yield* Cache.makeWith(() => fresh, {
+      const cache = yield* Cache.makeWith(() => read, {
         capacity: 1,
         timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
       });
@@ -87,7 +93,6 @@ export class FleetFeed extends Context.Service<
       );
 
       return {
-        fresh,
         current,
         invalidate,
         watch: SubscriptionRef.changes(changes).pipe(

@@ -176,7 +176,7 @@ test(
       const machineId = folder.machineId;
 
       const checkouts = yield* CheckoutStore;
-      const [entry] = yield* checkouts.all;
+      const [entry] = yield* checkouts.onMachine(machineId);
       assert(entry);
       assert.equal(entry.checkout.placement._tag, "Repositories");
       assert.deepEqual(entry.checkout.status, { _tag: "Failed", message: "Projects" });
