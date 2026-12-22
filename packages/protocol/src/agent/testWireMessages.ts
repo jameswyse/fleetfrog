@@ -39,7 +39,7 @@ const system = {
   cpu: { model: "fixture", cores: 4 },
   memoryBytes: 8192,
   bootedAt: at,
-  versions: { node: null, git: "2.0.0" },
+  versions: { git: "2.0.0" },
 };
 
 const machines = [

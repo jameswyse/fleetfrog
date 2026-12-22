@@ -653,7 +653,7 @@ export function machineInfo(
       cpu: spec.cpu,
       memoryBytes: spec.memoryGiB * gibibyte,
       bootedAt: DateTime.subtract(now, { days: spec.bootedDaysAgo }),
-      versions: { node: spec.nodeVersion, git: spec.gitVersion },
+      versions: { git: spec.gitVersion },
     },
   };
 }

@@ -81,7 +81,6 @@ export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: M
       ["Last scan", when(h, "status", lastStatusAt)],
       ["Last folder search", when(h, "discovery", lastDiscoveryAt)],
       ["Git", system?.versions.git],
-      ["Node", system?.versions.node],
       [
         "GitHub CLI",
         githubCli._tag === "Unavailable"
