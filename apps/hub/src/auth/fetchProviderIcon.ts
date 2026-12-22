@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Stream } from "effect";
+import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse, type HttpClientError } from "effect/http";
 
 import { iconType, maximumIconBytes } from "./providerIconStore.ts";
@@ -65,18 +65,24 @@ const downloadIcon = Effect.fnUntraced(function* (url: URL) {
   return { data, mediaType };
 });
 
-export const fetchProviderIcon = Effect.fn("fetchProviderIcon")(function* (issuerUrl: string) {
-  const site = new URL("/", issuerUrl);
+export const fetchProviderIcon = Effect.fn("fetchProviderIcon")(
+  function* (issuerUrl: string) {
+    const site = new URL("/", issuerUrl);
 
-  const linked = yield* download(site, "1 MiB").pipe(
-    Effect.map(({ data, url }) => iconLinks(new TextDecoder().decode(data), url)),
-    Effect.option,
-  );
+    const linked = yield* download(site, "1 MiB").pipe(
+      Effect.map(({ data, url }) => iconLinks(new TextDecoder().decode(data), url)),
+      Effect.option,
+    );
 
-  return yield* Effect.firstSuccessOf(
-    [
-      ...Option.getOrElse(linked, () => []).slice(0, maximumCandidates - 1),
-      new URL("/favicon.ico", site),
-    ].map(downloadIcon),
-  ).pipe(Effect.option);
-}, Effect.provide(FetchHttpClient.layer));
+    return yield* Effect.firstSuccessOf(
+      [
+        ...Option.getOrElse(linked, () => []).slice(0, maximumCandidates - 1),
+        new URL("/favicon.ico", site),
+      ].map(downloadIcon),
+    ).pipe(Effect.option);
+  },
+  Effect.provide([
+    FetchHttpClient.layer,
+    Layer.succeed(HttpClient.TracerPropagationEnabled, false),
+  ]),
+);
