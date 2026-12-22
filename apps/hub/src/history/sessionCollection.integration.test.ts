@@ -610,6 +610,29 @@ test(
 );
 
 test(
+  "repeating a move changes nothing once the conversation is in that project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { rpc, owner, project, create, key } = hub;
+      const pond = randomUUID();
+      yield* create(pond, hub.editor.client, "remote:example.test/pond");
+      const child = randomUUID();
+
+      yield* startedBy(hub, key.session, child);
+      const move = { _tag: "Move", session: child, from: project, project: pond };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      yield* startedBy(hub, randomUUID(), key.session, pondOrigin);
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+
+      yield* addFolder(hub, project, "/pond");
+      assert.equal(yield* projectOf(hub, child), pond);
+      assert.equal(yield* projectOf(hub, key.session), pond);
+    }),
+  ),
+);
+
+test(
   "deleting an account erases only that owner's copy of a session",
   liveEffect(() =>
     Effect.gen(function* () {

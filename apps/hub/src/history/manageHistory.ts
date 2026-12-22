@@ -46,8 +46,9 @@ export const moveSession = Effect.fnUntraced(function* (
   const { session, from, project } = input;
   const main = yield* findMainSession(owner, session);
 
-  const [moved] =
-    yield* sql`update history_sessions set assigned_project=nullif(${project},project),
+  const [moved] = yield* sql`update history_sessions set
+          assigned_project=case when coalesce(assigned_project,project)=${project}
+            then assigned_project else nullif(${project},project) end,
         previous_projects=array_remove(array_remove(array_append(previous_projects,assigned_project),null),${project})
         where owner=${owner} and session=${main} and not purged
         and (coalesce(assigned_project,project) is not distinct from ${from}
