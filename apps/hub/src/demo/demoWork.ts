@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { seedRecords } from "./demoRecords.ts";
+import { seedLibrary } from "./seedLibrary.ts";
 import { seedProjects } from "./seedProjects.ts";
 import { seedSessions } from "./seedSessions.ts";
 
@@ -13,6 +14,7 @@ export const DemoWork = Layer.effectDiscard(
     const { world, machineIds } = yield* DemoFleet;
 
     yield* seedRecords;
+    yield* seedLibrary;
     yield* seedSessions({ world, machineIds });
     yield* UsageCounter.use(({ countStale }) => countStale);
 

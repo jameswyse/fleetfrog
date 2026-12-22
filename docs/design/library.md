@@ -63,7 +63,7 @@ Postgres holds titles, versions, sizes, checksums and links. The files go to sto
 | A folder           | A Docker volume by default, or a mounted NAS        | First |
 | S3-compatible (R2) | A hub in a cloud account, or anyone with S3 storage | Later |
 
-Setup creates a separate Docker volume, so most people never choose. Alchemy's Docker volumes also accept driver options, which is how Docker mounts an NFS share. Changing those options replaces the volume, so moving a library must copy and check the files before switching.
+Setup creates a separate Docker volume, so most people never choose. The [hosting guide](../hosting.md#choose-where-library-files-go) explains how to use a folder instead, such as a NAS mounted on the host. Moving a library copies the files first, and the command that switches folders refuses one that doesn't hold a copy of the current one.
 
 Each version has its own folder holding the original files under their own names, so the files are still usable without FleetFrog.
 

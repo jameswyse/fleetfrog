@@ -16,6 +16,40 @@ storage() {
   bash tools/hosting/storage.sh "$@"
 }
 
+library_source() {
+  if [[ -s $state/library ]]; then cat "$state/library"; else echo fleetfrog-library; fi
+}
+
+library_mount() {
+  local source type=volume
+  source=$(library_source)
+  if [[ $source = /* ]]; then type=bind; else docker volume create "$source" >/dev/null; fi
+  echo "type=$type,source=$source,target=$1"
+}
+
+move_library() {
+  local folder=$1 from
+  [[ $folder = /* && $folder != *[,:]* && -d $folder && $(realpath "$folder")/ != "$PWD/"* && $(realpath "$folder")/ != "$(realpath "$state")/"* ]] ||
+    fail "Choose an existing absolute folder outside the checkout and installation directory, with no comma or colon in its path."
+  folder=$(realpath "$folder")
+  from=$(library_mount /library)
+  docker run --rm --network none --user 1000:1000 --entrypoint sh \
+    --mount "$from,readonly" --mount "type=bind,source=$folder,target=/to" "$(cat "$state/image")" -ec '
+      check=$(mktemp /to/.fleetfrog-check.XXXXXX)
+      rm "$check"
+      if [ -e /library/.fleetfrog-library ]; then cmp /library/.fleetfrog-library /to/.fleetfrog-library; fi
+    ' >/dev/null 2>&1 ||
+    fail "User 1000 must be able to write to $folder, and it must hold a copy of the current Library, including its hidden files. Nothing was changed."
+  printf '%s\n' "$folder" > "$state/library.tmp"
+  mv "$state/library.tmp" "$state/library"
+  echo "The Library will use $folder from the next start. The earlier files were left in place."
+}
+
+start_library_empty() {
+  hub_sql <<< 'UPDATE library_storage SET claimed = false' >/dev/null 2>&1 || fail "The Library was not changed."
+  echo "The next save will set up the Library's storage again. Earlier items keep their details without their files."
+}
+
 lock_installation() {
   exec 9< "$state"
   flock -n 9 || fail "Another operation is in progress."
@@ -51,8 +85,10 @@ deploy() (
   local password
   export FLEETFROG_MODE="$1"
   shift
-  export FLEETFROG_IMAGE
+  export FLEETFROG_IMAGE FLEETFROG_LIBRARY
   FLEETFROG_IMAGE=$(cat "$state/image")
+  library_mount /library >/dev/null
+  FLEETFROG_LIBRARY=$(library_source)
   docker image inspect "$FLEETFROG_IMAGE" >/dev/null
   : > "$state/backup"
   password=$(cat "$state/hub")
@@ -234,12 +270,20 @@ case ${1:-} in
         backup_apps
         ;;
       upgrade) upgrade ;;
+      library)
+        [[ -z $(task_id Hub) && -z $(task_id RunnerPool) ]] || fail "Stop the hub and runner before changing the Library's storage."
+        if [[ ${2:-} == empty ]]; then
+          start_library_empty
+        else
+          move_library "${2:?Choose a folder for the Library, or empty}"
+        fi
+        ;;
       start) deploy private --force ;;
       publish)
         [[ -n $(task_id Hub) && -n $(task_id RunnerPool) ]] || fail "Start privately before publishing."
         deploy publish
         ;;
-      *) fail "Choose install, check, backup, restore, approve, stop, start, upgrade or publish." ;;
+      *) fail "Choose install, check, backup, restore, approve, stop, start, upgrade, library or publish." ;;
     esac
     ;;
 esac

@@ -33,4 +33,6 @@ host "$PWD" check
 probe "$PWD" checkpoint < "$work/client" | cmp "$work/project.sha256" -
 probe "$PWD" verify < "$work/client"
 probe "$PWD" rename < "$work/client"
+probe "$PWD" library < "$work/client"
+probe "$PWD" library < "$work/client"
 echo "The project, its history and its receipt survived the upgrade from $(git -C "$earlier" rev-parse --short HEAD)."

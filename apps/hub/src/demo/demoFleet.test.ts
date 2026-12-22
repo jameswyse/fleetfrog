@@ -1,10 +1,11 @@
-import { NodeHttpServer } from "@effect/platform-node";
+import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import {
   Clock,
   Context,
   DateTime,
   Duration,
   Effect,
+  FileSystem,
   Layer,
   Option,
   Schedule,
@@ -16,6 +17,8 @@ import { assert, describe, test } from "ubqtest";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
+import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
@@ -34,7 +37,19 @@ import { DemoProjects, DemoWork } from "./demoWork.ts";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
-const config = testHubConfig({ dashboardPort: 0, agentPort: 0, agentTls: "none", demo: true });
+const config = Layer.unwrap(
+  FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped()).pipe(
+    Effect.map((libraryDirectory) =>
+      testHubConfig({
+        dashboardPort: 0,
+        agentPort: 0,
+        agentTls: "none",
+        demo: true,
+        libraryDirectory,
+      }),
+    ),
+  ),
+).pipe(Layer.provide(NodeFileSystem.layer));
 
 const fastDemo = Layer.effect(Clock.Clock)(
   Clock.Clock.useSync((clock): Clock.Clock => ({
@@ -267,6 +282,34 @@ describe("DemoFleet", () => {
           limits.map(({ tool }) => tool),
           ["codex", "claude-code"],
         );
+      }),
+    ),
+  );
+
+  test(
+    "a visitor finds a Library item of every kind, with the session that saved it",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { url, visitor } = yield* demoDashboard(DemoWork);
+
+        const { items } = yield* visitor("LibraryItems", {
+          sort: { by: "saved", descending: true },
+        });
+
+        assert.deepEqual(new Set(items.map(({ kind }) => kind)), new Set(LibraryKind.literals));
+
+        const [newest] = items;
+        assert(newest);
+        assert.match(newest, { version: 2, source: { tool: "claude-code" } });
+
+        const file = yield* Effect.promise((signal) =>
+          fetch(url + libraryFileAddress(newest.item, newest.version, newest.lead.path), {
+            signal,
+          }).then((response) => response.text()),
+        );
+
+        assert.contains(file, "24 hours");
+        assert.equal((yield* visitor("LibraryTrash", {})).length, 1);
       }),
     ),
   );

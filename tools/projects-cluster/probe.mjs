@@ -240,6 +240,42 @@ if (phase === "owner") {
       [sessionText("retained")],
     );
     process.stdout.write(JSON.stringify({ ...client, cookie }));
+  } else if (phase === "library") {
+    const { cookie } = JSON.parse(input);
+
+    const { items } = await rpc(
+      "LibraryItems",
+      { sort: { by: "saved", descending: true } },
+      { cookie },
+    );
+
+    if (items.length === 0) {
+      const { address } = await rpc(
+        "StartLibrarySave",
+        {
+          save: randomUUID(),
+          to: { _tag: "New", title: "Orchard map", project: null },
+          files: [{ path: "map.txt", size: email.length }],
+        },
+        { cookie },
+      );
+
+      const saved = await fetch(`http://127.0.0.1:7420${address}/map.txt`, {
+        method: "PUT",
+        body: email,
+      });
+
+      assert.equal(saved.status, 200, "The Library refused a file");
+    } else {
+      const { item, version } = items[0];
+
+      const file = await fetch(`http://127.0.0.1:7420/library-files/${item}/${version}/map.txt`, {
+        headers: { cookie },
+      });
+
+      assert.equal(file.status, 200, "The Library didn't serve a file");
+      assert.equal(await file.text(), email, "The Library lost a file");
+    }
   } else if (phase === "checkpoint") {
     const { cookie, command } = JSON.parse(input);
     process.stdout.write(digest(await readProject(cookie, command.projectId)));
