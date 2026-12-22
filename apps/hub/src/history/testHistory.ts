@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
@@ -137,6 +138,40 @@ export const correction = line({
   ...common,
   kind: "assistant",
   body: "Corrected to revision two.",
+});
+
+export const claudeResponse = (message: string, at: string, output: number) =>
+  line({
+    ...common,
+    at,
+    kind: "usage",
+    model: "heron",
+    request: "request-" + message,
+    claude: {
+      message,
+      uncached: 10,
+      cached: 100,
+      cacheWrite: 5,
+      output,
+      reasoning: null,
+    },
+    last: null,
+    total: null,
+  });
+
+export const withEarlierClaudeUsage = Effect.fnUntraced(function* (
+  hub: Effect.Success<typeof setup>,
+) {
+  yield* hub.history.append(hub.machineId, {
+    ...hub.claude,
+    position: hub.position,
+    target: 2,
+    pieces: [header, claudeResponse("earlier", "2026-05-28T10:07:00Z", 5)],
+  });
+  yield* hub.usageCounter.countStale;
+  yield* SqlClient.SqlClient.use(
+    (sql) => sql`update claude_collection set observed_at='2026-07-10T10:00:00Z'`,
+  ).pipe(Effect.provide(hub.database));
 });
 
 export const counts = { input: 40, cached: 12, output: 20, reasoning: 4 };
