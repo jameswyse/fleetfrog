@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { sidebarList } from "#/ui/sidebarList.ts";
+
 import { icon } from "./directoryIcons.ts";
 import { Page, Snapshot, Submission, Model as PageModel, subtle } from "./directoryModel.ts";
 import { badge } from "./IconPicker.ts";
@@ -93,8 +95,9 @@ function groupedProjects(
     return directoryButton(h, { kind: "project", id: projectId }, blocked)
       .key(projectId)
       .class(
-        "flex w-full min-h-9 cursor-grab items-center gap-2.5 rounded-md px-2.5 py-1.5 active:cursor-grabbing text-left disabled:opacity-70 " +
-          (active ? "bg-ink/10 font-semibold text-ink" : "hover:bg-ink/5"),
+        "flex min-h-9 cursor-grab items-center gap-2.5 active:cursor-grabbing disabled:opacity-70 " +
+          (active ? "font-semibold " : "") +
+          sidebarList.row(active),
       )
       .attrs({ "aria-current": active ? "page" : undefined, title })
       .on("click", Message.Opened({ page: Page.Browse(), projectId }))
@@ -124,44 +127,37 @@ function groupedProjects(
 
   const section = ({ group, id, name, members }: (typeof sections)[number]) => {
     if (!groups.length) {
-      return h.div.class("space-y-1 px-3").children(members.map(row));
+      return h.div.class(sidebarList.rows).children(members.map(row));
     }
 
     const open = Boolean(query) || !model.collapsed.includes(id);
 
     return dropZone(h, model, id)
-      .class("project-group px-3 py-1")
+      .class("project-group " + sidebarList.group)
       .attr("data-color", group?.color ?? "none")
       .children(
         (group ? directoryButton(h, { kind: "group", id }, blocked) : h.button.disabled(blocked))
-          .class(
-            "flex min-h-9 w-full items-center gap-2 rounded-lg px-2 font-medium hover:bg-ink/5",
-          )
+          .class(sidebarList.heading)
           .attrs({
             "aria-expanded": query ? undefined : open ? "true" : "false",
             title: query ? "Groups stay open while you search" : name,
           })
           .on("click", () => (query ? undefined : Message.ToggledGroup({ id })))
           .children(
-            !query && h.span.class(open ? "" : "-rotate-90").children(icon(h, "down")),
             h.span.class("group-mark").children(badge(h, group?.icon ?? null, "folder")),
             h.span.class("truncate").children(name),
             h.span
-              .class("ml-auto text-xs font-normal text-ink-muted tabular-nums")
+              .class(sidebarList.headingCount)
               .attr("aria-hidden", "true")
               .children(String(members.length)),
+            !query && h.span.class(open ? "" : "-rotate-90").children(icon(h, "down")),
           ),
-        open &&
-          h.div
-            .class(
-              "relative ml-4 space-y-0.5 pl-2 before:absolute before:inset-y-1 before:left-0 before:border-l before:border-ink-muted/35",
-            )
-            .children(members.map(row)),
+        open && h.div.class(sidebarList.rows).children(members.map(row)),
       );
   };
 
   return h.div
-    .class("max-h-72 space-y-px overflow-y-auto overscroll-contain md:max-h-[calc(100dvh-11rem)]")
+    .class("max-h-72 md:max-h-[calc(100dvh-10.5rem)] " + sidebarList.scroller)
     .children(
       visible.map(section),
       targets.map(section),
@@ -173,7 +169,7 @@ function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
   const blocked = model.blocked;
 
   return h.nav.attr("aria-label", "Project directory").children(
-    h.div.class("flex items-center gap-1 px-3 py-3").children(
+    h.div.class(sidebarList.toolbar).children(
       h.button
         .class(subtle + " md:hidden")
         .attrs({
@@ -206,7 +202,7 @@ function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
         .children(icon(h, "plus")),
     ),
     h.div
-      .class((model.sidebar ? "" : "hidden ") + "pb-4 md:block")
+      .class((model.sidebar ? "" : "hidden ") + "md:block")
       .children(groupedProjects(h, model, snapshot, { blocked })),
   );
 }

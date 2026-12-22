@@ -104,7 +104,7 @@ export function ReadingChart<M>(
 
   if (latest === undefined) {
     return h.p
-      .class("grid min-h-40 place-items-center text-ink-muted")
+      .class("grid min-h-42 place-items-center text-ink-muted")
       .children("No readings from this time.");
   }
 

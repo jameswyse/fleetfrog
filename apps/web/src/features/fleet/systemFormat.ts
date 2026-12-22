@@ -86,6 +86,28 @@ export function describeReadingAmount(
   }[metric];
 }
 
+export function freeSpace({ usage, info: { system } }: Machine, metric: "memory" | "disk") {
+  if (metric === "memory") {
+    const usedBytes = usage?.memoryUsedBytes ?? null;
+
+    return system && usedBytes !== null
+      ? {
+          free: formatSize(memorySize(Math.max(0, system.memoryBytes - usedBytes))),
+          purgeable: null,
+        }
+      : null;
+  }
+
+  const disk = usage?.disk ?? null;
+
+  return (
+    disk && {
+      free: formatSize(diskSize(disk.totalBytes - diskUsedBytes(disk))),
+      purgeable: disk.purgeableBytes > 0 ? formatSize(diskSize(disk.purgeableBytes)) : null,
+    }
+  );
+}
+
 export function formatLoad(load: number): string {
   return twoDecimals.format(load);
 }

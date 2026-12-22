@@ -266,9 +266,6 @@
   visibility: visible;
 }
 
-.project-group {
-  background-color: color-mix(in srgb, var(--group-color, transparent) 10%, transparent);
-}
 .group-mark {
   color: var(--group-color, inherit);
 }
