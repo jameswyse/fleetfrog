@@ -33,7 +33,7 @@ import {
 } from "./fleetView.ts";
 import { MachineGroupEditor } from "./MachineGroupEditor.ts";
 import { MachineSection } from "./machineTable.ts";
-import { ManageGroups } from "./ManageGroups.ts";
+import { ArrangeMachineGroups, ManageGroups } from "./ManageGroups.ts";
 
 const Selection = Schema.NullOr(Schema.Union([Schema.Literal(ungrouped), MachineGroupId]));
 const Filters = Schema.Array(Schema.Literals(machineFilters));
@@ -324,4 +324,4 @@ export const FleetOverview = Html.component({
       );
     },
   })
-  .pipe(Component.provide(SaveFleetView.layer));
+  .pipe(Component.provide([SaveFleetView.layer, ArrangeMachineGroups.layer]));

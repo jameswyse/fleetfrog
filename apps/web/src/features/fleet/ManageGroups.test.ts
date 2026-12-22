@@ -1,11 +1,11 @@
-import { Effect, Queue } from "effect";
+import { Effect, Exit, Layer, Queue } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { ManageGroups } from "./ManageGroups.ts";
+import { ArrangeMachineGroups, ManageGroups } from "./ManageGroups.ts";
 import { cloud, controlledHub, fleet, homelab, unconfirmed, unconfirmedHub } from "./testFleet.ts";
 
 const handle = (name: string) => HtmlLocator.role("button", { name: `Move ${name}` });
@@ -27,25 +27,55 @@ const shown = ({ root }: Groups) =>
     .map((row) => /Cloud|Homelab/.exec(Locator.textOf(row))?.[0]);
 
 test(
-  "each new order shows at once and is sent without waiting for the one before it",
+  "a second order is saved after the first, even when the dialog closes in between",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, sent } = yield* controlledHub;
+      const { hub, sent, write } = yield* controlledHub;
+
+      yield* Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          const play = yield* openGroups;
+
+          yield* swap(play);
+          assert.deepEqual(shown(play), ["Homelab", "Cloud"]);
+          yield* swap(play);
+          assert.deepEqual(shown(play), ["Cloud", "Homelab"]);
+        }).pipe(Effect.scoped);
+
+        const [first, ...early] = yield* Queue.takeAll(sent);
+        assert.deepEqual(first.payload, { groupIds: [homelab.id, cloud.id] });
+        assert.deepEqual(early, []);
+
+        yield* write({ _tag: "Exit", clientId: 0, requestId: first.id, exit: Exit.void });
+        yield* TestHost.settle;
+        assert.deepEqual((yield* Queue.take(sent)).payload, { groupIds: [cloud.id, homelab.id] });
+      }).pipe(Effect.provide(ArrangeMachineGroups.layer.pipe(Layer.provideMerge(hub))));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a failed save is forgotten once a newer order is saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, write } = yield* controlledHub;
 
       yield* Effect.gen(function* () {
         const play = yield* openGroups;
 
         yield* swap(play);
-        assert.deepEqual(shown(play), ["Homelab", "Cloud"]);
         yield* swap(play);
-        assert.deepEqual(shown(play), ["Cloud", "Homelab"]);
+        yield* swap(play);
 
-        const requests = yield* Queue.takeAll(sent);
-        assert.deepEqual(
-          requests.map(({ payload }) => payload),
-          [{ groupIds: [homelab.id, cloud.id] }, { groupIds: [cloud.id, homelab.id] }],
-        );
-      }).pipe(Effect.provide(hub));
+        for (const exit of [Exit.die("lost"), Exit.die("lost"), Exit.void]) {
+          const { id: requestId } = yield* Queue.take(sent);
+          yield* write({ _tag: "Exit", clientId: 0, requestId, exit });
+          yield* TestHost.settle;
+        }
+
+        assert.deepEqual(shown(play), ["Homelab", "Cloud"]);
+        yield* play.expect(Locator.text(unconfirmed)).toBeAbsent();
+      }).pipe(Effect.provide(ArrangeMachineGroups.layer.pipe(Layer.provideMerge(hub))));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -60,6 +90,6 @@ test(
       yield* TestHost.settle;
       assert.deepEqual(shown(play), ["Cloud", "Homelab"]);
       yield* play.expect(Locator.text(unconfirmed)).toExist();
-    }).pipe(Effect.provide(unconfirmedHub())),
+    }).pipe(Effect.provide(ArrangeMachineGroups.layer.pipe(Layer.provideMerge(unconfirmedHub())))),
   ),
 );
