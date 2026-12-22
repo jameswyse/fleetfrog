@@ -24,6 +24,7 @@ const decodeReport = Schema.decodeUnknownEffect(
       series: UsageReport.fields.series,
       topSessions: UsageReport.fields.topSessions,
       uncounted: UsageReport.fields.uncounted,
+      claudeUsageMayBeIncompleteBefore: UsageReport.fields.claudeUsageMayBeIncompleteBefore,
     }),
   ]),
 );
@@ -71,7 +72,21 @@ const usageReport = Effect.fnUntraced(function* (
       ...chosenModel,
     ])}`;
 
-  const [{ totals, series, topSessions, uncounted }] =
+  const firstDay = sql`(c.started_at at time zone ${timeZone}::text)::date`;
+  const defaultRetentionDays = 30;
+  const cutoff = sql`${firstDay} - ${defaultRetentionDays}::int`;
+
+  const claudeCoverage = sql`select to_char(max(${cutoff}),'YYYY-MM-DD')
+    from claude_collection c
+    where c.owner=${reader.owner} and ${from}::date < ${cutoff}
+      and exists (
+        select 1 from retained_history_sessions s join history_usage u using(owner,session)
+        where s.claude_collector=c.machine
+          and ${local}::date < ${firstDay}
+          and ${sql.and([visible, ...chosenSessions, ...chosenModel])}
+      )`;
+
+  const [{ totals, series, topSessions, uncounted, claudeUsageMayBeIncompleteBefore }] =
     yield* sql`with recursive rows as materialized (${rows}),
     totals as (
       select id,agent,
@@ -120,6 +135,7 @@ const usageReport = Effect.fnUntraced(function* (
         'cost',coalesce(json_agg(top order by by_cost) filter (where by_cost<=${topSessionCount}),'[]'),
         'tokens',coalesce(json_agg(top order by by_tokens) filter (where by_tokens<=${topSessionCount}),'[]')
       ) from top) as "topSessions",
+      (${claudeCoverage}) as "claudeUsageMayBeIncompleteBefore",
       (select count(*)::int from retained_history_sessions s
         where ${sql.and([visible, sql`not s.counted`, ...chosenSessions])}) as uncounted`.pipe(
       Effect.flatMap(decodeReport),
@@ -137,6 +153,7 @@ const usageReport = Effect.fnUntraced(function* (
     series,
     topSessions,
     uncounted,
+    claudeUsageMayBeIncompleteBefore,
   });
 });
 

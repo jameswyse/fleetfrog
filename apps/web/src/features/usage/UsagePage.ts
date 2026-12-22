@@ -18,6 +18,7 @@ import { totalTokens, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { formatDate } from "../sessions/sessionDates.ts";
 import { SaveState } from "../settings/SaveState.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits } from "./readLimits.ts";
@@ -338,7 +339,7 @@ export const UsageView = Html.component({
     const replacing =
       usage.waiting && (period.by !== by || !isSameScope(period.scope, scopeOf(route)));
 
-    const { total, agents, uncounted } = period;
+    const { total, agents, uncounted, claudeUsageMayBeIncompleteBefore } = period;
     const tokens = totalTokens(total);
     const measure = total.cost === null ? "tokens" : (route.search.measure ?? defaultMeasure);
     const colors = assignColors(period.by === colored ? held : [], period, measure);
@@ -347,6 +348,14 @@ export const UsageView = Html.component({
 
     const drillable =
       period.by === "day" ? period.from !== period.to : filters[period.by] === undefined;
+
+    const coverage =
+      claudeUsageMayBeIncompleteBefore !== null &&
+      h.p
+        .class("text-[0.8125rem] text-ink-muted")
+        .children(
+          `Claude Code usage before ${formatDate(claudeUsageMayBeIncompleteBefore)} may be incomplete. By default, Claude Code deletes sessions after 30 days of inactivity. FleetFrog keeps what it collects.`,
+        );
 
     const counting = h.p
       .attr("role", "status")
@@ -367,13 +376,14 @@ export const UsageView = Html.component({
               h.h2
                 .class("text-lg font-semibold")
                 .children(filtering ? "No usage matches these filters" : "No usage in this period"),
-              h.p
-                .class("text-ink-muted")
-                .children(
-                  filtering
-                    ? `Nothing was recorded for ${describeDays(period)}.`
-                    : "Tokens from your Claude Code and Codex sessions appear here once FleetFrog collects them.",
-                ),
+              coverage ||
+                h.p
+                  .class("text-ink-muted")
+                  .children(
+                    filtering
+                      ? `Nothing was recorded for ${describeDays(period)}.`
+                      : "Tokens from your Claude Code and Codex sessions appear here once FleetFrog collects them.",
+                  ),
               filtering &&
                 Button(h, { onPress: Message.ClearedFilters() }).children("Clear filters"),
               counting,
@@ -427,6 +437,7 @@ export const UsageView = Html.component({
                       "Cost is in US dollars at API list prices.",
                       total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
                     ),
+                  coverage,
                   counting,
                 ),
                 h.ul.class("grid gap-1").children(

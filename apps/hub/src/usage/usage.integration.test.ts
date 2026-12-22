@@ -12,6 +12,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { hubSessionId } from "../history/historyIngest.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import {
+  claudeResponse as response,
   common,
   header,
   line,
@@ -21,6 +22,7 @@ import {
   tokens,
   usage,
   usageRead,
+  withEarlierClaudeUsage,
 } from "../history/testHistory.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { readUsage } from "./readUsage.ts";
@@ -30,25 +32,6 @@ import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
-
-const response = (message: string, at: string, output: number) =>
-  line({
-    ...common,
-    at,
-    kind: "usage",
-    model: "heron",
-    request: "request-" + message,
-    claude: {
-      message,
-      uncached: 10,
-      cached: 100,
-      cacheWrite: 5,
-      output,
-      reasoning: null,
-    },
-    last: null,
-    total: null,
-  });
 
 const forkedSession = Effect.gen(function* () {
   const hub = yield* setup;
@@ -421,6 +404,31 @@ test(
       const codex = yield* reader.client("Usage", { ...usageRead, agent: "codex" });
       assert.match(codex.agents, [{ id: "codex", ...tokens }]);
       assert.equal(codex.agents.length, 1);
+    }),
+  ),
+);
+
+test(
+  "only visible Claude usage from before collection warns about a possibly empty earlier period",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { reader, project, machineId } = hub;
+      yield* withEarlierClaudeUsage(hub);
+
+      const report = (filters: UsageFilters) =>
+        reader.client("Usage", { ...usageRead, ...filters });
+
+      const earlier = yield* report({ project, machine: machineId, model: "heron" });
+      assert.equal(earlier.total.sessions, 0);
+      assert.equal(earlier.claudeUsageMayBeIncompleteBefore, "2026-06-10");
+      assert.equal((yield* report({ agent: "codex" })).claudeUsageMayBeIncompleteBefore, null);
+      assert.equal((yield* report({ model: "swift" })).claudeUsageMayBeIncompleteBefore, null);
+      assert.equal((yield* report({ project: null })).claudeUsageMayBeIncompleteBefore, null);
+      assert.equal(
+        (yield* report({ machine: MachineId.make(randomUUID()) })).claudeUsageMayBeIncompleteBefore,
+        null,
+      );
     }),
   ),
 );
