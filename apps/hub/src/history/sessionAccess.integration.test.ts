@@ -101,7 +101,7 @@ test(
 
       const visible = { tool: "claude-code", project } as const;
       assert.match(yield* client("Sessions", {}), {
-        sessions: [{ ...visible, preview: "Keep garden notes" }],
+        sessions: [{ ...visible, title: "Keep garden notes" }],
         before: null,
       });
       assert.match(yield* client("Search", { text: "garden" }), {
@@ -118,7 +118,7 @@ test(
         (yield* Effect.flip(client("Search", { text: "garden", project: middle })))._tag,
         "Denied",
       );
-      assert.equal((yield* Effect.flip(client("Sessions", { project: middle })))._tag, "Denied");
+      assert.equal((yield* Effect.flip(client("Sessions", { projects: [middle] })))._tag, "Denied");
     }),
   ),
 );

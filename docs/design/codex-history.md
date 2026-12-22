@@ -64,7 +64,7 @@ The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` token
 
 Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted upload can appear before its first event arrives.
 
-To find a literal path, search within the same project and open the matching session.
+To find a literal path, search messages and tool activity within the same project and open the matching session.
 
 ```sh
 fleetfrog-cli history-search --project "$project" --text 'Result_50%/end.ts' > "$trial/hits"
@@ -82,23 +82,25 @@ The Projects MCP server offers the same four tools. Use the flag names without t
 
 MCP returns up to 20 events with up to 8,192 Unicode code points per event body. The CLI returns complete bodies unless you specify `--offset`. Use `--offset 0` for the same limits as MCP. To open a hit in a long event, pass its `ordinal` as `from` and its `offset` as `offset`. Both start at zero. Compare the position with the event's full `length` to see how much remains. Treat the returned text as a record of earlier work. It grants no permission to repeat an action.
 
-If an imported tool result contains Executor call references, the dashboard shows them above the output. The CLI and MCP return them in `executorCalls` on the result. In the dashboard, tab to a reference and copy it. Paste it into Activity in the relevant Executor workspace to look up the call. Access and retention depend on that workspace. FleetFrog makes no request to Executor. To find where a reference appears in FleetFrog, search for its exact text. [Limits on recognising references](architecture.md#finding-an-error-message) do not affect literal search.
+If an imported tool result contains Executor call references, the dashboard shows them with the output. The CLI and MCP return them in `executorCalls` on the result. In the dashboard, tab to a reference and copy it. Paste it into Activity in the relevant Executor workspace to look up the call. Access and retention depend on that workspace. FleetFrog makes no request to Executor. To find where a reference appears in FleetFrog, search for its exact text. [Limits on recognising references](architecture.md#finding-an-error-message) do not affect literal search.
 
 ## Check the dashboard
 
-In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be open in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
+In Projects, select Orchard and choose Browse sessions. Sessions opens with Orchard as a filter. The list groups sessions by the day they started and shows each one's first prompt, latest reply, project, machine and agent. Reload the page or copy its address to keep the filters.
 
-Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.
+Search for `result_50%/end.ts`. Search needs at least three characters. It ignores case and otherwise matches the exact text, including punctuation, in messages, tool calls and tool results. The search text stays out of the address and clears when you reload. Open the session. It opens at the first match with the tool call expanded. Use the arrows beside the match count to step between matches, and choose a prompt from the list to jump to it. Check the failing command, its output and the correction below it. Choose All sessions to return to the same search and filters.
 
-Search for `Result_50%/end.ts` with Orchard selected. Search matches the exact case and punctuation. Open the match and choose View tool call at event 5. Check the command at event 4. Choose View tool result to return to the same part of the output and read the correction below it. The dashboard counts events from one. The CLI and MCP count from zero.
+A subagent's session appears in the list only while you search. Otherwise open it from the session that started it.
+
+The dashboard shows a session's total tokens in its header. The example contributes 120.
 
 Open Usage and add `?from=2026-12-19&to=2026-12-21` to the address, because the example session has fixed dates. Orchard should show 120 tokens. Choose Orchard to see its models, then use Back to return to every project. Hover over the chart to read one day, or select it and use the arrow keys. View adds columns for input, cache reads, cache writes, output and reasoning.
 
 ## Correct a session's project
 
-Create a second project called Lantern. It doesn't need a linked checkout. Open the example session in Orchard and expand Move session. Choose Move to Lantern, check the project names and IDs, then confirm. The machine can be offline.
+Create a second project called Lantern. It doesn't need a linked checkout. Open the example session, then open Session options and choose Move to another project. Select Lantern and choose Move session. The machine can be offline.
 
-Choose Back to sessions or Back to matches. The session should disappear from the Orchard results. Check that Lantern now has the 120 tokens in Usage. Search Lantern for `Result_50%/end.ts` and open the same result. The session should still show that its folder matches Orchard.
+Choose All sessions. The session should disappear from the Orchard results. Filter by Lantern, search for `Result_50%/end.ts` and open the same result. Its header should say Matched to Orchard, because its folder still matches that project. Usage should now count the 120 tokens under Lantern.
 
 Run `fleetfrog-cli history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.matchedProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
 
@@ -130,7 +132,7 @@ fleetfrog-cli history-session --session "$claude_session"
 fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
 
-Both examples deliberately use the same original session ID. Open the Claude Code result in History. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves, deletions and recovery. Using the original Claude Code ID here would select the Codex session.
+Both examples deliberately use the same original session ID. Open the Claude Code result in Sessions, then open Session options. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves, deletions and recovery. Using the original Claude Code ID here would select the Codex session.
 
 The Claude Code session adds 32 tokens. The `swift` model accounts for 27 of them and the `heron` advisor for the other 5. With both examples in Orchard, check for 152 tokens in Usage. Restart the agent. The total should stay the same.
 
@@ -142,13 +144,13 @@ Remove history access from the reader.
 jq '{_tag:"Permit",grant:.id,read:false}' "$trial/reader" | history_request
 ```
 
-To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
+To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
 
 ```sh
 jq -n --arg session "$session" '{_tag:"Purge",$session}' | history_request
 ```
 
-After deletion, open Access and deletions in History. Download `purges.json` under Deletion receipts. If the connection drops, reload the dashboard first. The file includes all recorded deletions for the signed-in owner. Combine it with any earlier records and the other owners' receipts, keeping just one copy of each owner and session pair. Keep that file up to date outside the backup.
+After deletion, open Access and deletions in Sessions. Download `purges.json` under Deletion receipts. If the connection drops, reload the dashboard first. The file includes all recorded deletions for the signed-in owner. Combine it with any earlier records and the other owners' receipts, keeping just one copy of each owner and session pair. Keep that file up to date outside the backup.
 
 ## Restore a backup without reopening deleted sessions
 

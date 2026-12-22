@@ -141,7 +141,7 @@ If you are recovering a backup, leave both ports blocked and return to the recov
 
 An updated agent collects every Codex and Claude Code session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. It also asks the `claude` and `codex` programs on the machine how much of their plan limits are used. Before you update any agent:
 
-- Check who can read your history. Existing clients keep their project and history permissions. Review them under **History**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
+- Check who can read your history. Existing clients keep their project and history permissions. Review them under **Sessions**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
 - Choose the machines whose sessions should stay off the hub. The next section explains how to turn collection off before their agents connect.
 
 Then [update the agents](#update-the-agents) and confirm each machine comes online.

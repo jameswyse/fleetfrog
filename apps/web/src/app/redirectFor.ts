@@ -4,10 +4,40 @@ import { AppRoute } from "./routes.ts";
 
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
+const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
+  "Projects",
+  "Project",
+  "Sessions",
+  "SessionAccess",
+  "Session",
+];
+
 const adminPath = /^\/(settings|fleet|cleanup)(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
+}
+
+function sessionsAddress(route: AppRoute) {
+  if (route._tag !== "History" && (route._tag !== "Project" || route.search.view === undefined)) {
+    return null;
+  }
+
+  const { view, list, session, from, event } = route.search;
+
+  if (view === "sources") {
+    return AppRoute.SessionAccess.href();
+  }
+
+  if (session !== undefined) {
+    const at = event ?? from;
+
+    return AppRoute.Session.href({ params: { session }, search: at === undefined ? {} : { at } });
+  }
+
+  const project = list ?? (route._tag === "Project" ? route.params.projectId : "all");
+
+  return AppRoute.Sessions.href({ search: project === "all" ? {} : { projects: [project] } });
 }
 
 export function redirectFor(
@@ -41,8 +71,10 @@ export function redirectFor(
     );
   }
 
-  if (["History", "Projects", "Project"].includes(route._tag)) {
-    return access === "admin" || access === "user" ? null : start;
+  const sessions = sessionsAddress(route);
+
+  if (sessions !== null || ownerPages.includes(route._tag)) {
+    return access === "admin" || access === "user" ? sessions : start;
   }
 
   const path = AppRoute.printPath(route);

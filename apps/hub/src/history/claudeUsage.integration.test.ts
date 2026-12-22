@@ -93,7 +93,7 @@ test(
           { id: "swift", input: 10, cacheRead: 8, cacheWrite: 4, output: 5 },
         ],
       );
-      const { sessions } = yield* reader.client("Sessions", { project });
+      const { sessions } = yield* reader.client("Sessions", { projects: [project] });
       const [recording] = sessions;
       assert(recording);
       const page = yield* reader.client("Session", { session: recording.session });

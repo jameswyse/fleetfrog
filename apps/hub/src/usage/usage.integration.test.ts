@@ -14,6 +14,7 @@ import {
   common,
   header,
   line,
+  origin,
   readTokens,
   setup,
   tokens,
@@ -440,6 +441,41 @@ test(
 
       yield* rpc(owner, { ...permit, read: false });
       assert.equal((yield* Effect.flip(reader.client("Usage", usageRead)))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "usage for work without a project leaves out project work, and is empty for a reader limited to a project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, reader, project, owner, rpc } = hub;
+      const upload = { ...key, position, target: 2, pieces: [header, usage] };
+      yield* history.append(machineId, upload);
+      yield* history.append(machineId, {
+        ...upload,
+        session: SessionId.make(randomUUID()),
+        origin: { ...origin, folder: "/elsewhere", repository: null },
+      });
+      assert.equal((yield* readTokens(hub, reader.client)).length, 2);
+
+      const unassigned = yield* readTokens(hub, reader.client, { project: null });
+      assert.match(unassigned, [{ id: null, sessions: 1, ...tokens }]);
+      assert.equal(unassigned.length, 1);
+
+      const limited = yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      assert.equal(limited.outcome, "Success");
+      assert.match(yield* readTokens(hub, reader.client), [{ id: project, sessions: 1 }]);
+      assert.deepEqual(yield* readTokens(hub, reader.client, { project: null }), []);
     }),
   ),
 );

@@ -1,12 +1,17 @@
 import { Schema } from "effect";
 
-import { Denied, EditRejection } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Denied, EditRejection, SearchTimeout } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: unique symbol }>()(
   "Invalid",
   {},
 ) {}
+export class SearchTooShort extends Schema.TaggedError<
+  SearchTooShort,
+  { readonly brand: unique symbol }
+>()("SearchTooShort", {}) {}
 export class Configuration extends Schema.TaggedError<
   Configuration,
   { readonly brand: unique symbol }
@@ -31,16 +36,26 @@ export class Unconfirmed extends Schema.TaggedError<
   projectId: ids.projectId,
   commandId: ids.commandId,
   linkId: Schema.optionalKey(ids.linkId),
-  retry: Schema.Union([Unavailable, Denied, Rejected]),
+  retry: Schema.Union([Unavailable, Denied, SearchTimeout, Rejected]),
 }) {}
 
-export type ClientFailure = Invalid | Configuration | Unavailable | Denied | Rejected | Unconfirmed;
+export type ClientFailure =
+  | Invalid
+  | SearchTooShort
+  | Configuration
+  | Unavailable
+  | Denied
+  | SearchTimeout
+  | Rejected
+  | Unconfirmed;
 
 const messages = {
   Invalid: "Check the arguments against the command or tool description.",
+  SearchTooShort: `Search text needs at least ${minSearchLength} characters.`,
   Configuration:
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
   Denied: "Access denied. Check the grant and its permissions.",
+  SearchTimeout: "That search took too long. Try a longer or less common phrase.",
   Unavailable:
     "Could not confirm the result. Check the hub and retry with the same arguments and IDs.",
   ProjectNotVisible: "The project list is catching up. Retry with the same IDs.",

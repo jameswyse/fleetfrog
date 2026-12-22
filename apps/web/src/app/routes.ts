@@ -5,6 +5,7 @@ import { MachineFilter } from "#/features/fleet/fleetView.ts";
 import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
+import { SessionPeriod, StartDate } from "#/features/sessions/sessionDates.ts";
 import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
@@ -21,12 +22,12 @@ const activity = {
   batch: Schema.optionalKey(BatchId),
 };
 
-const sessions = {
+const retiredHistory = {
+  view: Schema.optionalKey(Schema.Literals(["sessions", "sources"])),
   list: Schema.optionalKey(Schema.Union([Schema.Literal("all"), ProjectId])),
   session: Schema.optionalKey(SessionId),
   from: Schema.optionalKey(BodyWindow.fields.ordinal),
   event: Schema.optionalKey(BodyWindow.fields.ordinal),
-  offset: Schema.optionalKey(BodyWindow.fields.offset),
 };
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -82,10 +83,24 @@ export const AppRoute = Route.union({
   }),
   Project: Route.make("/projects/:projectId", {
     params: { projectId: ProjectId },
-    search: { view: Schema.optionalKey(Schema.Literals(["sessions", "sources"])), ...sessions },
+    search: retiredHistory,
   }),
-  History: Route.make("/history", {
-    search: { view: Schema.optionalKey(Schema.Literal("sources")), ...sessions },
+  History: Route.make("/history", { search: retiredHistory }),
+  Sessions: Route.make("/sessions", {
+    search: {
+      group: Schema.optionalKey(ChosenGroup),
+      projects: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(ProjectId)))),
+      machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
+      agents: Schema.optionalKey(Schema.fromJsonString(Schema.Array(HistoryTool))),
+      period: Schema.optionalKey(SessionPeriod),
+      from: Schema.optionalKey(StartDate),
+      to: Schema.optionalKey(StartDate),
+    },
+  }),
+  SessionAccess: Route.make("/sessions/access"),
+  Session: Route.make("/sessions/:session", {
+    params: { session: SessionId },
+    search: { at: Schema.optionalKey(BodyWindow.fields.ordinal) },
   }),
   Usage: Route.make("/usage", {
     search: {
@@ -154,7 +169,10 @@ export const titles = {
   Pair: "Add a machine",
 
   Login: "Sign in",
-  History: "History",
+  History: "Sessions",
+  Sessions: "Sessions",
+  SessionAccess: "Access and deletions",
+  Session: "Session",
   Usage: "Usage",
   Projects: "Projects",
   Project: "Project",

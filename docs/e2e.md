@@ -36,7 +36,7 @@ pnpm test:e2e:serve                  # Explore the test dashboard manually
 
 Each command builds the app and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `--serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
-Tests run with one worker. Most share a sandbox. Each Projects and History test starts its own fleet, enables password sign-in and restarts the hub with an in-memory project store. This keeps private data separate from tests that turn off sign-in. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
+Tests run with one worker. Most share a sandbox. Each Projects and Sessions test starts its own fleet, enables password sign-in and restarts the hub with an in-memory project store. This keeps private data separate from tests that turn off sign-in. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
 
@@ -48,13 +48,13 @@ Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings 
 
 Inspect the repositories and agent data in the printed `/tmp/fleetfrog-e2e-*` directory while the fleet runs. Use `pnpm test:e2e:serve` to keep it running until you press Ctrl+C. When the run ends, the runner removes the sandbox and Docker discards the private PostgreSQL 17 database.
 
-If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each Projects and History fleet has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
+If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each Projects and Sessions fleet has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
 
 Agents use sandbox configuration, discovery roots, session folders, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 
 ## Coverage and new tests
 
-Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. History tests grant a reader access and search a [synthetic Codex session](../apps/agent/tests/fixtures/codex.jsonl) that the paired agent collects on its own.
+Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. Sessions tests grant a reader access, then search, filter and delete a [synthetic Codex session](../apps/agent/tests/fixtures/codex.jsonl) that the paired agent collects on its own.
 
 The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
 

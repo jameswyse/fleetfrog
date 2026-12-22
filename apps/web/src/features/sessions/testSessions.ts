@@ -1,0 +1,271 @@
+import { Deferred, Effect, Layer, Ref, Stream } from "effect";
+import { RpcTest } from "effect/rpc";
+
+import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
+import {
+  ClientAuthentication,
+  ClientRpcs,
+  CurrentCaller,
+  Denied,
+} from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type {
+  ConversationEntry,
+  ListedSession,
+  SessionOutline,
+} from "@fleetfrog/protocol/domain/history";
+
+export const orchard = "f036d74d-b741-4c46-a7ea-cf941322049a";
+export const workshop = "f036d74d-9bad-4101-9980-137910dc4934";
+export const studio = "f5e72945-9dfe-4537-9617-cd0af1b41e7c";
+export const pumpSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01");
+export const lidSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a02");
+
+const owner = UserId.make("0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c11");
+
+export const snapshot = {
+  directory: { revision: 0, groups: [], appearances: [] },
+  projects: [
+    { projectId: orchard, name: "Orchard", revision: 1, links: [], references: [] },
+    { projectId: workshop, name: "Workshop", revision: 1, links: [], references: [] },
+  ],
+  machines: [{ machineId: studio, label: "Studio" }],
+  repositories: [],
+};
+
+function listed(changes: Pick<ListedSession, "session" | "title" | "project">): ListedSession {
+  return {
+    tool: "codex",
+    machine: studio,
+    events: 600,
+    incomplete: false,
+    startedAt: "2026-09-01T02:00:00.000Z",
+    activeAt: "2026-09-01T03:30:00.000Z",
+    folder: "/srv/orchard",
+    reply: null,
+    subagent: null,
+    parent: null,
+    prompts: 2,
+    ...changes,
+  };
+}
+
+const sessions = [
+  listed({ session: pumpSession, title: "Which pump suits the orchard?", project: orchard }),
+  listed({ session: lidSession, title: "Print a lid", project: null }),
+];
+
+const said = (ordinal: number, kind: "user" | "assistant", text: string): ConversationEntry => ({
+  ordinal,
+  kind,
+  at: null,
+  model: null,
+  text,
+  length: text.length,
+});
+
+const conversation: ReadonlyArray<ConversationEntry> = [
+  said(0, "user", "Which pump suits the orchard?"),
+  { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2 },
+  said(3, "assistant", "The diaphragm pump."),
+  said(4, "assistant", "It lifts 40 m."),
+  said(500, "user", "Order the spare valves"),
+  { ordinal: 501, kind: "call", name: "Bash", summary: "order valves", result: 502 },
+  said(503, "assistant", "Ordered."),
+];
+
+function outline(session: ListedSession): SessionOutline {
+  const { prompts: _, match: __, ...header } = session;
+
+  return {
+    session: {
+      ...header,
+      repository: null,
+      matchedProject: session.project,
+      requiredProjects: session.project === null ? [] : [session.project],
+      nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),
+    },
+    tokens: { known: 1200, complete: true },
+    prompts: [
+      ...(session.session === pumpSession
+        ? [{ ordinal: 0, text: "Which pump suits the orchard?" }]
+        : []),
+      { ordinal: 500, text: "Order the spare valves" },
+    ],
+    subagents: [],
+  };
+}
+
+const unexpected = () => Effect.die("Unexpected request");
+
+export const testSessionHub = Effect.gen(function* () {
+  const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
+  const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
+  const signedOut = yield* Ref.make(false);
+  const held = new Map<string, Deferred.Deferred<void>>();
+
+  const answer =
+    <Payload, A, E>(tag: string, run: (payload: Payload) => Effect.Effect<A, E>) =>
+    (payload: Payload) =>
+      Effect.suspend(() => {
+        requests.push({ tag, payload });
+        const gate = held.get(tag);
+
+        return gate === undefined
+          ? run(payload)
+          : Deferred.await(gate).pipe(Effect.andThen(run(payload)));
+      });
+
+  const hold = Effect.fnUntraced(function* (tag: string) {
+    const gate = yield* Deferred.make<void>();
+    held.set(tag, gate);
+
+    return Effect.suspend(() => {
+      held.delete(tag);
+
+      return Deferred.succeed(gate, undefined);
+    });
+  });
+
+  const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {
+    const gone = yield* Ref.get(purged);
+    const found = sessions.find(({ session }) => session === id && !gone.includes(id));
+
+    return found ?? (yield* new Denied());
+  });
+
+  const visible = Effect.map(Ref.get(purged), (gone) =>
+    sessions.filter(({ session }) => !gone.includes(session)),
+  );
+
+  const handlers = ClientRpcs.toLayer(
+    ClientRpcs.of({
+      ReadProjects: unexpected,
+      WatchProjects: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+      Create: unexpected,
+      Rename: unexpected,
+      Delete: unexpected,
+      Link: unexpected,
+      Correct: unexpected,
+      Unlink: unexpected,
+      AddReference: unexpected,
+      EditReference: unexpected,
+      RemoveReference: unexpected,
+      SaveGroup: unexpected,
+      ArrangeGroups: unexpected,
+      DeleteGroup: unexpected,
+      SetAppearance: unexpected,
+      ListGrants: unexpected,
+      IssueGrant: unexpected,
+      IssueReader: unexpected,
+      Update: unexpected,
+      Revoke: unexpected,
+      Usage: unexpected,
+      Limits: unexpected,
+      Session: unexpected,
+      Permit: unexpected,
+      Receipts: unexpected,
+      CollectionCounts: unexpected,
+      PurgeCount: Effect.fnUntraced(function* () {
+        if (yield* Ref.get(signedOut)) {
+          return yield* new Denied();
+        }
+
+        return (yield* Ref.get(purged)).length;
+      }),
+      Sessions: answer("Sessions", ({ text }) =>
+        Effect.map(visible, (items) => ({
+          sessions:
+            text === undefined
+              ? items
+              : items
+                  .filter(({ session }) => session === pumpSession)
+                  .map((item) => ({
+                    ...item,
+                    match: { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" },
+                  })),
+          before: null,
+        })),
+      ),
+      SessionCounts: answer("SessionCounts", () =>
+        Effect.map(visible, (items) =>
+          items.map(({ project, machine, tool }) => ({ project, machine, tool, sessions: 1 })),
+        ),
+      ),
+      Outline: answer("Outline", ({ session }) => Effect.map(open(session), outline)),
+      Conversation: answer("Conversation", ({ session, from }) =>
+        Effect.map(open(session), () => {
+          const rest = conversation.filter(({ ordinal }) => ordinal >= from);
+
+          return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
+        }),
+      ),
+      Event: answer("Event", ({ session, ordinal }) =>
+        Effect.map(open(session), () => ({
+          kind: "result",
+          body: `Sent. Order 81 from event ${ordinal}`,
+          length: 32,
+        })),
+      ),
+      Search: answer("Search", ({ session = pumpSession }) =>
+        Effect.map(open(session), ({ project, tool }) => ({
+          hits: [
+            {
+              id: "9",
+              tool,
+              project,
+              session,
+              ordinal: 502,
+              kind: "result",
+              offset: 6,
+              snippet: "Sent. Order 81",
+              incomplete: false,
+            },
+          ],
+          before: null,
+        })),
+      ),
+      Move: answer("Move", ({ session, project }) => Effect.succeed({ session, project })),
+      Purge: answer("Purge", ({ session }) =>
+        Effect.as(
+          Ref.update(purged, (gone) => [...gone, session]),
+          { owner, session },
+        ),
+      ),
+    }),
+  );
+
+  const authentication = Layer.succeed(ClientAuthentication, (effect) =>
+    Effect.provideService(effect, CurrentCaller, {
+      _tag: "Owner",
+      owner,
+      projects: Effect.succeed("all" as const),
+      history: Effect.succeed("all" as const),
+      write: Effect.void,
+    }),
+  );
+
+  const client = yield* RpcTest.makeClient(ClientRpcs, { flatten: true }).pipe(
+    Effect.provide([handlers, authentication]),
+  );
+
+  return {
+    requests,
+    hold,
+    refuse: Ref.set(signedOut, true),
+    purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
+    layer: Layer.effect(
+      OwnerClient,
+      makeOwnerClient(() =>
+        Effect.succeed({
+          request: (call) => call(client).pipe(Effect.catchTag("RpcClientError", Effect.die)),
+          watch: () => client("WatchProjects", {}).pipe(Stream.orDie),
+          save: () => Effect.die("Unexpected project change"),
+          arrange: () => Effect.die("Unexpected directory change"),
+        }),
+      ),
+    ),
+  };
+});

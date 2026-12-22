@@ -134,8 +134,8 @@ admin -c "WITH saved AS (
   FROM hub.users u CROSS JOIN hub.machines m RETURNING owner, session, machine
 )
 INSERT INTO hub.history_events(owner, session, ordinal, kind, body, details)
-SELECT owner, session, 0, 'session', 'Orchard recovery ' || machine,
-       '{\"kind\":\"session\",\"at\":null,\"model\":null,\"turn\":null}'
+SELECT owner, session, 0, 'user', 'Orchard recovery ' || machine,
+       '{\"kind\":\"user\",\"at\":null,\"model\":null,\"turn\":null}'
 FROM saved"
 docker exec "$(task_id Hub)" tar -C /tmp -cf - retained/agent.json removed/agent.json > "$work/pairings"
 if host upgrade; then fail "Upgrade proceeded without a stopped backup."; fi

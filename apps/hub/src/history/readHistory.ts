@@ -1,27 +1,38 @@
-import { Array, Effect, Schema } from "effect";
+import { Array, Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
   SearchResults,
   SessionList,
   SessionPage,
-  Usage,
   eventsPerWindow,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
-import { sessionTokens } from "../usage/modelResponses.ts";
-import { executorCalls, maxExecutorResultBytes } from "./executorCalls.ts";
+import { executorCalls, executorResult } from "./executorCalls.ts";
+import { newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
+import { containsText, matchedText, runSearch } from "./searchText.ts";
+import { isoTime } from "./sessionHeader.ts";
+import { sessionUsage } from "./sessionUsage.ts";
+import { toolCounterparts } from "./toolCounterparts.ts";
+import { openSession, visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
-import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
+import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
-const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
-const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
-const decodeSessions = Schema.decodeUnknownEffect(Schema.Array(SessionPage.fields.session));
+import type { HistoryReader } from "./visibleHistory.ts";
+
+const hitsPerPage = 50;
+
+const decodeHits = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      ...SearchResults.fields.hits.value.fields,
+      startedAt: SessionList.fields.sessions.value.fields.startedAt,
+    }),
+  ),
+);
 
 const decodePage = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -32,165 +43,62 @@ const decodePage = Schema.decodeUnknownEffect(
   ),
 );
 
-const decodeUsage = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Usage) })),
-);
-
-const decodeCalls = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      count: Schema.Int,
-      request: Schema.NullOr(Schema.Int),
-      result: Schema.NullOr(Schema.Int),
-    }),
-  ),
-);
-
-const linkTools = Effect.fnUntraced(function* (
-  owner: UserId,
-  session: typeof SessionId.Type,
-  page: typeof SessionPage.Type.events,
-) {
-  const ids = page.flatMap(({ event }) => ("call" in event ? [event.call] : []));
-
-  if (!ids.length) {
-    return page;
-  }
-
-  const sql = yield* SqlClient.SqlClient;
-
-  const pairs = yield* sql`select details::json->>'call' as id, count(*)::int as count,
-    min(ordinal) filter (where kind='call') as request,
-    min(ordinal) filter (where kind='result') as result
-    from history_events where owner=${owner} and session=${session} and kind in ('call','result')
-    and details::json->>'call' in ${sql.in(ids)}
-    group by 1`.pipe(Effect.flatMap(decodeCalls));
-
-  const calls = new Map(pairs.map((pair) => [pair.id, pair]));
-
-  return page.map<(typeof page)[number]>((entry) => {
-    const { event } = entry;
-
-    if (!("call" in event)) {
-      return entry;
-    }
-
-    const pair = calls.get(event.call);
-
-    if (!pair || pair.count === 1) {
-      return { ...entry, counterpart: "missing" };
-    }
-
-    const { request, result } = pair;
-
-    if (pair.count !== 2 || request === null || result === null || request >= result) {
-      return { ...entry, counterpart: "ambiguous" };
-    }
-
-    return { ...entry, counterpart: event.kind === "call" ? result : request };
-  });
-});
-
-const sessionsPerPage = 20;
-
-const listSessions = Effect.fnUntraced(function* (
-  visible: Statement.Fragment,
-  input: Extract<HistoryRead, { _tag: "Sessions" }>,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const position = sql`(coalesce("startedAt",'') || '/' || session::text) collate "C"`;
-  const before = input.before ? sql`where ${position} < ${input.before}` : sql``;
-
-  const rows = yield* sql`with headers as (
-      select s.owner,s.session,s.project,s.tool,s.machine,s.events,s.events<s.target as incomplete,
-        e.body,e.details::json->>'at' as recorded
-      from retained_history_sessions s left join history_events e
-        on e.owner=s.owner and e.session=s.session and e.ordinal=0
-      where ${visible}
-    ), dated as (
-      select *,case when recorded ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?Z$'
-        and pg_input_is_valid(recorded,'timestamptz')
-        then to_char(recorded::timestamptz at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-        end as "startedAt" from headers
-    ), page as (
-      select * from dated ${before} order by ${position} desc limit ${sessionsPerPage + 1}
-    )
-    select session,project,tool,machine,events,incomplete,"startedAt",
-      case when octet_length(body)<=4096 and starts_with(body,'/') then body end as folder,
-      (select left(e.body,180) from history_events e where e.owner=page.owner
-        and e.session=page.session and e.kind='user'
-        and e.body !~ '^# AGENTS[.]md instructions for [^[:cntrl:]]+[[:space:]]+<INSTRUCTIONS>'
-        and not (starts_with(e.body,'<environment_context>')
-          and e.body ~ '</environment_context>[[:space:]]*$')
-        order by e.ordinal limit 1) as preview
-    from page order by ${position} desc`.pipe(Effect.flatMap(decodeList));
-
-  const sessions = rows.slice(0, sessionsPerPage);
-  const last = sessions.at(-1);
-
-  return {
-    sessions,
-    before:
-      last && rows.length > sessionsPerPage ? `${last.startedAt ?? ""}/${last.session}` : null,
-  };
-});
-
-export interface HistoryReader {
-  readonly owner: UserId;
-  readonly projects: ProjectSelection;
-}
-
-export const visibleHistory = Effect.fnUntraced(function* (
-  { owner, projects }: HistoryReader,
-  project?: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-
-  if (project && projects !== "all" && !projects.includes(project)) {
-    return null;
-  }
-
-  const visible = sql`s.owner=${owner}
-    ${projects === "all" ? sql`` : sql`and s.required_projects <@ ${projects}::text[]`}
-    ${project ? sql`and s.project=${project}` : sql``}`;
-
-  return visible;
-});
-
-export const readSessions = Effect.fnUntraced(function* (
-  reader: HistoryReader,
-  input: Extract<HistoryRead, { _tag: "Sessions" }>,
-) {
-  const visible = yield* visibleHistory(reader, input.project);
-
-  return visible ? yield* listSessions(visible, input) : null;
-});
-
 export const searchHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  input: Extract<HistoryRead, { _tag: "Search" }>,
+  { text, project, session, before }: Extract<HistoryRead, { _tag: "Search" }>,
 ) {
-  const visible = yield* visibleHistory(reader, input.project);
-
-  if (!visible) {
-    return null;
-  }
-
   const sql = yield* SqlClient.SqlClient;
-  const needle = input.text;
-  const literal = "%" + needle.replace(/[\\%_]/g, "\\$&") + "%";
-  const before = input.before ? sql`and e.id<${input.before}::bigint` : sql``;
+  const { offset, snippet } = matchedText(sql, text);
 
-  const hits =
-    yield* sql`select e.id::text,s.project,s.tool,e.session,e.ordinal,e.kind,strpos(e.body,${needle})-1 as "offset",
-     substring(e.body from greatest(1,strpos(e.body,${needle})-80) for length(${needle}::text)+160) as snippet,
-     s.events<s.target as incomplete
-     from history_events e join retained_history_sessions s using(owner,session)
-     where ${visible} ${before} and e.body like ${literal}
-     order by e.id desc limit 51`.pipe(Effect.flatMap(decodeHits));
+  const visible = sql`${yield* visibleHistory(reader, project === undefined ? project : [project])}
+    ${session ? sql`and s.session=${session}` : sql``}`;
 
-  return { hits: hits.slice(0, 50), before: hits.length > 50 ? (hits[49]?.id ?? null) : null };
+  const [, resumed, passed] = before?.split("/") ?? [];
+  const sessions = before ? startedAfter(sql, before, sql`true`) : sql`true`;
+
+  const unread = (ordinal: Statement.Fragment) =>
+    before ? sql`(s.session<>${resumed}::uuid or ${ordinal}>${passed}::bigint)` : sql`true`;
+
+  const readHits = (matches: Statement.Fragment) =>
+    sql`with page as (
+      select * from (
+        select s.owner,s.session,s.started_at,s.project,s.tool,s.events,s.target,m.ordinal
+        from retained_history_sessions s join ${matches} m(session,ordinal) using(session)
+        where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
+      ) s order by ${newestFirst(sql)},s.ordinal limit ${hitsPerPage + 1}
+    )
+    select e.id::text,s.project,s.tool,s.session,s.ordinal,e.kind,${offset} as "offset",
+      ${snippet} as snippet,s.events<s.target as incomplete,
+      ${isoTime(sql, sql`s.started_at`)} as "startedAt"
+    from page s join history_events e using(owner,session,ordinal)
+    order by ${newestFirst(sql)},s.ordinal`.pipe(Effect.flatMap(decodeHits));
+
+  const found = yield* (
+    session
+      ? readHits(sql`(select e.session,e.ordinal from history_events e
+          where e.owner=${reader.owner} and e.session=${session} and ${containsText(sql, text)})`)
+      : readNewestMatches(
+          {
+            visible,
+            text,
+            remaining: { sessions, events: unread(sql`e.ordinal`) },
+            matchesPerSession: hitsPerPage + 1,
+            limit: hitsPerPage + 1,
+          },
+          readHits,
+        )
+  ).pipe(runSearch);
+
+  const hits = found.slice(0, hitsPerPage);
+  const last = hits.at(-1);
+
+  return {
+    hits: hits.map(Struct.omit(["startedAt"])),
+    before:
+      last && found.length > hitsPerPage
+        ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}`
+        : null,
+  };
 });
 
 export const readSession = Effect.fnUntraced(function* (
@@ -199,27 +107,7 @@ export const readSession = Effect.fnUntraced(function* (
 ) {
   const { owner } = reader;
   const sql = yield* SqlClient.SqlClient;
-  const visible = yield* visibleHistory(reader);
-
-  if (!visible) {
-    return null;
-  }
-
-  const [session] =
-    yield* sql`select project,matched_project as "matchedProject",tool,native_session as "nativeSession",
-     coalesce(required_projects,'{}') as "requiredProjects",machine,events,events<target as incomplete
-   from retained_history_sessions s where ${visible} and s.session=${input.session} for share`.pipe(
-      Effect.flatMap(decodeSessions),
-    );
-
-  if (!session) {
-    return null;
-  }
-
-  const observations = yield* sql`select details from history_events where owner=${owner}
-   and session=${input.session} and kind='usage' order by ordinal`.pipe(
-    Effect.flatMap(decodeUsage),
-  );
+  const session = yield* openSession(reader, input.session);
 
   const from =
     input.window === "latest" ? Math.max(0, session.events - eventsPerWindow) : (input.from ?? 0);
@@ -232,8 +120,7 @@ export const readSession = Effect.fnUntraced(function* (
         case when body is null then '{}'::jsonb else jsonb_build_object('body',
           substring(body from case when ordinal=${window.ordinal}
             then ${window.offset + 1}::integer else 1 end for ${windowSize}::integer)) end as event,
-        case when kind='result' and octet_length(body)<=${maxExecutorResultBytes}
-          and strpos(body,'"call_')>0 then body end as "resultBody"
+        ${executorResult(sql)} as "resultBody"
         from history_events where owner=${owner} and session=${input.session}
         and ordinal>=${from} order by ordinal limit ${eventsPerWindow}`
       : sql`select ordinal, details::jsonb ||
@@ -244,7 +131,16 @@ export const readSession = Effect.fnUntraced(function* (
    where preceding_bytes<4194304 order by ordinal`
   ).pipe(Effect.flatMap(decodePage));
 
-  const events = rows.map(({ resultBody, ...entry }) => {
+  const counterpart = yield* toolCounterparts(
+    owner,
+    input.session,
+    rows.flatMap(({ event }) => ("call" in event ? [event] : [])),
+  );
+
+  const events = rows.map<(typeof SessionPage.Type.events)[number]>(({ resultBody, ...row }) => {
+    const { event } = row;
+    const entry = "call" in event ? { ...row, counterpart: counterpart(event) } : row;
+
     if (entry.event.kind !== "result" || resultBody === null) {
       return entry;
     }
@@ -255,11 +151,11 @@ export const readSession = Effect.fnUntraced(function* (
   });
 
   const next = from + events.length;
-  const { reported, usage } = sessionTokens(observations.map((row) => row.details));
+  const { reported, usage } = yield* sessionUsage(owner, input.session);
 
   return {
     session,
-    events: yield* linkTools(owner, input.session, events),
+    events,
     reported,
     usage,
     from: next < session.events ? next : null,

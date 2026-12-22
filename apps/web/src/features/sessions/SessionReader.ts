@@ -1,0 +1,658 @@
+import { DateTime, Redacted, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
+import { formatDuration } from "#/ui/formatDuration.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
+import { plural } from "#/ui/plural.ts";
+import { sidebarList } from "#/ui/sidebarList.ts";
+import { Count } from "@fleetfrog/protocol/domain/count";
+
+import { revealCurrent } from "../overview/OverviewSidebar.ts";
+import { LiveProjects } from "../projects/projectCommands.ts";
+import { conversationEvent, conversationTurn, timeOf } from "./conversation.ts";
+import { describeFailure, failureOf } from "./sessionFailure.ts";
+import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
+import { SessionOptions } from "./SessionOptions.ts";
+import {
+  FindInSession,
+  isSearchable,
+  ListSessions,
+  ReadConversation,
+  ReadOutline,
+  refreshReader,
+  refreshSessions,
+  SearchText,
+  Today,
+} from "./sessionQueries.ts";
+import { incompleteNote, projectLabel } from "./sessionRow.ts";
+import { agentNames, instant, machineName, projectOf, sessionTitle } from "./sessionsView.ts";
+import { anchorOf, promptAt, sessionTurns, startFor } from "./sessionTurns.ts";
+
+import type { ConversationPage } from "@fleetfrog/protocol/domain/history";
+
+export const SessionRoute = AppRoute.subset(["Session"]);
+export type SessionRoute = typeof SessionRoute.Type;
+
+const Message = UiSchema.TaggedEnum({
+  Outlined: { events: Count },
+  Loaded: {},
+  Opened: { at: Count, keepFocus: Schema.Boolean },
+  ChangedPlace: {},
+  RequestedMore: {},
+  ToggledPrompts: {},
+  Retried: {},
+  Moved: {},
+  Outdated: {},
+  Deleted: {},
+});
+type Message = typeof Message.Type;
+
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+const whole = new Intl.NumberFormat();
+const started = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+const heading = Html.ref("Session title", "h1");
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+
+function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
+  const event = conversationEvent.at(ordinal);
+  const scroll = HtmlCommand.scrollIntoView(event, () => Component.noop, { block: "start" });
+
+  return keepFocus
+    ? [scroll]
+    : [scroll, HtmlCommand.focus(event, () => Component.noop, { preventScroll: true })];
+}
+
+const pageTool =
+  "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
+
+interface Conversation {
+  readonly pages: ReadonlyArray<typeof ConversationPage.Type>;
+  readonly items: ReadonlyArray<(typeof ConversationPage.Type.entries)[number]>;
+}
+
+function loadedPlace(conversation: Conversation | null, start: number | null, at: number) {
+  if (start === null || at < start || conversation === null) {
+    return null;
+  }
+
+  const { pages, items } = conversation;
+  const next = pages.at(-1)?.next ?? null;
+
+  return next === null || at < next ? (anchorOf(sessionTurns(items), at) ?? null) : null;
+}
+
+function valueOf<A>(result: AsyncResult.AsyncResult<A, unknown>) {
+  return AsyncResult.isSuccess(result) ? result.value : null;
+}
+
+function settledValue<A>(result: AsyncResult.AsyncResult<A, unknown>) {
+  return result.waiting ? null : valueOf(result);
+}
+
+function describeMatches({
+  count,
+  current,
+  more,
+}: {
+  readonly count: number | null;
+  readonly current: number | null;
+  readonly more: boolean;
+}) {
+  if (count === null) {
+    return "Searching this session…";
+  }
+
+  if (count === 0) {
+    return "No matches in this session.";
+  }
+
+  const total = more ? `the first ${count} matches` : plural(count, "match", "matches");
+
+  if (current !== null) {
+    return `Match ${current + 1} of ${more ? total : count}`;
+  }
+
+  return more ? `Showing ${total}` : total;
+}
+
+export const SessionReader = Html.component({
+  name: "SessionReader",
+  props: Schema.Struct({
+    owner: Schema.String,
+    purges: Schema.NullOr(Count),
+    route: SessionRoute,
+    overview: AppRoute.subset(["Sessions"]),
+    text: SearchText,
+  }),
+  model: Schema.Struct({
+    start: Schema.NullOr(Count),
+    events: Schema.NullOr(Count),
+    locating: Schema.Boolean,
+    keepFocus: Schema.Boolean,
+    listed: Schema.Boolean,
+    notice: Schema.String,
+  }),
+  message: Message,
+  restore: false,
+  queries: {
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner, visit: 0 }) },
+    day: { query: Today, args: () => ({}) },
+    sessions: {
+      query: ListSessions,
+      args: ({ props, queries }) => listArgs({ ...props, route: props.overview }, queries),
+    },
+    outline: {
+      query: ReadOutline,
+      args: ({ props: { owner, purges, route } }) =>
+        purges === null ? undefined : { owner, purges, session: route.params.session },
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting
+          ? Message.Outlined({ events: result.value.session.events })
+          : undefined,
+    },
+    conversation: {
+      query: ReadConversation,
+      args: ({ model: { start }, props: { owner, purges, route } }) =>
+        purges === null || start === null
+          ? undefined
+          : { owner, purges, session: route.params.session, from: start },
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting ? Message.Loaded() : undefined,
+    },
+    found: {
+      query: FindInSession,
+      args: ({ props: { owner, purges, route, text } }) =>
+        purges === null || !isSearchable(text)
+          ? undefined
+          : { owner, purges, session: route.params.session, text },
+    },
+  },
+})
+  .make({
+    init: ({ props }) => ({
+      start: props.route.search.at === undefined ? 0 : null,
+      events: null,
+      locating: props.route.search.at !== undefined,
+      keepFocus: false,
+      listed: false,
+      notice: "",
+    }),
+    onPropsChange: ({ route }, previous) =>
+      route.search.at === previous.route.search.at ? undefined : Message.ChangedPlace(),
+    update: {
+      Outlined: ($, { events }) => {
+        const outline = valueOf($.queries.outline);
+        const { at } = $.props.route.search;
+        const { start, events: known } = $.model;
+
+        const next = $.evolve({
+          events,
+          ...(start === null && outline !== null && { start: startFor(outline.prompts, at ?? 0) }),
+        });
+
+        if (known === null) {
+          return at === undefined ? next.run(focusHeading) : next;
+        }
+
+        return known === events ? next : next.run(refreshReader.make({}));
+      },
+      Loaded: ($) => {
+        const { at } = $.props.route.search;
+        const { conversation } = $.queries;
+
+        if (!$.model.locating || at === undefined || !AsyncResult.isSuccess(conversation)) {
+          return $.model;
+        }
+
+        const place = loadedPlace(conversation.value, $.model.start, at);
+
+        if (place !== null) {
+          return $.evolve({ locating: false }).run(...show(place, $.model));
+        }
+
+        const { more } = conversation.value;
+
+        if (more._tag === "Loading") {
+          return $.model;
+        }
+
+        return more._tag === "Available"
+          ? $.loadMore("conversation")
+          : $.evolve({ locating: false });
+      },
+      ChangedPlace: ($) => {
+        const { at } = $.props.route.search;
+
+        if (at === undefined) {
+          return $.evolve({ start: 0, locating: false }).run(focusHeading);
+        }
+
+        const conversation = settledValue($.queries.conversation);
+        const place = loadedPlace(conversation, $.model.start, at);
+
+        if (place !== null) {
+          return $.evolve({ locating: false }).run(...show(place, $.model));
+        }
+
+        const outline = valueOf($.queries.outline);
+        const start = outline && startFor(outline.prompts, at);
+        const next = $.evolve({ start, locating: true });
+
+        return start === $.model.start && conversation?.more._tag === "Available"
+          ? next.loadMore("conversation")
+          : next;
+      },
+      Opened: ($, { at, keepFocus }) => {
+        const { route } = $.props;
+        const next = $.evolve({ listed: false, keepFocus });
+
+        if (route.search.at !== at) {
+          return next.run(
+            Router.patchSearch(AppRoute, route, { at }, { history: "push" }).pipe(Command.asNoop),
+          );
+        }
+
+        const place = loadedPlace(settledValue($.queries.conversation), $.model.start, at);
+
+        return place === null ? next : next.run(...show(place, { keepFocus }));
+      },
+      RequestedMore: ($) => $.loadMore("conversation"),
+      ToggledPrompts: ($) => $.evolve({ listed: !$.model.listed }),
+      Retried: ($) => $.run(refreshReader.make({})),
+      Moved: ($) =>
+        $.evolve({ notice: "Session moved with its token counts." }).run(
+          refreshReader.make({}),
+          refreshSessions.make({}),
+        ),
+      Outdated: ($) => $.run(refreshReader.make({}), refreshSessions.make({})),
+      Deleted: ($) =>
+        $.run(
+          Router.replace(AppRoute, $.props.overview).pipe(Command.asNoop),
+          refreshSessions.make({}),
+        ),
+    },
+    view: (h, { start, listed, notice }) => {
+      const { owner, purges, route, overview, text } = h.props;
+      const { conversation, found, sessions, projects } = h.queries;
+      const id = route.params.session;
+      const { at } = route.search;
+      const back = AppRoute.print(overview);
+      const phrase = Redacted.value(text).trim();
+      const outline = valueOf(h.queries.outline);
+
+      const failure = failureOf(h.queries.outline, conversation);
+
+      const backLink = h.a
+        .attrs({ href: back, "aria-label": "All sessions", title: "All sessions" })
+        .class(
+          "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+        )
+        .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100"));
+
+      if (failure !== undefined || outline === null || purges === null) {
+        return ListPanelLayout(h, {
+          heading: h.h1
+            .attrs({ tabindex: "-1", autofocus: "" })
+            .class("sr-only")
+            .children("Session"),
+          list: null,
+          layout: "padded",
+          panel: [
+            backLink,
+            failure === undefined
+              ? h.p
+                  .key("loading")
+                  .class("flex items-center gap-2 text-ink-muted")
+                  .children(Spinner(h), "Loading session…")
+              : h.div
+                  .key("failure")
+                  .class("space-y-3")
+                  .children(
+                    h.p
+                      .attr("role", "alert")
+                      .children(
+                        failure?._tag === "Denied"
+                          ? "This session isn’t available. It may have been deleted, or it belongs to another account."
+                          : describeFailure(failure, "load this session"),
+                      ),
+                    Button(h, { onPress: Message.Retried() }).children("Try again"),
+                  ),
+          ],
+        });
+      }
+
+      const { session, prompts, tokens, subagents } = outline;
+      const { matchedProject } = session;
+      const places = loadedPlaces(projects) ?? noPlaces;
+      const agent = agentNames[session.tool];
+      const current = promptAt(prompts, at ?? start ?? 0);
+      const title = sessionTitle(session);
+      const from = instant(session.startedAt);
+      const until = instant(session.activeAt);
+
+      const duration =
+        from === null || until === null
+          ? null
+          : DateTime.toEpochMillis(until) - DateTime.toEpochMillis(from);
+
+      const listedSessions = AsyncResult.isSuccess(sessions) ? sessions.value.items : [];
+      const position = listedSessions.findIndex((item) => item.session === id);
+
+      const neighbour = (offset: -1 | 1, label: string) => {
+        const item = position === -1 ? undefined : listedSessions[position + offset];
+
+        return (
+          item !== undefined &&
+          h.a
+            .key(label)
+            .attrs({
+              href: AppRoute.Session.href({
+                params: { session: item.session },
+                search: item.match === undefined ? {} : { at: item.match.ordinal },
+              }),
+              "aria-label": `${label}: ${sessionTitle(item)}`,
+              title: label,
+            })
+            .class(pageTool)
+            .children(Icon(h, offset === -1 ? ChevronUp : ChevronDown))
+        );
+      };
+
+      const hits = AsyncResult.isSuccess(found)
+        ? found.value.hits.toSorted((left, right) => left.ordinal - right.ordinal)
+        : null;
+
+      const hit = hits?.findLastIndex(({ ordinal }) => ordinal <= (at ?? -1)) ?? -1;
+      const exact = at !== undefined && hits?.[hit]?.ordinal === at;
+
+      const step = (label: string, index: number, icon: typeof ChevronUp) => {
+        const target = hits?.[index];
+
+        return Button(h, {
+          size: "compact",
+          disabled: target === undefined,
+          focusableWhenDisabled: true,
+          ...(target !== undefined && {
+            onPress: Message.Opened({ at: target.ordinal, keepFocus: true }),
+          }),
+        })
+          .attrs({ "aria-label": label, title: label })
+          .children(Icon(h, icon));
+      };
+
+      const target =
+        at === undefined
+          ? null
+          : { ordinal: at, offset: hits?.find(({ ordinal }) => ordinal === at)?.offset ?? 0 };
+
+      const event = { owner, purges, session: id, text, target };
+      const loaded = AsyncResult.isSuccess(conversation) ? conversation.value : null;
+      const more = loaded?.more ?? { _tag: "End" as const };
+      const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
+
+      const facts = [
+        `${agent} on ${machineName(places, session.machine)}`,
+        from === null ? null : started.format(DateTime.toEpochMillis(from)),
+        duration === null || duration < 1000 ? null : formatDuration(duration),
+        plural(prompts.length, "prompt"),
+        tokens === null
+          ? null
+          : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
+        matchedProject === null || matchedProject === session.project
+          ? null
+          : `Matched to ${projectOf(places, matchedProject).name}`,
+      ].filter((fact) => fact !== null);
+
+      return ListPanelLayout(h, {
+        heading: null,
+        list: h.nav.attr("aria-label", "Prompts").children(
+          h.div.class(sidebarList.toolbar).children(
+            backLink,
+            h.h2
+              .class("min-w-0 flex-1 px-1 font-semibold")
+              .children(
+                "Prompts ",
+                h.span
+                  .class("font-normal text-ink-muted tabular-nums")
+                  .children(whole.format(prompts.length)),
+              ),
+            h.button
+              .attrs({
+                type: "button",
+                "aria-label": "Prompt list",
+                "aria-expanded": listed ? "true" : "false",
+              })
+              .on("click", Message.ToggledPrompts())
+              .class(
+                "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink md:hidden",
+              )
+              .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
+          ),
+          h.div
+            .class(
+              "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-11.3rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+                sidebarList.scroller +
+                (listed ? "" : " max-md:hidden"),
+            )
+            .onMount(
+              revealCurrent({
+                current: String(prompts[current]?.ordinal ?? ""),
+                loaded: true,
+                listed,
+                searching: false,
+              }),
+            )
+            .children(
+              prompts.length === 0
+                ? h.p.class("px-4 py-6 text-ink-muted").children("No prompts recorded.")
+                : h.ol.class(sidebarList.ungrouped + " " + sidebarList.rows).children(
+                    prompts.map(({ ordinal, text: prompt }, index) =>
+                      h.li.key(String(ordinal)).children(
+                        h.button
+                          .attrs({
+                            type: "button",
+                            "aria-current": index === current ? "true" : undefined,
+                          })
+                          .on("click", Message.Opened({ at: ordinal, keepFocus: false }))
+                          .class(sidebarList.row(index === current) + " flex gap-2.5 py-2")
+                          .children(
+                            h.span
+                              .class(
+                                "w-5 shrink-0 text-end text-xs leading-5 text-ink-muted tabular-nums",
+                              )
+                              .children(whole.format(index + 1)),
+                            h.span
+                              .attr("dir", "auto")
+                              .class("line-clamp-2 min-w-0")
+                              .children(prompt.trim()),
+                          ),
+                      ),
+                    ),
+                  ),
+            ),
+        ),
+        layout: "padded",
+        panel: [
+          h.header
+            .key("header")
+            .class(
+              "-mt-5 -mr-4 -ml-4 border-b border-line bg-surface px-4 py-4 sm:-mx-8 sm:-mt-6 sm:px-8",
+            )
+            .children(
+              h.div.class("flex items-start gap-3").children(
+                h.div.class("min-w-0 flex-1 space-y-1.5").children(
+                  session.parent !== null &&
+                    h.a
+                      .attr("href", AppRoute.Session.href({ params: { session: session.parent } }))
+                      .class(
+                        "inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-accent-text hover:underline",
+                      )
+                      .children(
+                        Icon(h, CornerLeftUp, "size-3.5"),
+                        "Subagent. Open the session that started it",
+                      ),
+                  h.h1
+                    .ref(heading)
+                    .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
+                    .class(
+                      "line-clamp-3 scroll-mt-48 lg:scroll-mt-32 text-lg leading-snug font-semibold",
+                    )
+                    .children(title),
+                  h.div
+                    .class(
+                      "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
+                    )
+                    .children(
+                      projectLabel(h, projectOf(places, session.project)),
+                      facts.map((fact) => h.span.key(fact).children(fact)),
+                      session.incomplete && incompleteNote(h),
+                    ),
+                ),
+                h.div.class("flex shrink-0 gap-1.5").children(
+                  neighbour(-1, "Newer session"),
+                  neighbour(1, "Older session"),
+                  SessionOptions(h, {
+                    key: id,
+                    props: {
+                      owner,
+                      id,
+                      session,
+                      snapshot: AsyncResult.isSuccess(projects) ? projects.value : null,
+                    },
+                    onEmit: {
+                      Moved: () => Message.Moved(),
+                      Outdated: () => Message.Outdated(),
+                      Deleted: () => Message.Deleted(),
+                    },
+                  }),
+                ),
+              ),
+            ),
+          h.p
+            .key("notice")
+            .attr("role", "status")
+            .class("text-ink-muted empty:sr-only")
+            .children(notice),
+          phrase !== "" &&
+            h.div
+              .key("found")
+              .attrs({ role: "group", "aria-label": "Matches in this session" })
+              .class(
+                "z-[1] flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:fixed max-md:inset-x-0 max-md:mb-0 max-md:bottom-0 max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:-mx-8 md:-mt-5 md:border-b lg:top-(--app-header-height)",
+              )
+              .children(
+                h.p
+                  .attr("role", "status")
+                  .class("tabular-nums")
+                  .children(
+                    AsyncResult.isFailure(found)
+                      ? describeFailure(failureOf(found) ?? null, "search this session")
+                      : describeMatches({
+                          count: hits?.length ?? null,
+                          current: exact ? hit : null,
+                          more: AsyncResult.isSuccess(found) && found.value.before !== null,
+                        }),
+                  ),
+                hits !== null &&
+                  hits.length > 0 &&
+                  step("Previous match", exact ? hit - 1 : hit, ChevronUp),
+                hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
+              ),
+          subagents.length > 0 &&
+            h.details
+              .key("subagents")
+              .class("rounded-lg border border-line bg-surface")
+              .children(
+                h.summary
+                  .class("cursor-pointer px-4 py-2.5 font-medium")
+                  .children(plural(subagents.length, "subagent")),
+                h.ul.class("border-t border-line p-1").children(
+                  subagents.map((item) =>
+                    h.li.key(item.session).children(
+                      h.a
+                        .attr("href", AppRoute.Session.href({ params: { session: item.session } }))
+                        .class(
+                          "flex min-h-9 items-center gap-3 rounded-md px-3 hover:bg-surface-raised",
+                        )
+                        .children(
+                          h.span
+                            .attr("dir", "auto")
+                            .class("min-w-0 flex-1 truncate")
+                            .children(sessionTitle(item)),
+                          h.span
+                            .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+                            .children(timeOf(h, item.startedAt)),
+                        ),
+                    ),
+                  ),
+                ),
+              ),
+          start !== null &&
+            start > 0 &&
+            Button(h, { onPress: Message.Opened({ at: earlier?.ordinal ?? 0, keepFocus: false }) })
+              .key("earlier")
+              .children(
+                Icon(h, ChevronUp),
+                earlier ? "Show the previous prompt" : "Show the start of the session",
+              ),
+          loaded === null
+            ? h.p
+                .key("loading")
+                .class("flex items-center gap-2 text-ink-muted")
+                .children(Spinner(h), "Loading conversation…")
+            : loaded.items.length === 0
+              ? h.p
+                  .key("empty")
+                  .class("text-ink-muted")
+                  .children("Nothing from this session has arrived yet.")
+              : h.div
+                  .key("conversation")
+                  .class(
+                    "max-w-4xl space-y-8 [&_:is(button,input,[tabindex])]:scroll-mt-48 [&_:is(button,input,[tabindex])]:scroll-mb-20 lg:[&_:is(button,input,[tabindex])]:scroll-mt-32",
+                  )
+                  .children(
+                    sessionTurns(loaded.items).map((turn) =>
+                      conversationTurn(h, turn, event, agent),
+                    ),
+                  ),
+          more._tag !== "End" &&
+            h.div
+              .key("more")
+              .class("space-y-2")
+              .children(
+                more._tag === "Failed" &&
+                  h.p
+                    .attr("role", "alert")
+                    .class("text-danger")
+                    .children(describeFailure(more.error, "load more of this session")),
+                Button(h, {
+                  disabled: more._tag === "Loading",
+                  focusableWhenDisabled: true,
+                  onPress: Message.RequestedMore(),
+                }).children(
+                  more._tag === "Loading" && Spinner(h),
+                  more._tag === "Failed" ? "Try again" : "Show more",
+                ),
+              ),
+          phrase !== "" && h.div.key("room-for-matches").class("h-8 md:hidden"),
+        ],
+      });
+    },
+  })
+  .pipe(
+    Component.provide([
+      LiveProjects.layer,
+      Today.layer,
+      ListSessions.layer,
+      ReadOutline.layer,
+      ReadConversation.layer,
+      FindInSession.layer,
+    ]),
+  );
