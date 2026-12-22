@@ -18,35 +18,31 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
   idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      OwnerClient,
-      (api) =>
-        ({ owner }) =>
-          api.watch(owner).pipe(
-            Stream.mapEffect(({ directory, ...snapshot }) =>
-              directory ? Effect.succeed({ ...snapshot, directory }) : Effect.fail(new Denied()),
-            ),
-            Stream.catchTags({
-              ProjectsUnavailable: () => Stream.succeed(null),
-              StorageUnavailable: () => Stream.succeed(null),
-              ConnectionFailed: () => Stream.succeed(null),
-            }),
-            Stream.repeat(Schedule.spaced("3 seconds")),
-            Stream.map(
-              (snapshot) =>
-                snapshot && {
-                  ...snapshot,
-                  projects: snapshot.projects.toSorted(
-                    (a, b) =>
-                      a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId),
-                  ),
-                },
-            ),
-            Stream.mapAccum(Function.constant<Snapshot | null>(null), (last, snapshot) =>
-              snapshot === null && last !== null ? [last, []] : [snapshot, [snapshot]],
-            ),
-          ),
-    ),
+    Effect.map(OwnerClient, (api) => ({ owner }) => {
+      return api.watch(owner).pipe(
+        Stream.mapEffect(({ directory, ...snapshot }) =>
+          directory ? Effect.succeed({ ...snapshot, directory }) : Effect.fail(new Denied()),
+        ),
+        Stream.catchTags({
+          ProjectsUnavailable: () => Stream.succeed(null),
+          StorageUnavailable: () => Stream.succeed(null),
+          ConnectionFailed: () => Stream.succeed(null),
+        }),
+        Stream.repeat(Schedule.spaced("3 seconds")),
+        Stream.map(
+          (snapshot) =>
+            snapshot && {
+              ...snapshot,
+              projects: snapshot.projects.toSorted(
+                (a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId),
+              ),
+            },
+        ),
+        Stream.mapAccum(Function.constant<Snapshot | null>(null), (last, snapshot) =>
+          snapshot === null && last !== null ? [last, []] : [snapshot, [snapshot]],
+        ),
+      );
+    }),
   );
 }
 

@@ -1,12 +1,7 @@
-import { Effect, Schema } from "effect";
-
-class CopyRefused extends Schema.TaggedError<CopyRefused, { readonly brand: unique symbol }>()(
-  "CopyRefused",
-  {},
-) {}
+import { Effect } from "effect";
 
 export const copyText = (text: string) =>
   Effect.tryPromise({
     try: () => navigator.clipboard.writeText(text),
-    catch: () => new CopyRefused(),
+    catch: () => undefined,
   }).pipe(Effect.isSuccess);

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 
@@ -44,23 +44,22 @@ export class UnreadableImage extends Schema.TaggedError<
 const readImage = <A>(read: () => Promise<A>) =>
   Effect.tryPromise({ try: read, catch: () => new UnreadableImage() });
 
-export const openImage = (file: File) =>
-  Effect.acquireRelease(
+export const drawImage = <A>(file: File, draw: (bitmap: ImageBitmap) => A | null) =>
+  Effect.acquireUseRelease(
     readImage(() => createImageBitmap(file)),
+    (bitmap) => Effect.try({ try: () => draw(bitmap), catch: () => new UnreadableImage() }),
     (bitmap) => Effect.sync(() => bitmap.close()),
-  );
+  ).pipe(Effect.filterOrFail(Predicate.isNotNull, () => new UnreadableImage()));
 
 export const resizeImage = Effect.fnUntraced(function* (file: File, fit: "cover" | "contain") {
-  const bitmap = yield* openImage(file);
-  const { left, top, sourceWidth, sourceHeight, width, height } = frame(bitmap, fit);
-  const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext("2d");
+  const canvas = yield* drawImage(file, (bitmap) => {
+    const { left, top, sourceWidth, sourceHeight, width, height } = frame(bitmap, fit);
+    const resized = new OffscreenCanvas(width, height);
+    const context = resized.getContext("2d");
+    context?.drawImage(bitmap, left, top, sourceWidth, sourceHeight, 0, 0, width, height);
 
-  if (context === null) {
-    return yield* new UnreadableImage();
-  }
-
-  context.drawImage(bitmap, left, top, sourceWidth, sourceHeight, 0, 0, width, height);
+    return context && resized;
+  });
 
   const blob = yield* readImage(() => canvas.convertToBlob({ type: "image/webp", quality: 0.9 }));
   const { type } = blob;
@@ -72,4 +71,4 @@ export const resizeImage = Effect.fnUntraced(function* (file: File, fit: "cover"
   const data = yield* readImage(() => blob.arrayBuffer());
 
   return { mediaType: type, data: new Uint8Array(data) };
-}, Effect.scoped);
+});

@@ -44,7 +44,6 @@
           "serviceNotAsClass": "suggestion",
           "sqlTaggedRowTypeToSqlSchema": "suggestion",
           "typeUnionToSchemaUnion": "suggestion",
-          "unnecessaryArrowBlock": "suggestion",
           "unsafeEffectTypeAssertion": "suggestion",
           "unstableApiUsage": "off"
         }
