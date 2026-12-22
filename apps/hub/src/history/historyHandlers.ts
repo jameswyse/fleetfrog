@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
-import { readLimits } from "../limits/machineLimits.ts";
+import { readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -83,6 +83,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       PurgeCount: () => manage(purgeCount, "read"),
       CollectionCounts: () => manage(collectionCounts, "read"),
       RepositoriesWithoutProject: () => manage(repositoriesWithoutProject, "read"),
+      PlanLimits: () => read(readPlanLimits),
       Limits: () => manage(readLimits, "read"),
       Purge: (input) => manage((owner) => purgeSession(owner, input)),
       Permit: (input) => manage((owner) => permitHistory(owner, input)),

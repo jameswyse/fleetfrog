@@ -15,6 +15,7 @@ import {
   ProjectId,
   SessionId,
 } from "@fleetfrog/protocol/domain/history";
+import { PlanLimits } from "@fleetfrog/protocol/domain/limits";
 import { UsageFilters, UsageRead } from "@fleetfrog/protocol/domain/usage";
 import {
   locateProjects,
@@ -26,6 +27,7 @@ import {
 import {
   Invalid,
   Configuration,
+  PlanLimitsDenied,
   Rejected,
   SearchTooShort,
   Unavailable,
@@ -156,6 +158,7 @@ const days = {
 };
 
 const purpose = Link.fields.purpose.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
+const encodePlans = Schema.encodeSync(Schema.toCodecJson(Schema.Array(PlanLimits)));
 const encodeMachines = Schema.encodeSync(Schema.toCodecJson(Schema.Array(VisibleMachine)));
 const read = (client: Client) => client("ReadProjects", {}).pipe(requestResult);
 
@@ -269,6 +272,22 @@ export const operations = [
     "Remove a link at the given link revision. Files stay in place.",
     Schema.Struct(Struct.omit(Unlink.fields, ["_tag"])),
     (client, input) => execute(client, { _tag: "Unlink", ...input }),
+  ),
+  operation(
+    "plan-limits",
+    [],
+    "Show the latest Claude Code and Codex plan limits from the last week. Requires access to sessions in all projects. Filter by agent (claude-code or codex). For each window, usedPercent shows the percentage used. resetsAt is a UTC timestamp or null if unknown. Check ageSeconds before relying on a reading. Account numbers apply only to this result.",
+    Schema.Struct({ agent: UsageFilters.fields.agent }),
+    (client, { agent }) =>
+      client("PlanLimits", {}).pipe(
+        requestResult,
+        Effect.catchTag("Denied", () => new PlanLimitsDenied()),
+        Effect.map((accounts) => ({
+          accounts: encodePlans(
+            accounts.filter(({ tool }) => agent === undefined || tool === agent),
+          ),
+        })),
+      ),
   ),
   operation(
     "history-sessions",

@@ -235,6 +235,7 @@ export const testSessionHub = Effect.gen(function* () {
           denied ? Effect.fail(new Denied()) : Ref.get(usage),
         ),
       ),
+      PlanLimits: unexpected,
       Limits: unexpected,
       Session: unexpected,
       Permit: unexpected,

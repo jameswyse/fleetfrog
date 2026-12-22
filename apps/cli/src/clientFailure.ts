@@ -12,6 +12,10 @@ export class SearchTooShort extends Schema.TaggedError<
   SearchTooShort,
   { readonly brand: unique symbol }
 >()("SearchTooShort", {}) {}
+export class PlanLimitsDenied extends Schema.TaggedError<
+  PlanLimitsDenied,
+  { readonly brand: unique symbol }
+>()("PlanLimitsDenied", {}) {}
 export class Configuration extends Schema.TaggedError<
   Configuration,
   { readonly brand: unique symbol }
@@ -42,6 +46,7 @@ export class Unconfirmed extends Schema.TaggedError<
 export type ClientFailure =
   | Invalid
   | SearchTooShort
+  | PlanLimitsDenied
   | Configuration
   | Unavailable
   | Denied
@@ -54,6 +59,8 @@ const messages = {
   SearchTooShort: `Search text needs at least ${minSearchLength} characters.`,
   Configuration:
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
+  PlanLimitsDenied:
+    "Access denied. Plan limits require a token that can read sessions in all projects.",
   Denied: "Access denied. Check the grant and its permissions.",
   SearchTimeout: "That search took too long. Try a longer or less common phrase.",
   Unavailable:
