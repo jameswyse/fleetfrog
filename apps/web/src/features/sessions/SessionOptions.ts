@@ -112,6 +112,16 @@ function repositoryToLink({
     : (repositoriesWithoutProject(snapshot).find(({ key }) => key === repository) ?? null);
 }
 
+function hasMoved({
+  model,
+  props,
+}: {
+  readonly model: { readonly change: typeof Change.Type | null; readonly project: string };
+  readonly props: { readonly session: typeof Session.Type };
+}) {
+  return model.change === "Move" && props.session.project === model.project;
+}
+
 function newCommand() {
   return { linkId: SecureRandom.uuidV4Unsafe(), commandId: SecureRandom.uuidV4Unsafe() };
 }
@@ -185,13 +195,10 @@ export const SessionOptions = Html.component({
         }),
       ChoseProject: ($, { project }) => $.evolve({ project, ...newCommand(), refused: null }),
       ToggledLink: ($, { linking }) => $.evolve({ linking, refused: null }),
-      Refreshed: ($) => {
-        const { change, project, refused } = $.model;
-
-        return change === "Move" && refused !== null && $.props.session.project === project
+      Refreshed: ($) =>
+        $.model.refused !== null && hasMoved($)
           ? $.evolve({ change: null }).emit(Events.Moved())
-          : $.model;
-      },
+          : $.model,
       Cancelled: ($) => ($.model.saving ? $.model : $.evolve({ change: null })),
       Confirmed: ($) => {
         const { owner, id, session } = $.props;
@@ -224,6 +231,10 @@ export const SessionOptions = Html.component({
           $.model.change === "Move" ? Events.Moved() : Events.Deleted(),
         ),
       Refused: ($, { reason }) => {
+        if (hasMoved($)) {
+          return $.evolve({ change: null, saving: false }).emit(Events.Moved());
+        }
+
         const next = $.evolve({
           saving: false,
           refused: reason,

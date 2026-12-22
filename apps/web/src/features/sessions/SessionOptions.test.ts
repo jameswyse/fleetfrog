@@ -1,4 +1,5 @@
-import { Effect, Layer } from "effect";
+import { type Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -30,7 +31,7 @@ const folderElsewhere: Project["references"] = [
   },
 ];
 
-const openMove = Effect.fnUntraced(function* (lostAnswers = 0) {
+const openMove = Effect.fnUntraced(function* (lostAnswers = 0, delay: Duration.Input = 0) {
   const commands: Array<ProjectCommand> = [];
   const hub = yield* testSessionHub;
   const { session } = yield* hub.request((client) => client("Outline", { session: lidSession }));
@@ -55,7 +56,7 @@ const openMove = Effect.fnUntraced(function* (lostAnswers = 0) {
                     revision: 2,
                     status: "Saved" as const,
                   });
-            }),
+            }).pipe(Effect.delay(delay)),
         }),
       ),
     ),
@@ -129,6 +130,22 @@ test(
 
       assert.equal(play.root.query(HtmlLocator.role("dialog")), undefined);
       assert.equal(commands.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a move that worked finishes when the session refreshes before the hub fails to answer",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, refreshInto } = yield* openMove(1, "15 seconds");
+
+      yield* play.click(button("Move session"));
+      yield* refreshInto(orchard);
+      yield* TestClock.adjust("15 seconds");
+      yield* TestHost.settle;
+
+      assert.equal(play.root.query(HtmlLocator.role("dialog")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
