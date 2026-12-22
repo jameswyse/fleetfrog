@@ -298,7 +298,7 @@ async fn linked_checkout_reports_recoverable_branches_and_stashes_without_the_ma
 }
 
 #[tokio::test]
-async fn a_branch_keeps_its_upstream_through_the_trash_until_it_is_purged() {
+async fn branches_with_similar_names_keep_their_own_settings_through_the_trash() {
     use crate::actions::{Context, git_actions};
     use crate::protocol::BranchAtCommit;
     let home = Sandbox::new();
@@ -307,56 +307,72 @@ async fn a_branch_keeps_its_upstream_through_the_trash_until_it_is_purged() {
         cancel: &Cancel::new(),
         output: &crate::output::ActionOutput::new(),
     };
-    git(&main.path, &["branch", "--track", "fix/lid", "main"]).await;
-    for similar in ["fix/lid.v2", "fix/lid]v2"] {
-        git(&main.path, &["branch", "--track", similar, "main"]).await;
+    let names = ["fix/lid", "fix/lid.v2", "fix/lid]v2"];
+    for name in names {
+        git(&main.path, &["branch", "--track", name, "main"]).await;
+        let rebase = format!("branch.{name}.rebase");
+        git(&main.path, &["config", &rebase, "true"]).await;
     }
-    git(&main.path, &["config", "branch.fix/lid.rebase", "true"]).await;
-    let branch = BranchAtCommit {
-        name: "fix/lid".into(),
-        sha: git(&main.path, &["rev-parse", "fix/lid"]).await,
-    };
     let settings = || async {
         let listed = git(&main.path, &["config", "--local", "--list"]).await;
         let mut settings: Vec<String> = listed.lines().map(String::from).collect();
         settings.sort();
         settings
     };
-    let mentions = |settings: &[String], key: &str| settings.iter().any(|line| line.contains(key));
-    let before = settings().await;
-    let delete = || async {
-        git_actions::delete_branches(&main, std::slice::from_ref(&branch), &context)
-            .await
-            .unwrap();
-        let status = read_git_status(&main).await.unwrap();
-
-        status.deleted_branches.items[0].r#ref.clone()
+    let restore = async |name: &str| {
+        let deleted = deleted_ref(&main, name).await;
+        git_actions::restore_branch(&main, &deleted, &context).await
     };
+    let before = settings().await;
+    let sha = git(&main.path, &["rev-parse", "main"]).await;
+    let branches = names.map(|name| BranchAtCommit {
+        name: name.into(),
+        sha: sha.clone(),
+    });
+    git_actions::delete_branches(&main, &branches, &context)
+        .await
+        .unwrap();
+    assert!(
+        !settings()
+            .await
+            .iter()
+            .any(|line| line.starts_with("branch.fix/"))
+    );
 
-    let deleted = delete().await;
-    let without = settings().await;
-    assert!(!mentions(&without, "branch.fix/lid.merge"));
-    assert!(mentions(&without, "branch.fix/lid.v2.merge"));
-    assert!(mentions(&without, "branch.fix/lid]v2.merge"));
+    let purged = deleted_ref(&main, "fix/lid.v2").await;
+    git_actions::purge_branch(&main, &purged, &context)
+        .await
+        .unwrap();
+    restore("fix/lid]v2").await.unwrap();
 
     let lock = home.path("main/.git/config.lock");
     fs::write(&lock, "").unwrap();
-    assert!(
-        git_actions::restore_branch(&main, &deleted, &context)
-            .await
-            .is_err()
-    );
+    assert!(restore("fix/lid").await.is_err());
     fs::remove_file(&lock).unwrap();
-    git_actions::restore_branch(&main, &deleted, &context)
-        .await
-        .unwrap();
-    assert_eq!(settings().await, before);
 
-    let deleted = delete().await;
-    git_actions::purge_branch(&main, &deleted, &context)
-        .await
-        .unwrap();
-    assert_eq!(settings().await.len(), before.len() - 3);
+    git(&main.path, &["branch", "fix/lid/in-the-way"]).await;
+    assert!(restore("fix/lid").await.is_err());
+    git(&main.path, &["branch", "-D", "fix/lid/in-the-way"]).await;
+    restore("fix/lid").await.unwrap();
+
+    let kept: Vec<String> = before
+        .into_iter()
+        .filter(|line| !line.starts_with("branch.fix/lid.v2."))
+        .collect();
+    assert_eq!(settings().await, kept);
+}
+
+async fn deleted_ref(location: &CheckoutLocation, name: &str) -> String {
+    let status = read_git_status(location).await.unwrap();
+
+    status
+        .deleted_branches
+        .items
+        .iter()
+        .find(|branch| branch.r#ref.ends_with(&format!("/{name}")))
+        .unwrap()
+        .r#ref
+        .clone()
 }
 
 #[tokio::test]
