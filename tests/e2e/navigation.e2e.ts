@@ -129,16 +129,18 @@ test("[deterministic] all dashboard sections load through their route", async ({
   }
 });
 
-test("[deterministic] browser history keeps no machine or repository details from a page", async ({
+test("[deterministic] leaving a page saves none of its data in browser history", async ({
   app,
   screen,
   browser,
 }) => {
-  const kept: string[] = [];
+  const historyState = () => browser.evaluate<string>("() => JSON.stringify(history.state)");
+  const pagesWithSavedData: string[] = [];
 
-  for (const route of ["/settings/cleanup", "/cleanup/archive"]) {
+  for (const route of ["/settings/cleanup", "/cleanup/archive", "/account"]) {
     await app.open(route);
     await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
+    const stateBeforeLeaving = await historyState();
     await screen
       .getByRole("navigation", { name: "Main" })
       .getByRole("link", { name: /^Repos/ })
@@ -146,12 +148,11 @@ test("[deterministic] browser history keeps no machine or repository details fro
     await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
     await browser.back();
     expect(new URL(await browser.url()).pathname).toBe(route);
-    const state = await browser.evaluate<string>("() => JSON.stringify(history.state)");
 
-    if (/E2E|clean-project/.test(state)) {
-      kept.push(route);
+    if ((await historyState()) !== stateBeforeLeaving) {
+      pagesWithSavedData.push(route);
     }
   }
 
-  expect(kept).toEqual([]);
+  expect(pagesWithSavedData).toEqual([]);
 });

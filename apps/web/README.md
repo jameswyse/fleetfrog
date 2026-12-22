@@ -46,7 +46,7 @@ export const RunningPage = Html.component({
 
 ## Read data and make changes
 
-[effectMain.ts](src/effectMain.ts) mounts the app once and supplies the shared services. Its router sets `restore: false`, so the browser's history never holds a component's model or query results, which can include account, machine and session details. Put a selection that should survive Back or a reload in the URL. Declare stream queries as above. Read the latest value from `h.queries` or `$.queries`. Keep local edits in the model and name messages after what happened.
+[effectMain.ts](src/effectMain.ts) mounts the app once and supplies the shared services. Its router sets `restore: false`, so it doesn't save component models or query results, which can include account, machine and session details, in the browser's history. Put a selection that should survive Back or a reload in the URL. Declare stream queries as above. Read the latest value from `h.queries` or `$.queries`. Keep local edits in the model and name messages after what happened.
 
 - [SessionService](src/rpc/SessionService.ts) supplies `CurrentSession`, refresh, sign-in, sign-out, method changes and user updates. The session service runs its HTTP submissions through the same `runWrite` helper as the RPC clients. Use `Schema.Redacted` throughout password handling.
 - [Hub](src/rpc/Hub.ts) supplies `LiveFleet` and `LiveRuns`. The fleet value includes connection status, the last snapshot with its receipt time, and the outdated flag. Use `hub.request(client => client.SomeRpc(input))` for a read that should stop when the page closes. Handle domain errors inside the callback if the page needs more than the display message.
