@@ -49,7 +49,12 @@ import {
   TypedText,
   type Day,
 } from "./sessionQueries.ts";
-import { sessionRow, sessionTableColumns } from "./sessionRow.ts";
+import {
+  sessionColumnWidths,
+  sessionNameWidth,
+  sessionRow,
+  sessionTableColumns,
+} from "./sessionRow.ts";
 import { describeCounts, sessionDays, sessionFilter, shownGroup } from "./sessionsView.ts";
 
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
@@ -111,19 +116,21 @@ function daySection(
     .class("space-y-1.5")
     .children(
       h.div.class(overviewGrids.wideName + " items-center border-x border-transparent").children(
-        h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
-          Icon(h, CalendarDays, "size-4.5 text-ink-muted"),
-          h.h2
-            .attr("id", id)
-            .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
-            .children(
-              date === null ? "Start time unknown" : dayName(date, day.today),
-              complete &&
-                h.span
-                  .class("text-sm font-normal text-ink-muted tabular-nums")
-                  .children(String(items.length)),
-            ),
-        ),
+        h.div
+          .class(overviewCell + sessionNameWidth + "col-span-6 flex min-h-9 items-center gap-2.5")
+          .children(
+            Icon(h, CalendarDays, "size-4.5 text-ink-muted"),
+            h.h2
+              .attr("id", id)
+              .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
+              .children(
+                date === null ? "Start time unknown" : dayName(date, day.today),
+                complete &&
+                  h.span
+                    .class("text-sm font-normal text-ink-muted tabular-nums")
+                    .children(String(items.length)),
+              ),
+          ),
         sessionTableColumns
           .filter(({ column }) => !view.hiddenColumns.includes(column))
           .map(({ column, label }) =>
@@ -131,7 +138,8 @@ function daySection(
               .key(column)
               .attr("aria-hidden", "true")
               .class(
-                "hidden text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted @machines:block",
+                sessionColumnWidths[column] +
+                  "hidden text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted @machines:block",
               )
               .children(label),
           ),
