@@ -105,6 +105,25 @@ test(
   ),
 );
 
+for (const [offset, skipsStart] of [
+  [400, false],
+  [2_000, true],
+] as const) {
+  test(
+    `a link to character ${offset} of a result ${skipsStart ? "skips to" : "opens above"} the match`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play } = yield* openPage(
+          AppRoute.Session({ params: { session: pumpSession }, search: { at: 502, offset } }),
+        );
+
+        yield* play.expect(HtmlLocator.role("region", { name: "Output" })).toExist();
+        assert.equal(play.root.all(button("Show from the start")).length, skipsStart ? 1 : 0);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
 test(
   "choosing a prompt that hasn't loaded opens the conversation there",
   testEffect(() =>

@@ -34,6 +34,7 @@ const EventProps = Schema.Struct(eventProps);
 export type EventProps = typeof EventProps.Type;
 
 const matchLeadIn = 200;
+const resultBoxLength = 1_000;
 
 function executorReferences<M>(h: Html.H<M>, ids: ReadonlyArray<string>) {
   return h.div
@@ -166,9 +167,13 @@ export function EventText<M>(
     readonly kind: typeof TextKind.Type;
   },
 ) {
+  const unmarkedResult = options.kind === "tool" && Redacted.value(options.text).trim() === "";
+
+  const shownFromStart = unmarkedResult ? resultBoxLength : windowSize / 2;
+
   const from =
     target?.ordinal === options.ordinal
-      ? target.offset > windowSize / 2
+      ? target.offset > shownFromStart
         ? target.offset - matchLeadIn
         : 0
       : null;
