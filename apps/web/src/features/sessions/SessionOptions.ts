@@ -30,6 +30,7 @@ const Message = UiSchema.TaggedEnum({
   ClosedMenu: { change: Change },
   ChoseProject: { project: Schema.String },
   ToggledLink: { linking: Schema.Boolean },
+  Refreshed: {},
   Cancelled: {},
   Confirmed: {},
   Saved: {},
@@ -111,6 +112,10 @@ function repositoryToLink({
     : (repositoriesWithoutProject(snapshot).find(({ key }) => key === repository) ?? null);
 }
 
+function newCommand() {
+  return { linkId: SecureRandom.uuidV4Unsafe(), commandId: SecureRandom.uuidV4Unsafe() };
+}
+
 const optionsButton = Html.ref("Session options", "button");
 
 const refusals = {
@@ -143,7 +148,8 @@ export const SessionOptions = Html.component({
     change: Schema.NullOr(Change),
     project: Schema.String,
     linking: Schema.Boolean,
-    write: Schema.NullOr(Write),
+    linkId: Schema.String,
+    commandId: Schema.String,
     saving: Schema.Boolean,
     refused: Schema.NullOr(ClientFailure),
   }),
@@ -157,10 +163,12 @@ export const SessionOptions = Html.component({
       change: null,
       project: "",
       linking: true,
-      write: null,
+      linkId: "",
+      commandId: "",
       saving: false,
       refused: null,
     }),
+    onPropsChange: () => Message.Refreshed(),
     update: {
       ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
       Proposed: ($, { change }) =>
@@ -172,16 +180,22 @@ export const SessionOptions = Html.component({
           change,
           project: "",
           linking: true,
-          write: null,
           saving: false,
           refused: null,
         }),
-      ChoseProject: ($, { project }) => $.evolve({ project, write: null, refused: null }),
-      ToggledLink: ($, { linking }) => $.evolve({ linking, write: null, refused: null }),
+      ChoseProject: ($, { project }) => $.evolve({ project, ...newCommand(), refused: null }),
+      ToggledLink: ($, { linking }) => $.evolve({ linking, refused: null }),
+      Refreshed: ($) => {
+        const { change, project, refused } = $.model;
+
+        return change === "Move" && refused !== null && $.props.session.project === project
+          ? $.evolve({ change: null }).emit(Events.Moved())
+          : $.model;
+      },
       Cancelled: ($) => ($.model.saving ? $.model : $.evolve({ change: null })),
       Confirmed: ($) => {
         const { owner, id, session } = $.props;
-        const { change, project, linking, saving } = $.model;
+        const { change, project, linking, linkId, commandId, saving } = $.model;
 
         if (change === null || saving || (change === "Move" && project === "")) {
           return $.model;
@@ -190,31 +204,31 @@ export const SessionOptions = Html.component({
         const repository = linking ? repositoryToLink($.props) : null;
 
         const write: typeof Write.Type =
-          $.model.write ??
-          (change === "Delete"
+          change === "Delete"
             ? { _tag: "Purge", session: id }
             : repository === null
               ? { _tag: "Move", session: id, from: session.project, project }
               : {
                   _tag: "Link",
                   projectId: project,
-                  commandId: SecureRandom.uuidV4Unsafe(),
-                  linkId: SecureRandom.uuidV4Unsafe(),
+                  commandId,
+                  linkId,
                   key: repository.key,
                   purpose: "",
-                });
+                };
 
-        return $.evolve({ saving: true, refused: null, write }).run(
-          ChangeSession.make({ owner, write }),
-        );
+        return $.evolve({ saving: true, refused: null }).run(ChangeSession.make({ owner, write }));
       },
       Saved: ($) =>
         $.evolve({ change: null, saving: false }).emit(
           $.model.change === "Move" ? Events.Moved() : Events.Deleted(),
         ),
       Refused: ($, { reason }) => {
-        const write = reason === "Unavailable" ? $.model.write : null;
-        const next = $.evolve({ saving: false, refused: reason, write });
+        const next = $.evolve({
+          saving: false,
+          refused: reason,
+          ...(reason !== "Unavailable" && newCommand()),
+        });
 
         return $.model.change === "Move" ? next.emit(Events.Outdated()) : next;
       },

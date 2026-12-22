@@ -61,10 +61,10 @@ const openMove = Effect.fnUntraced(function* (lostAnswers = 0) {
     ),
   );
 
-  const propsWith = (workshopChanges: Partial<Project>) => ({
+  const propsWith = (workshopChanges: Partial<Project>, current: string | null = null) => ({
     owner: "tester",
     id: lidSession,
-    session: { ...session, repository: pump.key },
+    session: { ...session, repository: pump.key, project: current },
     snapshot: {
       ...snapshot,
       projects: snapshot.projects.map((project) =>
@@ -86,20 +86,24 @@ const openMove = Effect.fnUntraced(function* (lostAnswers = 0) {
 
   yield* play.change(HtmlLocator.role("combobox", { name: "Project" }), { value: orchard });
 
+  const refreshInto = Effect.fnUntraced(function* (project: string) {
+    play.root.setProps(propsWith({}, project));
+    yield* TestHost.settle;
+  });
+
   const moves = () => hub.requests.flatMap(({ tag, payload }) => (tag === "Move" ? [payload] : []));
 
-  return { play, changeWorkshop, commands, moves };
+  return { play, changeWorkshop, refreshInto, commands, moves };
 });
 
 test(
-  "moving a session without a project links its repository, and a retry repeats the same command even when the first one worked",
+  "moving a session without a project links its repository, and a retry repeats the same command",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, changeWorkshop, commands, moves } = yield* openMove(1);
+      const { play, commands, moves } = yield* openMove(1);
 
       yield* play.click(button("Move session"));
       yield* play.expect(Locator.text("The hub didn’t confirm the move.")).toExist();
-      yield* changeWorkshop({ links: linkElsewhere });
       yield* play.click(button("Try again"));
       yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
 
@@ -109,6 +113,38 @@ test(
       assert.equal(first.key, pump.key);
       assert.deepEqual(second, first);
       assert.deepEqual(moves(), []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a move that worked without an answer finishes when the session refreshes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, refreshInto, commands } = yield* openMove(1);
+
+      yield* play.click(button("Move session"));
+      yield* play.expect(button("Try again")).toExist();
+      yield* refreshInto(orchard);
+
+      assert.equal(play.root.query(HtmlLocator.role("dialog")), undefined);
+      assert.equal(commands.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "trying again only moves the session when another project has linked the repository since",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, changeWorkshop, commands, moves } = yield* openMove(1);
+
+      yield* play.click(button("Move session"));
+      yield* changeWorkshop({ links: linkElsewhere });
+      yield* play.click(button("Try again"));
+
+      assert.equal(commands.length, 1);
+      assert.deepEqual(moves(), [{ session: lidSession, from: null, project: orchard }]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
