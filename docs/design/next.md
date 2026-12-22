@@ -47,25 +47,27 @@ Small gaps in what already works, from the [backlog](../backlog.md) and from rev
 15. **What was collected, and when.** Done. Settings counted the sessions collected from each machine and agent. It now shows the dates they cover too.
 16. **Machine charts for everyone.** Done in [#159](https://github.com/jameswyse/fleetfrog/pull/159). Only admins could load the readings behind a machine's chart. Everyone who can open the page can now.
 17. **Restored branches.** Done in [#154](https://github.com/jameswyse/fleetfrog/pull/154). A branch brought back after a cleanup lost its upstream and settings. It now gets both back.
+18. **Repos by activity and usage.** Done in [#161](https://github.com/jameswyse/fleetfrog/pull/161). A switch on the Repos page shows each cell's Git state, latest session or cost.
+19. **Missing Claude usage.** Done in [#160](https://github.com/jameswyse/fleetfrog/pull/160). Claude Code deletes sessions after 30 days, so totals that reach back before FleetFrog first collected are too low. Usage now says so.
+20. **One unreadable session.** Done in [#162](https://github.com/jameswyse/fleetfrog/pull/162). One session the hub couldn't read stopped usage counting for everyone. The hub now skips it, and Usage says how many sessions its totals may be missing.
+21. **Long conversations for agents.** Done in [#163](https://github.com/jameswyse/fleetfrog/pull/163). Every page of a conversation repeated the token totals and counted them again. Only the first page carries them now.
+22. **Plan limits for agents.** Done in [#166](https://github.com/jameswyse/fleetfrog/pull/166). An agent whose client can read every project's sessions can see how much of each Claude and Codex plan is used, and choose a tool.
 
 ## Agreed and under way
 
 Decided on 23/12/2026. Each has its own pull request.
 
 - **Decisions and results.** Agents record a project's decisions and results as they work, and you confirm the results. The project opens on the ones still in force. See [how it works](outcomes.md).
-- **Repos by activity and usage.** A switch on the Repos page shows each cell's Git state, latest session or cost.
-- **Plan limits for agents.** An agent will be able to read how much of each Claude and Codex plan is used and choose a tool, if its client can read every project's sessions.
-- **Missing Claude usage.** Claude Code deletes sessions after 30 days, so totals that reach back before FleetFrog first collected are too low. Usage will say so.
 - **Two more agents.** Collect sessions and usage from the DeepSeek harness, then from Grok Build, which replaced Cursor. Both write conversations, models and token counts to files, as Codex and Claude Code do.
 - **Titles and nesting for sessions.** Many sessions were started by another agent or app, so their titles are the first line of a machine-written prompt. The list will read like a list of work: a useful title for each session, and the sessions it started beneath it. It works from the text FleetFrog already holds, without asking any other app. On one hub on 23/12/2026, that placed 5,475 of 6,651 such sessions under the session that started them.
 - **Asking FleetFrog from any agent.** The hub will have its own MCP address, so Executor or a cloud agent can connect once with no install on each machine. It uses the same tokens and project access as the command line. An agent looking for earlier work gets a short answer that names the session and links to the right message.
 - **Timeline of a session.** Beside the conversation, each prompt becomes a tree of model replies, tool calls and subagents, with a bar for when each ran, how long it took and what it cost. The files don't record when a reply starts, so its bar runs from the step before it, and a tool's time includes any wait for approval. It uses only what FleetFrog already collects.
+- **Library.** Agents save what they make, such as documents, images, video, 3D models and static websites, and you browse it in FleetFrog. The files go in a folder the owner chooses. See [how it works](library.md).
 
 ## Decisions to make first
 
 Most of these change what FleetFrog is, or are hard to take back, so they need a decision and usually a concept before any code.
 
-- **Library.** Versions of published files need storage, limits and deletion rules. Outcomes could link to files that stay where they are, which postpones all three.
 - **Skills.** Comparing skills across machines needs the agent to read skill folders, which widens what it collects. Start with names and content hashes.
 - **Work running now.** Collection reports finished lines, so it can say when a session was last active, but not that it's waiting for you.
 - **Export.** A project's links, references, sessions and usage, written by the command line. A documented format is a promise to the people who build on it, so agree on its shape first.

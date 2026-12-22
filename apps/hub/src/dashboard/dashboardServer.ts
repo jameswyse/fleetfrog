@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
-import { ByteSize, Effect, FileSystem, Layer, Option } from "effect";
+import { ByteSize, Duration, Effect, FileSystem, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
@@ -69,6 +69,7 @@ function dashboardFiles(root: string) {
 }
 
 const maximumBodyBytes = ByteSize.kibibytes(64);
+const longestUpload = Duration.toMillis(Duration.days(1));
 const maximumMessageBytes = 4 * 1024 * 1024;
 
 export const DashboardServer = Layer.unwrap(
@@ -98,7 +99,7 @@ export const DashboardServer = Layer.unwrap(
     );
 
     const routes = webRoot === null ? api : Layer.merge(api, dashboardFiles(webRoot));
-    const server = createServer();
+    const server = createServer({ requestTimeout: longestUpload, headersTimeout: 60_000 });
 
     const dashboard = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       Layer.provide(
