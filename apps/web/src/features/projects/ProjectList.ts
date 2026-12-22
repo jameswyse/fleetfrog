@@ -127,13 +127,13 @@ function groupedProjects(
 
   const section = ({ group, id, name, members }: (typeof sections)[number]) => {
     if (!groups.length) {
-      return h.div.class(sidebarList.rows).children(members.map(row));
+      return h.div.class(sidebarList.ungrouped + " " + sidebarList.rows).children(members.map(row));
     }
 
     const open = Boolean(query) || !model.collapsed.includes(id);
 
     return dropZone(h, model, id)
-      .class("project-group " + sidebarList.group)
+      .class("project-group " + (group ? sidebarList.group : sidebarList.ungrouped))
       .attr("data-color", group?.color ?? "none")
       .children(
         (group ? directoryButton(h, { kind: "group", id }, blocked) : h.button.disabled(blocked))

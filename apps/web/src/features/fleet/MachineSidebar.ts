@@ -273,7 +273,10 @@ export const MachineSidebar = Html.component({
             .children(searching && sections.length === 0 && "No machines match."),
           sections.map(({ group, machines }) => {
             if (group === null) {
-              return h.ul.key("other").class(sidebarList.rows).children(list(machines));
+              return h.ul
+                .key("other")
+                .class(sidebarList.ungrouped + " " + sidebarList.rows)
+                .children(list(machines));
             }
 
             const open = searching || !folded.includes(group.id);
