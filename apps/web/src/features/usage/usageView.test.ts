@@ -33,6 +33,7 @@ function period(
   return {
     from: "2026-03-30",
     to: "2026-04-01",
+    scope: { range: "week" },
     by: "project",
     total: nothing,
     agents: [],
