@@ -43,7 +43,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Dashboard writes
 
-- **Patch the remaining settings.** Polling and cleanup settings send only the fields that changed. Preferences (`SetPreferences`), OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two tabs edit the same record, the later save silently undoes the earlier one.
+- **Patch the remaining settings.** Preferences, polling and cleanup settings send only what changed. OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two people edit the same record at once, the later save silently undoes the earlier one. Fleet, Projects, Sessions and Usage preferences are each saved as one view, so the same can happen to two changes inside one view.
 - **One save for a project edit.** The project editor renames a project, then sets its icon and group in a second request. A reload between the two loses the icon and group. The dialog warns when the second request fails. A single request could apply both on the hub.
 
 ## Tidying with Jev
@@ -89,7 +89,6 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
-- **Stepping through every match.** The session reader steps through the first 50 matches in a session. Load the next page of matches when someone reaches the last one.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.

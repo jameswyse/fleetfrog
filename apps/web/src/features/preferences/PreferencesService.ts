@@ -8,12 +8,11 @@ import { Preferences } from "@fleetfrog/protocol/domain/preferences";
 import { apply, loadCopy, preferenceKey, saveCopy } from "./preferenceCopy.ts";
 
 import type { DashboardClient } from "#/rpc/dashboardClient.ts";
-
-type Change = Partial<Preferences>;
+import type { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 
 interface State {
   readonly saved: Preferences;
-  readonly unsaved: ReadonlyArray<Change>;
+  readonly unsaved: ReadonlyArray<PreferencesPatch>;
 }
 
 function shown({ saved, unsaved }: State) {
@@ -57,7 +56,7 @@ const makePreferences = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  const change = Effect.fn("Preferences.change")(function* (patch: Change) {
+  const change = Effect.fn("Preferences.change")(function* (patch: PreferencesPatch) {
     const opened = yield* session.current;
 
     if (opened._tag === "Unreachable") {
@@ -78,11 +77,9 @@ const makePreferences = Effect.gen(function* () {
           return yield* new WriteRejected("ViewerChanged");
         }
 
-        const { saved } = yield* SubscriptionRef.get(state);
-        const next = { ...saved, ...patch };
-        yield* client.SetPreferences({ preferences: next });
-        saveCopy(next);
-        yield* update((latest) => ({ ...forget(latest), saved: next }));
+        const saved = yield* client.SetPreferences({ patch });
+        saveCopy(saved);
+        yield* update((latest) => ({ ...forget(latest), saved }));
 
         return undefined;
       }).pipe(lock.withPermits(1), Effect.asVoid);

@@ -20,7 +20,7 @@ import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineReadings, ReadingRange } from "../domain/machineReading.ts";
 import { PollingPatch } from "../domain/polling.ts";
-import { Preferences } from "../domain/preferences.ts";
+import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -327,7 +327,8 @@ export const AccountRpcs = RpcGroup.make(
     error: Schema.Union([NotSignedIn, ManagedByProvider, InvalidImage]),
   }).annotate(Access, "user"),
   Rpc.make("SetPreferences", {
-    payload: { preferences: Preferences },
+    payload: { patch: PreferencesPatch },
+    success: Preferences,
     error: NotSignedIn,
   }).annotate(Access, "user"),
   Rpc.make("SetRepositoryLayout", {

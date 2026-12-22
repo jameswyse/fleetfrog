@@ -41,7 +41,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       yield* PreferencesStore.use((preferences) =>
-        preferences.set(null, { ...defaultPreferences, colorScheme: "dark" }),
+        preferences.update(null, { colorScheme: "dark" }),
       ).pipe(Effect.provide(PreferencesStore.layer));
       assert.deepEqual(
         yield* polling.pipe(Effect.provide(PollingStore.layer)),
@@ -60,7 +60,10 @@ test(
       const saved = { ...defaultPreferences, colorScheme: "dark" } as const;
       const patch = { discoverySeconds: 600 };
 
-      yield* overlapWrites(preferences.set(null, saved), intervals.update(patch));
+      yield* overlapWrites(
+        preferences.update(null, { colorScheme: "dark" }),
+        intervals.update(patch),
+      );
 
       assert.deepEqual(yield* preferences.get(null), saved);
       assert.deepEqual(yield* polling.pipe(Effect.provide(Layer.fresh(PollingStore.layer))), {
