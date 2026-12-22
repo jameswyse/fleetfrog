@@ -4,7 +4,7 @@ The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent
 
 ## Create a token
 
-Follow [Connect a reader](cli.md#connect-a-reader). Copy the **MCP address** shown with the token. To let the agent search earlier work, choose **Edit access** and select **Allow reading sessions**. This can expose prompts and tool results. When the token covers all projects, it also shares your Claude Code and Codex plan limits.
+Follow [Connect a reader](cli.md#connect-a-reader). Copy the **MCP address** shown with the token. To let the agent search earlier work, choose **Edit access** and select **Allow reading sessions**. This can expose prompts and tool results. A token with session access to all current and future projects also shares your Claude Code and Codex plan limits.
 
 Connect clients with the address you open the dashboard at, because the links agents give you start with it. Use a separate token for each client. The hub checks the token on every request, so choosing **Revoke access** cuts the client off at once.
 
