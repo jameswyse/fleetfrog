@@ -355,7 +355,10 @@ export const domainStore = Layer.effect(ProjectStore)(
       { owner, project_id: projectId, attempt }: Pending,
       saved: SavedProject | null,
     ) {
-      yield* sql`lock table users in row exclusive mode`;
+      if (!saved) {
+        yield* sql`lock table users in row exclusive mode`;
+      }
+
       yield* sql`select id from users where id=${owner} for no key update`;
       yield* lockHistory(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
