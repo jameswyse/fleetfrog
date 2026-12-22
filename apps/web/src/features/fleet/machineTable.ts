@@ -38,7 +38,7 @@ export const columnLabels = {
 } satisfies Record<FleetColumn, string>;
 
 const columns =
-  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)] @min-[72rem]:gap-x-8 @min-[72rem]:ps-6 @min-[72rem]:pe-12";
+  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)] @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12";
 
 const cell = "min-w-0 @machines:col-span-1 ";
 const note = "text-[0.8125rem] leading-snug text-ink-muted ";
@@ -306,7 +306,7 @@ function machineRow<M>(
           Icon(
             h,
             ChevronRight,
-            "absolute end-2.5 top-1/2 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[72rem]:end-5 rtl:-scale-x-100",
+            "absolute end-2.5 top-1/2 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
           ),
         ),
     );

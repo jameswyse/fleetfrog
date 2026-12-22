@@ -1,6 +1,7 @@
 import { assert, describe, test } from "ubqtest";
 
-import { shortProcessorName } from "./systemFormat.ts";
+import { describeReadingAmount, shortProcessorName } from "./systemFormat.ts";
+import { machine } from "./testFleet.ts";
 
 describe("shortProcessorName", () => {
   test("keeps the maker, family and model, dropping marks, clock speed and core count", () => {
@@ -15,4 +16,42 @@ describe("shortProcessorName", () => {
     );
     assert.equal(shortProcessorName("Apple M2 Max"), "Apple M2 Max");
   });
+});
+
+const measured = (memory: readonly [number, number], disk: readonly [number, number]) => ({
+  ...machine,
+  info: {
+    ...machine.info,
+    system: {
+      os: "Debian 13",
+      model: null,
+      kind: null,
+      hypervisor: null,
+      architecture: "x64",
+      cpu: { model: "Intel N305", cores: 8 },
+      memoryBytes: memory[1] * 1024 ** 3,
+      bootedAt: machine.pairedAt,
+      versions: { node: null, git: null },
+    },
+  },
+  usage: {
+    cpuUsedShare: null,
+    loadAverage: [0, 0, 0] as const,
+    memoryUsedBytes: memory[0] * 1024 ** 3,
+    disk: {
+      totalBytes: disk[1] * 1000 ** 4,
+      freeBytes: (disk[1] - disk[0]) * 1000 ** 4,
+      purgeableBytes: 0,
+    },
+    sampledAt: machine.pairedAt,
+  },
+});
+
+test("the amount used and the total are equally precise, and give a unit they share once", () => {
+  const amounts = (...args: Parameters<typeof measured>) =>
+    (["memory", "disk"] as const).map((metric) => describeReadingAmount(measured(...args), metric));
+
+  assert.deepEqual(amounts([41.2, 64], [1.2, 2]), ["41.2 of 64 GB", "1.2 of 2 TB"]);
+  assert.deepEqual(amounts([15.2, 15.4], [0.8, 2]), ["15.2 of 15.4 GB", "800 GB of 2 TB"]);
+  assert.deepEqual(amounts([0.2, 0.4], [0.1, 0.5]), ["0.2 of 0.4 GB", "100 of 500 GB"]);
 });
