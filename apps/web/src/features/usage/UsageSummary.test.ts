@@ -1,0 +1,113 @@
+import { Effect, Layer, Ref, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute } from "#/app/routes.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { UsageRead } from "@fleetfrog/protocol/domain/usage";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { orchard, testSessionHub } from "../sessions/testSessions.ts";
+import { usageCosting } from "./testUsage.ts";
+import { UsageSummary } from "./UsageSummary.ts";
+
+const project = ProjectId.make(orchard);
+const props = { owner: "tester", of: { project }, titleClass: "" };
+
+test(
+  "a project's summary reads only that project, and opens Usage on its models",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, requests, usage } = yield* testSessionHub;
+      yield* Ref.set(usage, usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }));
+
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
+      assert(play.root.all(Locator.text("$12.50", { exact: true })).length > 0);
+
+      const [read] = requests.map(({ payload }) => Schema.decodeUnknownSync(UsageRead)(payload));
+      assert.equal(read?.project, project);
+
+      assert.equal(
+        play.root.get(HtmlLocator.role("link", { name: "Open Usage" })).attrs?.href,
+        AppRoute.Usage.href({ search: { project, by: "model" } }),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project without usage shows no summary",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, requests } = yield* testSessionHub;
+
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+
+      assert.equal(requests.length, 1);
+      assert.equal(play.root.query(HtmlLocator.role("heading", { name: "Usage" })), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project whose first session is still being counted says so and links to Usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, usage } = yield* testSessionHub;
+      yield* Ref.set(usage, { ...usageCosting({}), uncounted: 1 });
+
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* play.expect(HtmlLocator.role("link", { name: "Open Usage" })).toExist();
+      assert(play.root.query(Locator.text("Still counting 1 session. Totals may change.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const unavailable = "Unable to load the latest usage.";
+
+for (const [state, report, kept] of [
+  ["figures", usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }), "$12.50"],
+  ["heading while sessions are counted", { ...usageCosting({}), uncounted: 1 }, "Usage"],
+  ["heading with nothing used", usageCosting({}), "Usage"],
+] as const) {
+  test(
+    `a failed refresh says so and shows the ${state}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+        const { layer, usage, refuse } = yield* testSessionHub;
+        yield* Ref.set(usage, report);
+
+        const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+          Effect.provide(yield* Layer.build(layer)),
+        );
+
+        yield* TestHost.settle;
+        assert.equal(play.root.query(Locator.text(unavailable)), undefined);
+
+        yield* refuse;
+        yield* TestClock.adjust("1 minute");
+        yield* TestHost.settle;
+        assert(play.root.query(Locator.and(HtmlLocator.role("status"), Locator.text(unavailable))));
+        assert.equal(play.root.query(Locator.text("Still counting")), undefined);
+        assert(play.root.all(Locator.text(kept, { exact: true })).length > 0);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

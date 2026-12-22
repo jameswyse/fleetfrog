@@ -78,6 +78,7 @@ function names(
     search: "",
     filters: [],
     view: defaultProjectsView,
+    costs: null,
     ...options,
   }).flatMap(({ items }) => items.map(({ name }) => name));
 }
@@ -153,6 +154,7 @@ test("a search finds a project by its repositories, services and machines", () =
       search,
       filters: [],
       view: defaultProjectsView,
+      costs: null,
     });
 
     assert.deepEqual(

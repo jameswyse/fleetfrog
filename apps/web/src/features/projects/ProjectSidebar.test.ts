@@ -5,6 +5,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -18,6 +19,7 @@ import type { Snapshot } from "./directoryModel.ts";
 const props = {
   snapshot,
   projectId,
+  owner: "tester",
   overviewUrl: AppRoute.Projects.href(),
   blocked: false,
 };
@@ -32,6 +34,7 @@ const openSidebar = (appearances: Snapshot["directory"]["appearances"]) =>
       Layer.mergeAll(
         layer,
         LiveFleet.toLayer(() => Stream.never),
+        Layer.mock(OwnerClient, {}),
         Layer.mock(SaveGroup, {}),
         Layer.mock(DeleteGroup, {}),
         Layer.mock(ArrangeGroups, {}),
