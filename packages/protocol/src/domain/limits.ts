@@ -55,3 +55,11 @@ export const AccountLimits = Schema.Struct({
   homes: Schema.NonEmptyArray(Schema.Struct({ machine: MachineId, home: Schema.String })),
 });
 export type AccountLimits = typeof AccountLimits.Type;
+
+export const PlanLimits = Schema.Struct({
+  tool: HistoryTool,
+  ...reading,
+  readAt: Schema.DateTimeUtc,
+  ageSeconds: Count,
+  accountNumber: Count,
+});
