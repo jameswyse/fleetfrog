@@ -16,6 +16,8 @@ import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 import { ungrouped } from "../overview/overviewSections.ts";
 import { OverviewSidebar, SidebarGroup } from "../overview/OverviewSidebar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { ReadUsage } from "../usage/readUsage.ts";
+import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
 import { describeFleet, fleetSections } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
@@ -128,6 +130,7 @@ export const MachineSidebar = Html.component({
   props: Schema.Struct({
     machineId: Schema.NullOr(MachineId),
     tab: Schema.UndefinedOr(MachineTab),
+    owner: Schema.NullOr(Schema.String),
     overviewUrl: Schema.String,
   }),
   model: Schema.Struct({
@@ -140,108 +143,120 @@ export const MachineSidebar = Html.component({
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
-  },
-}).make({
-  init: () => ({ search: "", folded: [], listed: false }),
-  onPropsChange: ({ machineId }, previous) =>
-    machineId === previous.machineId ? undefined : Message.OpenedMachine(),
-  update: {
-    Searched: ($, { search }) => $.evolve({ search, listed: true }),
-    RequestedSearch: ($) =>
-      $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
-        HtmlCommand.select(searchRef, () => Component.noop),
-      ),
-    ClearedSearch: ($) =>
-      $.evolve({ search: "" }).run(HtmlCommand.focus(searchRef, () => Component.noop)),
-    ToggledGroup: ($, { id }) =>
-      $.evolve({
-        folded: (folded) =>
-          folded.includes(id) ? folded.filter((item) => item !== id) : [...folded, id],
-      }),
-    ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
-    ChoseMachine: ($) => $.evolve({ listed: false }),
-    OpenedMachine: ($) => {
-      const opened = currentFleet($.queries.fleet)?.machines.find(
-        ({ id }) => id === $.props.machineId,
-      );
-
-      return $.evolve({
-        folded: (folded) => folded.filter((id) => id !== (opened?.groupId ?? ungrouped)),
-      });
+    usage: {
+      query: ReadUsage,
+      args: ({ props: { owner }, queries: { preferences } }) =>
+        owner !== null &&
+        AsyncResult.isSuccess(preferences) &&
+        preferences.value.fleet.sort?.by === "cost"
+          ? recentUsage(owner, "machine")
+          : undefined,
     },
   },
-  subscriptions: () => [
-    HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-  ],
-  view: (h, { search, folded, listed }) => {
-    const { machineId, tab } = h.props;
-    const { preferences } = h.queries;
-    const fleet = currentFleet(h.queries.fleet);
-    const view = AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
-    const searching = search.trim() !== "";
+})
+  .make({
+    init: () => ({ search: "", folded: [], listed: false }),
+    onPropsChange: ({ machineId }, previous) =>
+      machineId === previous.machineId ? undefined : Message.OpenedMachine(),
+    update: {
+      Searched: ($, { search }) => $.evolve({ search, listed: true }),
+      RequestedSearch: ($) =>
+        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
+          HtmlCommand.select(searchRef, () => Component.noop),
+        ),
+      ClearedSearch: ($) =>
+        $.evolve({ search: "" }).run(HtmlCommand.focus(searchRef, () => Component.noop)),
+      ToggledGroup: ($, { id }) =>
+        $.evolve({
+          folded: (folded) =>
+            folded.includes(id) ? folded.filter((item) => item !== id) : [...folded, id],
+        }),
+      ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
+      ChoseMachine: ($) => $.evolve({ listed: false }),
+      OpenedMachine: ($) => {
+        const opened = currentFleet($.queries.fleet)?.machines.find(
+          ({ id }) => id === $.props.machineId,
+        );
 
-    const sections =
-      fleet === null
-        ? []
-        : fleetSections(fleet, describeFleet(fleet), {
-            selection: null,
-            search,
-            filters: [],
-            view: { ...view, hideEmptyGroups: true },
-          });
+        return $.evolve({
+          folded: (folded) => folded.filter((id) => id !== (opened?.groupId ?? ungrouped)),
+        });
+      },
+    },
+    subscriptions: () => [
+      HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+    ],
+    view: (h, { search, folded, listed }) => {
+      const { machineId, tab } = h.props;
+      const { preferences } = h.queries;
+      const fleet = currentFleet(h.queries.fleet);
+      const view = AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
+      const searching = search.trim() !== "";
 
-    const rows = (machines: FleetSection["items"]) =>
-      machines.map((described) =>
-        machineLink(h, described, { current: described.machine.id === machineId, tab }),
-      );
+      const sections =
+        fleet === null
+          ? []
+          : fleetSections(fleet, describeFleet(fleet), {
+              selection: null,
+              search,
+              filters: [],
+              view: { ...view, hideEmptyGroups: true },
+              costs: recentCosts(h.queries.usage),
+            });
 
-    const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
+      const rows = (machines: FleetSection["items"]) =>
+        machines.map((described) =>
+          machineLink(h, described, { current: described.machine.id === machineId, tab }),
+        );
 
-    return OverviewSidebar(h, {
-      kind: "machine",
-      overviewUrl: h.props.overviewUrl,
-      current: machineId,
-      loaded: fleet !== null,
-      listed,
-      search,
-      searchRef,
-      onSearch: (text) => Message.Searched({ search: text }),
-      onClearSearch: Message.ClearedSearch(),
-      onToggleList: Message.ToggledList(),
-      sections: sections.map(({ group, items }) => {
-        if (!grouped) {
-          return h.ul
-            .key("all")
-            .class(sidebarList.ungrouped + " " + sidebarList.rows)
-            .children(rows(items));
-        }
+      const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
 
-        const id = group?.id ?? ungrouped;
+      return OverviewSidebar(h, {
+        kind: "machine",
+        overviewUrl: h.props.overviewUrl,
+        current: machineId,
+        loaded: fleet !== null,
+        listed,
+        search,
+        searchRef,
+        onSearch: (text) => Message.Searched({ search: text }),
+        onClearSearch: Message.ClearedSearch(),
+        onToggleList: Message.ToggledList(),
+        sections: sections.map(({ group, items }) => {
+          if (!grouped) {
+            return h.ul
+              .key("all")
+              .class(sidebarList.ungrouped + " " + sidebarList.rows)
+              .children(rows(items));
+          }
 
-        return h.div
-          .key(id)
-          .class(group ? sidebarList.group : sidebarList.ungrouped)
-          .attr("data-color", group?.color ?? "none")
-          .children(
-            SidebarGroup(h, {
-              kind: "machine",
-              group,
-              count: items.length,
-              folded: folded.includes(id),
-              searching,
-              foldedNote:
-                items.some(({ diskNearlyFull }) => diskNearlyFull) &&
-                h.span
-                  .class("text-danger")
-                  .children(
-                    Icon(h, TriangleAlert, "size-3.75"),
-                    h.span.class("sr-only").children("Has a disk that is nearly full"),
-                  ),
-              rows: rows(items),
-              onToggle: Message.ToggledGroup({ id }),
-            }),
-          );
-      }),
-    });
-  },
-});
+          const id = group?.id ?? ungrouped;
+
+          return h.div
+            .key(id)
+            .class(group ? sidebarList.group : sidebarList.ungrouped)
+            .attr("data-color", group?.color ?? "none")
+            .children(
+              SidebarGroup(h, {
+                kind: "machine",
+                group,
+                count: items.length,
+                folded: folded.includes(id),
+                searching,
+                foldedNote:
+                  items.some(({ diskNearlyFull }) => diskNearlyFull) &&
+                  h.span
+                    .class("text-danger")
+                    .children(
+                      Icon(h, TriangleAlert, "size-3.75"),
+                      h.span.class("sr-only").children("Has a disk that is nearly full"),
+                    ),
+                rows: rows(items),
+                onToggle: Message.ToggledGroup({ id }),
+              }),
+            );
+        }),
+      });
+    },
+  })
+  .pipe(Component.provide(ReadUsage.layer));

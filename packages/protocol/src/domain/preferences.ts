@@ -28,13 +28,13 @@ const standardView = {
   hiddenColumns: [],
 } as const;
 
-export const fleetColumns = ["status", "cpu", "memory", "disk", "repositories"] as const;
+export const fleetColumns = ["status", "cpu", "memory", "disk", "repositories", "cost"] as const;
 export type FleetColumn = (typeof fleetColumns)[number];
 export const FleetView = overviewView(fleetColumns);
 export type FleetView = typeof FleetView.Type;
 export const defaultFleetView: FleetView = standardView;
 
-export const projectColumns = ["repositories", "machines", "services", "activity"] as const;
+export const projectColumns = ["repositories", "machines", "services", "activity", "cost"] as const;
 export type ProjectColumn = (typeof projectColumns)[number];
 export const ProjectsView = overviewView(projectColumns);
 export type ProjectsView = typeof ProjectsView.Type;

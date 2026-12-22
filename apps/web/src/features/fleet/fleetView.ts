@@ -10,9 +10,12 @@ import {
 } from "../overview/overviewSections.ts";
 import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
 import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
+import { costRank } from "../usage/recentCosts.ts";
 import { shortProcessorName } from "./systemFormat.ts";
 
 import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
+
+import type { RecentCosts } from "../usage/recentCosts.ts";
 
 export const MachineFilter = Schema.Literals(["online", "offline", "attention"]);
 export type MachineFilter = typeof MachineFilter.Type;
@@ -129,7 +132,7 @@ function uptimeRank({ machine }: FleetMachine) {
   return system === null ? null : -DateTime.toEpochMillis(system.bootedAt);
 }
 
-function sortValue(machine: FleetMachine, by: FleetColumn) {
+function sortValue(machine: FleetMachine, by: FleetColumn, costs: RecentCosts | null) {
   switch (by) {
     case "status":
       return machine.online ? uptimeRank(machine) : null;
@@ -139,6 +142,8 @@ function sortValue(machine: FleetMachine, by: FleetColumn) {
     case "memory":
     case "disk":
       return machine[by];
+    case "cost":
+      return costRank(costs, machine.machine.id);
 
     default: {
       const _exhaustive: never = by;
@@ -156,9 +161,10 @@ export function fleetSections(
     readonly search: string;
     readonly filters: ReadonlyArray<MachineFilter>;
     readonly view: Pick<FleetView, "sort" | "grouped" | "hideEmptyGroups">;
+    readonly costs: RecentCosts | null;
   },
 ): ReadonlyArray<FleetSection> {
-  const { selection, search, filters, view } = options;
+  const { selection, search, filters, view, costs } = options;
 
   return overviewSections(fleet.groups, machines, {
     selection,
@@ -166,6 +172,6 @@ export function fleetSections(
     words: searchedWords,
     passes: filters.length === 0 ? null : (machine) => passesFilters(machine, filters),
     view,
-    sortValue,
+    sortValue: (machine, by: FleetColumn) => sortValue(machine, by, costs),
   });
 }

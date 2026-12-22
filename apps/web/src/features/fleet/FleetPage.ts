@@ -24,9 +24,9 @@ export const FleetPage = Html.component({
   model: Schema.Struct({ overview: OverviewRoute }),
   message: Message,
   restore: false,
-  children: ({ model, props: { route } }) => ({
+  children: ({ model, props: { route, owner } }) => ({
     overview: Component.child(FleetOverview, {
-      props: { route: overviewRoute(model, route), shown: route._tag === "Fleet" },
+      props: { route: overviewRoute(model, route), owner, shown: route._tag === "Fleet" },
     }),
   }),
 }).make({
@@ -55,6 +55,7 @@ export const FleetPage = Html.component({
         props: {
           machineId: current._tag === "Machine" ? current.params.machineId : null,
           tab: current._tag === "Machine" ? current.search.tab : undefined,
+          owner,
           overviewUrl: AppRoute.print(model.overview),
         },
       }),

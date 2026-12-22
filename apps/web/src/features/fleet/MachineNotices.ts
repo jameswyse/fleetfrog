@@ -1,6 +1,7 @@
-import { ChevronRight, CloudOff, Download, TriangleAlert } from "lucide";
+import { CloudOff, Download, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -14,15 +15,6 @@ import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
 
 import type { FleetMachine } from "./fleetView.ts";
-
-export function forwardLink<M>(h: Html.H<M>, href: string, text: string) {
-  return h.a
-    .attr("href", href)
-    .class(
-      "ms-auto inline-flex min-h-7 shrink-0 items-center gap-1 rounded font-medium text-accent-text hover:underline",
-    )
-    .children(text, Icon(h, ChevronRight, "size-3.75 rtl:-scale-x-100"));
-}
 
 export function MachineNotices<M>(
   h: Html.H<M>,

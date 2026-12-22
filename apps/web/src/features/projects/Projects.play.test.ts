@@ -30,7 +30,7 @@ function projectLayer(
     OwnerClient,
     makeOwnerClient(() =>
       Effect.succeed({
-        request: () => Effect.die("Unexpected read"),
+        request: () => Effect.never,
         arrange: () => Effect.die("Unexpected directory change"),
         ...operations,
       }),
@@ -115,6 +115,7 @@ test(
       } as const;
 
       const services = Layer.mock(OwnerClient, {
+        request: () => Effect.never,
         watch: () =>
           Stream.make({
             ...snapshot,
@@ -147,6 +148,7 @@ test(
       const group = { id: other, name: "Garden", color: null, icon: null };
 
       const services = Layer.mock(OwnerClient, {
+        request: () => Effect.never,
         watch: () =>
           Stream.make({
             ...snapshot,
@@ -289,6 +291,7 @@ test(
       };
 
       const services = Layer.mock(OwnerClient, {
+        request: () => Effect.never,
         watch: () =>
           Stream.make({ ...snapshot, projects: [project, ...snapshot.projects.slice(0, 1)] }).pipe(
             Stream.concat(Stream.never),

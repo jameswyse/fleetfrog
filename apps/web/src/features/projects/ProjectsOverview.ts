@@ -23,6 +23,9 @@ import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/Ov
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { SaveState } from "../settings/SaveState.ts";
+import { CostNote } from "../usage/CostNote.ts";
+import { ReadUsage } from "../usage/readUsage.ts";
+import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { editorProps, Page } from "./directoryModel.ts";
 import { firstProject } from "./firstProject.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
@@ -72,6 +75,7 @@ export const ProjectsOverview = Html.component({
   name: "ProjectsOverview",
   props: Schema.Struct({
     ...editorProps,
+    owner: Schema.String,
     route: OverviewRoute,
     shown: Schema.Boolean,
   }),
@@ -87,6 +91,13 @@ export const ProjectsOverview = Html.component({
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
+    usage: {
+      query: ReadUsage,
+      args: ({ props: { owner, shown }, queries }) =>
+        shown && usesCosts(savedView(queries.preferences))
+          ? recentUsage(owner, "project")
+          : undefined,
+    },
   },
 })
   .make({
@@ -176,6 +187,7 @@ export const ProjectsOverview = Html.component({
       const several = projects.length > 1;
       const search = (several && route.search.q) || "";
       const filters = (several && route.search.filters) || [];
+      const costs = recentCosts(h.queries.usage);
 
       const choices = groupChoices(groups, projects, {
         hideEmptyGroups: view.hideEmptyGroups,
@@ -188,7 +200,15 @@ export const ProjectsOverview = Html.component({
 
       const selection = chosenGroup?.selection ?? null;
       const groupId = groups.find(({ id }) => id === selection)?.id ?? null;
-      const sections = projectSections(snapshot, projects, { selection, search, filters, view });
+
+      const sections = projectSections(snapshot, projects, {
+        selection,
+        search,
+        filters,
+        view,
+        costs,
+      });
+
       const found = sections.reduce((sum, { items }) => sum + items.length, 0);
       const counted = fleet !== null || filters.length === 0;
       const narrowed = search.trim() !== "" || filters.length > 0;
@@ -267,7 +287,7 @@ export const ProjectsOverview = Html.component({
                 ),
                 sort: view.sort,
                 defaultSort: defaultProjectsView.sort,
-                row: (item) => projectRow(h, item, view),
+                row: (item) => projectRow(h, item, { view, costs }),
                 onSort: (sort) => changeView({ ...view, sort }),
                 onChooseMembers: (group) =>
                   Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
@@ -284,8 +304,10 @@ export const ProjectsOverview = Html.component({
                   Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
                 ),
           ),
+          !view.hiddenColumns.includes("cost") &&
+            CostNote(h, { costs, failed: AsyncResult.isFailure(h.queries.usage), by: "project" }),
           dialogs,
         );
     },
   })
-  .pipe(Component.provide(SavePreference.layer));
+  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer]));

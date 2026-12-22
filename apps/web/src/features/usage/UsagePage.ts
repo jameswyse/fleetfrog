@@ -9,7 +9,6 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { plural } from "#/ui/plural.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { defaultUsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -25,6 +24,7 @@ import { UsageChart } from "./UsageChart.ts";
 import {
   agentName,
   amountText,
+  countingText,
   describeDays,
   describeUnpriced,
   shortMoney,
@@ -339,9 +339,7 @@ export const UsageView = Html.component({
     const counting = h.p
       .attr("role", "status")
       .class("text-[0.8125rem] text-ink-muted empty:hidden")
-      .children(
-        uncounted > 0 && `Still counting ${plural(uncounted, "session")}. Totals may change.`,
-      );
+      .children(uncounted > 0 && countingText(uncounted));
 
     if (tokens === 0) {
       return page.children(

@@ -156,7 +156,7 @@ export function UsageChart<M>(
       h.div
         .class("flex min-h-6 flex-wrap items-baseline gap-x-2.5 text-[0.9375rem]")
         .children(
-          h.h2.class("font-semibold").children(label),
+          h.figcaption.class("font-semibold").children(label),
           h.span
             .class("text-[0.8125rem] text-ink-muted tabular-nums")
             .children(

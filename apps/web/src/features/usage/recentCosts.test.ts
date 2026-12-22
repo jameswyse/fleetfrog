@@ -1,0 +1,36 @@
+import { Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { assert, test } from "ubqtest";
+
+import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+
+import { recentCosts } from "./recentCosts.ts";
+import { usageCosting } from "./testUsage.ts";
+
+const period = {
+  ...usageCosting({
+    orchard: { "2026-03-29": 4, "2026-03-31": 6 },
+    kiln: { "2026-04-01": 1.5 },
+  }),
+  from: "2026-03-29",
+  to: "2026-04-01",
+  by: "project",
+} as const;
+
+test("each project gets its own days, with nothing on the days it wasn't used", () => {
+  const costs = recentCosts(AsyncResult.success(period));
+
+  assert.deepEqual(costs?.groups.get("orchard")?.days, [4, 0, 6, 0]);
+  assert.deepEqual(costs?.groups.get("kiln")?.days, [0, 0, 0, 1.5]);
+  assert.equal(costs?.busiestDay, 6);
+});
+
+test("a failed refresh keeps the last costs", () => {
+  const previous = AsyncResult.success<typeof period, ProjectsUnavailable>(period);
+
+  const failed = AsyncResult.failWithPrevious(new ProjectsUnavailable(), {
+    previous: Option.some(previous),
+  });
+
+  assert.equal(recentCosts(failed)?.groups.get("orchard")?.amount.value, 10);
+});

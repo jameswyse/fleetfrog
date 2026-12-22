@@ -11,6 +11,8 @@ import {
 import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { usageCosting } from "../usage/testUsage.ts";
+
 import type {
   ConversationEntry,
   ListedSession,
@@ -104,6 +106,7 @@ export const testSessionHub = Effect.gen(function* () {
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
+  const usage = yield* Ref.make(usageCosting({}));
   const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
@@ -162,7 +165,7 @@ export const testSessionHub = Effect.gen(function* () {
       IssueReader: unexpected,
       Update: unexpected,
       Revoke: unexpected,
-      Usage: unexpected,
+      Usage: answer("Usage", () => Ref.get(usage)),
       Limits: unexpected,
       Session: unexpected,
       Permit: unexpected,
@@ -253,6 +256,7 @@ export const testSessionHub = Effect.gen(function* () {
 
   return {
     requests,
+    usage,
     hold,
     refuse: Ref.set(signedOut, true),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),

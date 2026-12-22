@@ -27,7 +27,7 @@ test(
         OwnerClient,
         makeOwnerClient(() =>
           Effect.succeed({
-            request: () => Effect.die("Unexpected read"),
+            request: () => Effect.never,
             watch: () => Stream.die("Unexpected watch"),
             save: () => Effect.die("Unexpected project change"),
             arrange: (change) =>

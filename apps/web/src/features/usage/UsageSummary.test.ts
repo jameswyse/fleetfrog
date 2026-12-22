@@ -1,0 +1,56 @@
+import { Effect, Ref, Schema } from "effect";
+import { TestClock } from "effect/testing";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute } from "#/app/routes.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { UsageRead } from "@fleetfrog/protocol/domain/usage";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { orchard, testSessionHub } from "../sessions/testSessions.ts";
+import { usageCosting } from "./testUsage.ts";
+import { UsageSummary } from "./UsageSummary.ts";
+
+const project = ProjectId.make(orchard);
+const props = { owner: "tester", of: { project }, titleClass: "" };
+
+test(
+  "a project's summary reads only that project, and opens Usage on its models",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, requests, usage } = yield* testSessionHub;
+      yield* Ref.set(usage, usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }));
+
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(Effect.provide(layer));
+
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
+      assert(play.root.all(Locator.text("$12.50", { exact: true })).length > 0);
+
+      const [read] = requests.map(({ payload }) => Schema.decodeUnknownSync(UsageRead)(payload));
+      assert.equal(read?.project, project);
+
+      assert.equal(
+        play.root.get(HtmlLocator.role("link", { name: "Open Usage" })).attrs?.href,
+        AppRoute.Usage.href({ search: { project, by: "model" } }),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project without usage shows no summary",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, requests } = yield* testSessionHub;
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(Effect.provide(layer));
+      yield* TestHost.settle;
+
+      assert.equal(requests.length, 1);
+      assert.equal(play.root.query(HtmlLocator.role("heading", { name: "Usage" })), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

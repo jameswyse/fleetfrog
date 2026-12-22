@@ -1,4 +1,5 @@
 import { Effect, Queue, Ref, Schema, SubscriptionRef } from "effect";
+import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -11,6 +12,8 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { testSessionHub } from "../sessions/testSessions.ts";
+import { usageCosting } from "../usage/testUsage.ts";
 import { FleetPage, FleetRoute } from "./FleetPage.ts";
 import {
   cloud,
@@ -25,6 +28,8 @@ import {
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const link = (name: string) => HtmlLocator.role("link", { name });
 
+const laptopId = MachineId.make("eeeeeeee-0000-4000-8000-000000000000");
+
 const grouped = {
   ...fleet,
   groups: [homelab],
@@ -32,7 +37,7 @@ const grouped = {
     { ...machine, customName: "nas", groupId: homelab.id },
     {
       ...machine,
-      id: MachineId.make("eeeeeeee-0000-4000-8000-000000000000"),
+      id: laptopId,
       customName: "laptop",
     },
   ],
@@ -51,7 +56,7 @@ const RoutedFleet = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(FleetRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) => FleetPage(h, { props: { route, owner: null } }),
+  view: (h, route) => FleetPage(h, { props: { route, owner: "tester" } }),
 });
 
 const searchBox = HtmlLocator.role("searchbox", { name: "Search machines" });
@@ -67,12 +72,17 @@ const withFleet = <A, E, R>(
     readonly router: Effect.Success<typeof Router.Router>;
     readonly dashboard: Effect.Success<typeof controlledHub>;
     readonly preferences: Effect.Success<typeof testPreferences>;
+    readonly sessions: Effect.Success<typeof testSessionHub>;
   }) => Effect.Effect<A, E, R>,
   route = everyMachine,
+  costs: Parameters<typeof usageCosting>[0] = {},
 ) =>
   Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
     const dashboard = yield* controlledHub;
     const preferences = yield* testPreferences;
+    const sessions = yield* testSessionHub;
+    yield* Ref.set(sessions.usage, usageCosting(costs));
     yield* SubscriptionRef.set(dashboard.state, live(grouped));
 
     const history = Router.memoryHistory(AppRoute.print(route));
@@ -81,11 +91,12 @@ const withFleet = <A, E, R>(
       const router = yield* Router.Router;
       const play = yield* openFleet(route);
 
-      return yield* run({ play, history, router, dashboard, preferences });
+      return yield* run({ play, history, router, dashboard, preferences, sessions });
     }).pipe(
       Effect.provide([
         dashboard.hub,
         preferences.layer,
+        sessions.layer,
         Router.memory({ routes: AppRoute, history }),
       ]),
     );
@@ -279,6 +290,59 @@ test(
 
         yield* TestHost.settle;
         assert(play.root.query(link("laptop")));
+      }),
+    ),
+  ),
+);
+
+const costs = { [machine.id]: { "2026-09-01": 5 }, [laptopId]: { "2026-09-01": 20 } };
+
+test(
+  "machines sorted by cost start with the most expensive, on Fleet and beside a machine",
+  testEffect(() =>
+    withFleet(
+      ({ play, router }) =>
+        Effect.gen(function* () {
+          const listed = () =>
+            play.root
+              .all(HtmlLocator.role("link", { name: /^(nas|laptop)$/ }))
+              .map(({ attrs }) => attrs?.["aria-label"]);
+
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+          yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();
+          assert.deepEqual(listed(), ["nas", "laptop"]);
+
+          yield* play.click(button("Sort by Cost"));
+          assert.deepEqual(listed(), ["laptop", "nas"]);
+
+          yield* router.navigate(AppRoute.Machine.href({ params: { machineId: machine.id } }));
+          yield* TestHost.settle;
+          assert.deepEqual(listed(), ["laptop", "nas"]);
+        }),
+      everyMachine,
+      costs,
+    ),
+  ),
+);
+
+test(
+  "hiding Cost removes its note and stops reading usage",
+  testEffect(() =>
+    withFleet(({ play, sessions: { requests } }) =>
+      Effect.gen(function* () {
+        const note = Locator.text(
+          "Cost is for the last 30 days, in US dollars at API list prices.",
+        );
+
+        yield* play.expect(note).toExist();
+        const reads = requests.length;
+
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("checkbox", { name: "Cost" }));
+        yield* play.expect(note).toBeAbsent();
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(requests.length, reads);
       }),
     ),
   ),
