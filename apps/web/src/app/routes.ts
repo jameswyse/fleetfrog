@@ -14,7 +14,7 @@ import { BodyWindow, HistoryTool, ProjectId, SessionId } from "@fleetfrog/protoc
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 const activity = {
   machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
@@ -107,8 +107,8 @@ export const AppRoute = Route.union({
       by: Schema.optionalKey(UsageGrouping),
       measure: Schema.optionalKey(UsageMeasure),
       range: Schema.optionalKey(UsageRange),
-      from: Schema.optionalKey(CalendarDay),
-      to: Schema.optionalKey(CalendarDay),
+      from: Schema.optionalKey(UsageDay),
+      to: Schema.optionalKey(UsageDay),
       project: Schema.optionalKey(orNone(ProjectId)),
       machine: Schema.optionalKey(MachineId),
       model: Schema.optionalKey(orNone(Schema.String)),

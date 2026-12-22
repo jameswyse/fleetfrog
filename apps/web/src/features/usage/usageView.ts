@@ -1,8 +1,13 @@
 import { Schema } from "effect";
 
-import { addDays, CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import { addDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
-import { totalTokens, UsageGrouping, UsageReport } from "@fleetfrog/protocol/domain/usage";
+import {
+  totalTokens,
+  UsageDay,
+  UsageGrouping,
+  UsageReport,
+} from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageFilters, UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
@@ -33,8 +38,8 @@ export type UsageSort = typeof UsageSort.Type;
 
 export const UsagePeriod = Schema.Struct({
   ...UsageReport.fields,
-  from: CalendarDay,
-  to: CalendarDay,
+  from: UsageDay,
+  to: UsageDay,
   by: UsageGrouping,
 });
 export type UsagePeriod = typeof UsagePeriod.Type;

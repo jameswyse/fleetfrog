@@ -49,13 +49,18 @@ fleetfrog-cli history-sessions --project "$project"
 fleetfrog-cli --help
 ```
 
-Narrow `history-sessions` by machine, agent, day or text to find an earlier session. Days are in your computer's time zone.
+Narrow `history-sessions` by machine, agent, day or text to find an earlier session. `--from` and `--to` are the first and last days a session could have started, and both count. Days are in your computer's time zone, or the one you name, such as `--time-zone Australia/Brisbane`.
 
 ```bash
 fleetfrog-cli history-sessions --agent claude-code --from 2026-12-01 --to 2026-12-07 --text 'connector clearance'
 ```
 
-Each session shows when it was last active. When you search for text, `match` names the first event that contains it. Pass its `ordinal` to `history-session` as `--from` to read from there.
+Each session shows when it was last active. When you search for text, `match` names the first event that contains it. Pass its `ordinal` to `history-session` as `--from` to read from there. To find every match in that session, search inside it.
+
+```bash
+read -r -p 'Session ID: ' session
+fleetfrog-cli history-search --session "$session" --text 'connector clearance'
+```
 
 With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.
 

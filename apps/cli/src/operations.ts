@@ -7,12 +7,7 @@ import {
   type ProjectsUnavailable,
   type SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import {
-  addDays,
-  calendarDay,
-  CalendarDay,
-  wholeDays,
-} from "@fleetfrog/protocol/domain/calendarDay";
+import { addDays, calendarDay, wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
 import {
   BodyWindow,
   HistoryRead,
@@ -143,10 +138,13 @@ function operation<const Name extends string, A>(
 const { Create, Link, Rename, Correct, Unlink, AddReference, EditReference, RemoveReference } =
   ProjectCommand.cases;
 
-const optionalTimeZone = Schema.optionalKey(UsageRead.fields.timeZone);
-
-const zoneNamed = (name = new Intl.DateTimeFormat().resolvedOptions().timeZone) =>
-  DateTime.zoneMakeNamedUnsafe(name);
+const days = {
+  from: Schema.optionalKey(UsageRead.fields.from),
+  to: Schema.optionalKey(UsageRead.fields.to),
+  timeZone: Schema.optionalKey(
+    UsageRead.fields.timeZone.pipe(Schema.decodeTo(Schema.TimeZoneNamedFromString)),
+  ),
+};
 
 const purpose = Link.fields.purpose.pipe(Schema.withDecodingDefaultKey(Effect.succeed("")));
 const read = (client: Client) => client("ReadProjects", {}).pipe(requestResult);
@@ -254,15 +252,13 @@ export const operations = [
       project: Schema.optionalKey(ProjectId),
       machine: UsageFilters.fields.machine,
       agent: UsageFilters.fields.agent,
-      from: Schema.optionalKey(CalendarDay),
-      to: Schema.optionalKey(CalendarDay),
-      timeZone: optionalTimeZone,
+      ...days,
       ...Struct.pick(HistoryRead.cases.Sessions.fields, ["text", "before"]),
     }),
-    (client, { project, machine, agent, from, to, timeZone, ...page }) =>
+    (client, { project, machine, agent, from, to, timeZone = DateTime.zoneMakeLocal(), ...page }) =>
       client("Sessions", {
         ...page,
-        ...wholeDays({ from, to }, zoneNamed(timeZone)),
+        ...wholeDays({ from, to }, timeZone),
         ...(project && { projects: [project] }),
         ...(machine && { machines: [machine] }),
         ...(agent && { tools: [agent] }),
@@ -318,20 +314,18 @@ export const operations = [
     "Show tokens used in permitted sessions between two days, both included. Defaults to the last 30 days in this computer's time zone, grouped by project. Set by to project, machine, model, agent or day, and filter by project ID, machine ID, model or agent. Input excludes cacheRead and cacheWrite. Output includes reasoning. A response copied into a forked session counts once. Cost and cacheSaving are estimates in US dollars at API list prices, not charges. Tokens without a known price are counted in unpriced and left out of cost, which is null when nothing has a price. A null id means the project or model is unknown. Totals can still rise while uncounted, the number of sessions waiting to be counted, is above zero.",
     Schema.Struct({
       ...UsageFilters.fields,
-      from: Schema.optionalKey(UsageRead.fields.from),
-      to: Schema.optionalKey(UsageRead.fields.to),
-      timeZone: optionalTimeZone,
+      ...days,
       by: Schema.optionalKey(UsageRead.fields.by),
     }),
     Effect.fnUntraced(function* (client, input) {
-      const zone = zoneNamed(input.timeZone);
-      const { to = calendarDay(yield* DateTime.now, zone) } = input;
+      const { timeZone = DateTime.zoneMakeLocal() } = input;
+      const { to = calendarDay(yield* DateTime.now, timeZone) } = input;
 
       return yield* client("Usage", {
         by: "project",
         from: addDays(to, -29),
         ...input,
-        timeZone: zone.id,
+        timeZone: timeZone.id,
         to,
       }).pipe(requestResult);
     }),

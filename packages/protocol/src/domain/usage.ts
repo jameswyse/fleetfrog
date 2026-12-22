@@ -8,6 +8,8 @@ import { MachineId } from "./machine.ts";
 export const UsageGrouping = Schema.Literals(["project", "machine", "model", "agent", "day"]);
 export type UsageGrouping = typeof UsageGrouping.Type;
 
+export const UsageDay = CalendarDay.check(Schema.isPattern(/^2/u));
+
 export const TimeZoneName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/),
   Schema.makeFilter((name) => {
@@ -28,8 +30,8 @@ export const UsageFilters = Schema.Struct({
 export type UsageFilters = typeof UsageFilters.Type;
 
 export const UsageRead = Schema.Struct({
-  from: CalendarDay,
-  to: CalendarDay,
+  from: UsageDay,
+  to: UsageDay,
   timeZone: TimeZoneName,
   by: UsageGrouping,
   ...UsageFilters.fields,

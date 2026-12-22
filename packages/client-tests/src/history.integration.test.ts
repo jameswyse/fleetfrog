@@ -74,7 +74,7 @@ const recordedSession = Effect.gen(function* () {
     target: 4,
     pieces: [
       header,
-      line({ ...common, kind: "user", body: question }),
+      line({ ...common, at: "2026-06-03T09:00:00Z", kind: "user", body: question }),
       answer.slice(0, 4000),
       answer.slice(4000, 8000),
       answer.slice(8000),
@@ -140,14 +140,22 @@ test(
       const started = { from: day, to: day, timeZone: "Australia/Brisbane" };
 
       assert.match(yield* found({ machine: machineId, agent: "codex", text, ...started }), {
-        sessions: [{ session: key.session, match: { ordinal: 2, offset: 8192 } }],
+        sessions: [
+          {
+            session: key.session,
+            startedAt: "2026-06-03T09:00:00.000Z",
+            activeAt: "2026-06-03T10:00:00.000Z",
+            match: { ordinal: 2, offset: 8192 },
+          },
+        ],
       });
 
       for (const elsewhere of [
         { machine: randomUUID() },
         { agent: "claude-code" },
         { text: "a red lid" },
-        { ...started, timeZone: "Pacific/Midway" },
+        { from: day, timeZone: "Pacific/Midway" },
+        { to: "2026-06-02", timeZone: "Australia/Brisbane" },
       ]) {
         assert.deepEqual(yield* found(elsewhere), { sessions: [], before: null });
       }
@@ -160,10 +168,16 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { query, key, text, project } = yield* mcpHistory;
-      const search = query("history-search", { text, project });
-      assert.match((yield* search).structuredContent, {
-        hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
-      });
+
+      for (const scope of [{ project }, { session: key.session }]) {
+        const search = query("history-search", { text, ...scope });
+        assert.match((yield* search).structuredContent, {
+          hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
+        });
+      }
+
+      const elsewhere = query("history-search", { text, session: randomUUID() });
+      assert.match((yield* elsewhere).structuredContent, { hits: [] });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
