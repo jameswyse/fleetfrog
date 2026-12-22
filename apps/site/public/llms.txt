@@ -2,7 +2,7 @@
 
 > FleetFrog is a free, open-source (MIT), self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex and Claude Code sessions to a hub. The dashboard shows every repository against every machine, and brings the sessions together by project, with an estimate of what they cost at API list prices.
 
-FleetFrog answers questions such as "what have I left uncommitted or unpushed on my other machines?", "which machines are behind on this repository?" and "what did we do on this project last week, and roughly what would it cost at API prices?" without checking each machine by hand. From the dashboard you can also fetch, pull, clone, switch branches and stash on any machine. Coding agents can read projects and sessions through the `fleetfrog-cli` command line or its MCP server.
+FleetFrog answers questions such as "what have I left uncommitted or unpushed on my other machines?", "which machines are behind on this repository?" and "what did we do on this project last week, and roughly what would it cost at API prices?" without checking each machine by hand. From the dashboard you can also fetch, pull, clone, switch branches and stash on any machine. Coding agents can read projects, and sessions when you allow it, through the `fleetfrog-cli` command line or its MCP server.
 
 How it fits together:
 
