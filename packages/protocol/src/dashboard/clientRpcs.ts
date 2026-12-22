@@ -20,6 +20,12 @@ import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
+import {
+  ProjectRecord,
+  RecordInput,
+  RecordReceipt,
+  RecordTarget,
+} from "../projects/projectRecord.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
@@ -79,7 +85,7 @@ export class CurrentCaller extends Context.Service<
     readonly history: Check<ProjectSelection>;
   } & (
     | { readonly _tag: "Owner"; readonly write: Check<void> }
-    | { readonly _tag: "Grant"; readonly access: "read" | "edit" }
+    | { readonly _tag: "Grant"; readonly id: string; readonly access: "read" | "edit" }
   )
 >()("fleetfrog/CurrentCaller") {}
 export class ClientAuthentication extends RpcMiddleware.Service<
@@ -99,6 +105,25 @@ export const LiveProjects = Schema.Struct({
 const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
 
 export const ProjectRpcs = RpcGroup.make(
+  Rpc.make("Record", { payload: RecordInput.fields, success: RecordReceipt, error: changeError }),
+  Rpc.make("ReadRecords", {
+    payload: {
+      projectId: RecordTarget.fields.projectId,
+      earlier: Schema.optionalKey(Schema.Boolean),
+    },
+    success: Schema.Array(ProjectRecord),
+    error: ProjectsUnavailable,
+  }),
+  Rpc.make("ConfirmRecord", {
+    payload: RecordTarget.fields,
+    success: RecordTarget,
+    error: changeError,
+  }),
+  Rpc.make("DeleteRecord", {
+    payload: RecordTarget.fields,
+    success: RecordTarget,
+    error: changeError,
+  }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
   Rpc.make("ReadMachines", {
     payload: {},

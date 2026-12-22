@@ -28,6 +28,7 @@ import { limits } from "./0027_limits.ts";
 import { sessionIndexes } from "./0028_sessionIndexes.ts";
 import { sessionExcerpts } from "./0029_sessionExcerpts.ts";
 import { claudeCollection } from "./0030_claudeCollection.ts";
+import { projectRecords } from "./0031_projectRecords.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -60,4 +61,5 @@ export const migrations = {
   "0028_sessionIndexes": sessionIndexes,
   "0029_sessionExcerpts": sessionExcerpts,
   "0030_claudeCollection": claudeCollection,
+  "0031_projectRecords": projectRecords,
 };

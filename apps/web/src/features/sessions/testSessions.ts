@@ -23,6 +23,7 @@ import type {
   SessionOutline,
   ToolStep,
 } from "@fleetfrog/protocol/domain/history";
+import type { ProjectRecord } from "@fleetfrog/protocol/projects";
 
 export const orchard = "f036d74d-b741-4c46-a7ea-cf941322049a";
 export const workshop = "f036d74d-9bad-4101-9980-137910dc4934";
@@ -173,6 +174,7 @@ export const orderedValves: PromptSteps = {
 const unexpected = () => Effect.die("Unexpected request");
 
 export const testSessionHub = Effect.gen(function* () {
+  const records: ProjectRecord[] = [];
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
@@ -231,6 +233,10 @@ export const testSessionHub = Effect.gen(function* () {
   const handlers = ClientRpcs.toLayer(
     ClientRpcs.of({
       ReadProjects: unexpected,
+      ReadRecords: () => Effect.succeed(records),
+      Record: unexpected,
+      ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
+      DeleteRecord: answer("DeleteRecord", Effect.succeed),
       ReadMachines: unexpected,
       WatchProjects: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       Create: unexpected,
@@ -384,6 +390,7 @@ export const testSessionHub = Effect.gen(function* () {
 
   return {
     requests,
+    records,
     request,
     usage,
     matches,

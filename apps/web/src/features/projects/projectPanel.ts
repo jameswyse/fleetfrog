@@ -19,6 +19,7 @@ import {
   type Snapshot,
 } from "./directoryModel.ts";
 import { projectName } from "./projectLabels.ts";
+import { ProjectRecords } from "./ProjectRecords.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
 
@@ -132,16 +133,22 @@ export function projectPanel<UsageServices, EditorServices>(
       ),
     overview
       ? [
-          RecentSessions(h, {
-            key: "sessions-" + project.projectId,
-            props: {
-              owner,
-              project: ProjectId.make(project.projectId),
-              machines: snapshot.machines,
-            },
+          ProjectRecords(h, {
+            key: "records-" + project.projectId,
+            props: { owner, projectId: project.projectId, machines: snapshot.machines },
           }),
-          children.links,
-          children.usage,
+          h.div.class("space-y-6 peer-aria-busy/records:hidden").children(
+            RecentSessions(h, {
+              key: "sessions-" + project.projectId,
+              props: {
+                owner,
+                project: ProjectId.make(project.projectId),
+                machines: snapshot.machines,
+              },
+            }),
+            children.links,
+            children.usage,
+          ),
         ]
       : children.editor,
   );

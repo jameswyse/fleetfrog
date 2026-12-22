@@ -134,6 +134,7 @@ type Writer = Caller | AccountRemoval;
 export class ProjectStore extends Context.Service<
   ProjectStore,
   {
+    readonly requireReady: Effect.Effect<void, ProjectsUnavailable>;
     readonly available: Effect.Effect<void, ProjectsUnavailable>;
     readonly watch: (owner: UserId) => Stream.Stream<readonly SavedProject[], ReadFailure>;
     readonly list: (owner: UserId) => Effect.Effect<readonly SavedProject[], ReadFailure>;
@@ -509,6 +510,7 @@ export const domainStore = Layer.effect(ProjectStore)(
     );
 
     return ProjectStore.of({
+      requireReady,
       available,
       list,
       removing,
