@@ -137,36 +137,34 @@ export const BodyWindow = Schema.Struct({
   offset,
 });
 
-export const validSessionWindow = (read: {
-  readonly window?: typeof BodyWindow.Type | "latest";
-  readonly from?: number;
-}) => read.window !== "latest" || read.from === undefined;
-
-export const HistoryRead = Schema.TaggedUnion({
-  Sessions: {
+export const HistoryRead = {
+  Sessions: Schema.Struct({
     ...listed,
     projects: chosen(Schema.NullOr(ProjectId), 2000),
     machines: chosen(MachineId, 256),
     tools: chosen(HistoryTool, HistoryTool.literals.length),
     before: Schema.optionalKey(sessionCursor),
-  },
-  SessionCounts: listed,
-  Outline: { session: SessionId },
-  Conversation: { session: SessionId, from: ordinal },
-  Event: { session: SessionId, ordinal, offset },
-  Search: {
+  }),
+  SessionCounts: Schema.Struct(listed),
+  RecentSessions: Schema.Struct({ project: ProjectId }),
+  Outline: Schema.Struct({ session: SessionId }),
+  Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
+  Event: Schema.Struct({ session: SessionId, ordinal, offset }),
+  Search: Schema.Struct({
     text: phrase,
     project: Schema.optionalKey(ProjectId),
     session: Schema.optionalKey(SessionId),
     before: Schema.optionalKey(matchCursor),
-  },
-  Session: {
+  }),
+  Session: Schema.Struct({
     session: SessionId,
     window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
     from: Schema.optionalKey(ordinal),
-  },
-}).check(Schema.makeFilter((read) => read._tag !== "Session" || validSessionWindow(read)));
-export type HistoryRead = typeof HistoryRead.Type;
+  }).check(Schema.makeFilter(({ window, from }) => window !== "latest" || from === undefined)),
+};
+export type HistoryRead = {
+  [Name in keyof typeof HistoryRead]: (typeof HistoryRead)[Name]["Type"];
+};
 
 const Hit = Schema.Struct({
   id: eventId,

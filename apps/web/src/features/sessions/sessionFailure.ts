@@ -11,6 +11,10 @@ export function failureOf(
   )[0];
 }
 
+export function shownValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
+  return failureOf(result)?._tag === "Denied" ? null : Option.getOrNull(AsyncResult.value(result));
+}
+
 export function describeFailure(error: ClientError | null, action: string) {
   if (error?._tag === "Denied") {
     return "The hub refused this request. Only the person who owns these sessions can read them. Check which account you’re using.";

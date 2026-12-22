@@ -35,7 +35,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const read = readSession({ owner, projects: "all" }, { _tag: "Session", session });
+      const read = readSession({ owner, projects: "all" }, { session });
       const original = yield* read;
       assert.match(original, {
         session: { project, matchedProject: project, machine: "workshop", incomplete: true },

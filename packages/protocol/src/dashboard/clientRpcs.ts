@@ -11,7 +11,6 @@ import {
   SessionList,
   SessionOutline,
   SessionPage,
-  validSessionWindow,
 } from "../domain/history.ts";
 import { AccountLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -21,8 +20,8 @@ import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
+  HistoryChange,
   MachineCollection,
-  ManageHistory,
   MoveReceipt,
   PermitReceipt,
   PurgeReceipt,
@@ -87,12 +86,6 @@ export class ClientAuthentication extends RpcMiddleware.Service<
 const project = ProjectCommand.cases;
 const directory = DirectoryChange.cases;
 const grant = GrantChange.cases;
-const read = HistoryRead.cases;
-const manage = ManageHistory.cases;
-
-const session = Schema.Struct(Struct.omit(read.Session.fields, ["_tag"])).check(
-  Schema.makeFilter(validSessionWindow),
-);
 
 export const LiveProjects = Schema.Struct({
   ...ProjectSnapshot.fields,
@@ -199,29 +192,33 @@ export const ProjectRpcs = RpcGroup.make(
 
 export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Sessions", {
-    payload: Struct.omit(read.Sessions.fields, ["_tag"]),
+    payload: HistoryRead.Sessions,
     success: SessionList,
     error: SearchTimeout,
   }),
   Rpc.make("SessionCounts", {
-    payload: Struct.omit(read.SessionCounts.fields, ["_tag"]),
+    payload: HistoryRead.SessionCounts,
     success: SessionCounts,
     error: SearchTimeout,
   }),
+  Rpc.make("RecentSessions", {
+    payload: HistoryRead.RecentSessions,
+    success: SessionList.fields.sessions,
+  }),
   Rpc.make("Outline", {
-    payload: Struct.omit(read.Outline.fields, ["_tag"]),
+    payload: HistoryRead.Outline,
     success: SessionOutline,
   }),
   Rpc.make("Conversation", {
-    payload: Struct.omit(read.Conversation.fields, ["_tag"]),
+    payload: HistoryRead.Conversation,
     success: ConversationPage,
   }),
   Rpc.make("Event", {
-    payload: Struct.omit(read.Event.fields, ["_tag"]),
+    payload: HistoryRead.Event,
     success: EventBody,
   }),
   Rpc.make("Search", {
-    payload: Struct.omit(read.Search.fields, ["_tag"]),
+    payload: HistoryRead.Search,
     success: SearchResults,
     error: SearchTimeout,
   }),
@@ -229,34 +226,34 @@ export const HistoryRpcs = RpcGroup.make(
     payload: UsageRead.fields,
     success: UsageReport,
   }),
-  Rpc.make("Session", { payload: session, success: SessionPage }),
+  Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),
   Rpc.make("Permit", {
-    payload: Struct.omit(manage.Permit.fields, ["_tag"]),
+    payload: HistoryChange.Permit,
     success: PermitReceipt,
   }),
   Rpc.make("Move", {
-    payload: Struct.omit(manage.Move.fields, ["_tag"]),
+    payload: HistoryChange.Move,
     success: MoveReceipt,
     error: changeError,
   }),
   Rpc.make("Purge", {
-    payload: Struct.omit(manage.Purge.fields, ["_tag"]),
+    payload: HistoryChange.Purge,
     success: PurgeReceipt,
   }),
   Rpc.make("Receipts", {
-    payload: Struct.omit(manage.Receipts.fields, ["_tag"]),
+    payload: {},
     success: Schema.Array(PurgeReceipt),
   }),
   Rpc.make("PurgeCount", {
-    payload: Struct.omit(manage.PurgeCount.fields, ["_tag"]),
+    payload: {},
     success: Count,
   }),
   Rpc.make("CollectionCounts", {
-    payload: Struct.omit(manage.CollectionCounts.fields, ["_tag"]),
+    payload: {},
     success: Schema.Array(MachineCollection),
   }),
   Rpc.make("RepositoriesWithoutProject", {
-    payload: Struct.omit(manage.RepositoriesWithoutProject.fields, ["_tag"]),
+    payload: {},
     success: Schema.Array(RepositorySessions),
   }),
   Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),

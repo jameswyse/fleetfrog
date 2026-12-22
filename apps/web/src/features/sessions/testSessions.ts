@@ -9,6 +9,7 @@ import {
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { usageCosting } from "../usage/testUsage.ts";
@@ -111,6 +112,7 @@ export const testSessionHub = Effect.gen(function* () {
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
+  const interrupted = yield* Ref.make(false);
   const usage = yield* Ref.make(usageCosting({}));
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -147,6 +149,14 @@ export const testSessionHub = Effect.gen(function* () {
   const visible = Effect.map(Ref.get(purged), (gone) =>
     sessions.filter(({ session }) => !gone.includes(session)),
   );
+
+  const allowed = Effect.gen(function* () {
+    if (yield* Ref.get(interrupted)) {
+      return yield* new StorageUnavailable();
+    }
+
+    return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
+  });
 
   const handlers = ClientRpcs.toLayer(
     ClientRpcs.of({
@@ -201,7 +211,7 @@ export const testSessionHub = Effect.gen(function* () {
         return (yield* Ref.get(purged)).length;
       }),
       Sessions: answer("Sessions", ({ text }) =>
-        Effect.map(visible, (items) => ({
+        Effect.map(allowed, (items) => ({
           sessions:
             text === undefined
               ? items
@@ -213,6 +223,9 @@ export const testSessionHub = Effect.gen(function* () {
                   })),
           before: null,
         })),
+      ),
+      RecentSessions: answer("RecentSessions", ({ project }) =>
+        Effect.map(allowed, (items) => items.filter((item) => item.project === project)),
       ),
       SessionCounts: answer("SessionCounts", () =>
         Effect.map(visible, (items) =>
@@ -289,6 +302,7 @@ export const testSessionHub = Effect.gen(function* () {
     usage,
     hold,
     refuse: Ref.set(signedOut, true),
+    interrupt: Ref.set(interrupted, true),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(
       OwnerClient,

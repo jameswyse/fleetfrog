@@ -66,6 +66,12 @@ testOwner(
 
     await link(screen, "Sessions").click();
     await expect(session).toContainText("clean-project");
+
+    await link(screen, "Projects").click();
+    await link(screen, "clean-project").click();
+    await expect(screen.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
+    await session.click();
+    await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
   },
 );
 

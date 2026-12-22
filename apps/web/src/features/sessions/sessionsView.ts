@@ -72,7 +72,7 @@ export function projectOf({ projects }: SessionPlaces, id: string | null): Sessi
   return projects.get(id) ?? { id, name: "Unknown project", icon: null, group: null };
 }
 
-export function machineName({ machines }: SessionPlaces, id: string) {
+export function machineName({ machines }: Pick<SessionPlaces, "machines">, id: string) {
   return machines.get(id) ?? "Unknown machine";
 }
 

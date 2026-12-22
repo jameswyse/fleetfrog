@@ -9,7 +9,7 @@ import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
 import { lockHistory } from "./lockHistory.ts";
 
-import type { ManageHistory } from "@fleetfrog/protocol/dashboard/history";
+import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const denied = new Denied();
@@ -23,7 +23,7 @@ export const checkHistoryAccess = Effect.fnUntraced(function* () {
 
 export const permitHistory = Effect.fnUntraced(function* (
   owner: UserId,
-  input: Extract<ManageHistory, { _tag: "Permit" }>,
+  input: HistoryChange["Permit"],
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -40,7 +40,7 @@ export const permitHistory = Effect.fnUntraced(function* (
 
 export const moveSession = Effect.fnUntraced(function* (
   owner: UserId,
-  input: Extract<ManageHistory, { _tag: "Move" }>,
+  input: HistoryChange["Move"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { session, from, project } = input;
@@ -65,7 +65,7 @@ export const moveSession = Effect.fnUntraced(function* (
 
 export const purgeSession = Effect.fnUntraced(function* (
   owner: UserId,
-  input: Extract<ManageHistory, { _tag: "Purge" }>,
+  input: HistoryChange["Purge"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);

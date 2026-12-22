@@ -106,6 +106,38 @@ test(
   ),
 );
 
+test(
+  "a project's recent sessions are the five that were active last, however many started since",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, project, otherProject, record, limitReader } = yield* sessionLibrary;
+      const later = { ...say("Still pumping"), at: "2026-09-09T00:00:00Z" };
+
+      const [resumed, ...started] = yield* record([
+        { at: "2026-09-01T00:00:00Z", events: [later] },
+        ...Array.makeBy(60, (minute) => ({
+          at: new Date(Date.UTC(2026, 8, 2, 0, minute)).toISOString(),
+        })),
+      ]);
+
+      yield* record([
+        { at: "2026-09-10T00:00:00Z", parent: resumed },
+        { at: "2026-09-10T00:00:00Z", project: otherProject },
+      ]);
+
+      const read = reader.client("RecentSessions", { project });
+
+      assert.deepEqual(
+        (yield* read).map(({ session }) => session),
+        [resumed, ...started.slice(-4).toReversed()],
+      );
+
+      yield* limitReader([otherProject]);
+      assert.equal((yield* Effect.flip(read))._tag, "Denied");
+    }),
+  ),
+);
+
 const allPages = Effect.fnUntraced(function* (client: Client, text?: string) {
   const pages: Array<typeof SessionList.Type> = [];
   let before: string | null = null;

@@ -50,7 +50,7 @@ test(
   "an upgrade keeps reassigned sessions and deletion receipts",
   liveEffect(() =>
     Effect.gen(function* () {
-      assert.match(yield* readSession({ owner, projects: "all" }, { _tag: "Session", session }), {
+      assert.match(yield* readSession({ owner, projects: "all" }, { session }), {
         session: {
           project: assigned,
           matchedProject: project,
