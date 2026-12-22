@@ -169,7 +169,7 @@ test(
       );
 
       assert.equal(failure._tag, "HubRequestFailed");
-      assert.match(failure.message, /reconnect/i);
+      assert.match(failure.message, /reload/i);
     }),
   ),
 );
