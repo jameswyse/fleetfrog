@@ -183,11 +183,6 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await expect(
     screen
       .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("link", { name: "Settings", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    screen
-      .getByRole("navigation", { name: "Main", exact: true })
       .getByRole("link", { name: "Cleanup", exact: true }),
   ).toHaveCount(0);
   await screen
@@ -198,6 +193,18 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await expect(screen.getByRole("button", { name: "More actions for this checkout" })).toHaveCount(
     0,
   );
+
+  await screen
+    .getByRole("navigation", { name: "Main", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
+    .click();
+  await expect(screen.getByRole("heading", { name: "Sessions", exact: true })).toBeVisible();
+  await expect(screen.getByRole("button", { name: "Download purges.json" })).toBeVisible();
+  await expect(screen.getByRole("table")).toHaveCount(0);
+  const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
+  await expect(settings.getByRole("link")).toHaveCount(2);
+  await settings.getByRole("link", { name: "Clients", exact: true }).click();
+  await expect(screen.getByRole("button", { name: "Connect reader" })).toBeVisible();
 
   for (const route of ["/settings/authentication/users", "/cleanup/trash"]) {
     await app.open(route);

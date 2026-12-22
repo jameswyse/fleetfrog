@@ -3,6 +3,7 @@ import { Command, Component, UiSchema, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Ellipsis, FolderInput, Trash2 } from "lucide";
 
+import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
@@ -13,7 +14,6 @@ import { Select } from "#/ui/Select.ts";
 import { ProjectId, SessionId, SessionOutline } from "@fleetfrog/protocol/domain/history";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { historyFailure, HistoryFailure } from "../history/historyFailure.ts";
 import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
 
@@ -28,7 +28,7 @@ const Message = UiSchema.TaggedEnum({
   Cancelled: {},
   Confirmed: {},
   Saved: {},
-  Refused: { reason: HistoryFailure },
+  Refused: { reason: ClientFailure },
 });
 
 type Message = typeof Message.Type;
@@ -60,7 +60,7 @@ export class ChangeSession extends Command.Service<ChangeSession>()("Sessions/ch
             .pipe(
               Effect.match({
                 onSuccess: () => Message.Saved(),
-                onFailure: (error) => Message.Refused({ reason: historyFailure(error) }),
+                onFailure: (error) => Message.Refused({ reason: clientFailure(error) }),
               }),
             ),
     ),
@@ -83,7 +83,7 @@ const refusals = {
     Conflict: "The session changed elsewhere. Close this and check it before deleting it.",
     Unavailable: "The hub didn’t confirm the deletion. Trying again sends the same request.",
   },
-} satisfies Record<typeof Change.Type, Record<typeof HistoryFailure.Type, string>>;
+} satisfies Record<typeof Change.Type, Record<typeof ClientFailure.Type, string>>;
 
 export const SessionOptions = Html.component({
   name: "SessionOptions",
@@ -98,7 +98,7 @@ export const SessionOptions = Html.component({
     change: Schema.NullOr(Change),
     project: Schema.String,
     saving: Schema.Boolean,
-    refused: Schema.NullOr(HistoryFailure),
+    refused: Schema.NullOr(ClientFailure),
   }),
   message: Message,
   events: Events,
@@ -305,7 +305,7 @@ export const SessionOptions = Html.component({
             h.p
               .class("text-ink-muted")
               .children(
-                "The copy on its machine stays, and older backups can still contain it. Afterwards, download the deletion receipts from Access and deletions and keep them outside your backups, so a restored hub can apply the deletion.",
+                "The copy on its machine stays, and older backups can still contain it. Afterwards, download the deletion receipts from the Sessions settings and keep them outside your backups, so a restored hub can apply the deletion.",
               ),
           ),
       );

@@ -2,7 +2,7 @@ import { Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { CalendarDays, KeyRound, X } from "lucide";
+import { CalendarDays, X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
@@ -311,13 +311,6 @@ export const SessionsOverview = Html.component({
             onChange: (next) => Message.ChangedView({ view: next }),
           }),
           several: true,
-          add: h.a
-            .attrs({ href: AppRoute.SessionAccess.href() })
-            .class(toolClass(false))
-            .children(
-              Icon(h, KeyRound),
-              h.span.class("max-md:sr-only").children("Access and deletions"),
-            ),
         }),
         h.p
           .attr("role", "status")
@@ -404,9 +397,9 @@ export const SessionsOverview = Html.component({
                       "FleetFrog collects Codex and Claude Code sessions from every paired machine. New ones appear here.",
                     ),
                   h.a
-                    .attr("href", AppRoute.SessionAccess.href())
+                    .attr("href", AppRoute.SessionSettings.href())
                     .class(toolClass(false))
-                    .children("See access and deletions"),
+                    .children("See session settings"),
                 )),
         more._tag !== "End" &&
           h.div

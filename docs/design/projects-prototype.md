@@ -66,7 +66,7 @@ In Projects, select Create project, enter Orchard and press Enter. Choose Link r
 
 ### Limit a reader to Orchard
 
-1. In **Sessions**, open **Access and deletions**. Under **Client access**, choose **Connect reader**.
+1. Open **Settings › Clients** and choose **Connect reader**.
 2. Enter a name you can recognise. Leave secrets out of the name. The default shares all current and future projects. It also shares machine IDs and labels, plus active repository keys and labels across the fleet. Choose **Selected projects only** and tick Orchard. Match the ID if names repeat.
 3. Choose **Review access**. Check for Orchard alone and **Can’t read sessions**. The reader can see Orchard's references, linked folders and every reported copy of a linked repository, including archived copies.
 4. Choose **Create token**, then **Show token**. Save the token in the client's private environment as `FLEETFROG_PROJECTS_TOKEN`. Choose **Done**. You cannot reveal the token again. If the reply goes missing, match the client ID in the notice to the list. Revoke that reader before trying again. Names can repeat.

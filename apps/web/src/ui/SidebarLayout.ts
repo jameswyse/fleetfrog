@@ -1,4 +1,4 @@
-import type { View } from "effect/ui";
+import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export const sidebarLinkClass =
@@ -30,13 +30,18 @@ export function SidebarPage<M, R>(
   h: Html.H<M>,
   options: {
     title: string;
+    heading?: Renderer.Ref<HTMLHeadingElement>;
     parents?: ReadonlyArray<{ label: string; href: string }>;
     action?: View.Content<M, R>;
     aside?: View.Content<M, R>;
     content: View.Children<M, R>;
   },
 ) {
-  const heading = h.h1.class("min-w-0 text-base font-semibold").children(options.title);
+  const title = h.h1.class("min-w-0 scroll-mt-56 text-base font-semibold lg:scroll-mt-20");
+
+  const heading = (
+    options.heading ? title.ref(options.heading).attr("tabindex", "-1") : title
+  ).children(options.title);
 
   return h.div(
     h.div

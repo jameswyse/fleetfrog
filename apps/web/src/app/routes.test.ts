@@ -37,12 +37,16 @@ test("FleetFrog opens on Fleet, or on Repos for people who can't see Fleet", () 
 });
 
 test("a signed-in owner can open projects and sessions without administration access", () => {
-  for (const path of ["/sessions", "/sessions/access", "/projects"]) {
+  for (const path of ["/sessions", "/settings/sessions", "/settings/clients", "/projects"]) {
     assert.equal(redirectFor(parse(path), "user"), null);
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
 
+  assert.equal(redirectFor(parse("/settings"), "user"), "/settings/sessions");
+  assert.equal(redirectFor(parse("/settings"), "admin"), "/settings/scanning");
+
   for (const path of [
+    "/settings/scanning",
     "/settings/authentication/users",
     "/fleet",
     "/fleet/pair",
@@ -92,7 +96,7 @@ test("a link with an invalid project ID opens the page without it, or no page wh
   assert.equal(parse("/projects/garbage")._tag, "NotFound");
 });
 
-test("links to the old history pages open the same session, project or access page", () => {
+test("links to the old history pages open the same session, project or settings", () => {
   const project = "f036d74d-b741-4c46-a7ea-cf941322049a";
   const session = "a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01";
   const projects = "/sessions?projects=" + encodeURIComponent(JSON.stringify([project]));
@@ -104,7 +108,7 @@ test("links to the old history pages open the same session, project or access pa
     [`/history?session=${session}`, `/sessions/${session}`],
     [`/history?list=all&session=${session}&from=40&event=47`, `/sessions/${session}?at=47`],
     [`/history?session=${session}&from=40`, `/sessions/${session}?at=40`],
-    ["/history?view=sources", "/sessions/access"],
+    ["/history?view=sources", "/settings/sessions"],
     [`/projects/${project}?view=sessions&list=${project}`, projects],
     [`/projects/${project}?view=sessions`, projects],
     [`/projects/${project}?view=sessions&session=${session}`, `/sessions/${session}`],

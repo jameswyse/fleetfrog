@@ -141,7 +141,7 @@ If you are recovering a backup, leave both ports blocked and return to the recov
 
 An updated agent collects every Codex and Claude Code session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. Before you update any agent:
 
-- Check who can read your history. Existing clients keep their project and history permissions. Review them under **Sessions**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
+- Check who can read your history. Existing clients keep their project and history permissions. Review them in **Settings › Clients**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
 - Choose the machines whose sessions should stay off the hub. The next section explains how to turn collection off before their agents connect.
 
 Then [update the agents](#update-the-agents) and confirm each machine comes online.
@@ -156,7 +156,7 @@ Keep the existing pairing. In the original account, check `fleetfrog status` wit
 
 For a release, use the install command from **Fleet › Add machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
 
-To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected.
+To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected. To turn off only Codex or Claude Code on a machine, an admin can untick it in **Settings › Sessions** before you update the agent.
 
 - For a custom configuration directory, preserve the service definition and environment. Point the original supervisor at the new binary and restart it, or use `fleetfrog run` in the original environment.
 - For a standard service, run `fleetfrog service install` with the instance name set for a named service or unset for the default service.
