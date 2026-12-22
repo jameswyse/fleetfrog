@@ -6,7 +6,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { HubRequestFailed } from "#/rpc/Hub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultFleetView, type FleetView } from "@fleetfrog/protocol/domain/preferences";
@@ -110,7 +110,7 @@ const withFleet = <A, E, R>(
         dashboard.hub,
         preferences.layer,
         sessions.layer,
-        Router.memory({ routes: AppRoute, history }),
+        Router.memory({ ...routing, history }),
       ]),
     );
   }).pipe(Effect.provide(TestHost.layer()));

@@ -6,7 +6,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -75,7 +75,7 @@ function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = pro
         services,
         preferences.layer,
         LiveFleet.toLayer(() => Stream.never),
-        Router.memory({ routes: AppRoute, history }),
+        Router.memory({ ...routing, history }),
       ),
     );
 

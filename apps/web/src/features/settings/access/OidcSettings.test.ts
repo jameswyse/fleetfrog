@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
@@ -111,7 +111,7 @@ test(
       Effect.provide(
         Layer.mergeAll(
           TestHost.layer(),
-          Router.memory({ routes: AppRoute }),
+          Router.memory(routing),
           Layer.mock(Hub, {
             write: () => Effect.fail(new HubRequestFailed({ message: "Provider unreachable" })),
           }),

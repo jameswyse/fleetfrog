@@ -24,7 +24,7 @@ import { defaultAuthSettings, type Role } from "@fleetfrog/protocol/domain/user"
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { App } from "./App.ts";
-import { AppRoute } from "./routes.ts";
+import { AppRoute, routing } from "./routes.ts";
 
 const open = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
@@ -42,7 +42,7 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
   const { requests, hub, write } = yield* testDashboard;
 
   const services = Layer.mergeAll(
-    Router.memory({ routes: AppRoute, url: AppRoute.print(route) }),
+    Router.memory({ ...routing, url: AppRoute.print(route) }),
     Layer.mock(OwnerClient, {}),
     Layer.mock(SessionService, {
       current: SubscriptionRef.get(session),

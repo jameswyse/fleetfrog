@@ -8,7 +8,10 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const decodeOwner = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
 
-export const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: HistoryTool) {
+export const lockCollectionOwner = Effect.fnUntraced(function* (
+  machine: MachineId,
+  tool: HistoryTool,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;

@@ -6,7 +6,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -35,7 +35,7 @@ const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Ty
   const preferences = yield* testPreferences;
 
   const context = yield* Layer.build(
-    Layer.mergeAll(hub.layer, preferences.layer, Router.memory({ routes: AppRoute, history })),
+    Layer.mergeAll(hub.layer, preferences.layer, Router.memory({ ...routing, history })),
   );
 
   const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));

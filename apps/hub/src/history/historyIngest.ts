@@ -17,8 +17,8 @@ import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { joinConversation } from "./conversationProject.ts";
+import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
-import { machineOwner } from "./machineOwner.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
@@ -114,7 +114,7 @@ const readPositions = Effect.fnUntraced(function* (
   machine: MachineId,
   { tool, sessions }: HistoryKeys,
 ) {
-  const owner = yield* machineOwner(machine, tool);
+  const owner = yield* lockCollectionOwner(machine, tool);
 
   if (owner === null) {
     return HistoryPositions.cases.Denied.make({});
@@ -227,7 +227,7 @@ const restart = Effect.fnUntraced(function* (
 const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBatch) {
   const sql = yield* SqlClient.SqlClient;
   const { tool } = batch;
-  const owner = yield* machineOwner(machine, tool);
+  const owner = yield* lockCollectionOwner(machine, tool);
 
   if (owner === null) {
     return denied;

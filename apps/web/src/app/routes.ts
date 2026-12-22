@@ -183,3 +183,5 @@ export const titles = {
   Cleanup: "Cleanup",
   NotFound: "Page not found",
 } satisfies Record<AppRoute["_tag"], string>;
+
+export const routing = { routes: AppRoute, restore: false } as const;

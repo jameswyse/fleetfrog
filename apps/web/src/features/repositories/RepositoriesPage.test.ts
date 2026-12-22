@@ -4,7 +4,7 @@ import { HtmlPlay, HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { TestHost, Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { admin } from "#/rpc/testDashboard.ts";
@@ -185,7 +185,7 @@ test(
 
       const services = yield* Layer.build(
         Layer.mergeAll(
-          Router.memory({ routes: AppRoute, url: "/" }),
+          Router.memory({ ...routing, url: "/" }),
           CurrentSession.toLayer(() => Stream.never),
           LiveFleet.toLayer(() => SubscriptionRef.changes(updates)),
           LiveRuns.toLayer(() => Stream.never),

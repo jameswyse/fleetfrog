@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { Hub, LiveRuns } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -112,7 +112,7 @@ test(
       const route = AppRoute.Activity({ search: { ...search, batch: batch.id } });
 
       const context = yield* Layer.build(
-        Router.memory({ routes: AppRoute, url: AppRoute.print(route) }).pipe(
+        Router.memory({ ...routing, url: AppRoute.print(route) }).pipe(
           Layer.provideMerge(TestHost.layer()),
         ),
       );
@@ -157,7 +157,7 @@ test(
 
       const context = yield* Layer.build(
         Layer.mergeAll(
-          Router.memory({ routes: AppRoute, url: AppRoute.print(route) }),
+          Router.memory({ ...routing, url: AppRoute.print(route) }),
           Layer.mock(Hub, hub),
           TestHost.layer(),
         ),
@@ -211,11 +211,7 @@ test(
       const url = AppRoute.print(route);
 
       const context = yield* Layer.build(
-        Layer.mergeAll(
-          Router.memory({ routes: AppRoute, url }),
-          Layer.mock(Hub, hub),
-          TestHost.layer(),
-        ),
+        Layer.mergeAll(Router.memory({ ...routing, url }), Layer.mock(Hub, hub), TestHost.layer()),
       );
 
       const play = yield* HtmlPlay.make(HistoryPage, { route }).pipe(Effect.provide(context));
@@ -239,7 +235,7 @@ test(
         Effect.provide(
           yield* Layer.build(
             Layer.mergeAll(
-              Router.memory({ routes: AppRoute, url: AppRoute.print(history) }),
+              Router.memory({ ...routing, url: AppRoute.print(history) }),
               Layer.mock(Hub, hub),
               TestHost.layer(),
             ),
@@ -298,7 +294,7 @@ test(
         Effect.provide(
           yield* Layer.build(
             Layer.mergeAll(
-              Router.memory({ routes: AppRoute }),
+              Router.memory(routing),
               Layer.mock(Hub, hub),
               TestHost.layer(),
               LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
@@ -343,7 +339,7 @@ const openRunningBatch = Effect.fnUntraced(function* (
 
   const context = yield* Layer.build(
     Layer.mergeAll(
-      Router.memory({ routes: AppRoute, url: AppRoute.print(route) }),
+      Router.memory({ ...routing, url: AppRoute.print(route) }),
       Layer.mock(Hub, hub),
       LiveRuns.toLayer(() => Stream.make({ activeBatches: [action], active, latest: [] })),
     ).pipe(Layer.provideMerge(TestHost.layer())),
@@ -450,7 +446,7 @@ test(
 
       const context = yield* Layer.build(
         Layer.mergeAll(
-          Router.memory({ routes: AppRoute, url: AppRoute.print(route) }),
+          Router.memory({ ...routing, url: AppRoute.print(route) }),
           Layer.mock(Hub, hub),
           LiveRuns.toLayer(() => Stream.never),
         ).pipe(Layer.provideMerge(TestHost.layer())),
@@ -495,7 +491,7 @@ test(
         Effect.provide(
           yield* Layer.build(
             Layer.mergeAll(
-              Router.memory({ routes: AppRoute }),
+              Router.memory(routing),
               Layer.mock(Hub, hub),
               TestHost.layer(),
               LiveRuns.toLayer(() => Stream.never),
@@ -526,7 +522,7 @@ test(
       const route = AppRoute.Activity({ search: { outcomes: ["Skipped"] } });
 
       const context = yield* Layer.build(
-        Router.memory({ routes: AppRoute, url: AppRoute.print(route) }).pipe(
+        Router.memory({ ...routing, url: AppRoute.print(route) }).pipe(
           Layer.provideMerge(TestHost.layer()),
         ),
       );

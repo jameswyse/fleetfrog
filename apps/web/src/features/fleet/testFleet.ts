@@ -2,7 +2,7 @@ import { DateTime, Effect, Layer, Queue, Ref, Stream, SubscriptionRef } from "ef
 import { Router } from "effect/ui";
 import { TestHost } from "effect/ui/testing";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import {
   Hub,
   HubRequestUnconfirmed,
@@ -136,7 +136,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet))) {
 
   return Layer.mergeAll(
     LiveFleet.layer.pipe(Layer.provideMerge(hub)),
-    Router.memory({ routes: AppRoute }),
+    Router.memory(routing),
     unchangedPreferences,
     Layer.mock(OwnerClient, {}),
   ).pipe(Layer.provideMerge(TestHost.layer()));
@@ -151,7 +151,7 @@ export const controlledHub = Effect.gen(function* () {
     Layer.mock(Hub, { ...client, fleet: stream }),
     LiveFleet.toLayer(() => stream),
     Router.memory({
-      routes: AppRoute,
+      ...routing,
       url: AppRoute.Machine.href({ params: { machineId: machine.id } }),
     }),
     unchangedPreferences,

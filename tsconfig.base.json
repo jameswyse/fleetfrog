@@ -22,16 +22,7 @@
       {
         "name": "@effect/language-service",
         "ignoreEffectSuggestionsInTscExitCode": false,
-        "overrides": [
-          {
-            "include": [
-              "**/src/projects/*.ts",
-              "**/client-tests/src/testCli.ts",
-              "**/apps/web/src/**/*.ts"
-            ],
-            "options": { "diagnosticSeverity": { "experimentalApiUsage": "off" } }
-          }
-        ],
+        "allowedExperimentalApis": ["effect/ui", "effect/ai/McpClient"],
         "diagnosticSeverity": {
           "globalConsoleInEffect": "error",
           "globalDateInEffect": "error",
