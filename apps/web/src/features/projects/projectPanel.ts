@@ -1,9 +1,7 @@
 import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
-import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { groupIcon } from "../groups/groupIcon.ts";
 import { detailsPage } from "./detailsPage.ts";
@@ -38,12 +36,13 @@ export function missingProject(h: Html.H<Message>) {
     );
 }
 
-export function projectPanel<UsageServices, EditorServices>(
+export function projectPanel<SessionServices, UsageServices, EditorServices>(
   h: Html.H<Message>,
   model: Model,
   project: Project,
   snapshot: Snapshot,
   children: {
+    sessions: View.Content<Message, SessionServices> | null;
     links: View.Content<Message> | null;
     usage: View.Content<Message, UsageServices> | null;
     editor: View.Content<Message, EditorServices> | null;
@@ -111,21 +110,6 @@ export function projectPanel<UsageServices, EditorServices>(
         ),
         h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
           overview &&
-            h.a
-              .class(action + " inline-flex items-center")
-              .attr(
-                "href",
-                AppRoute.Sessions.href({
-                  search: { projects: [ProjectId.make(project.projectId)] },
-                }),
-              )
-              .children(
-                "Browse sessions",
-                h.span
-                  .class("sr-only")
-                  .children(" for " + projectName(snapshot, project.projectId)),
-              ),
-          overview &&
             h.button
               .class(action + " border border-line bg-surface text-ink")
               .disabled(blocked)
@@ -144,6 +128,6 @@ export function projectPanel<UsageServices, EditorServices>(
           managing &&
           h.code.class("basis-full text-xs text-ink-muted").children(project.projectId),
       ),
-    overview ? [children.links, children.usage] : children.editor,
+    overview ? [children.sessions, children.links, children.usage] : children.editor,
   );
 }

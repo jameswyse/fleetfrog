@@ -435,6 +435,7 @@ export const Projects = Html.component({
         {
           overview: h.children.overview(),
           sidebar: h.children.sidebar(),
+          sessions: h.children.sessions(),
           links: h.children.links(),
           usage: h.children.usage(),
           editor:

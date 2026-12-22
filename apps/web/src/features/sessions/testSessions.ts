@@ -37,7 +37,9 @@ export const snapshot = {
   repositories: [],
 };
 
-function listed(changes: Pick<ListedSession, "session" | "title" | "project">): ListedSession {
+function listed(
+  changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
+): ListedSession {
   return {
     tool: "codex",
     machine: studio,
@@ -56,7 +58,12 @@ function listed(changes: Pick<ListedSession, "session" | "title" | "project">): 
 
 const sessions = [
   listed({ session: pumpSession, title: "Which pump suits the orchard?", project: orchard }),
-  listed({ session: lidSession, title: "Print a lid", project: null }),
+  listed({
+    session: lidSession,
+    title: "Print a lid",
+    project: null,
+    activeAt: "2026-09-01T04:00:00.000Z",
+  }),
 ];
 
 const said = (ordinal: number, kind: "user" | "assistant", text: string): ConversationEntry => ({
@@ -148,6 +155,10 @@ export const testSessionHub = Effect.gen(function* () {
     sessions.filter(({ session }) => !gone.includes(session)),
   );
 
+  const allowed = Effect.flatMap(Ref.get(signedOut), (denied) =>
+    denied ? Effect.fail(new Denied()) : visible,
+  );
+
   const handlers = ClientRpcs.toLayer(
     ClientRpcs.of({
       ReadProjects: unexpected,
@@ -201,7 +212,7 @@ export const testSessionHub = Effect.gen(function* () {
         return (yield* Ref.get(purged)).length;
       }),
       Sessions: answer("Sessions", ({ text }) =>
-        Effect.map(visible, (items) => ({
+        Effect.map(allowed, (items) => ({
           sessions:
             text === undefined
               ? items
