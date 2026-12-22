@@ -1,0 +1,125 @@
+# Library
+
+Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first step](#order-of-work) is being built.
+
+## What you get
+
+Agents make things worth keeping: reports, drawings, photos, recordings, printable parts and small websites. Today they stay in a folder on whichever machine made them, or disappear with a worktree. The Library keeps the ones an agent or you choose to save, so you can find and open them from anywhere.
+
+A saved thing is an **item**. It has a title, one or more files, numbered versions and, if it belongs to one, a project. Each version records the session, agent and machine that made it.
+
+- One link always opens the latest version. Another always opens that exact version.
+- A project shows its own items.
+- A [result](outcomes.md) can point to an exact version, so "this lid fits" still means revision 7 after revision 8 is saved.
+
+## Browsing the Library
+
+The Library page works like Repos, Projects and Sessions: one row with the type filters, search, Filter, View and Add item, then a full-width list. Each row has a small preview, the title, type, project, version, machine, number of files and when it was saved. View offers the same choices as the other pages, including compact rows, and a grid with large previews. It opens as a list the first time and remembers what you pick.
+
+An item opens on its own page. The preview gets most of the width, with the project, session, files, results and versions beside it. There is no sidebar of other items, because a library can hold thousands and a list that long doesn't help you find one. Previous and Next step through the list you came from, in its order and with its filters. A preview can also fill the screen.
+
+A project's page shows its latest items below its results. The Library link there opens the list filtered to that project.
+
+## Saving an item
+
+An agent saves with the command line or MCP. Saving to an existing item adds a version. A save that names an out-of-date version is refused, so two agents can't silently replace each other's work.
+
+A file's contents never pass through an MCP message, because the agent would have to write them out as text. MCP returns a one-time upload address instead, and the agent sends the files there. The command line does the same without the agent seeing the address.
+
+Each save has an ID that appears in the agent's own call, and that call is part of the session FleetFrog collects. This links an item to its session in the same way as a decision or result. An item from a machine that isn't collected has no session link and says so.
+
+FleetFrog doesn't collect files by itself. A document that Claude Code wrote in one step is usually in the collected session already, so a "Save to Library" button there can come later.
+
+## Finding and reading items
+
+Agents get three tools, on the command line and MCP, with the same access rules as the dashboard.
+
+- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version and any result that points to it. Text inside PDFs can follow.
+- **Read** a version. Text comes back a page at a time and an image comes back as an image. Anything else returns its details and a download address.
+- **Download** a version to a folder with the command line, with every file under its original name. This is how an agent picks up a model to edit it. MCP returns a short-lived address for the same files.
+
+An agent that finds a project with `locate` also learns how many items it has, so it knows to look.
+
+## Showing an item in a chat
+
+[MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) is an open standard that lets an MCP tool show a small page beside its result. [T3 Code supports it](https://github.com/pingdotgg/t3code/blob/main/docs/user/html-renders.md) with Codex and Claude Code, on web, desktop and mobile. Other clients that support the standard should work too, so FleetFrog needs nothing written for T3 Code.
+
+A `show` tool opens one item in the chat: the document, gallery, video or a 3D model you can turn, with its title, version and a link to FleetFrog. An agent that saves something can show it straight away, and an agent asked for "the lid that fitted" can show that version. A client without the standard gets the title and link as text.
+
+Effect's MCP server can declare these pages. The page is a small viewer from FleetFrog, and the item's files load from the hub, which has three effects:
+
+- The device showing the chat must be able to reach the hub.
+- T3 Code limits a page to 5 MB, but that applies to the viewer and not to the item.
+- The addresses in a chat expire. An old chat should say so and link to the item instead of showing a broken preview.
+
+Try this first with one image, one video and one model in T3 Code on a computer and a phone. T3 Code has an [open report](https://github.com/pingdotgg/t3code/issues/43982) that pages using WebAssembly fail to start, which could affect a viewer for STEP files.
+
+## Where the files go
+
+Postgres holds titles, versions, sizes, checksums and links. The files go to storage that the owner chooses.
+
+| Storage            | For                                                 | When  |
+| ------------------ | --------------------------------------------------- | ----- |
+| A folder           | A Docker volume by default, or a mounted NAS        | First |
+| S3-compatible (R2) | A hub in a cloud account, or anyone with S3 storage | Later |
+
+Setup creates a separate Docker volume, so most people never choose. Alchemy's Docker volumes also accept driver options, which is how Docker mounts an NFS share. Changing those options replaces the volume, so moving a library must copy and check the files before switching.
+
+Each version has its own folder holding the original files under their own names, so the files are still usable without FleetFrog.
+
+- **Storage that isn't there.** When a NAS is offline, its mount can leave an empty folder behind. FleetFrog puts a file with the installation's ID in the storage folder and checks it before every write. Without a match, saving is refused and the Library says its files are unavailable. Titles and details still show, and the rest of FleetFrog keeps working.
+- **Unfinished saves.** Files go to a temporary folder and are checked against their checksums. The version appears only once they are all in place.
+- **Backups.** The hub's backup covers the database and not these files. The owner backs up the storage folder. After a restore, FleetFrog lists any version whose files are missing.
+
+### Why not Cloudflare Artifacts
+
+[Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/) stores Git repositories for agents. It suits code and text, and its history and forks would help there. It doesn't suit the Library:
+
+- A [file can be at most 32 MiB](https://developers.cloudflare.com/artifacts/platform/limits/), and a new repository 1 GB on a paid plan. A short screen recording can pass the first limit.
+- Its [browser addresses need an authorisation header](https://developers.cloudflare.com/artifacts/api/git-protocol/), which a video or image on a page can't send.
+- Outside Cloudflare it runs only in their [development simulator](https://developers.cloudflare.com/artifacts/guides/local-development/), so a home installation would need different storage anyway.
+
+R2 takes [objects up to 5 TiB](https://developers.cloudflare.com/r2/platform/limits/), charges [nothing for downloads](https://developers.cloudflare.com/r2/pricing/) and speaks the S3 protocol, so one implementation also covers other S3-compatible storage. Alchemy can create the bucket.
+
+This covers where the files live. Running the hub itself on Cloudflare, instead of on a machine or VM, is a separate and much larger question.
+
+## Opening items safely
+
+A saved website runs code that an agent wrote, perhaps after reading something hostile. It must never act as the signed-in owner.
+
+FleetFrog serves every saved file with headers that stop the browser guessing its type and put it in a sandbox. A website opens in a sandboxed frame without access to the dashboard's cookies, storage or API. The browser won't send the owner's sign-in with the page's own images and scripts, so the frame uses an address with a short-lived token that opens only that version.
+
+Public links need a separate address, so that a public page never shares one with the dashboard.
+
+## Who can do what
+
+| Action                     | You in the dashboard | Client that can edit | Client that can only read |
+| -------------------------- | -------------------- | -------------------- | ------------------------- |
+| Browse and download        | Yes                  | Yes                  | Yes                       |
+| Save an item or a version  | Yes                  | Yes                  | No                        |
+| Delete an item or version  | Yes                  | No                   | No                        |
+| Share publicly, once built | Yes                  | No                   | No                        |
+
+A client limited to some projects sees only their items. An item without a project is visible to you and to clients that can read every project. A link to a session follows that session's own access rules.
+
+## Order of work
+
+1. Storage in a folder, and saving, searching, reading and downloading from the command line and MCP. The Library page shows documents, images, galleries, PDFs, video and 3D models, and a project's page shows its items.
+2. Showing an item in a chat.
+3. Websites made of static files.
+4. S3-compatible storage, starting with R2.
+5. Public links, on their own address, with an expiry and a way to withdraw them.
+
+Comparing two versions side by side, comments that an agent can read back, and saving from a session can follow.
+
+## Left out
+
+- **Running web apps.** An item can link to wherever an app runs. Running it would make FleetFrog a hosting service.
+- **A task manager.** A task list is a document with checkboxes.
+
+## Decided
+
+1. **FleetFrog keeps every version** until you delete one, and shows how much space each item uses. Deleting old versions automatically could remove the one a result points to.
+2. **Deleted items go to the trash for 30 days**, where you can restore them.
+3. **The Library opens as a list**, with a grid in View.
+4. **A file can be up to 2 GB.** The owner can change this in Settings. FleetFrog also refuses a save that would leave the storage nearly full.

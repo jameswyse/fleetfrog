@@ -38,7 +38,7 @@ The project opens on the latest confirmed results, current activity and unresolv
 
 FleetFrog can match new activity against links you have saved. A shared repository alone may fit several projects. Where policy allows, work without a project still appears in search and usage totals. You can correct a link without changing the underlying record.
 
-The library keeps versions of published artefacts, including reports, sites, documents, media and design files. Each version links back to the work that produced it. A file listed on a laptop and a copy saved to the library look different, so you can tell what will survive a cleanup.
+The [library](library.md) keeps versions of what you and your agents save, including reports, sites, documents, media and design files. Each version links back to the work that produced it. A file listed on a laptop and a copy saved to the library look different, so you can tell what will survive a cleanup.
 
 ## What the fleet tells you
 
