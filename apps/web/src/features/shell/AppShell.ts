@@ -57,7 +57,7 @@ export const AppShell = Html.component({
     const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
     const upgradeNotice =
-      state?.outdated &&
+      state?.status === "Outdated" &&
       h.div
         .class(
           "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
@@ -152,16 +152,15 @@ export const AppShell = Html.component({
                     ),
                 ),
               h.div.class("ms-auto flex flex-wrap items-center gap-x-4 gap-y-2").children(
-                !state?.outdated &&
-                  HubStatus(h, {
-                    props: {
-                      status: state?.status ?? "Connecting",
-                      stale:
-                        state?.status === "Reconnecting"
-                          ? (state.snapshot?.receivedAt ?? null)
-                          : null,
-                    },
-                  }),
+                HubStatus(h, {
+                  props: {
+                    status: state?.status ?? "Connecting",
+                    stale:
+                      state?.status === "Reconnecting"
+                        ? (state.snapshot?.receivedAt ?? null)
+                        : null,
+                  },
+                }),
                 active > 0 &&
                   h.a
                     .attr("href", AppRoute.Running.href())

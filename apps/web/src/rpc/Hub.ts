@@ -4,6 +4,7 @@ import {
   DateTime,
   Deferred,
   Effect,
+  Exit,
   Layer,
   Predicate,
   Data,
@@ -41,12 +42,11 @@ const feedFailure = (error: DashboardError, retrying: boolean) =>
 const Snapshot = Schema.Struct({ fleet: Fleet, receivedAt: Schema.DateTimeUtc });
 
 export const HubState = Schema.Struct({
-  status: Schema.Literals(["Connecting", "Live", "Reconnecting"]),
+  status: Schema.Literals(["Connecting", "Live", "Reconnecting", "Outdated"]),
   snapshot: Schema.NullOr(Snapshot),
-  outdated: Schema.Boolean,
 });
 export type HubState = typeof HubState.Type;
-const initial: HubState = { status: "Connecting", snapshot: null, outdated: false };
+const initial: HubState = { status: "Connecting", snapshot: null };
 const empty: RunsSnapshot = { active: [], activeBatches: [], latest: [] };
 
 export class HubRequestFailed extends Schema.TaggedError<
@@ -183,24 +183,21 @@ const makeHub = Effect.gen(function* () {
     ]);
   }).pipe(
     Effect.scoped,
-    Effect.tapCause((cause) =>
-      isSchemaMismatch(cause)
-        ? SubscriptionRef.update(state, (s) => ({ ...s, outdated: true }))
-        : Effect.void,
-    ),
+    Effect.onExit((exit) => {
+      const status: HubState["status"] =
+        Exit.isFailure(exit) && isSchemaMismatch(exit.cause) ? "Outdated" : "Reconnecting";
+
+      return SubscriptionRef.set(client, null).pipe(
+        Effect.andThen(SubscriptionRef.update(state, (s) => ({ ...s, status }))),
+      );
+    }),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.logWarning("Hub connection lost"),
-    ),
-    Effect.ensuring(
-      Effect.gen(function* () {
-        yield* SubscriptionRef.set(client, null);
-        yield* SubscriptionRef.update(state, (s) => ({ ...s, status: "Reconnecting" as const }));
-      }),
     ),
   );
 
   const reconnect = Effect.gen(function* () {
-    if ((yield* SubscriptionRef.get(state)).outdated) {
+    if ((yield* SubscriptionRef.get(state)).status === "Outdated") {
       return yield* Effect.never;
     }
 

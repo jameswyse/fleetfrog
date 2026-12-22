@@ -54,6 +54,7 @@ pub struct State {
     pub batches: Vec<Value>,
     pub requests: Vec<String>,
     pub reports: Vec<Value>,
+    pub limits: Option<Value>,
     pub counts: Value,
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
@@ -154,6 +155,10 @@ impl State {
             "HistoryBatch" => self.append(payload),
             "Report" => {
                 self.reports.push(payload["report"].clone());
+                Answer::Reply(Value::Null)
+            }
+            "ReportLimits" => {
+                self.limits = Some(payload.clone());
                 Answer::Reply(Value::Null)
             }
             "ReportSessions" => {
