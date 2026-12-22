@@ -4,7 +4,8 @@ import { Effect, Record } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
-import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { NativeSessionId, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -21,9 +22,11 @@ import {
   usage,
   usageRead,
 } from "../history/testHistory.ts";
-import { overlapWrites } from "../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
+import { readUsage } from "./readUsage.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 const response = (message: string, at: string, output: number) =>
   line({
@@ -416,6 +419,34 @@ test(
       assert.match(codex.agents, [{ id: "codex", ...tokens }]);
       assert.equal(codex.agents.length, 1);
     }),
+  ),
+);
+
+test(
+  "usage counts the waiting sessions it was asked about, not another machine's or project's",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const owner = UserId.make(randomUUID());
+      const machine = MachineId.make(randomUUID());
+      const project = ProjectId.make(randomUUID());
+
+      yield* sql`insert into users(id,email,display_name,role,created_at)
+        values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
+      yield* sql`insert into history_sessions(owner,session,machine,project,events,target,chain,claude_session)
+        values (${owner},${randomUUID()},${machine},${project},1,1,'one',${randomUUID()}),
+          (${owner},${randomUUID()},${randomUUID()},null,1,1,'two',${randomUUID()})`;
+
+      const waiting = (filters: UsageFilters) =>
+        readUsage({ owner, projects: "all" }, { ...usageRead, ...filters }).pipe(
+          Effect.map(({ uncounted }) => uncounted),
+        );
+
+      assert.equal(yield* waiting({}), 2);
+      assert.equal(yield* waiting({ machine }), 1);
+      assert.equal(yield* waiting({ project: null }), 1);
+      assert.equal(yield* waiting({ agent: "codex" }), 0);
+    }).pipe(Effect.provide(TestDatabase)),
   ),
 );
 

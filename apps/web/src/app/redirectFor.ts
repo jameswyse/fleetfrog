@@ -9,6 +9,7 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Project",
   "Sessions",
   "Session",
+  "Usage",
   "SessionSettings",
   "ClientSettings",
 ];

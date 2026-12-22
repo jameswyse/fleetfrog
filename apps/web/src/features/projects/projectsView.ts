@@ -3,6 +3,7 @@ import { DateTime, Schema } from "effect";
 import { overviewSections, type GroupSelection } from "../overview/overviewSections.ts";
 import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
 import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
+import { costRank } from "../usage/recentCosts.ts";
 import { projectTitle, repositoryTitle } from "./projectLabels.ts";
 import { serviceKind } from "./referenceDraft.ts";
 
@@ -11,6 +12,7 @@ import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/flee
 import type { ProjectColumn, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
 import type { Project } from "@fleetfrog/protocol/projects";
 
+import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { Snapshot } from "./directoryModel.ts";
 
 export const ProjectFilter = Schema.Literals(["uncommitted", "toPush", "toPull", "problems"]);
@@ -117,7 +119,7 @@ const searchedWords = ({ repositoryNames, services, machines, project }: Overvie
   ...project.references.map(({ label }) => label),
 ];
 
-function sortValue(item: OverviewProject, by: ProjectColumn) {
+function sortValue(item: OverviewProject, by: ProjectColumn, costs: RecentCosts | null) {
   switch (by) {
     case "repositories":
       return item.project.links.length;
@@ -126,6 +128,8 @@ function sortValue(item: OverviewProject, by: ProjectColumn) {
       return item[by].length;
     case "activity":
       return item.lastCommit && DateTime.toEpochMillis(item.lastCommit.committedAt);
+    case "cost":
+      return costRank(costs, item.project.projectId);
 
     default: {
       const _exhaustive: never = by;
@@ -143,9 +147,10 @@ export function projectSections(
     readonly search: string;
     readonly filters: ReadonlyArray<ProjectFilter>;
     readonly view: Pick<ProjectsView, "sort" | "grouped" | "hideEmptyGroups">;
+    readonly costs: RecentCosts | null;
   },
 ) {
-  const { selection, search, filters, view } = options;
+  const { selection, search, filters, view, costs } = options;
 
   return overviewSections(directory.groups, projects, {
     selection,
@@ -154,6 +159,6 @@ export function projectSections(
     passes:
       filters.length === 0 ? null : (item) => filters.some((filter) => passesFilter(item, filter)),
     view,
-    sortValue,
+    sortValue: (item, by: ProjectColumn) => sortValue(item, by, costs),
   });
 }

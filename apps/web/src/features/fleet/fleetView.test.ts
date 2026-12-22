@@ -47,6 +47,7 @@ function shown(
     search,
     filters,
     view: { ...defaultFleetView, ...view },
+    costs: null,
   }).map(({ group, items: found }) => [group?.name ?? null, found.map(({ name }) => name)]);
 }
 
