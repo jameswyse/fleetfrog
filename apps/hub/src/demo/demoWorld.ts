@@ -115,7 +115,7 @@ const mebibyte = 1024 * 1024;
 const gibibyte = 1024 * mebibyte;
 
 export function digest(...parts: ReadonlyArray<string>): string {
-  return createHash("sha1").update(parts.join("\0")).digest("hex");
+  return createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 40);
 }
 
 export function uuidFrom(...parts: ReadonlyArray<string>): string {
