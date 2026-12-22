@@ -227,6 +227,67 @@ async fn sends_only_what_a_growing_file_gained_and_starts_again_when_its_past_ch
 }
 
 #[tokio::test]
+async fn a_new_schedule_does_not_check_sessions_or_plan_limits_again() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world.start();
+    world.until_collected(&[key("codex", ONE, None)]).await;
+    world
+        .until("plan limits are reported", |state| {
+            state.requests.iter().any(|tag| tag == "ReportLimits")
+        })
+        .await;
+    let checks = |state: &support::State| {
+        state
+            .requests
+            .iter()
+            .filter(|tag| *tag == "HistoryPositions" || *tag == "ReportLimits")
+            .count()
+    };
+    let statuses = |state: &support::State| {
+        state
+            .reports
+            .iter()
+            .filter(|report| report["_tag"] == "Status")
+            .count()
+    };
+    let (checked, reported) = {
+        let mut state = world.state();
+        state.configuration["schedule"]["statusSeconds"] = json!(1);
+        (checks(&state), statuses(&state))
+    };
+
+    world.configure();
+    world
+        .until("the new schedule applies", |state| {
+            statuses(state) >= reported + 2
+        })
+        .await;
+
+    assert_eq!(checks(&world.state()), checked);
+}
+
+#[tokio::test]
+async fn an_agent_that_starts_with_collection_off_withdraws_its_plan_limits() {
+    let mut world = World::new().await;
+    world.collect(&[]);
+    world.start();
+
+    world
+        .until("no plan limits are reported", |state| {
+            state
+                .limits
+                .as_ref()
+                .is_some_and(|limits| limits["homes"] == json!([]))
+        })
+        .await;
+}
+
+#[tokio::test]
 async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
     let mut world = World::new().await;
     let kept = format!(".codex/sessions/{}", codex_name(ONE));

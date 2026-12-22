@@ -156,3 +156,46 @@ test("[deterministic] leaving a page saves none of its data in browser history",
 
   expect(pagesWithSavedData).toEqual([]);
 });
+
+test("[deterministic] a page left open through a hub update waits to be reloaded", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.addInitScript(`
+    globalThis.attempts = 0;
+    const request = globalThis.fetch;
+
+    globalThis.fetch = (...arguments_) => {
+      attempts += new Request(...arguments_).url.endsWith("/auth/session") ? 1 : 0;
+
+      return request(...arguments_);
+    };
+    globalThis.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url);
+        attempts++;
+        this.addEventListener("message", (event) => {
+          if (event.data.includes('"hubVersion"')) {
+            const data = event.data.replaceAll('"hubVersion"', '"renamed"');
+
+            event.stopImmediatePropagation();
+            this.dispatchEvent(new MessageEvent("message", { data }));
+          }
+        });
+      }
+    };
+  `);
+  await browser.clock.install();
+  await app.open("/repos");
+  await expect(
+    screen.getByText("FleetFrog was updated. Reload the page to keep using it."),
+  ).toBeVisible();
+  await expect(screen.getByText("Out of date")).toBeVisible();
+  await expect(screen.getByText("Reload the page to see your repositories.")).toBeVisible();
+
+  const attempts = await browser.evaluate<number>("() => attempts");
+
+  await browser.clock.runFor(10_000);
+  expect(await browser.evaluate<number>("() => attempts")).toBe(attempts);
+});
