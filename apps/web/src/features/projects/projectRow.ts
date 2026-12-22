@@ -170,17 +170,23 @@ function activityCell<M>(
     });
   }
 
+  const { committedAt: at, subject } = lastCommit;
+
   return h.span
     .key("activity")
-    .class(
-      secondaryCell +
-        "@max-machines:-col-end-1 @max-machines:text-end @max-machines:text-[0.8125rem]",
-    )
+    .class(secondaryCell + "@max-machines:-col-end-1 @max-machines:text-end")
     .children(
       h.span
         .class("block truncate " + (compact ? "text-ink-muted" : "font-medium"))
-        .children(RelativeTime(h, { key: "time", props: { at: lastCommit.committedAt } })),
-      h.span.class(detailNote(compact)).children(lastCommit.subject),
+        .children(
+          h.span
+            .class("@max-machines:hidden")
+            .children(RelativeTime(h, { key: "phrase", props: { at } })),
+          h.span
+            .class("@machines:hidden")
+            .children(RelativeTime(h, { key: "age", props: { at, format: "age" } })),
+        ),
+      h.span.class(detailNote(compact)).children(subject),
     );
 }
 
