@@ -8,6 +8,7 @@ import type { UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usa
 import type { Amount, UsagePeriod } from "./usageView.ts";
 
 interface GroupCost {
+  readonly cost: number | null;
   readonly amount: Amount;
   readonly days: ReadonlyArray<number>;
 }
@@ -49,6 +50,7 @@ export function recentCosts(
     period.groups.map((group, index) => [
       groupKey(group.id),
       {
+        cost: group.cost,
         amount: amountOf("cost", group),
         days: slots.map(({ values }) => values[index]?.value ?? 0),
       },
@@ -64,5 +66,5 @@ export function recentCosts(
 }
 
 export function costRank(costs: RecentCosts | null, id: string) {
-  return costs?.groups.get(id)?.amount.value ?? null;
+  return costs?.groups.get(id)?.cost ?? null;
 }

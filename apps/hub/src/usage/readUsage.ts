@@ -47,12 +47,14 @@ const usageReport = Effect.fnUntraced(function* (
     day: sql`to_char(${local},'YYYY-MM-DD')`,
   };
 
-  const chosen = [
+  const chosenSessions = [
     filters.project !== undefined && sql`s.project is not distinct from ${filters.project}::text`,
     filters.machine !== undefined && sql`s.machine=${filters.machine}`,
-    filters.model !== undefined && sql`u.model is not distinct from ${filters.model}::text`,
     filters.agent !== undefined && sql`s.tool=${filters.agent}`,
   ].filter((condition) => condition !== false);
+
+  const chosenModel =
+    filters.model === undefined ? [] : [sql`u.model is not distinct from ${filters.model}::text`];
 
   const rows = sql`select u.session,s.tool as agent,${groupings[by]} as id,
       to_char(date_trunc(${step},${local}),${format}) as bucket,
@@ -70,7 +72,8 @@ const usageReport = Effect.fnUntraced(function* (
       sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'`,
       sql`u.start<(${to}::date + 2)::timestamp at time zone 'UTC'`,
       sql`${local}::date between ${from}::date and ${to}::date`,
-      ...chosen,
+      ...chosenSessions,
+      ...chosenModel,
     ])}`;
 
   const [{ totals, series, uncounted }] = yield* sql`with prices as materialized (
@@ -98,7 +101,9 @@ const usageReport = Effect.fnUntraced(function* (
     select (select json_agg(totals) from totals) as totals,
       (select coalesce(json_agg(series order by start),'[]') from series) as series,
       (select count(*)::int from retained_history_sessions s
-        where ${visible} and not s.counted) as uncounted`.pipe(Effect.flatMap(decodeReport));
+        where ${sql.and([visible, sql`not s.counted`, ...chosenSessions])}) as uncounted`.pipe(
+    Effect.flatMap(decodeReport),
+  );
 
   const level = (name: (typeof totals)[number]["level"]) =>
     totals.flatMap(({ level: found, agent, ...group }) =>

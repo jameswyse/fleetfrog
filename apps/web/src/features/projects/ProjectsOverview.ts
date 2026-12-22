@@ -94,7 +94,9 @@ export const ProjectsOverview = Html.component({
     usage: {
       query: ReadUsage,
       args: ({ props: { owner, shown }, queries }) =>
-        shown && usesCosts(savedView(queries.preferences))
+        shown &&
+        !AsyncResult.isInitial(queries.preferences) &&
+        usesCosts(savedView(queries.preferences))
           ? recentUsage(owner, "project")
           : undefined,
     },

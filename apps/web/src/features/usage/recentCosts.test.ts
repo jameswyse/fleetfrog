@@ -4,7 +4,7 @@ import { assert, test } from "ubqtest";
 
 import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
-import { recentCosts } from "./recentCosts.ts";
+import { costRank, recentCosts } from "./recentCosts.ts";
 import { usageCosting } from "./testUsage.ts";
 
 const period = {
@@ -33,4 +33,17 @@ test("a failed refresh keeps the last costs", () => {
   });
 
   assert.equal(recentCosts(failed)?.groups.get("orchard")?.amount.value, 10);
+});
+
+test("a project whose tokens have no known price ranks with those that have no cost", () => {
+  const costs = recentCosts(
+    AsyncResult.success({
+      ...period,
+      groups: period.groups.map((group) =>
+        group.id === "kiln" ? { ...group, cost: null, unpriced: 100 } : group,
+      ),
+    }),
+  );
+
+  assert.deepEqual([costRank(costs, "orchard"), costRank(costs, "kiln")], [10, null]);
 });

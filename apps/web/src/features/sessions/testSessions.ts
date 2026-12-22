@@ -165,7 +165,11 @@ export const testSessionHub = Effect.gen(function* () {
       IssueReader: unexpected,
       Update: unexpected,
       Revoke: unexpected,
-      Usage: answer("Usage", () => Ref.get(usage)),
+      Usage: answer("Usage", () =>
+        Effect.flatMap(Ref.get(signedOut), (denied) =>
+          denied ? Effect.fail(new Denied()) : Ref.get(usage),
+        ),
+      ),
       Limits: unexpected,
       Session: unexpected,
       Permit: unexpected,

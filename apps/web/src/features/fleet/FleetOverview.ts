@@ -98,7 +98,10 @@ export const FleetOverview = Html.component({
     usage: {
       query: ReadUsage,
       args: ({ props: { owner, shown }, queries }) =>
-        owner !== null && shown && usesCosts(savedView(queries.preferences))
+        owner !== null &&
+        shown &&
+        !AsyncResult.isInitial(queries.preferences) &&
+        usesCosts(savedView(queries.preferences))
           ? recentUsage(owner, "machine")
           : undefined,
     },
@@ -189,6 +192,12 @@ export const FleetOverview = Html.component({
       const filters = (several && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
+      const offeredColumns = machineColumns.filter(
+        ({ column }) => column !== "cost" || h.props.owner !== null,
+      );
+
+      const columns = offeredColumns.filter(({ column }) => !view.hiddenColumns.includes(column));
+
       const choices = groupChoices(fleet.groups, machines, {
         hideEmptyGroups: view.hideEmptyGroups,
         others: "Other machines",
@@ -244,7 +253,7 @@ export const FleetOverview = Html.component({
             view,
             hasGroups: fleet.groups.length > 0,
             defaultView: defaultFleetView,
-            columns: machineColumns,
+            columns: offeredColumns,
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: changeView,
@@ -267,11 +276,16 @@ export const FleetOverview = Html.component({
                 section.group?.name ??
                 chosenGroup?.label ??
                 (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
-              columns: machineColumns.filter(({ column }) => !view.hiddenColumns.includes(column)),
+              columns,
               sort: view.sort,
               defaultSort: defaultFleetView.sort,
               row: (machine) =>
-                machineRow(h, machine, { hubVersion: fleet.hubVersion, view, costs }),
+                machineRow(h, machine, {
+                  hubVersion: fleet.hubVersion,
+                  compact: view.compact,
+                  columns,
+                  costs,
+                }),
               onSort: (sort) => changeView({ ...view, sort }),
               onChooseMembers: (group) => Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
             }),
@@ -286,7 +300,7 @@ export const FleetOverview = Html.component({
                 Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
               ),
         ),
-        !view.hiddenColumns.includes("cost") &&
+        columns.some(({ column }) => column === "cost") &&
           CostNote(h, { costs, failed: AsyncResult.isFailure(h.queries.usage), by: "machine" }),
         h.div
           .class("flex flex-wrap justify-end gap-2 empty:hidden")

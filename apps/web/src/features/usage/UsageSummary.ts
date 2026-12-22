@@ -59,10 +59,11 @@ export const UsageSummary = Html.component({
     view: (h, { cursor, colors }) => {
       const { of, titleClass } = h.props;
       const { usage } = h.queries;
+      const failed = AsyncResult.isFailure(usage);
       const period = AsyncResult.getOrElse(usage, () => null);
 
       if (period === null) {
-        return AsyncResult.isFailure(usage)
+        return failed
           ? h.p
               .attr("role", "status")
               .class("text-sm text-ink-muted")
@@ -72,7 +73,9 @@ export const UsageSummary = Html.component({
 
       const { total, uncounted } = period;
 
-      if (totalTokens(total) === 0) {
+      const counted = totalTokens(total) > 0;
+
+      if (!counted && uncounted === 0) {
         return h.text("");
       }
 
@@ -91,46 +94,54 @@ export const UsageSummary = Html.component({
             h.h3.class(titleClass).children("Usage"),
             forwardLink(h, AppRoute.Usage.href({ search: { ...of, by: "model" } }), "Open Usage"),
           ),
-        h.div
-          .class("@container rounded-xl border border-line bg-surface p-4 text-sm sm:p-5")
-          .children(
-            h.div
-              .class("grid gap-x-7 gap-y-5 @min-[44rem]:grid-cols-[14rem_minmax(0,1fr)]")
-              .children(
-                h.div
-                  .class("flex flex-col justify-center gap-3")
-                  .children(
-                    h.dl
-                      .class("space-y-1.5")
-                      .children(
-                        figures.map(([term, value]) =>
-                          h.div
-                            .key(term)
-                            .class("flex items-baseline justify-between gap-3")
-                            .children(
-                              h.dt.class("text-ink-muted").children(term),
-                              h.dd.class("text-lg font-semibold tabular-nums").children(value),
-                            ),
+        !counted &&
+          h.p
+            .attr("role", "status")
+            .class("text-sm text-ink-muted")
+            .children(countingText(uncounted)),
+        counted &&
+          h.div
+            .class("@container rounded-xl border border-line bg-surface p-4 text-sm sm:p-5")
+            .children(
+              h.div
+                .class("grid gap-x-7 gap-y-5 @min-[44rem]:grid-cols-[14rem_minmax(0,1fr)]")
+                .children(
+                  h.div
+                    .class("flex flex-col justify-center gap-3")
+                    .children(
+                      h.dl
+                        .class("space-y-1.5")
+                        .children(
+                          figures.map(([term, value]) =>
+                            h.div
+                              .key(term)
+                              .class("flex items-baseline justify-between gap-3")
+                              .children(
+                                h.dt.class("text-ink-muted").children(term),
+                                h.dd.class("text-lg font-semibold tabular-nums").children(value),
+                              ),
+                          ),
                         ),
-                      ),
-                    h.p
-                      .class("text-[0.8125rem] text-ink-muted")
-                      .children(
-                        "Cost is in US dollars at API list prices.",
-                        total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
-                        uncounted > 0 && ` ${countingText(uncounted)}`,
-                      ),
-                  ),
-                UsageChart(h, {
-                  period,
-                  measure,
-                  names: { snapshot: null, fleet: null },
-                  colors: assignColors(colors, period, measure),
-                  cursor,
-                  onPoint: (position) => Message.Pointed({ position }),
-                }),
-              ),
-          ),
+                      h.p
+                        .class("text-[0.8125rem] text-ink-muted")
+                        .children(
+                          "Cost is in US dollars at API list prices.",
+                          total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
+                          failed
+                            ? " Unable to load the latest usage. FleetFrog will try again within a minute."
+                            : uncounted > 0 && ` ${countingText(uncounted)}`,
+                        ),
+                    ),
+                  UsageChart(h, {
+                    period,
+                    measure,
+                    names: { snapshot: null, fleet: null },
+                    colors: assignColors(colors, period, measure),
+                    cursor,
+                    onPoint: (position) => Message.Pointed({ position }),
+                  }),
+                ),
+            ),
       );
     },
   })

@@ -5,7 +5,6 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
-import { fleetColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import {
   detailNote,
@@ -24,7 +23,7 @@ import { describeReadingAmount, percent } from "./systemFormat.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
+import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { FleetMachine } from "./fleetView.ts";
@@ -199,10 +198,19 @@ function tallyCell(compact: boolean) {
 export function machineRow<M>(
   h: Html.H<M>,
   machine: FleetMachine,
-  { hubVersion, view, costs }: { hubVersion: string; view: FleetView; costs: RecentCosts | null },
+  {
+    hubVersion,
+    compact,
+    columns,
+    costs,
+  }: {
+    readonly hubVersion: string;
+    readonly compact: boolean;
+    readonly columns: ReadonlyArray<OverviewColumn<FleetColumn>>;
+    readonly costs: RecentCosts | null;
+  },
 ) {
   const { id } = machine.machine;
-  const { compact, hiddenColumns } = view;
 
   const cells = {
     status: () => statusCell(h, machine, compact),
@@ -220,8 +228,6 @@ export function machineRow<M>(
     describedBy: "machine-note-" + id,
     compact,
     identity: identity(h, machine, { hubVersion, compact }),
-    cells: fleetColumns
-      .filter((column) => !hiddenColumns.includes(column))
-      .map((column) => cells[column]()),
+    cells: columns.map(({ column }) => cells[column]()),
   });
 }

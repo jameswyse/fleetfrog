@@ -1,4 +1,4 @@
-import { Effect, Ref, Schema } from "effect";
+import { Effect, Layer, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -24,7 +24,9 @@ test(
       const { layer, requests, usage } = yield* testSessionHub;
       yield* Ref.set(usage, usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }));
 
-      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(Effect.provide(layer));
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
 
       yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
       assert(play.root.all(Locator.text("$12.50", { exact: true })).length > 0);
@@ -46,11 +48,58 @@ test(
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
       const { layer, requests } = yield* testSessionHub;
-      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(Effect.provide(layer));
+
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
       yield* TestHost.settle;
 
       assert.equal(requests.length, 1);
       assert.equal(play.root.query(HtmlLocator.role("heading", { name: "Usage" })), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project whose first session is still being counted says so and links to Usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, usage } = yield* testSessionHub;
+      yield* Ref.set(usage, { ...usageCosting({}), uncounted: 1 });
+
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* play.expect(HtmlLocator.role("link", { name: "Open Usage" })).toExist();
+      assert(play.root.query(Locator.text("Still counting 1 session. Totals may change.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a failed refresh keeps the last figures and says they may be out of date",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, usage, refuse } = yield* testSessionHub;
+      yield* Ref.set(usage, usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }));
+
+      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      const warning = Locator.text("Unable to load the latest usage.");
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
+      assert.equal(play.root.query(warning), undefined);
+
+      yield* refuse;
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+      assert(play.root.query(warning));
+      assert(play.root.all(Locator.text("$12.50", { exact: true })).length > 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

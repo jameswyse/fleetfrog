@@ -72,8 +72,10 @@ export function CostCell<M>(
     .key("cost")
     .class(
       overviewCell +
-        "col-span-6 flex items-center gap-3 " +
-        (compact ? "" : "@machines:flex-col @machines:items-stretch @machines:gap-1"),
+        "col-span-6 flex items-center gap-3 @machines:flex-col @machines:items-stretch " +
+        (compact
+          ? "@machines:gap-0.5 @min-[80rem]:flex-row @min-[80rem]:items-center @min-[80rem]:gap-3"
+          : "@machines:gap-1"),
     )
     .children(
       h.span
@@ -87,9 +89,11 @@ export function CostCell<M>(
       dailyBars(h, {
         days: cost.days,
         busiestDay: costs.busiestDay,
-        className: compact
-          ? "h-5 min-w-0 flex-1 @machines:hidden @min-[80rem]:block"
-          : "h-5 min-w-0 flex-1 @machines:w-full @machines:flex-none",
+        className:
+          "h-5 min-w-0 flex-1 @machines:w-full @machines:flex-none " +
+          (compact
+            ? "@machines:h-2.5 @min-[80rem]:h-5 @min-[80rem]:w-auto @min-[80rem]:flex-1"
+            : ""),
       }),
     );
 }
