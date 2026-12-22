@@ -5,14 +5,16 @@ import { Html } from "effect/ui/html";
 import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 
 import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
-import { ReadMachineHistory } from "./machineHistory.ts";
+import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { pointNear, ReadingMetric, readingMetrics, readingSeries } from "./readingSeries.ts";
@@ -181,26 +183,24 @@ export const MachinePerformance = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Machine"]), machine: Machine }),
   model: Schema.Struct({
     cursor: Schema.NullOr(Schema.Number),
-    attempt: Schema.Int,
   }),
   message: Message,
   restore: false,
   queries: {
     history: {
       query: ReadMachineHistory,
-      args: ({ props: { machine, route }, model: { attempt } }) =>
+      args: ({ props: { machine, route } }) =>
         machine.usage === null
           ? undefined
           : {
               machineId: machine.id,
               range: route.search.range ?? defaultRange,
-              attempt,
             },
     },
   },
 })
   .make({
-    init: () => ({ cursor: null, attempt: 0 }),
+    init: () => ({ cursor: null }),
     update: {
       ChoseMetric: ($, { metric }) =>
         $.run(
@@ -215,13 +215,13 @@ export const MachinePerformance = Html.component({
           }).pipe(Command.asNoop),
         ),
       Pointed: ($, { position }) => $.evolve({ cursor: position }),
-      Retried: ($) => $.evolve({ attempt: $.model.attempt + 1 }),
+      Retried: ($) => $.run(refreshMachineHistory.make({})),
     },
     view: (h, { cursor }) => {
       const { machine, route } = h.props;
       const { metric = defaultMetric, range = defaultRange } = route.search;
       const result = h.queries.history;
-      const history = AsyncResult.isSuccess(result) ? result.value : null;
+      const history = loadedValue(result);
       const label = readingLabels[metric];
 
       return h.section
@@ -274,8 +274,15 @@ export const MachinePerformance = Html.component({
                   )
               : h.div
                   .class("grid min-h-42 place-items-center content-center gap-3 text-ink-muted")
-                  .children(missingHistory(h, machine, AsyncResult.isFailure(result))),
+                  .children(
+                    missingHistory(h, machine, AsyncResult.isFailure(result) && !result.waiting),
+                  ),
             footnote(h, machine, metric),
+            RefreshNotice(h, {
+              subject: "the chart",
+              results: [result],
+              onRetry: Message.Retried(),
+            }),
           ),
         );
     },

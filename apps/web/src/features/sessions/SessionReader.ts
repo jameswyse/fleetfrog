@@ -1,16 +1,19 @@
-import { DateTime, Redacted, Schema } from "effect";
+import { DateTime, Effect, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { plural } from "#/ui/plural.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
@@ -25,6 +28,7 @@ import {
   ListSessions,
   ReadConversation,
   ReadOutline,
+  invalidateConversation,
   refreshReader,
   refreshSessions,
   SearchText,
@@ -34,6 +38,7 @@ import { incompleteNote, projectLabel } from "./sessionRow.ts";
 import { agentNames, instant, machineName, projectOf, sessionTitle } from "./sessionsView.ts";
 import { anchorOf, promptAt, sessionTurns, startFor } from "./sessionTurns.ts";
 
+import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { ConversationPage } from "@fleetfrog/protocol/domain/history";
 
 export const SessionRoute = AppRoute.subset(["Session"]);
@@ -41,7 +46,8 @@ export type SessionRoute = typeof SessionRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   Outlined: { events: Count },
-  Loaded: {},
+  ReadOn: {},
+  Loaded: { refused: Schema.Boolean },
   Opened: { at: Count, keepFocus: Schema.Boolean },
   ChangedPlace: {},
   RequestedMore: {},
@@ -88,12 +94,8 @@ function loadedPlace(conversation: Conversation | null, start: number | null, at
   return next === null || at < next ? (anchorOf(sessionTurns(items), at) ?? null) : null;
 }
 
-function valueOf<A>(result: AsyncResult.AsyncResult<A, unknown>) {
-  return AsyncResult.isSuccess(result) ? result.value : null;
-}
-
-function settledValue<A>(result: AsyncResult.AsyncResult<A, unknown>) {
-  return result.waiting ? null : valueOf(result);
+function settledValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
+  return result.waiting ? null : loadedValue(result);
 }
 
 function describeMatches({
@@ -122,6 +124,13 @@ function describeMatches({
   return more ? `Showing ${total}` : total;
 }
 
+const refreshConversation = Command.make(
+  "Sessions/refreshConversation",
+  { args: { readOn: Schema.Boolean } },
+  ({ readOn }) =>
+    invalidateConversation.pipe(Effect.as(readOn ? Message.ReadOn() : Component.noop)),
+);
+
 export const SessionReader = Html.component({
   name: "SessionReader",
   props: Schema.Struct({
@@ -137,6 +146,7 @@ export const SessionReader = Html.component({
     locating: Schema.Boolean,
     keepFocus: Schema.Boolean,
     listed: Schema.Boolean,
+    refused: Schema.Boolean,
     notice: Schema.String,
   }),
   message: Message,
@@ -164,7 +174,9 @@ export const SessionReader = Html.component({
           ? undefined
           : { owner, purges, session: route.params.session, from: start },
       onChange: (result) =>
-        AsyncResult.isSuccess(result) && !result.waiting ? Message.Loaded() : undefined,
+        AsyncResult.isSuccess(result) && !result.waiting
+          ? Message.Loaded({ refused: isNextRefused(result.value) })
+          : undefined,
     },
     found: {
       query: FindInSession,
@@ -182,13 +194,14 @@ export const SessionReader = Html.component({
       locating: props.route.search.at !== undefined,
       keepFocus: false,
       listed: false,
+      refused: false,
       notice: "",
     }),
     onPropsChange: ({ route }, previous) =>
       route.search.at === previous.route.search.at ? undefined : Message.ChangedPlace(),
     update: {
       Outlined: ($, { events }) => {
-        const outline = valueOf($.queries.outline);
+        const outline = loadedValue($.queries.outline);
         const { at } = $.props.route.search;
         const { start, events: known } = $.model;
 
@@ -201,31 +214,44 @@ export const SessionReader = Html.component({
           return at === undefined ? next.run(focusHeading) : next;
         }
 
-        return known === events ? next : next.run(refreshReader.make({}));
+        const { conversation, found } = $.queries;
+
+        const pages = loadedValue(conversation);
+        const atEnd = pages?.pages.at(-1)?.next === null;
+        const missedPage = pages?.more._tag === "Failed";
+
+        const failed =
+          missedPage || AsyncResult.isFailure(conversation) || AsyncResult.isFailure(found);
+
+        return known === events && !failed
+          ? next
+          : next.run(refreshConversation.make({ readOn: missedPage || atEnd }));
       },
-      Loaded: ($) => {
+      ReadOn: ($) => $.loadMore("conversation"),
+      Loaded: ($, { refused }) => {
         const { at } = $.props.route.search;
         const { conversation } = $.queries;
+        const next = $.evolve({ refused });
 
         if (!$.model.locating || at === undefined || !AsyncResult.isSuccess(conversation)) {
-          return $.model;
+          return next;
         }
 
         const place = loadedPlace(conversation.value, $.model.start, at);
 
         if (place !== null) {
-          return $.evolve({ locating: false }).run(...show(place, $.model));
+          return next.evolve({ locating: false }).run(...show(place, $.model));
         }
 
         const { more } = conversation.value;
 
         if (more._tag === "Loading") {
-          return $.model;
+          return next;
         }
 
         return more._tag === "Available"
-          ? $.loadMore("conversation")
-          : $.evolve({ locating: false });
+          ? next.loadMore("conversation")
+          : next.evolve({ locating: false });
       },
       ChangedPlace: ($) => {
         const { at } = $.props.route.search;
@@ -241,7 +267,7 @@ export const SessionReader = Html.component({
           return $.evolve({ locating: false }).run(...show(place, $.model));
         }
 
-        const outline = valueOf($.queries.outline);
+        const outline = loadedValue($.queries.outline);
         const start = outline && startFor(outline.prompts, at);
         const next = $.evolve({ start, locating: true });
 
@@ -278,16 +304,18 @@ export const SessionReader = Html.component({
           refreshSessions.make({}),
         ),
     },
-    view: (h, { start, listed, notice }) => {
+    view: (h, { start, listed, refused, notice }) => {
       const { owner, purges, route, overview, text } = h.props;
-      const { conversation, found, sessions, projects } = h.queries;
+      const { sessions, projects } = h.queries;
+      const outlined = keepLoaded(h.queries.outline);
+      const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
+      const found = keepLoaded(h.queries.found);
       const id = route.params.session;
       const { at } = route.search;
       const back = AppRoute.print(overview);
       const phrase = Redacted.value(text).trim();
-      const outline = valueOf(h.queries.outline);
-
-      const failure = failureOf(h.queries.outline, conversation);
+      const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
+      const failure = refused ? new Denied() : failureOf(outlined, conversation);
 
       const backLink = h.a
         .attrs({ href: back, "aria-label": "All sessions", title: "All sessions" })
@@ -540,31 +568,49 @@ export const SessionReader = Html.component({
             .attr("role", "status")
             .class("text-ink-muted empty:sr-only")
             .children(notice),
-          phrase !== "" &&
-            h.div
-              .key("found")
-              .attrs({ role: "group", "aria-label": "Matches in this session" })
-              .class(
-                "z-[1] flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:fixed max-md:inset-x-0 max-md:mb-0 max-md:bottom-0 max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:-mx-8 md:-mt-5 md:border-b lg:top-(--app-header-height)",
-              )
-              .children(
-                h.p
-                  .attr("role", "status")
-                  .class("tabular-nums")
+          h.div
+            .key("floating")
+            .class(
+              "z-[1] flex flex-col max-md:pointer-events-none max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:mb-0 md:contents",
+            )
+            .children(
+              RefreshNotice(h, {
+                subject: "this session",
+                results: [h.queries.outline, h.queries.conversation, h.queries.found],
+                onRetry: Message.Retried(),
+                className: "max-md:static! max-md:mx-4 max-md:mb-4 max-md:self-end",
+              }),
+              phrase !== "" &&
+                h.div
+                  .key("found")
+                  .attrs({ role: "group", "aria-label": "Matches in this session" })
+                  .class(
+                    "flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:pointer-events-auto max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:z-[1] md:-mx-8 md:-mt-5 md:mb-5 md:border-b lg:top-(--app-header-height)",
+                  )
                   .children(
-                    AsyncResult.isFailure(found)
-                      ? describeFailure(failureOf(found) ?? null, "search this session")
-                      : describeMatches({
-                          count: hits?.length ?? null,
-                          current: exact ? hit : null,
-                          more: AsyncResult.isSuccess(found) && found.value.before !== null,
-                        }),
+                    h.p
+                      .attr("role", "status")
+                      .class("tabular-nums")
+                      .children(
+                        AsyncResult.isFailure(found)
+                          ? describeFailure(failureOf(found) ?? null, "search this session")
+                          : describeMatches({
+                              count: hits?.length ?? null,
+                              current: exact ? hit : null,
+                              more: AsyncResult.isSuccess(found) && found.value.before !== null,
+                            }),
+                      ),
+                    failureOf(found) !== undefined &&
+                      failureOf(found)?._tag !== "Denied" &&
+                      Button(h, { size: "compact", onPress: Message.Retried() }).children(
+                        "Try again",
+                      ),
+                    hits !== null &&
+                      hits.length > 0 &&
+                      step("Previous match", exact ? hit - 1 : hit, ChevronUp),
+                    hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
                   ),
-                hits !== null &&
-                  hits.length > 0 &&
-                  step("Previous match", exact ? hit - 1 : hit, ChevronUp),
-                hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
-              ),
+            ),
           subagents.length > 0 &&
             h.details
               .key("subagents")
@@ -641,7 +687,7 @@ export const SessionReader = Html.component({
                   more._tag === "Failed" ? "Try again" : "Show more",
                 ),
               ),
-          phrase !== "" && h.div.key("room-for-matches").class("h-8 md:hidden"),
+          phrase !== "" && h.div.key("room-for-matches").class("h-28 md:hidden"),
         ],
       });
     },

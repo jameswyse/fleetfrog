@@ -16,21 +16,22 @@ Done.
 1. **Projects from repositories.** Done in [#124](https://github.com/jameswyse/fleetfrog/pull/124). Most collected sessions belong to repositories that aren't in a project. Choose several and each becomes a project that its sessions join.
 2. **An agent finds the session.** Done in [#126](https://github.com/jameswyse/fleetfrog/pull/126). The command line and MCP filter sessions by machine, tool, dates and text, and return when each was last active.
 3. **An agent finds the project.** Done in [#127](https://github.com/jameswyse/fleetfrog/pull/127). `locate` needed a machine ID and an absolute path, and an agent doesn't know its machine ID. It now starts from a path, a repository's remote or a Jira key, and returns every match with what matched.
-4. **A project opens on its work.** The project page starts with repositories. Put its five latest sessions first, each linked to the reader. A project without any says how sessions join it.
+4. **A project opens on its work.** Done in [#128](https://github.com/jameswyse/fleetfrog/pull/128). The project page starts with its five latest sessions, each linked to the reader. A project without any says how sessions join it.
 5. **A session without a project.** When you move a session that has no project, link its repository to the project too, so its other sessions and later ones join.
 
 Done when an agent in a fresh checkout on a second machine can name the project, find the last session about a topic and read it, using only FleetFrog's tools.
 
 ## 3. Repairs from the reviews
 
-1. **Dashboard refreshes.** A failed background refresh replaces a page you're reading with an error. Keep the data and say it's out of date. Stop refetching what was just fetched, and stop polling lists nobody can see.
-2. **One way to do each thing in the hub.** Send history requests without tagging, untagging and tagging them again. Fetch provider icons with Effect's HTTP client. Remove what the reviews found unused.
+1. **Dashboard refreshes.** Done. A failed background refresh replaced the page you were reading with an error. The page now keeps the data and says it may be out of date.
+2. **One way to do each thing in the hub.** Done in [#129](https://github.com/jameswyse/fleetfrog/pull/129). History requests are no longer tagged, untagged and tagged again, provider icons come through Effect's HTTP client, and unused code is gone.
 
 ## Decisions to make first
 
-These change what FleetFrog is, or are hard to take back, so they need a decision and usually a concept before any code.
+Most of these change what FleetFrog is, or are hard to take back, so they need a decision and usually a concept before any code.
 
 - **Outcomes.** The vision opens a project on confirmed results, decisions and open questions, and keeps an agent's claim, a passing check and your confirmation apart. Who records them, and is it worth the effort of confirming? My suggestion is to let agents record a decision or a result against a session through MCP, and to ask you to confirm only results.
+- **Machine charts for people who aren't admins.** Everyone can open a machine's page and see its live readings, but only admins can load the readings behind its chart, so other people always see "Unable to load the history". The README says users can see everything, so I suggest adding `ReadMachineReadings` to the RPCs that people who aren't admins can call.
 - **Library.** Versions of published files need storage, limits and deletion rules. Outcomes could link to files that stay where they are, which postpones all three.
 - **Skills.** Comparing skills across machines needs the agent to read skill folders, which widens what it collects. Start with names and content hashes.
 - **Work running now.** Collection reports finished lines, so it can say when a session was last active, but not that it's waiting for you.

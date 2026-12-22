@@ -5,9 +5,12 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { CalendarDays, X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 import {
@@ -72,6 +75,7 @@ const Message = UiSchema.TaggedEnum({
   FinishedSave: { state: SaveState },
   Folded: { folded: Schema.Boolean },
   RequestedMore: {},
+  Read: { refused: Schema.Boolean },
   Retried: {},
 });
 type Message = typeof Message.Type;
@@ -155,6 +159,7 @@ export const SessionsOverview = Html.component({
     folded: Schema.Boolean,
     saved: SaveState,
     find: Schema.String,
+    refused: Schema.Boolean,
   }),
   message: Message,
   events: Events,
@@ -171,11 +176,15 @@ export const SessionsOverview = Html.component({
     sessions: {
       query: ListSessions,
       args: ({ props, queries }) => listArgs(settled(props, queries.typed), queries),
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting
+          ? Message.Read({ refused: isNextRefused(result.value) })
+          : undefined,
     },
   },
 })
   .make({
-    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), find: "" }),
+    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), find: "", refused: false }),
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -208,14 +217,16 @@ export const SessionsOverview = Html.component({
       FinishedSave: ($, { state }) => $.evolve({ saved: state }),
       Folded: ($, { folded }) => $.evolve({ folded }),
       RequestedMore: ($) => $.loadMore("sessions"),
+      Read: ($, { refused }) => $.evolve({ refused }),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, find }) => {
+    view: (h, { menu, folded, saved, find, refused }) => {
       const { route, text } = h.props;
-      const { projects, counts, sessions, preferences } = h.queries;
+      const { projects, preferences } = h.queries;
+      const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
       const { search } = route;
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
       const places = loadedPlaces(projects);
@@ -229,7 +240,7 @@ export const SessionsOverview = Html.component({
         "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
       );
 
-      const failure = failureOf(projects, sessions);
+      const failure = refused ? new Denied() : failureOf(projects, sessions);
 
       if (failure?._tag === "Denied") {
         return page.children(
@@ -245,11 +256,7 @@ export const SessionsOverview = Html.component({
         );
       }
 
-      const counted = describeCounts(
-        AsyncResult.isSuccess(counts) ? counts.value : null,
-        search,
-        places ?? noPlaces,
-      );
+      const counted = describeCounts(loadedValue(h.queries.counts), search, places ?? noPlaces);
 
       const facets = activeFacets(search, places ?? noPlaces);
       const narrowed = searchable || facets.length > 0;
@@ -344,6 +351,11 @@ export const SessionsOverview = Html.component({
             ),
         saved._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
+        RefreshNotice(h, {
+          subject: "the session list",
+          results: [h.queries.sessions, h.queries.counts],
+          onRetry: Message.Retried(),
+        }),
         failure !== undefined &&
           h.div
             .key("failure")

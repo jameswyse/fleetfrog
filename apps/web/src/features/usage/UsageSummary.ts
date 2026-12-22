@@ -4,6 +4,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -59,7 +60,7 @@ export const UsageSummary = Html.component({
     view: (h, { cursor, colors }) => {
       const { of, titleClass } = h.props;
       const { usage } = h.queries;
-      const period = AsyncResult.getOrElse(usage, () => null);
+      const period = loadedValue(usage);
 
       const status = AsyncResult.isFailure(usage)
         ? "Unable to load the latest usage. FleetFrog will try again within a minute."

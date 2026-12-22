@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { stayRefused } from "#/rpc/stayRefused.ts";
 import { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 
 export class ReadLimits extends Query.Service<ReadLimits>()("web/ReadLimits", {
@@ -12,11 +13,8 @@ export class ReadLimits extends Query.Service<ReadLimits>()("web/ReadLimits", {
   refetchInterval: "1 minute",
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      OwnerClient,
-      (api) =>
-        ({ owner }) =>
-          api.request(owner, (client) => client("Limits", {})),
+    Effect.flatMap(OwnerClient, (api) =>
+      stayRefused(({ owner }) => api.request(owner, (client) => client("Limits", {}))),
     ),
   );
 }

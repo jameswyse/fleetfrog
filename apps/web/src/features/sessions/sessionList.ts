@@ -15,6 +15,7 @@ type SessionsRoute = Extract<AppRoute, { _tag: "Sessions" }>;
 export interface SessionListing {
   readonly owner: string;
   readonly route: SessionsRoute;
+  readonly shown: boolean;
   readonly text: typeof SearchText.Type;
   readonly purges: number | null;
 }
@@ -42,10 +43,10 @@ const wholeSessions = (text: typeof SearchText.Type) =>
   isSearchable(text) ? {} : { subagents: false };
 
 export function countArgs(
-  { owner, route, text, purges }: SessionListing,
+  { owner, route, shown, text, purges }: SessionListing,
   day: AsyncResult.AsyncResult<Day, unknown>,
 ) {
-  return purges === null || !AsyncResult.isSuccess(day)
+  return !shown || purges === null || !AsyncResult.isSuccess(day)
     ? undefined
     : {
         owner,
@@ -57,7 +58,7 @@ export function countArgs(
 }
 
 export function listArgs(
-  { owner, route, text, purges }: SessionListing,
+  { owner, route, text, purges }: Omit<SessionListing, "shown">,
   queries: {
     readonly projects: AsyncResult.AsyncResult<Snapshot | null, unknown>;
     readonly day: AsyncResult.AsyncResult<Day, unknown>;
