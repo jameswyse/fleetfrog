@@ -56,9 +56,12 @@ export function projectView(
   const waitingForCreation = !denied && model.page._tag === "Create" && edit._tag === "Waiting";
   const details = model.page._tag === "Details";
 
-  const populated = !creating && snapshot !== null && snapshot.projects.length > 0;
+  const empty = snapshot?.projects.length === 0;
 
-  const centered = !snapshot || creating || (!populated && model.page._tag === "Browse");
+  const listed =
+    !creating && snapshot !== null && !(empty && snapshot.directory.groups.length === 0);
+
+  const centered = !snapshot || creating || (empty && model.page._tag === "Browse");
 
   const copied = edit._tag === "Clipboard" ? edit.success : null;
 
@@ -151,7 +154,7 @@ export function projectView(
   return ListPanelLayout(h, {
     heading: h.h1.class("sr-only").attr("tabindex", "-1").ref(heading).children("Projects"),
 
-    list: populated ? children.list : null,
+    list: listed ? children.list : null,
     layout:
       project && (model.page._tag === "Browse" || details)
         ? "flush"

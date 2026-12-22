@@ -46,8 +46,19 @@ const finished = (state: SaveState) => Message.Finished({ state });
 
 const manyMembers = 8;
 
+const Choices = Schema.Record(Schema.String, Schema.Boolean);
+
 const belongsTo = (group: Group | null) => (member: GroupMember) =>
   group !== null && member.groupId === group.id;
+
+function chosenMembers(
+  { group, members }: { group: Group | null; members: ReadonlyArray<GroupMember> },
+  choices: typeof Choices.Type,
+) {
+  return members
+    .filter((member) => choices[member.id] ?? belongsTo(group)(member))
+    .map(({ id }) => id);
+}
 
 export const GroupEditor = Html.component({
   name: "GroupEditor",
@@ -61,7 +72,7 @@ export const GroupEditor = Html.component({
     name: Schema.String,
     color: Schema.NullOr(GroupColor),
     icon: DirectoryIcon,
-    chosen: Schema.Array(Schema.String),
+    choices: Choices,
     search: Schema.String,
     reading: Schema.Boolean,
     deleting: Schema.Boolean,
@@ -73,11 +84,11 @@ export const GroupEditor = Html.component({
   events: Events,
   restore: false,
 }).make({
-  init: ({ props: { group, members } }) => ({
+  init: ({ props: { group } }) => ({
     name: group?.name ?? "",
     color: group?.color ?? null,
     icon: group?.icon ?? null,
-    chosen: members.filter(belongsTo(group)).map(({ id }) => id),
+    choices: {},
     search: "",
     reading: false,
     deleting: false,
@@ -94,12 +105,10 @@ export const GroupEditor = Html.component({
     Searched: ($, { search }) => $.evolve({ search }),
     ConfirmedSearch: ($) => $.model,
     CheckedMember: ($, { id, checked }) =>
-      $.evolve({
-        chosen: (ids) => (checked ? [...ids, id] : ids.filter((other) => other !== id)),
-      }),
+      $.evolve({ choices: (choices) => ({ ...choices, [id]: checked }) }),
     Submitted: ($) => {
       const { group, groups } = $.props;
-      const { color, icon, chosen, pending, reading } = $.model;
+      const { color, icon, choices, pending, reading } = $.model;
       const name = $.model.name.trim();
       const id = group?.id ?? SecureRandom.uuidV4Unsafe();
 
@@ -121,7 +130,10 @@ export const GroupEditor = Html.component({
 
       return $.evolve({ pending: true, problem: null, error: "" }).run(
         Command.map(
-          SaveGroup.make({ group: { id, name, color, icon }, members: chosen }),
+          SaveGroup.make({
+            group: { id, name, color, icon },
+            members: chosenMembers($.props, choices),
+          }),
           finished,
         ),
       );
@@ -142,7 +154,11 @@ export const GroupEditor = Html.component({
   },
   view: (h, model) => {
     const { kind, group, groups, members } = h.props;
-    const { name, color, icon, chosen, search, reading, deleting, pending, problem, error } = model;
+
+    const { name, color, icon, choices, search, reading, deleting, pending, problem, error } =
+      model;
+
+    const chosen = chosenMembers(h.props, choices);
     const words = memberWords[kind];
     const status = h.p.attr("role", "status").class("text-danger").children(error);
 
@@ -263,6 +279,7 @@ export const GroupEditor = Html.component({
                                 .class("size-4 shrink-0 accent-accent"),
                               memberArt(h, member),
                               h.span
+                                .attr("title", member.name)
                                 .class("min-w-0 flex-1 truncate font-medium")
                                 .children(member.name),
                               current !== undefined &&
@@ -310,7 +327,7 @@ export const GroupEditor = Html.component({
                 Button(h, {
                   tone: "danger",
                   className: "me-auto",
-                  disabled: pending,
+                  disabled: pending || reading,
                   onPress: Message.AskedToDelete(),
                 }).children("Delete group"),
               Button(h, { onPress: Message.Closed(), disabled: pending }).children("Cancel"),

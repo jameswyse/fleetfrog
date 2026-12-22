@@ -5,19 +5,26 @@ import { OwnerClient, type ClientError } from "#/rpc/OwnerClient.ts";
 
 import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
 import { SaveState } from "../settings/SaveState.ts";
+import { projectTitle } from "./projectLabels.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
 import type { GroupMember } from "../groups/groupMembers.ts";
 import type { Snapshot } from "./directoryModel.ts";
 
-export function groupedProjects({ projects, directory }: Snapshot): ReadonlyArray<GroupMember> {
+export function groupedProjects(snapshot: Snapshot): ReadonlyArray<GroupMember> {
+  const { projects, directory } = snapshot;
   const appearances = new Map(directory.appearances.map((item) => [item.projectId, item]));
 
-  return projects.map(({ projectId, name }) => {
-    const { groupId = null, icon = null } = appearances.get(projectId) ?? {};
+  return projects.map((project) => {
+    const { groupId = null, icon = null } = appearances.get(project.projectId) ?? {};
 
-    return { id: projectId, name, groupId, art: { _tag: "Project", icon } };
+    return {
+      id: project.projectId,
+      name: projectTitle(snapshot, project),
+      groupId,
+      art: { _tag: "Project", icon },
+    };
   });
 }
 
@@ -25,6 +32,7 @@ const unconfirmed = new HubRequestUnconfirmed().message;
 
 const refusals: Partial<Record<ClientError["_tag"], string>> = {
   Conflict: "Not saved. Another group has that name. Choose a different one.",
+  ProjectsUnavailable: "Not saved. Projects aren't available right now. Try again in a moment.",
   Denied: "Not saved. You don't have access to these projects. Sign in again.",
 };
 

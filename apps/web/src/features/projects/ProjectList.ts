@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { FolderCog, FolderPlus } from "lucide";
 
@@ -14,7 +14,7 @@ import { ManageGroups } from "../groups/ManageGroups.ts";
 import { icon } from "./directoryIcons.ts";
 import { Page, Snapshot, Submission, Model as PageModel, subtle } from "./directoryModel.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
-import { groupLabel, projectName } from "./projectLabels.ts";
+import { groupLabel, projectTitle } from "./projectLabels.ts";
 import { Menu, menuButton, projectMenu, type Target } from "./projectMenu.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
@@ -101,10 +101,8 @@ function projectSections(
   const query = model.filter.trim().toLowerCase();
 
   const row = (project: Project) => {
-    const { projectId, name } = project;
-    const duplicate = snapshot.projects.some((p) => p.name === name && p.projectId !== projectId);
-    const title = duplicate ? projectName(snapshot, projectId) : name;
-
+    const { projectId } = project;
+    const title = projectTitle(snapshot, project);
     const active = projectId === model.projectId;
 
     return directoryButton(h, { kind: "project", id: projectId }, blocked)
@@ -180,7 +178,10 @@ function projectSections(
     .children(
       visible.map(section),
       targets.map(section),
-      !visible.length && h.p.class("p-3 text-ink-muted").children("No matching projects."),
+      !visible.length &&
+        h.p
+          .class("p-3 text-ink-muted")
+          .children(query ? "No matching projects." : "No projects yet."),
     );
 }
 
@@ -246,6 +247,29 @@ export const ProjectList = Html.component({
   message: Message,
   events: Events,
   restore: false,
+  children: ({ model: { dialog }, props: { snapshot } }) => {
+    const groups = snapshot?.directory.groups ?? [];
+    const members = snapshot ? groupedProjects(snapshot) : [];
+
+    return {
+      manage:
+        dialog?._tag === "Manage" &&
+        Component.child(ManageGroups, {
+          props: { kind: "project", groups, members },
+          onEmit: { Closed: () => Message.ClosedDialog() },
+        }),
+      editor:
+        dialog?._tag === "Edit" &&
+        Component.child(GroupEditor, {
+          key: dialog.group?.id ?? "new",
+          props: { kind: "project", group: dialog.group, groups, members },
+          onEmit: {
+            Closed: () => Message.ClosedDialog(),
+            Deleted: () => Message.ClosedDialog(),
+          },
+        }),
+    };
+  },
 }).make({
   init: () => ({ ...stop, menu: null, dialog: null, filter: "", sidebar: false, collapsed: [] }),
   onPropsChange: (props, prev) =>
@@ -316,8 +340,6 @@ export const ProjectList = Html.component({
     }
 
     const model = { ...state, ...h.props };
-    const { groups } = snapshot.directory;
-    const members = groupedProjects(snapshot);
 
     return h.div(
       projectMenu(h, model.menu, snapshot, {
@@ -327,18 +349,8 @@ export const ProjectList = Html.component({
         closed: Message.ClosedMenu(),
       }),
       sidebar(h, model, snapshot),
-      model.dialog?._tag === "Manage" &&
-        ManageGroups(h, {
-          key: "manage",
-          props: { kind: "project", groups, members },
-          onEmit: { Closed: () => Message.ClosedDialog() },
-        }),
-      model.dialog?._tag === "Edit" &&
-        GroupEditor(h, {
-          key: model.dialog.group?.id ?? "new",
-          props: { kind: "project", group: model.dialog.group, groups, members },
-          onEmit: { Closed: () => Message.ClosedDialog(), Deleted: () => Message.ClosedDialog() },
-        }),
+      h.children.manage(),
+      h.children.editor(),
     );
   },
 });
