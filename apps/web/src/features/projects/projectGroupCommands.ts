@@ -37,19 +37,21 @@ const refusals: Partial<Record<ClientError["_tag"], string>> = {
 };
 
 export const projectGroupCommands = (owner: string) => {
-  const change = Effect.map(
-    OwnerClient,
-    (api) => (input: DirectoryChange) =>
+  const change = Effect.gen(function* () {
+    const api = yield* OwnerClient;
+    const lock = yield* Semaphore.make(1);
+
+    return (input: DirectoryChange) =>
       api
-        .write(owner, (client) => client.arrange(input))
+        .write(owner, (client) => client.arrange(input).pipe(lock.withPermits(1)))
         .pipe(
           Effect.match({
             onSuccess: () => SaveState.Saved(),
             onFailure: (error) =>
               SaveState.Failed({ message: refusals[error._tag] ?? unconfirmed }),
           }),
-        ),
-  );
+        );
+  });
 
   return Layer.mergeAll(
     SaveGroup.toLayer(
@@ -69,13 +71,12 @@ export const projectGroupCommands = (owner: string) => {
       ),
     ),
     ArrangeGroups.toLayer(
-      Effect.gen(function* () {
-        const send = yield* change;
-        const lock = yield* Semaphore.make(1);
-
-        return ({ groupIds }) =>
-          send({ _tag: "ArrangeGroups", groupIds }).pipe(lock.withPermits(1));
-      }),
+      Effect.map(
+        change,
+        (send) =>
+          ({ groupIds }) =>
+            send({ _tag: "ArrangeGroups", groupIds }),
+      ),
     ),
   );
 };
