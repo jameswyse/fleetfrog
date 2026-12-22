@@ -5,6 +5,7 @@ import { AgentServer } from "./agents/agentServer.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
 import { DemoFleet } from "./demo/demoFleet.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demo/demoVisitor.ts";
+import { DemoWork } from "./demo/demoWork.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
@@ -14,7 +15,8 @@ const PairedHub = Layer.merge(AgentServer, DashboardServer);
 
 const DemoHub = DashboardServer.pipe(
   Layer.provide(VisitorSignedIn),
-  Layer.provideMerge(DemoFleet),
+  Layer.provideMerge(DemoWork),
+  Layer.provide(DemoFleet.layer),
   Layer.provide(DemoVisitor.layer),
 );
 

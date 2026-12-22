@@ -30,6 +30,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
+import { DemoWork } from "./demoWork.ts";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
@@ -47,7 +48,7 @@ const fastDemo = Layer.effect(Clock.Clock)(
   })),
 );
 
-const DemoHub = DemoFleet.pipe(
+const FleetHub = DemoFleet.layer.pipe(
   Layer.provide(fastDemo),
   Layer.provideMerge(DemoVisitor.layer),
   Layer.provideMerge(StoredServices),
@@ -55,6 +56,8 @@ const DemoHub = DemoFleet.pipe(
   Layer.provideMerge(TestDatabase),
   Layer.provide(config),
 );
+
+const DemoHub = DemoWork.pipe(Layer.provideMerge(FleetHub));
 
 const demoDashboard = Effect.gen(function* () {
   const context = yield* Layer.build(
@@ -156,7 +159,7 @@ describe("DemoFleet", () => {
           demoMachines.map((machine) => machine.prettyName ?? machine.hostname),
         );
         assert.greaterThan(fleet.archive.length, 0);
-      }).pipe(Effect.provide(DemoHub)),
+      }).pipe(Effect.provide(FleetHub)),
     ),
   );
 
@@ -205,7 +208,7 @@ describe("DemoFleet", () => {
         assert.match(yield* pull(changed), {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
         });
-      }).pipe(Effect.provide(DemoHub)),
+      }).pipe(Effect.provide(FleetHub)),
     ),
   );
 
