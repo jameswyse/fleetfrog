@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { agentNames } from "#/ui/agentNames.ts";
 import { Select } from "#/ui/Select.ts";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -14,7 +15,7 @@ import {
   toggled,
 } from "../overview/overviewMenus.ts";
 import { formatDate, SessionPeriod } from "./sessionDates.ts";
-import { agentNames, filterCount, machineName, projectOf } from "./sessionsView.ts";
+import { filterCount, machineName, projectOf } from "./sessionsView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";

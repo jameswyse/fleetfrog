@@ -101,9 +101,19 @@ export function promptExcerpt(body: string) {
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 export function readTime(at: string | null) {
-  return at !== null && isoTimestamp.test(at)
-    ? Option.getOrNull(Option.map(DateTime.make(at), DateTime.formatIso))
-    : null;
+  if (at === null || !isoTimestamp.test(at)) {
+    return null;
+  }
+
+  return DateTime.make(at).pipe(
+    Option.filter((time) => {
+      const year = DateTime.getPartUtc(time, "year");
+
+      return year >= 1 && year <= 9999;
+    }),
+    Option.map(DateTime.formatIso),
+    Option.getOrNull,
+  );
 }
 
 export function summarise(before: SessionSummary, events: readonly Event[]): SessionSummary {

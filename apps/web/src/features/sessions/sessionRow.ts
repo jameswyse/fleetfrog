@@ -2,6 +2,7 @@ import { DateTime, Redacted } from "effect";
 import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -14,14 +15,7 @@ import {
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
-import {
-  agentNames,
-  instant,
-  machineName,
-  projectOf,
-  sessionTitle,
-  startOf,
-} from "./sessionsView.ts";
+import { instant, machineName, projectOf, sessionTitle, startOf } from "./sessionsView.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";

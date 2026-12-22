@@ -159,9 +159,9 @@ export const HistoryRead = {
   SessionMatches: Schema.Struct({ session: SessionId, text: phrase }),
   Session: Schema.Struct({
     session: SessionId,
-    window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
+    window: Schema.optionalKey(BodyWindow),
     from: Schema.optionalKey(ordinal),
-  }).check(Schema.makeFilter(({ window, from }) => window !== "latest" || from === undefined)),
+  }),
 };
 export type HistoryRead = {
   [Name in keyof typeof HistoryRead]: (typeof HistoryRead)[Name]["Type"];
