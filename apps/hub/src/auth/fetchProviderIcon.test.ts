@@ -16,9 +16,13 @@ const site = (
   Effect.acquireRelease(
     Effect.promise(
       () =>
-        new Promise<{ url: string; close: () => void }>((resolve) => {
+        new Promise<{ url: string; received: Set<string>; close: () => void }>((resolve) => {
+          const received = new Set<string>();
+
           const server = createServer((request, response) => {
             const page = pages[request.url ?? ""];
+
+            Object.keys(request.headers).forEach((name) => received.add(name));
 
             if (page !== undefined && "location" in page) {
               response.writeHead(302, page).end();
@@ -36,7 +40,11 @@ const site = (
             const address = server.address();
             const port = Predicate.isObject(address) ? address.port : 0;
 
-            resolve({ url: `http://127.0.0.1:${String(port)}`, close: () => server.close() });
+            resolve({
+              url: `http://127.0.0.1:${String(port)}`,
+              received,
+              close: () => server.close(),
+            });
           });
         }),
     ),
@@ -63,6 +71,22 @@ test(
         yield* fetchProviderIcon(`${url}/application/o/fleetfrog/`),
         Option.some({ data: png, mediaType: "image/png" }),
       );
+    }).pipe(Effect.scoped),
+  ),
+);
+
+test(
+  "keeps FleetFrog's trace from the provider's site",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { url, received } = yield* site({
+        "/favicon.ico": { type: "image/x-icon", body: ico },
+      });
+
+      assert(Option.isSome(yield* fetchProviderIcon(url)));
+      assert(received.has("host"));
+      assert(!received.has("traceparent"));
+      assert(!received.has("b3"));
     }).pipe(Effect.scoped),
   ),
 );
