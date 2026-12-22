@@ -20,6 +20,7 @@ import { joinConversation } from "./conversationProject.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
+import { recordCall, recordedIds } from "./recordSources.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 
@@ -208,6 +209,7 @@ const restart = Effect.fnUntraced(function* (
     session,
     claude_session: claudeSession,
     claude_collector: tool === "claude-code" ? machine : null,
+    fork_seen_at: forkedFrom ? "now" : null,
     ...place,
   })} on conflict(owner,session) do update set ${sql.update({
     ...place,
@@ -352,6 +354,8 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
         ordinal: row.events + index,
         kind: event.kind,
         body,
+        record_ids: recordedIds(event),
+        record_call: recordCall(event),
         prompt: promptText(event) !== "",
         details: JSON.stringify(details),
       };
@@ -359,7 +363,8 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
 
     yield* sql`insert into history_events ${sql.insert(rows)}
       on conflict(owner,session,ordinal) do update
-      set kind=excluded.kind,body=excluded.body,prompt=excluded.prompt,details=excluded.details`;
+      set kind=excluded.kind,body=excluded.body,prompt=excluded.prompt,details=excluded.details,
+          record_ids=excluded.record_ids,record_call=excluded.record_call`;
   }
 
   if (Array.isArrayNonEmpty(parts)) {

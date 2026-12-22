@@ -13,6 +13,7 @@ import {
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
+import { addRecord, manageRecord, readRecords } from "../projects/projectRecords.ts";
 import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { visibleMachines } from "../projects/visibleMachines.ts";
@@ -92,6 +93,10 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       );
 
     return ProjectRpcs.of({
+      Record: (input) => addRecord(input),
+      ReadRecords: (input) => readRecords(input),
+      ConfirmRecord: (input) => manageRecord("confirm", input),
+      DeleteRecord: (input) => manageRecord("delete", input),
       ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
       ReadMachines: () =>
         read.pipe(Effect.map(({ fleet, snapshot }) => visibleMachines(fleet, snapshot))),
