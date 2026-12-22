@@ -56,23 +56,3 @@ export function SettingsRow<M, R = never>(
       children !== undefined && h.div.class("basis-full").children(children),
     );
 }
-
-export function SidePanel<M, R = never>(
-  h: Html.H<M>,
-  { title, children }: { title: string; children: View.Children<M, R> },
-) {
-  return h.section(
-    h.h2.class("mb-2 px-1 text-sm text-ink-muted").children(title),
-    h.dl.class("space-y-3 rounded-xl border border-line bg-surface px-4 py-4").children(children),
-  );
-}
-
-export function SideDetail<M, R = never>(
-  h: Html.H<M>,
-  { term, children }: { term: string; children: View.Children<M, R> },
-) {
-  return h.div(
-    h.dt.class("text-xs text-ink-muted").children(term),
-    h.dd.class("mt-0.5 text-sm break-words").children(children),
-  );
-}

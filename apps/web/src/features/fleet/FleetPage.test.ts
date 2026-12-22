@@ -13,7 +13,7 @@ test(
   "adding a machine is available before the hub reports its machines",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet() });
+      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet(), owner: null });
       const add = play.root.get(HtmlLocator.role("link", { name: "Add machine" }));
 
       assert.equal(add.attrs?.href, "/fleet/pair");
@@ -25,7 +25,7 @@ test(
   "the row links to the paired machine even before its first connection",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet() });
+      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet(), owner: null });
       const row = HtmlLocator.role("link", { name: "studio" });
 
       yield* play.expect(row).toExist();
@@ -41,7 +41,7 @@ test(
     Effect.gen(function* () {
       const state = yield* SubscriptionRef.make(live({ ...fleet, machines: [] }));
       yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet() });
+        const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet(), owner: null });
         const link = HtmlLocator.role("link", { name: "studio" });
         yield* play.expect(link).toBeAbsent();
         yield* SubscriptionRef.set(

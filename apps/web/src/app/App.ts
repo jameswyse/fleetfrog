@@ -55,7 +55,16 @@ export const App = Html.component({
 }).make({
   init: ($) => $.props,
   update: {
-    ChangedRoute: (_, { route, hash }) => ({ route, hash }),
+    ChangedRoute: ($, { route, hash }) => {
+      const next = $.set({ route, hash });
+      const change = [$.model.route._tag, route._tag].join(" to ");
+
+      return change === "Fleet to Machine"
+        ? next.viewTransition(["open-machine"])
+        : change === "Machine to Fleet"
+          ? next.viewTransition(["close-machine"])
+          : next;
+    },
     RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
   },
   subscriptions: ({ model }) => [

@@ -116,7 +116,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
     const machine = fleet.machines.find((item) => item.customName === "Renamed E2E machine");
 
     if (machine !== undefined) {
-      await app.open(`/fleet/${machine.id}`);
+      await app.open(`/fleet/${machine.id}?tab=settings`);
       await name.fill("E2E machine");
       await name.press("Enter");
       await expect(name).toHaveValue("E2E machine");
@@ -232,8 +232,8 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
     readFileSync(path.join(directory, "paired-agent-config/agent.json"), "utf8"),
   );
 
-  await app.open(`/fleet/${config.machineId}`);
-  await expect(screen.getByRole("button", { name: "Rescan now", exact: true })).toBeDisabled();
+  await app.open(`/fleet/${config.machineId}?tab=settings`);
+  await expect(screen.getByRole("button", { name: "Rescan", exact: true })).toBeDisabled();
   await screen.getByRole("button", { name: "Remove machine…", exact: true }).click();
   const dialog = screen.getByRole("dialog");
   await expect(dialog).toContainText("token will stop working");

@@ -10,6 +10,7 @@ import {
   type HubRequestFailed,
   type HubState,
 } from "#/rpc/Hub.ts";
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -136,6 +137,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet))) {
     LiveFleet.layer.pipe(Layer.provideMerge(hub)),
     Router.memory({ routes: AppRoute }),
     unchangedPreferences,
+    Layer.mock(OwnerClient, {}),
   ).pipe(Layer.provideMerge(TestHost.layer()));
 }
 
@@ -151,6 +153,8 @@ export const controlledHub = Effect.gen(function* () {
       routes: AppRoute,
       url: AppRoute.Machine.href({ params: { machineId: machine.id } }),
     }),
+    unchangedPreferences,
+    Layer.mock(OwnerClient, {}),
   );
 
   return { sent: requests, write, hub, state };

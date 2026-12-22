@@ -57,6 +57,7 @@ export const Projects = Html.component({
   props: Schema.Struct({
     owner: Schema.String,
     groups: Schema.optionalKey(Schema.Boolean),
+    project: Schema.optionalKey(Schema.String),
   }),
   model: Model,
   message: Message,
@@ -79,7 +80,11 @@ export const Projects = Html.component({
 })
   .make({
     init: ($) =>
-      $.set($.props.groups ? { ...initial, page: Page.Groups() } : initial).run(focusHeading),
+      $.set({
+        ...initial,
+        page: $.props.groups ? Page.Groups() : initial.page,
+        projectId: $.props.project ?? null,
+      }).run(focusHeading),
     update: {
       OpenedHistory: ($) => $.evolve({ screen: "History" }),
       ClosedHistory: ($) =>

@@ -5,7 +5,6 @@ import { ArrowUpRight } from "lucide";
 
 import { Hub, requestError } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
-import { Chip } from "#/ui/Chip.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { agentBehindHub, canUpdateAgent } from "@fleetfrog/protocol/domain/agentUpdate";
@@ -211,15 +210,6 @@ export function describeAgentUpdate(machine: Machine, hubVersion: string) {
   return machine.update._tag === "Updating"
     ? ({ label: "Updating agent", tone: "sync" } as const)
     : ({ label: "Agent update failed", tone: "danger" } as const);
-}
-
-export function AgentUpdateChip<M>(
-  h: Html.H<M>,
-  { fleet, machine }: { readonly fleet: Fleet; readonly machine: Machine },
-) {
-  const update = describeAgentUpdate(machine, fleet.hubVersion);
-
-  return update && Chip(h, update.tone).children(update.label);
 }
 
 export const UpdateAllAgents = Html.component({

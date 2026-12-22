@@ -45,6 +45,10 @@ export function fleetSnapshot() {
 export async function machineSettings(app: App, screen: Screen) {
   await app.open("/fleet");
   await screen.getByRole("link", { name: "E2E machine", exact: true }).click();
+  await screen
+    .getByRole("navigation", { name: "Machine", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
+    .click();
   await expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue("E2E machine");
 }
 

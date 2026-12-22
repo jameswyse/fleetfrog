@@ -1,0 +1,109 @@
+import { ArrowUpRight } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+
+import {
+  describeProcessorCount,
+  formatDiskSize,
+  formatMemory,
+  shortProcessorName,
+} from "./systemFormat.ts";
+
+import type { DateTime } from "effect";
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
+
+export const sectionTitle = "text-lg font-semibold tracking-tight";
+
+function describeModel({ model, hypervisor }: SystemInfo) {
+  return model === null
+    ? hypervisor && `Virtual machine, ${hypervisor}`
+    : [model.name, model.detail].filter(Boolean).join(", ");
+}
+
+function FactTable<M>(
+  h: Html.H<M>,
+  title: string,
+  facts: ReadonlyArray<readonly [string, View.Children<M, never>[number]]>,
+) {
+  return h.section
+    .key(title)
+    .class("min-w-0 space-y-2")
+    .children(
+      h.h3.class(sectionTitle).children(title),
+      h.dl
+        .class("divide-y divide-line rounded-xl border border-line bg-surface")
+        .children(
+          facts.map(
+            ([term, value]) =>
+              value &&
+              h.div
+                .key(term)
+                .class("flex min-h-11 items-center justify-between gap-5 px-4 py-2")
+                .children(
+                  h.dt.class("shrink-0 text-ink-muted").children(term),
+                  h.dd.class("min-w-0 text-end").children(value),
+                ),
+          ),
+        ),
+    );
+}
+
+function when<M>(h: Html.H<M>, key: string, at: DateTime.Utc | null) {
+  return at === null ? "Not yet" : RelativeTime(h, { key, props: { at } });
+}
+
+export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
+  const { info, usage, lastStatusAt, lastDiscoveryAt } = machine;
+  const { system, githubCli } = info;
+
+  return h.div.class("grid gap-x-7 gap-y-6 @min-[52rem]:grid-cols-2").children(
+    FactTable(h, "System", [
+      ["Hostname", info.hostname],
+      ["Model", system && describeModel(system)],
+      [
+        "Processor",
+        system &&
+          h.span
+            .attr("title", system.cpu.model)
+            .children(`${shortProcessorName(system.cpu.model)}, ${describeProcessorCount(system)}`),
+      ],
+      ["Memory", system && formatMemory(system.memoryBytes)],
+      ["Disk", usage?.disk ? formatDiskSize(usage.disk.totalBytes) : null],
+      ["Operating system", system && `${system.os}, ${system.architecture}`],
+    ]),
+    FactTable(h, "FleetFrog agent", [
+      ["Version", info.agentVersion],
+      ["Last scan", when(h, "status", lastStatusAt)],
+      ["Last folder search", when(h, "discovery", lastDiscoveryAt)],
+      ["Git", system?.versions.git],
+      ["Node", system?.versions.node],
+      [
+        "GitHub CLI",
+        githubCli._tag === "Unavailable"
+          ? "Not available"
+          : h.span.children(
+              "Signed in as ",
+              h.a
+                .attrs({
+                  href: "https://github.com/" + encodeURIComponent(githubCli.login),
+                  target: "_blank",
+                  rel: "noreferrer",
+                })
+                .class(
+                  "inline-flex items-center gap-0.5 text-accent-text underline-offset-2 hover:underline",
+                )
+                .children(
+                  h.span.attr("data-personal", "").children(githubCli.login),
+                  Icon(h, ArrowUpRight, "size-3.5"),
+                  h.span.class("sr-only").children(" (opens in a new tab)"),
+                ),
+            ),
+      ],
+    ]),
+  );
+}

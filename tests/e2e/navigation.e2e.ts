@@ -73,6 +73,11 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
     .click();
   await screen.getByRole("link", { name: "E2E machine", exact: true }).press("Enter");
   await expect(screen.getByRole("heading", { name: "E2E machine", exact: true })).toBeFocused();
+  await expect(screen.getByRole("region", { name: "Performance" })).toBeVisible();
+  await screen
+    .getByRole("navigation", { name: "Machine", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
+    .press("Enter");
   await expect(screen.getByRole("textbox", { name: "Display name" })).toBeVisible();
   await screen.getByRole("link", { name: "All machines" }).press("Enter");
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeFocused();

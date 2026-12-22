@@ -30,6 +30,9 @@ const searchText = Schema.String.pipe(
 
 const failure = Schema.optionalKey(Schema.String);
 
+export const MachineTab = Schema.Literals(["repos", "settings"]);
+export type MachineTab = typeof MachineTab.Type;
+
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
   Home: Route.make("/"),
@@ -43,7 +46,7 @@ export const AppRoute = Route.union({
       tab: Schema.optionalKey(Schema.Literal("about")),
     },
   }),
-  Projects: Route.make("/projects"),
+  Projects: Route.make("/projects", { search: { project: Schema.optionalKey(Schema.String) } }),
   History: Route.make("/history"),
   Account: Route.make("/account"),
   Activity: Route.make("/activity", { search: activity }),
@@ -62,7 +65,10 @@ export const AppRoute = Route.union({
   }),
   Fleet: Route.make("/fleet"),
   Pair: Route.make("/fleet/pair"),
-  Machine: Route.make("/fleet/:machineId", { params: { machineId: MachineId } }),
+  Machine: Route.make("/fleet/:machineId", {
+    params: { machineId: MachineId },
+    search: { tab: Schema.optionalKey(MachineTab) },
+  }),
   NotFound: Route.make("/*"),
 });
 export type AppRoute = typeof AppRoute.Type;
@@ -81,7 +87,7 @@ export const titles = {
   Users: "Users",
   Oidc: "OpenID Connect",
   Fleet: "Fleet",
-  Machine: "Machine settings",
+  Machine: "Machine",
   Pair: "Add a machine",
 
   Login: "Sign in",

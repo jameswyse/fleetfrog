@@ -79,6 +79,24 @@ for (const denied of [false, true]) {
 }
 
 test(
+  "a link to a project opens it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const services = Layer.mock(OwnerClient, {
+        request: () => Effect.never,
+        watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+      });
+
+      const play = yield* HtmlPlay.make(Projects, { owner, project: projectId }).pipe(
+        Effect.provide(services),
+      );
+
+      assert.equal(play.root.get(button("Orchard · " + projectId)).attrs?.["aria-current"], "page");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "group deletion from the keyboard menu keeps the uploaded icon on cancel",
   testEffect(() =>
     Effect.gen(function* () {

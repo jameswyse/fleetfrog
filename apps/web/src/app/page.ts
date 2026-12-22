@@ -26,9 +26,9 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
   const key = `${revision}:${AppRoute.printPath(current)}`;
 
   const fleet = (route: typeof FleetRoute.Type) =>
-    FleetPage(h, { key: `${revision}:fleet`, props: { route } });
+    FleetPage(h, { key: `${revision}:fleet`, props: { route, owner } });
 
-  const projects = () =>
+  const projects = (project?: string) =>
     owner === null
       ? null
       : h.div.class("flex flex-1 flex-col").children(
@@ -43,7 +43,7 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
                     : "Loading Projects…",
                 ),
             key,
-            props: { owner, groups: current._tag === "Groups" },
+            props: { owner, groups: current._tag === "Groups", ...(project && { project }) },
           }),
         );
 
@@ -63,8 +63,8 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Machine: fleet,
     Pair: fleet,
 
-    Projects: projects,
-    Groups: projects,
+    Projects: ({ search }) => projects(search.project),
+    Groups: () => projects(),
     History: () => (owner === null ? null : h.div(History(h, { key, props: { owner } }))),
     Home: () => null,
     NotFound: () => h.h1("Page not found"),

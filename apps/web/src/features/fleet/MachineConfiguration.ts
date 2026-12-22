@@ -10,10 +10,11 @@ import { save, SaveState, SaveStatus } from "../settings/SaveState.ts";
 import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
 import { afterReport, latest } from "../settings/submittedValues.ts";
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
+import { MachineGroupField } from "./MachineGroupField.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
 
-const Field = Schema.Literals(["name", "icon", "roots", "archive"]);
+const Field = Schema.Literals(["name", "icon", "group", "roots", "archive"]);
 
 const input = Html.ref("display-name", "input");
 
@@ -43,6 +44,7 @@ class RenameMachine extends Command.Service<RenameMachine>()("web/RenameMachine"
 const Saves = Schema.Struct({
   name: SaveState,
   icon: SaveState,
+  group: SaveState,
   roots: SaveState,
   archive: SaveState,
 });
@@ -76,6 +78,7 @@ export const MachineConfiguration = Html.component({
       saves: {
         name: SaveState.Idle(),
         icon: SaveState.Idle(),
+        group: SaveState.Idle(),
         roots: SaveState.Idle(),
         archive: SaveState.Idle(),
       },
@@ -122,6 +125,7 @@ export const MachineConfiguration = Html.component({
     view: (h, model) => {
       const { machine, fleet } = h.props;
       const nameId = "name-" + machine.id;
+      const groupId = "group-" + machine.id;
       const id = "archive-" + machine.id;
       const computerName = machine.info.prettyName ?? machine.info.hostname;
 
@@ -168,10 +172,21 @@ export const MachineConfiguration = Html.component({
             description: "Matched to the hardware unless you choose another.",
             control: MachineIconControl(h, {
               key: "icon",
-              props: { machine },
+              props: { machine, trigger: "button" },
               onEmit: (state) => Message.ChangedSave({ field: "icon", state }),
             }),
           }),
+          fleet.groups.length > 0 &&
+            SettingsRow(h, {
+              title: "Group",
+              description: "Groups arrange your machines on the Fleet page.",
+              htmlFor: groupId,
+              control: MachineGroupField(h, {
+                key: "group",
+                props: { id: groupId, machine, groups: fleet.groups },
+                onEmit: (state) => Message.ChangedSave({ field: "group", state }),
+              }),
+            }),
           SettingsRow(h, {
             title: "Repository folders",
             description:

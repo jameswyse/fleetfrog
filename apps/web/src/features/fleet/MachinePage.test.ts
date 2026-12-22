@@ -7,7 +7,8 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { MachineSettings } from "./MachineSettings.ts";
+import { FleetPage } from "./FleetPage.ts";
+import { MachinePage } from "./MachinePage.ts";
 import {
   machine,
   offline,
@@ -18,12 +19,18 @@ import {
   unconfirmed,
 } from "./testFleet.ts";
 
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+const settings = (machineId: MachineId) =>
+  AppRoute.Machine({ params: { machineId }, search: { tab: "settings" } });
+
 test(
   "an unconfirmed archive change keeps the draft and warns before retrying",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(MachineSettings, {
-        route: AppRoute.Machine({ params: { machineId: machine.id } }),
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: settings(machine.id),
+        owner: null,
       });
 
       const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
@@ -44,8 +51,9 @@ test(
       const { sent, write, hub, state } = yield* controlledHub;
       yield* SubscriptionRef.set(state, live({ ...fleet, machines: [machine, offline] }));
       yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(MachineSettings, {
-          route: AppRoute.Machine({ params: { machineId: machine.id } }),
+        const play = yield* HtmlPlay.make(FleetPage, {
+          route: settings(machine.id),
+          owner: null,
         });
 
         const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
@@ -54,7 +62,7 @@ test(
         yield* play.blur(folder);
         const save = yield* Queue.take(sent);
         assert.equal(save.tag, "SetArchiveFolder");
-        play.root.setProps({ route: AppRoute.Machine({ params: { machineId: offline.id } }) });
+        play.root.setProps({ route: settings(offline.id), owner: null });
         yield* TestHost.settle;
         yield* write({ _tag: "Exit", clientId: 0, requestId: save.id, exit: Exit.void });
         yield* TestHost.settle;
@@ -83,8 +91,9 @@ test(
       yield* Effect.gen(function* () {
         const router = yield* Router.Router;
 
-        const play = yield* HtmlPlay.make(MachineSettings, {
-          route: AppRoute.Machine({ params: { machineId: machine.id } }),
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
         });
 
         yield* play.click(HtmlLocator.role("button", { name: "Remove machine…" }));

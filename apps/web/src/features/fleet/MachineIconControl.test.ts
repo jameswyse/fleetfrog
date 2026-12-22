@@ -16,11 +16,11 @@ const button = (name: string) => HtmlLocator.role("button", { name });
 const openPicker = Effect.gen(function* () {
   yield* Effect.promise(() => import("./MachineIconPicker.ts"));
 
-  const play = yield* HtmlPlay.make(MachineIconControl, { machine });
+  const play = yield* HtmlPlay.make(MachineIconControl, { machine, trigger: "button" });
   const checked = (name: string) => play.root.query(radio(name))?.props?.checked;
 
   const receive = (customIcon: MachineIcon) => {
-    play.root.setProps({ machine: { ...machine, customIcon } });
+    play.root.setProps({ machine: { ...machine, customIcon }, trigger: "button" });
 
     return TestHost.settle;
   };
