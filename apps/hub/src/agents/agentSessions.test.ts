@@ -76,6 +76,28 @@ describe("AgentSessions", () => {
   );
 
   test(
+    "tells a connected agent which sessions to stop collecting",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const machines = yield* MachineStore;
+        const sessions = yield* AgentSessions;
+        const commands = yield* connectStudio;
+
+        yield* machines.setSessionCollection({ machineId: studio, tool: "codex", enabled: false });
+        yield* sessions.reconfigure(studio);
+        yield* sessions.disconnect(studio);
+
+        const sent = yield* Stream.runCollect(commands);
+
+        assert.deepEqual(
+          sent.map((command) => (command._tag === "Configure" ? command.collectSessions : command)),
+          [["codex", "claude-code"], ["claude-code"]],
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
     "replaces a connection without showing the agent offline in between",
     testEffect(() =>
       Effect.gen(function* () {
