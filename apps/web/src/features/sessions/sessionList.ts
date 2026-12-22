@@ -46,12 +46,11 @@ export function countArgs(
   { owner, route, shown, text, purges }: SessionListing,
   day: AsyncResult.AsyncResult<Day, unknown>,
 ) {
-  return purges === null || !AsyncResult.isSuccess(day)
+  return !shown || purges === null || !AsyncResult.isSuccess(day)
     ? undefined
     : {
         owner,
         purges,
-        shown,
         text,
         ...wholeSessions(text),
         ...startedBetween(route.search, day.value),

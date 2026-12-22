@@ -125,18 +125,17 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
   ...options,
   args: {
     ...reader,
-    shown: Schema.Boolean,
     text: SearchText,
     from: listed.from,
     to: listed.to,
     subagents: listed.subagents,
   },
   success: SessionCounts,
-  refetchInterval: (result, { shown, text }) =>
-    !shown || (isSearchable(text) && AsyncResult.isSuccess(result)) ? undefined : "30 seconds",
+  refetchInterval: (result, { text }) =>
+    isSearchable(text) && AsyncResult.isSuccess(result) ? undefined : "30 seconds",
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, purges: _, shown: __, ...during }) =>
+    stayRefused(({ owner, text, purges: _, ...during }) =>
       read(owner, (client) => client("SessionCounts", { ...during, ...phrase(text) })),
     ),
   );
