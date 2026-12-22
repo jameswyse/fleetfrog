@@ -21,6 +21,7 @@ export const unreachable = "Can't reach the hub right now. Try again, or reload 
 export const storageUnavailable = "The hub couldn't access its data. Try again.";
 
 const failureMessages = {
+  Denied: "You can't read this session history.",
   StorageUnavailable: storageUnavailable,
   RepositoryLayoutChanged: "Your layout changed in another tab or device. Try again.",
   MachineNotFound: "That machine is no longer paired.",

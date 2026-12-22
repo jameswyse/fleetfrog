@@ -21,6 +21,7 @@ import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineReadings, ReadingRange } from "../domain/machineReading.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
+import { RepositoryHistory, RepositoryHistoryRead } from "../domain/repositoryHistory.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -38,7 +39,7 @@ import {
   User,
   UserId,
 } from "../domain/user.ts";
-import { ProjectsUnavailable } from "./clientRpcs.ts";
+import { Denied, ProjectsUnavailable } from "./clientRpcs.ts";
 
 export const Access = Context.Reference<Role>("fleetfrog/Access", { defaultValue: () => "admin" });
 
@@ -247,6 +248,11 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("ArrangeMachineGroups", { payload: { groupIds: Schema.Array(MachineGroupId) } }),
   Rpc.make("DeleteMachineGroup", { payload: { groupId: MachineGroupId } }),
+  Rpc.make("ReadRepositoryHistory", {
+    payload: RepositoryHistoryRead,
+    success: RepositoryHistory,
+    error: Denied,
+  }).annotate(Access, "user"),
   Rpc.make("ReadMachineReadings", {
     payload: { machineId: MachineId, range: ReadingRange },
     success: MachineReadings,

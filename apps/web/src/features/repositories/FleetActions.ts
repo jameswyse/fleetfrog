@@ -1,7 +1,14 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ArrowDownToLine, ChevronDown, CloudDownload, FolderSearch, Settings } from "lucide";
+import {
+  ArrowDownToLine,
+  ChevronDown,
+  CloudDownload,
+  Ellipsis,
+  FolderSearch,
+  Settings,
+} from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
@@ -124,13 +131,17 @@ export const FleetActions = Html.component({
 
       const triggerClass =
         machine === null
-          ? "inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised"
-          : "group relative flex min-h-12 w-52 min-w-full items-center justify-center gap-2 px-7 hover:bg-surface-raised " +
+          ? "inline-flex min-h-9 @max-[65rem]:px-2 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised"
+          : "group relative flex min-h-12 w-52 max-sm:w-40 max-sm:px-2 max-sm:gap-1 min-w-full items-center justify-center gap-2 px-7 hover:bg-surface-raised " +
             focusRing;
 
       const triggerContent =
         machine === null
-          ? ["Fleet actions", Icon(h, ChevronDown, "size-4 text-ink-muted")]
+          ? [
+              h.span.class("@max-[65rem]:sr-only").children("Fleet actions"),
+              Icon(h, Ellipsis, "size-4 @min-[65rem]:hidden"),
+              Icon(h, ChevronDown, "size-4 text-ink-muted @max-[65rem]:hidden"),
+            ]
           : [
               h.span
                 .attr("aria-hidden", "true")

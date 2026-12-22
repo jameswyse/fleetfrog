@@ -5,7 +5,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
 import { readableBy, visibleHistory, type HistoryReader } from "../history/visibleHistory.ts";
-import { pricedUsage } from "./pricedUsage.ts";
+import { pricedUsage, usagePeriod } from "./pricedUsage.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -64,9 +64,7 @@ const usageReport = Effect.fnUntraced(function* (
     from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
     where ${sql.and([
       visible,
-      sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'`,
-      sql`u.start<(${to}::date + 2)::timestamp at time zone 'UTC'`,
-      sql`${local}::date between ${from}::date and ${to}::date`,
+      usagePeriod(sql, { from, to, timeZone }),
       ...chosenSessions,
       ...chosenModel,
     ])}`;
