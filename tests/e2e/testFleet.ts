@@ -1,6 +1,7 @@
 import { expect } from "e2e";
 import { Effect, Option, Stream } from "effect";
 
+import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
 import { dashboardUrl, withDashboard } from "../../tools/e2e/dashboard.ts";
 
 import type { App, Screen } from "e2e";
@@ -38,7 +39,7 @@ export function selectedWorkingTree(screen: Screen, branch: string) {
 
 export function fleetSnapshot() {
   return withDashboard(dashboardUrl(), (client) =>
-    client.WatchFleet().pipe(Stream.runHead, Effect.map(Option.getOrThrow)),
+    client.WatchFleet().pipe(fleetsFrom, Stream.runHead, Effect.map(Option.getOrThrow)),
   );
 }
 
