@@ -12,6 +12,7 @@ import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 import { hubSessionId } from "../history/historyIngest.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import {
+  claudeResponse as response,
   common,
   header,
   line,
@@ -21,6 +22,7 @@ import {
   tokens,
   usage,
   usageRead,
+  withEarlierClaudeUsage,
 } from "../history/testHistory.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { readUsage } from "./readUsage.ts";
@@ -30,25 +32,6 @@ import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
-
-const response = (message: string, at: string, output: number) =>
-  line({
-    ...common,
-    at,
-    kind: "usage",
-    model: "heron",
-    request: "request-" + message,
-    claude: {
-      message,
-      uncached: 10,
-      cached: 100,
-      cacheWrite: 5,
-      output,
-      reasoning: null,
-    },
-    last: null,
-    total: null,
-  });
 
 const forkedSession = Effect.gen(function* () {
   const hub = yield* setup;
@@ -426,6 +409,56 @@ test(
 );
 
 test(
+  "an earlier usage interval on the first collection day warns but the current interval does not",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      yield* withEarlierClaudeUsage(hub);
+
+      const report = Effect.fnUntraced(function* (observed: string) {
+        yield* SqlClient.SqlClient.use(
+          (sql) => sql`update claude_collection set observed_at=${observed}`,
+        ).pipe(Effect.provide(hub.database));
+
+        return yield* hub.reader.client("Usage", { ...usageRead, from: "2026-04-01" });
+      });
+
+      assert.match(yield* report("2026-05-28T14:00:00Z"), {
+        claudeUsageMayBeIncompleteBefore: "2026-04-28",
+      });
+      assert.match(yield* report("2026-05-28T10:05:00Z"), {
+        claudeUsageMayBeIncompleteBefore: null,
+      });
+    }),
+  ),
+);
+
+test(
+  "only visible Claude usage from before collection warns about a possibly empty earlier period",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { reader, project, machineId } = hub;
+      yield* withEarlierClaudeUsage(hub);
+
+      const report = (filters: UsageFilters) =>
+        reader.client("Usage", { ...usageRead, ...filters });
+
+      const earlier = yield* report({ project, machine: machineId, model: "heron" });
+      assert.equal(earlier.total.sessions, 0);
+      assert.equal(earlier.claudeUsageMayBeIncompleteBefore, "2026-06-10");
+      assert.equal((yield* report({ agent: "codex" })).claudeUsageMayBeIncompleteBefore, null);
+      assert.equal((yield* report({ model: "swift" })).claudeUsageMayBeIncompleteBefore, null);
+      assert.equal((yield* report({ project: null })).claudeUsageMayBeIncompleteBefore, null);
+      assert.equal(
+        (yield* report({ machine: MachineId.make(randomUUID()) })).claudeUsageMayBeIncompleteBefore,
+        null,
+      );
+    }),
+  ),
+);
+
+test(
   "usage counts the waiting sessions it was asked about, not another machine's or project's",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -792,7 +825,8 @@ test(
       const logs: string[] = [];
       const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
       yield* usageCounter.countStale.pipe(Effect.provide(logger));
-      assert(logs.join("").includes(session));
+      yield* usageCounter.countStale.pipe(Effect.provide(logger));
+      assert.equal(logs.filter((entry) => entry.includes(session)).length, 1);
       assert(!logs.join("").includes("private-model"));
       assert.match(yield* reader.client("Usage", usageRead), {
         total: { sessions: 1, output: 16 },
@@ -826,8 +860,8 @@ test(
 );
 
 test(
-  "a missing events table fails the counting pass",
-  liveEffect(() =>
+  "a missing events table fails the pass without hiding a later decoding error",
+  testEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, position, key, database, usageCounter } = yield* setup;
       yield* history.append(machineId, { ...key, position, target: 2, pieces: [header, usage] });
@@ -837,6 +871,17 @@ test(
         yield* sql`update history_sessions set counted_chain=null`;
       }).pipe(Effect.provide(database));
       assert.equal((yield* Effect.flip(usageCounter.countStale))._tag, "SqlError");
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`alter table unavailable_events rename to history_events`;
+        yield* sql`update history_events set details='{}' where kind='usage'`;
+      }).pipe(Effect.provide(database));
+
+      const logs: string[] = [];
+      const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
+      yield* usageCounter.countStale.pipe(Effect.provide(logger));
+      assert(logs.some((entry) => entry.includes(key.session) && entry.includes("SchemaError")));
     }),
   ),
 );

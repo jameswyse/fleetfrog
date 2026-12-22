@@ -16,6 +16,7 @@ import { testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
+import { formatDate } from "../sessions/sessionDates.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
@@ -57,6 +58,7 @@ function report(by: UsageGrouping): Omit<UsagePeriod, "scope"> {
     series: [{ start: "2026-03-31", id: groupIds[by], tokens: 100, cost: 12.5, unpriced: 0 }],
     topSessions: { cost: [], tokens: [] },
     uncounted: 0,
+    claudeUsageMayBeIncompleteBefore: null,
   };
 }
 
@@ -122,6 +124,28 @@ const showTokens = button(/^Tokens/).pipe(
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
 
 test(
+  "the overview dates the gap in Claude usage and clears it when the project has no gap",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by, project }) =>
+        Effect.succeed({
+          ...report(by),
+          claudeUsageMayBeIncompleteBefore: project === projectId ? null : "2026-04-01",
+        }),
+      );
+
+      const notice = Locator.text(`Claude Code usage before ${formatDate("2026-04-01")}`);
+      yield* play
+        .expect(notice.pipe(Locator.inside(Locator.attr("aria-label", "Overview"))))
+        .toExist();
+      yield* play.click(button("Show only Orchard"));
+      yield* play.expect(button("Show only swift")).toExist();
+      assert.equal(play.root.query(notice), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "choosing a project shows its models, and Back returns to every project",
   testEffect(() =>
     Effect.gen(function* () {
@@ -129,13 +153,11 @@ test(
         Effect.succeed({ ...report(by), uncounted: project === projectId ? 0 : 3 }),
       );
 
-      yield* play.expect(Locator.text("Still counting 3 sessions. Totals may change.")).toExist();
+      yield* play.expect(Locator.text("Usage for 3 sessions may be incomplete.")).toExist();
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Show only swift")).toExist();
       yield* play.expect(button("Remove project filter, Orchard")).toExist();
-      yield* play
-        .expect(Locator.text("Still counting 3 sessions. Totals may change."))
-        .toBeAbsent();
+      yield* play.expect(Locator.text("Usage for 3 sessions may be incomplete.")).toBeAbsent();
       yield* play.expect(button(/^Filter/)).toBeFocused();
 
       history.go(-1);

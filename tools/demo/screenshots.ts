@@ -36,14 +36,15 @@ const readmeOutputs = (name: string): ReadonlyArray<Output> => [
   { scheme: "dark", file: `docs/images/${name}-dark.webp`, scale: 0.5 },
 ];
 
+const siteOutputs = (name: string): ReadonlyArray<Output> => [
+  { scheme: "dark", file: `apps/site/src/images/${name}.webp`, scale: 0.5 },
+  { scheme: "dark", file: `apps/site/src/images/${name}@2x.webp`, scale: 1 },
+];
+
 const repos: Screen = {
   path: "/repos",
   ready: `${demoMachines.length} of ${demoMachines.length} online`,
-  outputs: [
-    ...readmeOutputs("repos"),
-    { scheme: "dark", file: "apps/site/src/images/screenshot.webp", scale: 0.5 },
-    { scheme: "dark", file: "apps/site/src/images/screenshot@2x.webp", scale: 1 },
-  ],
+  outputs: [...readmeOutputs("repos"), ...siteOutputs("screenshot")],
 };
 
 const otherScreens: ReadonlyArray<Screen> = [
@@ -51,15 +52,19 @@ const otherScreens: ReadonlyArray<Screen> = [
     path: "/projects",
     link: 'main a[href^="/projects/"]',
     ready: "Claude Code on MacBook Pro",
-    outputs: readmeOutputs("project"),
+    outputs: [...readmeOutputs("project"), ...siteOutputs("project")],
   },
   {
     path: "/sessions",
     link: 'main a[href^="/sessions/"]',
     ready: "tool calls",
-    outputs: readmeOutputs("session"),
+    outputs: [...readmeOutputs("session"), ...siteOutputs("session")],
   },
-  { path: "/usage", ready: "Estimated cost", outputs: readmeOutputs("usage") },
+  {
+    path: "/usage",
+    ready: "Estimated cost",
+    outputs: [...readmeOutputs("usage"), ...siteOutputs("usage")],
+  },
 ];
 
 const socialPreviewFile = "apps/site/public/og.png";

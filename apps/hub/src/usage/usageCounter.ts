@@ -33,7 +33,7 @@ interface HeldResponse extends ModelResponse {
 }
 
 const sessionsPerRead = 100;
-const bucketMillis = 15 * 60 * 1000;
+export const bucketMillis = 15 * 60 * 1000;
 
 function heldResponses(session: string, responses: readonly ModelResponse[]) {
   const times = responses.map(({ at }) => readTime(at));
@@ -171,21 +171,24 @@ export class UsageCounter extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const oneAtATime = yield* Semaphore.make(1);
+      let previousFailures = new Map<string, StaleSession>();
 
       const countStale = Effect.gen(function* () {
-        const failed: StaleSession[] = [];
+        const failed = new Map<string, StaleSession>();
         let sqlFailure: StorageError | undefined;
 
         for (;;) {
           const stale = yield* sql`select owner,session from history_sessions
             where counted_chain is distinct from chain
               and (owner,session) not in (
-                select owner,session from jsonb_to_recordset(${JSON.stringify(failed)}::jsonb)
+                select owner,session from jsonb_to_recordset(${JSON.stringify([...failed.values()])}::jsonb)
                   as skipped(owner text,session uuid)
               )
             limit ${sessionsPerRead}`.pipe(Effect.flatMap(decodeStale));
 
           if (stale.length === 0) {
+            previousFailures = failed;
+
             return yield* sqlFailure ?? Effect.void;
           }
 
@@ -206,8 +209,12 @@ export class UsageCounter extends Context.Service<
               sqlFailure = error;
             }
 
-            failed.push(item);
-            yield* logStorageFailure(error).pipe(Effect.annotateLogs({ session: item.session }));
+            const key = `${error._tag}/${item.session}/${item.owner}`;
+            failed.set(key, item);
+
+            if (!previousFailures.has(key)) {
+              yield* logStorageFailure(error).pipe(Effect.annotateLogs({ session: item.session }));
+            }
           }
         }
       }).pipe(

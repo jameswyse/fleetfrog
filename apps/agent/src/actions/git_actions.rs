@@ -1,6 +1,6 @@
 //! Fetching, pulling, switching, stashing, cloning and the branch trash.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::git::{self, CheckoutLocation, remote::cloneable_url};
 use crate::paths::{self, DestinationCheck};
@@ -485,6 +485,58 @@ async fn branch_skip_reason(
     })
 }
 
+fn deleted_branch_settings(deleted: &str) -> String {
+    format!("fleetfrog-deleted.{deleted}")
+}
+
+async fn settings_in(path: &str, section: &str) -> Result<Vec<(String, String)>, GitError> {
+    let listed = run_git(path, &["config", "--local", "--list", "-z"]).await?;
+
+    Ok(listed
+        .split_terminator('\0')
+        .filter_map(|entry| {
+            let (key, value) = entry.split_once('\n').unwrap_or((entry, "true"));
+            let name = key.strip_prefix(section)?.strip_prefix('.')?;
+
+            (!name.contains('.')).then(|| (name.to_string(), value.to_string()))
+        })
+        .collect())
+}
+
+async fn clear_settings(path: &str, section: &str) -> Result<(), GitError> {
+    let names: BTreeSet<String> = settings_in(path, section)
+        .await?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+
+    for name in names {
+        run_git(
+            path,
+            &["config", "--unset-all", &format!("{section}.{name}")],
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+async fn copy_settings(path: &str, from: &str, to: &str) -> Result<(), GitError> {
+    let settings = settings_in(path, from).await?;
+
+    if settings.is_empty() {
+        return Ok(());
+    }
+
+    clear_settings(path, to).await?;
+
+    for (name, value) in &settings {
+        run_git(path, &["config", "--add", &format!("{to}.{name}"), value]).await?;
+    }
+
+    Ok(())
+}
+
 /// Moves branches to the trash: each is kept as `refs/fleetfrog/deleted/<time>/<name>` and removed
 /// from `refs/heads` in one transaction, which Git applies only if every branch in it still points
 /// at the commit the dashboard showed. A branch that moved or is in use by a worktree is left out
@@ -518,7 +570,11 @@ pub async fn delete_branches(
     let mut input = String::new();
 
     for (name, sha) in &deletable {
-        input.push_str(&format!("create {DELETED_BRANCH_PREFIX}{deleted_at}/{name} {sha}\ndelete refs/heads/{name} {sha}\n"));
+        let deleted = format!("{DELETED_BRANCH_PREFIX}{deleted_at}/{name}");
+
+        input.push_str(&format!(
+            "create {deleted} {sha}\ndelete refs/heads/{name} {sha}\n"
+        ));
     }
 
     let mut action = GitAction::new(&location.path, &["update-ref", "--stdin"], context.output);
@@ -526,13 +582,13 @@ pub async fn delete_branches(
     action.input = Some(input);
     run_git_action(action, context.cancel).await?;
 
-    // The branch's upstream and other settings go too, as `git branch -D` would remove them.
     for (name, _) in &deletable {
-        let _ = run_git(
-            &location.path,
-            &["config", "--remove-section", &format!("branch.{name}")],
-        )
-        .await;
+        let branch = format!("branch.{name}");
+        let kept = deleted_branch_settings(&format!("{DELETED_BRANCH_PREFIX}{deleted_at}/{name}"));
+
+        let copied = copy_settings(&location.path, &branch, &kept).await.is_ok();
+        let redundant = if copied { &branch } else { &kept };
+        let _ = clear_settings(&location.path, redundant).await;
     }
 
     Ok(succeeded(ActionResult::BranchesDeleted {
@@ -582,12 +638,18 @@ pub async fn restore_branch(
     }
 
     let branch = free_branch_name(&location.path, &name).await;
+    let kept = deleted_branch_settings(deleted);
+
+    copy_settings(&location.path, &kept, &format!("branch.{branch}")).await?;
+
     let mut action = GitAction::new(&location.path, &["update-ref", "--stdin"], context.output);
 
     action.input = Some(format!(
         "create refs/heads/{branch} {sha}\ndelete {deleted} {sha}\n"
     ));
     run_git_action(action, context.cancel).await?;
+
+    let _ = clear_settings(&location.path, &kept).await;
 
     Ok(succeeded(ActionResult::Restored {
         path: None,
@@ -618,6 +680,8 @@ pub async fn purge_branch(
         context.cancel,
     )
     .await?;
+
+    let _ = clear_settings(&location.path, &deleted_branch_settings(deleted)).await;
 
     Ok(succeeded(ActionResult::Purged))
 }

@@ -60,7 +60,7 @@ fleetfrog-cli history-sessions --project "$project"
 fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
 
-The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, the hub is still counting that many sessions, so run it again. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
+The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, usage for that many sessions may be incomplete. Run the command again later. If the number stays the same, check the hub log for sessions it couldn't read. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
 
 Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted upload can appear before its first event arrives.
 

@@ -189,6 +189,11 @@ const restart = Effect.fnUntraced(function* (
     return yield* hold;
   }
 
+  if (tool === "claude-code") {
+    yield* sql`insert into claude_collection(owner,machine) values (${owner},${machine})
+      on conflict do nothing`;
+  }
+
   const place = {
     machine,
     target,
@@ -202,6 +207,7 @@ const restart = Effect.fnUntraced(function* (
     owner,
     session,
     claude_session: claudeSession,
+    claude_collector: tool === "claude-code" ? machine : null,
     ...place,
   })} on conflict(owner,session) do update set ${sql.update({
     ...place,
