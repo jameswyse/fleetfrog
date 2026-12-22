@@ -4,13 +4,14 @@ import { Component, Query } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/domain/history";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { failureOf, describeFailure, shownValue } from "./sessionFailure.ts";
+import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { agentNames, instant, machineName, sessionTitle } from "./sessionsView.ts";
 
 const shown = 5;
@@ -98,7 +99,7 @@ export const RecentSessions = Html.component({
     view: (h) => {
       const { project } = h.props;
       const { recent } = h.queries;
-      const sessions = shownValue(recent);
+      const sessions = loadedValue(recent);
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
       const failure = failureOf(recent);
 

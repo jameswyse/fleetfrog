@@ -1,4 +1,5 @@
 import { DateTime, Effect, Option, Redacted, Schedule, Schema, Stream } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -102,9 +103,9 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
   cursor: Schema.String,
   next: ({ before }) => Option.fromNullishOr(before),
   refetchInterval: (result, { text }) =>
-    result._tag === "Success" && result.value.length === 1 && !isSearchable(text)
-      ? "30 seconds"
-      : undefined,
+    isSearchable(text) || Option.exists(AsyncResult.value(result), ({ length }) => length > 1)
+      ? undefined
+      : "30 seconds",
 }) {
   static readonly layer = this.toLayer(({ owner, text, filter }, cursor) =>
     read(owner, (client) =>
@@ -202,10 +203,14 @@ export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
   ),
 );
 
+const invalidateConversation = Effect.suspend(() =>
+  Effect.all([ReadConversation.invalidate(), FindInSession.invalidate()]),
+);
+
+export const refreshConversation = Command.make("Sessions/refreshConversation", {}, () =>
+  invalidateConversation.pipe(Effect.as(Component.noop)),
+);
+
 export const refreshReader = Command.make("Sessions/refreshReader", {}, () =>
-  Effect.all([
-    ReadOutline.invalidate(),
-    ReadConversation.invalidate(),
-    FindInSession.invalidate(),
-  ]).pipe(Effect.as(Component.noop)),
+  Effect.all([ReadOutline.invalidate(), invalidateConversation]).pipe(Effect.as(Component.noop)),
 );

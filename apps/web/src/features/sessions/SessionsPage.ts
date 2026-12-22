@@ -3,8 +3,9 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 
-import { describeFailure, failureOf, shownValue } from "./sessionFailure.ts";
+import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { noText } from "./sessionList.ts";
 import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
@@ -38,7 +39,7 @@ export const SessionsPage = Html.component({
         route: overviewRoute(model, route),
         shown: route._tag === "Sessions",
         text: model.text,
-        purges: shownValue(queries.purges),
+        purges: loadedValue(queries.purges),
       },
       onEmit: { Searched: ({ text }) => Message.Searched({ text }) },
     }),
@@ -60,7 +61,7 @@ export const SessionsPage = Html.component({
     view: (h, { overview, text }) => {
       const { route, owner } = h.props;
       const { purges } = h.queries;
-      const count = shownValue(purges);
+      const count = loadedValue(purges);
 
       const failure = count === null ? failureOf(purges) : undefined;
 

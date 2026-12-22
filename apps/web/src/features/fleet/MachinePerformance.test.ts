@@ -46,7 +46,7 @@ const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const pressed = (name: RegExp) => Locator.and(button(name), Locator.attr("aria-pressed", "true"));
 
 test(
-  "the chart follows the chosen range, retries a failed read and refreshes every minute",
+  "the chart follows the chosen range, retries a failed read, refreshes every minute and stays when that fails",
   testEffect(() =>
     Effect.gen(function* () {
       const { sent, write, hub } = yield* controlledHub;
@@ -105,6 +105,12 @@ test(
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
         yield* reply(0.58);
+        yield* play.expect(Locator.text("Peak 58%")).toExist();
+
+        yield* TestClock.adjust("1 minute");
+        yield* TestHost.settle;
+        yield* reply(null);
+        yield* play.expect(Locator.text("Couldn’t refresh the chart.")).toExist();
         yield* play.expect(Locator.text("Peak 58%")).toExist();
       }).pipe(
         Effect.provide(

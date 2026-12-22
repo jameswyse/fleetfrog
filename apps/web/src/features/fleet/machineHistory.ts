@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { Query } from "effect/ui";
+import { Command, Component, Query } from "effect/ui";
 
 import { Hub, HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -18,7 +18,6 @@ export class ReadMachineHistory extends Query.Service<ReadMachineHistory>()(
     args: {
       machineId: MachineId,
       range: ReadingRange,
-      attempt: Schema.Int,
     },
     success: MachineHistory,
     error: Schema.Union([HubRequestFailed, HubRequestUnconfirmed]),
@@ -38,3 +37,7 @@ export class ReadMachineHistory extends Query.Service<ReadMachineHistory>()(
     ),
   );
 }
+
+export const refreshMachineHistory = Command.make("web/RefreshMachineHistory", {}, () =>
+  ReadMachineHistory.invalidate().pipe(Effect.as(Component.noop)),
+);

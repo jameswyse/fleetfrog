@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
@@ -82,7 +83,7 @@ export const Collection = Html.component({
         return waitingForHub(h);
       }
 
-      const counts = AsyncResult.isSuccess(h.queries.counts) ? h.queries.counts.value : null;
+      const counts = loadedValue(h.queries.counts);
       const cell = "px-3 py-3 text-start align-top first:ps-5 last:pe-5";
 
       return SettingsSection(h, {

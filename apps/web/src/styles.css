@@ -296,7 +296,7 @@
 .project-group[data-drop="true"] {
   box-shadow: inset 0 0 0 2px var(--color-accent);
 }
-.project-notice {
+.floating-notice {
   position: fixed;
   inset: auto 1rem 1rem auto;
   z-index: 10;
@@ -309,9 +309,9 @@
   pointer-events: none;
 }
 .project-saved {
-  animation: project-notice-hide 0.2s ease-out 2s forwards;
+  animation: floating-notice-hide 0.2s ease-out 2s forwards;
 }
-@keyframes project-notice-hide {
+@keyframes floating-notice-hide {
   to {
     opacity: 0;
   }

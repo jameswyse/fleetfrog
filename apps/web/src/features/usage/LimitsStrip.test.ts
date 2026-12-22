@@ -5,6 +5,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { LiveFleet } from "#/rpc/Hub.ts";
+import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -29,12 +30,18 @@ const account: AccountLimits = {
 };
 
 test(
-  "a window shows what is used until it resets, along with when it was checked",
+  "a window shows what is used until it resets and when it was checked, even if later checks fail",
   testEffect(() =>
     Effect.gen(function* () {
+      let reads = 0;
+
       const context = yield* Layer.build(
         Layer.mergeAll(
-          ReadLimits.toLayer(() => Effect.succeed([account])),
+          ReadLimits.toLayer(() =>
+            Effect.suspend(() =>
+              reads++ === 0 ? Effect.succeed([account]) : Effect.fail(new ProjectsUnavailable()),
+            ),
+          ),
           LiveProjects.toLayer(() => Stream.make(snapshot).pipe(Stream.concat(Stream.never))),
           LiveFleet.toLayer(() => Stream.never),
         ),

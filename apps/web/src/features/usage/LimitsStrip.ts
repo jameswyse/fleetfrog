@@ -4,6 +4,7 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Now } from "#/ui/RelativeTime.ts";
@@ -37,9 +38,10 @@ export const LimitsStrip = Html.component({
     init: () => null,
     update: () => null,
     view: (h) => {
-      const { limits, now, projects, fleet } = h.queries;
+      const { now, projects, fleet } = h.queries;
+      const limits = loadedValue(h.queries.limits);
 
-      if (!AsyncResult.isSuccess(limits) || !AsyncResult.isSuccess(now) || !limits.value.length) {
+      if (!limits?.length || !AsyncResult.isSuccess(now)) {
         return h.text("");
       }
 
@@ -53,13 +55,11 @@ export const LimitsStrip = Html.component({
         .class("rounded-xl border border-line bg-surface px-4 sm:px-5")
         .children(
           h.ul.class("divide-y divide-line").children(
-            limits.value.map((account) => {
+            limits.map((account) => {
               const { tool, plan, windows, readAt, homes } = account;
               const [{ machine, home }] = homes;
 
-              const place = tellApart(account, limits.value, (id) =>
-                groupName("machine", id, names),
-              );
+              const place = tellApart(account, limits, (id) => groupName("machine", id, names));
 
               const details = [
                 plan === null ? null : describePlan(plan),

@@ -45,7 +45,7 @@ const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Ty
 
   const follow = (locator: Locator.Locator) => go(String(play.root.get(locator).attrs?.href));
 
-  const pass = (time: "300 millis" | "5 seconds") =>
+  const pass = (time: "300 millis" | "5 seconds" | "30 seconds") =>
     TestClock.adjust(time).pipe(Effect.andThen(TestHost.settle));
 
   const address = () => history.entries().at(-1);
@@ -206,6 +206,59 @@ test(
       assert(play.root.query(Locator.text("The hub refused this request.")));
       yield* play.expect(link(/Which pump/)).toBeAbsent();
       yield* play.expect(searchBox).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a list that couldn't refresh stays on the page, says so and catches up by itself",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* hub.interrupt;
+      yield* pass("30 seconds");
+      assert(play.root.query(Locator.text("Couldn’t refresh the session list.")));
+      yield* play.expect(link(/Print a lid/)).toExist();
+
+      yield* hub.recover;
+      yield* pass("30 seconds");
+      assert.equal(play.root.query(Locator.text("Couldn’t refresh")), undefined);
+      yield* play.expect(link(/Print a lid/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session stays readable when it can't refresh, and Try again catches up",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(reader());
+      yield* hub.interrupt;
+      yield* pass("30 seconds");
+      assert(play.root.query(Locator.text("Couldn’t refresh this session.")));
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+
+      yield* hub.recover;
+      yield* play.click(button("Try again"));
+      yield* play.expect(Locator.text("Couldn’t refresh")).toBeAbsent();
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session that grew loads its conversation again without asking for its outline twice",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      const before = hub.requests.length;
+      yield* hub.addEvent;
+      yield* pass("30 seconds");
+
+      const tags = hub.requests.slice(before).map(({ tag }) => tag);
+      assert.equal(tags.filter((tag) => tag === "Outline").length, 1);
+      assert.equal(tags.filter((tag) => tag === "Conversation").length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

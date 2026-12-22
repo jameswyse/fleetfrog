@@ -5,11 +5,13 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { plural } from "#/ui/plural.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
@@ -25,6 +27,7 @@ import {
   ListSessions,
   ReadConversation,
   ReadOutline,
+  refreshConversation,
   refreshReader,
   refreshSessions,
   SearchText,
@@ -34,6 +37,7 @@ import { incompleteNote, projectLabel } from "./sessionRow.ts";
 import { agentNames, instant, machineName, projectOf, sessionTitle } from "./sessionsView.ts";
 import { anchorOf, promptAt, sessionTurns, startFor } from "./sessionTurns.ts";
 
+import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { ConversationPage } from "@fleetfrog/protocol/domain/history";
 
 export const SessionRoute = AppRoute.subset(["Session"]);
@@ -88,12 +92,8 @@ function loadedPlace(conversation: Conversation | null, start: number | null, at
   return next === null || at < next ? (anchorOf(sessionTurns(items), at) ?? null) : null;
 }
 
-function valueOf<A>(result: AsyncResult.AsyncResult<A, unknown>) {
-  return AsyncResult.isSuccess(result) ? result.value : null;
-}
-
-function settledValue<A>(result: AsyncResult.AsyncResult<A, unknown>) {
-  return result.waiting ? null : valueOf(result);
+function settledValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
+  return result.waiting ? null : loadedValue(result);
 }
 
 function describeMatches({
@@ -188,7 +188,7 @@ export const SessionReader = Html.component({
       route.search.at === previous.route.search.at ? undefined : Message.ChangedPlace(),
     update: {
       Outlined: ($, { events }) => {
-        const outline = valueOf($.queries.outline);
+        const outline = loadedValue($.queries.outline);
         const { at } = $.props.route.search;
         const { start, events: known } = $.model;
 
@@ -201,7 +201,9 @@ export const SessionReader = Html.component({
           return at === undefined ? next.run(focusHeading) : next;
         }
 
-        return known === events ? next : next.run(refreshReader.make({}));
+        return known === events && !AsyncResult.isFailure($.queries.conversation)
+          ? next
+          : next.run(refreshConversation.make({}));
       },
       Loaded: ($) => {
         const { at } = $.props.route.search;
@@ -241,7 +243,7 @@ export const SessionReader = Html.component({
           return $.evolve({ locating: false }).run(...show(place, $.model));
         }
 
-        const outline = valueOf($.queries.outline);
+        const outline = loadedValue($.queries.outline);
         const start = outline && startFor(outline.prompts, at);
         const next = $.evolve({ start, locating: true });
 
@@ -280,14 +282,16 @@ export const SessionReader = Html.component({
     },
     view: (h, { start, listed, notice }) => {
       const { owner, purges, route, overview, text } = h.props;
-      const { conversation, found, sessions, projects } = h.queries;
+      const { sessions, projects } = h.queries;
+      const outlined = keepLoaded(h.queries.outline);
+      const conversation = keepLoaded(h.queries.conversation);
+      const found = keepLoaded(h.queries.found);
       const id = route.params.session;
       const { at } = route.search;
       const back = AppRoute.print(overview);
       const phrase = Redacted.value(text).trim();
-      const outline = valueOf(h.queries.outline);
-
-      const failure = failureOf(h.queries.outline, conversation);
+      const outline = loadedValue(outlined);
+      const failure = failureOf(outlined, conversation);
 
       const backLink = h.a
         .attrs({ href: back, "aria-label": "All sessions", title: "All sessions" })
@@ -540,6 +544,12 @@ export const SessionReader = Html.component({
             .attr("role", "status")
             .class("text-ink-muted empty:sr-only")
             .children(notice),
+          RefreshNotice(h, {
+            subject: "this session",
+            results: [h.queries.outline, h.queries.conversation, h.queries.found],
+            onRetry: Message.Retried(),
+            ...(phrase !== "" && { className: "max-md:mb-14" }),
+          }),
           phrase !== "" &&
             h.div
               .key("found")

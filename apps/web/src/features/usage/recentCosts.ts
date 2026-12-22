@@ -1,8 +1,10 @@
-import { Option } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { amountOf, chartUsage, defaultRange, groupKey } from "./usageView.ts";
 
+import type { AsyncResult } from "effect/reactivity";
+
+import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import type { Amount, UsagePeriod } from "./usageView.ts";
@@ -21,7 +23,7 @@ export interface RecentCosts {
 }
 
 export function recentUsage(owner: string, by: UsageGrouping, filters: UsageFilters = {}) {
-  return { owner, attempt: 0, range: defaultRange, by, ...filters } as const;
+  return { owner, range: defaultRange, by, ...filters } as const;
 }
 
 export function usesCosts({
@@ -35,9 +37,9 @@ export function usesCosts({
 }
 
 export function recentCosts(
-  result: AsyncResult.AsyncResult<UsagePeriod, unknown>,
+  result: AsyncResult.AsyncResult<UsagePeriod, ClientError>,
 ): RecentCosts | null {
-  const period = Option.getOrNull(AsyncResult.value(result));
+  const period = loadedValue(result);
 
   if (period === null) {
     return null;

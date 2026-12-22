@@ -91,7 +91,7 @@ for (const [state, report, kept] of [
     testEffect(() =>
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
-        const { layer, usage, refuse } = yield* testSessionHub;
+        const { layer, usage, interrupt } = yield* testSessionHub;
         yield* Ref.set(usage, report);
 
         const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
@@ -101,7 +101,7 @@ for (const [state, report, kept] of [
         yield* TestHost.settle;
         assert.equal(play.root.query(Locator.text(unavailable)), undefined);
 
-        yield* refuse;
+        yield* interrupt;
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
         assert(play.root.query(Locator.and(HtmlLocator.role("status"), Locator.text(unavailable))));
