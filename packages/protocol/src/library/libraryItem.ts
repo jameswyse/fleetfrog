@@ -1,0 +1,309 @@
+import { Predicate, Schema } from "effect";
+
+import { Count } from "../domain/count.ts";
+import { HistoryTool, SessionId } from "../domain/history.ts";
+import { MachineId } from "../domain/machine.ts";
+import { UploadedImage } from "../domain/uploadedImage.ts";
+import { Id } from "../projects/projectFields.ts";
+import { FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
+
+const text = (limit: number) =>
+  Schema.Trim.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(limit),
+    Schema.makeFilter((value) => value.isWellFormed() && !value.includes("\0")),
+  );
+
+const Version = Schema.Int.check(Schema.isGreaterThan(0));
+const Title = text(240);
+const Project = Schema.NullOr(Id);
+const Instant = Schema.String.check(Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))));
+
+const chosen = <Item extends Schema.Top>(item: Item, most: number) =>
+  Schema.optionalKey(Schema.NonEmptyArray(item).check(Schema.isMaxLength(most)));
+
+const found = {
+  text: Schema.optionalKey(text(200)),
+  from: Schema.optionalKey(Instant),
+  to: Schema.optionalKey(Instant),
+};
+
+export const LibraryFilter = Schema.Struct({
+  ...found,
+  projects: chosen(Project, 2000),
+  machines: chosen(Schema.NullOr(MachineId), 256),
+  kinds: chosen(LibraryKind, LibraryKind.literals.length),
+});
+export type LibraryFilter = typeof LibraryFilter.Type;
+
+export const LibrarySort = Schema.Struct({
+  by: Schema.Literals(["saved", "title", "size", "files"]),
+  descending: Schema.Boolean,
+});
+export type LibrarySort = typeof LibrarySort.Type;
+
+export const LibraryCursor = Schema.Struct({
+  key: Schema.Union([Schema.String.check(Schema.isMaxLength(240)), Count]),
+  item: Id,
+});
+
+const continuesSort = Schema.makeFilter(
+  ({ sort, after }: { sort: LibrarySort; after?: typeof LibraryCursor.Type }) =>
+    after === undefined || Predicate.isString(after.key) === (sort.by === "title"),
+);
+
+export const LibraryRead = {
+  Items: Schema.Struct({
+    ...LibraryFilter.fields,
+    sort: LibrarySort,
+    after: Schema.optionalKey(LibraryCursor),
+  }).check(continuesSort),
+  Counts: Schema.Struct(found),
+  Item: Schema.Struct({ item: Id, version: Schema.optionalKey(Version) }),
+  Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, item: Id }),
+};
+export type LibraryRead = {
+  [Name in keyof typeof LibraryRead]: (typeof LibraryRead)[Name]["Type"];
+};
+
+const Source = Schema.NullOr(
+  Schema.Struct({
+    session: SessionId,
+    title: Schema.NullOr(Schema.String),
+    tool: HistoryTool,
+    machine: Schema.String,
+  }),
+);
+
+const Result = Schema.Struct({ record: Id, title: Schema.String, confirmed: Schema.Boolean });
+
+const savedVersion = {
+  version: Version,
+  kind: LibraryKind,
+  savedAt: Schema.String,
+  savedBy: Schema.NullOr(Id),
+  source: Source,
+  size: Count,
+  files: Count,
+  filesMissing: Schema.Boolean,
+};
+
+export const LibraryListing = Schema.Struct({
+  item: Id,
+  title: Title,
+  project: Project,
+  ...savedVersion,
+  lead: LibraryFile,
+  excerpt: Schema.NullOr(Schema.String),
+  preview: Schema.Boolean,
+  result: Schema.NullOr(Result),
+});
+export type LibraryListing = typeof LibraryListing.Type;
+
+export const LibraryPage = Schema.Struct({
+  items: Schema.Array(LibraryListing),
+  next: Schema.NullOr(LibraryCursor),
+});
+
+export const LibraryCounts = Schema.Array(
+  Schema.Struct({
+    kind: LibraryKind,
+    project: Project,
+    machine: Schema.NullOr(Schema.String),
+    items: Count,
+  }),
+);
+
+export const LibraryItem = Schema.Struct({
+  item: Id,
+  title: Title,
+  project: Project,
+  createdAt: Schema.String,
+  size: Count,
+  trashedAt: Schema.NullOr(Schema.String),
+  versions: Schema.NonEmptyArray(Schema.Struct({ ...savedVersion, results: Schema.Array(Result) })),
+  shown: Schema.Struct({
+    version: Version,
+    lead: LibraryFile,
+    files: Schema.NonEmptyArray(
+      Schema.Struct({ ...LibraryFile.fields, sha256: Schema.String, missing: Schema.Boolean }),
+    ),
+    preview: Schema.Boolean,
+  }),
+});
+export type LibraryItem = typeof LibraryItem.Type;
+
+export const LibraryNeighbours = Schema.Struct({
+  previous: Schema.NullOr(Id),
+  next: Schema.NullOr(Id),
+  position: Schema.NullOr(Count),
+  total: Count,
+});
+
+export const LibrarySave = Schema.Struct({
+  save: Id,
+  to: Schema.TaggedUnion({
+    New: { title: Title, project: Project },
+    Version: { item: Id, expectedVersion: Version, title: Schema.optionalKey(Title) },
+  }),
+  kind: Schema.optionalKey(LibraryKind),
+  files: FilesToSave,
+});
+export type LibrarySave = typeof LibrarySave.Type;
+
+export const LibrarySaveProgress = Schema.TaggedUnion({
+  Uploading: {
+    save: Id,
+    item: Id,
+    address: Schema.String,
+    expiresAt: Schema.String,
+    waiting: Schema.Array(LibraryFile.fields.path),
+  },
+  Saved: { save: Id, item: Id, version: Version },
+});
+export type LibrarySaveProgress = typeof LibrarySaveProgress.Type;
+
+export const LibraryEdit = Schema.Struct({
+  item: Id,
+  title: Schema.optionalKey(Title),
+  project: Schema.optionalKey(Project),
+});
+
+export const LibraryTarget = Schema.Struct({ item: Id, version: Schema.NullOr(Version) });
+export type LibraryTarget = typeof LibraryTarget.Type;
+
+export const maximumPreviewBytes = 128 * 1024;
+export const LibraryPreview = Schema.Struct({ item: Id, version: Version, image: UploadedImage });
+
+export const LibraryTrash = Schema.Array(
+  Schema.Struct({
+    ...LibraryTarget.fields,
+    title: Title,
+    kind: LibraryKind,
+    project: Project,
+    size: Count,
+    versions: Count,
+    trashedAt: Schema.String,
+    erasedAfter: Schema.String,
+  }),
+);
+
+export const MissingLibraryFiles = Schema.Array(
+  Schema.Struct({
+    item: Id,
+    title: Title,
+    version: Version,
+    paths: Schema.NonEmptyArray(LibraryFile.fields.path),
+  }),
+);
+
+export const maximumFileBytes = {
+  default: 2_000_000_000,
+  lowest: 1_000_000,
+  highest: 1_000_000_000_000,
+};
+
+export const LibrarySettings = Schema.Struct({
+  maximumFileBytes: Schema.Int.check(
+    Schema.isBetween({ minimum: maximumFileBytes.lowest, maximum: maximumFileBytes.highest }),
+  ),
+});
+export type LibrarySettings = typeof LibrarySettings.Type;
+
+export const defaultLibrarySettings: LibrarySettings = {
+  maximumFileBytes: maximumFileBytes.default,
+};
+
+export const FilesUnavailable = Schema.Literals([
+  "NotFound",
+  "AnotherLibrary",
+  "NotResponding",
+  "Unreadable",
+]);
+export type FilesUnavailable = typeof FilesUnavailable.Type;
+
+export const LibraryStatus = Schema.Struct({
+  unavailable: Schema.NullOr(FilesUnavailable),
+  ...LibrarySettings.fields,
+});
+
+export const LibraryUsage = Schema.Struct({
+  ...LibraryStatus.fields,
+  used: Count,
+  free: Schema.NullOr(Count),
+});
+
+export class LibraryItemMissing extends Schema.TaggedError<
+  LibraryItemMissing,
+  { readonly brand: unique symbol }
+>()("LibraryItemMissing", {}) {}
+
+export class LibraryVersionMissing extends Schema.TaggedError<
+  LibraryVersionMissing,
+  { readonly brand: unique symbol }
+>()("LibraryVersionMissing", {}) {}
+
+export class LibraryVersionOutOfDate extends Schema.TaggedError<
+  LibraryVersionOutOfDate,
+  { readonly brand: unique symbol }
+>()("LibraryVersionOutOfDate", { latest: Version }) {}
+
+export class LibraryOnlyVersion extends Schema.TaggedError<
+  LibraryOnlyVersion,
+  { readonly brand: unique symbol }
+>()("LibraryOnlyVersion", {}) {}
+
+export class LibraryPreviewRefused extends Schema.TaggedError<
+  LibraryPreviewRefused,
+  { readonly brand: unique symbol }
+>()("LibraryPreviewRefused", {}) {}
+
+export class LibraryFileTooLarge extends Schema.TaggedError<
+  LibraryFileTooLarge,
+  { readonly brand: unique symbol }
+>()("LibraryFileTooLarge", { path: LibraryFile.fields.path, size: Count, limit: Count }) {}
+
+export class LibraryChecksumNeeded extends Schema.TaggedError<
+  LibraryChecksumNeeded,
+  { readonly brand: unique symbol }
+>()("LibraryChecksumNeeded", { path: LibraryFile.fields.path }) {}
+
+export class LibraryFull extends Schema.TaggedError<
+  LibraryFull,
+  { readonly brand: unique symbol }
+>()("LibraryFull", {}) {}
+
+export class LibraryUnavailable extends Schema.TaggedError<
+  LibraryUnavailable,
+  { readonly brand: unique symbol }
+>()("LibraryUnavailable", { reason: FilesUnavailable }) {}
+
+export class LibraryUploadClosed extends Schema.TaggedError<
+  LibraryUploadClosed,
+  { readonly brand: unique symbol }
+>()("LibraryUploadClosed", {}) {}
+
+export class LibraryUploadDamaged extends Schema.TaggedError<
+  LibraryUploadDamaged,
+  { readonly brand: unique symbol }
+>()("LibraryUploadDamaged", { path: LibraryFile.fields.path }) {}
+
+export const LibraryUploadError = Schema.Union([
+  LibraryFull,
+  LibraryItemMissing,
+  LibraryUnavailable,
+  LibraryUploadClosed,
+  LibraryUploadDamaged,
+  LibraryVersionOutOfDate,
+]);
+export type LibraryUploadError = typeof LibraryUploadError.Type;
+
+export const libraryFilesPath = "/library-files";
+export const libraryUploadsPath = "/library-uploads";
+export const libraryPreviewsPath = "/library-previews";
+
+export const libraryFileAddress = (item: string, version: number, path: string) =>
+  `${libraryFilesPath}/${item}/${version}/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+export const libraryPreviewAddress = (item: string, version: number) =>
+  `${libraryPreviewsPath}/${item}/${version}`;

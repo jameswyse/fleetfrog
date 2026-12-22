@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { Config, Context, Layer, Schema } from "effect";
 
 const WebSocketUrl = Schema.String.check(
@@ -14,6 +16,7 @@ export class HubConfig extends Context.Service<
   HubConfig,
   {
     readonly dataDirectory: string;
+    readonly libraryDirectory: string;
     readonly host: string | null;
     readonly dashboardPort: number;
     readonly agentPort: number;
@@ -30,6 +33,9 @@ export class HubConfig extends Context.Service<
   static readonly layer = Layer.effect(this)(
     Config.all({
       dataDirectory: Config.String("FLEETFROG_DATA_DIR").pipe(Config.withDefault("data")),
+      libraryDirectory: Config.NonEmptyString("FLEETFROG_LIBRARY_DIR").pipe(
+        Config.withDefault(null),
+      ),
       host: Config.NonEmptyString("FLEETFROG_HOST").pipe(Config.withDefault(null)),
       dashboardPort: Config.Port("FLEETFROG_DASHBOARD_PORT").pipe(Config.withDefault(7420)),
       agentPort: Config.Port("FLEETFROG_AGENT_PORT").pipe(Config.withDefault(7421)),
@@ -50,9 +56,11 @@ export class HubConfig extends Context.Service<
       ),
       demo: Config.Boolean("FLEETFROG_DEMO").pipe(Config.withDefault(false)),
     }).pipe(
-      Config.map((config) =>
-        config.demo ? { ...config, projects: "memory", authModeOverride: null } : config,
-      ),
+      Config.map((config) => ({
+        ...config,
+        libraryDirectory: config.libraryDirectory ?? path.join(config.dataDirectory, "library"),
+        ...(config.demo && { projects: "memory" as const, authModeOverride: null }),
+      })),
     ),
   );
 }
