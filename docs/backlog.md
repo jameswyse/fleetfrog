@@ -91,6 +91,15 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 
+## Integrations
+
+Sources beyond the files agents write, to fill in what those files leave out. Look at them together, because each needs an account or a token, and the same answers about where credentials live, who can see the result and how it's matched to a session, project or machine.
+
+- **Provider accounts.** Usage and billing from OpenAI, Anthropic, xAI and Fireworks, to compare the estimated cost with what was charged and to cover work done away from a paired machine. These report totals by day, key or model, so they can't all be tied to a session.
+- **Cursor's agent.** T3 Code calls it Grok Build. Its local transcripts hold text and tool inputs, without models, tokens or message times, and sessions run through T3 Code leave only a short description. Its usage is in the Cursor account.
+- **T3 Code.** Thread titles, and which thread started another, through its MCP server or command line. Never its database.
+- **Jev.** Its API could label or summarise sessions, beside the uses under [Tidying with Jev](#tidying-with-jev).
+
 ## Networking and platforms
 
 - **Windows**, maybe.
