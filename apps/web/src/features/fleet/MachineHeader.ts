@@ -25,11 +25,9 @@ const Events = UiSchema.TaggedEnum({ RequestedRemoval: {} });
 
 const Message = UiSchema.TaggedEnum({
   RequestedRescan: {},
-  StartedRescan: {},
-  FailedRescan: { message: Schema.String },
   ToggledMenu: { open: Schema.Boolean },
   CopiedSshCommand: { command: Schema.String },
-  FinishedCopy: { notice: Notice },
+  Reported: { notice: Notice },
   RequestedRemoval: {},
   ClosedMenuForRemoval: {},
   SavedIcon: { state: SaveState },
@@ -53,13 +51,17 @@ class Rescan extends Command.Service<Rescan>()("web/Rescan", {
             .pipe(
               Effect.match({
                 onFailure: (error) =>
-                  Message.FailedRescan({
-                    message:
-                      error._tag === "HubRequestUnconfirmed"
-                        ? error.message
-                        : "Couldn't start a rescan. " + error.message,
+                  Message.Reported({
+                    notice: {
+                      text:
+                        error._tag === "HubRequestUnconfirmed"
+                          ? error.message
+                          : "Couldn't start a rescan. " + error.message,
+                      failed: true,
+                    },
                   }),
-                onSuccess: () => Message.StartedRescan(),
+                onSuccess: () =>
+                  Message.Reported({ notice: { text: "Rescan requested.", failed: false } }),
               }),
             ),
     ),
@@ -73,9 +75,9 @@ const copySshCommand = Command.make(
     Effect.tryPromise(() => navigator.clipboard.writeText(command)).pipe(
       Effect.match({
         onSuccess: () =>
-          Message.FinishedCopy({ notice: { text: `Copied "${command}".`, failed: false } }),
+          Message.Reported({ notice: { text: `Copied "${command}".`, failed: false } }),
         onFailure: () =>
-          Message.FinishedCopy({
+          Message.Reported({
             notice: { text: `Couldn't copy. To connect, run ${command}`, failed: true },
           }),
       }),
@@ -125,12 +127,10 @@ export const MachineHeader = Html.component({
     update: {
       RequestedRescan: ($) =>
         $.evolve({ notice: null }).run(Rescan.make({ machineId: $.props.machine.id })),
-      StartedRescan: ($) => $.evolve({ notice: { text: "Rescan requested.", failed: false } }),
-      FailedRescan: ($, { message }) => $.evolve({ notice: { text: message, failed: true } }),
       ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
       CopiedSshCommand: ($, { command }) =>
         $.evolve({ menu: false, notice: null }).run(copySshCommand.make({ command })),
-      FinishedCopy: ($, { notice }) => $.evolve({ notice }),
+      Reported: ($, { notice }) => $.evolve({ notice }),
       RequestedRemoval: ($) =>
         $.evolve({ menu: false }).run(
           HtmlCommand.focus(moreActions, () => Message.ClosedMenuForRemoval()),

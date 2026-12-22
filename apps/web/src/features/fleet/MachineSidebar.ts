@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -33,17 +33,24 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-const revealWhenCurrent = Mount.make(
-  "RevealWhenCurrent",
-  { args: { current: Schema.Boolean } },
-  (row: HTMLElement, { current }) =>
-    Effect.sync(() => {
-      if (current) {
-        row.scrollIntoView({ block: "nearest" });
-      }
-
-      return Component.noop;
-    }),
+const revealOpenMachine = Mount.make(
+  "RevealOpenMachine",
+  {
+    args: {
+      machineId: Schema.NullOr(MachineId),
+      loaded: Schema.Boolean,
+      listed: Schema.Boolean,
+    },
+  },
+  (list: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.runForEach(() =>
+        Effect.sync(() =>
+          list.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" }),
+        ),
+      ),
+      Effect.as(Component.noop),
+    ),
 );
 
 const searchRef = Html.ref("Sidebar search", "input");
@@ -82,61 +89,58 @@ function machineLink(
 ) {
   const { machine, name, online, diskNearlyFull } = described;
 
-  return h.li
-    .key(machine.id)
-    .onMount(revealWhenCurrent({ current }))
-    .children(
-      h.a
-        .attrs({
-          href: AppRoute.Machine.href({
-            params: { machineId: machine.id },
-            search: tab === undefined ? {} : { tab },
-          }),
-          "aria-current": current ? "page" : undefined,
-          "aria-label": name,
-          "aria-describedby": "sidebar-" + machine.id,
-        })
-        .class(
-          "block rounded-lg px-2.5 py-2 ring-inset focus-visible:-outline-offset-2 " +
-            (current ? "bg-accent-soft ring-[1.5px] ring-accent" : "hover:bg-ink/6"),
-        )
-        .children(
-          h.span.class("flex items-center gap-2.5").children(
-            h.span
-              .class("shared-element")
-              .onMount(sharedElement({ name: "machine-art-" + machine.id }))
-              .children(
-                MachineArt(h, {
-                  key: "art",
-                  machine,
-                  className: "w-8.5 " + (online ? "" : "grayscale"),
-                }),
-              ),
-            h.span
-              .class(
-                "shared-element min-w-0 truncate font-semibold " + (online ? "" : "text-ink-muted"),
-              )
-              .onMount(sharedElement({ name: "machine-name-" + machine.id }))
-              .children(name),
-            h.span
-              .class("ms-auto shrink-0")
-              .children(
-                diskNearlyFull
-                  ? Icon(h, TriangleAlert, "size-3.75 text-danger")
-                  : online
-                    ? h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean")
-                    : h.span.class("text-xs text-ink-muted").children("Offline"),
-              ),
-          ),
+  return h.li.key(machine.id).children(
+    h.a
+      .attrs({
+        href: AppRoute.Machine.href({
+          params: { machineId: machine.id },
+          search: tab === undefined ? {} : { tab },
+        }),
+        "aria-current": current ? "page" : undefined,
+        "aria-label": name,
+        "aria-describedby": "sidebar-" + machine.id,
+      })
+      .class(
+        "block rounded-lg px-2.5 py-2 ring-inset focus-visible:-outline-offset-2 " +
+          (current ? "bg-accent-soft ring-[1.5px] ring-accent" : "hover:bg-ink/6"),
+      )
+      .children(
+        h.span.class("flex items-center gap-2.5").children(
           h.span
-            .attr("id", "sidebar-" + machine.id)
+            .class("shared-element")
+            .onMount(sharedElement({ name: "machine-art-" + machine.id }))
             .children(
-              h.span.class("sr-only").children(online ? "Online, " : "Offline"),
-              diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
-              online && gauges(h, described),
+              MachineArt(h, {
+                key: "art",
+                machine,
+                className: "w-8.5 " + (online ? "" : "grayscale"),
+              }),
+            ),
+          h.span
+            .class(
+              "shared-element min-w-0 truncate font-semibold " + (online ? "" : "text-ink-muted"),
+            )
+            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
+            .children(name),
+          h.span
+            .class("ms-auto shrink-0")
+            .children(
+              diskNearlyFull
+                ? Icon(h, TriangleAlert, "size-3.75 text-danger")
+                : online
+                  ? h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean")
+                  : h.span.class("text-xs text-ink-muted").children("Offline"),
             ),
         ),
-    );
+        h.span
+          .attr("id", "sidebar-" + machine.id)
+          .children(
+            h.span.class("sr-only").children(online ? "Online, " : "Offline"),
+            diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
+            online && gauges(h, described),
+          ),
+      ),
+  );
 }
 
 export const MachineSidebar = Html.component({
@@ -249,6 +253,7 @@ export const MachineSidebar = Html.component({
           "relative max-h-72 space-y-px overflow-y-auto overscroll-contain pb-4 md:max-h-[calc(100dvh-11.8rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.8rem)] " +
             (listed ? "" : "max-md:hidden"),
         )
+        .onMount(revealOpenMachine({ machineId, loaded: fleet !== null, listed }))
         .children(
           h.p
             .attr("role", "status")
