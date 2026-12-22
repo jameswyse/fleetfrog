@@ -1,12 +1,12 @@
 # Decisions and results
 
-Proposal, 23/12/2026. Nothing here is built. It answers the "Outcomes" question in the [plan](next.md), and needs a yes, a no or a change to each of the [questions](#questions) before any code.
+Agreed on 23/12/2026. It answers the "Outcomes" question in the [plan](next.md). The [first step](#first-step) is being built, and the rest waits for a trial.
 
 ## What you get
 
 A project opens on where it stands: the latest results, the decisions still in force and the questions nobody has answered. An agent that starts work on another machine reads the same list first, so it uses the lid that fitted instead of the newest one.
 
-FleetFrog already holds the sessions where all of this was said. What it can't tell is which sentence mattered, so somebody has to mark it. The proposal is that agents do the marking as they work, and you confirm the few results that only you can judge.
+FleetFrog already holds the sessions where all of this was said. What it can't tell is which sentence mattered, so somebody has to mark it. Agents do the marking as they work, and you confirm the few results that only you can judge.
 
 ## What gets recorded
 
@@ -59,8 +59,8 @@ A client limited to some projects sees only their records. A link to a session f
 
 Questions, the check evidence and marks in the session reader come after a trial shows that agents record useful things.
 
-## Questions
+## Decided
 
-1. **Should agents record without asking you?** I suggest yes, for any client that can edit the project. Asking each time defeats the purpose, and you can delete a bad record.
-2. **Should you confirm only results?** I suggest yes. A decision is in force until another replaces it, so confirming it adds nothing.
-3. **Is "Where it stands" the right heading for the project page?** It holds decisions, results and questions. "Decisions and results" is plainer but leaves out the questions.
+1. **Agents record without asking you**, for any client that can edit the project. Asking each time defeats the purpose, and you can delete a bad record.
+2. **You confirm only results.** A decision is in force until another replaces it, so confirming it adds nothing.
+3. **"Where it stands" is the heading on the project page.** It holds decisions and results now, and questions later.
