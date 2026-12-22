@@ -1,3 +1,5 @@
+import { checkout, retries, resend } from "./demoRecords.ts";
+
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
@@ -77,6 +79,8 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
             command: "git push -u origin fix/webhook-retries",
             output: "branch 'fix/webhook-retries' set up to track 'origin/fix/webhook-retries'.",
           },
+          retries.step,
+          resend.step,
         ],
         reply:
           "I added tests for one second before the limit, exactly at it and one second after. The pull request is open as #1284, **Cap webhook retries at 24 hours**.",
@@ -123,6 +127,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
             command: "pnpm test src/checkout",
             output: " ✓ src/checkout/CheckoutPage.test.tsx (9)",
           },
+          checkout.step,
         ],
         reply:
           "Each field is checked when you leave it, and again when you continue. An empty field you haven't touched doesn't show an error until you try to continue.",
