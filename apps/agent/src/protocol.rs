@@ -845,7 +845,6 @@ pub struct Configuration {
     pub schedule: AgentSchedule,
     #[serde(deserialize_with = "Option::deserialize")]
     pub archive_folder: Option<String>,
-    #[serde(default)]
     pub collect_sessions: Vec<HistoryTool>,
 }
 
@@ -967,7 +966,7 @@ mod tests {
 
         let configure: HubCommand = serde_json::from_value(json!({
             "_tag": "Configure",
-            "discoveryRoots": ["~/Projects"], "archiveFolder":null,
+            "discoveryRoots": ["~/Projects"], "archiveFolder":null, "collectSessions":["codex"],
             "schedule": {"statusSeconds": 30, "discoverySeconds": 1800, "githubSeconds": 900}
         }))
         .unwrap();
@@ -975,7 +974,7 @@ mod tests {
         match configure {
             HubCommand::Configure(configuration) => {
                 assert_eq!(configuration.archive_folder, None);
-                assert!(configuration.collect_sessions.is_empty());
+                assert_eq!(configuration.collect_sessions, [HistoryTool::Codex]);
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -1217,4 +1216,4 @@ impl AgentRequest {
 }
 
 #[cfg(test)]
-mod wire_fixtures;
+pub(crate) mod wire_fixtures;

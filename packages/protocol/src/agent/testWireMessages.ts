@@ -408,6 +408,38 @@ const origins = [
   },
 ];
 
+const recorded = { at: "2026-12-20T00:00:00.000Z", model: "example", turn: "turn_one" };
+const usage = { ...recorded, kind: "usage", request: "request_one", last: null, total: null };
+const tokens = { input: 40, output: 20, cached: 10, reasoning: 5, cacheWrite: 6 };
+
+const events = [
+  ...["session", "context", "user", "assistant", "developer", "system"].map((kind) => ({
+    ...recorded,
+    kind,
+    body: "fixture",
+  })),
+  { ...recorded, kind: "call", call: "call_one", name: "exec_command", body: "{}" },
+  { ...recorded, kind: "result", call: "call_one", body: "fixture" },
+  { ...recorded, kind: "gap" },
+  { ...recorded, kind: "notice" },
+  { ...usage, speed: "standard", last: tokens, total: tokens },
+  { ...usage, speed: "ultrafast", last: tokens, total: tokens },
+  {
+    ...usage,
+    speed: "fast",
+    claude: {
+      message: "message_one",
+      uncached: 3,
+      cached: 6,
+      cacheWrite: 7,
+      cacheWriteHour: 5,
+      output: 9,
+      reasoning: 0,
+      advisor: 1,
+    },
+  },
+];
+
 const replies = (position: WireFields) => [
   tag("Position", { position }),
   tag("Position", { position: checkpoint }),
@@ -533,9 +565,9 @@ export const wireMessages = {
       ),
       tag("Continue", {
         ...key,
-        target: 2,
+        target: 1 + events.length,
         position: checkpoint,
-        pieces: ['{"at":null,"body":"fixture","kind":"user","model":null,"turn":null}\n'],
+        pieces: events.map((event) => JSON.stringify(event) + "\n"),
       }),
     ]),
     replies(complete),

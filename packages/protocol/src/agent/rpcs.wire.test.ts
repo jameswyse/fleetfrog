@@ -2,6 +2,7 @@ import { Array, Predicate, Schema, SchemaAST } from "effect";
 import { Rpc } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
+import { Event } from "../domain/history.ts";
 import { PairingRpcs } from "../pairing/rpcs.ts";
 import { HistoryBatch, HistoryKeys } from "./history.ts";
 import { AgentRpcs, HubCommand } from "./rpcs.ts";
@@ -138,6 +139,14 @@ for (const [tag, rpc] of rpcs) {
   });
 }
 
+test("a history batch carries every kind of session event", () => {
+  const pieces = Schema.decodeUnknownSync(
+    Schema.Array(Schema.Struct({ pieces: Schema.Array(Schema.fromJsonString(Schema.Json)) })),
+  )(fixtures.HistoryBatch?.payload).flatMap((batch) => batch.pieces);
+
+  checkMessages("session event", Event, pieces);
+});
+
 function requireFields(
   schema: Schema.Codec<unknown, unknown>,
   messages: readonly Schema.Json[],
@@ -177,6 +186,7 @@ test("commands require explicit targets and permissions", () => {
   assert(commands);
   requireFields(HubCommand, commands, [
     "archiveFolder",
+    "collectSessions",
     "worktree",
     "stashChanges",
     "discardChanges",

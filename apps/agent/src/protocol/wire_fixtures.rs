@@ -9,15 +9,15 @@ use std::process::Command;
 use std::sync::LazyLock;
 
 #[derive(Deserialize)]
-struct Examples {
-    payload: Vec<Value>,
+pub(crate) struct Examples {
+    pub(crate) payload: Vec<Value>,
     success: Vec<Value>,
     error: Vec<Value>,
     #[serde(default)]
     stream: Vec<Value>,
 }
 
-static MESSAGES: LazyLock<BTreeMap<String, Examples>> = LazyLock::new(|| {
+pub(crate) static MESSAGES: LazyLock<BTreeMap<String, Examples>> = LazyLock::new(|| {
     let output = Command::new("pnpm")
         .args([
             "--silent",
@@ -219,6 +219,8 @@ fn rust_variants_have_examples() {
     covered::<InspectionResult>(inspections, "result._tag");
     covered::<RemoteCheck>(inspections, "result.inspection.remote._tag");
     covered::<HistoryTool>(commands, "collectSessions");
+    covered::<HomeLimits>(&MESSAGES["ReportLimits"].payload, "homes._tag");
+    covered::<LimitsTurn>(&MESSAGES["ReportLimits"].success, "_tag");
     covered::<HistoryTool>(&MESSAGES["HistoryPositions"].payload, "tool");
     covered::<HistoryPositions>(&MESSAGES["HistoryPositions"].success, "_tag");
     covered::<HistoryBatch>(&MESSAGES["HistoryBatch"].payload, "_tag");
@@ -243,6 +245,7 @@ fn git_status_reports_the_wire_file_states() {
 fn commands_require_explicit_targets_and_permissions() {
     for (tag, key) in [
         ("Configure", "archiveFolder"),
+        ("Configure", "collectSessions"),
         ("Inspect", "worktree"),
         ("Switch", "stashChanges"),
         ("Switch", "discardChanges"),
