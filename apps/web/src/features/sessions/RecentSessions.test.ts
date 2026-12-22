@@ -29,18 +29,20 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { layer, requests, stored } = yield* testSessionHub;
-      const starts = [1, 2, 3, 4, 5, 6].map((n) => SessionId.make(`${idPrefix}${n}`));
+      const active = [1, 2, 3, 4, 5, 6].map((n) => SessionId.make(`${idPrefix}${n}`));
 
       yield* Ref.set(
         stored,
-        starts.map((session, index) =>
-          listed({
-            session,
-            title: `Session ${index}`,
-            project,
-            activeAt: `2026-09-0${index === 0 ? 9 : 7 - index}T00:00:00.000Z`,
-          }),
-        ),
+        active
+          .map((session, index) =>
+            listed({
+              session,
+              title: `Session ${index}`,
+              project,
+              activeAt: `2026-09-0${7 - index}T00:00:00.000Z`,
+            }),
+          )
+          .toReversed(),
       );
 
       const play = yield* HtmlPlay.make(RecentSessions, props).pipe(
@@ -54,7 +56,7 @@ test(
         play.root.all(HtmlLocator.role("link")).map(({ attrs }) => attrs?.href),
         [
           AppRoute.Sessions.href({ search: { projects: [project] } }),
-          ...starts.slice(0, 5).map(row),
+          ...active.slice(0, 5).map(row),
         ],
       );
     }).pipe(Effect.provide(TestHost.layer())),
