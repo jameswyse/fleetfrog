@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -21,8 +19,9 @@ export const readDirectory = Effect.fn("Directory.read")(function* (owner: UserI
 
   const [row] = yield* sql`
     select directory_revision as revision,
-      coalesce((select json_agg(g order by lower(g.name)) from
-        (select id,name,color,icon,revision from directory_groups where owner=${owner}) g), '[]') as groups,
+      coalesce((select json_agg(
+          json_build_object('id',id,'name',name,'color',color,'icon',icon) order by position
+        ) from directory_groups where owner=${owner}), '[]') as groups,
       coalesce((select json_agg(a) from
         (select project_id as "projectId", group_id as "groupId",icon,revision
          from project_appearance where owner=${owner}) a), '[]') as appearances
@@ -39,53 +38,53 @@ const changeDirectory = Effect.fn("Directory.change")(function* (
 
   const [updated] =
     yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
-    and ${input._tag === "DeleteGroup" ? sql`directory_revision=${input.directoryRevision}` : sql`true`}
     returning directory_revision as revision`;
 
-  if (!updated) {
-    return yield* conflict;
-  }
-
   switch (input._tag) {
-    case "DeleteGroup": {
+    case "SaveGroup": {
+      const { group, projects } = input;
+      const { id, name } = group;
+
+      const [taken] = yield* sql`select 1 from directory_groups
+        where owner=${owner} and id<>${id} and lower(name)=lower(${name})`;
+
+      if (taken) {
+        return yield* conflict;
+      }
+
+      yield* sql`insert into directory_groups ${sql.insert({ owner, ...group })}
+        on conflict (owner,id) do update
+        set name=excluded.name,color=excluded.color,icon=excluded.icon`;
       yield* sql`update project_appearance set group_id=null,revision=revision+1
-        where owner=${owner} and group_id=${input.id}`;
-
-      const [deleted] =
-        yield* sql`delete from directory_groups where owner=${owner} and id=${input.id}
-        and revision=${input.revision} returning id`;
-
-      if (!deleted) {
-        return yield* conflict;
-      }
-
-      break;
-    }
-
-    case "CreateGroup": {
-      const { name, color, icon } = input;
-
-      const [created] = yield* sql`insert into directory_groups (owner,id,name,color,icon)
-      values (${owner},${randomUUID()},${name},${color},${icon}) on conflict do nothing returning id`;
-
-      if (!created) {
-        return yield* conflict;
-      }
+        where owner=${owner} and group_id=${id} and not project_id=any(${projects}::text[])`;
+      yield* sql`insert into project_appearance (owner,project_id,group_id)
+        select owner,project_id,${id} from projects
+        where owner=${owner} and saved is not null and project_id=any(${projects}::text[])
+        for share
+        on conflict (owner,project_id) do update
+        set group_id=excluded.group_id,revision=project_appearance.revision+1
+        where project_appearance.group_id is distinct from excluded.group_id`;
 
       break;
     }
 
-    case "EditGroup": {
-      const { name, color, icon, id, revision } = input;
+    case "ArrangeGroups": {
+      yield* sql`update directory_groups set position=arranged.position
+        from (
+          select id,row_number() over (
+            order by array_position(${input.groupIds}::text[],id),position
+          ) as position from directory_groups where owner=${owner}
+        ) arranged
+        where directory_groups.owner=${owner} and directory_groups.id=arranged.id`;
 
-      const [edited] =
-        yield* sql`update directory_groups set name=${name},color=${color},icon=${icon},revision=revision+1
-        where owner=${owner} and id=${id} and revision=${revision}
-        and not exists (select 1 from directory_groups where owner=${owner} and id<>${id} and lower(name)=lower(${name})) returning id`;
+      break;
+    }
 
-      if (!edited) {
-        return yield* conflict;
-      }
+    case "DeleteGroup": {
+      const { groupId } = input;
+      yield* sql`update project_appearance set group_id=null,revision=revision+1
+        where owner=${owner} and group_id=${groupId}`;
+      yield* sql`delete from directory_groups where owner=${owner} and id=${groupId}`;
 
       break;
     }
@@ -134,7 +133,7 @@ export const manageDirectory = Effect.fnUntraced(function* (
   { owner, write }: Owner,
   input: DirectoryChange,
 ) {
-  if (input._tag === "SetAppearance") {
+  if (input._tag === "SetAppearance" || input._tag === "SaveGroup") {
     yield* ProjectStore.use((store) => store.available);
   }
 

@@ -1,6 +1,6 @@
 import { Check } from "lucide";
 
-import { groupColors, type GroupColor } from "@fleetfrog/protocol/domain/groupColor";
+import { groupColors, type GroupColor } from "@fleetfrog/protocol/domain/group";
 
 import { Icon } from "./Icon.ts";
 

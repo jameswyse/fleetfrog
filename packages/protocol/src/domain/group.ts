@@ -13,3 +13,10 @@ export const groupColors = [
 
 export const GroupColor = Schema.Literals(groupColors);
 export type GroupColor = typeof GroupColor.Type;
+
+export const maximumGroupNameLength = 60;
+
+export const GroupName = Schema.Trim.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(maximumGroupNameLength),
+);

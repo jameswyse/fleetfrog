@@ -19,6 +19,7 @@ import { machineIcons } from "./0018_machineIcons.ts";
 import { machineGroups } from "./0019_machineGroups.ts";
 import { hideEmptyGroups } from "./0020_hideEmptyGroups.ts";
 import { machineGroupOrder } from "./0021_machineGroupOrder.ts";
+import { projectGroupOrder } from "./0022_projectGroupOrder.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -42,4 +43,5 @@ export const migrations = {
   "0019_machineGroups": machineGroups,
   "0020_hideEmptyGroups": hideEmptyGroups,
   "0021_machineGroupOrder": machineGroupOrder,
+  "0022_projectGroupOrder": projectGroupOrder,
 };

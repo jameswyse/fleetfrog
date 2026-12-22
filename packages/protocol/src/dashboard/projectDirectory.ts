@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { GroupColor } from "../domain/groupColor.ts";
+import { GroupColor, GroupName } from "../domain/group.ts";
 
 const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 const revision = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -17,15 +17,15 @@ export const DirectoryIcon = Schema.NullOr(
   ]),
 );
 
-const group = {
-  name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
+export const DirectoryGroup = Schema.Struct({
+  id,
+  name: GroupName,
   color: Schema.NullOr(GroupColor),
   icon: DirectoryIcon,
-};
+});
+export type DirectoryGroup = typeof DirectoryGroup.Type;
 
 const appearance = { projectId: id, groupId: Schema.NullOr(id), icon: DirectoryIcon, revision };
-export const DirectoryGroup = Schema.Struct({ id, ...group, revision });
-export type DirectoryGroup = typeof DirectoryGroup.Type;
 
 export const ProjectDirectory = Schema.Struct({
   revision,
@@ -35,9 +35,9 @@ export const ProjectDirectory = Schema.Struct({
 export type ProjectDirectory = typeof ProjectDirectory.Type;
 
 export const DirectoryChange = Schema.TaggedUnion({
-  CreateGroup: group,
-  EditGroup: { id, ...group, revision },
-  DeleteGroup: { id, revision, directoryRevision: revision },
+  SaveGroup: { group: DirectoryGroup, projects: Schema.Array(id) },
+  ArrangeGroups: { groupIds: Schema.Array(id) },
+  DeleteGroup: { groupId: id },
   SetAppearance: appearance,
 });
 export type DirectoryChange = typeof DirectoryChange.Type;
