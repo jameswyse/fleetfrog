@@ -3,7 +3,12 @@ import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { checkoutWith, mainGit, repository } from "../actions/testActionTargets.ts";
+import {
+  checkoutWith,
+  featureCheckout,
+  mainGit,
+  repository,
+} from "../actions/testActionTargets.ts";
 import { describeFleet, fleetSections, groupChoices, ungrouped } from "./fleetView.ts";
 import { cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
@@ -148,4 +153,33 @@ test("a repository with commits on GitHub that haven't been fetched counts as on
   });
 
   assert.equal(described?.repositories.toPull, 1);
+});
+
+test("commits waiting in a worktree count as something to push", () => {
+  const upstream = { name: "origin/feature", ahead: 2, behind: 0, gone: false };
+
+  const [described] = describeFleet({
+    ...fleet,
+    repositories: [
+      {
+        ...repository,
+        checkouts: [
+          { machineId: machine.id, checkout: checkoutWith(mainGit) },
+          {
+            machineId: machine.id,
+            checkout: {
+              ...featureCheckout,
+              status: {
+                _tag: "Read",
+                git: { ...mainGit, head: { _tag: "Branch", name: "feature", upstream } },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(described?.repositories.toPush, 1);
+  assert.equal(described?.repositories.toPull, 0);
 });

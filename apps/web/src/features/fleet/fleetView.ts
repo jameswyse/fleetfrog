@@ -65,8 +65,8 @@ function repositoryTotals(cells: ReadonlyArray<CellSummary>): RepositoryTotals {
     total: cells.length,
     problems: cells.filter(({ problem }) => problem !== null).length,
     uncommitted: cells.filter(({ changes }) => changes > 0).length,
-    toPush: cells.filter(({ ahead }) => ahead > 0).length,
-    toPull: cells.filter(({ behind, remoteMoved }) => behind > 0 || remoteMoved).length,
+    toPush: cells.filter(({ toPush }) => toPush).length,
+    toPull: cells.filter(({ toPull }) => toPull).length,
   };
 }
 

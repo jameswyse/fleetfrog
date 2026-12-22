@@ -17,6 +17,8 @@ export interface CellSummary {
   readonly ahead: number;
   readonly behind: number;
   readonly remoteMoved: boolean;
+  readonly toPush: boolean;
+  readonly toPull: boolean;
   readonly branches: number;
   readonly worktrees: number;
   readonly clones: number;
@@ -84,6 +86,8 @@ export function summariseCell(entries: ReadonlyArray<MachineCheckout>): CellSumm
     ahead: main?.ahead ?? 0,
     behind: main?.behind ?? 0,
     remoteMoved: main?.remoteMoved ?? false,
+    toPush: read.some(({ ahead }) => ahead > 0),
+    toPull: read.some(({ behind, remoteMoved }) => behind > 0 || remoteMoved),
     branches: git?.branches.total ?? 0,
     worktrees: sorted.filter((entry) => !isMain(entry)).length,
     clones: sorted.filter(isMain).length,

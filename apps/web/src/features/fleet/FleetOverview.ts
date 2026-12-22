@@ -205,12 +205,12 @@ export const FleetOverview = Html.component({
       const narrowed = search.trim() !== "" || filters.length > 0;
 
       return page.children(
-        h.div.class("group/toolbar flex flex-wrap items-center gap-2 max-sm:gap-1.5").children(
+        h.div.class("group/toolbar flex flex-wrap items-center gap-2 max-md:gap-1.5").children(
           grouping
             ? h.div
                 .key("groups")
                 .class(
-                  "relative flex-1 max-sm:min-w-27 sm:min-w-0 max-sm:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden",
+                  "relative min-w-27 flex-1 max-md:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden",
                 )
                 .onMount(
                   watchOverflow().pipe(
@@ -226,14 +226,14 @@ export const FleetOverview = Html.component({
                     onAdd: Message.OpenedEditor({ group: null }),
                   }),
                 )
-            : h.div.key("ungrouped").class("flex-1 max-sm:hidden"),
+            : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
           several && [
             SearchBox(h, {
               inputRef: searchRef,
               label: "Search machines",
               placeholder: "Search",
               value: search,
-              className: "text-base max-sm:min-w-20 max-sm:flex-1 sm:w-40 sm:text-sm xl:w-56",
+              className: "text-base max-md:min-w-20 max-md:flex-1 md:w-40 md:text-sm xl:w-56",
               onSearch: (text) => Message.Searched({ search: text }),
               onClear: Message.ClearedSearch(),
             }),
@@ -254,8 +254,7 @@ export const FleetOverview = Html.component({
             onChange: changeView,
             onReset: changeView(defaultFleetView),
           }),
-          addMachineLink(h, "max-sm:sr-only"),
-          UpdateAllAgents(h, { key: "updates", props: { fleet } }),
+          addMachineLink(h, "max-md:sr-only"),
         ),
         h.p
           .attr("role", "status")
@@ -284,6 +283,9 @@ export const FleetOverview = Html.component({
                 Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
               ),
         ),
+        h.div
+          .class("flex flex-wrap justify-end gap-2 empty:hidden")
+          .children(UpdateAllAgents(h, { key: "updates", props: { fleet } })),
         editor !== null &&
           MachineGroupEditor(h, {
             key: editor.group?.id ?? "new",

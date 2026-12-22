@@ -33,7 +33,7 @@ import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 export const newGroupRef = Html.ref("New group", "button");
 
 const toolClass = (active: boolean) =>
-  "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium max-sm:px-2.5 " +
+  "relative inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium max-md:px-2.5 " +
   (active
     ? "border-accent/50 bg-accent-soft text-accent-text"
     : "border-line bg-surface hover:bg-surface-raised");
@@ -47,7 +47,7 @@ export function addMachineLink<M>(h: Html.H<M>, labelClass = "") {
   return h.a
     .attr("href", AppRoute.Pair.href())
     .class(
-      "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 max-sm:px-2.5 text-sm font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover",
+      "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover max-md:px-2.5",
     )
     .children(Icon(h, Plus), h.span.class(labelClass).children("Add machine"));
 }
@@ -65,7 +65,7 @@ function newGroupButton<M>(h: Html.H<M>, { named, onPress }: { named: boolean; o
     .class(
       "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
     )
-    .children(Icon(h, FolderPlus), named && h.span.class("max-sm:sr-only").children("New group"));
+    .children(Icon(h, FolderPlus), named && h.span.class("max-md:sr-only").children("New group"));
 }
 
 export function GroupChoices<M>(
@@ -125,7 +125,7 @@ export function GroupChoices<M>(
         .children(
           Select(h, {
             tone: "soft",
-            className: "min-w-0 flex-1 sm:max-w-64",
+            className: "min-w-0 flex-1 md:max-w-64",
             element: h.select
               .attr("aria-label", "Show group")
               .value(key(selection))
@@ -173,11 +173,11 @@ export function FilterMenu<M>(
     triggerClass: toolClass(active),
     trigger: [
       Icon(h, ListFilter),
-      h.span.class("max-sm:hidden").children("Filter"),
+      h.span.class("max-md:hidden").children("Filter"),
       active &&
         h.span
           .class(
-            "grid min-w-4.5 place-items-center rounded-full bg-accent px-1 text-xs leading-4.5 text-accent-ink",
+            "grid min-w-4.5 place-items-center rounded-full bg-accent px-1 text-xs leading-4.5 text-accent-ink max-md:absolute max-md:-end-1.5 max-md:-top-1.5",
           )
           .children(String(filters.length)),
     ],
@@ -244,7 +244,7 @@ export function ViewMenu<M>(
     open: options.open,
     onOpenChange: options.onOpenChange,
     triggerClass: toolClass(changed),
-    trigger: [Icon(h, Settings2), h.span.class("max-sm:hidden").children("View")],
+    trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
     content: [
       h.div.class(row).children(
         h.label.attr("for", "fleet-sort").children("Sort by"),
