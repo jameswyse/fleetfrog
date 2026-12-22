@@ -30,7 +30,7 @@ Done when an agent in a fresh checkout on a second machine can name the project,
 
 Most of these change what FleetFrog is, or are hard to take back, so they need a decision and usually a concept before any code.
 
-- **Outcomes.** The vision opens a project on confirmed results, decisions and open questions, and keeps an agent's claim, a passing check and your confirmation apart. Who records them, and is it worth the effort of confirming? My suggestion is to let agents record a decision or a result against a session through MCP, and to ask you to confirm only results.
+- **Outcomes.** The vision opens a project on confirmed results, decisions and open questions, and keeps an agent's claim, a passing check and your confirmation apart. The [proposal](outcomes.md) lets agents record them through MCP and the command line, asks you to confirm only results, and ends with three questions for you.
 - **Machine charts for people who aren't admins.** Everyone can open a machine's page and see its live readings, but only admins can load the readings behind its chart, so other people always see "Unable to load the history". The README says users can see everything, so I suggest adding `ReadMachineReadings` to the RPCs that people who aren't admins can call.
 - **Library.** Versions of published files need storage, limits and deletion rules. Outcomes could link to files that stay where they are, which postpones all three.
 - **Skills.** Comparing skills across machines needs the agent to read skill folders, which widens what it collects. Start with names and content hashes.
