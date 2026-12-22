@@ -3,6 +3,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -248,9 +249,11 @@ impl World {
 
     pub fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_fleetfrog"));
+        let inherited = std::env::var_os("PATH").unwrap();
+        let paths = std::iter::once(self.path("bin")).chain(std::env::split_paths(&inherited));
         command
             .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", std::env::join_paths(paths).unwrap())
             .env("HOME", &self.home)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -321,6 +324,15 @@ impl World {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
+    }
+
+    pub fn git_never_answers_in_documents(&self) {
+        let script = r#"#!/bin/sh
+case "$(pwd)" in */Documents/*) exec sleep 40 ;; esac
+PATH="${PATH#*:}" exec git "$@"
+"#;
+        self.write("bin/git", script, 0);
+        fs::set_permissions(self.path("bin/git"), fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     pub fn repository(&self, folder: &str, remote: Option<&str>) {

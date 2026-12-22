@@ -52,7 +52,7 @@ const initialLocation = Effect.gen(function* () {
 });
 
 BrowserHost.mount(App, initialLocation, root).pipe(
-  Layer.provide([BrowserRouter.layer({ routes: AppRoute }), dashboard]),
+  Layer.provide([BrowserRouter.layer({ routes: AppRoute, restore: false }), dashboard]),
   Layer.launch,
   Effect.withTracerEnabled(false),
   Effect.runFork,

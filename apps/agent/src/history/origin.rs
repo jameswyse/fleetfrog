@@ -102,6 +102,14 @@ fn managed_worktree(folder: &str) -> Option<ManagedWorktree> {
     None
 }
 
+fn is_in_repository(folder: &Path) -> bool {
+    folder.canonicalize().is_ok_and(|folder| {
+        folder
+            .ancestors()
+            .any(|parent| parent.join(".git").exists())
+    })
+}
+
 #[derive(Clone)]
 enum Siblings {
     None,
@@ -174,9 +182,13 @@ impl Repositories {
 
     async fn find(&mut self, folder: &str) -> Option<RepositoryIdentity> {
         let existing = Path::new(folder).ancestors().find(|path| path.is_dir())?;
-        let inside = git::locate_checkout(existing.to_str()?)
-            .await
-            .map(|checkout| checkout.identity);
+        let inside = if is_in_repository(existing) {
+            git::locate_checkout(existing.to_str()?)
+                .await
+                .map(|checkout| checkout.identity)
+        } else {
+            None
+        };
 
         if inside.is_some() || existing == Path::new(folder) {
             return inside;
