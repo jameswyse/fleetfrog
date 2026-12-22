@@ -635,17 +635,38 @@ test("usage sorts by the row total, including sessions on other machines", () =>
     .keepPending("runs")
     .loaded("history", {
       _tag: "Usage",
-      uncounted: 0,
       cells: [
-        { repository: repository.key, machine: machine.id, cost: 6, sessions: 3, unpriced: 0 },
-        { repository: docs.key, machine: machine.id, cost: 4, sessions: 1, unpriced: 0 },
-        { repository: docs.key, machine: laptop.id, cost: 3, sessions: 2, unpriced: 0 },
+        {
+          repository: repository.key,
+          machine: machine.id,
+          cost: 6,
+          sessions: 3,
+          unpriced: 0,
+          counting: false,
+        },
+        {
+          repository: docs.key,
+          machine: machine.id,
+          cost: 4,
+          sessions: 1,
+          unpriced: 0,
+          counting: false,
+        },
+        {
+          repository: docs.key,
+          machine: laptop.id,
+          cost: 3,
+          sessions: 2,
+          unpriced: 0,
+          counting: false,
+        },
         {
           repository: repository.key,
           machine: MachineId.make(crypto.randomUUID()),
           cost: 40,
           sessions: 1,
           unpriced: 0,
+          counting: false,
         },
       ],
     });
@@ -656,15 +677,32 @@ test("usage sorts by the row total, including sessions on other machines", () =>
   assert(scene.query(Locator.text("1 session")));
 });
 
-test("a pending import does not report that the repository had no usage", () => {
+test("pending imports affect only their own machine and repository total", () => {
+  const docs = { ...repository, key: RepositoryKey.make("root:docs"), label: "docs" };
+  const laptop = { ...machine, id: MachineId.make(crypto.randomUUID()) };
+
   const scene = HtmlScene.start(RepositoryGrid, {
     ...props,
+    fleet: { ...fleet, repositories: [repository, docs], machines: [machine, laptop] },
     history: { owner: admin.id, mode: "usage" },
   })
     .keepPending("runs")
-    .loaded("history", { _tag: "Usage", cells: [], uncounted: 1 });
+    .loaded("history", {
+      _tag: "Usage",
+      cells: [
+        {
+          repository: repository.key,
+          machine: laptop.id,
+          sessions: 0,
+          cost: null,
+          unpriced: 0,
+          counting: true,
+        },
+      ],
+    });
 
-  assert.equal(scene.query(Locator.text("No usage")), undefined);
-  assert.equal(scene.query(Locator.text("$0.00")), undefined);
+  assert.equal(scene.all(Locator.text("No usage")).length, 2);
+  assert(scene.query(Locator.text("Counting…")));
+  assert(scene.query(Locator.text("$0.00")));
   assert(scene.query(Locator.text("Still counting")));
 });

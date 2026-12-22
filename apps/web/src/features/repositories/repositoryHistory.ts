@@ -61,7 +61,7 @@ export function historyGrid(
   const rows = new Map<RepositoryKey, Map<string, Cell>>();
   const ranks = new Map<RepositoryKey, number>();
   const totals = new Map<RepositoryKey, string>();
-  const counting = report?._tag === "Usage" && report.uncounted > 0;
+  const counting = report?._tag === "Usage" && report.cells.some((cell) => cell.counting);
   let omitted = false;
   const machines = new Set<string>(fleet.machines.map((machine) => machine.id));
   const repositories = new Set(fleet.repositories.map((repository) => repository.key));
@@ -82,11 +82,13 @@ export function historyGrid(
       const cells = rows.get(key);
       let value = 0;
       let unpriced = 0;
+      let sessions = 0;
 
       for (const cell of cells?.values() ?? []) {
         if ("session" in cell) {
           value = Math.max(value, instant(cell.activeAt)?.epochMilliseconds ?? 0);
         } else {
+          sessions += cell.sessions;
           value += cell.cost ?? 0;
           unpriced += cell.unpriced;
         }
@@ -96,7 +98,7 @@ export function historyGrid(
         ranks.set(key, value);
       }
 
-      if (mode === "usage" && (cells || !counting)) {
+      if (mode === "usage" && (!cells || sessions > 0)) {
         totals.set(key, amountText("cost", { value, unpriced }, "whole"));
       }
     }
@@ -112,7 +114,7 @@ export function historyGrid(
     totals,
     now: AsyncResult.isSuccess(result) ? result.timestamp : 0,
     rank: ({ key }: Repository) => -(ranks.get(key) ?? -1),
-    empty: counting ? "Counting…" : report ? empty : loading,
+    empty: report ? empty : loading,
     status: report === null ? loading : counting ? "Still counting. " : "",
   };
 }

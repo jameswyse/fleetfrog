@@ -70,6 +70,12 @@ export function HistoryCell<M>(
     ];
   }
 
+  if (cell.sessions === 0) {
+    return h.span
+      .class("inline-flex items-center gap-1 text-xs text-ink-muted")
+      .children(absent, "Counting…");
+  }
+
   const cost = cell.cost ?? 0;
 
   return [

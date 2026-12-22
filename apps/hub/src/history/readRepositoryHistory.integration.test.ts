@@ -36,6 +36,11 @@ test(
        from history_sessions cross join unnest(array['2026-05-31T13:45Z','2026-05-31T14:00Z',
          '2026-06-30T13:45Z','2026-06-30T14:00Z']::timestamptz[]) as at`;
 
+      const child = SessionId.make(randomUUID());
+
+      yield* sql`insert into history_sessions(owner,session,parent,machine,repository,active_at,chain,counted_chain)
+        values (${owner},${child},${latest},${machine},'root:abc','2026-06-08','','')`;
+
       const viewer = CurrentViewer.of({
         _tag: "SignedIn",
         userId: owner,
@@ -56,6 +61,9 @@ test(
         },
       ]);
 
+      yield* sql`update history_sessions set parent=${randomUUID()} where session=${child}`;
+      assert.match((yield* activity.pipe(read)).cells[0], { session: child });
+
       const usage = readRepositoryHistory({
         owner,
         view: {
@@ -67,8 +75,29 @@ test(
       });
 
       assert.deepEqual((yield* usage.pipe(read)).cells, [
-        { machine, repository, sessions: 2, cost: 8, unpriced: 0 },
+        { machine, repository, sessions: 2, cost: 8, unpriced: 0, counting: false },
       ]);
+      const pending = randomUUID();
+
+      yield* sql`insert into history_sessions(owner,session,machine,repository,chain)
+        values (${owner},${randomUUID()},${pending},'root:abc','new'),
+          (${other},${randomUUID()},${machine},'root:abc','new')`;
+      const report = yield* usage.pipe(read);
+      assert.match(
+        report.cells.find((cell) => cell.machine === machine),
+        { counting: false },
+      );
+      assert.deepEqual(
+        report.cells.find((cell) => cell.machine === pending),
+        {
+          machine: pending,
+          repository,
+          sessions: 0,
+          cost: null,
+          unpriced: 0,
+          counting: true,
+        },
+      );
       assert.equal(
         (yield* activity.pipe(
           Effect.provideService(CurrentViewer, {

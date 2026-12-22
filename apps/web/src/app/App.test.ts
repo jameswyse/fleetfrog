@@ -241,9 +241,7 @@ test(
           clientId: 0,
           requestId: request.id,
           exit: Exit.succeed(
-            name === "Activity"
-              ? { _tag: "Activity", cells: [] }
-              : { _tag: "Usage", cells: [], uncounted: 0 },
+            name === "Activity" ? { _tag: "Activity", cells: [] } : { _tag: "Usage", cells: [] },
           ),
         });
         yield* play

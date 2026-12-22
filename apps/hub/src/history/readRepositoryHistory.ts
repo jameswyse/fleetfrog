@@ -9,20 +9,14 @@ import {
 } from "@fleetfrog/protocol/domain/repositoryHistory";
 
 import { pricedUsage, usagePeriod } from "../usage/pricedUsage.ts";
+import { listed } from "./listSessions.ts";
 import { checkHistoryAccess } from "./manageHistory.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { visibleHistory } from "./visibleHistory.ts";
 
 const decodeActivity = Schema.decodeUnknownEffect(RepositoryHistory.cases.Activity.fields.cells);
 
-const decodeUsage = Schema.decodeUnknownEffect(
-  Schema.Tuple([
-    Schema.Struct({
-      cells: RepositoryHistory.cases.Usage.fields.cells,
-      uncounted: RepositoryHistory.cases.Usage.fields.uncounted,
-    }),
-  ]),
-);
+const decodeUsage = Schema.decodeUnknownEffect(RepositoryHistory.cases.Usage.fields.cells);
 
 export const readRepositoryHistory = Effect.fn("readRepositoryHistory")(function* ({
   owner,
@@ -36,13 +30,14 @@ export const readRepositoryHistory = Effect.fn("readRepositoryHistory")(function
 
   yield* checkHistoryAccess();
   const sql = yield* SqlClient.SqlClient;
-  const visible = yield* visibleHistory({ owner, projects: "all" });
+  const reader = { owner, projects: "all" as const };
+  const visible = yield* visibleHistory(reader);
   const inRepo = sql`${visible} and s.repository is not null`;
 
   if (view._tag === "Activity") {
     const cells = yield* sql`select distinct on (s.repository,s.machine)
         s.repository,s.machine,s.session,s.title,s.tool,${isoTime(sql, sql`s.active_at`)} as "activeAt"
-      from retained_history_sessions s where ${inRepo}
+      from retained_history_sessions s where ${inRepo} and ${listed(sql, reader, { subagents: false })}
       order by s.repository,s.machine,s.active_at desc nulls last,s.session`.pipe(
       Effect.flatMap(decodeActivity),
     );
@@ -50,16 +45,13 @@ export const readRepositoryHistory = Effect.fn("readRepositoryHistory")(function
     return { _tag: view._tag, cells };
   }
 
-  const [usage] = yield* sql`with cells as (
-      select s.repository,s.machine,count(distinct s.session) as sessions,
-        sum(u.cost) as cost,sum(u.unpriced) as unpriced
-      from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
-      where ${inRepo} and ${usagePeriod(sql, view)}
-      group by s.repository,s.machine
-    )
-    select coalesce(json_agg(cells),'[]') as cells,
-      (select count(*)::int from retained_history_sessions s where ${inRepo} and not s.counted) as uncounted
-    from cells`.unprepared.pipe(Effect.flatMap(decodeUsage));
+  const cells = yield* sql`select s.repository,s.machine,count(distinct u.session)::int as sessions,
+      sum(u.cost)::double precision as cost,coalesce(sum(u.unpriced),0)::double precision as unpriced,
+      bool_or(not s.counted) as counting
+    from retained_history_sessions s
+    left join (${pricedUsage(sql)}) u on u.owner=s.owner and u.session=s.session and ${usagePeriod(sql, view)}
+    where ${inRepo} and (u.session is not null or not s.counted)
+    group by s.repository,s.machine`.unprepared.pipe(Effect.flatMap(decodeUsage));
 
-  return { _tag: view._tag, ...usage };
+  return { _tag: view._tag, cells };
 });

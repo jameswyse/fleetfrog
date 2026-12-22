@@ -29,6 +29,7 @@ export type RepositoryActivity = typeof RepositoryActivity.Type;
 export const RepositoryUsage = Schema.Struct({
   ...location,
   sessions: Count,
+  counting: Schema.Boolean,
   cost: Schema.NullOr(Amount),
   unpriced: Amount,
 });
@@ -36,6 +37,6 @@ export type RepositoryUsage = typeof RepositoryUsage.Type;
 
 export const RepositoryHistory = Schema.TaggedUnion({
   Activity: { cells: Schema.Array(RepositoryActivity) },
-  Usage: { cells: Schema.Array(RepositoryUsage), uncounted: Count },
+  Usage: { cells: Schema.Array(RepositoryUsage) },
 });
 export type RepositoryHistory = typeof RepositoryHistory.Type;
