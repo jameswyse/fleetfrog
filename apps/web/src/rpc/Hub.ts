@@ -18,6 +18,7 @@ import { Query } from "effect/ui";
 
 import { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 
 import {
   describeCause,
@@ -162,6 +163,7 @@ const makeHub = Effect.gen(function* () {
     );
     yield* Effect.raceAllFirst([
       connected.WatchFleet().pipe(
+        fleetsFrom,
         Stream.runForEach((fleet) =>
           DateTime.now.pipe(
             Effect.flatMap((receivedAt) =>

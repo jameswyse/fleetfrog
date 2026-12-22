@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { Effect, Predicate, Schema, Stream } from "effect";
 
+import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { encodePairingString } from "../../packages/protocol/src/pairing/pairingString.ts";
 import { startPostgres } from "../database/startPostgres.ts";
@@ -372,6 +373,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       url,
       (client) =>
         client.WatchFleet().pipe(
+          fleetsFrom,
           Stream.filter(
             (fleet) =>
               fleet.machines.length === 2 &&

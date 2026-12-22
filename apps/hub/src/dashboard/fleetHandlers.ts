@@ -60,7 +60,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
 
     return {
       WatchFleet: () =>
-        Stream.unwrap(presence.watch.pipe(Effect.as(feed.watch))).pipe(streamStorage),
+        Stream.unwrap(presence.watch.pipe(Effect.as(feed.changes))).pipe(streamStorage),
       Refresh: ({ target }) =>
         RefreshTarget.match(target, {
           All: () => sessions.refresh("all"),

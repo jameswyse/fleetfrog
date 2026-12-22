@@ -32,6 +32,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Fleet
 
+- **Opening a dashboard on a very large fleet.** After it opens, a dashboard receives only what changed, but it starts with every machine and working copy. That's 1.7 MB for four machines with 50 working copies each and 42 MB for 100, which take the hub about 2 seconds to encode. Most of it is the branch list of each working copy, so sending those separately, or on request, would shrink it most. Effect's schema compiler (`effect/schema/SchemaJITCompiler`, still unstable) cut the encoding and decoding by a third to a half when tried.
 - **Agents at work.** Show how many coding agents are running or waiting for an answer on each machine. Agents don't report their processes yet.
 - **What fills a disk.** Break a machine's disk use down by projects, containers, caches and trash. Agents report only the totals.
 - **Sandboxes.** List cloud sandboxes, such as boat.dev instances, in a condensed section of their own with their cost.
