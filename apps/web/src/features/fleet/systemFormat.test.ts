@@ -36,7 +36,7 @@ const measured = (memory: readonly [number, number], disk: readonly [number, num
       cpu: { model: "Intel N305", cores: 8 },
       memoryBytes: memory[1] * 1024 ** 3,
       bootedAt: machine.pairedAt,
-      versions: { node: null, git: null },
+      versions: { git: null },
     },
   },
   usage: {

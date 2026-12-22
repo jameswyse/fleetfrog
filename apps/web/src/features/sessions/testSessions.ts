@@ -17,6 +17,7 @@ import { usageCosting } from "../usage/testUsage.ts";
 import type {
   ConversationEntry,
   ListedSession,
+  SessionMatches,
   SessionOutline,
 } from "@fleetfrog/protocol/domain/history";
 
@@ -96,6 +97,7 @@ function outline(session: ListedSession): SessionOutline {
       nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),
     },
     tokens: { known: 1200, complete: true },
+    cost: { known: 13.74, complete: true },
     prompts: [
       ...(session.session === pumpSession
         ? [{ ordinal: 0, text: "Which pump suits the orchard?" }]
@@ -116,6 +118,7 @@ export const testSessionHub = Effect.gen(function* () {
   const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
+  const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
@@ -165,6 +168,7 @@ export const testSessionHub = Effect.gen(function* () {
   const handlers = ClientRpcs.toLayer(
     ClientRpcs.of({
       ReadProjects: unexpected,
+      ReadMachines: unexpected,
       WatchProjects: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       Create: unexpected,
       Rename: unexpected,
@@ -237,7 +241,14 @@ export const testSessionHub = Effect.gen(function* () {
       ),
       SessionCounts: answer("SessionCounts", () =>
         Effect.map(visible, (items) =>
-          items.map(({ project, machine, tool }) => ({ project, machine, tool, sessions: 1 })),
+          items.map(({ project, machine, tool, startedAt, activeAt }) => ({
+            project,
+            machine,
+            tool,
+            sessions: 1,
+            startedAt,
+            activeAt,
+          })),
         ),
       ),
       Outline: answer("Outline", ({ session }) =>
@@ -267,23 +278,9 @@ export const testSessionHub = Effect.gen(function* () {
             : { kind: "result", body: `Sent. Order 81 from event ${ordinal}`, length: 32 },
         ),
       ),
-      Search: answer("Search", ({ session = pumpSession }) =>
-        Effect.map(open(session), ({ project, tool }) => ({
-          hits: [
-            {
-              id: "9",
-              tool,
-              project,
-              session,
-              ordinal: 502,
-              kind: "result",
-              offset: 6,
-              snippet: "Sent. Order 81",
-              incomplete: false,
-            },
-          ],
-          before: null,
-        })),
+      Search: unexpected,
+      SessionMatches: answer("SessionMatches", ({ session }) =>
+        Effect.andThen(open(session), Ref.get(matches)),
       ),
       Move: answer("Move", ({ session, project }) => Effect.succeed({ session, project })),
       Purge: answer("Purge", ({ session }) =>
@@ -316,6 +313,7 @@ export const testSessionHub = Effect.gen(function* () {
     requests,
     request,
     usage,
+    matches,
     hold,
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),

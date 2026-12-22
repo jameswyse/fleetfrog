@@ -7,7 +7,6 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Repositories and discovery
 
 - **Correcting repository matches.** Merge or split repositories when matching by normalised remote or root commit gets it wrong.
-- **Projects.** Group repositories, folders and external resources into a project on the hub. The [product vision](design/vision.md) links to the drafts for project organisation and searchable history.
 - **Shared layouts.** Define predictable relative paths such as `~/Projects/shop/api`, which machines should have each repository and which checkout is primary. Extra clones and tool-managed worktrees are tracked where they are. Phase 2's clone destination rule is a first step.
 - **Filesystem watchers.** React to changes instead of polling, if polling proves too slow.
 - **Cloning new repositories.** Clone a repository that no machine has yet from GitHub, onto every machine.
@@ -33,6 +32,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Fleet
 
+- **Opening a dashboard on a very large fleet.** After it opens, a dashboard receives only what changed, but it starts with every machine and working copy. That's 1.7 MB for four machines with 50 working copies each and 42 MB for 100, which take the hub about 2 seconds to encode. Most of it is the branch list of each working copy, so sending those separately, or on request, would shrink it most. Effect's schema compiler (`effect/schema/SchemaJITCompiler`, still unstable) cut the encoding and decoding by a third to a half when tried.
 - **Agents at work.** Show how many coding agents are running or waiting for an answer on each machine. Agents don't report their processes yet.
 - **What fills a disk.** Break a machine's disk use down by projects, containers, caches and trash. Agents report only the totals.
 - **Sandboxes.** List cloud sandboxes, such as boat.dev instances, in a condensed section of their own with their cost.
@@ -42,7 +42,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Dashboard writes
 
-- **Patch the remaining settings.** Polling and cleanup settings send only the fields that changed. Preferences (`SetPreferences`), OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two tabs edit the same record, the later save silently undoes the earlier one.
+- **Patch the remaining settings.** Preferences, polling and cleanup settings send only what changed. OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two people edit the same record at once, the later save silently undoes the earlier one. Fleet, Projects, Sessions and Usage preferences are each saved as one view, so the same can happen to two changes inside one view.
 - **One save for a project edit.** The project editor renames a project, then sets its icon and group in a second request. A reload between the two loses the icon and group. The dialog warns when the second request fails. A single request could apply both on the hub.
 
 ## Tidying with Jev
@@ -80,15 +80,13 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **DNS rebinding.** With sign-in off, the dashboard socket's `Origin` check doesn't stop DNS rebinding. A `Host` allowlist would.
 - **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and Activity attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
-- **Racing the first sign-in method.** While sign-in is off, two people turning on a method at once can leave the loser with admin access. EnablePasswords saves the loser's account and password hash, and EnableTailscale saves their tailnet identity as an admin, before the hub refuses the request. The OIDC callback turns the provider on without checking whether someone else turned sign-in on in the 10 minutes since Activate. Writing the credentials and turning the method on in one step, and carrying who started Activate in the OIDC state, would close these.
-- **Turning on a saved provider as one operation.** In the Effect UI dashboard, "Save and turn on" saves the OpenID Connect provider over the dashboard socket, then turns sign-in on with `POST /auth/methods`, which uses whichever session cookie is current. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
+- **Turning on a saved provider as one operation.** The "Save and sign in with" button saves the OpenID Connect provider over the dashboard socket, then starts sign-in with `POST /auth/oidc/activate`. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
 - **Stricter tier defaults.** A newly paired machine allows every tier until its owner runs `fleetfrog deny`. Denying `cleanup` and `update` by default would make the hub ask before it can delete checkouts or replace the agent; existing machines keep their recorded policy.
 
 ## Sessions
 
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
-- **Stepping through every match.** The session reader steps through the first 50 matches in a session. Load the next page of matches when someone reaches the last one.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
@@ -96,19 +94,17 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Networking and platforms
 
 - **Windows**, maybe.
-- **Faster hub-down detection.** An agent takes about 20 seconds to notice that the hub has gone.
 - **Agents after logout on macOS.** launchd agents stop when the user logs out.
 
 ## Distribution
 
-- **Agent self-update.** `fleetfrog update`, or an update the hub offers, instead of running the install script again on each machine.
 - **npm packages.** The agent through npm, as a wrapper package with one package per platform, and `@fleetfrog/protocol` built to JavaScript for other clients. The service must not run a binary from inside a Node.js installation, because nvm and similar tools remove it when Node.js changes.
 
 ## Demo mode
 
-- **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode keeps settings, users and sign-in open to change, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
+- **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode signs every visitor in as the same admin, who can change settings, users and sign-in, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
 - **Visual regression tests.** Compare `pnpm screenshots` output against committed images in CI, so an unintended change to the Repos page shows up in review. Demo mode makes the page deterministic for the first 90 seconds, until the simulated fleet starts changing.
-- **More demo pages.** Capture Activity, Cleanup and a repository's panel as well as the Repos page, for the README and the website.
+- **More of the interface on the website.** The website still shows only the Repos page. Add the Projects, Sessions and Usage images from the README, and capture the Activity page.
 
 ## Website
 

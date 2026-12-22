@@ -108,13 +108,11 @@ test(
       const restarted = Context.get(yield* Layer.build(Layer.fresh(domainStore)), ProjectStore);
       assert.deepEqual(yield* restarted.list(owner), projects);
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          upgrade,
-          testHubConfig({ projects: "cluster" }),
-          Projects.layer(Handlers).pipe(Layer.provide(InMemory)),
-        ),
-      ),
+      Effect.provide([
+        upgrade,
+        testHubConfig({ projects: "cluster" }),
+        Projects.layer(Handlers).pipe(Layer.provide(InMemory)),
+      ]),
     ),
   ),
 );

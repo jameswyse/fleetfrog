@@ -228,9 +228,7 @@ export class MachineStore extends Context.Service<
           ),
         ),
         findIdByTokenHash: Effect.fn("MachineStore.findIdByTokenHash")((tokenHash) =>
-          sql<{
-            id: string;
-          }>`select id from machines where token_hash = ${tokenHash}`.pipe(
+          sql`select id from machines where token_hash = ${tokenHash}`.pipe(
             Effect.flatMap(
               Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: MachineId }))),
             ),

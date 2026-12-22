@@ -43,7 +43,7 @@ const served = Effect.gen(function* () {
         nodeServer(createServer(), {
           port: 0,
           shutdownGrace: Duration.zero,
-          maximumMessageBytes: 1024,
+          websocket: { maxPayload: 1024 },
         }),
       ),
     ),
@@ -95,14 +95,14 @@ describe("bodyLimit", () => {
       Effect.gen(function* () {
         const origin = yield* served;
 
-        const post = (body: string) =>
-          Effect.tryPromise(() => fetch(`${origin}/echo`, { method: "POST", body }));
+        const post = (body: string) => fetch(`${origin}/echo`, { method: "POST", body });
+        const small = yield* Effect.promise(() => post("x".repeat(16)));
 
-        const small = yield* post("x".repeat(16));
-
-        const refused = yield* post("x".repeat(17)).pipe(
-          Effect.map((response) => response.status === 413),
-          Effect.orElseSucceed(() => true),
+        const refused = yield* Effect.promise(() =>
+          post("x".repeat(17)).then(
+            ({ status }) => status === 413,
+            () => true,
+          ),
         );
 
         assert.equal(yield* Effect.promise(() => small.text()), "x".repeat(16));

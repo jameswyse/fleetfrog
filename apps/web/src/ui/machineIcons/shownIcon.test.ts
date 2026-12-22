@@ -14,7 +14,7 @@ const system: SystemInfo = {
   cpu: { model: "", cores: 1 },
   memoryBytes: 1,
   bootedAt: DateTime.makeUnsafe(0),
-  versions: { node: null, git: null },
+  versions: { git: null },
 };
 
 function info(platform: MachineInfo["platform"], details: Partial<SystemInfo>): MachineInfo {

@@ -50,8 +50,10 @@ function arrange(client: OwnerConnection, change: DirectoryChange, receipt?: Pro
   const saved = receipt ? { receipt } : {};
 
   return client.arrange(change).pipe(
-    Effect.map(({ revision }) => Message.SavedDirectory({ revision, ...saved })),
-    Effect.mapError((error) => Message.FailedDirectory({ error, ...saved })),
+    Effect.mapBoth({
+      onSuccess: ({ revision }) => Message.SavedDirectory({ revision, ...saved }),
+      onFailure: (error) => Message.FailedDirectory({ error, ...saved }),
+    }),
   );
 }
 

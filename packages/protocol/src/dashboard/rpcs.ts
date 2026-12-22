@@ -12,14 +12,15 @@ import {
 } from "../domain/activity.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
-import { Fleet, FolderOutcome } from "../domain/fleet.ts";
+import { FolderOutcome } from "../domain/fleet.ts";
+import { FleetChange } from "../domain/fleetChange.ts";
 import { HistoryTool } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineReadings, ReadingRange } from "../domain/machineReading.ts";
 import { PollingPatch } from "../domain/polling.ts";
-import { Preferences } from "../domain/preferences.ts";
+import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -221,7 +222,7 @@ export const PairingOffer = Schema.Struct({
 export type PairingOffer = typeof PairingOffer.Type;
 
 export const FleetRpcs = RpcGroup.make(
-  Rpc.make("WatchFleet", { success: Fleet, stream: true }).annotate(Access, "user"),
+  Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
   Rpc.make("Refresh", { payload: { target: RefreshTarget }, error: MachineNotFound }).annotate(
     Access,
     "user",
@@ -326,7 +327,8 @@ export const AccountRpcs = RpcGroup.make(
     error: Schema.Union([NotSignedIn, ManagedByProvider, InvalidImage]),
   }).annotate(Access, "user"),
   Rpc.make("SetPreferences", {
-    payload: { preferences: Preferences },
+    payload: { patch: PreferencesPatch },
+    success: Preferences,
     error: NotSignedIn,
   }).annotate(Access, "user"),
   Rpc.make("SetRepositoryLayout", {

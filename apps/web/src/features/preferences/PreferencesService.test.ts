@@ -74,11 +74,16 @@ test(
       );
       assert.deepEqual(yield* service.current, both);
 
-      yield* write({ _tag: "Exit", clientId: 0, requestId: id, exit: Exit.void });
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: id,
+        exit: Exit.succeed({ ...defaultPreferences, ...regularRows }),
+      });
       yield* Fiber.join(first);
       const last = yield* Queue.take(requests);
-      assert.deepEqual(last.payload, { preferences: both });
-      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.void });
+      assert.deepEqual(last.payload, { patch: dark });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.succeed(both) });
       yield* Fiber.join(second);
       assert.deepEqual(yield* service.current, both);
     }),
@@ -108,7 +113,12 @@ test(
       assert(Exit.isFailure(yield* Fiber.join(refused)));
 
       const last = yield* Queue.take(requests);
-      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.void });
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: last.id,
+        exit: Exit.succeed({ ...defaultPreferences, ...dark }),
+      });
       yield* Fiber.join(kept);
       assert.deepEqual(yield* service.current, { ...defaultPreferences, ...dark });
     }),
@@ -128,11 +138,33 @@ test(
       assert.deepEqual(yield* service.current, { ...defaultPreferences, ...regularRows });
 
       const next = yield* service.change(dark).pipe(Effect.forkChild);
-      yield* write({ _tag: "Exit", clientId: 0, requestId: id, exit: Exit.void });
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: id,
+        exit: Exit.succeed({ ...defaultPreferences, ...regularRows }),
+      });
       const last = yield* Queue.take(requests);
-      assert.deepEqual(last.payload, { preferences: both });
-      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.void });
+      assert.deepEqual(last.payload, { patch: dark });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.succeed(both) });
       yield* Fiber.join(next);
+      assert.deepEqual(yield* service.current, both);
+    }),
+  ),
+);
+
+test(
+  "a change made on another computer shows after the next save",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests, write } = yield* openPreferences;
+      const both = { ...defaultPreferences, ...regularRows, ...dark };
+
+      const saving = yield* service.change(dark).pipe(Effect.forkChild);
+      const { id, payload } = yield* Queue.take(requests);
+      assert.deepEqual(payload, { patch: dark });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: id, exit: Exit.succeed(both) });
+      yield* Fiber.join(saving);
       assert.deepEqual(yield* service.current, both);
     }),
   ),

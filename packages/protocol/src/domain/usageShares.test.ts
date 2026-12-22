@@ -16,7 +16,7 @@ const system: SystemInfo = {
   cpu: { model: "Apple M4", cores: 10 },
   memoryBytes: 64,
   bootedAt: at,
-  versions: { node: null, git: null },
+  versions: { git: null },
 };
 
 const usage: SystemUsage = {

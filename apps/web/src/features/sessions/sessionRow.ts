@@ -41,6 +41,17 @@ export const sessionTableColumns = [
   { column: "started", label: "Started" },
 ] as const satisfies ReadonlyArray<OverviewColumn<SessionColumn>>;
 
+export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:basis-120 ";
+
+export const sessionColumnWidths = {
+  project: "@machines:basis-40 ",
+  machine: "@machines:basis-32 ",
+  agent: "@machines:basis-24 @machines:shrink-0 ",
+  prompts: "@machines:basis-14 @machines:shrink-0 ",
+  active: "@machines:basis-30 @machines:shrink-0 ",
+  started: "@machines:basis-20 @machines:shrink-0 ",
+} satisfies Record<SessionColumn, string>;
+
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -108,28 +119,28 @@ export function sessionRow<M>(
   const started = startOf(item);
   const active = instant(item.activeAt);
   const name = sessionTitle(item);
-  const cellClass = "min-w-0 truncate @machines:col-span-1 ";
+  const cellClass = "min-w-0 truncate ";
 
   const cells = {
     project: () =>
       h.span
         .key("project")
-        .class(cellClass)
+        .class(cellClass + sessionColumnWidths.project)
         .children(projectLabel(h, projectOf(places, item.project))),
     machine: () =>
       h.span
         .key("machine")
-        .class(cellClass + "text-ink-muted")
+        .class(cellClass + sessionColumnWidths.machine + "text-ink-muted")
         .children(machineName(places, item.machine)),
     agent: () =>
       h.span
         .key("agent")
-        .class(cellClass + "text-ink-muted")
+        .class(cellClass + sessionColumnWidths.agent + "text-ink-muted")
         .children(agentNames[item.tool]),
     prompts: () =>
       h.span
         .key("prompts")
-        .class(cellClass + "text-ink-muted tabular-nums")
+        .class(cellClass + sessionColumnWidths.prompts + "text-ink-muted tabular-nums")
         .children(
           item.prompts.toLocaleString(),
           h.span.class("@machines:sr-only").children(item.prompts === 1 ? " prompt" : " prompts"),
@@ -137,7 +148,7 @@ export function sessionRow<M>(
     active: () =>
       h.span
         .key("active")
-        .class(cellClass + "text-ink-muted")
+        .class(cellClass + sessionColumnWidths.active + "text-ink-muted")
         .children(
           active === null
             ? h.span.class("sr-only").children("Last activity unknown")
@@ -149,7 +160,7 @@ export function sessionRow<M>(
     started: () =>
       h.span
         .key("started")
-        .class(cellClass + "text-ink-muted tabular-nums")
+        .class(cellClass + sessionColumnWidths.started + "text-ink-muted tabular-nums")
         .children(
           started === null
             ? h.span.class("sr-only").children("Start time unknown")
@@ -174,7 +185,7 @@ export function sessionRow<M>(
     ...(match !== undefined && { describedBy: excerptId(session) }),
     compact,
     grid: "wideName",
-    identity: h.span.class(overviewCell + "col-span-6").children(
+    identity: h.span.class(overviewCell + sessionNameWidth + "col-span-6").children(
       h.span
         .attr("dir", "auto")
         .class(

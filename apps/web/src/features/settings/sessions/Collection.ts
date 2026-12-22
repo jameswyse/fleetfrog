@@ -149,7 +149,7 @@ export const Collection = Html.component({
                                 tool,
                                 enabled,
                                 label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
-                                count: collectedText(counts, { machine: machine.id, tool }),
+                                collected: collectedText(counts, { machine: machine.id, tool }),
                               },
                             }),
                           ),

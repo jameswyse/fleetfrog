@@ -3,6 +3,7 @@
   "agentGuidance": false,
   "cacheMaxAge": "14d",
   "cacheMaxSize": "2147483648B",
+  "concurrency": "4",
   "futureFlags": {
     "errorsOnlyShowHash": true
   },

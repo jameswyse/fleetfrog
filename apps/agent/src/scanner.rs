@@ -167,25 +167,35 @@ impl Scanner {
             .await
     }
 
+    fn changed_since_sent(&self, checkouts: Vec<Checkout>) -> Vec<Checkout> {
+        let state = self.state.lock().unwrap();
+
+        checkouts
+            .into_iter()
+            .filter(|checkout| state.sent.get(&checkout.path) != Some(&content_key(checkout)))
+            .collect()
+    }
+
     /// Reports rereads that changed since they were last sent, and checkouts that went.
     async fn report_changed(
         &self,
         checkouts: Vec<Checkout>,
         removed_paths: Vec<String>,
     ) -> Result<(), String> {
-        let changed: Vec<Checkout> = {
-            let state = self.state.lock().unwrap();
-
-            checkouts
-                .into_iter()
-                .filter(|checkout| state.sent.get(&checkout.path) != Some(&content_key(checkout)))
-                .collect()
-        };
+        let changed = self.changed_since_sent(checkouts);
 
         if changed.is_empty() && removed_paths.is_empty() {
             return Ok(());
         }
 
+        self.report_status(changed, removed_paths).await
+    }
+
+    async fn report_status(
+        &self,
+        changed: Vec<Checkout>,
+        removed_paths: Vec<String>,
+    ) -> Result<(), String> {
         let keys: Vec<(String, String)> = changed
             .iter()
             .map(|checkout| (checkout.path.clone(), content_key(checkout)))
@@ -299,45 +309,13 @@ impl Scanner {
         let removed_paths: Vec<String> =
             removed.into_iter().map(|location| location.path).collect();
         let active: Vec<CheckoutLocation> = present
-            .iter()
+            .into_iter()
             .filter(|location| location.placement == Placement::Repositories)
-            .cloned()
             .collect();
         let checkouts = self.read_all(&active, github_maximum_age).await;
-        let changed: Vec<Checkout> = {
-            let state = self.state.lock().unwrap();
 
-            checkouts
-                .into_iter()
-                .filter(|checkout| state.sent.get(&checkout.path) != Some(&content_key(checkout)))
-                .collect()
-        };
-        let keys: Vec<(String, String)> = changed
-            .iter()
-            .map(|checkout| (checkout.path.clone(), content_key(checkout)))
-            .collect();
-
-        self.report(ScanReport::Status {
-            changed,
-            removed_paths: removed_paths.clone(),
-            completed_at: Utc::now(),
-        })
-        .await?;
-
-        // Only a delivered report retires removed checkouts, so a failed one is retried next pass.
-        {
-            let mut state = self.state.lock().unwrap();
-
-            state.locations = present;
-
-            for path in &removed_paths {
-                state.sent.remove(path);
-            }
-
-            state.sent.extend(keys);
-        }
-
-        Ok(())
+        self.report_status(self.changed_since_sent(checkouts), removed_paths)
+            .await
     }
 
     /// Waits until the first discovery walk has found the checkouts.

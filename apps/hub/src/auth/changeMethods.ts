@@ -16,7 +16,7 @@ import {
   signedInResponse,
 } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
-import { DashboardSessions, sessionCookie } from "./dashboardSessions.ts";
+import { DashboardSessions } from "./dashboardSessions.ts";
 import { lockoutReason, noOtherWayIn } from "./lockoutReason.ts";
 import { hashPassword } from "./passwords.ts";
 import { tailnetAccount } from "./tailnetAccount.ts";
@@ -187,7 +187,7 @@ export const changeMethods = HttpRouter.add(
 
         return yield* HttpServerResponse.expireCookie(
           yield* sessionResponse(null),
-          sessionCookie,
+          sessions.cookie,
           cookieOptions(request),
         );
       }

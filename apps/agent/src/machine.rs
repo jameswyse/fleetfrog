@@ -577,7 +577,7 @@ pub async fn read_system_info() -> SystemInfo {
         },
         memory_bytes: total_memory(),
         booted_at: Utc::from_millis(now.millis() - (uptime_seconds().round() as i64) * 1000),
-        versions: Versions { node: None, git },
+        versions: Versions { git },
     }
 }
 

@@ -45,14 +45,12 @@ test(
       const { requests, hub, write } = yield* testDashboard;
 
       const play = yield* HtmlPlay.make(UsersSettings, { route: AppRoute.Users() }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            TestHost.layer(),
-            Layer.mock(Hub, hub),
-            Layer.mock(SessionService, {}),
-            CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
-          ),
-        ),
+        Effect.provide([
+          TestHost.layer(),
+          Layer.mock(Hub, hub),
+          Layer.mock(SessionService, {}),
+          CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
+        ]),
       );
 
       const first = yield* Queue.take(requests);
@@ -238,9 +236,7 @@ test(
       const play = yield* HtmlPlay.make(UserDialog, {
         action: { _tag: "Delete", user: admin },
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(TestHost.layer(), Layer.mock(SessionService, {}), Layer.mock(Hub, hub)),
-        ),
+        Effect.provide([TestHost.layer(), Layer.mock(SessionService, {}), Layer.mock(Hub, hub)]),
       );
 
       const remove = HtmlLocator.role("button", { name: "Delete user" });

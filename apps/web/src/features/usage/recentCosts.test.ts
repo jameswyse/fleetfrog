@@ -14,6 +14,7 @@ const period = {
   }),
   from: "2026-03-29",
   to: "2026-04-01",
+  scope: { range: "month" },
   by: "project",
 } as const;
 

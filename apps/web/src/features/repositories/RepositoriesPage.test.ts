@@ -39,7 +39,6 @@ const route = AppRoute.Repositories({
 const live = {
   status: "Live" as const,
   snapshot: { fleet, receivedAt: machine.pairedAt },
-  outdated: false,
 };
 
 const session = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
@@ -137,11 +136,13 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
   assert(selected.query(Locator.attr("data-fills-viewport")));
 });
 
-test("empty states distinguish connection loss, missing machines, and restricted access", () => {
+test("empty states distinguish connection loss, an updated hub, missing machines, and restricted access", () => {
   const scene = HtmlScene.start(RepositoriesPage, { route });
   assert(scene.query(Locator.text("Connecting to the hub")));
-  scene.loaded("hub", { status: "Reconnecting", snapshot: null, outdated: false });
+  scene.loaded("hub", { status: "Reconnecting", snapshot: null });
   assert(scene.query(Locator.text("Can't reach the hub")));
+  scene.loaded("hub", { status: "Outdated", snapshot: null });
+  assert(scene.query(Locator.text("Reload the page to see your repositories.")));
   scene
     .loaded("hub", {
       ...live,

@@ -6,13 +6,13 @@ import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { TestDatabase } from "../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { PreferencesStore } from "./preferencesStore.ts";
 
 const ada = UserId.make("0b8f6a52-7f9e-4c55-9a8e-2f4a1c9d3e10");
 
 const WithUser = PreferencesStore.layer.pipe(
-  Layer.provide(
+  Layer.provideMerge(
     Layer.effectDiscard(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -47,17 +47,37 @@ describe("preferencesStore", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const preferences = yield* PreferencesStore;
-        const dark = { ...defaultPreferences, colorScheme: "dark", blurPersonal: true } as const;
-        const light = { ...defaultPreferences, colorScheme: "light" } as const;
+        const dark = { colorScheme: "dark", blurPersonal: true } as const;
+        const light = { colorScheme: "light" } as const;
 
         assert.deepEqual(yield* preferences.get(ada), defaultPreferences);
         assert.deepEqual(yield* preferences.get(null), defaultPreferences);
 
-        yield* preferences.set(ada, dark);
-        yield* preferences.set(null, light);
+        yield* preferences.update(ada, dark);
+        yield* preferences.update(null, light);
 
-        assert.deepEqual(yield* preferences.get(ada), dark);
-        assert.deepEqual(yield* preferences.get(null), light);
+        assert.deepEqual(yield* preferences.get(ada), { ...defaultPreferences, ...dark });
+        assert.deepEqual(yield* preferences.get(null), { ...defaultPreferences, ...light });
+      }).pipe(Effect.provide(WithUser)),
+    ),
+  );
+
+  test(
+    "two computers saving different preferences at once keep both changes",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const preferences = yield* PreferencesStore;
+
+        for (const viewer of [ada, null]) {
+          const [, second] = yield* overlapWrites(
+            preferences.update(viewer, { colorScheme: "dark" }),
+            preferences.update(viewer, { blurPersonal: true }),
+          );
+
+          const both = { ...defaultPreferences, colorScheme: "dark", blurPersonal: true };
+          assert.deepEqual<unknown>(second, both);
+          assert.deepEqual<unknown>(yield* preferences.get(viewer), both);
+        }
       }).pipe(Effect.provide(WithUser)),
     ),
   );
@@ -68,10 +88,9 @@ describe("preferencesStore", () => {
       Effect.gen(function* () {
         const preferences = yield* PreferencesStore;
 
-        const saved = { ...defaultPreferences, colorScheme: "dark" } as const;
+        const saved = yield* preferences.update(null, { colorScheme: "dark" });
 
-        yield* preferences.set(null, saved);
-
+        assert.deepEqual(saved, { ...defaultPreferences, colorScheme: "dark" });
         assert.deepEqual(yield* preferences.get(null), saved);
       }).pipe(Effect.provide(Fresh)),
     ),

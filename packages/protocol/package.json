@@ -25,6 +25,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@fleetfrog/testing": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "ubqtest": "catalog:"

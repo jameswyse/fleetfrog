@@ -10,7 +10,7 @@ export function nodeServer(
     readonly port: number;
     readonly host?: string | undefined;
     readonly shutdownGrace?: Duration.Duration;
-    readonly maximumMessageBytes: number;
+    readonly websocket: { readonly maxPayload: number; readonly perMessageDeflate?: boolean };
   },
 ) {
   const connections = new Set<Socket>();
@@ -42,7 +42,7 @@ export function nodeServer(
         port: options.port,
         host: options.host,
         disablePreemptiveShutdown: true,
-        websocket: { maxPayload: options.maximumMessageBytes },
+        websocket: options.websocket,
       }),
     ),
   );

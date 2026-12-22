@@ -107,6 +107,31 @@ test(
 );
 
 test(
+  "session counts date the first session's start and the latest activity in any of them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, project, record } = yield* sessionLibrary;
+      const later = { ...say("Still pumping"), at: "2026-09-09T00:00:00Z" };
+
+      yield* record([
+        { at: "2026-09-02T00:00:00Z" },
+        { at: "2026-09-01T00:00:00Z", events: [later] },
+        { at: "2026-09-05T00:00:00Z" },
+      ]);
+
+      assert.match(yield* reader.client("SessionCounts", {}), [
+        {
+          project,
+          sessions: 3,
+          startedAt: "2026-09-01T00:00:00.000Z",
+          activeAt: "2026-09-09T00:00:00.000Z",
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
   "a project's recent sessions are the five that were active last, however many started since",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -458,6 +483,33 @@ test(
         [Array.range(1, 50), Array.range(51, 60)],
       );
       assert.equal(rest.before, null);
+    }),
+  ),
+);
+
+test(
+  "every match in one session comes back at once, in order, with where it starts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [session] = yield* record([
+        {
+          events: [
+            say("Close the hatch"),
+            ...Array.makeBy(60, (index) => say("x".repeat(index) + " VALVE")),
+          ],
+        },
+        { events: [say("valve two")] },
+      ]);
+
+      const matches = yield* reader.client("SessionMatches", { text: "Valve", session });
+
+      assert.deepEqual(
+        matches,
+        Array.makeBy(60, (index) => ({ ordinal: index + 2, offset: index + 1 })),
+      );
+      assert.deepEqual(yield* reader.client("SessionMatches", { text: "gasket", session }), []);
     }),
   ),
 );

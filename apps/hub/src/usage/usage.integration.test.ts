@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Record } from "effect";
+import { Array, Effect, Record } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -24,9 +24,12 @@ import {
 } from "../history/testHistory.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { readUsage } from "./readUsage.ts";
+import { sessionCost } from "./sessionCost.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
+
+import type { HistoryReader } from "../history/visibleHistory.ts";
 
 const response = (message: string, at: string, output: number) =>
   line({
@@ -446,6 +449,129 @@ test(
       assert.equal(yield* waiting({ machine }), 1);
       assert.equal(yield* waiting({ project: null }), 1);
       assert.equal(yield* waiting({ agent: "codex" }), 0);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+const spentSessions = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const owner = UserId.make(randomUUID());
+  const machine = MachineId.make(randomUUID());
+
+  yield* sql`insert into users(id,email,display_name,role,created_at)
+    values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
+
+  const spend = Effect.fnUntraced(function* (
+    model: string,
+    output: number,
+    {
+      project = null,
+      previous = [],
+      parent = null,
+      counted = true,
+    }: {
+      project?: string | null;
+      previous?: readonly string[];
+      parent?: string | null;
+      counted?: boolean;
+    } = {},
+  ) {
+    const session = SessionId.make(randomUUID());
+
+    yield* sql`insert into history_sessions
+      (owner,session,machine,project,previous_projects,events,target,chain,counted_chain,parent,title)
+      values (${owner},${session},${machine},${project},${previous}::text[],1,1,'one',${counted ? "one" : null},${parent},${`${model} ${output}`})`;
+    yield* sql`insert into history_usage
+      (owner,session,start,model,input,cache_read,cache_write,output)
+      values (${owner},${session},'2026-06-03T10:00:00Z',${model},0,0,0,${output})`;
+
+    return session;
+  });
+
+  const top = (projects: HistoryReader["projects"] = "all") =>
+    readUsage({ owner, projects }, usageRead).pipe(Effect.map(({ topSessions }) => topSessions));
+
+  const cost = (session: typeof SessionId.Type, projects: HistoryReader["projects"] = "all") =>
+    sessionCost({ owner, projects }, session);
+
+  return { spend, top, cost };
+});
+
+test(
+  "usage names the ten sessions that cost most and the ten with the most tokens",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { spend, top } = yield* spentSessions;
+
+      yield* Effect.forEach(Array.range(1, 12), (output) => spend("claude-fable-5", output));
+      yield* Effect.forEach(Array.range(1, 12), (output) => spend("heron", output * 100));
+
+      const ranked = yield* top();
+      const outputs = Array.range(3, 12).toReversed();
+
+      assert.deepEqual(
+        ranked.cost.map(({ title }) => title),
+        outputs.map((output) => `claude-fable-5 ${output}`),
+      );
+      assert.deepEqual(
+        ranked.tokens.map(({ title }) => title),
+        outputs.map((output) => `heron ${output * 100}`),
+      );
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a top session includes the usage of its subagents, unless the reader can't see it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { spend, top } = yield* spentSessions;
+      const project = ProjectId.make(randomUUID());
+
+      const previous = [ProjectId.make(randomUUID())];
+
+      const hidden = yield* spend("heron", 1, { project, previous });
+      const main = yield* spend("heron", 10, { project, parent: hidden });
+      const subagent = yield* spend("heron", 200, { project, parent: main });
+      yield* spend("heron", 3000, { project, parent: subagent });
+
+      const everyone = yield* top();
+      const limited = yield* top([project]);
+
+      assert.match(everyone.tokens, [{ session: hidden, tokens: 3211 }]);
+      assert.equal(everyone.tokens.length, 1);
+      assert.match(limited.tokens, [{ session: main, project, tokens: 3210 }]);
+      assert.equal(limited.tokens.length, 1);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a session's cost includes the subagents the reader can see, and says when some of it isn't counted or priced",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { spend, cost } = yield* spentSessions;
+      const project = ProjectId.make(randomUUID());
+      const previous = [ProjectId.make(randomUUID())];
+
+      const main = yield* spend("claude-opus-5-6", 1_000_000, { project });
+      const subagent = yield* spend("claude-opus-5-6", 500_000, { project, parent: main });
+      yield* spend("claude-opus-5-6", 50_000, { project, parent: subagent });
+      yield* spend("claude-opus-5-6", 2_000_000, { project, previous, parent: main });
+      yield* spend("claude-opus-5-6", 4_000_000, { project });
+
+      assert.deepEqual(yield* cost(main), { known: 71, complete: true });
+      assert.deepEqual(yield* cost(main, [project]), { known: 31, complete: true });
+
+      const unpriced = yield* spend("heron", 100, { project, parent: main });
+
+      assert.deepEqual(yield* cost(main), { known: 71, complete: false });
+
+      const alone = yield* spend("claude-opus-5-6", 1_000_000);
+      yield* spend("claude-opus-5-6", 50_000, { parent: alone, counted: false });
+
+      assert.deepEqual(yield* cost(alone), { known: 21, complete: false });
+      assert.equal(yield* cost(unpriced), null);
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );

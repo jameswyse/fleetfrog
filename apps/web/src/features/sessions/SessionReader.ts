@@ -18,6 +18,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn, timeOf } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
@@ -98,15 +99,7 @@ function settledValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
   return result.waiting ? null : loadedValue(result);
 }
 
-function describeMatches({
-  count,
-  current,
-  more,
-}: {
-  readonly count: number | null;
-  readonly current: number | null;
-  readonly more: boolean;
-}) {
+function describeMatches(count: number | null, current: number | null) {
   if (count === null) {
     return "Searching this session…";
   }
@@ -115,13 +108,11 @@ function describeMatches({
     return "No matches in this session.";
   }
 
-  const total = more ? `the first ${count} matches` : plural(count, "match", "matches");
+  const total = whole.format(count);
 
-  if (current !== null) {
-    return `Match ${current + 1} of ${more ? total : count}`;
-  }
-
-  return more ? `Showing ${total}` : total;
+  return current === null
+    ? `${total} ${count === 1 ? "match" : "matches"}`
+    : `Match ${whole.format(current + 1)} of ${total}`;
 }
 
 const refreshConversation = Command.make(
@@ -355,7 +346,7 @@ export const SessionReader = Html.component({
         });
       }
 
-      const { session, prompts, tokens, subagents } = outline;
+      const { session, prompts, tokens, cost, subagents } = outline;
       const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
       const agent = agentNames[session.tool];
@@ -392,9 +383,7 @@ export const SessionReader = Html.component({
         );
       };
 
-      const hits = AsyncResult.isSuccess(found)
-        ? found.value.hits.toSorted((left, right) => left.ordinal - right.ordinal)
-        : null;
+      const hits = AsyncResult.isSuccess(found) ? found.value : null;
 
       const hit = hits?.findLastIndex(({ ordinal }) => ordinal <= (at ?? -1)) ?? -1;
       const exact = at !== undefined && hits?.[hit]?.ordinal === at;
@@ -424,6 +413,8 @@ export const SessionReader = Html.component({
       const more = loaded?.more ?? { _tag: "End" as const };
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
 
+      const project = projectLabel(h, projectOf(places, session.project));
+
       const facts = [
         `${agent} on ${machineName(places, session.machine)}`,
         from === null ? null : started.format(DateTime.toEpochMillis(from)),
@@ -432,6 +423,7 @@ export const SessionReader = Html.component({
         tokens === null
           ? null
           : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
+        cost === null ? null : describeCost(cost, { withSubagents: subagents.length > 0 }),
         matchedProject === null || matchedProject === session.project
           ? null
           : `Matched to ${projectOf(places, matchedProject).name}`,
@@ -537,7 +529,17 @@ export const SessionReader = Html.component({
                       "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
                     )
                     .children(
-                      projectLabel(h, projectOf(places, session.project)),
+                      session.project !== null && places.projects.has(session.project)
+                        ? h.a
+                            .attr(
+                              "href",
+                              AppRoute.Project.href({ params: { projectId: session.project } }),
+                            )
+                            .class(
+                              "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
+                            )
+                            .children(project)
+                        : project,
                       facts.map((fact) => h.span.key(fact).children(fact)),
                       session.incomplete && incompleteNote(h),
                     ),
@@ -593,11 +595,7 @@ export const SessionReader = Html.component({
                       .children(
                         AsyncResult.isFailure(found)
                           ? describeFailure(failureOf(found) ?? null, "search this session")
-                          : describeMatches({
-                              count: hits?.length ?? null,
-                              current: exact ? hit : null,
-                              more: AsyncResult.isSuccess(found) && found.value.before !== null,
-                            }),
+                          : describeMatches(hits?.length ?? null, exact ? hit : null),
                       ),
                     failureOf(found) !== undefined &&
                       failureOf(found)?._tag !== "Denied" &&

@@ -43,7 +43,7 @@ test(
         tool: "codex",
         label,
         enabled: true,
-        count: null,
+        collected: null,
       });
 
       yield* play.change(box, { checked: false });
@@ -64,7 +64,7 @@ test(
         tool: "codex",
         label,
         enabled: true,
-        count: null,
+        collected: null,
       }).pipe(Effect.provide(yield* Layer.build(hub)));
 
       yield* play.change(box, { checked: false });

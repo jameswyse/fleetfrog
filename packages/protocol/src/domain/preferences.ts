@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
@@ -79,15 +79,26 @@ export const UsageView = Schema.Struct({ columns: Schema.Array(Schema.Literals(u
 export type UsageView = typeof UsageView.Type;
 export const defaultUsageView: UsageView = { columns: [] };
 
-export const Preferences = Schema.Struct({
+const preferences = {
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
   projects: ProjectsView,
+  sessions: SessionsView,
+  usage: UsageView,
+};
+
+export const Preferences = Schema.Struct({
+  ...preferences,
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
   usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
 });
 export type Preferences = typeof Preferences.Type;
+
+export const PreferencesPatch = Schema.Struct(Struct.map(preferences, Schema.optionalKey)).check(
+  Schema.isMinProperties(1),
+);
+export type PreferencesPatch = typeof PreferencesPatch.Type;
 
 export const defaultPreferences: Preferences = {
   colorScheme: "system",

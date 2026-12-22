@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -11,7 +11,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { SessionsPage, SessionsPageRoute } from "./SessionsPage.ts";
-import { lidSession, pumpSession, testSessionHub } from "./testSessions.ts";
+import { lidSession, orchard, pumpSession, testSessionHub } from "./testSessions.ts";
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: SessionsPageRoute } });
 
@@ -121,6 +121,34 @@ test(
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
       yield* play.expect(button("Show the start of the session")).toBeAbsent();
       assert.equal(address(), `/sessions/${lidSession}?at=0`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "stepping through a session's matches goes past the fiftieth to the last",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass, address } = yield* openPage(list);
+
+      const earlier = Array.from({ length: 49 }, (_, index) => ({
+        ordinal: 10 + index,
+        offset: 0,
+      }));
+
+      yield* Ref.set(hub.matches, [
+        ...earlier,
+        { ordinal: 502, offset: 6 },
+        { ordinal: 503, offset: 0 },
+      ]);
+
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* follow(link(/Which pump/));
+      yield* play.expect(Locator.text("Match 50 of 51")).toExist();
+      yield* play.click(button("Next match"));
+      yield* play.expect(Locator.text("Match 51 of 51")).toExist();
+      assert.equal(address(), `/sessions/${pumpSession}?at=503`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -311,6 +339,19 @@ test(
 );
 
 test(
+  "an open session links to its project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(reader());
+      assert.equal(
+        play.root.get(link(/^Orchard$/)).attrs?.href,
+        AppRoute.Project.href({ params: { projectId: orchard } }),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an open session stays readable when it can't refresh, and Try again catches up",
   testEffect(() =>
     Effect.gen(function* () {
@@ -373,7 +414,7 @@ test(
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
       yield* follow(link(/Which pump/));
-      yield* hub.interruptOnly("Search");
+      yield* hub.interruptOnly("SessionMatches");
       yield* hub.addEvent;
       yield* pass("30 seconds");
       yield* play.expect(Locator.text("Couldn’t refresh this session.")).toExist();
@@ -392,7 +433,7 @@ test(
       const { play, hub, follow, pass } = yield* openPage(list);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
-      yield* hub.interruptOnly("Search");
+      yield* hub.interruptOnly("SessionMatches");
       yield* follow(link(/Which pump/));
       yield* play.expect(Locator.text("Couldn’t search this session.")).toExist();
       yield* play.expect(button("Try again")).toExist();

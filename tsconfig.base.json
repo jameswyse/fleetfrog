@@ -24,11 +24,27 @@
         "ignoreEffectSuggestionsInTscExitCode": false,
         "allowedExperimentalApis": ["effect/ui", "effect/ai/McpClient"],
         "diagnosticSeverity": {
+          "anyUnknownInErrorContext": "suggestion",
+          "effectDoNotation": "suggestion",
+          "effectTryWithoutCatch": "suggestion",
+          "extendsNativeError": "suggestion",
+          "forLoopPushToForEach": "suggestion",
           "globalConsoleInEffect": "error",
           "globalDateInEffect": "error",
           "globalRandomInEffect": "error",
           "globalTimersInEffect": "error",
+          "mapMapErrorToMapBoth": "suggestion",
+          "nestedEffectGenYield": "suggestion",
+          "preferSchemaTypeProperty": "suggestion",
           "processEnvInEffect": "error",
+          "promiseAllInEffect": "suggestion",
+          "promiseRaceInEffect": "suggestion",
+          "provideMergeAllToArray": "suggestion",
+          "schemaUnionOfLiterals": "suggestion",
+          "serviceNotAsClass": "suggestion",
+          "sqlTaggedRowTypeToSqlSchema": "suggestion",
+          "typeUnionToSchemaUnion": "suggestion",
+          "unsafeEffectTypeAssertion": "suggestion",
           "unstableApiUsage": "off"
         }
       }

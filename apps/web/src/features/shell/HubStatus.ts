@@ -13,6 +13,7 @@ const labels = {
   Connecting: ["Connecting to hub…", "bg-ink-muted"],
   Live: ["Connected", "bg-clean"],
   Reconnecting: ["Hub unreachable, retrying", "bg-danger"],
+  Outdated: ["Out of date", "bg-changes"],
 } as const;
 
 export const HubStatus = Html.component({

@@ -22,6 +22,7 @@ import { SaveState } from "../settings/SaveState.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
+import { TopSessions } from "./TopSessions.ts";
 import { UsageChart } from "./UsageChart.ts";
 import {
   agentName,
@@ -42,6 +43,7 @@ import {
   defaultMeasure,
   defaultRange,
   groupingAfter,
+  isSameScope,
   UsageMeasure,
   UsagePeriod,
   UsageRange,
@@ -49,6 +51,8 @@ import {
 } from "./usageView.ts";
 
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
+
+import type { UsageScope } from "./usageView.ts";
 
 const UsageRoute = AppRoute.subset(["Usage"]);
 type UsageRoute = typeof UsageRoute.Type;
@@ -99,6 +103,10 @@ function periodOf(route: UsageRoute) {
   return { range: route.search.range ?? defaultRange, ...chosenDays(route) };
 }
 
+function scopeOf(route: UsageRoute): UsageScope {
+  return { ...periodOf(route), ...filtersOf(route) };
+}
+
 function sortOf(
   { search: { by = defaultGrouping, sort, order } }: UsageRoute,
   measure: UsageMeasure,
@@ -144,9 +152,8 @@ export const UsageView = Html.component({
       query: ReadUsage,
       args: ({ props: { owner, route } }) => ({
         owner,
-        ...periodOf(route),
         by: route.search.by ?? defaultGrouping,
-        ...filtersOf(route),
+        ...scopeOf(route),
       }),
       onChange: (result) =>
         AsyncResult.isSuccess(result) && !result.waiting
@@ -328,6 +335,9 @@ export const UsageView = Html.component({
       );
     }
 
+    const replacing =
+      usage.waiting && (period.by !== by || !isSameScope(period.scope, scopeOf(route)));
+
     const { total, agents, uncounted } = period;
     const tokens = totalTokens(total);
     const measure = total.cost === null ? "tokens" : (route.search.measure ?? defaultMeasure);
@@ -343,138 +353,143 @@ export const UsageView = Html.component({
       .class("text-[0.8125rem] text-ink-muted empty:hidden")
       .children(uncounted > 0 && countingText(uncounted));
 
+    const report = h.div
+      .attr("aria-busy", replacing ? "true" : undefined)
+      .class("space-y-4 transition-opacity aria-busy:opacity-50");
+
     if (tokens === 0) {
       return page.children(
-        h.div
-          .class("mx-auto flex max-w-md flex-col items-center gap-3 py-20 text-center")
-          .children(
-            Icon(h, ChartNoAxesColumn, "size-8 text-ink-muted"),
-            h.h2
-              .class("text-lg font-semibold")
-              .children(filtering ? "No usage matches these filters" : "No usage in this period"),
-            h.p
-              .class("text-ink-muted")
-              .children(
-                filtering
-                  ? `Nothing was recorded for ${describeDays(period)}.`
-                  : "Tokens from your Claude Code and Codex sessions appear here once FleetFrog collects them.",
-              ),
-            filtering && Button(h, { onPress: Message.ClearedFilters() }).children("Clear filters"),
-            counting,
-          ),
+        report.children(
+          h.div
+            .class("mx-auto flex max-w-md flex-col items-center gap-3 py-20 text-center")
+            .children(
+              Icon(h, ChartNoAxesColumn, "size-8 text-ink-muted"),
+              h.h2
+                .class("text-lg font-semibold")
+                .children(filtering ? "No usage matches these filters" : "No usage in this period"),
+              h.p
+                .class("text-ink-muted")
+                .children(
+                  filtering
+                    ? `Nothing was recorded for ${describeDays(period)}.`
+                    : "Tokens from your Claude Code and Codex sessions appear here once FleetFrog collects them.",
+                ),
+              filtering &&
+                Button(h, { onPress: Message.ClearedFilters() }).children("Clear filters"),
+              counting,
+            ),
+        ),
       );
     }
 
     return page.children(
-      h.div
-        .attr("aria-busy", usage.waiting && period.by !== by ? "true" : undefined)
-        .class("space-y-4 transition-opacity aria-busy:opacity-50")
-        .children(
-          h.section
-            .attr("aria-label", "Overview")
-            .class(
-              "grid gap-x-7 gap-y-5 rounded-xl border border-line bg-surface p-4 sm:p-5 lg:grid-cols-[18rem_minmax(0,1fr)]",
-            )
-            .children(
-              h.div
-                .class("flex flex-col justify-center gap-4 lg:border-e lg:border-line lg:pe-7")
-                .children(
-                  h.div.class("space-y-2").children(
-                    h.div
-                      .attrs({ role: "group", "aria-label": "Show in chart" })
-                      .class("-mx-3 grid gap-1")
-                      .children(
-                        UsageMeasure.literals.map((option) =>
-                          h.button
-                            .key(option)
-                            .attrs({
-                              type: "button",
-                              "aria-pressed": option === measure ? "true" : "false",
-                              title: amountText(option, amountOf(option, total), "whole"),
-                            })
-                            .disabled(option === "cost" && total.cost === null)
-                            .on("click", Message.Measured({ measure: option }))
-                            .class(
-                              "flex items-baseline justify-between gap-2 rounded-lg px-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
-                            )
-                            .children(
-                              h.span
-                                .class("text-[0.9375rem] font-semibold")
-                                .children(option === "cost" ? "Estimated cost" : "Tokens"),
-                              h.span
-                                .class("text-2xl font-semibold tracking-tight tabular-nums")
-                                .children(amountText(option, amountOf(option, total), "compact")),
-                            ),
-                        ),
-                      ),
-                    h.p
-                      .class("text-[0.8125rem] text-ink-muted")
-                      .children(
-                        "Cost is in US dollars at API list prices.",
-                        total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
-                      ),
-                    counting,
-                  ),
-                  h.ul.class("grid gap-1").children(
-                    agents.map((agent) =>
-                      h.li
-                        .key(agent.id ?? "")
-                        .class("grid min-h-7 grid-cols-[1fr_auto_3.5rem] items-center gap-2")
-                        .children(
-                          h.span
-                            .class("flex items-center gap-2 font-medium whitespace-nowrap")
-                            .children(
-                              AgentIcon(h, agent.id === "claude-code" ? agent.id : "codex"),
-                              agentName(agent.id),
-                            ),
-                          h.span
-                            .class("font-semibold tabular-nums")
-                            .children(amountText(measure, amountOf(measure, agent), "compact")),
-                          h.span
-                            .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
-                            .children(shareText(amountOf(measure, agent), all)),
-                        ),
-                    ),
-                  ),
-                  h.p
-                    .class(
-                      "flex justify-between gap-2 border-t border-line pt-3 text-[0.8125rem] text-ink-muted",
-                    )
+      report.children(
+        h.section
+          .attr("aria-label", "Overview")
+          .class(
+            "grid gap-x-7 gap-y-5 rounded-xl border border-line bg-surface p-4 sm:p-5 lg:grid-cols-[18rem_minmax(0,1fr)]",
+          )
+          .children(
+            h.div
+              .class("flex flex-col justify-center gap-4 lg:border-e lg:border-line lg:pe-7")
+              .children(
+                h.div.class("space-y-2").children(
+                  h.div
+                    .attrs({ role: "group", "aria-label": "Show in chart" })
+                    .class("-mx-3 grid gap-1")
                     .children(
-                      measure === "cost" ? "Saved by caching" : "Read from cache",
-                      h.span
-                        .class("font-semibold text-ink tabular-nums")
-                        .children(
-                          measure === "cost"
-                            ? shortMoney(total.cacheSaving ?? 0)
-                            : percent.format(total.cacheRead / tokens),
-                        ),
+                      UsageMeasure.literals.map((option) =>
+                        h.button
+                          .key(option)
+                          .attrs({
+                            type: "button",
+                            "aria-pressed": option === measure ? "true" : "false",
+                            title: amountText(option, amountOf(option, total), "whole"),
+                          })
+                          .disabled(option === "cost" && total.cost === null)
+                          .on("click", Message.Measured({ measure: option }))
+                          .class(
+                            "flex items-baseline justify-between gap-2 rounded-lg px-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
+                          )
+                          .children(
+                            h.span
+                              .class("text-[0.9375rem] font-semibold")
+                              .children(option === "cost" ? "Estimated cost" : "Tokens"),
+                            h.span
+                              .class("text-2xl font-semibold tracking-tight tabular-nums")
+                              .children(amountText(option, amountOf(option, total), "compact")),
+                          ),
+                      ),
                     ),
+                  h.p
+                    .class("text-[0.8125rem] text-ink-muted")
+                    .children(
+                      "Cost is in US dollars at API list prices.",
+                      total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
+                    ),
+                  counting,
                 ),
-              UsageChart(h, {
-                period,
-                measure,
-                names,
-                colors,
-                cursor,
-                onPoint: (position) => Message.Pointed({ position }),
-              }),
-            ),
-          UsageTable(h, {
-            period,
-            measure,
-            names,
-            colors,
-            columns,
-            ...sorting,
-            onSort: (sort) =>
-              Message.Sorted({
-                sort,
-                ascending: sort === sorting.sort ? !sorting.ascending : sort === "name",
-              }),
-            onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
-          }),
-        ),
+                h.ul.class("grid gap-1").children(
+                  agents.map((agent) =>
+                    h.li
+                      .key(agent.id ?? "")
+                      .class("grid min-h-7 grid-cols-[1fr_auto_3.5rem] items-center gap-2")
+                      .children(
+                        h.span
+                          .class("flex items-center gap-2 font-medium whitespace-nowrap")
+                          .children(
+                            AgentIcon(h, agent.id === "claude-code" ? agent.id : "codex"),
+                            agentName(agent.id),
+                          ),
+                        h.span
+                          .class("font-semibold tabular-nums")
+                          .children(amountText(measure, amountOf(measure, agent), "compact")),
+                        h.span
+                          .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
+                          .children(shareText(amountOf(measure, agent), all)),
+                      ),
+                  ),
+                ),
+                h.p
+                  .class(
+                    "flex justify-between gap-2 border-t border-line pt-3 text-[0.8125rem] text-ink-muted",
+                  )
+                  .children(
+                    measure === "cost" ? "Saved by caching" : "Read from cache",
+                    h.span
+                      .class("font-semibold text-ink tabular-nums")
+                      .children(
+                        measure === "cost"
+                          ? shortMoney(total.cacheSaving ?? 0)
+                          : percent.format(total.cacheRead / tokens),
+                      ),
+                  ),
+              ),
+            UsageChart(h, {
+              period,
+              measure,
+              names,
+              colors,
+              cursor,
+              onPoint: (position) => Message.Pointed({ position }),
+            }),
+          ),
+        UsageTable(h, {
+          period,
+          measure,
+          names,
+          colors,
+          columns,
+          ...sorting,
+          onSort: (sort) =>
+            Message.Sorted({
+              sort,
+              ascending: sort === sorting.sort ? !sorting.ascending : sort === "name",
+            }),
+          onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
+        }),
+        TopSessions(h, { period, measure, names }),
+      ),
     );
   },
 });

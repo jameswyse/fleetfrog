@@ -86,8 +86,8 @@ test(
 
 test(
   "a 503 on sign-out leaves the current session in place and reports the failure",
-  testEffect(() => {
-    return Effect.gen(function* () {
+  testEffect(() =>
+    Effect.gen(function* () {
       const session = yield* SessionService;
       const before = yield* currentUser;
 
@@ -95,8 +95,8 @@ test(
       assert(failure._tag === "HttpClientError");
       assert.equal(failure.reason._tag, "StatusCodeError");
       assert.deepEqual(yield* session.current, before);
-    }).pipe(Effect.provide(sessions(() => Effect.void)));
-  }),
+    }).pipe(Effect.provide(sessions(() => Effect.void))),
+  ),
 );
 
 test(

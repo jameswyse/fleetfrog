@@ -5,6 +5,7 @@ import { defaultPreferences, Preferences } from "@fleetfrog/protocol/domain/pref
 
 import { JsonColumn } from "../persistence/database.ts";
 
+import type { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
@@ -20,36 +21,41 @@ export class PreferencesStore extends Context.Service<
   PreferencesStore,
   {
     readonly get: (userId: UserId | null) => Effect.Effect<Preferences, StorageError>;
-    readonly set: (
+    readonly update: (
       userId: UserId | null,
-      preferences: Preferences,
-    ) => Effect.Effect<void, StorageError>;
+      patch: PreferencesPatch,
+    ) => Effect.Effect<Preferences, StorageError>;
   }
 >()("fleetfrog/PreferencesStore") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
 
+      const read = (userId: UserId | null, lock = sql``) =>
+        (userId === null
+          ? sql`select open_preferences_json as preferences from settings where id = 1 ${lock}`
+          : sql`select preferences_json as preferences from users where id = ${userId} ${lock}`
+        ).pipe(
+          Effect.flatMap(decodeRows),
+          Effect.map(([row]) => row?.preferences ?? defaultPreferences),
+        );
+
       return {
-        get: Effect.fn("PreferencesStore.get")((userId) =>
-          (userId === null
-            ? sql`select open_preferences_json as preferences from settings where id = 1`
-            : sql`select preferences_json as preferences from users where id = ${userId}`
-          ).pipe(
-            Effect.flatMap(decodeRows),
-            Effect.map(([row]) => row?.preferences ?? defaultPreferences),
-          ),
-        ),
-        set: Effect.fn("PreferencesStore.set")(
-          (userId, preferences) =>
-            userId === null
-              ? sql`insert into settings ${sql.insert({
-                  id: 1,
-                  open_preferences_json: encodePreferences(preferences),
-                })} on conflict (id) do update set open_preferences_json = excluded.open_preferences_json`
-              : sql`update users set preferences_json = ${encodePreferences(preferences)} where id = ${userId}`,
-          Effect.asVoid,
-        ),
+        get: Effect.fn("PreferencesStore.get")((userId) => read(userId)),
+        update: Effect.fn("PreferencesStore.update")(function* (userId, patch) {
+          if (userId === null) {
+            yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
+          }
+
+          const next = { ...(yield* read(userId, sql`for update`)), ...patch };
+          const encoded = encodePreferences(next);
+
+          yield* userId === null
+            ? sql`update settings set open_preferences_json = ${encoded} where id = 1`
+            : sql`update users set preferences_json = ${encoded} where id = ${userId}`;
+
+          return next;
+        }, sql.withTransaction),
       };
     }),
   );

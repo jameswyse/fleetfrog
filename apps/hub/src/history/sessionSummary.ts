@@ -1,4 +1,6 @@
-import { DateTime, Option, String } from "effect";
+import { Array, DateTime, Option, String } from "effect";
+
+import { markdownText } from "./markdownText.ts";
 
 import type { Event } from "@fleetfrog/protocol/domain/history";
 
@@ -69,18 +71,31 @@ export function promptText(event: Event) {
   return event.kind === "user" ? withoutSetup(event.body) : "";
 }
 
-function excerpt(body: string) {
-  const start = body
-    .slice(0, excerptLength * 8)
-    .toWellFormed()
-    .replace(/\s+/g, " ")
-    .trim();
+const sampleLength = 16_384;
 
-  return String.isEmpty(start) ? null : Array.from(start).slice(0, excerptLength).join("");
+function sample(body: string) {
+  return body.slice(0, sampleLength).toWellFormed();
+}
+
+function excerpt(text: string) {
+  const start = text.replace(/\s+/g, " ").trim();
+
+  if (String.isEmpty(start)) {
+    return null;
+  }
+
+  const characters = Array.fromIterable(start);
+
+  return characters.length <= excerptLength
+    ? start
+    : characters
+        .slice(0, excerptLength)
+        .join("")
+        .replace(/ \S*$|.$/u, "…");
 }
 
 export function promptExcerpt(body: string) {
-  return excerpt(withoutSetup(body));
+  return excerpt(sample(withoutSetup(body)));
 }
 
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
@@ -92,7 +107,7 @@ export function readTime(at: string | null) {
 }
 
 export function summarise(before: SessionSummary, events: readonly Event[]): SessionSummary {
-  let { startedAt, activeAt, prompts, title, reply } = before;
+  let { startedAt, activeAt, prompts, title } = before;
 
   for (const event of events) {
     const at = readTime(event.at);
@@ -106,13 +121,21 @@ export function summarise(before: SessionSummary, events: readonly Event[]): Ses
 
     if (prompt !== "") {
       prompts++;
-      title ??= excerpt(prompt);
-    }
-
-    if (event.kind === "assistant") {
-      reply = excerpt(event.body) ?? reply;
+      title ??= excerpt(sample(prompt));
     }
   }
 
-  return { startedAt, activeAt, prompts, title, reply };
+  const reply = Array.findLast(events, (event) =>
+    event.kind === "assistant"
+      ? Option.fromNullOr(excerpt(markdownText(sample(event.body))))
+      : Option.none(),
+  );
+
+  return {
+    startedAt,
+    activeAt,
+    prompts,
+    title,
+    reply: Option.getOrElse(reply, () => before.reply),
+  };
 }

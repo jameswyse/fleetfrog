@@ -33,7 +33,6 @@ export interface DemoMachine {
   readonly roots: Readonly<Record<DemoRoot, string>>;
   readonly archive: string | null;
   readonly gitVersion: string;
-  readonly nodeVersion: string | null;
   readonly trash: ReadonlyArray<DemoTrashedCheckout>;
 }
 
@@ -144,7 +143,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     roots: { repositories: "/Users/kit/Projects", work: "/Users/kit/Work" },
     archive: "/Users/kit/Archive",
     gitVersion: "2.51.1",
-    nodeVersion: "26.11.1",
     trash: [
       {
         remote: github("pondhopper/websocket-playground"),
@@ -178,7 +176,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     roots: { repositories: "/Users/kit/Projects", work: "/Users/kit/Work" },
     archive: "/Users/kit/Archive",
     gitVersion: "2.51.1",
-    nodeVersion: "26.11.1",
     trash: [],
   },
   {
@@ -202,7 +199,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: "/home/kit/archive",
     gitVersion: "2.51.0",
-    nodeVersion: "26.11.1",
     trash: [],
   },
   {
@@ -226,7 +222,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: null,
     gitVersion: "2.47.3",
-    nodeVersion: null,
     trash: [],
   },
   {
@@ -250,7 +245,6 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: "/home/kit/archive",
     gitVersion: "2.43.0",
-    nodeVersion: "26.11.1",
     trash: [],
   },
 ];

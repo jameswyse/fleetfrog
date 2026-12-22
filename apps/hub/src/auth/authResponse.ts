@@ -9,7 +9,7 @@ import { httpStorage, type StorageError } from "../persistence/storageFailure.ts
 import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
-import { sessionCookie, sessionCookieLifetime } from "./dashboardSessions.ts";
+import { DashboardSessions, sessionCookieLifetime } from "./dashboardSessions.ts";
 import { ProviderIconStore } from "./providerIconStore.ts";
 import { UserStore } from "./userStore.ts";
 
@@ -142,8 +142,9 @@ export const signedInResponse = Effect.fnUntraced(function* ({
 }) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const response = yield* sessionResponse(userId);
+  const { cookie } = yield* DashboardSessions;
 
-  return yield* HttpServerResponse.setCookie(response, sessionCookie, token, {
+  return yield* HttpServerResponse.setCookie(response, cookie, token, {
     ...cookieOptions(request),
     maxAge: sessionCookieLifetime,
   });
