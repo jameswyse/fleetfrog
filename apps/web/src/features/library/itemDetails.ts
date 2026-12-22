@@ -1,0 +1,271 @@
+import { CircleCheck, CircleDashed, Download, FileX, Lock } from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { agentNames } from "#/ui/agentNames.ts";
+import { formatBytes } from "#/ui/formatBytes.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
+
+import { projectLabel } from "../sessions/sessionRow.ts";
+import { instant, projectOf } from "../sessions/sessionsView.ts";
+import { makerName, versionLabel } from "./libraryLabels.ts";
+
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+
+import type { SessionPlaces } from "../sessions/sessionsView.ts";
+
+export type ItemVersion = LibraryItem["versions"][number];
+
+const card = "overflow-hidden rounded-xl border border-line bg-surface";
+const heading = "flex items-baseline gap-2 px-4 pt-3.5 pb-2 font-semibold";
+const headingCount = "font-normal text-ink-muted tabular-nums";
+const listScroller = "max-h-86 overflow-y-auto overscroll-contain";
+const link = "text-accent-text underline-offset-2 hover:underline";
+
+const chosenRow =
+  "aria-[current]:bg-accent-soft aria-[current]:text-accent-text aria-[current]:outline-1 aria-[current]:-outline-offset-1 aria-[current]:outline-accent/60 in-[li:last-child]:rounded-es-[0.6875rem]";
+
+export const downloadAddress = (item: string, version: number, path: string) =>
+  `${libraryFileAddress(item, version, path)}?download`;
+
+function fact<M>(h: Html.H<M>, name: string, value: View.Children<M, never>) {
+  return h.div
+    .key(name)
+    .class("grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3")
+    .children(
+      h.dt.class("text-ink-muted").children(name),
+      h.dd.class("min-w-0 space-y-0.5").children(value),
+    );
+}
+
+function madeIn<M>(h: Html.H<M>, places: SessionPlaces, shown: ItemVersion) {
+  const { source } = shown;
+
+  return source === null
+    ? [makerName(places, shown)]
+    : [
+        h.a
+          .attrs({
+            href: AppRoute.Session.href({ params: { session: source.session } }),
+            dir: "auto",
+          })
+          .class("line-clamp-3 " + link)
+          .children(source.title ?? "Untitled session"),
+        h.p
+          .class("text-[0.8125rem] text-ink-muted")
+          .children(`${agentNames[source.tool]} on ${makerName(places, shown)}`),
+      ];
+}
+
+export function itemFacts<M>(
+  h: Html.H<M>,
+  options: {
+    readonly item: LibraryItem;
+    readonly shown: ItemVersion;
+    readonly places: SessionPlaces;
+  },
+) {
+  const { item, shown, places } = options;
+  const project = projectLabel(h, projectOf(places, item.project));
+
+  return h.section
+    .key("facts")
+    .attr("aria-label", "Details")
+    .class(card)
+    .children(
+      h.dl.class("space-y-3 px-4 py-4").children(
+        fact(
+          h,
+          "Project",
+          item.project !== null && places.projects.has(item.project)
+            ? [
+                h.a
+                  .attr("href", AppRoute.Project.href({ params: { projectId: item.project } }))
+                  .class("block " + link)
+                  .children(project),
+              ]
+            : [project],
+        ),
+        fact(h, "Made in", madeIn(h, places, shown)),
+        fact(h, "Size", [
+          formatBytes(shown.size),
+          item.versions.length > 1 &&
+            h.p
+              .class("text-[0.8125rem] text-ink-muted")
+              .children(`${formatBytes(item.size)} for all ${item.versions.length} versions`),
+        ]),
+      ),
+      shown.results.length > 0 &&
+        h.div
+          .key("results")
+          .class("border-t border-line px-4 py-3.5")
+          .children(
+            h.h2.class("pb-2 font-semibold").children("Results"),
+            h.ul.class("space-y-2.5").children(
+              shown.results.map(({ record, title, confirmed }) =>
+                h.li
+                  .key(record)
+                  .class("flex gap-2 " + (confirmed ? "text-clean" : ""))
+                  .children(
+                    Icon(h, confirmed ? CircleCheck : CircleDashed, "mt-0.5 size-4"),
+                    h.div
+                      .class("min-w-0")
+                      .children(
+                        h.p.attr("dir", "auto").children(title),
+                        h.p
+                          .class("text-[0.8125rem] text-ink-muted")
+                          .children(confirmed ? "Confirmed by you" : "Claimed"),
+                      ),
+                  ),
+              ),
+            ),
+          ),
+    );
+}
+
+export function itemFiles<M>(
+  h: Html.H<M>,
+  options: {
+    readonly item: LibraryItem;
+    readonly path: string;
+    readonly available: boolean;
+    readonly onChoose: (path: string) => M;
+  },
+) {
+  const { item, path: chosen, available, onChoose } = options;
+  const { version, files } = item.shown;
+
+  return (
+    files.length > 1 &&
+    h.section
+      .key("files")
+      .attr("aria-labelledby", "library-files")
+      .class(card)
+      .children(
+        h.h2
+          .attr("id", "library-files")
+          .class(heading)
+          .children("Files", h.span.class(headingCount).children(files.length.toLocaleString())),
+        h.ul.class(listScroller).children(
+          files.map(({ path, size, missing }) =>
+            h.li
+              .key(path)
+              .class("flex border-t border-line")
+              .children(
+                h.button
+                  .attrs({
+                    type: "button",
+                    "aria-current": path === chosen ? "true" : undefined,
+                    title: path,
+                  })
+                  .on("click", onChoose(path))
+                  .class(
+                    "flex min-h-10 min-w-0 flex-1 items-center gap-3 ps-4 pe-3 text-start hover:bg-surface-raised focus-visible:-outline-offset-2 " +
+                      chosenRow,
+                  )
+                  .children(
+                    h.span.attr("dir", "ltr").class("min-w-0 flex-1 truncate").children(path),
+                    h.span
+                      .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+                      .children(missing ? "Missing" : formatBytes(size)),
+                  ),
+                available && !missing
+                  ? h.a
+                      .attrs({
+                        href: downloadAddress(item.item, version, path),
+                        rel: "external",
+                        download: "",
+                        "aria-label": `Download ${path}`,
+                        title: "Download",
+                      })
+                      .class(
+                        "grid w-11 shrink-0 place-items-center text-ink-muted hover:bg-surface-raised hover:text-ink focus-visible:-outline-offset-2",
+                      )
+                      .children(Icon(h, Download))
+                  : h.span
+                      .class("grid w-11 shrink-0 place-items-center text-ink-muted")
+                      .children(missing && Icon(h, FileX)),
+              ),
+          ),
+        ),
+      )
+  );
+}
+
+export function itemVersions<M>(h: Html.H<M>, item: LibraryItem) {
+  const versions = item.versions.toSorted((left, right) => right.version - left.version);
+
+  return h.section
+    .key("versions")
+    .attr("aria-labelledby", "library-versions")
+    .class(card)
+    .children(
+      h.h2
+        .attr("id", "library-versions")
+        .class(heading)
+        .children(
+          "Versions",
+          h.span.class(headingCount).children(versions.length.toLocaleString()),
+        ),
+      h.ol.class(listScroller).children(
+        versions.map(({ version, savedAt, size, results }, index) => {
+          const saved = instant(savedAt);
+          const params = { item: item.item, version };
+
+          return h.li
+            .key(String(version))
+            .class("border-t border-line")
+            .children(
+              h.a
+                .attrs({
+                  href:
+                    index === 0
+                      ? AppRoute.LibraryItem.href({ params: { item: item.item } })
+                      : AppRoute.LibraryVersion.href({ params }),
+                  "aria-current": version === item.shown.version ? "page" : undefined,
+                })
+                .class(
+                  "flex min-h-10 items-center gap-3 px-4 hover:bg-surface-raised focus-visible:-outline-offset-2 in-[li:last-child]:rounded-ee-[0.6875rem] " +
+                    chosenRow,
+                )
+                .children(
+                  h.span
+                    .class("w-9 shrink-0 font-semibold tabular-nums")
+                    .children(
+                      h.span.class("sr-only").children("Version "),
+                      h.span.attr("aria-hidden", "true").children(versionLabel(version)),
+                      h.span.class("sr-only").children(String(version)),
+                    ),
+                  h.span
+                    .class("min-w-0 flex-1 truncate")
+                    .children(
+                      saved !== null &&
+                        RelativeTime(h, { key: String(version), props: { at: saved } }),
+                    ),
+                  results.some(({ confirmed }) => confirmed) && [
+                    Icon(h, CircleCheck, "size-4 text-clean"),
+                    h.span.class("sr-only").children("Has a confirmed result"),
+                  ],
+                  h.span
+                    .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+                    .children(formatBytes(size)),
+                ),
+            );
+        }),
+      ),
+    );
+}
+
+export function privateNote<M>(h: Html.H<M>) {
+  return h.p
+    .key("private")
+    .class("flex gap-2 px-1 text-[0.8125rem] text-ink-muted")
+    .children(
+      Icon(h, Lock, "mt-0.5 size-3.5"),
+      "Private. Only you and the agents you allow can open it.",
+    );
+}

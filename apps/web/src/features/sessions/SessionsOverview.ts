@@ -2,11 +2,11 @@ import { Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { CalendarDays, X } from "lucide";
+import { CalendarDays } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -19,6 +19,7 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
+import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
 import { ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
@@ -149,9 +150,6 @@ function daySection(
         .children(items.map((item) => sessionRow(h, item, row))),
     );
 }
-
-const emptyPanel =
-  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-center text-sm text-ink-muted";
 
 export const SessionsOverview = Html.component({
   name: "SessionsOverview",
@@ -333,29 +331,12 @@ export const SessionsOverview = Html.component({
             tooShort || searching ? status : narrowed && found !== null && `${found} found`,
           ),
         (narrowed || tooShort) &&
-          h.div
-            .key("facets")
-            .class("flex min-h-8 flex-wrap items-center gap-2 text-sm")
-            .children(
-              facets.map(({ id, label, patch }) =>
-                h.button
-                  .key(id)
-                  .attrs({ type: "button", "aria-label": `Remove filter: ${label}` })
-                  .on("click", Message.RemovedFilter({ patch }))
-                  .class(
-                    "inline-flex min-h-8 max-w-60 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[0.8125rem] hover:bg-surface-raised",
-                  )
-                  .children(
-                    h.span.class("truncate").children(label),
-                    Icon(h, X, "size-3.5 shrink-0 text-ink-muted"),
-                  ),
-              ),
-              h.span
-                .key("found")
-                .attr("aria-hidden", "true")
-                .class("flex items-center gap-2 text-ink-muted tabular-nums")
-                .children(searching && Spinner(h), status),
-            ),
+          facetChips(h, {
+            facets,
+            searching,
+            status,
+            onRemove: (patch) => Message.RemovedFilter({ patch }),
+          }),
         saved._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
         RefreshNotice(h, {
@@ -416,25 +397,12 @@ export const SessionsOverview = Html.component({
                       "Codex and Claude Code sessions appear here once a machine collects them. An admin chooses what each machine collects in Settings › Sessions.",
                     ),
                 )),
-        more._tag !== "End" &&
-          h.div
-            .key("more")
-            .class("flex flex-col items-center gap-2 text-sm")
-            .children(
-              more._tag === "Failed" &&
-                h.p
-                  .attr("role", "alert")
-                  .class("text-danger")
-                  .children(describeFailure(more.error, "load more sessions")),
-              Button(h, {
-                disabled: more._tag === "Loading",
-                focusableWhenDisabled: true,
-                onPress: Message.RequestedMore(),
-              }).children(
-                more._tag === "Loading" && Spinner(h),
-                more._tag === "Failed" ? "Try again" : "Show more sessions",
-              ),
-            ),
+        showMore(h, {
+          more,
+          label: "Show more sessions",
+          describe: (error) => describeFailure(error, "load more sessions"),
+          onPress: Message.RequestedMore(),
+        }),
       );
     },
   })

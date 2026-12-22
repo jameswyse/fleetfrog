@@ -178,7 +178,7 @@ export function menuChoice<M, Value extends string>(
   );
 }
 
-interface Sort<By extends string> {
+export interface Sort<By extends string> {
   readonly by: By;
   readonly descending: boolean;
 }

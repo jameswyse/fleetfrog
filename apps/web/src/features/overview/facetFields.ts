@@ -5,6 +5,8 @@ import { menuCheck, menuDivider, menuLegend, menuRow, toggled } from "./overview
 
 import type { Html } from "effect/ui/html";
 
+import type { ActiveFacet } from "./overviewFeedback.ts";
+
 export interface FacetOption<Value> {
   readonly value: Value;
   readonly label: string;
@@ -177,7 +179,11 @@ export function dateFacet<M>(
     );
 }
 
-export function dateFacets({ period, from, to }: ChosenDates) {
+export function dateFacets({
+  period,
+  from,
+  to,
+}: ChosenDates): ReadonlyArray<ActiveFacet<ChosenDates>> {
   if (period !== undefined) {
     return [{ id: "period", label: periodNames[period], patch: { period: undefined } }];
   }

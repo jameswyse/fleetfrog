@@ -1,0 +1,258 @@
+import { Effect, Layer, Ref, Schema, SubscriptionRef } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { TestClock } from "effect/testing";
+import { Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute, routing } from "#/app/routes.ts";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { testPreferences } from "../fleet/testFleet.ts";
+import { LibraryPage, LibraryPageRoute } from "./LibraryPage.ts";
+import { itemId, orchardItems, savedFile, savedItem, testLibraryHub } from "./testLibrary.ts";
+
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: LibraryPageRoute } });
+
+const Page = Html.component({
+  name: "TestLibraryPage",
+  props: Schema.Struct({ route: LibraryPageRoute }),
+  model: LibraryPageRoute,
+  message: Message,
+}).make({
+  init: ($) => $.set($.props.route),
+  update: { ChangedRoute: ($, { route }) => $.set(route) },
+  subscriptions: ({ model }) => [
+    Router.subscription(LibraryPageRoute, model, (route) => Message.ChangedRoute({ route })),
+  ],
+  view: (h, route) => LibraryPage(h, { props: { owner: "tester", route } }),
+});
+
+const openPage = Effect.fnUntraced(function* (
+  route: LibraryPageRoute,
+  options: {
+    readonly items?: Parameters<typeof testLibraryHub>[0];
+    readonly text?: string;
+  } = {},
+) {
+  const history = Router.memoryHistory(AppRoute.print(route));
+  const hub = yield* testLibraryHub(options.items);
+  const preferences = yield* testPreferences;
+
+  const files = HttpClient.make((request) =>
+    Effect.succeed(HttpClientResponse.fromWeb(request, new Response(options.text ?? ""))),
+  ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+  const context = yield* Layer.build(
+    Layer.mergeAll(
+      hub.layer,
+      preferences.layer,
+      Layer.succeed(HttpClient.HttpClient, files),
+      Router.memory({ ...routing, history }),
+    ),
+  );
+
+  const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
+  const { navigate } = yield* Router.Router.pipe(Effect.provide(context));
+
+  const follow = (locator: Locator.Locator) =>
+    navigate(String(play.root.get(locator).attrs?.href)).pipe(Effect.andThen(TestHost.settle));
+
+  yield* TestHost.settle;
+
+  return { play, hub, preferences, follow, address: () => history.entries().at(-1) };
+});
+
+const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const searchBox = HtmlLocator.role("searchbox", { name: "Search the Library" });
+
+const latest = (index: number) => AppRoute.LibraryItem({ params: { item: itemId(index) } });
+
+const report = (text: string) => ({
+  text,
+  items: [
+    savedItem(1, {
+      title: "Pump report",
+      kind: "document",
+      files: [savedFile("report.md"), savedFile("charts/flow.png"), savedFile("order.txt")],
+      versions: 2,
+    }),
+  ],
+});
+
+test(
+  "Previous and Next step through the list you searched and filtered",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const items = [
+        ...orchardItems,
+        savedItem(5, { title: "Pump photo", kind: "image", files: [savedFile("pump.png")] }),
+        savedItem(6, { title: "Pump manual", kind: "document", files: [savedFile("manual.md")] }),
+        savedItem(7, { title: "Pump costs", kind: "document", files: [savedFile("costs.md")] }),
+      ];
+
+      const { play, follow, address } = yield* openPage(
+        AppRoute.Library({ search: { type: "documents" } }),
+        { items },
+      );
+
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* follow(link("Pump report"));
+      yield* play.expect(Locator.text("1 of 3")).toExist();
+      yield* follow(link("Next item"));
+      assert.equal(address(), `/library/${itemId(6)}`);
+      yield* play.expect(Locator.text("2 of 3")).toExist();
+
+      yield* follow(link("Back to the Library"));
+      assert.equal(address(), "/library?type=documents");
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item opened from a link steps through the whole Library",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, follow, address } = yield* openPage(latest(2));
+      yield* play.expect(Locator.text("2 of 4")).toExist();
+      yield* follow(link("Previous item"));
+      assert.equal(address(), `/library/${itemId(1)}`);
+      yield* play.expect(link("Previous item")).toHaveAttribute("aria-disabled", "true");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "one address opens an exact version and another always opens the latest",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, follow, address } = yield* openPage(latest(1));
+      yield* play.expect(Locator.text("Version 7")).toExist();
+      yield* follow(link(/Version 3/));
+      const exact = AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 3 } });
+      assert.equal(address(), exact);
+      yield* play.expect(Locator.text("Version 3")).toExist();
+      yield* follow(link(/Version 7/));
+      assert.equal(address(), `/library/${itemId(1)}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a deleted version offers the latest, and a deleted item offers the Library",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, address } = yield* openPage(
+        AppRoute.LibraryVersion({ params: { item: itemId(1), version: 40 } }),
+      );
+
+      yield* play.expect(HtmlLocator.role("alert")).toExist();
+      yield* Ref.set(hub.items, orchardItems.slice(1));
+      yield* follow(link("Open the latest version"));
+      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      yield* follow(Locator.text("Back to the Library"));
+      yield* play.expect(link("Pump report")).toExist();
+      assert.equal(address(), "/library");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a saved document can't run its HTML or load anything from outside its version",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(
+        latest(1),
+        report(
+          [
+            "<script>alert(1)</script>",
+            "",
+            '<img src="x" onerror="alert(1)">',
+            "",
+            "![Flow](charts/flow.png) ![Tracker](https://example.test/pixel.png)",
+            "",
+            "[Order](javascript:alert(1)) [Up](../../../rpc)",
+          ].join("\n"),
+        ),
+      );
+
+      const { root } = play;
+      assert.equal(root.all(Locator.tag("script")).length, 0);
+      const sources = root.all(Locator.tag("img")).map(({ attrs }) => attrs?.src);
+      assert(sources.length > 0);
+      assert(sources.every((source) => source === `/library-files/${itemId(1)}/2/charts/flow.png`));
+      const addresses = root.all(HtmlLocator.role("link")).map(({ attrs }) => attrs?.href);
+      assert(!addresses.some((href) => String(href).startsWith("javascript:")));
+      assert(!addresses.some((href) => String(href).endsWith("/rpc")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link in a document opens the file saved beside it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, address } = yield* openPage(latest(1), report("See [the order](order.txt)."));
+      yield* play.click(button("the order"));
+      yield* TestHost.settle;
+      assert.equal(address(), `/library/${itemId(1)}?file=order.txt`);
+      yield* play.expect(HtmlLocator.role("region", { name: "order.txt" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an HTML file shows its source and never opens as a page",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(1), {
+        text: "<h2>Orchard</h2>",
+        items: [
+          savedItem(1, { title: "Brochure", kind: "website", files: [savedFile("index.html")] }),
+        ],
+      });
+
+      yield* play.expect(Locator.text("<h2>Orchard</h2>")).toExist();
+      assert.equal(play.root.all(Locator.tag("iframe")).length, 0);
+      assert.equal(
+        play.root.get(link("Download")).attrs?.href,
+        `/library-files/${itemId(1)}/1/index.html?download`,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item's details stay readable while the files are unavailable",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2), { text: "# Pump report" });
+      yield* Ref.set(hub.unavailable, "NotFound");
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Preview unavailable")).toExist();
+      yield* play.expect(link("Which pump suits the orchard?")).toExist();
+      assert.equal(play.root.get(link("Download")).attrs?.href, undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "choosing the grid saves it for next time",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("View options"));
+      yield* play.click(Locator.text("Grid"));
+      yield* TestHost.settle;
+      assert.equal((yield* SubscriptionRef.get(preferences.state)).library.layout, "grid");
+      yield* play.expect(HtmlLocator.role("list", { name: "Items" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

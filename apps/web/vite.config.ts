@@ -13,6 +13,9 @@ export default defineConfig({
       "/auth": { target: hubUrl },
       "/avatars": { target: hubUrl },
       "/machine-icons": { target: hubUrl },
+      "/library-files": { target: hubUrl },
+      "/library-previews": { target: hubUrl },
+      "/library-uploads": { target: hubUrl },
     },
   },
 });

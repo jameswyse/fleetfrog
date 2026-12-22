@@ -12,6 +12,7 @@ import type { Html } from "effect/ui/html";
 import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { Group } from "../groups/groupCommands.ts";
+import type { Sort } from "./overviewMenus.ts";
 import type { OverviewSection } from "./overviewSections.ts";
 
 export interface OverviewColumn<Column extends string> {
@@ -93,20 +94,19 @@ export function OverviewRow<M>(
     );
 }
 
-function sortButton<M, Column extends string>(
+export function sortButton<M, By extends string>(
   h: Html.H<M>,
-  {
-    column: { column, label, icon },
-    sort,
-    defaultSort,
-    onSort,
-  }: {
-    readonly column: OverviewColumn<Column>;
-    readonly sort: OverviewView<Column>["sort"];
-    readonly defaultSort: OverviewView<Column>["sort"];
-    readonly onSort: (sort: OverviewView<Column>["sort"]) => M;
+  options: {
+    readonly column: OverviewColumn<By>;
+    readonly sort: Sort<By> | null;
+    readonly defaultSort: Sort<By> | null;
+    readonly className?: string;
+    readonly onSort: (sort: Sort<By> | null) => M;
   },
 ) {
+  const { sort, defaultSort, className = "", onSort } = options;
+  const { column, label, icon } = options.column;
+
   const descending = sort?.by === column ? sort.descending : null;
 
   const [direction, next, arrow] =
@@ -122,6 +122,7 @@ function sortButton<M, Column extends string>(
     .on("click", onSort(next))
     .class(
       "group/sort hidden min-h-8 items-center gap-1.5 justify-self-start rounded text-[0.8125rem] font-medium whitespace-nowrap hover:text-accent-text @machines:flex " +
+        className +
         (descending === null ? "text-ink-muted" : "text-ink"),
     )
     .children(
@@ -181,7 +182,9 @@ export function OverviewTable<M, Item, Column extends string>(
             ),
         ),
         items.length > 0 &&
-          columns.map((column) => sortButton(h, { column, sort, defaultSort, onSort })),
+          columns.map((column) =>
+            sortButton<M, Column | "name">(h, { column, sort, defaultSort, onSort }),
+          ),
       ),
       items.length === 0 && group !== null
         ? h.div

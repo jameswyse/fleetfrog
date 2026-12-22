@@ -19,6 +19,7 @@ import { filterCount, machineName, projectOf } from "./sessionsView.ts";
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { ActiveFacet } from "../overview/overviewFeedback.ts";
 import type { SessionCounted, SessionPlaces, SessionSearch } from "./sessionsView.ts";
 
 export type SessionFacets = Omit<SessionSearch, "group">;
@@ -88,7 +89,10 @@ export function sessionFilterMenu<M>(
   });
 }
 
-export function activeFacets(search: SessionSearch, places: SessionPlaces) {
+export function activeFacets(
+  search: SessionSearch,
+  places: SessionPlaces,
+): ReadonlyArray<ActiveFacet<FacetPatch>> {
   const { projects = [], machines = [], agents = [] } = search;
 
   const facet = (id: string, label: string, patch: FacetPatch) => ({ id, label, patch });

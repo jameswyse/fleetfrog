@@ -13,6 +13,8 @@ export function clientFailure(error: ClientError): typeof ClientFailure.Type {
     case "Conflict":
     case "CommandIdReused":
     case "DuplicateLink":
+    case "LibraryItemMissing":
+    case "LibraryVersionMissing":
     case "LinkMissing":
     case "ProjectMissing":
     case "RevisionConflict":

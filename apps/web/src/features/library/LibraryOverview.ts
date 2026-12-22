@@ -1,0 +1,350 @@
+import { Redacted, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { LibraryBig } from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
+import { Button } from "#/ui/Button.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
+
+import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
+import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts";
+import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { LiveProjects } from "../projects/projectCommands.ts";
+import { failureOf } from "../sessions/sessionFailure.ts";
+import { loadedPlaces, noPlaces, noText } from "../sessions/sessionList.ts";
+import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
+import { SaveState } from "../settings/SaveState.ts";
+import { cardGrid, libraryCard } from "./libraryCard.ts";
+import { describeFailure } from "./libraryFailure.ts";
+import { libraryFilterMenu } from "./libraryFilterMenu.ts";
+import { countArgs, listArgs, settled, typedArgs } from "./libraryListing.ts";
+import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
+import { libraryHeader, libraryRow, libraryTableColumns, sortable } from "./libraryRow.ts";
+import { LibraryType } from "./libraryTypes.ts";
+import { activeFacets, describeCounts, FacetPatch, noFacets } from "./libraryView.ts";
+import { unavailableNotice } from "./unavailableNotice.ts";
+
+export const LibraryRoute = AppRoute.subset(["Library"]);
+export type LibraryRoute = typeof LibraryRoute.Type;
+
+const OpenMenu = Schema.Literals(["filter", "view"]);
+
+const Events = UiSchema.TaggedEnum({ Searched: { text: SearchText } });
+
+const Message = UiSchema.TaggedEnum({
+  ChoseType: { selection: Schema.NullOr(LibraryType) },
+  Searched: { text: SearchText },
+  RequestedSearch: {},
+  ClearedSearch: {},
+  Filtered: { patch: FacetPatch },
+  RemovedFilter: { patch: FacetPatch },
+  FoundProject: { find: Schema.String },
+  ShowedAll: {},
+  ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
+  ChangedView: { view: LibraryView },
+  FinishedSave: { state: SaveState },
+  Folded: { folded: Schema.Boolean },
+  RequestedMore: {},
+  Read: { refused: Schema.Boolean },
+  Retried: {},
+});
+
+const searchRef = Html.ref("Library search", "input");
+const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
+const filterButton = Html.ref("Library filter", "button");
+
+function narrow(route: LibraryRoute, search: Router.SearchPatch<LibraryRoute>) {
+  return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
+}
+
+const layouts = [
+  { value: "list", label: "List" },
+  { value: "grid", label: "Grid" },
+] as const;
+
+export const LibraryOverview = Html.component({
+  name: "LibraryOverview",
+  props: Schema.Struct({
+    owner: Schema.String,
+    overview: LibraryRoute,
+    shown: Schema.Boolean,
+    text: SearchText,
+  }),
+  model: Schema.Struct({
+    menu: Schema.NullOr(OpenMenu),
+    folded: Schema.Boolean,
+    saved: SaveState,
+    find: Schema.String,
+    refused: Schema.Boolean,
+  }),
+  message: Message,
+  events: Events,
+  queries: {
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    day: { query: Today, args: () => ({}) },
+    preferences: { query: CurrentPreferences, args: () => ({}) },
+    status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
+    typed: { query: TypedText, debounce: "250 millis", args: ({ props }) => typedArgs(props) },
+    counts: {
+      query: CountItems,
+      args: ({ props, queries }) =>
+        props.shown ? countArgs(settled(props, queries.typed), queries) : undefined,
+    },
+    items: {
+      query: ListItems,
+      args: ({ props, queries }) => listArgs(settled(props, queries.typed), queries),
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting
+          ? Message.Read({ refused: isNextRefused(result.value) })
+          : undefined,
+    },
+  },
+})
+  .make({
+    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), find: "", refused: false }),
+    update: {
+      ChoseType: ($, { selection }) =>
+        $.run(narrow($.props.overview, { type: selection ?? undefined })),
+      Searched: ($, { text }) => $.emit(Events.Searched({ text })),
+      RequestedSearch: ($) =>
+        $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
+      ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
+      Filtered: ($, { patch }) => $.run(narrow($.props.overview, patch)),
+      RemovedFilter: ($, { patch }) =>
+        $.run(narrow($.props.overview, patch)).run(
+          HtmlCommand.focus(filterButton, () => Component.noop),
+        ),
+      FoundProject: ($, { find }) => $.evolve({ find }),
+      ShowedAll: ($) =>
+        $.emit(Events.Searched({ text: noText })).run(
+          narrow($.props.overview, { type: undefined, ...noFacets }),
+          focusSearch,
+        ),
+      ToggledMenu: ($, { menu, open }) =>
+        $.evolve({
+          menu: (current) => (open ? menu : current === menu ? null : current),
+          find: "",
+        }),
+      ChangedView: ($, { view }) =>
+        $.evolve({ saved: SaveState.Idle() }).run(
+          Command.map(SavePreference.make({ patch: { library: view } }), (state) =>
+            Message.FinishedSave({ state }),
+          ),
+        ),
+      FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+      Folded: ($, { folded }) => $.evolve({ folded }),
+      RequestedMore: ($) => $.loadMore("items"),
+      Read: ($, { refused }) => $.evolve({ refused }),
+      Retried: ($) => $.run(refreshLibrary.make({})),
+    },
+    subscriptions: ({ props }) => [
+      props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+    ],
+    view: (h, { menu, folded, saved, find, refused }) => {
+      const { overview, text } = h.props;
+      const { search } = overview;
+      const { preferences, projects, status: checked } = h.queries;
+      const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
+      const places = loadedPlaces(projects) ?? noPlaces;
+      const view = loadedValue(preferences)?.library ?? defaultLibraryView;
+      const typed = typedText(text);
+
+      const page = h.div.class(
+        "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
+      );
+
+      const failure = refused ? new Denied() : failureOf(items);
+
+      const failed =
+        failure !== undefined &&
+        h.div
+          .key("failure")
+          .class(emptyPanel)
+          .children(
+            h.p
+              .attr("role", "alert")
+              .class("max-w-lg text-ink")
+              .children(describeFailure(failure, "load the Library")),
+            Button(h, { onPress: Message.Retried() }).children("Try again"),
+          );
+
+      if (failure?._tag === "Denied") {
+        return page.children(failed);
+      }
+
+      const counted = describeCounts(loadedValue(h.queries.counts), search, places);
+      const facets = activeFacets(search, places);
+      const narrowed = typed !== "" || facets.length > 0;
+      const list = AsyncResult.isSuccess(items) ? items.value : null;
+      const more = list?.more ?? { _tag: "End" as const };
+      const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
+      const found = counted.found === null || searching ? null : plural(counted.found, "item");
+      const unavailable = loadedValue(checked)?.unavailable ?? null;
+      const available = unavailable === null;
+
+      const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
+        Message.ToggledMenu({ menu: name, open });
+
+      const changeView = (next: LibraryView) => Message.ChangedView({ view: next });
+
+      return page.children(
+        OverviewToolbar(h, {
+          groups: {
+            label: "Show type",
+            choices: counted.types,
+            saved: true,
+            shown: true,
+            selection: search.type ?? null,
+            folded,
+            onFold: (value) => Message.Folded({ folded: value }),
+            onChoose: (selection) => Message.ChoseType({ selection }),
+          },
+          search: {
+            inputRef: searchRef,
+            label: "Search the Library",
+            value: Redacted.value(text),
+            onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
+            onClear: Message.ClearedSearch(),
+          },
+          filterMenu: libraryFilterMenu(h, {
+            active: facets.length,
+            search,
+            counts: counted,
+            find,
+            triggerRef: filterButton,
+            open: menu === "filter",
+            onOpenChange: toggleMenu("filter"),
+            onFind: (value) => Message.FoundProject({ find: value }),
+            onChange: (patch) => Message.Filtered({ patch }),
+          }),
+          viewMenu: ViewMenu(h, {
+            view,
+            defaultView: defaultLibraryView,
+            columns: view.layout === "list" ? libraryTableColumns : null,
+            order: [
+              menuChoice(h, {
+                legend: "Layout",
+                choices: layouts,
+                value: view.layout,
+                onChange: (layout) => changeView({ ...view, layout }),
+              }),
+              sortControl(h, {
+                sorts: sortable,
+                sort: view.sort,
+                startsAscending: "title",
+                onChange: (sort) => changeView({ ...view, sort: sort ?? defaultLibraryView.sort }),
+              }),
+            ],
+            open: menu === "view",
+            onOpenChange: toggleMenu("view"),
+            onChange: changeView,
+          }),
+          several: true,
+        }),
+        h.p
+          .attr("role", "status")
+          .class("sr-only")
+          .children(searching ? "Searching…" : narrowed && found !== null && `${found} found`),
+        narrowed &&
+          facetChips(h, {
+            facets,
+            searching,
+            status: searching ? "Searching…" : found,
+            onRemove: (patch) => Message.RemovedFilter({ patch }),
+          }),
+        saved._tag === "Failed" &&
+          h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
+        unavailable !== null && unavailableNotice(h, unavailable),
+        RefreshNotice(h, {
+          subject: "the Library",
+          results: [h.queries.items, h.queries.counts],
+          onRetry: Message.Retried(),
+        }),
+        failed,
+        failure === undefined &&
+          list === null &&
+          h.p
+            .key("loading")
+            .class("py-16 text-center text-sm text-ink-muted")
+            .children("Loading the Library…"),
+        list !== null &&
+          list.items.length > 0 &&
+          (view.layout === "grid"
+            ? h.ul
+                .key("grid")
+                .attrs({ "aria-label": "Items", "aria-busy": items.waiting ? "true" : undefined })
+                .class(cardGrid)
+                .children(list.items.map((item) => libraryCard(h, item, { places, available })))
+            : h.section
+                .key("list")
+                .attrs({
+                  "aria-labelledby": "library-items",
+                  "aria-busy": items.waiting ? "true" : undefined,
+                })
+                .class("@container space-y-1.5")
+                .children(
+                  libraryHeader(h, {
+                    found: counted.found,
+                    view,
+                    defaultSort: defaultLibraryView.sort,
+                    onSort: (sort) => changeView({ ...view, sort }),
+                  }),
+                  h.ul
+                    .class("overflow-hidden rounded-xl border border-line bg-surface")
+                    .children(
+                      list.items.map((item) => libraryRow(h, item, { places, view, available })),
+                    ),
+                )),
+        list !== null &&
+          list.items.length === 0 &&
+          (narrowed || search.type !== undefined
+            ? h.div
+                .key("none")
+                .class(emptyPanel)
+                .children(
+                  h.p
+                    .attr("dir", "auto")
+                    .children(typed === "" ? "No items match." : `No items match "${typed}".`),
+                  Button(h, { onPress: Message.ShowedAll() }).children("Show all items"),
+                )
+            : h.div
+                .key("empty")
+                .class(emptyPanel)
+                .children(
+                  Icon(h, LibraryBig, "size-8"),
+                  h.h2.class("text-lg font-semibold text-ink").children("No items yet"),
+                  h.p
+                    .class("max-w-md")
+                    .children(
+                      "The Library keeps the documents, images, videos and 3D models your agents make. Ask an agent to save a file to the Library.",
+                    ),
+                )),
+        showMore(h, {
+          more,
+          label: "Show more items",
+          describe: (error) => describeFailure(error, "load more items"),
+          onPress: Message.RequestedMore(),
+        }),
+      );
+    },
+  })
+  .pipe(
+    Component.provide([
+      SavePreference.layer,
+      LiveProjects.layer,
+      Today.layer,
+      TypedText.layer,
+      ListItems.layer,
+      CountItems.layer,
+      ReadStatus.layer,
+    ]),
+  );

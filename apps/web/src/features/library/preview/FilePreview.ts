@@ -1,0 +1,236 @@
+import { Schema } from "effect";
+import { Mount, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { CloudOff, FileX, Maximize, Minimize, type IconNode } from "lucide";
+
+import { formatBytes } from "#/ui/formatBytes.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
+import { libraryFileAddress, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+
+import { kinds } from "../libraryTypes.ts";
+import { fillScreen, previewFrame } from "./fillScreen.ts";
+import { previewKind } from "./previewKind.ts";
+import { TextPreview } from "./TextPreview.ts";
+
+import type { ItemFile } from "./fileBeside.ts";
+
+const Message = UiSchema.TaggedEnum({
+  ChoseFile: { path: Schema.String },
+  Failed: { address: Schema.String },
+  ChangedScreen: { supported: Schema.Boolean, filled: Schema.Boolean },
+});
+type Message = typeof Message.Type;
+
+const Events = UiSchema.TaggedEnum({ ChoseFile: { path: Schema.String } });
+
+export const frameSize =
+  "rounded-xl border h-[60dvh] min-h-80 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]";
+
+export const frameClass = "flex min-w-0 flex-col overflow-hidden border-line bg-surface ";
+
+const centred = "grid size-full place-content-center justify-items-center gap-3 p-6 text-center";
+
+function notice(h: Html.H<Message>, icon: IconNode, heading: string, text: string) {
+  return h.div
+    .key("notice")
+    .class(centred)
+    .children(
+      Icon(h, icon, "size-10 text-ink-muted"),
+      h.p.class("text-base font-semibold").children(heading),
+      h.p.class("max-w-sm text-ink-muted").children(text),
+    );
+}
+
+const fileName = (path: string) => path.split("/").at(-1) ?? path;
+
+function imageStrip(
+  h: Html.H<Message>,
+  images: ReadonlyArray<ItemFile>,
+  shown: string,
+  address: (path: string) => string,
+) {
+  return h.ul
+    .key("images")
+    .attr("aria-label", "Images")
+    .class(
+      "flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain border-t border-line bg-surface p-2.5",
+    )
+    .children(
+      images.map(({ path, missing }) =>
+        h.li.key(path).children(
+          h.button
+            .attrs({
+              type: "button",
+              "aria-label": `Show ${path}`,
+              "aria-current": path === shown ? "true" : undefined,
+              title: path,
+            })
+            .on("click", Message.ChoseFile({ path }))
+            .class(
+              "grid h-14 w-20 place-items-center overflow-hidden rounded-md border border-line bg-canvas text-ink-muted hover:border-ink-muted aria-[current=true]:border-accent aria-[current=true]:outline-1 aria-[current=true]:outline-accent",
+            )
+            .children(
+              missing
+                ? Icon(h, FileX, "size-5")
+                : h.img
+                    .attrs({ src: address(path), alt: "", loading: "lazy", decoding: "async" })
+                    .class("size-full object-cover"),
+            ),
+        ),
+      ),
+    );
+}
+
+export const FilePreview = Html.component({
+  name: "FilePreview",
+  props: Schema.Struct({
+    item: Schema.String,
+    title: Schema.String,
+    kind: LibraryKind,
+    version: Schema.Int,
+    path: Schema.String,
+    files: LibraryItem.fields.shown.fields.files,
+    available: Schema.Boolean,
+  }),
+  model: Schema.Struct({
+    failed: Schema.NullOr(Schema.String),
+    supported: Schema.Boolean,
+    filled: Schema.Boolean,
+  }),
+  message: Message,
+  events: Events,
+}).make({
+  init: () => ({ failed: null, supported: false, filled: false }),
+  update: {
+    ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
+    Failed: ($, { address }) => $.evolve({ failed: address }),
+    ChangedScreen: ($, { supported, filled }) => $.evolve({ supported, filled }),
+  },
+  view: (h, { failed, supported, filled }) => {
+    const { item, title, kind, version, path, files, available } = h.props;
+    const address = (name: string) => libraryFileAddress(item, version, name);
+    const file = files.find((other) => other.path === path) ?? files[0];
+    const source = address(file.path);
+    const images = files.filter((other) => previewKind(other) === "image");
+    const position = images.findIndex((other) => other.path === file.path);
+
+    const shown = () => {
+      if (!available) {
+        return notice(
+          h,
+          CloudOff,
+          "Preview unavailable",
+          "The Library’s files are unavailable. The item’s details are still here.",
+        );
+      }
+
+      if (file.missing) {
+        return notice(
+          h,
+          FileX,
+          "This file is missing",
+          "It was saved, but it’s no longer in the Library’s folder. Restore the folder from a backup, or save the file again.",
+        );
+      }
+
+      const type = previewKind(file);
+
+      if (type === "none" || failed === source) {
+        return notice(
+          h,
+          kinds[kind].icon,
+          fileName(file.path),
+          failed === source
+            ? "Your browser can’t show this file. Download it to open it."
+            : `${formatBytes(file.size)}. There’s no preview for this kind of file. Download it to open it.`,
+        );
+      }
+
+      switch (type) {
+        case "image":
+          return h.div
+            .key(source)
+            .class("grid size-full place-items-center p-3")
+            .children(
+              h.img
+                .attrs({
+                  src: source,
+                  alt: images.length > 1 ? `${title}: ${file.path}` : title,
+                  decoding: "async",
+                })
+                .on("error", Message.Failed({ address: source }))
+                .class("size-full object-contain"),
+            );
+        case "video":
+          return h.video
+            .key(source)
+            .attrs({
+              src: source,
+              controls: "",
+              playsinline: "",
+              preload: "metadata",
+              "aria-label": title,
+            })
+            .on("error", Message.Failed({ address: source }))
+            .class("size-full bg-canvas object-contain");
+        case "markdown":
+        case "text":
+          return TextPreview(h, {
+            key: source,
+            props: { item, version, path: file.path, size: file.size, format: type, files },
+            onEmit: { OpenedFile: (opened) => Message.ChoseFile({ path: opened.path }) },
+          });
+
+        default: {
+          const _exhaustive: never = type;
+
+          return _exhaustive;
+        }
+      }
+    };
+
+    return h.section
+      .attrs({ "aria-label": "Preview", [previewFrame]: "" })
+      .class(frameClass + (filled ? "size-full" : frameSize))
+      .children(
+        h.div
+          .key("bar")
+          .class("flex h-11 shrink-0 items-center gap-3 border-b border-line ps-4 pe-1.5")
+          .children(
+            h.p
+              .attrs({ dir: "ltr", title: file.path })
+              .class("min-w-0 flex-1 truncate text-[0.8125rem] text-ink-muted")
+              .children(file.path),
+            images.length > 1 &&
+              position !== -1 &&
+              h.p
+                .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
+                .children(`${position + 1} of ${images.length}`),
+            h.button
+              .attrs({
+                type: "button",
+                "aria-label": filled ? "Leave full screen" : "Fill the screen",
+                title: filled ? "Leave full screen" : "Fill the screen",
+              })
+              .class(
+                "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink " +
+                  (supported ? "" : "invisible"),
+              )
+              .onMount(fillScreen().pipe(Mount.map((state) => Message.ChangedScreen(state))))
+              .children(Icon(h, filled ? Minimize : Maximize)),
+          ),
+        h.div
+          .key("shown")
+          .attrs({ tabindex: "0", role: "region", "aria-label": file.path })
+          .class(
+            "min-h-0 flex-1 overflow-auto overscroll-contain bg-canvas focus-visible:-outline-offset-2",
+          )
+          .children(shown()),
+        available &&
+          position !== -1 &&
+          images.length > 1 &&
+          imageStrip(h, images, file.path, address),
+      );
+  },
+});
