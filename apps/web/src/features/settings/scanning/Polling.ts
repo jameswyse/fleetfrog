@@ -1,166 +1,184 @@
-import { Effect, Exit, Layer, Schema, Semaphore, Stream, Struct, SubscriptionRef } from "effect";
+import { Effect, Layer, Schema, Semaphore, Stream, Struct, SubscriptionRef } from "effect";
 import { Command, Query } from "effect/ui";
 
 import { Hub, requestError, WriteRejected } from "#/rpc/Hub.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
 import { saveFailure, SaveState } from "../SaveState.ts";
-import { afterReport, latest } from "../submittedValues.ts";
 
 export const Name = Schema.Literals(Struct.keys(PollingSettings.fields));
 
-const Edit = Schema.Struct({ name: Name, seconds: Schema.Int });
+const Change = Schema.Struct({ name: Name, seconds: Schema.Int });
+type Change = typeof Change.Type;
+
 export const IntervalsState = Schema.Struct({ polling: PollingSettings, state: SaveState });
 export class CurrentPolling extends Query.StreamService<CurrentPolling>()("web/CurrentPolling", {
   args: {},
   success: Schema.NullOr(IntervalsState),
 }) {}
 export class SavePolling extends Command.Service<SavePolling>()("web/SavePolling", {
-  args: Edit.fields,
+  args: Change.fields,
 }) {}
+
+interface Edit {
+  readonly change: Change;
+  readonly stage: "Queued" | "Sending" | "Reported" | "Saved";
+}
+
+interface State {
+  readonly connected: boolean;
+  readonly reported: PollingSettings | null;
+  readonly edits: ReadonlyArray<Edit>;
+  readonly status: SaveState;
+}
+
+const nothingReported: State = {
+  connected: false,
+  reported: null,
+  edits: [],
+  status: SaveState.Idle(),
+};
+
+const isSaved = ({ stage }: Edit) => stage === "Saved";
+
+function shown({ reported, edits, status }: State) {
+  if (reported === null) {
+    return null;
+  }
+
+  const polling = { ...reported };
+
+  for (const { change } of edits) {
+    polling[change.name] = change.seconds;
+  }
+
+  return { polling, state: status };
+}
+
+function report(state: State, next: PollingSettings, connected: boolean): State {
+  const { reported, edits } = state;
+
+  return {
+    ...state,
+    connected,
+    reported: next,
+    edits: edits.flatMap((edit, index): ReadonlyArray<Edit> => {
+      const { change, stage } = edit;
+      const unchanged = reported?.[change.name] === next[change.name];
+
+      const match = edits.findLastIndex(
+        (other) =>
+          isSaved(other) &&
+          other.change.name === change.name &&
+          other.change.seconds === next[change.name],
+      );
+
+      if (stage === "Saved") {
+        return connected && (match < 0 ? unchanged : index > match) ? [edit] : [];
+      }
+
+      const settled =
+        !connected || (!unchanged && match < 0 && next[change.name] === change.seconds);
+
+      return [stage === "Sending" && settled ? { change, stage: "Reported" } : edit];
+    }),
+  };
+}
+
+function saved(state: State, change: Change): State {
+  const edits = state.edits.flatMap((edit): ReadonlyArray<Edit> => {
+    if (edit.change !== change) {
+      return [edit];
+    }
+
+    return edit.stage === "Reported" ? [] : [{ change, stage: "Saved" }];
+  });
+
+  return {
+    ...state,
+    edits,
+    status: edits.every(isSaved) ? SaveState.Saved() : SaveState.Saving(),
+  };
+}
 
 export const pollingLayer = Layer.unwrap(
   Effect.gen(function* () {
     const hub = yield* Hub;
     const lock = yield* Semaphore.make(1);
-    const state = yield* SubscriptionRef.make<typeof IntervalsState.Type | null>(null);
-    const pending = new Set<typeof Edit.Type>();
-    const confirmed = new Map<keyof PollingSettings, readonly number[]>();
-    let awaitingReport: typeof Edit.Type | null = null;
-    let connected = false;
-    let reported: PollingSettings | null = null;
-    let status: SaveState = SaveState.Idle();
-
-    function accepted(base: PollingSettings) {
-      const result = { ...base };
-
-      for (const [name, values] of confirmed) {
-        result[name] = latest(values, base[name]);
-      }
-
-      return result;
-    }
-
-    function publish() {
-      if (!reported) {
-        return SubscriptionRef.set(state, null);
-      }
-
-      const polling = accepted(reported);
-
-      for (const edit of pending) {
-        polling[edit.name] = edit.seconds;
-      }
-
-      return SubscriptionRef.set(state, { polling, state: status });
-    }
+    const state = yield* SubscriptionRef.make(nothingReported);
 
     yield* hub.fleet.pipe(
-      Stream.runForEach(({ snapshot, status: connection }) => {
-        const next = snapshot?.fleet.polling ?? null;
-        connected = connection === "Live";
-
-        if (!connected || next === null) {
-          awaitingReport = null;
-          confirmed.clear();
-
-          if (next === null) {
-            pending.clear();
-            status = SaveState.Idle();
-          }
-        } else {
-          if (awaitingReport) {
-            const { name, seconds } = awaitingReport;
-
-            if (
-              next[name] === seconds &&
-              reported?.[name] !== seconds &&
-              !confirmed.get(name)?.includes(seconds)
-            ) {
-              awaitingReport = null;
-            }
-          }
-
-          for (const [name, values] of confirmed) {
-            confirmed.set(
-              name,
-              afterReport(values, next[name], {
-                unchanged: reported?.[name] === next[name],
-                pending: 0,
-              }),
-            );
-          }
-        }
-
-        reported = next;
-
-        return publish();
-      }),
+      Stream.runForEach(({ snapshot, status }) =>
+        SubscriptionRef.update(state, (current) =>
+          snapshot === null
+            ? nothingReported
+            : report(current, snapshot.fleet.polling, status === "Live"),
+        ),
+      ),
       Effect.forkScoped,
     );
 
-    const persist = Effect.fn("Polling.persist")(function* (edit: typeof Edit.Type) {
-      pending.add(edit);
-      status = SaveState.Saving();
+    const persist = Effect.fn("Polling.persist")(function* (change: Change) {
+      const isThis = (edit: Edit) => edit.change === change;
+
+      const updateWhilePending = (next: (state: State) => State) =>
+        SubscriptionRef.update(state, (current) =>
+          current.edits.some(isThis) ? next(current) : current,
+        );
+
+      yield* SubscriptionRef.update(state, (current) => ({
+        ...current,
+        edits: [...current.edits, { change, stage: "Queued" as const }],
+        status: SaveState.Saving(),
+      }));
+
       yield* hub
         .write((client) =>
           Effect.gen(function* () {
-            yield* publish();
-            yield* lock.withPermit(
-              Effect.gen(function* () {
-                if (!pending.has(edit) || reported === null) {
-                  return yield* Effect.void;
-                }
+            const { connected, edits } = yield* SubscriptionRef.get(state);
 
-                if (!connected) {
-                  return yield* new WriteRejected("Disconnected");
-                }
-
-                const { name, seconds } = edit;
-                awaitingReport = edit;
-
-                const result = yield* Effect.exit(
-                  client.UpdatePolling({ patch: { [name]: seconds } }),
-                );
-
-                const unreported = awaitingReport === edit;
-                awaitingReport = null;
-
-                if (pending.delete(edit)) {
-                  if (Exit.isSuccess(result)) {
-                    if (unreported) {
-                      confirmed.set(name, [...(confirmed.get(name) ?? []), seconds]);
-                    }
-
-                    status = pending.size > 0 ? SaveState.Saving() : SaveState.Saved();
-                  } else {
-                    pending.clear();
-                    status = saveFailure(requestError(result.cause));
-                  }
-
-                  yield* publish();
-                }
-
-                return yield* result;
-              }),
-            );
-          }),
-        )
-        .pipe(
-          Effect.catch((failure) => {
-            if (!pending.delete(edit)) {
-              return Effect.void;
+            if (!edits.some(isThis)) {
+              return undefined;
             }
 
-            status = saveFailure(failure);
+            if (!connected) {
+              return yield* new WriteRejected("Disconnected");
+            }
 
-            return publish();
-          }),
+            yield* updateWhilePending((current) => ({
+              ...current,
+              edits: current.edits.map((edit) =>
+                isThis(edit) ? { change, stage: "Sending" } : edit,
+              ),
+            }));
+
+            return yield* client.UpdatePolling({ patch: { [change.name]: change.seconds } }).pipe(
+              Effect.tap(() => updateWhilePending((current) => saved(current, change))),
+              Effect.tapCause((cause) =>
+                updateWhilePending((current) => ({
+                  ...current,
+                  edits: current.edits.filter(isSaved),
+                  status: saveFailure(requestError(cause)),
+                })),
+              ),
+            );
+          }).pipe(lock.withPermits(1)),
+        )
+        .pipe(
+          Effect.catch((failure) =>
+            updateWhilePending((current) => ({
+              ...current,
+              edits: current.edits.filter((edit) => !isThis(edit)),
+              status: saveFailure(failure),
+            })),
+          ),
         );
     });
 
     return Layer.merge(
-      CurrentPolling.toLayer(() => SubscriptionRef.changes(state)),
+      CurrentPolling.toLayer(() =>
+        SubscriptionRef.changes(state).pipe(Stream.map(shown), Stream.changes),
+      ),
       SavePolling.toLayer(persist),
     );
   }),
