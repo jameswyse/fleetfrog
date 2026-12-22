@@ -87,14 +87,14 @@ Someone with two laptops should be able to pair them, create a project and inspe
 
 ## Privacy and portability
 
-Start with one private collection of projects. You can search your history without setting up spaces, groups or roles. Imported history belongs to the person who imports it. Only that person and their permitted clients can read it by default. Access to the fleet dashboard alone grants no access to someone else's history.
+Start with one private collection of projects. You can search your history without setting up spaces, groups or roles. Collected history belongs to the person who paired the machine. Only that person and their permitted clients can read it by default. Access to the fleet dashboard alone grants no access to someone else's history.
 
-When you enable history for a project, each machine counts matching sessions and measures their size locally. You can then choose to import all matching history. Show which archives the count includes and flag sessions that could belong to more than one project. Leave those on the machine until you resolve them.
+Each paired machine sends every session it finds, including archives, unless you turn a tool off for that machine. You never have to connect a project first. FleetFrog matches sessions to projects by folder and repository, and keeps the ones it can't match under No project.
 
 When you connect a client, let it read all permitted projects or select individual projects. [Readers](projects-prototype.md#limit-a-reader-to-orchard) default to all permitted projects, including new ones. A selection stays fixed until you edit it. Every agent using the same token gets the same access. You can change or revoke that access in one place.
 
 For personal and work separation, save two profiles and give each access to its own set of projects. An agent using your personal profile can find a connector fit test from another personal project while working on the weather station. Work history stays outside that grant, even on the same machine. Selecting a project in the dashboard only filters the view.
 
-Recording rules still apply before anything leaves a machine. If the applicable policy is unclear, hold off collecting content. Search results, summaries, previews and evaluation examples inherit the source restrictions. Permission to read history never authorises an agent to repeat an action.
+A machine's own policy still applies before anything leaves it. Search results, summaries, previews and evaluation examples inherit the source restrictions. Permission to read history never authorises an agent to repeat an action.
 
 You can export a project with its history, files, skill versions and links in documented formats. You can inspect it outside FleetFrog. The same independence that lets you replace a coding client should let you leave FleetFrog too.

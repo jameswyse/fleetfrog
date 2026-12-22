@@ -18,7 +18,7 @@ FleetFrog can now show the known checkouts of those two repositories side by sid
 
 Add the Jira project once. If you want help reconciling instructions, ask an agent to compare the files you select. It can distinguish the common Jira reference from the backend's local test instructions and flag a conflicting destination for review. Save only the facts you choose. Editing the original files is a separate action.
 
-At this point a fresh agent on either machine can find the two repositories, the preferred checkout where one is set and the Jira destination. Add mobile or infrastructure when you need them. You can enable history and preview older sessions separately.
+At this point a fresh agent on either machine can find the two repositories, the preferred checkout where one is set and the Jira destination. Add mobile or infrastructure when you need them. Sessions from those checkouts join the project on their own.
 
 ### Organising everything with an agent
 
@@ -121,7 +121,7 @@ Start with two machines with different folder layouts. Create Orchard with two r
 
 In a separate example, ask an agent to populate the projects from a trusted layout. Rename a project in FleetFrog and repeat the request. The new name should survive and the second run should create no duplicates.
 
-Try a fresh agent in the dashboard, another in the backend and one starting from a ticket. Check which links each receives, then repeat from another checkout, a shared repository and a CAD folder. From the dashboard, have an agent run one command in the backend and check both locations. Repeat with only a configured folder available. This tests whether FleetFrog saves repeated explanations and shows where work happened before we build the history importer. No provider integration is required for this experiment.
+Try a fresh agent in the dashboard, another in the backend and one starting from a ticket. Check which links each receives, then repeat from another checkout, a shared repository and a CAD folder. From the dashboard, have an agent run one command in the backend and check both locations. Repeat with only a configured folder available. This tests whether FleetFrog saves repeated explanations and shows where work happened before we build the session collector. No provider integration is required for this experiment.
 
 ## Alternatives considered
 

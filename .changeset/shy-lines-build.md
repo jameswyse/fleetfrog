@@ -4,4 +4,4 @@
 "@fleetfrog/protocol": patch
 ---
 
-Search imported Codex sessions, review project token counts and manage history sources, client access and deletions in the dashboard.
+Search sessions, review project token counts and manage client access and deletions in the dashboard.
