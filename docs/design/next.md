@@ -34,7 +34,6 @@ Small gaps in what already works, from the [backlog](../backlog.md) and from rev
 2. **Preferences that overwrite each other.** Preferences were saved as one record, so changing one on a second computer could undo a change made on the first. FleetFrog now sends only the preference that changed.
 3. **Fleet updates.** Done. After any reading or scan, the hub read every working copy in the fleet again and sent the whole fleet to each open dashboard: 8 MB for 20 machines and 42 MB for 100. It now keeps what it has read until a machine reports a change, or for five minutes, and sends only what changed: about 1 KB for a reading.
 4. **An agent checks a machine.** Done. `list` gave an agent only a machine's ID and name, so it couldn't tell which one to work on. `machines` adds the operating system, hardware, free disk space, memory use and whether the machine is online.
-5. **Session lists you can read.** Done. Titles and replies were cut off mid-word, replies showed Markdown symbols, and titles shared the width with columns that didn't need it. Shortened text now ends after a whole word, new replies read as plain text, and titles use the space the other columns leave.
 
 ## Decisions to make first
 
