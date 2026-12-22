@@ -14,24 +14,24 @@ const counts = {
       machine: studio,
       tool: "codex",
       sessions: 1200,
-      startedAt: "2026-02-14T12:00:00.000Z",
-      activeAt: "2026-09-02T12:00:00.000Z",
+      startedAt: "2026-02-14T22:00:00.000Z",
+      activeAt: "2026-09-02T22:00:00.000Z",
     },
     {
       project: null,
       machine: studio,
       tool: "codex",
       sessions: 4,
-      startedAt: "2026-05-01T12:00:00.000Z",
-      activeAt: "2026-09-20T12:00:00.000Z",
+      startedAt: "2026-05-01T22:00:00.000Z",
+      activeAt: "2026-09-20T22:00:00.000Z",
     },
     {
       project,
       machine: "another",
       tool: "codex",
       sessions: 9,
-      startedAt: "2025-01-01T12:00:00.000Z",
-      activeAt: "2026-12-01T12:00:00.000Z",
+      startedAt: "2025-01-01T22:00:00.000Z",
+      activeAt: "2026-12-01T22:00:00.000Z",
     },
   ],
   reported: [
@@ -53,7 +53,7 @@ test("a machine's sessions from every project are counted, from the first to the
 
   assert.deepEqual(collectedText(counts, codex), {
     sessions: `${new Intl.NumberFormat().format(1204)} collected`,
-    days: day.formatRange(new Date("2026-02-14T12:00:00Z"), new Date("2026-09-20T12:00:00Z")),
+    days: day.formatRange(new Date("2026-02-14T22:00:00Z"), new Date("2026-09-20T22:00:00Z")),
   });
 });
 

@@ -62,29 +62,33 @@ export const CollectionSwitch = Html.component({
       const counted = `collected-${machineId}-${tool}`;
 
       return h.div.class("space-y-1").children(
-        h.div.class("flex min-h-9 flex-wrap items-start gap-x-2").children(
-          h.label
-            .class("-mx-2.5 -mt-2 -mb-3 grid size-9 shrink-0 cursor-pointer place-items-center")
-            .children(
-              h.input
-                .attrs({
-                  type: "checkbox",
-                  "aria-label": label,
-                  "aria-describedby": collected === null ? undefined : counted,
-                })
-                .checked(chosen ?? enabled)
-                .on("change", ({ checked }) => Message.Switched({ enabled: checked }))
-                .class("size-4 accent-accent"),
-            ),
-          collected !== null &&
-            h.div
-              .attr("id", counted)
-              .class("text-ink-muted tabular-nums")
+        h.div
+          .class(
+            "flex min-h-22 flex-wrap content-start items-start gap-x-2 sm:min-h-13 sm:flex-nowrap lg:min-h-9",
+          )
+          .children(
+            h.label
+              .class("-mx-2.5 -mt-2 -mb-3 grid size-9 shrink-0 cursor-pointer place-items-center")
               .children(
-                h.p.children(collected.sessions),
-                collected.days !== null && h.p.class("text-xs").children(collected.days),
+                h.input
+                  .attrs({
+                    type: "checkbox",
+                    "aria-label": label,
+                    "aria-describedby": collected === null ? undefined : counted,
+                  })
+                  .checked(chosen ?? enabled)
+                  .on("change", ({ checked }) => Message.Switched({ enabled: checked }))
+                  .class("size-4 accent-accent"),
               ),
-        ),
+            collected !== null &&
+              h.div
+                .attr("id", counted)
+                .class("min-w-0 text-ink-muted tabular-nums")
+                .children(
+                  h.p.children(collected.sessions),
+                  collected.days !== null && h.p.class("text-xs").children(collected.days),
+                ),
+          ),
         SaveStatus(h, { state }),
       );
     },
