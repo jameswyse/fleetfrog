@@ -1,4 +1,6 @@
-import { Effect, Queue, Ref, SubscriptionRef } from "effect";
+import { Effect, Queue, Ref, Schema, SubscriptionRef } from "effect";
+import { Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -9,7 +11,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { FleetPage } from "./FleetPage.ts";
+import { FleetPage, FleetRoute } from "./FleetPage.ts";
 import {
   cloud,
   controlledHub,
@@ -36,25 +38,56 @@ const grouped = {
   ],
 };
 
-const openFleet = HtmlPlay.make(FleetPage, { route: AppRoute.Fleet(), owner: null }).pipe(
-  Effect.tap(TestHost.settle),
-);
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: FleetRoute } });
+
+const RoutedFleet = Html.component({
+  name: "RoutedFleet",
+  props: Schema.Struct({ route: FleetRoute }),
+  model: FleetRoute,
+  message: Message,
+}).make({
+  init: ($) => $.set($.props.route),
+  update: { ChangedRoute: ($, { route }) => $.set(route) },
+  subscriptions: ({ model }) => [
+    Router.subscription(FleetRoute, model, (route) => Message.ChangedRoute({ route })),
+  ],
+  view: (h, route) => FleetPage(h, { props: { route, owner: null } }),
+});
+
+const searchBox = HtmlLocator.role("searchbox", { name: "Search machines" });
+const everyMachine = AppRoute.Fleet();
+
+const openFleet = (route: typeof FleetRoute.Type) =>
+  HtmlPlay.make(RoutedFleet, { route }).pipe(Effect.tap(TestHost.settle));
 
 const withFleet = <A, E, R>(
   run: (page: {
-    readonly play: Effect.Success<typeof openFleet>;
+    readonly play: Effect.Success<ReturnType<typeof openFleet>>;
+    readonly history: ReturnType<typeof Router.memoryHistory>;
+    readonly router: Effect.Success<typeof Router.Router>;
     readonly dashboard: Effect.Success<typeof controlledHub>;
     readonly preferences: Effect.Success<typeof testPreferences>;
   }) => Effect.Effect<A, E, R>,
+  route = everyMachine,
 ) =>
   Effect.gen(function* () {
     const dashboard = yield* controlledHub;
     const preferences = yield* testPreferences;
     yield* SubscriptionRef.set(dashboard.state, live(grouped));
 
-    return yield* openFleet.pipe(
-      Effect.flatMap((play) => run({ play, dashboard, preferences })),
-      Effect.provide([dashboard.hub, preferences.layer]),
+    const history = Router.memoryHistory(AppRoute.print(route));
+
+    return yield* Effect.gen(function* () {
+      const router = yield* Router.Router;
+      const play = yield* openFleet(route);
+
+      return yield* run({ play, history, router, dashboard, preferences });
+    }).pipe(
+      Effect.provide([
+        dashboard.hub,
+        preferences.layer,
+        Router.memory({ routes: AppRoute, history }),
+      ]),
     );
   }).pipe(Effect.provide(TestHost.layer()));
 
@@ -83,23 +116,52 @@ test(
 );
 
 test(
-  "a search is still there after visiting a machine",
+  "the group, search and filters replace the URL, and return from a machine by its link and by Back",
   testEffect(() =>
-    withFleet(({ play }) =>
+    withFleet(({ play, history, router }) =>
       Effect.gen(function* () {
-        yield* play.type(HtmlLocator.role("searchbox", { name: "Search machines" }), "nas");
-        yield* play.expect(link("laptop")).toBeAbsent();
-        play.root.setProps({
-          route: AppRoute.Machine({ params: { machineId: machine.id } }),
-          owner: null,
-        });
-        yield* TestHost.settle;
-        play.root.setProps({ route: AppRoute.Fleet(), owner: null });
-        yield* TestHost.settle;
+        yield* play.click(button(/^Homelab/));
+        yield* play.type(searchBox, "nas");
+        yield* play.click(button("Filter"));
+        yield* play.click(HtmlLocator.role("checkbox", { name: /^Online/ }));
 
+        const narrowed = AppRoute.Fleet.href({
+          search: { group: homelab.id, q: "nas", filters: ["online"] },
+        });
+
+        assert.deepEqual(history.entries(), [narrowed]);
+
+        yield* router.navigate(AppRoute.Machine.href({ params: { machineId: machine.id } }));
+        yield* TestHost.settle;
+        assert.equal(play.root.get(link("All machines")).attrs?.href, narrowed);
+
+        history.go(-1);
+        yield* TestHost.settle;
         assert(play.root.query(link("nas")));
         assert(!play.root.query(link("laptop")));
+        assert.equal(play.root.get(searchBox).props?.value, "nas");
       }),
+    ),
+  ),
+);
+
+test(
+  "a link opens Fleet with its group, search and filters, and showing all machines clears them",
+  testEffect(() =>
+    withFleet(
+      ({ play, history }) =>
+        Effect.gen(function* () {
+          yield* play.expect(Locator.text("No machines match.")).toExist();
+          assert.equal(play.root.get(searchBox).props?.value, "nas");
+          assert.equal(play.root.get(button(/^Homelab/)).attrs?.["aria-pressed"], "true");
+          assert(play.root.query(button("Filter, 1 active")));
+
+          yield* play.click(button("Show all machines"));
+          yield* play.expect(link("laptop")).toExist();
+          yield* play.expect(link("nas")).toExist();
+          assert.deepEqual(history.entries(), [AppRoute.Fleet.href()]);
+        }),
+      AppRoute.Fleet({ search: { group: homelab.id, q: "nas", filters: ["offline"] } }),
     ),
   ),
 );
@@ -147,9 +209,32 @@ test(
 );
 
 test(
-  "hiding empty groups removes the chosen one and shows every machine, but keeps a group whose machines are filtered out",
+  "a link to a group shows only its machines to someone who has groups off, until they choose All",
   testEffect(() =>
-    withFleet(({ play, dashboard: { state } }) =>
+    withFleet(({ play, router }) =>
+      Effect.gen(function* () {
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+        yield* router.navigate(AppRoute.Fleet.href({ search: { group: homelab.id } }));
+
+        yield* play.expect(link("laptop")).toBeAbsent();
+        yield* play.expect(link("nas")).toExist();
+        yield* play.expect(button(/^Homelab/)).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(HtmlLocator.role("heading", { name: /^Homelab/ })).toExist();
+
+        yield* play.click(button(/^All/));
+        yield* play.expect(link("laptop")).toExist();
+        yield* play.expect(button(/^Homelab/)).toBeAbsent();
+        assert.equal(router.location().url, AppRoute.Fleet.href());
+      }),
+    ),
+  ),
+);
+
+test(
+  "hiding empty groups shows every machine until the chosen one is back, but keeps a group whose machines are filtered out",
+  testEffect(() =>
+    withFleet(({ play, history, dashboard: { state } }) =>
       Effect.gen(function* () {
         const cloudHeading = HtmlLocator.role("heading", { name: /^Cloud/ });
 
@@ -166,10 +251,15 @@ test(
         yield* play.expect(link("laptop")).toExist();
         yield* play.expect(cloudHeading).toBeAbsent();
         yield* play.expect(button(/^Cloud/)).toBeAbsent();
+        assert.deepEqual(history.entries(), [AppRoute.Fleet.href({ search: { group: cloud.id } })]);
 
-        yield* play.type(HtmlLocator.role("searchbox", { name: "Search machines" }), "laptop");
+        yield* play.type(searchBox, "laptop");
         yield* play.expect(link("nas")).toBeAbsent();
         assert(play.root.query(button(/^Homelab/)));
+
+        yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
+        yield* play.expect(button(/^Cloud/)).toHaveAttribute("aria-pressed", "true");
+        yield* play.expect(link("laptop")).toBeAbsent();
       }),
     ),
   ),
@@ -180,7 +270,7 @@ test(
   testEffect(() =>
     withFleet(({ play, dashboard: { state } }) =>
       Effect.gen(function* () {
-        yield* play.type(HtmlLocator.role("searchbox", { name: "Search machines" }), "nas");
+        yield* play.type(searchBox, "nas");
         yield* play.expect(link("laptop")).toBeAbsent();
         yield* SubscriptionRef.set(
           state,

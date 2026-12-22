@@ -1,6 +1,7 @@
 import { Option, Predicate, Schema, SchemaGetter } from "effect";
 import { Route } from "effect/ui";
 
+import { ChosenGroup, MachineFilter } from "#/features/fleet/fleetView.ts";
 import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
@@ -82,7 +83,13 @@ export const AppRoute = Route.union({
   Oidc: Route.make("/settings/authentication/oidc", {
     search: { enable: Schema.optionalKey(Schema.Boolean) },
   }),
-  Fleet: Route.make("/fleet"),
+  Fleet: Route.make("/fleet", {
+    search: {
+      group: Schema.optionalKey(ChosenGroup),
+      q: Schema.optionalKey(searchText),
+      filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineFilter))),
+    },
+  }),
   Pair: Route.make("/fleet/pair"),
   Machine: Route.make("/fleet/:machineId", {
     params: { machineId: MachineId },
