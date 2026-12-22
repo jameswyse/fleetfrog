@@ -60,7 +60,12 @@ test(
         executorCalls: [first, second],
         event: { body },
       });
-      const start = yield* reader.client("Session", { ...read, window: "latest" });
+
+      const start = yield* reader.client("Session", {
+        ...read,
+        window: { ordinal: 2, offset: 0 },
+      });
+
       assert.match(start.events[2], {
         executorCalls: [first, second],
         event: { body: body.slice(0, 8192) },
@@ -151,7 +156,11 @@ test(
 
       assert.equal(saved._tag, "Position");
 
-      const page = yield* reader.client("Session", { session: key.session, window: "latest" });
+      const page = yield* reader.client("Session", {
+        session: key.session,
+        window: { ordinal: 0, offset: 0 },
+      });
+
       assert.match(page.events[1], { counterpart: "missing", executorCalls: [reference] });
       assert.deepEqual(
         page.events.filter((entry) => "executorCalls" in entry).map((entry) => entry.ordinal),
@@ -260,7 +269,12 @@ test(
       });
 
       assert.equal(saved._tag, "Position");
-      const page = yield* reader.client("Session", { session: key.session, window: "latest" });
+
+      const page = yield* reader.client("Session", {
+        session: key.session,
+        window: { ordinal: 0, offset: 0 },
+      });
+
       assert.equal(page.events[1]?.counterpart, "missing");
       assert.equal(page.events[2]?.counterpart, "ambiguous");
       assert.equal(page.events[3]?.counterpart, "ambiguous");
@@ -328,7 +342,7 @@ test(
 
       const opened = yield* reader.client("Session", {
         session: list.sessions[0].session,
-        window: "latest",
+        window: { ordinal: 0, offset: 0 },
       });
 
       assert.match(opened.events[0], { ordinal: 0, event: { kind: "session", body: folder } });

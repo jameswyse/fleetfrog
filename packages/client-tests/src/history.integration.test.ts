@@ -15,7 +15,6 @@ import {
   common,
   usage,
   folder,
-  counts,
   tokens,
   usageRead,
 } from "@fleetfrog/hub/testHistory";
@@ -201,18 +200,21 @@ test(
 );
 
 test(
-  "MCP reads a result from the requested offset with its session usage",
+  "MCP reads a result from the requested offset without session usage",
   liveEffect(() =>
     Effect.gen(function* () {
       const { query, key, text } = yield* mcpHistory;
       const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
-      assert.match((yield* read).structuredContent, {
+      const page = (yield* read).structuredContent;
+      assert(page);
+      assert.match(page, {
         events: [
           { ordinal: 2, event: { body: text } },
           { ordinal: 3, event: { kind: "usage" } },
         ],
-        usage: counts,
       });
+      assert(!Object.hasOwn(page, "usage"));
+      assert(!Object.hasOwn(page, "reported"));
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -222,14 +224,18 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { query, key, text, firstPart, question } = yield* mcpHistory;
-      assert.match((yield* query("history-session", { session: key.session })).structuredContent, {
+      const page = (yield* query("history-session", { session: key.session })).structuredContent;
+      assert(page);
+      assert.match(page, {
         events: [
           { ordinal: 0, event: { body: folder } },
           { ordinal: 1, event: { body: question } },
           { ordinal: 2, length: 8192 + text.length, event: { body: firstPart } },
           { ordinal: 3 },
         ],
+        usage: { ...tokens, reported: true, unresolved: 0 },
       });
+      assert(!Object.hasOwn(page, "reported"));
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -361,9 +367,11 @@ test(
     Effect.gen(function* () {
       const { cli, key, text, firstPart } = yield* cliHistory;
       const full = yield* cli("history-session", "--session", key.session, "--from", "2");
-      assert.match(JSON.parse(full), {
+      const page = yield* Schema.decodeEffect(Schema.fromJsonString(SessionPage))(full);
+      assert.match(page, {
         events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
       });
+      assert.equal(page.usage, undefined);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

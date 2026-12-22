@@ -16,6 +16,7 @@ test("[deterministic] search shortcut, empty results and URL survive reload", as
   await expect(screen.getByText("No repositories match.")).toBeVisible();
   expect(await browser.url()).toContain("q=nothing-matches-this-name");
   await browser.reload();
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await expect(search).toHaveValue("nothing-matches-this-name");
   await screen.getByRole("button", { name: "Clear the search" }).click();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
@@ -27,10 +28,12 @@ test("[deterministic] out-of-sync filter selects checkouts behind their upstream
   browser,
 }) => {
   await app.open("/repos");
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await screen.getByRole("radio", { name: /Out of sync/ }).press("Space");
   await expect(screen.getByRole("row").filter({ hasText: "filter-project" })).toBeVisible();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toHaveCount(0);
   await browser.reload();
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await expect(screen.getByRole("radio", { name: /Out of sync/ })).toBeChecked();
 });
 
@@ -64,9 +67,14 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
 }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await openCheckout(app, screen, "dirty-project");
+  const checkout = new URL(await browser.url());
   await expect(screen.getByRole("button", { name: "Stash", exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(screen.getByRole("searchbox", { name: "Search repositories" })).toBeVisible();
+  const filters = screen.getByRole("button", { name: /Search and filters/ });
+  await expect(filters).toBeVisible();
+  await app.open(`/repos${checkout.search}&q=clean-project`);
+  await screen.getByRole("button", { name: "Close", exact: true }).press("Escape");
+  await expect(filters).toBeFocused();
   await screen
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: /^Fleet/ })

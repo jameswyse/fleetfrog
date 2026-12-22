@@ -62,7 +62,7 @@ test(
 );
 
 test(
-  "a project whose first session is still being counted says so and links to Usage",
+  "a project with an uncounted session warns about incomplete usage and links to Usage",
   testEffect(() =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
@@ -74,7 +74,7 @@ test(
       );
 
       yield* play.expect(HtmlLocator.role("link", { name: "Open Usage" })).toExist();
-      assert(play.root.query(Locator.text("Still counting 1 session. Totals may change.")));
+      assert(play.root.query(Locator.text("Usage for 1 session may be incomplete.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -105,7 +105,10 @@ for (const [state, report, kept] of [
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
         assert(play.root.query(Locator.and(HtmlLocator.role("status"), Locator.text(unavailable))));
-        assert.equal(play.root.query(Locator.text("Still counting")), undefined);
+        assert.equal(
+          play.root.query(Locator.text("Usage for 1 session may be incomplete.")),
+          undefined,
+        );
         assert(play.root.all(Locator.text(kept, { exact: true })).length > 0);
       }).pipe(Effect.provide(TestHost.layer())),
     ),
