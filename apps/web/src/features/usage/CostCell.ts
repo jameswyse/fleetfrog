@@ -79,11 +79,11 @@ export function CostCell<M>(
     )
     .children(
       h.span
-        .class("min-w-28 shrink-0 whitespace-nowrap @machines:min-w-20")
+        .class("min-w-28 shrink-0 whitespace-nowrap @machines:min-w-20 @machines:leading-tight")
         .children(
           h.span.class("text-ink-muted @machines:sr-only").children("Cost "),
           h.span
-            .class("font-semibold tabular-nums @machines:text-[0.9375rem]")
+            .class("font-semibold tabular-nums @machines:text-[0.9375rem] @machines:leading-tight")
             .children(amountText("cost", cost.amount, "compact")),
         ),
       dailyBars(h, {
