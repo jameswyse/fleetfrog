@@ -10,8 +10,8 @@ export const sidebarList = {
   headingCount: "ms-auto text-xs font-normal tabular-nums",
   rows: "space-y-0.5",
   row: (current: boolean) =>
-    "relative w-full rounded-md px-2.5 text-start " +
+    "relative w-full rounded-md px-2.5 text-start focus-visible:outline-ink focus-visible:outline-dashed " +
     (current
-      ? "bg-[color-mix(in_srgb,var(--accent)_20%,var(--surface))] before:pointer-events-none before:absolute before:inset-0 before:rounded-md before:border-2 before:border-accent focus-visible:-outline-offset-5 focus-visible:outline-ink"
+      ? "bg-[color-mix(in_srgb,var(--accent)_20%,var(--surface))] before:pointer-events-none before:absolute before:inset-0 before:rounded-md before:border-2 before:border-accent focus-visible:-outline-offset-5"
       : "hover:bg-ink/5 focus-visible:-outline-offset-2"),
 };
