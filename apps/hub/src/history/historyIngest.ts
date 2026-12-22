@@ -17,6 +17,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
+import { lockHistory } from "./lockHistory.ts";
 import { matchSessions } from "./matchSessions.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 
@@ -101,6 +102,23 @@ const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: Hist
   return row?.owner ?? null;
 });
 
+const claimAbandoned = Effect.fnUntraced(function* (
+  machine: MachineId,
+  owner: UserId,
+  ids: readonly (typeof SessionId.Type)[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`select id from users where id=${owner} for share`;
+
+  const claimed = yield* sql`update history_sessions h set machine=${machine}
+    where h.owner=${owner} and ${sql.in("h.session", ids)} and not h.purged
+      and not exists(select 1 from machines m where m.id=h.machine) returning h.session`;
+
+  if (claimed.length > 0) {
+    yield* matchSessions(owner);
+  }
+});
+
 const readPositions = Effect.fnUntraced(function* (
   machine: MachineId,
   { tool, sessions }: HistoryKeys,
@@ -114,8 +132,10 @@ const readPositions = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const ids = sessions.map((recording) => hubSessionId(tool, recording));
 
+  yield* claimAbandoned(machine, owner, ids);
+
   const stored = yield* sql`select h.session,h.pieces,h.chain,h.purged,
-      h.machine<>${machine} and exists(select 1 from machines m where m.id=h.machine) as elsewhere
+      h.machine is distinct from ${machine} as elsewhere
     from history_sessions h where h.owner=${owner} and ${sql.in("h.session", ids)}`.pipe(
     Effect.flatMap(decodeStored),
   );
@@ -152,14 +172,27 @@ const restart = Effect.fnUntraced(function* (
 
   const claudeSession = tool === "claude-code" ? native : null;
 
+  yield* lockHistory(owner);
   yield* sql`select id from users where id=${owner} for share`;
+
+  const [erased] = yield* sql`select h.session from history_sessions h
+    where h.owner=${owner} and h.purged
+      and ${sql.in("h.session", [parent ?? session, forkedFrom ?? session])}
+      and not exists(select 1 from history_sessions s where s.owner=h.owner and s.session=${session})
+    limit 1`;
+
+  if (erased) {
+    yield* sql`select purge_codex_session(${owner},${session})`;
+
+    return undefined;
+  }
 
   const [refused] = yield* sql`select 1 from history_sessions h
     where h.owner=${owner} and (
       h.purged and ${sql.in("h.session", [session, parent ?? session, forkedFrom ?? session])}
       or h.session=${session} and (
         h.claude_session is distinct from ${claudeSession} or h.subagent is distinct from ${subagent}
-        or h.machine<>${machine} and exists(select 1 from machines m where m.id=h.machine)
+        or h.machine<>${machine}
         or ${target}<=(select max(e.ordinal) from history_events e
           where e.owner=h.owner and e.session=h.session)
       )
@@ -199,7 +232,24 @@ const restart = Effect.fnUntraced(function* (
 
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
 
-  return yield* matchSessions(owner, session);
+  yield* matchSessions(owner, session);
+
+  if (parent) {
+    yield* sql`with recursive subagents as (
+        select ${session}::uuid as session
+        union
+        select h.session from history_sessions h join subagents s on h.parent=s.session
+        where h.owner=${owner}
+      )
+      update history_sessions h
+      set assigned_project=p.assigned_project,previous_projects=p.previous_projects
+      from history_sessions p
+      where p.owner=${owner} and p.session=${parent} and h.owner=${owner} and not h.purged
+        and h.session in (select session from subagents)
+        and h.assigned_project is null and h.previous_projects='{}'`;
+  }
+
+  return undefined;
 });
 
 const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBatch) {
@@ -226,7 +276,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
   );
 
   if (!row || row.purged || row.elsewhere) {
-    return yield* hold;
+    return held;
   }
 
   const start = batch._tag === "Start" ? empty : batch.position;

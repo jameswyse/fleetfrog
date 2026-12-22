@@ -35,6 +35,7 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(45);
 const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
+const REFUSAL_RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(60);
 const POSITIONS_PER_REQUEST: usize = 256;
 
@@ -101,6 +102,7 @@ pub struct Collector {
     unsaved: bool,
     saved_at: Option<Instant>,
     positions: HashMap<SessionKey, Option<HistoryPosition>>,
+    refusals_cleared_at: Instant,
     denied: HashSet<HistoryTool>,
     unreadable: HashMap<String, (u64, i64)>,
     deferred: HashSet<SessionKey>,
@@ -127,6 +129,7 @@ impl Collector {
             unsaved: false,
             saved_at: None,
             positions: HashMap::new(),
+            refusals_cleared_at: Instant::now(),
             denied: HashSet::new(),
             unreadable: HashMap::new(),
             deferred: HashSet::new(),
@@ -144,7 +147,11 @@ impl Collector {
         loop {
             if self.configured.has_changed().unwrap_or(false) {
                 self.configured.borrow_and_update();
-                self.positions.retain(|_, position| position.is_none());
+                self.positions.clear();
+            }
+            if self.refusals_cleared_at.elapsed() >= REFUSAL_RETRY_INTERVAL {
+                self.refusals_cleared_at = Instant::now();
+                self.positions.retain(|_, position| position.is_some());
             }
 
             if self.collect_once().await == Pass::CaughtUp {
@@ -190,8 +197,6 @@ impl Collector {
     }
 
     async fn collect_once(&mut self) -> Pass {
-        let started = Instant::now();
-
         self.denied.clear();
 
         let tools = self.collected_tools();
@@ -220,17 +225,19 @@ impl Collector {
             return Pass::Unfinished;
         }
 
+        let started = Instant::now();
+
         sessions.sort_by_key(|session| self.deferred.contains(&session.key));
 
         for session in &sessions {
+            self.deferred.remove(&session.key);
+
             if self.is_settled(session) {
                 continue;
             }
             if started.elapsed() > POLL_INTERVAL || self.configured.has_changed().unwrap_or(false) {
                 return Pass::Unfinished;
             }
-
-            self.deferred.remove(&session.key);
 
             match self.collect(session).await {
                 Ok(()) | Err(Interruption::FileChanged) => (),

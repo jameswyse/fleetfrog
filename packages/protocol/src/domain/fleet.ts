@@ -4,7 +4,6 @@ import { AgentCapabilities } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
-import { Count } from "./count.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
 import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
@@ -39,8 +38,6 @@ export type DiscoveryRoot = typeof DiscoveryRoot.Type;
 export const SessionCollection = Schema.Struct({
   tool: HistoryTool,
   enabled: Schema.Boolean,
-  found: Schema.NullOr(Count),
-  collected: Schema.NullOr(Count),
 });
 export type SessionCollection = typeof SessionCollection.Type;
 

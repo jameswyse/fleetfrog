@@ -19,7 +19,7 @@ Use a signed-in FleetFrog account for history. Keep sign-in enabled once the ins
 
 Check the owner and client grant on the hub before returning search hits, snippets, usage, exports or evaluation examples. Keep private data out of the shared fleet feed. Moving a session must never silently expand who can read it. A hub operator with access to the underlying database or its backups can still read the stored content.
 
-[Migration 0005](../../apps/hub/src/persistence/migrations/0005_session_projects.ts) keeps the matched project on the session and records a separate assignment when the [owner moves it](codex-history.md#correct-a-sessions-project). Lists, search, the session reader and token totals use the current project. Moving back clears the assignment. A purge clears both project IDs.
+[Migration 0005](../../apps/hub/src/persistence/migrations/0005_session_projects.ts) keeps the matched project on the session and records a separate assignment when the [owner moves it](codex-history.md#correct-a-sessions-project). Its subagents move with it, and a subagent it starts later joins the same project. Lists, search, the session reader and token totals use the current project. Moving back clears the assignment. A purge clears both project IDs.
 
 The hub checks the destination against the owner's projects and applies the move only if the current project still matches the one the owner saw. A repeat request for the current destination succeeds. A different assignment returns a conflict. The check compares project IDs, so it cannot tell whether another tab moved the session away and back.
 
@@ -31,7 +31,7 @@ The hub records each project a session visits because the same recording can con
 
 A [Claude Code session ID](https://code.claude.com/docs/en/cli-reference) can be supplied by the caller. It can match a Codex ID, so FleetFrog keeps the original ID and gives the Claude Code session a separate, stable ID. The [hub](../../apps/hub/src/history/historyIngest.ts) takes the first 16 bytes of SHA-256 over `fleetfrog:claude-code:` and the lowercase UUID, then sets the UUID version to 8 and the variant bits to `10`. Codex keeps its original ID. An existing row for a different recording blocks the write. A subagent's ID hashes `fleetfrog:`, the tool, the parent's original ID and the subagent's ID, separated by colons. A session's FleetFrog ID stays the same after a move or a restore. Use it for every read and deletion receipt.
 
-For each position request and batch, the hub checks that the paired machine has an owner and that the tool is turned on for it. When two machines hold the same session, the first one to upload it keeps it until that machine is removed.
+For each position request and batch, the hub checks that the paired machine has an owner and that the tool is turned on for it. When two machines hold the same session, the first one to upload it keeps it until that machine is removed. The next machine that asks about the session then takes it over, so a machine you pair again carries on with its own sessions.
 
 ## From a file to a searchable session
 

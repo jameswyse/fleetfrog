@@ -70,7 +70,7 @@ test(
       );
       assert.match(
         yield* sql`select session,tool,native_session,project,matched_project,required_projects,
-            folder,started_at,active_at,prompts,title,reply
+            folder,repository,started_at,active_at,prompts,title,reply
           from retained_history_sessions order by started_at nulls last`,
         [
           {
@@ -81,6 +81,7 @@ test(
             matched_project: project,
             required_projects: [project],
             folder: "/pond",
+            repository: "remote:example.test/pond",
             started_at: at("2026-01-05T10:00:00.000Z"),
             active_at: at("2026-01-05T10:02:00.000Z"),
             prompts: 2,

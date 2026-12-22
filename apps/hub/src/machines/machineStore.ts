@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { ReportedRoot, SessionCounts } from "@fleetfrog/protocol/agent/rpcs";
+import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
-import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import { HistoryTool, SessionCounts } from "@fleetfrog/protocol/domain/history";
 import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
@@ -45,7 +45,6 @@ const MachineRow = Schema.Struct({
   last_discovery_at: Schema.NullOr(Timestamp),
   last_status_at: Schema.NullOr(Timestamp),
   uncollected_tools: Schema.Array(HistoryTool),
-  session_counts_json: Schema.NullOr(JsonColumn(Schema.Array(SessionCounts))),
 });
 
 export interface MachineRecord {
@@ -195,16 +194,10 @@ export class MachineStore extends Context.Service<
               lastSeenAt: row.last_seen_at,
               lastDiscoveryAt: row.last_discovery_at,
               lastStatusAt: row.last_status_at,
-              sessionCollection: HistoryTool.literals.map((tool) => {
-                const counts = row.session_counts_json?.find((count) => count.tool === tool);
-
-                return {
-                  tool,
-                  enabled: !row.uncollected_tools.includes(tool),
-                  found: counts?.found ?? null,
-                  collected: counts?.collected ?? null,
-                };
-              }),
+              sessionCollection: HistoryTool.literals.map((tool) => ({
+                tool,
+                enabled: !row.uncollected_tools.includes(tool),
+              })),
             })),
           ),
         );
@@ -252,10 +245,11 @@ export class MachineStore extends Context.Service<
             discovery_roots_json: encodeRoots(machine.discoveryRoots),
             paired_at: DateTime.formatIso(machine.pairedAt),
           })}`;
-          yield* sql`update machines set owner = coalesce(
-              (select id from users where id = ${machine.owner}),
-              (select id from users where role = 'admin' order by created_at, id limit 1)
-            ) where id = ${machine.id}`;
+          yield* sql`update machines set owner = (${
+            machine.owner === null
+              ? sql`select id from users where role = 'admin' order by created_at, id limit 1`
+              : sql`select id from users where id = ${machine.owner}`
+          }) where id = ${machine.id}`;
         }, sql.withTransaction),
         recordConnection: Effect.fn("MachineStore.recordConnection")(function* ({
           machineId,

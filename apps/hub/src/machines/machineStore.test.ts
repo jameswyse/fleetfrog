@@ -11,6 +11,7 @@ import {
   type MachineInfo,
   type SystemUsage,
 } from "@fleetfrog/protocol/domain/machine";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { TestDatabase } from "../persistence/testDatabase.ts";
@@ -128,6 +129,38 @@ test(
         ["1970-01-01T23:40:00.000Z", null, 0.25],
       ]);
       assert.equal((yield* machines.readings({ machineId, range: "hour" })).readings.length, 3);
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
+
+test(
+  "a machine paired with a deleted account's code belongs to nobody",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const admin = UserId.make(randomUUID());
+      const machines = yield* MachineStore;
+      yield* sql`insert into users(id,email,display_name,role,created_at)
+        values (${admin},'admin@example.test','Admin','admin','2026-01-01T00:00:00.000Z')`;
+
+      for (const [tokenHash, owner] of [
+        ["shed", UserId.make(randomUUID())],
+        ["barn", null],
+      ] as const) {
+        yield* machines.create({
+          owner,
+          id: MachineId.make(randomUUID()),
+          tokenHash,
+          info,
+          discoveryRoots: [],
+          pairedAt,
+        });
+      }
+
+      assert.deepEqual(yield* sql`select token_hash,owner from machines order by token_hash`, [
+        { token_hash: "barn", owner: admin },
+        { token_hash: "shed", owner: null },
+      ]);
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );

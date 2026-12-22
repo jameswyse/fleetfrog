@@ -13,11 +13,9 @@ export const sessionCollection = Effect.gen(function* () {
   )`;
 
   yield* sql`drop view retained_history_sessions`;
-  yield* sql`drop table history_sources`;
   yield* sql`alter table history_sessions
     drop constraint history_sessions_check,
     add constraint purged_sessions_keep_nothing check (not purged or project is null),
-    drop column source,
     add column subagent text,
     add column parent uuid,
     add column folder text,
@@ -27,6 +25,10 @@ export const sessionCollection = Effect.gen(function* () {
     add column prompts integer not null default 0,
     add column title text,
     add column reply text`;
+  yield* sql`update history_sessions h set repository=s.repository
+    from history_sources s where s.id=h.source and not h.purged`;
+  yield* sql`alter table history_sessions drop column source`;
+  yield* sql`drop table history_sources`;
 
   yield* sql`alter table history_events add column prompt boolean not null default false`;
 
@@ -96,7 +98,7 @@ export const sessionCollection = Effect.gen(function* () {
       subagent,parent,folder,repository,started_at,active_at,prompts,title,reply
     from history_sessions where not purged`;
   yield* sql`create index history_sessions_by_start
-    on history_sessions(owner,started_at desc,session) where not purged`;
+    on history_sessions(owner,started_at desc nulls last,session) where not purged`;
   yield* sql`create index history_sessions_by_parent
     on history_sessions(owner,parent) where parent is not null`;
   yield* sql`create index history_prompts on history_events(owner,session,ordinal) where prompt`;
