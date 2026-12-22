@@ -1,4 +1,4 @@
-import { Effect, Exit, Fiber, Queue, Stream, SubscriptionRef } from "effect";
+import { Effect, Exit, Fiber, Option, Queue, Stream, SubscriptionRef } from "effect";
 import { assert, test } from "ubqtest";
 
 import { admin } from "#/rpc/testDashboard.ts";
@@ -88,42 +88,54 @@ test(
   ),
 );
 
-test(
-  "a save that ends after someone else signs in leaves their layout alone and isn't tried again",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { service, requests, write, session } = yield* testLayoutDashboard();
-      const theirs = { ...defaultRepositoryLayout, sort: "attention" as const };
+for (const conflicts of [0, 4]) {
+  test(
+    `a save that ends after someone else signs in leaves their layout alone and isn't tried again after ${conflicts} conflicts`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { service, requests, write, session } = yield* testLayoutDashboard();
+        const mine = { ...defaultRepositoryLayout, sort: "updated" as const };
+        const theirs = { ...defaultRepositoryLayout, sort: "attention" as const };
 
-      const saving = yield* service
-        .change((layout) => ({ ...layout, groupByOwner: true }))
-        .pipe(Effect.flip, Effect.forkChild);
+        const refuseNextSave = (revision: number) =>
+          Effect.flatMap(Queue.take(requests), ({ id }) =>
+            write({
+              _tag: "Exit",
+              clientId: 0,
+              requestId: id,
+              exit: Exit.fail(new RepositoryLayoutChanged({ current: { revision, layout: mine } })),
+            }),
+          );
 
-      const { id } = yield* Queue.take(requests);
+        const saving = yield* service
+          .change((layout) => ({ ...layout, groupByOwner: true }))
+          .pipe(Effect.flip, Effect.forkChild);
 
-      yield* SubscriptionRef.set(session, {
-        _tag: "SignedIn",
-        user: admin,
-        methods: { passwords: true, provider: null, tailscale: null },
-        preferences: defaultPreferences,
-        repositoryLayout: { layout: theirs, revision: 1 },
-      });
-      yield* service.changes.pipe(
-        Stream.filter(({ sort }) => sort === "attention"),
-        Stream.runHead,
-      );
+        for (let revision = 1; revision <= conflicts; revision++) {
+          yield* refuseNextSave(revision);
+        }
 
-      const mine = { ...defaultRepositoryLayout, sort: "updated" as const };
-      yield* write({
-        _tag: "Exit",
-        clientId: 0,
-        requestId: id,
-        exit: Exit.fail(new RepositoryLayoutChanged({ current: { revision: 9, layout: mine } })),
-      });
+        yield* Queue.peek(requests);
+        yield* SubscriptionRef.set(session, {
+          _tag: "SignedIn",
+          user: admin,
+          methods: { passwords: true, provider: null, tailscale: null },
+          preferences: defaultPreferences,
+          repositoryLayout: { layout: theirs, revision: 1 },
+        });
 
-      assert.match(yield* Fiber.join(saving), { _tag: "WriteRejected", reason: "ViewerChanged" });
-      assert.deepEqual(yield* service.current, theirs);
-      assert.equal(yield* Queue.size(requests), 0);
-    }),
-  ),
-);
+        const shown = yield* service.changes.pipe(
+          Stream.filter(({ sort }) => sort === "attention"),
+          Stream.runHead,
+        );
+
+        assert.deepEqual(Option.getOrNull(shown), theirs);
+        yield* refuseNextSave(9);
+
+        assert.match(yield* Fiber.join(saving), { _tag: "WriteRejected", reason: "ViewerChanged" });
+        assert.deepEqual(yield* service.current, theirs);
+        assert.equal(yield* Queue.size(requests), 0);
+      }),
+    ),
+  );
+}

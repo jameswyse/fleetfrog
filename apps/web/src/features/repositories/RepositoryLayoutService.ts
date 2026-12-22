@@ -94,6 +94,16 @@ const makeLayout = Effect.gen(function* () {
     );
   }
 
+  const updateWhilePending = (edit: Edit, next: (state: State) => State) =>
+    SubscriptionRef.modify(state, (current) =>
+      current.edits.includes(edit) ? [true, next(current)] : [false, current],
+    ).pipe(
+      Effect.filterOrFail(
+        (pending) => pending,
+        () => new WriteRejected("ViewerChanged"),
+      ),
+    );
+
   const persist = Effect.fn("RepositoryLayout.persist")(
     function* (client: DashboardClient, edit: Edit) {
       const { owner, saved, edits } = yield* SubscriptionRef.get(state);
@@ -112,23 +122,13 @@ const makeLayout = Effect.gen(function* () {
         .SetRepositoryLayout({ layout, revision: saved.revision })
         .pipe(
           Effect.tapErrorTag("RepositoryLayoutChanged", ({ current: newer }) =>
-            SubscriptionRef.update(state, (current) =>
-              current.edits.includes(edit) ? confirm(current, newer) : current,
-            ),
+            updateWhilePending(edit, (current) => confirm(current, newer)),
           ),
         );
 
       const written = { layout, revision };
 
-      const kept = yield* SubscriptionRef.modify(state, (current) =>
-        current.edits.includes(edit)
-          ? [true, forget(confirm(current, written), edit)]
-          : [false, current],
-      );
-
-      if (!kept) {
-        return yield* new WriteRejected("ViewerChanged");
-      }
+      yield* updateWhilePending(edit, (current) => forget(confirm(current, written), edit));
 
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel messages only reach this origin.
       channel?.postMessage(encode({ owner, saved: written }));
@@ -150,7 +150,7 @@ const makeLayout = Effect.gen(function* () {
         edits: [...current.edits, edit],
       })).pipe(
         Effect.andThen(persist(client, edit)),
-        Effect.ensuring(SubscriptionRef.update(state, (current) => forget(current, edit))),
+        Effect.onError(() => SubscriptionRef.update(state, (current) => forget(current, edit))),
       ),
     );
   });
