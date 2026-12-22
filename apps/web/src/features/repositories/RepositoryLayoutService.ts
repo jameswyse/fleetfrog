@@ -95,13 +95,10 @@ const makeLayout = Effect.gen(function* () {
   }
 
   const updateWhilePending = (edit: Edit, next: (state: State) => State) =>
-    SubscriptionRef.modify(state, (current) =>
-      current.edits.includes(edit) ? [true, next(current)] : [false, current],
-    ).pipe(
-      Effect.filterOrFail(
-        (pending) => pending,
-        () => new WriteRejected("ViewerChanged"),
-      ),
+    SubscriptionRef.updateEffect(state, (current) =>
+      current.edits.includes(edit)
+        ? Effect.succeed(next(current))
+        : Effect.fail(new WriteRejected("ViewerChanged")),
     );
 
   const persist = Effect.fn("RepositoryLayout.persist")(
