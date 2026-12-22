@@ -7,6 +7,8 @@ export const sidebarList = {
   headingCount: "ms-auto text-xs font-normal tabular-nums",
   rows: "space-y-0.5",
   row: (current: boolean) =>
-    "w-full rounded-lg px-2.5 text-start focus-visible:-outline-offset-2 " +
-    (current ? "bg-accent/20" : "hover:bg-ink/5"),
+    "relative w-full rounded-lg px-2.5 text-start focus-visible:-outline-offset-2 " +
+    (current
+      ? "bg-accent/20 before:absolute before:inset-y-2 before:start-0 before:w-1 before:rounded-full before:bg-accent"
+      : "hover:bg-ink/5"),
 };

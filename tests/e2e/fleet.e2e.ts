@@ -14,7 +14,7 @@ const groups = ["Cloud", "Homelab", "Workstations"].map((name) => ({
   icon: null,
 }));
 
-test("[deterministic] a group let go above the list in Manage groups becomes the first", async ({
+test("[deterministic] a group let go outside the list in Manage groups moves to its start or end", async ({
   app,
   screen,
 }) => {
@@ -33,6 +33,12 @@ test("[deterministic] a group let go above the list in Manage groups becomes the
       .getByRole("button", { name: "Move Workstations" })
       .dragTo(dialog.getByRole("heading", { name: "Manage groups" }));
     await expect(first).toContainText("Workstations");
+
+    await dialog
+      .getByRole("button", { name: "Move Workstations" })
+      .dragTo(dialog.getByRole("button", { name: "New group" }));
+    await expect(dialog.getByRole("listitem").last()).toContainText("Workstations");
+    await expect(first).toContainText("Cloud");
   } finally {
     await withDashboard(dashboardUrl(), (client) =>
       Effect.forEach(groups, ({ id }) => client.DeleteMachineGroup({ groupId: id })),

@@ -1,12 +1,11 @@
-import { Effect, Equal, Schema, Semaphore } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Effect, Equal, Schema, Semaphore, Stream } from "effect";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { SortableList } from "effect/ui/kit";
 import { GripVertical, Plus } from "lucide";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
-import { countNeighbours } from "#/ui/countNeighbours.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -90,6 +89,21 @@ function dragLayout({ from, to }: { from: number; to: number }, index: number) {
         content: "[transform:translateY(50%)] " + (displaced ? "-translate-y-full" : ""),
       };
 }
+
+const limitDragToList = Mount.make(
+  "LimitDragToList",
+  { args: { above: Schema.Int, below: Schema.Int } },
+  (row: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.runForEach(({ above, below }) =>
+        Effect.sync(() => {
+          row.style.setProperty("--rows-above", String(above));
+          row.style.setProperty("--rows-below", String(below));
+        }),
+      ),
+      Effect.as(Component.noop),
+    ),
+);
 
 const moves = {
   PickedUp: ({ name, place }: { name: string; place: string }) =>
@@ -196,7 +210,7 @@ export const ManageGroups = Html.component({
                             .item({ element: h.li, id: group.id })
                             .attr("data-color", group.color ?? "none")
                             .onMount(
-                              countNeighbours({ above: index, below: groups.length - 1 - index }),
+                              limitDragToList({ above: index, below: groups.length - 1 - index }),
                             )
                             .class(
                               "group/row relative data-dragging:z-10 data-dragging:translate-y-[clamp(-100%*var(--rows-above),var(--sortable-drag-y),100%*var(--rows-below))] " +
@@ -210,7 +224,7 @@ export const ManageGroups = Html.component({
                                   "flex min-h-13 items-center gap-3 rounded-lg bg-surface py-1.5 pe-2 group-data-moving/row:bg-accent-soft group-data-dragging/row:shadow-xl " +
                                     (several ? "cursor-grab ps-1 " : "ps-3 ") +
                                     (dragging
-                                      ? "transition-[translate] duration-150 ease-out " +
+                                      ? "motion-safe:transition-[translate] motion-safe:duration-150 motion-safe:ease-out " +
                                         layout.content
                                       : ""),
                                 )

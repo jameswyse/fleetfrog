@@ -88,7 +88,7 @@ function metricButton(
 function rangeButtons(h: Html.H<Message>, chosen: ReadingRange) {
   return h.div
     .attrs({ role: "group", "aria-label": "Time range" })
-    .class("flex rounded-md bg-fill p-0.5")
+    .class("flex rounded-md bg-fill p-0.5 whitespace-nowrap")
     .children(
       rangeLabels.map(([range, text, name]) =>
         h.button
@@ -241,7 +241,7 @@ export const MachinePerformance = Html.component({
           h.div.class("flex min-w-0 flex-col gap-4 px-2 py-1.5 sm:ps-0 sm:pe-3").children(
             h.div
               .class(
-                "flex justify-between gap-x-3 gap-y-2 @max-[28rem]:flex-col @max-[28rem]:items-start @min-[28rem]:items-center",
+                "flex justify-between gap-x-3 gap-y-2 @max-[30rem]:flex-col @max-[30rem]:items-start @min-[30rem]:items-center",
               )
               .children(
                 h.h3
