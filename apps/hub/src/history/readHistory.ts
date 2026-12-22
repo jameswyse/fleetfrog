@@ -106,14 +106,17 @@ export const searchHistory = Effect.fnUntraced(function* (
 
 export const findMatches = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session, text }: HistoryRead["Matches"],
+  { session, text }: HistoryRead["SessionMatches"],
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select e.ordinal,${matchedText(sql, text).offset} as "offset"
-    from retained_history_sessions s join history_events e using(owner,session)
-    where ${yield* visibleHistory(reader)} and s.session=${session} and ${containsText(sql, text)}
-    order by e.ordinal`.pipe(Effect.flatMap(decodeMatches), runSearch);
+  return yield* sql`select e.ordinal,e."offset" from (
+      select s.owner,s.session from retained_history_sessions s
+      where ${yield* visibleHistory(reader)} and s.session=${session} offset 0
+    ) s cross join lateral (
+      select e.ordinal,${matchedText(sql, text).offset} as "offset" from history_events e
+      where e.owner=s.owner and e.session=s.session and ${containsText(sql, text)} offset 0
+    ) e order by e.ordinal`.pipe(Effect.flatMap(decodeMatches), runSearch);
 });
 
 export const readSession = Effect.fnUntraced(function* (

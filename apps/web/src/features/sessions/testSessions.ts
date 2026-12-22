@@ -17,6 +17,7 @@ import { usageCosting } from "../usage/testUsage.ts";
 import type {
   ConversationEntry,
   ListedSession,
+  SessionMatches,
   SessionOutline,
 } from "@fleetfrog/protocol/domain/history";
 
@@ -116,6 +117,7 @@ export const testSessionHub = Effect.gen(function* () {
   const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
+  const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
@@ -268,8 +270,8 @@ export const testSessionHub = Effect.gen(function* () {
         ),
       ),
       Search: unexpected,
-      Matches: answer("Matches", ({ session }) =>
-        Effect.as(open(session), [{ ordinal: 502, offset: 6 }]),
+      SessionMatches: answer("SessionMatches", ({ session }) =>
+        Effect.andThen(open(session), Ref.get(matches)),
       ),
       Move: answer("Move", ({ session, project }) => Effect.succeed({ session, project })),
       Purge: answer("Purge", ({ session }) =>
@@ -302,6 +304,7 @@ export const testSessionHub = Effect.gen(function* () {
     requests,
     request,
     usage,
+    matches,
     hold,
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),

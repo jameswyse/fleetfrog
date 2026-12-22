@@ -30,8 +30,8 @@ Done when an agent in a fresh checkout on a second machine can name the project,
 
 Small gaps in what already works, taken from the [backlog](../backlog.md).
 
-1. **Every match in a session.** Done. The reader stepped through the first 50 matches of a search and stopped. It now steps through all of them and shows how many there are.
-2. **Settings that overwrite each other.** Preferences, OpenID Connect settings and a machine's discovery folders are saved as whole records, so when two tabs edit the same one, the later save undoes the earlier one without saying so. Send only the fields that changed, as polling and cleanup settings do.
+1. **Every match in a session.** Done. Searching inside a session stepped through the first 50 matching messages and tool events and stopped. It now steps through all of them and shows how many there are.
+2. **Preferences that overwrite each other.** Preferences were saved as one record, so changing one on a second computer could undo a change made on the first. FleetFrog now sends only the preference that changed.
 
 ## Decisions to make first
 

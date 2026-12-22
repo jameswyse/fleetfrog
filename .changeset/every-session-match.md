@@ -3,4 +3,4 @@
 "@fleetfrog/web": minor
 ---
 
-Step through every match in a session, not only the first 50, and see how many there are.
+When you search inside a session, step through every message and tool event that matches, not only the first 50, and see how many there are.

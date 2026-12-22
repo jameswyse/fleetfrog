@@ -478,13 +478,13 @@ test(
         { events: [say("valve two")] },
       ]);
 
-      const matches = yield* reader.client("Matches", { text: "Valve", session });
+      const matches = yield* reader.client("SessionMatches", { text: "Valve", session });
 
       assert.deepEqual(
         matches,
         Array.makeBy(60, (index) => ({ ordinal: index + 2, offset: index + 1 })),
       );
-      assert.deepEqual(yield* reader.client("Matches", { text: "gasket", session }), []);
+      assert.deepEqual(yield* reader.client("SessionMatches", { text: "gasket", session }), []);
     }),
   ),
 );

@@ -77,7 +77,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Event: (input) => read((reader) => readEvent(reader, input)),
       Usage: (input) => read((reader) => readUsage(reader, input)),
       Search: (input) => read((reader) => searchHistory(reader, input)),
-      Matches: (input) => read((reader) => findMatches(reader, input)),
+      SessionMatches: (input) => read((reader) => findMatches(reader, input)),
       Session: (input) => read((reader) => readSession(reader, input)),
       Receipts: () => manage(listReceipts, "read"),
       PurgeCount: () => manage(purgeCount, "read"),

@@ -223,8 +223,8 @@ export const HistoryRpcs = RpcGroup.make(
     success: SearchResults,
     error: SearchTimeout,
   }),
-  Rpc.make("Matches", {
-    payload: HistoryRead.Matches,
+  Rpc.make("SessionMatches", {
+    payload: HistoryRead.SessionMatches,
     success: SessionMatches,
     error: SearchTimeout,
   }),

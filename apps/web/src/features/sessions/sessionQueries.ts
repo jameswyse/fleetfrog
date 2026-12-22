@@ -183,7 +183,7 @@ export class FindInSession extends Query.Service<FindInSession>()("Sessions/find
   static readonly layer = this.toLayer(
     stayRefused(({ owner, session: id, text }) =>
       read(owner, (client) =>
-        client("Matches", { session: id, text: Redacted.value(text).trim() }),
+        client("SessionMatches", { session: id, text: Redacted.value(text).trim() }),
       ),
     ),
   );

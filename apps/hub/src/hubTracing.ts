@@ -86,7 +86,7 @@ const reads = new Set([
   "Conversation",
   "Event",
   "Search",
-  "Matches",
+  "SessionMatches",
   "Usage",
   "Session",
 ]);

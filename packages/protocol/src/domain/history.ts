@@ -156,7 +156,7 @@ export const HistoryRead = {
     session: Schema.optionalKey(SessionId),
     before: Schema.optionalKey(matchCursor),
   }),
-  Matches: Schema.Struct({ session: SessionId, text: phrase }),
+  SessionMatches: Schema.Struct({ session: SessionId, text: phrase }),
   Session: Schema.Struct({
     session: SessionId,
     window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
