@@ -90,7 +90,7 @@ const decodeBody = Schema.decodeUnknownEffect(
 
 export const readOutline = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session }: Extract<HistoryRead, { _tag: "Outline" }>,
+  { session }: HistoryRead["Outline"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { owner } = reader;
@@ -142,7 +142,7 @@ function callSummary(sql: SqlClient.SqlClient) {
 
 export const readConversation = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session, from }: Extract<HistoryRead, { _tag: "Conversation" }>,
+  { session, from }: HistoryRead["Conversation"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { owner } = reader;
@@ -195,7 +195,7 @@ export const readConversation = Effect.fnUntraced(function* (
 
 export const readEvent = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session, ordinal, offset }: Extract<HistoryRead, { _tag: "Event" }>,
+  { session, ordinal, offset }: HistoryRead["Event"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* openSession(reader, session);

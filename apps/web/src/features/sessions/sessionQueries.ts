@@ -23,7 +23,7 @@ import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 
 export const SearchText = Schema.Redacted(Schema.String);
 
-const listed = HistoryRead.cases.Sessions.fields;
+const listed = HistoryRead.Sessions.fields;
 
 export const SessionFilter = Schema.Struct({
   projects: listed.projects,
@@ -35,7 +35,7 @@ export const SessionFilter = Schema.Struct({
 });
 export type SessionFilter = typeof SessionFilter.Type;
 
-const { ordinal } = HistoryRead.cases.Event.fields;
+const { ordinal } = HistoryRead.Event.fields;
 const reader = { owner: Schema.String, purges: Count };
 const session = { ...reader, session: SessionId };
 const options = { error: ClientError, staleTime: "30 seconds", idleTimeToLive: 0 } as const;
