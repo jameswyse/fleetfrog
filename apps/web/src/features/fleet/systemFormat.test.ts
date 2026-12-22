@@ -48,10 +48,24 @@ const measured = (memory: readonly [number, number], disk: readonly [number, num
 });
 
 test("the amount used and the total are equally precise, and give a unit they share once", () => {
-  const amounts = (...args: Parameters<typeof measured>) =>
-    (["memory", "disk"] as const).map((metric) => describeReadingAmount(measured(...args), metric));
+  const shown = (value: number) =>
+    new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
 
-  assert.deepEqual(amounts([41.2, 64], [1.2, 2]), ["41.2 of 64 GB", "1.2 of 2 TB"]);
-  assert.deepEqual(amounts([15.2, 15.4], [0.8, 2]), ["15.2 of 15.4 GB", "800 GB of 2 TB"]);
-  assert.deepEqual(amounts([0.2, 0.4], [0.1, 0.5]), ["0.2 of 0.4 GB", "100 of 500 GB"]);
+  const amounts = (fixture: ReturnType<typeof measured>) => [
+    describeReadingAmount(fixture, "memory"),
+    describeReadingAmount(fixture, "disk"),
+  ];
+
+  assert.deepEqual(amounts(measured([41.2, 64], [1.2, 2])), [
+    `${shown(41.2)} of 64 GB`,
+    `${shown(1.2)} of 2 TB`,
+  ]);
+  assert.deepEqual(amounts(measured([15.2, 15.4], [0.8, 2])), [
+    `${shown(15.2)} of ${shown(15.4)} GB`,
+    "800 GB of 2 TB",
+  ]);
+  assert.deepEqual(amounts(measured([0.2, 0.4], [0.1, 0.5])), [
+    `${shown(0.2)} of ${shown(0.4)} GB`,
+    "100 of 500 GB",
+  ]);
 });
