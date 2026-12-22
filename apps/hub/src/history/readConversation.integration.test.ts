@@ -76,11 +76,15 @@ test(
   "an outline says when some token usage couldn't be counted",
   liveEffect(() =>
     Effect.gen(function* () {
-      const unknown = { ...usage, request: null, total: null };
-      const { client, session } = yield* openRecording([usage, unknown]);
+      const priced = { ...usage, model: "gpt-6.2-sol", at: "2026-09-01T00:01:00Z" };
+      const unknown = { ...priced, request: null, total: null };
+      const { client, session, usageCounter } = yield* openRecording([priced, unknown]);
+
+      yield* usageCounter.countStale;
 
       assert.match(yield* client("Outline", { session }), {
         tokens: { known: 60, complete: false },
+        cost: { complete: false },
       });
     }),
   ),

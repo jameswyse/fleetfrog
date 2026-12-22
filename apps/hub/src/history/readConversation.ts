@@ -113,13 +113,13 @@ export const readOutline = Effect.fnUntraced(function* (
     order by s.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeSubagents));
 
   const { reported, usage } = yield* sessionUsage(owner, session);
+  const counted = usage.unresolved === 0;
+  const cost = yield* sessionCost(reader, session);
 
   return {
     session: { ...header, ...about },
-    tokens: reported
-      ? { known: usage.input + usage.output, complete: usage.unresolved === 0 }
-      : null,
-    cost: yield* sessionCost(reader, session),
+    tokens: reported ? { known: usage.input + usage.output, complete: counted } : null,
+    cost: cost && { ...cost, complete: cost.complete && counted },
     prompts: prompts.flatMap(({ ordinal, body }) => {
       const text = promptExcerpt(body);
 
