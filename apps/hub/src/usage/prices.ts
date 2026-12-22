@@ -58,6 +58,7 @@ const modelPrices = {
   "gpt-6-sol": { input: 2, cacheRead: 0.2, output: 10, fast: 2, long: longGpt },
   "gpt-6.1-terra": { input: 1, cacheRead: 0.05, output: 5, fast: 2, long: longGpt },
   "gpt-6-luna": { input: 0.1, cacheRead: 0.01, output: 0.5, fast: 2, long: longGpt },
+  "gpt-5.6": { input: 5, cacheRead: 0.5, output: 30, fast: 2, long: longGpt },
   "gpt-5.6-sol": { input: 5, cacheRead: 0.5, output: 30, fast: 2, long: longGpt },
   "gpt-5.6-terra": { input: 2, cacheRead: 0.2, output: 12, fast: 2, long: longGpt },
   "gpt-5.6-luna": { input: 0.2, cacheRead: 0.02, output: 1.2, fast: 2, long: longGpt },
