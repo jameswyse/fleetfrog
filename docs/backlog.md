@@ -62,7 +62,6 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Preserving on GitHub.** Push every branch of a checkout whose remote is gone to a new private repository, so it can be cloned again.
 - **Emptying the trash automatically.** Purge trashed checkouts after a set time, such as 30 days.
 - **Trash on another disk.** The trash lives in the home directory, so moving a checkout on another disk to the trash fails. A trash folder on each disk would need its own records.
-- **Restoring a branch's upstream.** A branch restored from the trash comes back without its upstream, because deleting it also removes its settings.
 
 ## Agent capabilities
 
@@ -89,7 +88,6 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
-- **Showing that a report is loading.** After you change a filter on the Usage page, the totals, table and sessions show the previous figures until the new report arrives. The report could name the request it answers, so the page can dim figures that belong to another one.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 
 ## Networking and platforms

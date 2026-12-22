@@ -43,6 +43,9 @@ Small gaps in what already works, from the [backlog](../backlog.md) and from rev
 11. **Large histories.** Done. Backing up a 6.4 GB database, which every upgrade does while the hub is offline, took 224 seconds and now takes 39. Counting imported usage on a new hub is about ten times faster.
 12. **Slow connections.** Done. The first visit downloaded 2.1 MB. The hub now compresses pages, conversations and live updates, which leaves about 0.6 MB.
 13. **One state for each form.** Done for the repository layout and the scanning intervals. Each kept its unsaved changes in several variables that every step had to keep in agreement.
+14. **Restored branches.** Done. A branch restored from the trash came back without its upstream. Deleting a branch now keeps its settings, and restoring it brings them back.
+15. **Which report you're reading.** Done. After you chose another period or filter on Usage, the old figures stayed on screen as if they were the answer. They now dim until the new report arrives.
+16. **What was collected, and when.** Done. Settings counted the sessions collected from each machine and agent. It now shows the dates they cover too.
 
 ## Decisions to make first
 
