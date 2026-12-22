@@ -67,10 +67,7 @@ const decodeMatched = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId })),
 );
 
-export const matchSessions = Effect.fn("History.matchSessions")(function* (
-  owner: UserId,
-  session?: typeof SessionId.Type,
-) {
+const match = Effect.fnUntraced(function* (owner: UserId, session?: typeof SessionId.Type) {
   const sql = yield* SqlClient.SqlClient;
 
   const matchable = sql`h.owner=${owner} and not h.purged and h.assigned_project is null
@@ -82,7 +79,7 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (
     from history_sessions h where ${matchable}`.pipe(Effect.flatMap(decodePlaces));
 
   if (places.length === 0) {
-    return;
+    return [];
   }
 
   const projects = yield* listProjects(owner);
@@ -94,10 +91,10 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (
   });
 
   if (changes.length === 0) {
-    return;
+    return [];
   }
 
-  const matched = yield* sql`update history_sessions h set project=c.next,
+  return yield* sql`update history_sessions h set project=c.next,
       previous_projects=array_remove(array_remove(array_append(h.previous_projects,h.project),null),c.next)
     from jsonb_to_recordset(${JSON.stringify(changes)}::jsonb)
       as c(machine text,folder text,repository text,project text,next text)
@@ -106,9 +103,20 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (
       and h.repository is not distinct from c.repository
       and h.project is not distinct from c.project
     returning h.session`.pipe(Effect.flatMap(decodeMatched));
+});
+
+export const matchSession = Effect.fn("History.matchSession")(function* (
+  owner: UserId,
+  session: typeof SessionId.Type,
+) {
+  yield* match(owner, session);
+});
+
+export const matchSessions = Effect.fn("History.matchSessions")(function* (owner: UserId) {
+  const matched = yield* match(owner);
 
   yield* shareProjectWithSubagents(
     owner,
-    matched.map(({ session: main }) => main),
+    matched.map(({ session }) => session),
   );
 });

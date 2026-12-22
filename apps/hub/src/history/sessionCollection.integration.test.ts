@@ -570,6 +570,46 @@ test(
 );
 
 test(
+  "moving a subagent moves the conversation it later turns out to belong to",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, reader, rpc, owner, project, create } = hub;
+      const lantern = randomUUID();
+      const pond = randomUUID();
+      yield* create(lantern, hub.editor.client, "remote:example.test/lantern");
+      yield* create(pond, hub.editor.client, "remote:example.test/pond");
+      const child = randomUUID();
+      const nested = randomUUID();
+
+      const projects = reader
+        .client("Sessions", {})
+        .pipe(Effect.map(({ sessions }) => sessions.map((item) => item.project)));
+
+      yield* startedBy(hub, child, nested);
+      const move = { _tag: "Move", session: nested, from: project, project: lantern };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+
+      yield* startedBy(hub, key.session, child);
+      assert.deepEqual(yield* projects, [lantern, lantern]);
+      yield* history.append(machineId, { ...key, position, target: 1, pieces: [header] });
+      yield* addFolder(hub, pond, folder);
+      assert.deepEqual(yield* projects, [lantern, lantern, lantern]);
+
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project, pond],
+        historyRead: true,
+        label: "Planner",
+      });
+      assert.deepEqual(yield* projects, []);
+    }),
+  ),
+);
+
+test(
   "deleting an account erases only that owner's copy of a session",
   liveEffect(() =>
     Effect.gen(function* () {

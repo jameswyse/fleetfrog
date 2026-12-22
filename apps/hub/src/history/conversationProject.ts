@@ -54,3 +54,18 @@ export const shareProjectWithSubagents = Effect.fnUntraced(function* (
       and ((h.project,h.assigned_project) is distinct from (m.project,m.assigned_project)
         or not h.previous_projects @> m.previous_projects)`;
 });
+
+export const joinConversation = Effect.fnUntraced(function* (owner: UserId, session: Session) {
+  const sql = yield* SqlClient.SqlClient;
+  const main = yield* findMainSession(owner, session);
+
+  yield* sql`update history_sessions set assigned_project=moved.project
+    from (
+      select min(assigned_project) as project from history_sessions
+      where owner=${owner} and parent=${session}
+    ) moved
+    where owner=${owner} and session=${main} and assigned_project is null
+      and moved.project is not null`;
+
+  yield* shareProjectWithSubagents(owner, [main]);
+});

@@ -17,9 +17,9 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
-import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
+import { joinConversation } from "./conversationProject.ts";
 import { lockHistory } from "./lockHistory.ts";
-import { matchSessions } from "./matchSessions.ts";
+import { matchSession, matchSessions } from "./matchSessions.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 
 import type { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
@@ -231,8 +231,8 @@ const restart = Effect.fnUntraced(function* (
 
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
 
-  yield* matchSessions(owner, session);
-  yield* shareProjectWithSubagents(owner, [yield* findMainSession(owner, session)]);
+  yield* matchSession(owner, session);
+  yield* joinConversation(owner, session);
 
   return undefined;
 });
