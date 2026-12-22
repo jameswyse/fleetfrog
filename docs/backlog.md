@@ -42,7 +42,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Dashboard writes
 
-- **Patch the remaining settings.** Polling and cleanup settings send only the fields that changed. Preferences (`SetPreferences`), OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two tabs edit the same record, the later save silently undoes the earlier one.
+- **Patch the remaining settings.** Preferences, polling and cleanup settings send only what changed. OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two people edit the same record at once, the later save silently undoes the earlier one. Fleet, Projects and Sessions preferences are each saved as one view, so the same can happen to two changes inside one view.
 - **One save for a project edit.** The project editor renames a project, then sets its icon and group in a second request. A reload between the two loses the icon and group. The dialog warns when the second request fails. A single request could apply both on the hub.
 
 ## Tidying with Jev

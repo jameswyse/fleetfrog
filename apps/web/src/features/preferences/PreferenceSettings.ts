@@ -4,15 +4,16 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Switch } from "#/ui/TextField.ts";
+import { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 
 import { SaveStatus, SaveState } from "../settings/SaveState.ts";
 import { SettingsSection, SettingsRow } from "../settings/SettingsSection.ts";
 import { CurrentPreferences } from "./PreferencesService.ts";
-import { PreferencePatch, SavePreference } from "./SavePreference.ts";
+import { SavePreference } from "./SavePreference.ts";
 import { ThemePicker } from "./ThemePicker.ts";
 
 const Message = UiSchema.TaggedEnum({
-  ChangedPreference: { patch: PreferencePatch },
+  ChangedPreference: { patch: PreferencesPatch },
   FinishedSave: { state: SaveState },
 });
 
@@ -40,7 +41,7 @@ export const PreferenceSettings = Html.component({
       }
 
       const { colorScheme, blurPersonal } = prefs.value;
-      const change = (patch: PreferencePatch) => Message.ChangedPreference({ patch });
+      const change = (patch: PreferencesPatch) => Message.ChangedPreference({ patch });
 
       return SettingsSection(h, {
         title: h.props.title,

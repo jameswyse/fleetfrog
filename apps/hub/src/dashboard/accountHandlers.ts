@@ -76,15 +76,15 @@ export const AccountHandlers = AccountRpcs.toLayer(
 
           return yield* ownRecord.pipe(Effect.flatMap(users.describe));
         }).pipe(rpcStorage),
-      SetPreferences: (payload) =>
+      SetPreferences: ({ patch }) =>
         Effect.gen(function* () {
           if ((yield* CurrentViewer)._tag === "Anyone") {
-            return yield* preferences.set(null, payload.preferences);
+            return yield* preferences.update(null, patch);
           }
 
           const record = yield* ownRecord;
 
-          return yield* preferences.set(record.id, payload.preferences);
+          return yield* preferences.update(record.id, patch);
         }).pipe(rpcStorage),
       SetRepositoryLayout: ({ layout, revision }) =>
         Effect.gen(function* () {
