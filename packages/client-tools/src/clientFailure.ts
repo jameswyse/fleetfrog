@@ -54,7 +54,8 @@ const messages = {
   SearchTooShort: `Search text needs at least ${minSearchLength} characters.`,
   Configuration:
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
-  Denied: "Access denied. Check the grant and its permissions.",
+  Denied:
+    "Access denied. In Settings › Clients, check the projects this token covers and whether it can make changes or read sessions.",
   SearchTimeout: "That search took too long. Try a longer or less common phrase.",
   Unavailable:
     "Could not confirm the result. Check the hub and retry with the same arguments and IDs.",
@@ -63,6 +64,12 @@ const messages = {
   LinkMissing: "Link not found. Check the link ID.",
   DuplicateLink: "This link already exists. Check the links before retrying.",
   CommandIdReused: "Use a new command ID for a different change.",
+};
+
+export const internalError = {
+  reason: "InternalError",
+  message:
+    "An internal error stopped the request. Check the hub and confirm any edit before retrying with the same IDs.",
 };
 
 function describe(error: Exclude<ClientFailure, Unconfirmed>) {

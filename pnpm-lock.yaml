@@ -299,6 +299,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(redis@6.4.0)
+      '@fleetfrog/client-tools':
+        specifier: workspace:*
+        version: link:../../packages/client-tools
       '@fleetfrog/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -342,6 +345,9 @@ importers:
         specifier: 'catalog:'
         version: 6.9.1
     devDependencies:
+      '@fleetfrog/client-tools':
+        specifier: workspace:*
+        version: link:../../packages/client-tools
       '@fleetfrog/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -449,6 +455,22 @@ importers:
       ubqtest:
         specifier: 'catalog:'
         version: 1.11.0
+
+  packages/client-tools:
+    dependencies:
+      '@fleetfrog/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      effect:
+        specifier: 'catalog:'
+        version: 4.2.1
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.12
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
 
   packages/domain:
     dependencies:
