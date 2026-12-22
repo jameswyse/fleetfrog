@@ -7,7 +7,7 @@ Search for a phrase from a past debugging session, open the failing tool call, r
 ## Privacy and import defaults
 
 - Imported conversations and tool results are private to the importing owner and their permitted clients by default. A client can search all permitted projects in its profile, even when the current task is in a different project.
-- Collection is on for every tool on every machine. An admin can turn off one tool on one machine from the dashboard, or all collection on a machine with its `sessions` policy tier. Turning collection off keeps what the hub already has.
+- Collection is on for every tool on every machine. An admin can turn off one tool on one machine from the dashboard. Running `fleetfrog deny sessions` on a machine stops all collection there. Turning collection off keeps what the hub already has.
 
 ## Who owns the history
 
