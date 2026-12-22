@@ -53,11 +53,12 @@ pub struct State {
     pub held: Vec<String>,
     pub batches: Vec<Value>,
     pub requests: Vec<String>,
+    pub reports: Vec<Value>,
     pub counts: Value,
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
     pub connections: usize,
-    configuration: Value,
+    pub configuration: Value,
 }
 
 pub fn key(tool: &str, session: &str, subagent: Option<&str>) -> String {
@@ -151,6 +152,10 @@ impl State {
         match tag {
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
+            "Report" => {
+                self.reports.push(payload["report"].clone());
+                Answer::Reply(Value::Null)
+            }
             "ReportSessions" => {
                 self.counts = payload["counts"].clone();
                 Answer::Reply(Value::Null)
