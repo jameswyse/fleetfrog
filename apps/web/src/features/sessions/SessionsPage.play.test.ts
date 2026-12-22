@@ -299,9 +299,8 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, follow, pass } = yield* openPage(list);
-      yield* follow(link(/Which pump/));
-      yield* pass("30 seconds");
       const before = hub.requests.length;
+      yield* follow(link(/Which pump/));
       yield* pass("30 seconds");
 
       const tags = hub.requests.slice(before).map(({ tag }) => tag);
@@ -325,6 +324,26 @@ test(
       yield* play.click(button("Try again"));
       yield* play.expect(Locator.text("Couldn’t refresh")).toBeAbsent();
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a reader partway through a session stays there after a refresh fails and recovers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(reader());
+      yield* play.expect(button("Show more")).toExist();
+      yield* hub.interruptOnly("Conversation");
+      yield* hub.addEvent;
+      yield* pass("30 seconds");
+      yield* play.expect(Locator.text("Couldn’t refresh this session.")).toExist();
+
+      yield* hub.recover;
+      yield* pass("30 seconds");
+      assert.equal(play.root.query(Locator.text("Couldn’t refresh")), undefined);
+      assert(play.root.query(button("Show more")));
+      assert.equal(play.root.query(Locator.text("It lifts 40 m.")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

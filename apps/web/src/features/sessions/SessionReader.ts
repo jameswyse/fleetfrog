@@ -215,14 +215,16 @@ export const SessionReader = Html.component({
 
         const { conversation, found } = $.queries;
 
-        const more = loadedValue(conversation)?.more._tag;
+        const pages = loadedValue(conversation);
+        const atEnd = pages?.pages.at(-1)?.next === null;
+        const missedPage = pages?.more._tag === "Failed";
 
         const failed =
-          more === "Failed" || AsyncResult.isFailure(conversation) || AsyncResult.isFailure(found);
+          missedPage || AsyncResult.isFailure(conversation) || AsyncResult.isFailure(found);
 
         return known === events && !failed
           ? next
-          : next.run(refreshConversation.make({ readOn: more === "Failed" || more === "End" }));
+          : next.run(refreshConversation.make({ readOn: missedPage || atEnd }));
       },
       ReadOn: ($) => $.loadMore("conversation"),
       Loaded: ($, { refused }) => {
