@@ -34,6 +34,14 @@ export function link(screen: Screen, name: string) {
   return screen.getByRole("link", { name, exact: true });
 }
 
+export async function showProjectList(screen: Screen) {
+  const toggle = button(screen, "Project list");
+
+  if (await toggle.isVisible()) {
+    await toggle.click();
+  }
+}
+
 export async function createProject(screen: Screen, name: string) {
   await button(screen, "Create project").click();
   const dialog = screen.getByRole("dialog", { name: "Create project" });

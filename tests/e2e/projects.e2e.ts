@@ -1,6 +1,13 @@
 import { expect } from "e2e";
 
-import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
+import {
+  button,
+  createProject,
+  link,
+  linkRepository,
+  showProjectList,
+  testOwner,
+} from "./testOwner.ts";
 
 testOwner(
   "[deterministic] Projects links an inventory repository and shows both machines' copies",
@@ -68,6 +75,7 @@ testOwner(
     await expect(screen.getByText("Changes saved.", { exact: true })).toBeVisible();
     await browser.reload();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await showProjectList(screen);
     await expect(link(screen, "Orchard")).toBeVisible();
     await screen.getByRole("button", { name: /^Garden/ }).click();
     await expect(link(screen, "Orchard")).toBeHidden();
