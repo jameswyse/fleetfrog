@@ -1,6 +1,6 @@
 import { DateTime, Effect, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { Locator } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -55,5 +55,51 @@ test(
       yield* play.expect(link("nas")).toBeAbsent();
       yield* play.expect(Locator.text("Has a disk that is nearly full")).toExist();
     }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(value))))),
+  ),
+);
+
+test(
+  "the open machine's group folds, and opening one of its machines unfolds it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachineSidebar, { machineId: nas.id, tab: undefined });
+      const group = HtmlLocator.role("button", { name: /Homelab/ });
+
+      yield* play.click(group);
+      assert.equal(play.root.query(link("nas")), undefined);
+
+      play.root.setProps({ machineId: machine.id, tab: undefined });
+      yield* TestHost.settle;
+      yield* play.expect(link("nas")).toBeAbsent();
+
+      play.root.setProps({ machineId: nas.id, tab: undefined });
+      yield* TestHost.settle;
+      yield* play.expect(link("nas")).toExist();
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(value))))),
+  ),
+);
+
+test(
+  "a machine that is offline says so to a screen reader",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachineSidebar, { machineId: null, tab: undefined });
+      const description = play.root.get(link("nas")).attrs?.["aria-describedby"] ?? "";
+
+      assert(
+        play.root.query(Locator.inside(Locator.attr("id", description), Locator.text("Offline"))),
+      );
+    }).pipe(
+      Effect.provide(
+        unconfirmedHub(
+          Stream.make(
+            live({
+              ...value,
+              machines: [{ ...nas, connection: { _tag: "Offline", lastSeenAt: null } }],
+            }),
+          ),
+        ),
+      ),
+    ),
   ),
 );

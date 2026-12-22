@@ -32,7 +32,7 @@ export function readingSeries(
   });
 }
 
-export function stepsIn(range: MachineHistory["range"]) {
+function stepsIn(range: MachineHistory["range"]) {
   const { length, step } = readingRanges[range];
 
   return Duration.toMillis(length) / Duration.toMillis(step);

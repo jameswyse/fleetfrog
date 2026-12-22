@@ -1,8 +1,10 @@
 import { Deferred, Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute } from "#/app/routes.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -30,6 +32,12 @@ function projectLayer(
 }
 
 const owner = "tester";
+
+const routed = (history: Router.History) =>
+  Router.memory({ routes: AppRoute, history }).pipe(Layer.provideMerge(TestHost.layer()));
+
+const host = routed(Router.memoryHistory("/projects"));
+
 const button = (name: string) => HtmlLocator.role("button", { name });
 const title = HtmlLocator.role("textbox", { name: "Title" });
 
@@ -73,15 +81,17 @@ for (const denied of [false, true]) {
           yield* play.expect(Locator.and(selected, Locator.attr("aria-current", "page"))).toExist();
           assert.equal(HtmlLocator.value(play.root.get(title)), "Climate station");
         }
-      }).pipe(Effect.provide(TestHost.layer())),
+      }).pipe(Effect.provide(host)),
     ),
   );
 }
 
 test(
-  "a link to a project opens it",
-  testEffect(() =>
-    Effect.gen(function* () {
+  "a link to a project opens it, and choosing another project clears the link",
+  testEffect(() => {
+    const history = Router.memoryHistory(`/projects?project=${projectId}`);
+
+    return Effect.gen(function* () {
       const services = Layer.mock(OwnerClient, {
         request: () => Effect.never,
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
@@ -92,8 +102,12 @@ test(
       );
 
       assert.equal(play.root.get(button("Orchard · " + projectId)).attrs?.["aria-current"], "page");
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
+
+      yield* play.click(button("Orchard · " + other));
+      yield* TestHost.settle;
+      assert.deepEqual(history.entries(), ["/projects"]);
+    }).pipe(Effect.provide(routed(history)));
+  }),
 );
 
 test(
@@ -124,7 +138,7 @@ test(
       yield* play.click(button("Delete group"));
       yield* play.click(button("Cancel"));
       assert(play.root.query(Locator.attr("src", group.icon)));
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );
 
@@ -166,7 +180,7 @@ test(
       yield* Deferred.succeed(appearance, { revision: 1 });
       yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
       yield* play.expect(HtmlLocator.role("heading", { name: "Garden" })).toBeFocused();
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );
 
@@ -217,7 +231,7 @@ test(
       yield* play.click(button("Orchard"));
       yield* play.click(button("Garden"));
       assert(play.root.query(button("Copy path /work/tools")));
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );
 
@@ -261,7 +275,7 @@ test(
         yield* play.click(button("Save changes"));
         assert.equal(HtmlLocator.value(play.root.get(filter)), "");
       }
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );
 
@@ -288,7 +302,7 @@ test(
       yield* play.click("Manage links");
       assert(play.root.query(collapsed));
       assert.equal(HtmlLocator.value(play.root.get(search)), "orch");
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );
 test(
@@ -322,7 +336,7 @@ test(
       assert(play.root.query(Locator.and(icon, Locator.attr("aria-expanded", "false"))));
       yield* play.click(icon);
       assert(HtmlLocator.checked(play.root.get(leaf)));
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );
 
@@ -373,7 +387,7 @@ test(
       }).pipe(Effect.scoped, Effect.provide(context));
       yield* Deferred.succeed(renamed, undefined);
       assert.equal(yield* Deferred.await(applied), "leaf");
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );
 
@@ -433,6 +447,6 @@ test(
         ],
       );
       assert.deepEqual(sent[2], sent[1]);
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(host)),
   ),
 );

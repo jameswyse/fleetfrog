@@ -1,4 +1,5 @@
 import { DateTime, Effect, Exit, Queue } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -24,7 +25,7 @@ const measured = (offset: number) => ({
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
 test(
-  "the chart follows the chosen range, retries a failed read and picks up new readings",
+  "the chart follows the chosen range, retries a failed read and refreshes every minute",
   testEffect(() =>
     Effect.gen(function* () {
       const { sent, write, hub } = yield* controlledHub;
@@ -61,11 +62,11 @@ test(
 
         yield* play.click(button(/Last 7 days/i));
         assert.deepEqual(yield* reply(0.77), { machineId: machine.id, range: "week" });
-        yield* play.expect(Locator.text("Peak 77%")).toExist();
+        yield* play.expect(Locator.text("Peak hourly average 77%")).toExist();
 
         yield* play.click(button(/Last hour/i));
         yield* reply(0.31);
-        play.root.setProps({ machine: measured(1) });
+        yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
         yield* reply(0.58);
         yield* play.expect(Locator.text("Peak 58%")).toExist();

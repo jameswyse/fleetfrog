@@ -82,6 +82,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
 }) => {
   await machineSettings(app, screen);
   const name = screen.getByRole("textbox", { name: "Display name" });
+  const changeIcon = screen.getByRole("button").filter({ hasText: "Change icon" });
 
   try {
     await name.fill("Renamed E2E machine");
@@ -93,7 +94,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
         ),
       )
       .toBe(true);
-    await screen.getByRole("button", { name: "Change icon", exact: true }).click();
+    await changeIcon.click();
     await screen.getByRole("tab", { name: "Devices", exact: true }).click();
     await screen.getByRole("radio", { name: "NAS, four bays", exact: true }).check();
     await expect
@@ -105,7 +106,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
       .toBe(true);
     await browser.reload();
     await expect(name).toHaveValue("Renamed E2E machine");
-    await screen.getByRole("button", { name: "Change icon", exact: true }).click();
+    await changeIcon.click();
     await expect(screen.getByRole("radio", { name: "NAS, four bays", exact: true })).toBeChecked();
     await app.open("/repos");
     await expect(

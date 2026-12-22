@@ -1,4 +1,4 @@
-import { Effect, Equal, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { Activity, Copy, Ellipsis, RefreshCw, Settings, Trash2 } from "lucide";
@@ -27,7 +27,6 @@ const Message = UiSchema.TaggedEnum({
   RequestedRescan: {},
   StartedRescan: {},
   FailedRescan: { message: Schema.String },
-  FinishedScan: {},
   ToggledMenu: { open: Schema.Boolean },
   CopiedSshCommand: { command: Schema.String },
   FinishedCopy: { notice: Notice },
@@ -35,6 +34,8 @@ const Message = UiSchema.TaggedEnum({
   ClosedMenuForRemoval: {},
   SavedIcon: { state: SaveState },
 });
+
+const plainHostname = /^[a-z0-9][a-z0-9._-]*$/i;
 
 const moreActions = Html.ref("More machine actions", "button");
 
@@ -112,7 +113,6 @@ export const MachineHeader = Html.component({
   props: Schema.Struct({ machine: Machine }),
   model: Schema.Struct({
     menu: Schema.Boolean,
-    requested: Schema.Boolean,
     notice: Schema.NullOr(Notice),
     icon: SaveState,
   }),
@@ -121,17 +121,12 @@ export const MachineHeader = Html.component({
   restore: false,
 })
   .make({
-    init: () => ({ menu: false, requested: false, notice: null, icon: SaveState.Idle() }),
-    onPropsChange: ({ machine }, previous) =>
-      Equal.equals(machine.lastStatusAt, previous.machine.lastStatusAt)
-        ? undefined
-        : Message.FinishedScan(),
+    init: () => ({ menu: false, notice: null, icon: SaveState.Idle() }),
     update: {
       RequestedRescan: ($) =>
         $.evolve({ notice: null }).run(Rescan.make({ machineId: $.props.machine.id })),
-      StartedRescan: ($) => $.evolve({ requested: true }),
+      StartedRescan: ($) => $.evolve({ notice: { text: "Rescan requested.", failed: false } }),
       FailedRescan: ($, { message }) => $.evolve({ notice: { text: message, failed: true } }),
-      FinishedScan: ($) => $.evolve({ requested: false }),
       ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
       CopiedSshCommand: ($, { command }) =>
         $.evolve({ menu: false, notice: null }).run(copySshCommand.make({ command })),
@@ -143,7 +138,7 @@ export const MachineHeader = Html.component({
       ClosedMenuForRemoval: ($) => $.emit(Events.RequestedRemoval()),
       SavedIcon: ($, { state }) => $.evolve({ icon: state }),
     },
-    view: (h, { menu, requested, notice, icon }) => {
+    view: (h, { menu, notice, icon }) => {
       const { machine } = h.props;
       const online = machine.connection._tag === "Online";
       const rescanning = h.isRunning(Rescan);
@@ -182,16 +177,11 @@ export const MachineHeader = Html.component({
             ),
           h.div.class("flex gap-2 @2xl:row-span-2").children(
             Button(h, {
-              disabled: !online || rescanning || requested,
+              disabled: !online || rescanning,
               focusableWhenDisabled: true,
               className: "max-sm:px-2.5",
               onPress: Message.RequestedRescan(),
-            }).children(
-              Icon(h, RefreshCw),
-              h.span
-                .class("max-sm:sr-only")
-                .children(requested || rescanning ? "Rescan requested" : "Rescan"),
-            ),
+            }).children(Icon(h, RefreshCw), h.span.class("max-sm:sr-only").children("Rescan")),
             Menu(h, {
               key: "more",
               label: "More actions",
@@ -202,12 +192,13 @@ export const MachineHeader = Html.component({
                 "grid size-9 place-items-center rounded-md border border-line bg-surface text-ink hover:bg-surface-raised",
               trigger: [Icon(h, Ellipsis)],
               content: [
-                MenuItem(
-                  h,
-                  Copy,
-                  "Copy SSH command",
-                  Message.CopiedSshCommand({ command: "ssh " + machine.info.hostname }),
-                ),
+                plainHostname.test(machine.info.hostname) &&
+                  MenuItem(
+                    h,
+                    Copy,
+                    "Copy SSH command",
+                    Message.CopiedSshCommand({ command: "ssh " + machine.info.hostname }),
+                  ),
                 h.a
                   .attr("href", AppRoute.Activity.href({ search: { machines: [machine.id] } }))
                   .on("click", close)
@@ -250,7 +241,7 @@ export const MachineHeader = Html.component({
               ? "sr-only"
               : "text-sm " + (notice.failed ? "text-danger" : "text-ink-muted"),
           )
-          .children(notice?.text ?? (requested && "Rescan requested")),
+          .children(notice?.text),
         icon._tag === "Failed" && SaveStatus(h, { state: icon }),
       );
     },

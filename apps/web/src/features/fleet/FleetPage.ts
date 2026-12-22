@@ -1,10 +1,8 @@
 import { Schema } from "effect";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ArrowLeft } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 
 import { FleetOverview } from "./FleetOverview.ts";
@@ -40,21 +38,15 @@ export const FleetPage = Html.component({
 
     return ListPanelLayout(h, {
       heading,
-      list: h.div.class("max-md:hidden").children(
-        MachineSidebar(h, {
-          key: "machines",
-          props: {
-            machineId: current._tag === "Machine" ? current.params.machineId : null,
-            tab: current._tag === "Machine" ? current.search.tab : undefined,
-          },
-        }),
-      ),
+      list: MachineSidebar(h, {
+        key: "machines",
+        props: {
+          machineId: current._tag === "Machine" ? current.params.machineId : null,
+          tab: current._tag === "Machine" ? current.search.tab : undefined,
+        },
+      }),
       layout: "padded",
       panel: [
-        h.a
-          .attr("href", AppRoute.Fleet.href())
-          .class("inline-flex min-h-9 items-center gap-2 text-ink-muted hover:text-ink md:hidden")
-          .children(Icon(h, ArrowLeft), "All machines"),
         current._tag === "Machine"
           ? MachinePage(h, {
               key: current.params.machineId,

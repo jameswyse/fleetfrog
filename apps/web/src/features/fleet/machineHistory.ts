@@ -1,4 +1,4 @@
-import { DateTime, Duration, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
 import { Hub, HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
@@ -12,21 +12,18 @@ import {
 export const MachineHistory = Schema.Struct({ range: ReadingRange, ...MachineReadings.fields });
 export type MachineHistory = typeof MachineHistory.Type;
 
-export const stepOf = (at: DateTime.Utc, range: ReadingRange) =>
-  Math.floor(DateTime.toEpochMillis(at) / Duration.toMillis(readingRanges[range].step));
-
 export class ReadMachineHistory extends Query.Service<ReadMachineHistory>()(
   "web/ReadMachineHistory",
   {
     args: {
       machineId: MachineId,
       range: ReadingRange,
-      latestStep: Schema.Int,
       attempt: Schema.Int,
     },
     success: MachineHistory,
     error: Schema.Union([HubRequestFailed, HubRequestUnconfirmed]),
-    staleTime: "Infinity",
+    staleTime: 0,
+    refetchInterval: (_, { range }) => readingRanges[range].step,
     idleTimeToLive: 0,
   },
 ) {

@@ -22,7 +22,7 @@ export function ListPanelLayout<M, L, P>(
       list &&
         h.aside
           .class("border-b border-line bg-surface md:border-r md:border-b-0")
-          .children(h.div.class("lg:sticky lg:top-(--app-header-height)").children(list)),
+          .children(h.div.class("md:sticky md:top-32 lg:top-(--app-header-height)").children(list)),
       h.div
         .class(
           layout === "flush"

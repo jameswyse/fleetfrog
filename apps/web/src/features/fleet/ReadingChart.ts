@@ -3,7 +3,7 @@ import { Mount } from "effect/ui";
 
 import { followPointer } from "#/ui/followPointer.ts";
 
-import { pointNear, readingSeries, stepsIn, unbrokenRuns } from "./readingSeries.ts";
+import { pointNear, readingSeries, unbrokenRuns } from "./readingSeries.ts";
 import { percent } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
@@ -97,9 +97,9 @@ export function ReadingChart<M>(
   const { history, metric, label, problem, cursor, onPoint } = options;
   const { range } = history;
   const points = readingSeries(history, metric);
-  const steps = stepsIn(range);
   const latest = points.at(-1);
   const pointed = cursor === null ? null : pointNear(points, cursor, range);
+  const newest = points.length - 1;
   const [start, middle] = timeLabels[range];
 
   if (latest === undefined) {
@@ -154,20 +154,15 @@ export function ReadingChart<M>(
             .attrs({
               type: "range",
               min: "0",
-              max: String(steps),
+              max: String(newest),
               step: "1",
               "aria-label": `${label} over time`,
-              "aria-valuetext":
-                pointed === null
-                  ? cursor === null
-                    ? describeReading(latest, range)
-                    : "No reading"
-                  : describeReading(pointed, range),
+              "aria-valuetext": describeReading(pointed ?? latest, range),
             })
-            .value(String(Math.round((cursor ?? 1) * steps)))
-            .on("focus", onPoint(1))
+            .value(String(pointed === null ? newest : points.indexOf(pointed)))
+            .on("focus", onPoint(latest.position))
             .on("blur", onPoint(null))
-            .on("input", ({ value }) => onPoint(Number(value) / steps))
+            .on("input", ({ value }) => onPoint(points[Number(value)]?.position ?? null))
             .class("pointer-events-none absolute inset-0 size-full opacity-0"),
         ),
       h.div

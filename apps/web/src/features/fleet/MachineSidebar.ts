@@ -1,6 +1,6 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, Folder, TriangleAlert } from "lucide";
 
@@ -28,8 +28,23 @@ const Message = UiSchema.TaggedEnum({
   RequestedSearch: {},
   ClearedSearch: {},
   ToggledGroup: { id: MachineGroupId },
+  ToggledList: {},
+  OpenedMachine: {},
 });
 type Message = typeof Message.Type;
+
+const revealWhenCurrent = Mount.make(
+  "RevealWhenCurrent",
+  { args: { current: Schema.Boolean } },
+  (row: HTMLElement, { current }) =>
+    Effect.sync(() => {
+      if (current) {
+        row.scrollIntoView({ block: "nearest" });
+      }
+
+      return Component.noop;
+    }),
+);
 
 const searchRef = Html.ref("Sidebar search", "input");
 
@@ -67,58 +82,61 @@ function machineLink(
 ) {
   const { machine, name, online, diskNearlyFull } = described;
 
-  return h.li.key(machine.id).children(
-    h.a
-      .attrs({
-        href: AppRoute.Machine.href({
-          params: { machineId: machine.id },
-          search: tab === undefined ? {} : { tab },
-        }),
-        "aria-current": current ? "page" : undefined,
-        "aria-label": name,
-        "aria-describedby": "sidebar-" + machine.id,
-      })
-      .class(
-        "block rounded-lg px-2.5 py-2 ring-inset focus-visible:-outline-offset-2 " +
-          (current ? "bg-accent-soft ring-[1.5px] ring-accent" : "hover:bg-ink/6"),
-      )
-      .children(
-        h.span.class("flex items-center gap-2.5").children(
+  return h.li
+    .key(machine.id)
+    .onMount(revealWhenCurrent({ current }))
+    .children(
+      h.a
+        .attrs({
+          href: AppRoute.Machine.href({
+            params: { machineId: machine.id },
+            search: tab === undefined ? {} : { tab },
+          }),
+          "aria-current": current ? "page" : undefined,
+          "aria-label": name,
+          "aria-describedby": "sidebar-" + machine.id,
+        })
+        .class(
+          "block rounded-lg px-2.5 py-2 ring-inset focus-visible:-outline-offset-2 " +
+            (current ? "bg-accent-soft ring-[1.5px] ring-accent" : "hover:bg-ink/6"),
+        )
+        .children(
+          h.span.class("flex items-center gap-2.5").children(
+            h.span
+              .class("shared-element")
+              .onMount(sharedElement({ name: "machine-art-" + machine.id }))
+              .children(
+                MachineArt(h, {
+                  key: "art",
+                  machine,
+                  className: "w-8.5 " + (online ? "" : "grayscale"),
+                }),
+              ),
+            h.span
+              .class(
+                "shared-element min-w-0 truncate font-semibold " + (online ? "" : "text-ink-muted"),
+              )
+              .onMount(sharedElement({ name: "machine-name-" + machine.id }))
+              .children(name),
+            h.span
+              .class("ms-auto shrink-0")
+              .children(
+                diskNearlyFull
+                  ? Icon(h, TriangleAlert, "size-3.75 text-danger")
+                  : online
+                    ? h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean")
+                    : h.span.class("text-xs text-ink-muted").children("Offline"),
+              ),
+          ),
           h.span
-            .class("shared-element")
-            .onMount(sharedElement({ name: "machine-art-" + machine.id }))
+            .attr("id", "sidebar-" + machine.id)
             .children(
-              MachineArt(h, {
-                key: "art",
-                machine,
-                className: "w-8.5 " + (online ? "" : "grayscale"),
-              }),
-            ),
-          h.span
-            .class(
-              "shared-element min-w-0 truncate font-semibold " + (online ? "" : "text-ink-muted"),
-            )
-            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
-            .children(name),
-          h.span
-            .class("ms-auto shrink-0")
-            .children(
-              diskNearlyFull
-                ? Icon(h, TriangleAlert, "size-3.75 text-danger")
-                : online
-                  ? h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean")
-                  : h.span.class("text-xs text-ink-muted").children("Offline"),
+              h.span.class("sr-only").children(online ? "Online, " : "Offline"),
+              diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
+              online && gauges(h, described),
             ),
         ),
-        h.span
-          .attr("id", "sidebar-" + machine.id)
-          .children(
-            online && h.span.class("sr-only").children("Online, "),
-            diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
-            online && gauges(h, described),
-          ),
-      ),
-  );
+    );
 }
 
 export const MachineSidebar = Html.component({
@@ -127,7 +145,11 @@ export const MachineSidebar = Html.component({
     machineId: Schema.NullOr(MachineId),
     tab: Schema.UndefinedOr(MachineTab),
   }),
-  model: Schema.Struct({ search: Schema.String, folded: Schema.Array(MachineGroupId) }),
+  model: Schema.Struct({
+    search: Schema.String,
+    folded: Schema.Array(MachineGroupId),
+    listed: Schema.Boolean,
+  }),
   message: Message,
   restore: false,
   queries: {
@@ -135,9 +157,11 @@ export const MachineSidebar = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
   },
 }).make({
-  init: () => ({ search: "", folded: [] }),
+  init: () => ({ search: "", folded: [], listed: false }),
+  onPropsChange: ({ machineId }, previous) =>
+    machineId === previous.machineId ? undefined : Message.OpenedMachine(),
   update: {
-    Searched: ($, { search }) => $.evolve({ search }),
+    Searched: ($, { search }) => $.evolve({ search, listed: true }),
     RequestedSearch: ($) =>
       $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
         HtmlCommand.select(searchRef, () => Component.noop),
@@ -149,11 +173,22 @@ export const MachineSidebar = Html.component({
         folded: (folded) =>
           folded.includes(id) ? folded.filter((item) => item !== id) : [...folded, id],
       }),
+    ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
+    OpenedMachine: ($) => {
+      const opened = currentFleet($.queries.fleet)?.machines.find(
+        ({ id }) => id === $.props.machineId,
+      );
+
+      return $.evolve({
+        listed: false,
+        folded: (folded) => folded.filter((id) => id !== opened?.groupId),
+      });
+    },
   },
   subscriptions: () => [
     HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
   ],
-  view: (h, { search, folded }) => {
+  view: (h, { search, folded, listed }) => {
     const { machineId, tab } = h.props;
     const { preferences } = h.queries;
     const fleet = currentFleet(h.queries.fleet);
@@ -197,10 +232,22 @@ export const MachineSidebar = Html.component({
           onSearch: (text) => Message.Searched({ search: text }),
           onClear: Message.ClearedSearch(),
         }),
+        h.button
+          .attrs({
+            type: "button",
+            "aria-label": "Machine list",
+            "aria-expanded": listed ? "true" : "false",
+          })
+          .on("click", Message.ToggledList())
+          .class(
+            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink md:hidden",
+          )
+          .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
       ),
       h.div
         .class(
-          "relative space-y-px pb-4 lg:max-h-[calc(100dvh-var(--app-header-height)-3.8rem)] lg:overflow-y-auto lg:overscroll-contain",
+          "relative max-h-72 space-y-px overflow-y-auto overscroll-contain pb-4 md:max-h-[calc(100dvh-11.8rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.8rem)] " +
+            (listed ? "" : "max-md:hidden"),
         )
         .children(
           h.p
@@ -212,11 +259,7 @@ export const MachineSidebar = Html.component({
               return h.ul.key("other").class("space-y-0.5 px-2.5 py-2").children(list(machines));
             }
 
-            const open =
-              searching ||
-              !folded.includes(group.id) ||
-              machines.some(({ machine }) => machine.id === machineId);
-
+            const open = searching || !folded.includes(group.id);
             const full = machines.filter(({ diskNearlyFull }) => diskNearlyFull).length;
             const listId = "sidebar-group-" + group.id;
 

@@ -1,7 +1,9 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component } from "effect/ui";
+import { Command, Component, Router } from "effect/ui";
 import { Html } from "effect/ui/html";
+
+import { AppRoute } from "#/app/routes.ts";
 
 import { History } from "../history/History.ts";
 import {
@@ -91,12 +93,17 @@ export const Projects = Html.component({
         $.evolve({ screen: "Returning", visit: $.model.visit + 1 }).run(focusHeading),
 
       Opened: ($, { page, projectId }) => {
-        const next = $.evolve({
+        const opened = $.evolve({
           ...closed,
           page,
           projectId: projectId ?? $.model.projectId,
           managing: page._tag === "Browse" ? false : $.model.managing,
         });
+
+        const next =
+          $.props.project === undefined || opened.model.projectId === $.props.project
+            ? opened
+            : opened.run(Command.asNoop(Router.replace(AppRoute, AppRoute.Projects())));
 
         return page._tag === "Details" || page._tag === "Repository"
           ? next

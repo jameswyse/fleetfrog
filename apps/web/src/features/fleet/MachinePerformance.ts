@@ -12,7 +12,7 @@ import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
 
 import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
-import { ReadMachineHistory, stepOf } from "./machineHistory.ts";
+import { ReadMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { pointNear, readingMetrics, readingSeries } from "./readingSeries.ts";
@@ -41,6 +41,12 @@ const rangeLabels = [
   ["day", "24 h", "Last 24 hours"],
   ["week", "7 d", "Last 7 days"],
 ] as const;
+
+const peakLabels = {
+  hour: "Peak",
+  day: "Peak 10-minute average",
+  week: "Peak hourly average",
+} satisfies Record<ReadingRange, string>;
 
 function metricNote({ usage, info: { system } }: Machine, metric: ReadingMetric) {
   const disk = usage?.disk ?? null;
@@ -129,7 +135,7 @@ function readout(history: MachineHistory, metric: ReadingMetric, cursor: number 
 
   return points.length === 0
     ? ""
-    : `Peak ${percent.format(Math.max(...points.map(({ share }) => share)))}`;
+    : `${peakLabels[history.range]} ${percent.format(Math.max(...points.map(({ share }) => share)))}`;
 }
 
 function footnote(h: Html.H<Message>, machine: Machine, metric: ReadingMetric) {
@@ -199,7 +205,6 @@ export const MachinePerformance = Html.component({
           : {
               machineId: machine.id,
               range,
-              latestStep: stepOf(machine.usage.sampledAt, range),
               attempt,
             },
     },
