@@ -32,10 +32,13 @@ function blockText(blocks: ReadonlyArray<Markdown.Block>): string {
         List: ({ startNumber, items }) =>
           items
             .map((item, index) => {
-              const marker = Option.match(startNumber, {
-                onNone: () => "•",
-                onSome: (first) => `${first + index}.`,
-              });
+              const place = Option.map(startNumber, (first) => `${first + index}.`);
+              const task = Option.map(item.checked, (done) => (done ? "Done:" : "To do:"));
+
+              const marker = Option.getOrElse(
+                Option.orElse(task, () => place),
+                () => "•",
+              );
 
               return `${marker} ${blockText(item.blocks)}`;
             })

@@ -58,6 +58,9 @@ test("a reply is summarised as plain text, before it is shortened", () => {
       "Closes #12, costs 2 ** 3 and names snake_case",
     "1. Drain the pond\n2. Feed the fish": "1. Drain the pond 2. Feed the fish",
     "Changed:\n\n- The pump\n- The filter": "Changed: • The pump • The filter",
+    "- [x] Drain the pond\n- [ ] Feed the fish": "Done: Drain the pond To do: Feed the fish",
+    [`See the [build log](https://example.test/?q=${"x".repeat(1500)}) for details.`]:
+      "See the build log for details.",
     "| Pond | Fish |\n| --- | --- |\n| North | 12 |": "Pond Fish North 12",
     "Is Map<string, Frog> a <div>?": "Is Map<string, Frog> a <div>?",
     ["```ts\n" + "drain(pond);\n".repeat(200) + "```"]:

@@ -71,8 +71,10 @@ export function promptText(event: Event) {
   return event.kind === "user" ? withoutSetup(event.body) : "";
 }
 
+const sampleLength = 16_384;
+
 function sample(body: string) {
-  return body.slice(0, excerptLength * 8).toWellFormed();
+  return body.slice(0, sampleLength).toWellFormed();
 }
 
 function excerpt(text: string) {

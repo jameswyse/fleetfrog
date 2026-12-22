@@ -41,7 +41,7 @@ export const sessionTableColumns = [
   { column: "started", label: "Started" },
 ] as const satisfies ReadonlyArray<OverviewColumn<SessionColumn>>;
 
-export const sessionNameWidth = "@machines:min-w-48 @machines:grow @machines:basis-88 ";
+export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:basis-120 ";
 
 export const sessionColumnWidths = {
   project: "@machines:basis-40 ",
