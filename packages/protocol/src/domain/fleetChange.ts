@@ -1,11 +1,11 @@
 import { Equal, Schema, Stream } from "effect";
 
-import { buildFleet } from "./buildFleet.ts";
+import { buildFleet, groupCheckouts } from "./buildFleet.ts";
 import { Checkout } from "./checkout.ts";
 import { Fleet, Machine } from "./fleet.ts";
 import { MachineId } from "./machine.ts";
 
-import type { FleetMachine, FleetParts } from "./buildFleet.ts";
+import type { FleetMachine, FleetParts, GroupedCheckouts } from "./buildFleet.ts";
 
 const { hubVersion, groups, polling, cleanup } = Fleet.fields;
 
@@ -94,8 +94,25 @@ export const fleetChanges = Stream.mapAccum(noMachines, (before, next: FleetPart
   [changeSince(before, next)],
 ]);
 
-export const fleetsFrom = Stream.mapAccum(noMachines, (before, change: FleetChange) => {
-  const parts = withChange(before, change);
+interface Shown {
+  readonly machines: Machines;
+  readonly grouped: GroupedCheckouts;
+}
 
-  return [parts.machines, [buildFleet(parts)]];
+const nothingShown = (): Shown => ({
+  machines: noMachines(),
+  grouped: { repositories: [], archive: [] },
+});
+
+const changesCheckouts = ({ changedMachines, removedMachines }: FleetChange) =>
+  removedMachines.length > 0 ||
+  changedMachines.some(
+    ({ changedCheckouts, removedPaths }) => changedCheckouts.length > 0 || removedPaths.length > 0,
+  );
+
+export const fleetsFrom = Stream.mapAccum(nothingShown, (shown, change: FleetChange) => {
+  const parts = withChange(shown.machines, change);
+  const grouped = changesCheckouts(change) ? groupCheckouts(parts.machines) : shown.grouped;
+
+  return [{ machines: parts.machines, grouped }, [buildFleet(parts, grouped)]];
 });

@@ -1,4 +1,4 @@
-import { Order } from "effect";
+import { DateTime, Order } from "effect";
 
 import { repositoryKey } from "./repositoryIdentity.ts";
 
@@ -15,6 +15,8 @@ export interface FleetMachine {
 export interface FleetParts extends Omit<Fleet, "machines" | "repositories" | "archive"> {
   readonly machines: ReadonlyMap<MachineId, FleetMachine>;
 }
+
+export type GroupedCheckouts = Pick<Fleet, "repositories" | "archive">;
 
 const collator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 
@@ -113,7 +115,7 @@ function groupRepositories(
     );
 }
 
-export function buildFleet({ machines, ...rest }: FleetParts): Fleet {
+export function groupCheckouts(machines: FleetParts["machines"]): GroupedCheckouts {
   const checkouts = [...machines]
     .toSorted(([left], [right]) => Order.String(left, right))
     .flatMap(([machineId, machine]) =>
@@ -130,10 +132,21 @@ export function buildFleet({ machines, ...rest }: FleetParts): Fleet {
       labels,
     );
 
+  return { repositories: placedIn("Repositories"), archive: placedIn("Archive") };
+}
+
+const pairingOrder = Order.combine(
+  Order.mapInput(DateTime.Order, ({ pairedAt }: Machine) => pairedAt),
+  Order.mapInput(Order.String, ({ id }: Machine) => id),
+);
+
+export function buildFleet(
+  { machines, ...settings }: FleetParts,
+  grouped = groupCheckouts(machines),
+): Fleet {
   return {
-    ...rest,
-    machines: [...machines.values()].map(({ machine }) => machine),
-    repositories: placedIn("Repositories"),
-    archive: placedIn("Archive"),
+    ...settings,
+    ...grouped,
+    machines: [...machines.values()].map(({ machine }) => machine).toSorted(pairingOrder),
   };
 }

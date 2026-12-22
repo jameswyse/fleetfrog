@@ -1,3 +1,4 @@
+import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { buildFleet } from "./buildFleet.ts";
@@ -63,9 +64,15 @@ describe("buildFleet", () => {
     );
 
     assert.equal(inOrder.repositories[0]?.name, "notes-old");
-    assert.deepEqual(reversed.repositories, inOrder.repositories);
+    assert.deepEqual(reversed, inOrder);
+  });
+
+  test("lists machines in the order they were paired", () => {
+    const later = { ...testMachine(laptop), pairedAt: DateTime.makeUnsafe("2026-10-01T00:00:00Z") };
+    const fleet = buildFleet(testFleet([later, []], [testMachine(desktop), []]));
+
     assert.deepEqual(
-      reversed.machines.map(({ id }) => id),
+      fleet.machines.map(({ id }) => id),
       [desktop, laptop],
     );
   });
