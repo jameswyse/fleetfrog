@@ -45,7 +45,7 @@ const counts = {
 
 const groupIds = { project: projectId, model: "swift", machine: null, agent: "codex", day: null };
 
-function report(by: UsageGrouping): UsagePeriod {
+function report(by: UsageGrouping): Omit<UsagePeriod, "scope"> {
   return {
     from: "2026-03-30",
     to: "2026-04-01",
@@ -80,7 +80,7 @@ const openPage = Effect.fnUntraced(function* (
   read: (args: {
     readonly by: UsageGrouping;
     readonly project?: string | null;
-  }) => Effect.Effect<UsagePeriod, ClientError>,
+  }) => Effect.Effect<Omit<UsagePeriod, "scope">, ClientError>,
 ) {
   const preferences = yield* testPreferences;
   const route = AppRoute.Usage();
@@ -88,7 +88,9 @@ const openPage = Effect.fnUntraced(function* (
 
   const context = yield* Layer.build(
     Layer.mergeAll(
-      ReadUsage.toLayer(read),
+      ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+        Effect.map(read({ by, ...scope }), (period) => ({ ...period, scope })),
+      ),
       ReadLimits.toLayer(() => Effect.succeed([])),
       LiveProjects.toLayer(() => Stream.make(orchard).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
@@ -265,6 +267,31 @@ test(
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Remove project filter, Orchard")).toExist();
       assert(play.root.query(button("Show only swift")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "figures dim while another period's load, but not while the same ones refresh",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let reads = 0;
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.suspend(() => (reads++ === 0 ? Effect.succeed(report(by)) : Effect.never)),
+      );
+
+      const figures = HtmlLocator.role("table");
+      const outdated = Locator.attr("aria-busy", "true");
+
+      yield* play.expect(figures).toExist();
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+      assert.equal(reads, 2);
+      assert.equal(play.root.query(outdated), undefined);
+
+      yield* play.change(HtmlLocator.role("combobox", { name: "Time range" }), "week");
+      yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

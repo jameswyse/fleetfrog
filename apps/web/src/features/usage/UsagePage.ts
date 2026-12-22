@@ -43,6 +43,7 @@ import {
   defaultMeasure,
   defaultRange,
   groupingAfter,
+  isSameScope,
   UsageMeasure,
   UsagePeriod,
   UsageRange,
@@ -50,6 +51,8 @@ import {
 } from "./usageView.ts";
 
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
+
+import type { UsageScope } from "./usageView.ts";
 
 const UsageRoute = AppRoute.subset(["Usage"]);
 type UsageRoute = typeof UsageRoute.Type;
@@ -100,6 +103,10 @@ function periodOf(route: UsageRoute) {
   return { range: route.search.range ?? defaultRange, ...chosenDays(route) };
 }
 
+function scopeOf(route: UsageRoute): UsageScope {
+  return { ...periodOf(route), ...filtersOf(route) };
+}
+
 function sortOf(
   { search: { by = defaultGrouping, sort, order } }: UsageRoute,
   measure: UsageMeasure,
@@ -145,9 +152,8 @@ export const UsageView = Html.component({
       query: ReadUsage,
       args: ({ props: { owner, route } }) => ({
         owner,
-        ...periodOf(route),
         by: route.search.by ?? defaultGrouping,
-        ...filtersOf(route),
+        ...scopeOf(route),
       }),
       onChange: (result) =>
         AsyncResult.isSuccess(result) && !result.waiting
@@ -265,6 +271,11 @@ export const UsageView = Html.component({
     const toggle = (name: typeof OpenMenu.Type) => (open: boolean) =>
       Message.ToggledMenu({ menu: name, open });
 
+    const replacing =
+      usage.waiting &&
+      period !== null &&
+      (period.by !== by || !isSameScope(period.scope, scopeOf(route)));
+
     const page = h.div.class("w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6").children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
       LimitsStrip(h, { key: "limits", props: { owner: h.props.owner } }),
@@ -368,7 +379,7 @@ export const UsageView = Html.component({
 
     return page.children(
       h.div
-        .attr("aria-busy", usage.waiting && period.by !== by ? "true" : undefined)
+        .attr("aria-busy", replacing ? "true" : undefined)
         .class("space-y-4 transition-opacity aria-busy:opacity-50")
         .children(
           h.section

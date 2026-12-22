@@ -205,6 +205,10 @@
     outline-offset: 2px;
   }
 
+  h1:focus-visible {
+    outline: none;
+  }
+
   dialog::backdrop {
     background: var(--scrim);
   }
