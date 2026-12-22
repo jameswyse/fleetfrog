@@ -3,22 +3,17 @@ import { SqlClient } from "effect/sql";
 
 import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
-import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { historyProjects, selectedProjectsExist } from "../projects/projectAccess.ts";
-import { projectSnapshot } from "../projects/projectSnapshot.ts";
+import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import {
-  approveSource,
   checkHistoryAccess,
   listReceipts,
-  listSources,
   moveSession,
   permitHistory,
   purgeCount,
   purgeSession,
-  stopSource,
 } from "./manageHistory.ts";
 import { readSession, readSessions, readUsage, searchHistory } from "./readHistory.ts";
 
@@ -30,7 +25,6 @@ const denied = new Denied();
 export const HistoryHandlers = HistoryRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
-    const feed = yield* FleetFeed;
     const sql = yield* SqlClient.SqlClient;
 
     const read = <A, E>(
@@ -81,26 +75,10 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Usage: (input) => read((reader) => readUsage(reader, { ...input, _tag: "Usage" })),
       Search: (input) => read((reader) => searchHistory(reader, { ...input, _tag: "Search" })),
       Session: (input) => read((reader) => readSession(reader, { ...input, _tag: "Session" })),
-      Sources: () => manage(listSources, "read"),
       Receipts: () => manage(listReceipts, "read"),
       PurgeCount: () => manage(purgeCount, "read"),
-      Stop: (input) => manage((owner) => stopSource(owner, { ...input, _tag: "Stop" })),
       Purge: (input) => manage((owner) => purgeSession(owner, { ...input, _tag: "Purge" })),
       Permit: (input) => manage((owner) => permitHistory(owner, { ...input, _tag: "Permit" })),
-      Approve: (input) =>
-        Effect.gen(function* () {
-          yield* requireOwner;
-          yield* store.available;
-          const fleet = yield* feed.fresh;
-
-          return yield* manage((owner) =>
-            Effect.gen(function* () {
-              const projects = projectSnapshot(yield* historyProjects(owner), fleet, "all");
-
-              return yield* approveSource(owner, { ...input, _tag: "Approve" }, projects);
-            }),
-          );
-        }).pipe(rpcStorage),
       Move: (input) =>
         Effect.gen(function* () {
           yield* requireOwner;

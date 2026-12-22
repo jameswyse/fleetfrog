@@ -13,7 +13,11 @@ export function visibleSpaces(value: string) {
     : value;
 }
 
-export function projectName(snapshot: ProjectSnapshot | null, id: string) {
+export function projectName(snapshot: ProjectSnapshot | null, id: string | null) {
+  if (id === null) {
+    return "No project";
+  }
+
   const projects = snapshot?.projects ?? [];
   const project = projects.find((p) => p.projectId === id);
 

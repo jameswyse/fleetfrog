@@ -42,6 +42,7 @@ const rename = Effect.gen(function* () {
   const [machine] = demoMachines;
   assert(machine);
   yield* machines.create({
+    owner: null,
     id,
     tokenHash: "private-hash",
     info: machineInfo(machine, now, "1.0.0"),
@@ -150,7 +151,10 @@ test(
           spanAttributes: { "fleetfrog.outcome": "private-result", unrelated: true },
         });
 
-        const missing = yield* client.HistorySource({ source: "private-source" }).pipe(Effect.flip);
+        const missing = yield* client
+          .HistoryPositions({ session: "private-session" })
+          .pipe(Effect.flip);
+
         assert.equal(missing._tag, "Unauthorised");
 
         const reply = yield* client
@@ -171,7 +175,7 @@ test(
 
       const spans = readSpans(bodies);
       assert.match(spans, [
-        { traceId, name: "HistorySource.Denied", status: { code: 2 } },
+        { traceId, name: "HistoryPositions.Denied", status: { code: 2 } },
         { traceId, name: "HistoryBatch.Denied", status: { code: 2 } },
       ]);
       assert(spans.every((span) => span.parentSpanId === undefined));

@@ -5,14 +5,14 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { approveClaude, setup, common, line, header, correction, usage } from "./testHistory.ts";
+import { setup, common, line, header, correction, usage } from "./testHistory.ts";
 
 const restrictedMove = Effect.gen(function* () {
   const hub = yield* setup;
 
-  const { history, machineId, owner, rpc, key, position, reader, editor, project, create } = hub;
+  const { history, machineId, owner, rpc, key, claude, position, reader, editor, project, create } =
+    hub;
 
-  const claude = yield* approveClaude(hub);
   const middle = randomUUID();
   const end = randomUUID();
   yield* create(middle, editor.client, "remote:example.test/middle");

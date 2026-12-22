@@ -15,14 +15,7 @@ import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
-import {
-  HistorySources,
-  ManageHistory,
-  MoveReceipt,
-  PermitReceipt,
-  PurgeReceipt,
-  SourceReceipt,
-} from "./history.ts";
+import { ManageHistory, MoveReceipt, PermitReceipt, PurgeReceipt } from "./history.ts";
 import { DirectoryChange, DirectoryReceipt, ProjectDirectory } from "./projectDirectory.ts";
 
 import type { Effect } from "effect";
@@ -202,15 +195,6 @@ export const HistoryRpcs = RpcGroup.make(
     success: Schema.Array(ProjectUsage),
   }),
   Rpc.make("Session", { payload: session, success: SessionPage }),
-  Rpc.make("Approve", {
-    payload: Struct.omit(manage.Approve.fields, ["_tag"]),
-    success: SourceReceipt,
-    error: changeError,
-  }),
-  Rpc.make("Stop", {
-    payload: Struct.omit(manage.Stop.fields, ["_tag"]),
-    success: SourceReceipt,
-  }),
   Rpc.make("Permit", {
     payload: Struct.omit(manage.Permit.fields, ["_tag"]),
     success: PermitReceipt,
@@ -223,10 +207,6 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Purge", {
     payload: Struct.omit(manage.Purge.fields, ["_tag"]),
     success: PurgeReceipt,
-  }),
-  Rpc.make("Sources", {
-    payload: Struct.omit(manage.Sources.fields, ["_tag"]),
-    success: HistorySources,
   }),
   Rpc.make("Receipts", {
     payload: Struct.omit(manage.Receipts.fields, ["_tag"]),

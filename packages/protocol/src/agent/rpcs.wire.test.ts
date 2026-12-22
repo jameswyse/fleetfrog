@@ -3,7 +3,7 @@ import { Rpc } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
 import { PairingRpcs } from "../pairing/rpcs.ts";
-import { HistoryBatch, HistoryKey, HistorySourceRequest } from "./history.ts";
+import { HistoryBatch, HistoryKeys } from "./history.ts";
 import { AgentRpcs, HubCommand } from "./rpcs.ts";
 import { wireMessages } from "./testWireMessages.ts";
 
@@ -21,8 +21,7 @@ const fixtures = Schema.decodeUnknownSync(Schema.Record(Schema.String, Examples)
 const rpcs = [...PairingRpcs.requests, ...AgentRpcs.requests];
 
 const payloads = new Map<string, Schema.Codec<unknown, unknown>>([
-  ["HistorySource", HistorySourceRequest],
-  ["HistoryPosition", HistoryKey],
+  ["HistoryPositions", HistoryKeys],
   ["HistoryBatch", HistoryBatch],
 ]);
 

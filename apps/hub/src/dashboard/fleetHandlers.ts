@@ -2,6 +2,7 @@ import { Effect, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  CurrentViewer,
   FleetRpcs,
   InvalidArchiveFolder,
   InvalidImage,
@@ -106,6 +107,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
             roots: update.roots,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+      SetSessionCollection: (update) =>
+        machines
+          .setSessionCollection(update)
+          .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       CreateRepositoryFolder: ({ machineId, path }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);
@@ -181,7 +186,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
             folder: trimmed,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
-      CreatePairingOffer: offers.create,
+      CreatePairingOffer: () =>
+        CurrentViewer.use((viewer) =>
+          offers.create(viewer._tag === "Anyone" ? null : viewer.userId),
+        ),
     };
   }),
 );

@@ -12,7 +12,6 @@ import {
   focusHeading,
   focusPart,
   focusTool,
-  Sources,
   Projects,
   Usage,
   refreshUsage,
@@ -32,11 +31,11 @@ import {
   startingPlace,
   type HistoryPlace,
 } from "./historyPlace.ts";
-import { confirmation, management, clientAccess, deletionReceipts } from "./management.ts";
+import { confirmation, clientAccess, deletionReceipts } from "./management.ts";
 import { action, resultCount, searchForm, searchResults, timeline, totals } from "./reader.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
-import type { SessionOrSourceChange } from "@fleetfrog/protocol/dashboard/history";
+import type { SessionChange } from "@fleetfrog/protocol/dashboard/history";
 
 import type { Search } from "./historyModel.ts";
 
@@ -48,8 +47,8 @@ function chosenProject({ picked }: Model, { listed }: HistoryPlace) {
   return picked?.listed === listed ? picked.project : (listed ?? "");
 }
 
-function showsChange(change: SessionOrSourceChange, { sources, request }: HistoryPlace) {
-  return "session" in change ? request?.session === change.session : sources;
+function showsChange(change: SessionChange, { request }: HistoryPlace) {
+  return request?.session === change.session;
 }
 
 function currentSearch({ submitted }: Model, { listed }: HistoryPlace): Search | null {
@@ -105,11 +104,6 @@ export const HistoryView = Html.component({
         AsyncResult.isSuccess(result) && !result.waiting
           ? Message.Counted({ purges: result.value })
           : checkAccess(result),
-    },
-    sources: {
-      query: Sources,
-      args: (ctx) => (historyPlace(ctx.props.route).sources ? identity(ctx) : undefined),
-      onChange: checkAccess,
     },
     projects: { query: Projects, args: identity, onChange: checkAccess },
     grants: {
@@ -390,7 +384,7 @@ export const HistoryView = Html.component({
         change: null,
         saved:
           refused._tag !== "Move"
-            ? "The hub didn't confirm your last change. Check the session or source before trying again."
+            ? "The hub didn't confirm your last change. Check the session before trying again."
             : reason === "Conflict"
               ? "The session changed elsewhere. Check its current project before moving it again."
               : "The hub didn't confirm the move. Check the session's current project before trying again.",
@@ -409,8 +403,6 @@ export const HistoryView = Html.component({
       const applied = Redacted.value(change);
 
       const saved = {
-        Approve: "Source approved. Preview the import on the paired machine.",
-        Stop: "Imports stopped.",
         Move: "Session moved with its token counts.",
         Purge: "Session deleted.",
       }[applied._tag];
@@ -444,25 +436,24 @@ export const HistoryView = Html.component({
         : $.model,
   },
   view: (h, model) => {
-    const { sources, projects, grants, deletions, usage, timeline: page, results } = h.queries;
+    const { projects, grants, deletions, usage, timeline: page, results } = h.queries;
 
     const place = historyPlace(h.props.route);
     const { request, sources: manage } = place;
     const { change } = model;
     const search = currentSearch(model, place);
     const data = value(projects);
-    const list = value(sources);
     const pageResults = value(results);
     const browsing = search && !Redacted.value(search.text);
     const events = value(page);
     const counts = AsyncResult.isSuccess(usage) ? usage.value : null;
     const clients = value(grants);
     const blocked = model.error === "Denied";
-    const title = request ? "Session details" : manage ? "Sources and access" : "Session history";
+    const title = request ? "Session details" : manage ? "Access and deletions" : "Session history";
 
     const loading =
       (model.purges === null && deletions.waiting) ||
-      [sources, projects, grants, usage, page, results].some((query) => query.waiting);
+      [projects, grants, usage, page, results].some((query) => query.waiting);
 
     const loadingMessage =
       counts && usage.waiting ? "Refreshing token counts…" : "Loading history…";
@@ -479,7 +470,7 @@ export const HistoryView = Html.component({
     function content() {
       if (blocked) {
         return retry(
-          "The hub refused this request. Check your account and permissions, then retry. The session, source or grant may no longer be available.",
+          "The hub refused this request. Check your account and permissions, then retry. The session or grant may no longer be available.",
         );
       }
 
@@ -504,14 +495,7 @@ export const HistoryView = Html.component({
       }
 
       if (change) {
-        return confirmation(
-          h,
-          Redacted.value(change),
-          data,
-          list ?? [],
-          model,
-          events?.session.importProject,
-        );
+        return confirmation(h, Redacted.value(change), data, model, events?.session.matchedProject);
       }
 
       if (manage) {
@@ -523,10 +507,6 @@ export const HistoryView = Html.component({
               : AsyncResult.isFailure(grants) &&
                   retry("Couldn't load client access. Check your connection and try again."),
             deletionReceipts(h, model),
-            list
-              ? management(h, data, list)
-              : AsyncResult.isFailure(sources) &&
-                  retry("Couldn't load import sources. Check your connection and try again."),
           );
       }
 
@@ -586,7 +566,7 @@ export const HistoryView = Html.component({
                   : h.button
                       .class(action)
                       .on("click", Message.Manage())
-                      .children(manage ? "Back to history" : "Sources and access")),
+                      .children(manage ? "Back to history" : "Access and deletions")),
               !blocked && h.button.class(action).on("click", Message.Refresh()).children("Refresh"),
             ),
         ),
@@ -624,7 +604,6 @@ export const History = HistoryView.pipe(
   Component.provide([
     SaveHistory.layer,
     ReadReceipts.layer,
-    Sources.layer,
     Projects.layer,
     Usage.layer,
     ClientGrants.layer,

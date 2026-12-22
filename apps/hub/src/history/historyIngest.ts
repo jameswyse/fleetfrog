@@ -1,72 +1,82 @@
 import { createHash } from "node:crypto";
 
-import { Array, Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
+import { Array, Context, Effect, Layer, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
   HistoryBatch,
-  HistoryKey,
+  HistoryKeys,
   HistoryPosition,
+  HistoryPositions,
   HistoryReply,
-  HistorySource,
-  HistorySourceRequest,
 } from "@fleetfrog/protocol/agent/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { Event, NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { Event, SessionId } from "@fleetfrog/protocol/domain/history";
+import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
-import { historyProjects } from "../projects/projectAccess.ts";
-import { projectSnapshot } from "../projects/projectSnapshot.ts";
-import { ProjectStore } from "../projects/projectStore.ts";
-import { sourceExclusions } from "./manageHistory.ts";
+import { matchSessions } from "./matchSessions.ts";
+import { promptText, summarise } from "./sessionSummary.ts";
 
-import type { SourceId } from "@fleetfrog/protocol/agent/history";
+import type { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const denied = HistoryReply.cases.Denied.make({});
 const held = HistoryReply.cases.Held.make({});
-
-const decodeSourceRequest = Schema.decodeUnknownOption(HistorySourceRequest);
-
-class InvalidSource extends Schema.TaggedError<InvalidSource, { readonly brand: unique symbol }>()(
-  "InvalidSource",
-  {},
-) {}
+const hold = Effect.fail(held);
 const unavailable = HistoryReply.cases.Unavailable.make({});
 const empty = { pieces: 0, chain: "" };
 const position = (value: HistoryPosition) => HistoryReply.cases.Position.make({ position: value });
 
-const decodeSession = Schema.decodeUnknownEffect(
+const StoredSession = Schema.Struct({
+  ...HistoryPosition.fields,
+  session: SessionId,
+  purged: Schema.Boolean,
+  elsewhere: Schema.Boolean,
+});
+
+const decodeStored = Schema.decodeUnknownEffect(Schema.Array(StoredSession));
+
+const decodeProgress = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
-      ...HistoryPosition.fields,
-      project: Schema.NullOr(Schema.String),
-      claudeSession: Schema.NullOr(NativeSessionId),
+      ...StoredSession.fields,
       events: Count,
+      target: Count,
       pending: Count,
+      startedAt: Schema.NullOr(Schema.String),
+      activeAt: Schema.NullOr(Schema.String),
+      prompts: Count,
+      title: Schema.NullOr(Schema.String),
+      reply: Schema.NullOr(Schema.String),
     }),
   ),
 );
 
-const decodeSource = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ ...HistorySource.fields, repository: Schema.NonEmptyString })),
-);
-
-const decodeFolders = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ path: Schema.String })),
-);
+const decodeOwner = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
 
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), {
   onExcessProperty: "error",
 });
 
 const maxEventBytes = 64 * 1024 * 1024;
+const maxBatchBytes = 256 * 1024;
+const maxPieceBytes = 4096;
 
-function claudeSessionId(native: typeof NativeSessionId.Type) {
+interface Recording {
+  readonly session: typeof NativeSessionId.Type;
+  readonly subagent: typeof SubagentId.Type | null;
+}
+
+export function hubSessionId(tool: HistoryTool, { session, subagent }: Recording) {
+  if (tool === "codex" && subagent === null) {
+    return SessionId.make(session);
+  }
+
   const bytes = createHash("sha256")
-    .update("fleetfrog:claude-code:" + native)
+    .update(`fleetfrog:${tool}:${session}${subagent === null ? "" : `:${subagent}`}`)
     .digest();
 
   bytes[6] = (bytes.readUInt8(6) & 0x0f) | 0x80;
@@ -81,220 +91,330 @@ function claudeSessionId(native: typeof NativeSessionId.Type) {
   );
 }
 
-const sourceFor = Effect.fnUntraced(function* (machine: MachineId, source: typeof SourceId.Type) {
+const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: HistoryTool) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [grant] =
-    yield* sql`select s.owner,u.email as account,s.tool,s.project,s.folder,s.conflicts,s.repository
- from history_sources s join users u on u.id=s.owner join machines m on m.id=s.machine
- cross join history_access a
- where s.id=${source} and s.active and s.machine=${machine} and not a.quarantined
- for share`.pipe(Effect.flatMap(decodeSource));
+  const [row] = yield* sql`select m.owner from machines m cross join history_access a
+    where m.id=${machine} and m.owner is not null and not ${tool}=any(m.uncollected_tools)
+      and not a.quarantined for share`.pipe(Effect.flatMap(decodeOwner));
 
-  return grant ?? null;
+  return row?.owner ?? null;
 });
 
-const receive = Effect.fnUntraced(function* (machine: MachineId, key: HistoryKey | HistoryBatch) {
-  const sql = yield* SqlClient.SqlClient;
-  const source = yield* sourceFor(machine, key.source);
+const readPositions = Effect.fnUntraced(function* (
+  machine: MachineId,
+  { tool, sessions }: HistoryKeys,
+) {
+  const owner = yield* machineOwner(machine, tool);
 
-  if (!source || source.tool !== (key.version === 2 ? "codex" : key.tool)) {
+  if (owner === null) {
+    return HistoryPositions.cases.Denied.make({});
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const ids = sessions.map((recording) => hubSessionId(tool, recording));
+
+  const stored = yield* sql`select h.session,h.pieces,h.chain,h.purged,
+      h.machine<>${machine} and exists(select 1 from machines m where m.id=h.machine) as elsewhere
+    from history_sessions h where h.owner=${owner} and ${sql.in("h.session", ids)}`.pipe(
+    Effect.flatMap(decodeStored),
+  );
+
+  const bySession = new Map(stored.map((row) => [row.session, row]));
+
+  return HistoryPositions.cases.Positions.make({
+    positions: ids.map((id) => {
+      const row = bySession.get(id);
+
+      if (row === undefined) {
+        return empty;
+      }
+
+      return row.purged || row.elsewhere ? null : { pieces: row.pieces, chain: row.chain };
+    }),
+  });
+});
+
+type Start = Extract<HistoryBatch, { _tag: "Start" }>;
+
+const restart = Effect.fnUntraced(function* (
+  machine: MachineId,
+  owner: UserId,
+  session: typeof SessionId.Type,
+  { tool, session: native, subagent, target, origin }: Start,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const parent = origin.parent && hubSessionId(tool, { session: origin.parent, subagent: null });
+
+  const forkedFrom =
+    origin.forkedFrom && hubSessionId(tool, { session: origin.forkedFrom, subagent: null });
+
+  const claudeSession = tool === "claude-code" ? native : null;
+
+  yield* sql`select id from users where id=${owner} for share`;
+
+  const [refused] = yield* sql`select 1 from history_sessions h
+    where h.owner=${owner} and (
+      h.purged and ${sql.in("h.session", [session, parent ?? session, forkedFrom ?? session])}
+      or h.session=${session} and (
+        h.claude_session is distinct from ${claudeSession} or h.subagent is distinct from ${subagent}
+        or h.machine<>${machine} and exists(select 1 from machines m where m.id=h.machine)
+        or ${target}<=(select max(e.ordinal) from history_events e
+          where e.owner=h.owner and e.session=h.session)
+      )
+    ) limit 1`;
+
+  if (refused) {
+    return yield* hold;
+  }
+
+  const place = {
+    machine,
+    target,
+    subagent,
+    parent,
+    folder: origin.folder,
+    repository: origin.repository && repositoryKey(origin.repository),
+  };
+
+  yield* sql`insert into history_sessions ${sql.insert({
+    owner,
+    session,
+    claude_session: claudeSession,
+    ...place,
+  })} on conflict(owner,session) do update set ${sql.update({
+    ...place,
+    pieces: 0,
+    chain: "",
+    events: 0,
+    pending: 0,
+    usage_summary: null,
+    started_at: null,
+    active_at: null,
+    prompts: 0,
+    title: null,
+    reply: null,
+  })}`;
+
+  yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
+
+  return yield* matchSessions(owner, session);
+});
+
+const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBatch) {
+  const sql = yield* SqlClient.SqlClient;
+  const { tool } = batch;
+  const owner = yield* machineOwner(machine, tool);
+
+  if (owner === null) {
     return denied;
   }
 
-  const { owner, project } = source;
-  const claudeSession = source.tool === "claude-code" ? key.session : null;
+  const session = hubSessionId(tool, batch);
 
-  const session =
-    claudeSession === null ? SessionId.make(key.session) : claudeSessionId(claudeSession);
-
-  if ("pieces" in key) {
-    yield* sql`insert into history_sessions(owner,session,project,source,machine,target,claude_session)
-     values (${owner},${session},${project},${key.source},${machine},${key.target},${claudeSession})
-     on conflict(owner,session) do update set target=excluded.target
-     where history_sessions.project=excluded.project and history_sessions.target<excluded.target
-       and history_sessions.claude_session is not distinct from excluded.claude_session`;
+  if (batch._tag === "Start") {
+    yield* restart(machine, owner, session, batch);
   }
 
-  const [row] =
-    yield* sql`select project,claude_session as "claudeSession",pieces,chain,events,pending from history_sessions
- where owner=${owner} and session=${session} for update`.pipe(Effect.flatMap(decodeSession));
+  const [row] = yield* sql`select h.session,h.pieces,h.chain,h.purged,h.events,h.target,h.pending,
+      h.machine is distinct from ${machine} as elsewhere,h.prompts,h.title,h.reply,
+      to_char(h.started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startedAt",
+      to_char(h.active_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "activeAt"
+    from history_sessions h where h.owner=${owner} and h.session=${session} for update`.pipe(
+    Effect.flatMap(decodeProgress),
+  );
 
-  if (!row) {
-    return position(empty);
+  if (!row || row.purged || row.elsewhere) {
+    return yield* hold;
   }
 
-  if (row.project !== project || row.claudeSession !== claudeSession) {
-    return held;
-  }
-
-  const current = { pieces: row.pieces, chain: row.chain };
-
-  if (!("pieces" in key)) {
-    return position(current);
-  }
-
-  const start = key.position;
+  const start = batch._tag === "Start" ? empty : batch.position;
 
   const end = {
-    pieces: start.pieces + key.pieces.length,
-    chain: key.pieces.reduce(
+    pieces: start.pieces + batch.pieces.length,
+    chain: batch.pieces.reduce(
       (hash, piece) => createHash("sha256").update(hash).update(piece).digest("hex"),
       start.chain,
     ),
   };
 
-  if (current.pieces === end.pieces && current.chain === end.chain) {
-    return position(current);
+  if (row.pieces === end.pieces && row.chain === end.chain) {
+    return position(end);
   }
 
-  if (current.pieces !== start.pieces || current.chain !== start.chain) {
-    return yield* Effect.fail(held);
+  if (row.pieces !== start.pieces || row.chain !== start.chain) {
+    return yield* hold;
   }
 
+  const target = Math.max(row.target, batch.target);
+  const events: Event[] = [];
+  const parts: string[] = [];
   let pending = row.pending;
-  let ordinal = row.events;
-  let index = row.pieces;
-  const rows = [];
 
-  for (const piece of key.pieces) {
-    index++;
-    const length = Buffer.byteLength(piece);
+  for (const piece of batch.pieces) {
+    pending += Buffer.byteLength(piece);
 
-    if (pending + length > maxEventBytes) {
-      return yield* Effect.fail(held);
+    if (pending > maxEventBytes) {
+      return yield* hold;
     }
 
     if (!piece.endsWith("\n")) {
-      yield* sql`insert into history_parts(owner,session,piece,data) values(${owner},${session},${index},${piece})`;
-      pending += length;
+      parts.push(piece);
       continue;
     }
 
-    let line = piece;
+    let line = parts.splice(0).join("") + piece;
 
-    if (pending > 0) {
-      const [part] = yield* sql`select string_agg(data,'' order by piece) as prefix
-       from history_parts where owner=${owner} and session=${session}`.pipe(
+    if (events.length === 0 && row.pending > 0) {
+      const [stored] = yield* sql`with taken as (
+          delete from history_parts where owner=${owner} and session=${session} returning piece,data
+        ) select coalesce(string_agg(data,'' order by piece),'') as prefix from taken`.pipe(
         Effect.flatMap(
           Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ prefix: Schema.String }))),
         ),
       );
 
-      if (!part || Buffer.byteLength(part.prefix) !== pending) {
-        return yield* Effect.fail(held);
+      if (!stored || Buffer.byteLength(stored.prefix) !== row.pending) {
+        return yield* hold;
       }
 
-      line = part.prefix + piece;
-      yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
-      pending = 0;
+      line = stored.prefix + line;
     }
+
+    pending = 0;
 
     const event = yield* decodeEvent(line).pipe(Effect.mapError(() => held));
 
     if (
       event.kind === "usage" &&
-      ((event.claude !== undefined) !== (source.tool === "claude-code") ||
+      ((event.claude !== undefined) !== (tool === "claude-code") ||
         (event.claude && (event.total !== null || event.last !== null)))
     ) {
-      return yield* Effect.fail(held);
+      return yield* hold;
     }
 
-    if ((ordinal === 0) !== (event.kind === "session")) {
-      return yield* Effect.fail(held);
+    if ((row.events + events.length === 0) !== (event.kind === "session")) {
+      return yield* hold;
     }
 
-    const { body, ...details } = "body" in event ? event : { ...event, body: null };
-    rows.push({
-      owner,
-      session,
-      ordinal: ordinal++,
-      kind: event.kind,
-      body,
-      details: JSON.stringify(details),
+    events.push(event);
+  }
+
+  const received = row.events + events.length;
+
+  if (received > target || (received === target && pending > 0)) {
+    return yield* hold;
+  }
+
+  if (Array.isArrayNonEmpty(events)) {
+    const rows = Array.map(events, (event, index) => {
+      const { body, ...details } = "body" in event ? event : { ...event, body: null };
+
+      return {
+        owner,
+        session,
+        ordinal: row.events + index,
+        kind: event.kind,
+        body,
+        prompt: promptText(event) !== "",
+        details: JSON.stringify(details),
+      };
     });
+
+    yield* sql`insert into history_events ${sql.insert(rows)}
+      on conflict(owner,session,ordinal) do update
+      set kind=excluded.kind,body=excluded.body,prompt=excluded.prompt,details=excluded.details`;
   }
 
-  if (ordinal > key.target || (ordinal === key.target && pending > 0)) {
-    return yield* Effect.fail(held);
+  if (Array.isArrayNonEmpty(parts)) {
+    const first = end.pieces - parts.length + 1;
+
+    yield* sql`insert into history_parts ${sql.insert(
+      Array.map(parts, (data, index) => ({ owner, session, piece: first + index, data })),
+    )}`;
   }
 
-  if (Array.isArrayNonEmpty(rows)) {
-    yield* sql`insert into history_events ${sql.insert(rows)}`;
-  }
+  const summary = summarise(row, events);
 
-  yield* sql`update history_sessions set pieces=${end.pieces},chain=${end.chain},events=${ordinal},
- pending=${pending} where owner=${owner} and session=${session}`;
+  yield* sql`update history_sessions set ${sql.update({
+    ...end,
+    target,
+    pending,
+    events: received,
+    started_at: summary.startedAt,
+    active_at: summary.activeAt,
+    prompts: summary.prompts,
+    title: summary.title,
+    reply: summary.reply,
+  })} where owner=${owner} and session=${session}`;
 
   return position(end);
 });
 
-function recordOutcome(reply: HistoryReply | HistorySource | null) {
-  if (reply === null) {
-    return Effect.annotateCurrentSpan("fleetfrog.outcome", "Denied");
-  }
-
-  return "_tag" in reply && reply._tag !== "Position"
-    ? Effect.annotateCurrentSpan("fleetfrog.outcome", reply._tag)
-    : Effect.void;
+function acceptable(batch: HistoryBatch) {
+  return (
+    Buffer.byteLength(JSON.stringify(batch)) <= maxBatchBytes &&
+    batch.pieces.every(
+      (piece) =>
+        piece.isWellFormed() &&
+        !piece.includes("\0") &&
+        Buffer.byteLength(piece) <= maxPieceBytes &&
+        !piece.slice(0, -1).includes("\n"),
+    )
+  );
 }
 
-function unavailableSource(reason: "Invalid" | "Unavailable") {
-  return Effect.annotateCurrentSpan("fleetfrog.outcome", reason).pipe(Effect.as(unavailable));
+function recordOutcome(reply: HistoryReply | HistoryPositions) {
+  return reply._tag === "Position" || reply._tag === "Positions"
+    ? Effect.void
+    : Effect.annotateCurrentSpan("fleetfrog.outcome", reply._tag);
 }
-
-type Receive = (machine: MachineId, payload: unknown) => Effect.Effect<HistoryReply>;
 
 export class HistoryIngest extends Context.Service<
   HistoryIngest,
   {
-    readonly source: (
-      machine: MachineId,
-      payload: unknown,
-    ) => Effect.Effect<HistorySource | null | typeof unavailable>;
-    readonly position: Receive;
-    readonly append: Receive;
+    readonly positions: (machine: MachineId, payload: unknown) => Effect.Effect<HistoryPositions>;
+    readonly append: (machine: MachineId, payload: unknown) => Effect.Effect<HistoryReply>;
   }
 >()("fleetfrog/HistoryIngest") {
   static readonly layer = Layer.effect(
     HistoryIngest,
     Effect.gen(function* () {
-      const store = yield* ProjectStore;
-      const feed = yield* FleetFeed;
       const sql = yield* SqlClient.SqlClient;
       const permits = yield* Semaphore.make(2);
 
-      const handler = (schema: typeof HistoryKey | typeof HistoryBatch): Receive =>
-        Effect.fn(
-          schema === HistoryKey ? "History.position" : "History.append",
-          diagnostic("history"),
-        )(
+      const transact = <A, E>(change: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+        change.pipe(
+          sql.withTransaction,
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.withTracerEnabled(false),
+          Effect.withSpan("History.transaction", diagnostic("history")),
+          permits.withPermits(1),
+        );
+
+      return HistoryIngest.of({
+        positions: Effect.fn("History.positions", diagnostic("history"))(
           function* (machine, payload) {
-            const key = yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
-              payload,
-            ).pipe(Effect.mapError(() => denied));
+            const keys = yield* Schema.decodeUnknownEffect(HistoryKeys, {
+              onExcessProperty: "error",
+            })(payload).pipe(Effect.mapError(() => denied));
 
-            if (
-              "pieces" in key &&
-              (Buffer.byteLength(JSON.stringify(key)) > 16 * 1024 ||
-                key.pieces.some(
-                  (piece) =>
-                    !piece.isWellFormed() ||
-                    piece.includes("\0") ||
-                    Buffer.byteLength(piece) > 4096 ||
-                    piece.slice(0, -1).includes("\n"),
-                ))
-            ) {
-              return denied;
-            }
+            return yield* transact(readPositions(machine, keys));
+          },
+          Effect.catchTag("Denied", () => Effect.succeed(HistoryPositions.cases.Denied.make({}))),
+          Effect.catchTag(["SqlError", "SchemaError"], (error) =>
+            logStorageFailure(error).pipe(Effect.as(HistoryPositions.cases.Unavailable.make({}))),
+          ),
+          Effect.tap(recordOutcome),
+        ),
+        append: Effect.fn("History.append", diagnostic("history"))(
+          function* (machine, payload) {
+            const batch = yield* Schema.decodeUnknownEffect(HistoryBatch, {
+              onExcessProperty: "error",
+            })(payload).pipe(Effect.mapError(() => denied));
 
-            return yield* receive(machine, key).pipe(
-              sql.withTransaction,
-              Effect.provideService(SqlClient.SqlClient, sql),
-              Effect.withTracerEnabled(false),
-              Effect.withSpan("History.transaction", diagnostic("history")),
-              permits.withPermits(1),
-            );
+            return acceptable(batch) ? yield* transact(append(machine, batch)) : denied;
           },
           Effect.catchTags({
             Denied: () => Effect.succeed(denied),
@@ -304,88 +424,7 @@ export class HistoryIngest extends Context.Service<
             logStorageFailure(error).pipe(Effect.as(unavailable)),
           ),
           Effect.tap(recordOutcome),
-        );
-
-      return HistoryIngest.of({
-        source: Effect.fn("History.source", diagnostic("history"))(
-          function* (machine, payload) {
-            const input = decodeSourceRequest(payload);
-
-            if (Option.isNone(input)) {
-              return yield* new InvalidSource();
-            }
-
-            const { source } = input.value;
-
-            const approval = sourceFor(machine, source).pipe(
-              Effect.provideService(SqlClient.SqlClient, sql),
-            );
-
-            const grant = yield* approval;
-
-            if (!grant) {
-              return null;
-            }
-
-            yield* store.available;
-            const fleet = yield* feed.fresh;
-
-            return yield* sql.withTransaction(
-              Effect.gen(function* () {
-                const current = yield* approval;
-
-                if (!current || current.owner !== grant.owner) {
-                  return null;
-                }
-
-                const projects = yield* historyProjects(current.owner).pipe(
-                  Effect.provideService(SqlClient.SqlClient, sql),
-                );
-
-                const conflicts = sourceExclusions(
-                  projectSnapshot(projects, fleet, "all"),
-                  machine,
-                  current,
-                );
-
-                if (!conflicts) {
-                  return null;
-                }
-
-                const nested = yield* sql`select path from checkouts
-              where machine_id=${machine} and starts_with(path, ${current.folder + "/"}) order by path`.pipe(
-                  Effect.flatMap(decodeFolders),
-                );
-
-                return {
-                  owner: current.owner,
-                  account: current.account,
-                  project: current.project,
-                  folder: current.folder,
-                  tool: current.tool,
-                  conflicts: Array.dedupe([
-                    ...current.conflicts,
-                    ...nested.map(({ path }) => path),
-                    ...conflicts,
-                  ]).toSorted(),
-                };
-              }),
-            );
-          },
-          Effect.withTracerEnabled(false),
-          Effect.tap(recordOutcome),
-          Effect.catchTag("InvalidSource", () => unavailableSource("Invalid")),
-          Effect.catchTag(["SqlError", "SchemaError"], (error) =>
-            logStorageFailure(error).pipe(Effect.andThen(unavailableSource("Unavailable"))),
-          ),
-          Effect.catchTag("ProjectsUnavailable", (error) =>
-            Effect.logError("History source lookup failed", error._tag).pipe(
-              Effect.andThen(unavailableSource("Unavailable")),
-            ),
-          ),
         ),
-        position: handler(HistoryKey),
-        append: handler(HistoryBatch),
       });
     }),
   );

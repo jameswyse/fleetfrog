@@ -54,6 +54,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     archiveFolderStatus: null,
     trash: [],
     update: null,
+    sessionCollection: [],
   } satisfies Machine;
 }
 

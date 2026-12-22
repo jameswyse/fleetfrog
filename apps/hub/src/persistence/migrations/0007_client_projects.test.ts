@@ -53,7 +53,7 @@ test(
       assert.equal(yield* readSession({ owner, projects: [assigned] }, read), null);
       assert.equal(yield* readSession({ owner, projects: [project] }, read), null);
       assert.match(yield* readSession({ owner, projects: [assigned, project] }, read), {
-        session: { project: assigned, importProject: project },
+        session: { project: assigned, matchedProject: project },
         events: [{ event: { body: "/pond" } }],
       });
       yield* moveSession(owner, { _tag: "Move", session, from: assigned, project });

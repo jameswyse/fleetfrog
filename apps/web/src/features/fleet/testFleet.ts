@@ -58,6 +58,7 @@ export const machine: Machine = {
   pairedAt: at,
   usage: null,
   update: null,
+  sessionCollection: [],
   trash: [],
 };
 

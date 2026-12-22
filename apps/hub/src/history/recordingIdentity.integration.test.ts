@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -7,19 +5,7 @@ import { assert, test } from "ubqtest";
 import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import {
-  approveClaude,
-  folder,
-  decodeApproval,
-  setup,
-  common,
-  line,
-  header,
-  call,
-  correction,
-  counts,
-  usage,
-} from "./testHistory.ts";
+import { setup, header, call, correction } from "./testHistory.ts";
 
 const sharedSessionId = Effect.gen(function* () {
   const hub = yield* setup;
@@ -27,7 +13,7 @@ const sharedSessionId = Effect.gen(function* () {
   const session = SessionId.make("4e193cb5-6dfa-47aa-9b58-12c8ef42903b");
   const recorded = SessionId.make("50794e31-78df-8967-8f34-014d5bfaab9f");
   const codex = { ...key, session };
-  const claude = { ...(yield* approveClaude(hub)), session };
+  const claude = { ...hub.claude, session };
 
   const first = yield* history.append(machineId, {
     ...codex,
@@ -102,7 +88,6 @@ test(
       const read = yield* client("Session", { session: recorded });
 
       const colliding = { ...codex, session: recorded };
-      assert.equal((yield* history.position(machineId, colliding))._tag, "Held");
       assert.equal(
         (yield* history.append(machineId, { ...colliding, position, pieces: [header], target: 4 }))
           ._tag,
@@ -150,84 +135,6 @@ test(
           ]);
         }),
       ).pipe(Effect.provide(database));
-    }),
-  ),
-);
-
-test(
-  "deleting an account erases only that owner's copy of an imported session",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const {
-        rpc,
-        signIn,
-        grant,
-        history,
-        machineId,
-        key,
-        position,
-        reader,
-        users,
-        sessions,
-        database,
-        approve,
-        create,
-      } = yield* setup;
-
-      const other = yield* signIn("other");
-      const otherGrant = yield* grant(other, "edit");
-      const project = randomUUID();
-      yield* create(project, otherGrant.client);
-      const response = yield* rpc(other, { ...approve, project });
-
-      const { source } = yield* decodeApproval(response.value);
-
-      assert.equal(
-        (yield* rpc(other, { _tag: "Permit", grant: otherGrant.id, read: true })).outcome,
-        "Success",
-      );
-      const original = yield* history.source(machineId, { version: 3, source: key.source });
-      assert(original && "owner" in original);
-
-      const copy = (cwd: string, prompt: string, event: string) => [
-        line({ ...common, kind: "session", body: cwd }),
-        line({ ...common, kind: "user", body: prompt }),
-        event,
-        "unfinished",
-      ];
-
-      const start = { ...key, position, target: 4, pieces: copy(folder, "Which pump?", usage) };
-      const otherFolder = folder + "/tools";
-      const second = { ...start, source, pieces: copy(otherFolder, "Which lid?", correction) };
-
-      assert.equal((yield* history.append(machineId, start))._tag, "Position");
-      assert.equal((yield* history.append(machineId, second))._tag, "Position");
-      assert.match((yield* reader.client("Sessions", {})).sessions, [
-        { session: key.session, folder, preview: "Which pump?" },
-      ]);
-      assert.match((yield* otherGrant.client("Sessions", {})).sessions, [
-        { session: key.session, folder: otherFolder, preview: "Which lid?" },
-      ]);
-      const read = { session: key.session };
-      assert.equal((yield* reader.client("Session", read)).events.length, 3);
-      assert.match(yield* reader.client("Usage", {}), [{ ...counts, unknown: 0 }]);
-      const secondUsage = otherGrant.client("Usage", {});
-      assert.match(yield* secondUsage, [{ project, input: null, unknown: 1 }]);
-      yield* users.remove(original.owner, sessions.endForUser(original.owner));
-      assert.equal((yield* Effect.flip(reader.client("Session", read)))._tag, "Denied");
-      assert.equal(yield* history.source(machineId, { version: 3, source: key.source }), null);
-      assert.equal((yield* otherGrant.client("Session", read)).events.length, 3);
-      assert.match(yield* secondUsage, [{ project, input: null, unknown: 1 }]);
-
-      const retained = yield* SqlClient.SqlClient.use(
-        (sql) => sql`
-   select 1 from history_sessions where owner=${original.owner}
-   union all select 1 from history_parts where owner=${original.owner}
-   union all select 1 from history_events where owner=${original.owner}
- `,
-      ).pipe(Effect.provide(database));
-
-      assert.deepEqual(retained, []);
     }),
   ),
 );

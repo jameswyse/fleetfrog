@@ -4,11 +4,7 @@ import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
-import {
-  HistorySources,
-  SessionOrSourceChange,
-  PurgeReceipt,
-} from "@fleetfrog/protocol/dashboard/history";
+import { PurgeReceipt, SessionChange } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   BodyWindow,
@@ -64,7 +60,7 @@ export const Model = Schema.Struct({
   returnTo: Schema.NullOr(ToolOrigin),
   focus: Schema.NullOr(Schema.Union([Schema.Literal("part"), Count])),
   client: Schema.NullOr(Schema.Redacted(ClientTask)),
-  change: Schema.NullOr(Schema.Redacted(SessionOrSourceChange)),
+  change: Schema.NullOr(Schema.Redacted(SessionChange)),
   saving: Schema.Boolean,
   error: Schema.NullOr(HistoryFailure),
   saved: Schema.String,
@@ -111,7 +107,7 @@ export const Message = UiSchema.TaggedEnum({
   Returned: {},
   OpenedClient: { task: Schema.Redacted(ClientTask) },
   ClosedClient: { notice: Schema.String },
-  Proposed: { change: Schema.Redacted(SessionOrSourceChange) },
+  Proposed: { change: Schema.Redacted(SessionChange) },
   Cancelled: {},
   Confirmed: {},
   Saved: {},
@@ -129,15 +125,6 @@ const readHistory = <A>(
 
 const args = { owner: Schema.String, revision: Schema.Int };
 const options = { staleTime: "Infinity", idleTimeToLive: 0, error: ClientError } as const;
-export class Sources extends Query.Service<Sources>()("History/sources", {
-  ...options,
-  args,
-  success: HistorySources,
-}) {
-  static readonly layer = this.toLayer(({ owner }) =>
-    readHistory(owner, (client) => client("Sources", {})),
-  );
-}
 
 export class Projects extends Query.Service<Projects>()("History/projects", {
   ...options,
@@ -212,7 +199,7 @@ export class Timeline extends Query.Service<Timeline>()("History/session", {
 }
 
 export class SaveHistory extends Command.Service<SaveHistory>()("History/save", {
-  args: { owner: Schema.String, change: Schema.Redacted(SessionOrSourceChange) },
+  args: { owner: Schema.String, change: Schema.Redacted(SessionChange) },
   success: Message,
 }) {
   static readonly layer = this.toLayer(

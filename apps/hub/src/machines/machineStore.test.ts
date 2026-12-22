@@ -59,6 +59,7 @@ test(
 
       for (const id of [reporting, quiet]) {
         yield* machines.create({
+          owner: null,
           id,
           tokenHash: id,
           info,
@@ -97,6 +98,7 @@ test(
         machines.recordUsage({ machineId, usage: { ...usage, cpuUsedShare } });
 
       yield* machines.create({
+        owner: null,
         id: machineId,
         tokenHash: machineId,
         info,

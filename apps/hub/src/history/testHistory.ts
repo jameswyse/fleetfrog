@@ -1,21 +1,74 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { assert } from "ubqtest";
 
-import { SourceReceipt } from "@fleetfrog/protocol/dashboard/history";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { execute, installationWithMachine } from "../client/testInstallation.ts";
 
+import type { Schema } from "effect";
+
+import type { HistoryOrigin, HistoryPosition } from "@fleetfrog/protocol/agent/history";
+import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import type { HistoryIngest } from "./historyIngest.ts";
+
 export const folder = "/private-path/backend";
 export const orchard = "remote:example.test/orchard";
 
-export const decodeApproval = Schema.decodeUnknownEffect(SourceReceipt);
+export const origin = {
+  folder,
+  repository: { _tag: "Remote", host: "example.test", path: "orchard" },
+  parent: null,
+  forkedFrom: null,
+} as const;
+
+interface RecordingKey {
+  readonly version: number;
+  readonly tool: HistoryTool;
+  readonly session: string;
+  readonly subagent: string | null;
+}
+
+interface Upload extends RecordingKey {
+  readonly target: number;
+  readonly pieces: readonly string[];
+  readonly position: HistoryPosition;
+  readonly origin?: typeof HistoryOrigin.Encoded;
+}
+
+function uploads(ingest: HistoryIngest["Service"]) {
+  return {
+    append: (machine: MachineId, { position, origin: place = origin, ...batch }: Upload) =>
+      ingest.append(
+        machine,
+        position.pieces === 0
+          ? { _tag: "Start", ...batch, origin: place }
+          : { _tag: "Continue", ...batch, position },
+      ),
+    position: (machine: MachineId, { session, subagent, ...key }: RecordingKey) =>
+      ingest.positions(machine, { ...key, sessions: [{ session, subagent }] }).pipe(
+        Effect.map((reply) => {
+          if (reply._tag !== "Positions") {
+            return reply;
+          }
+
+          const [position] = reply.positions;
+          assert(position !== undefined);
+
+          return position === null
+            ? ({ _tag: "Held" } as const)
+            : ({ _tag: "Position", position } as const);
+        }),
+      ),
+  };
+}
 
 export const setup = Effect.gen(function* () {
   const hub = yield* installationWithMachine;
-  const { rpc, signIn, grant, scan, machineId } = hub;
+  const { rpc, signIn, grant, scan } = hub;
   const owner = yield* signIn("owner");
   const editor = yield* grant(owner, "edit");
   const reader = yield* grant(owner, "read");
@@ -45,27 +98,25 @@ export const setup = Effect.gen(function* () {
 
   yield* create(project);
 
-  const approve = {
-    _tag: "Approve",
-    tool: "codex",
-    project,
-    machine: machineId,
-    folder,
-    repository: orchard,
-  };
-
-  const response = yield* rpc(owner, approve);
-  assert.equal(response.outcome, "Success");
-
-  const { source } = yield* decodeApproval(response.value);
-
   const session = SessionId.make(randomUUID());
-  const key = { source, session, version: 2 };
+  const key = { version: 4, tool: "codex", session, subagent: null } as const;
   const position = { pieces: 0, chain: "" };
   const permit = { _tag: "Permit", grant: reader.id, read: true };
   assert.equal((yield* rpc(owner, permit)).outcome, "Success");
 
-  return { ...hub, owner, editor, reader, project, create, approve, key, position, permit };
+  return {
+    ...hub,
+    history: uploads(hub.history),
+    owner,
+    editor,
+    reader,
+    project,
+    create,
+    key,
+    claude: { ...key, tool: "claude-code" } as const,
+    position,
+    permit,
+  };
 });
 
 export const common = { at: null, turn: null, model: null };
@@ -95,14 +146,4 @@ export const usage = line({
   last: counts,
   total: counts,
   request: null,
-});
-
-export const approveClaude = Effect.fnUntraced(function* (hub: Effect.Success<typeof setup>) {
-  const approval = { ...hub.approve, tool: "claude-code" };
-  const response = yield* hub.rpc(hub.owner, approval);
-  assert.equal(response.outcome, "Success");
-
-  const { source } = yield* decodeApproval(response.value);
-
-  return { ...hub.key, version: 3, tool: "claude-code", source } as const;
 });

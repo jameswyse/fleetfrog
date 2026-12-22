@@ -11,7 +11,7 @@ const at = "2026-01-01T00:00:00.000Z";
 const version = "1.2.3";
 const url = "https://git.example.invalid/fixture/repo";
 const secondId = "00000000-0000-4000-8000-000000000003";
-const tiers = ["git", "cleanup", "update"];
+const tiers = ["git", "cleanup", "update", "sessions"];
 const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
 const fileStates = [".", "M", "T", "A", "D", "R", "C", "U"];
 const worktreeStates = ["Present", "Missing", "Broken"];
@@ -108,6 +108,7 @@ const capabilities = {
 const configuration = {
   discoveryRoots: ["/fixture"],
   schedule: { statusSeconds: 10, discoverySeconds: 600, githubSeconds: 300 },
+  collectSessions: ["codex", "claude-code"],
 };
 
 const stream = [
@@ -372,7 +373,6 @@ const worktreeInspection = {
   nestedRepository: null,
 };
 
-const source = id;
 const start = { pieces: 0, chain: "" };
 
 const checkpoint = {
@@ -388,8 +388,24 @@ const complete = {
 const session = "00000000-0000-4000-8000-000000000002";
 
 const keys = [
-  { version: 2, source, session },
-  { version: 3, tool: "claude-code", source, session },
+  { version: 4, tool: "codex", session, subagent: null },
+  { version: 4, tool: "claude-code", session, subagent: "a1b2c3" },
+];
+
+const origins = [
+  { folder: null, repository: null, parent: null, forkedFrom: null },
+  {
+    folder: path,
+    repository: tag("Remote", { host: "example.test", path: "orchard" }),
+    parent: session,
+    forkedFrom: null,
+  },
+  {
+    folder: path,
+    repository: tag("RootCommit", { sha: "abcd1234" }),
+    parent: null,
+    forkedFrom: session,
+  },
 ];
 
 const replies = (position: WireFields) => [
@@ -399,14 +415,6 @@ const replies = (position: WireFields) => [
   tag("Denied"),
   tag("Unavailable"),
 ];
-
-const grant = {
-  owner: id,
-  account: "fixture",
-  project: id,
-  folder: path,
-  conflicts: [worktree],
-};
 
 export const wireMessages = {
   Pair,
@@ -458,25 +466,46 @@ export const wireMessages = {
     },
     { requestId, result: tag("Failed", { message }) },
   ]),
-  HistorySource: rpc(
-    [{ source, version: 3 }],
-    [{ ...grant, tool: "codex" }, { ...grant, tool: "claude-code" }, null, tag("Unavailable")],
+  ReportSessions: rpc([
+    {
+      counts: [
+        { tool: "codex", found: 3, collected: 2 },
+        { tool: "claude-code", found: 0, collected: 0 },
+      ],
+    },
+  ]),
+  HistoryPositions: rpc(
+    [
+      { version: 4, tool: "codex", sessions: [{ session, subagent: null }] },
+      {
+        version: 4,
+        tool: "claude-code",
+        sessions: [
+          { session, subagent: null },
+          { session, subagent: "a1b2c3" },
+        ],
+      },
+    ],
+    [tag("Positions", { positions: [start, checkpoint, null] }), tag("Denied"), tag("Unavailable")],
   ),
-  HistoryPosition: rpc(keys, replies(start)),
   HistoryBatch: rpc(
     keys.flatMap((key) => [
-      {
-        ...key,
-        target: 1,
-        position: start,
-        pieces: ['{"at":null,"body":"/fixture/repo","kind":"session","model":null,"turn":null}\n'],
-      },
-      {
+      ...origins.map((origin) =>
+        tag("Start", {
+          ...key,
+          target: 2,
+          origin,
+          pieces: [
+            '{"at":null,"body":"/fixture/repo","kind":"session","model":null,"turn":null}\n',
+          ],
+        }),
+      ),
+      tag("Continue", {
         ...key,
         target: 2,
         position: checkpoint,
         pieces: ['{"at":null,"body":"fixture","kind":"user","model":null,"turn":null}\n'],
-      },
+      }),
     ]),
     replies(complete),
   ),

@@ -28,6 +28,7 @@ describe("canUpdateAgent", () => {
       },
     }),
     update: null,
+    sessionCollection: [],
   });
 
   test("needs an older agent that can update itself and whose owner allows it", () => {

@@ -4,13 +4,15 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
+import { Count } from "../domain/count.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
+import { HistoryTool } from "../domain/history.ts";
 import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
-import { HistoryReply, HistorySource } from "./history.ts";
+import { HistoryPositions, HistoryReply } from "./history.ts";
 
 import type { MachineId } from "../domain/machine.ts";
 
@@ -40,6 +42,7 @@ export const HubCommand = Schema.TaggedUnion({
     discoveryRoots: Schema.Array(Schema.String),
     schedule: AgentSchedule,
     archiveFolder: Schema.NullOr(Schema.String),
+    collectSessions: Schema.Array(HistoryTool),
   },
   Refresh: {},
   RunAction: { runId: RunId, request: ActionRequest },
@@ -53,6 +56,13 @@ export const HubCommand = Schema.TaggedUnion({
   Update: { version: Schema.String },
 });
 export type HubCommand = typeof HubCommand.Type;
+
+export const SessionCounts = Schema.Struct({
+  tool: HistoryTool,
+  found: Count,
+  collected: Count,
+});
+export type SessionCounts = typeof SessionCounts.Type;
 
 export const ReportedRoot = Schema.Struct({ path: ReportedText, status: FolderStatus });
 export type ReportedRoot = typeof ReportedRoot.Type;
@@ -86,13 +96,8 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
   }),
-  Rpc.make("HistorySource", {
-    payload: Schema.Unknown,
-    success: Schema.NullOr(Schema.Union([HistorySource, HistoryReply.cases.Unavailable])),
-  })
-    .annotate(RequestTrace, "history")
-    .annotate(Rpc.TracingEnabled, "client"),
-  Rpc.make("HistoryPosition", { payload: Schema.Unknown, success: HistoryReply })
+  Rpc.make("ReportSessions", { payload: { counts: Schema.Array(SessionCounts) } }),
+  Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("HistoryBatch", { payload: Schema.Unknown, success: HistoryReply })

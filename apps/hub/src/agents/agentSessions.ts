@@ -107,6 +107,9 @@ export class AgentSessions extends Context.Service<
             githubSeconds: settings.githubSeconds,
           },
           archiveFolder: machine.archiveFolder,
+          collectSessions: machine.sessionCollection.flatMap(({ tool, enabled }) =>
+            enabled ? [tool] : [],
+          ),
         });
       });
 

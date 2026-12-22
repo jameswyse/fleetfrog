@@ -3,9 +3,9 @@ import { Schema } from "effect";
 import { Count } from "./count.ts";
 
 export const HistoryTool = Schema.Literals(["codex", "claude-code"]);
+export type HistoryTool = typeof HistoryTool.Type;
 
 const uuid = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
-export const SourceId = uuid.pipe(Schema.brand("HistorySourceId"));
 export const SessionId = uuid.pipe(Schema.brand("HistorySessionId"));
 export const NativeSessionId = uuid.pipe(Schema.brand("NativeSessionId"));
 
@@ -14,6 +14,11 @@ const identifier = Schema.NonEmptyString.check(
   Schema.isPattern(/^[a-zA-Z0-9_.:/-]+$/),
 );
 
+export const SubagentId = identifier.pipe(Schema.brand("SubagentId"));
+
+export const Speed = Schema.Literals(["standard", "fast"]);
+export type Speed = typeof Speed.Type;
+
 const text = Schema.String.check(Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")));
 
 const Counts = Schema.Struct({
@@ -21,6 +26,7 @@ const Counts = Schema.Struct({
   output: Count,
   cached: Schema.NullOr(Count),
   reasoning: Schema.NullOr(Count),
+  cacheWrite: Schema.optionalKey(Schema.NullOr(Count)),
 });
 export type Counts = typeof Counts.Type;
 
@@ -34,12 +40,14 @@ export const Usage = Schema.Struct({
   ...common,
   kind: Schema.Literal("usage"),
   request: Schema.NullOr(identifier),
+  speed: Schema.optionalKey(Schema.NullOr(Speed)),
   claude: Schema.optionalKey(
     Schema.Struct({
       message: Schema.NullOr(identifier),
       uncached: Schema.NullOr(Count),
       cached: Schema.NullOr(Count),
       cacheWrite: Schema.NullOr(Count),
+      cacheWriteHour: Schema.optionalKey(Schema.NullOr(Count)),
       output: Schema.NullOr(Count),
       reasoning: Schema.NullOr(Count),
       advisor: Schema.optionalKey(Count),
@@ -120,7 +128,7 @@ export type HistoryRead = typeof HistoryRead.Type;
 const Hit = Schema.Struct({
   id: cursor,
   tool: HistoryTool,
-  project: ProjectId,
+  project: Schema.NullOr(ProjectId),
   session: SessionId,
   ordinal: Count,
   kind: Schema.String,
@@ -131,8 +139,7 @@ const Hit = Schema.Struct({
 
 const Session = Schema.Struct({
   tool: HistoryTool,
-  project: ProjectId,
-  source: Schema.String,
+  project: Schema.NullOr(ProjectId),
   machine: Schema.String,
   events: Count,
   incomplete: Schema.Boolean,
@@ -163,8 +170,8 @@ export const ExecutorCallId = Schema.String.check(
 export const SessionPage = Schema.Struct({
   session: Schema.Struct({
     ...Session.fields,
-    importProject: ProjectId,
-    requiredProjects: Schema.NonEmptyArray(ProjectId),
+    matchedProject: Schema.NullOr(ProjectId),
+    requiredProjects: Schema.Array(ProjectId),
     nativeSession: NativeSessionId,
   }),
   reported: Schema.Boolean,
@@ -195,7 +202,7 @@ export const ProjectUsage = Schema.Struct({
   ...SessionPage.fields.usage.fields,
   ...tokenTotals,
   byModel: Schema.Array(ModelUsage),
-  project: ProjectId,
+  project: Schema.NullOr(ProjectId),
   sessions: Count,
   unknown: Count,
   unknownCached: Count,

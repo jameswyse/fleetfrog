@@ -3,12 +3,11 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { approveClaude, setup, common, line, header, counts, usage } from "./testHistory.ts";
+import { setup, common, line, header, counts, usage } from "./testHistory.ts";
 
 const completedResponse = Effect.gen(function* () {
   const hub = yield* setup;
-  const { history, machineId, position, reader, project, key } = hub;
-  const claude = yield* approveClaude(hub);
+  const { history, machineId, position, reader, project, key, claude } = hub;
 
   const block = {
     ...common,

@@ -68,6 +68,7 @@ export const tierNames = {
   git: "Git",
   cleanup: "cleanup",
   update: "update",
+  sessions: "session collection",
 } satisfies Record<Tier, string>;
 
 function capitalised(text: string) {

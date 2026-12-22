@@ -51,6 +51,7 @@ export const machine: Machine = {
   pairedAt: at("2026-09-01T00:00:00Z"),
   usage: null,
   update: null,
+  sessionCollection: [],
   trash: [],
 };
 

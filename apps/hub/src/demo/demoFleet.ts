@@ -68,6 +68,7 @@ export const DemoFleet = Layer.effectDiscard(
       const { token, tokenHash } = issueAgentToken();
 
       yield* machines.create({
+        owner: null,
         id: machineId,
         tokenHash,
         info: machineInfo(machine.spec, now, targetVersion),

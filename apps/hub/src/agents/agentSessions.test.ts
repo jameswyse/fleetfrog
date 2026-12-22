@@ -15,6 +15,7 @@ const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
 const pairStudio = MachineStore.use((machines) =>
   machines.create({
+    owner: null,
     id: studio,
     tokenHash: "hash",
     info: {

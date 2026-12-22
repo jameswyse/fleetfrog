@@ -21,6 +21,7 @@ const pair = Effect.fnUntraced(function* (hostname: string) {
   yield* MachineStore.use((machines) =>
     Effect.flatMap(DateTime.now, (pairedAt) =>
       machines.create({
+        owner: null,
         id,
         tokenHash: hostname,
         info: {

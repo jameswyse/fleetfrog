@@ -65,8 +65,13 @@ export const AgentHandlers = AgentRpcs.toLayer(
 
           return yield* feed.invalidate;
         }).pipe(rpcStorage),
-      HistorySource: (payload) => CurrentMachine.use(({ id }) => history.source(id, payload)),
-      HistoryPosition: (payload) => CurrentMachine.use(({ id }) => history.position(id, payload)),
+      ReportSessions: ({ counts }) =>
+        CurrentMachine.use(({ id }) =>
+          machines
+            .recordSessionCounts({ machineId: id, counts })
+            .pipe(Effect.andThen(feed.invalidate)),
+        ).pipe(rpcStorage),
+      HistoryPositions: (payload) => CurrentMachine.use(({ id }) => history.positions(id, payload)),
       HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>

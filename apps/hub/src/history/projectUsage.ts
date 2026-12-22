@@ -77,7 +77,7 @@ export const projectUsage = Effect.fnUntraced(function* (visible: Statement.Frag
   const sql = yield* SqlClient.SqlClient;
 
   const projects = new Map<
-    string,
+    ProjectUsage["project"],
     Omit<ProjectUsage, "byModel"> & {
       byModel: Map<ModelUsage["model"], ModelUsage>;
     }
