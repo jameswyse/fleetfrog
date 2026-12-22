@@ -146,6 +146,11 @@ docker rm -f "$stray" >/dev/null
 verify
 host backup "$work/backup"
 printf 'FROM fleetfrog-hub:v1\nLABEL drill=upgrade\n' | docker build --network none -t fleetfrog-hub:v1 - > "$work/build" 2>&1
+docker tag node:26.15.1-trixie-slim runner-base
+docker image rm node:26.15.1-trixie-slim >/dev/null
+if host upgrade; then fail "Upgrade started without the runner's base image."; fi
+[[ $(cat "$FLEETFROG_STATE/installed") == "$(git rev-parse HEAD)" ]]
+docker tag runner-base node:26.15.1-trixie-slim
 host upgrade
 [[ $(docker inspect "$(task_id Hub)" --format '{{.Config.Labels.drill}}') == upgrade ]]
 identity | cmp "$work/identity" -

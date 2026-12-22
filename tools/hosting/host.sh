@@ -2,6 +2,7 @@ set -euo pipefail
 umask 077
 export ALCHEMY_TELEMETRY_DISABLED=1
 state=${FLEETFROG_STATE:?Choose a private installation directory}
+runner_base=node:26.15.1-trixie-slim
 
 source tools/hosting/services.sh
 source tools/hosting/postgres.sh
@@ -106,6 +107,8 @@ install() {
 upgrade() {
   [[ -s $state/backup && -z $(task_id Hub) && -z $(task_id RunnerPool) ]] ||
     fail "Take a stopped backup with the installed version before upgrading."
+  docker image inspect "$runner_base" >/dev/null 2>&1 ||
+    fail "Load $runner_base into this manager, then upgrade again. Nothing was changed."
   docker image inspect fleetfrog-hub:v1 --format '{{.Id}}' > "$state/next-image"
   : > "$state/installed"
   mv "$state/next-image" "$state/image"
@@ -154,17 +157,17 @@ check_space() {
 }
 
 backup_apps() {
-  local hub runner node=node:26.15.1-trixie-slim
+  local hub runner
   [[ $backup = /* && $(realpath -m "$backup")/ != "$PWD/"* ]] ||
     fail "Choose a fresh absolute backup path outside the checkout."
   hub=$(cat "$state/image")
   runner=$(docker service inspect "$(service_name RunnerPool)" --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}')
   replicas=$(docker service inspect "$(service_name Hub)" --format '{{.Spec.Mode.Replicated.Replicas}}')
-  check_space "$hub" "$runner" "$node" "$(docker inspect "$(postgres_task)" --format '{{.Image}}')"
+  check_space "$hub" "$runner" "$runner_base" "$(docker inspect "$(postgres_task)" --format '{{.Image}}')"
   mkdir -m 700 "$backup"
   trap abandon_backup EXIT
   docker image save "$hub" > "$backup/hub.tar"
-  docker image save "$runner" "$node" > "$backup/runner.tar"
+  docker image save "$runner" "$runner_base" > "$backup/runner.tar"
   stop_apps
   storage backup "$backup/storage"
   manifest > "$backup/checksums"
