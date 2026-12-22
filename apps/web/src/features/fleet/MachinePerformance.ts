@@ -27,7 +27,7 @@ import type { MachineHistory } from "./machineHistory.ts";
 const Message = UiSchema.TaggedEnum({
   ChoseMetric: { metric: ReadingMetric },
   ChoseRange: { range: ReadingRange },
-  Pointed: { position: Schema.NullOr(Schema.Number) },
+  Pointed: { position: Schema.NullOr(Schema.Finite) },
   Retried: {},
 });
 type Message = typeof Message.Type;
@@ -182,7 +182,7 @@ export const MachinePerformance = Html.component({
   name: "MachinePerformance",
   props: Schema.Struct({ route: AppRoute.subset(["Machine"]), machine: Machine }),
   model: Schema.Struct({
-    cursor: Schema.NullOr(Schema.Number),
+    cursor: Schema.NullOr(Schema.Finite),
   }),
   message: Message,
   restore: false,

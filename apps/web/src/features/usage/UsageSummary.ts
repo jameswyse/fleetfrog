@@ -17,7 +17,7 @@ import { amountText, countingText, describeUnpriced, wholeNumber } from "./usage
 import { amountOf, assignColors, UsagePeriod } from "./usageView.ts";
 
 const Message = UiSchema.TaggedEnum({
-  Pointed: { position: Schema.NullOr(Schema.Number) },
+  Pointed: { position: Schema.NullOr(Schema.Finite) },
   Received: { period: UsagePeriod },
 });
 
@@ -36,7 +36,7 @@ export const UsageSummary = Html.component({
     titleClass: Schema.String,
   }),
   model: Schema.Struct({
-    cursor: Schema.NullOr(Schema.Number),
+    cursor: Schema.NullOr(Schema.Finite),
     colors: Schema.Array(Schema.String),
   }),
   message: Message,

@@ -10,7 +10,7 @@ import type { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirect
 
 const Target = Schema.Struct({ kind: Schema.Literals(["project", "group"]), id: Schema.String });
 type Target = typeof Target.Type;
-export const Menu = Schema.Struct({ ...Target.fields, x: Schema.Number, y: Schema.Number });
+export const Menu = Schema.Struct({ ...Target.fields, x: Schema.Finite, y: Schema.Finite });
 
 export function menuArea<M>(
   h: Html.H<M>,

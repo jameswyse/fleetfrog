@@ -77,7 +77,7 @@ export class UpdateAgents extends Command.Service<UpdateAgents>()("web/UpdateAge
                 );
 
                 if (uncertain) {
-                  return yield* Effect.fail(uncertain);
+                  return yield* uncertain;
                 }
 
                 return failures.length;

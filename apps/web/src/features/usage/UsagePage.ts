@@ -64,7 +64,7 @@ const Message = UiSchema.TaggedEnum({
   ClearedFilters: {},
   Drilled: { by: UsageGrouping, id: GroupId },
   Sorted: { sort: UsageSort, ascending: Schema.Boolean },
-  Pointed: { position: Schema.NullOr(Schema.Number) },
+  Pointed: { position: Schema.NullOr(Schema.Finite) },
   Received: { period: UsagePeriod },
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChoseColumns: { columns: Schema.Array(Schema.Literals(usageColumns)) },
@@ -118,7 +118,7 @@ function patch(
 }
 
 function filterPatch(name: typeof FilterName.Type, id: string | null | undefined) {
-  const decoded = Schema.decodeUnknownOption(AppRoute.cases.Usage.fields.search)({
+  const decoded = Schema.decodeOption(AppRoute.cases.Usage.fields.search)({
     [name]: id === null ? "none" : id,
   });
 
@@ -130,7 +130,7 @@ export const UsageView = Html.component({
   props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
-    cursor: Schema.NullOr(Schema.Number),
+    cursor: Schema.NullOr(Schema.Finite),
     colored: Schema.NullOr(UsageGrouping),
     colors: Schema.Array(Schema.String),
     saved: SaveState,

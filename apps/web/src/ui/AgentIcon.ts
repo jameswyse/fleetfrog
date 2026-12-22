@@ -4,7 +4,7 @@ import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 const spokes = ["0", "30", "60", "90", "120", "150"];
 
-export function AgentIcon<M>(h: Html.H<M>, agent: typeof HistoryTool.Type, className = "") {
+export function AgentIcon<M>(h: Html.H<M>, agent: HistoryTool, className = "") {
   return h.svg
     .class("size-4 shrink-0 " + className)
     .attrs({

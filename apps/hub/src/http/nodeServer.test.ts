@@ -118,7 +118,7 @@ const unfinishedUpload = Effect.fnUntraced(function* (port: number) {
 
   yield* Effect.promise(() => upload.responded);
 
-  return Effect.promise(() => upload.closed);
+  return { closed: Effect.promise(() => upload.closed) };
 });
 
 test(
@@ -142,7 +142,7 @@ test(
 
       const { address } = Context.get(context, HttpServer.HttpServer);
       const port = address._tag === "UnixPathAddress" ? 0 : address.port;
-      const closed = yield* unfinishedUpload(port);
+      const { closed } = yield* unfinishedUpload(port);
 
       const [elapsed, closing] = yield* Effect.gen(function* () {
         const closingScope = yield* Effect.forkDetach(Scope.close(scope, Exit.void));

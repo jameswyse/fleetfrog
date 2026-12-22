@@ -75,7 +75,7 @@ const UpstreamStateView = Html.component({
 
 const SyncGlyphsView = Html.component({
   name: "SyncGlyphsView",
-  props: Schema.Struct({ ahead: Schema.Number, behind: Schema.Number }),
+  props: Schema.Struct({ ahead: Schema.Int, behind: Schema.Int }),
   model: Schema.Null,
   message: Schema.Never,
 }).make({

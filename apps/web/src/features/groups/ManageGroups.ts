@@ -105,7 +105,7 @@ export const ManageGroups = Html.component({
   }),
   model: Schema.Struct({
     order: Schema.NullOr(Order),
-    pending: Schema.Number,
+    pending: Schema.Int,
     error: Schema.String,
     editor: Schema.NullOr(Schema.Struct({ group: Schema.NullOr(Group) })),
   }),

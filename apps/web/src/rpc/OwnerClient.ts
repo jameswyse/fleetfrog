@@ -27,7 +27,10 @@ import type { RpcClientError } from "effect/rpc";
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
-class ConnectionFailed extends Schema.TaggedError<ConnectionFailed>()("ConnectionFailed", {}) {}
+class ConnectionFailed extends Schema.TaggedError<
+  ConnectionFailed,
+  { readonly brand: unique symbol }
+>()("ConnectionFailed", {}) {}
 
 export const ClientError = Schema.Union([
   Denied,

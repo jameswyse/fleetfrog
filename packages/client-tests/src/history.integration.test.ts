@@ -52,7 +52,7 @@ test(
         ),
       );
 
-      const page = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SessionPage))(output);
+      const page = yield* Schema.decodeEffect(Schema.fromJsonString(SessionPage))(output);
       const first = page.events[0]?.event;
       assert(first?.kind === "assistant");
       assert.equal(first.body.length, size);

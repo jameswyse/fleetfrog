@@ -22,5 +22,5 @@ export function patchedRoute<Route extends AppRoute>(
     Object.entries({ ...route.search, ...patch }).filter(([, value]) => value !== undefined),
   );
 
-  return { history, route: Schema.decodeUnknownSync(Schema.toType(routes))({ ...route, search }) };
+  return { history, route: Schema.decodeSync(Schema.toType(routes))({ ...route, search }) };
 }

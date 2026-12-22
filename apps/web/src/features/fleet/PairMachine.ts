@@ -40,7 +40,7 @@ export const PairMessage = UiSchema.TaggedEnum({
   CreatedCode: { offer: Offer },
   FailedCreation: { message: Schema.String },
   CheckedTime: {},
-  ExpiredCode: { expiresAt: Schema.Number },
+  ExpiredCode: { expiresAt: Schema.Finite },
   RequestedCopy: { target: Target },
   FinishedCopy: Copy.fields,
 });

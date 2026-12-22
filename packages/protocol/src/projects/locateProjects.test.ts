@@ -139,7 +139,7 @@ test("a Jira issue finds the projects that reference its Jira project", () => {
 
 test("a search takes exactly one clue", () => {
   const accepts = (clue: typeof ProjectClue.Encoded) =>
-    Schema.decodeUnknownOption(ProjectClue)(clue)._tag === "Some";
+    Schema.decodeOption(ProjectClue)(clue)._tag === "Some";
 
   assert(accepts({ path: "/work" }));
   assert(!accepts({}));

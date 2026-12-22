@@ -63,7 +63,10 @@ export const channelFor = Effect.fn("channelFor")(function* (name: string) {
   );
 });
 
-class SessionFailure extends Schema.TaggedError<SessionFailure>()("SessionFailure", {
+class SessionFailure extends Schema.TaggedError<
+  SessionFailure,
+  { readonly brand: unique symbol }
+>()("SessionFailure", {
   cause: Schema.optionalKey(Schema.Redacted(Schema.Unknown)),
   reason: Schema.Literals([
     "Unreachable",
@@ -76,7 +79,10 @@ class SessionFailure extends Schema.TaggedError<SessionFailure>()("SessionFailur
   ]),
 }) {}
 
-class SessionConflict extends Schema.TaggedError<SessionConflict>()("SessionConflict", {
+class SessionConflict extends Schema.TaggedError<
+  SessionConflict,
+  { readonly brand: unique symbol }
+>()("SessionConflict", {
   message: Schema.String,
 }) {}
 

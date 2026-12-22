@@ -138,7 +138,7 @@ test(
           Layer.succeed(PreferencesService, {
             current: Effect.succeed(defaultPreferences),
             changes: Stream.empty,
-            change: () => Effect.succeed(undefined),
+            change: () => Effect.void,
           }),
         ).pipe(Layer.provideMerge(TestHost.layer())),
       ),

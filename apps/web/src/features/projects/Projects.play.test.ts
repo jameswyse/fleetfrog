@@ -428,7 +428,7 @@ test(
             }
 
             if (key === "remote:example.test/web") {
-              return yield* Effect.fail(new Conflict());
+              return yield* new Conflict();
             }
 
             return { commandId, projectId: id, revision: 2, status: "Saved" as const };
@@ -756,7 +756,7 @@ test(
             if (links.length === 1) {
               yield* Deferred.await(replied);
 
-              return yield* Effect.fail(new ProjectsUnavailable());
+              return yield* new ProjectsUnavailable();
             }
           }
 

@@ -137,9 +137,7 @@ export class ProviderIconStore extends Context.Service<
         replaceIfCurrent: Effect.fn("ProviderIconStore.replaceIfCurrent")(
           (expected, icon) =>
             SubscriptionRef.updateSomeEffect(current, (latest) =>
-              latest === expected
-                ? save(icon).pipe(Effect.map(Option.some))
-                : Effect.succeed(Option.none()),
+              latest === expected ? save(icon).pipe(Effect.asSome) : Effect.succeedNone,
             ),
           Effect.uninterruptible,
         ),

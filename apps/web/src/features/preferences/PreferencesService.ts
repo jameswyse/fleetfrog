@@ -85,7 +85,7 @@ const makePreferences = Effect.gen(function* () {
         yield* update((latest) => ({ ...forget(latest), saved: next }));
 
         return undefined;
-      }).pipe(lock.withPermits(1));
+      }).pipe(lock.withPermits(1), Effect.asVoid);
 
     return yield* hub.write((client) =>
       update((previous) => ({ ...previous, unsaved: [...previous.unsaved, unsaved] })).pipe(

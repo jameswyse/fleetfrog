@@ -46,11 +46,7 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
   );
 }
 
-function arrange(
-  client: OwnerConnection,
-  change: DirectoryChange,
-  receipt?: typeof ProjectReceipt.Type,
-) {
+function arrange(client: OwnerConnection, change: DirectoryChange, receipt?: ProjectReceipt) {
   const saved = receipt ? { receipt } : {};
 
   return client.arrange(change).pipe(

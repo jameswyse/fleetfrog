@@ -5,7 +5,10 @@ import { iconType, maximumIconBytes } from "./providerIconStore.ts";
 
 import type { ByteSize } from "effect";
 
-class TooLarge extends Schema.TaggedError<TooLarge>()("TooLarge", {}) {}
+class TooLarge extends Schema.TaggedError<TooLarge, { readonly brand: unique symbol }>()(
+  "TooLarge",
+  {},
+) {}
 
 const linkTag = /<link\b[^>]*>/giu;
 

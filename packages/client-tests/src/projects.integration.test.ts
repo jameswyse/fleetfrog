@@ -47,7 +47,7 @@ const serve = Effect.fnUntraced(function* (
 
       const { id, tag, payload } = yield* HttpServerRequest.schemaBodyJson(
         Schema.Struct({
-          id: Schema.Number,
+          id: Schema.Int,
           tag: Schema.String,
           payload: Schema.Record(Schema.String, Schema.Unknown),
         }),
@@ -200,7 +200,7 @@ test(
         locate.inputSchema.properties?.path,
       );
 
-      const pattern = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(Schema.RegExp))({
+      const pattern = yield* Schema.decodeEffect(Schema.toCodecJson(Schema.RegExp))({
         source: field.pattern,
         flags: "",
       });

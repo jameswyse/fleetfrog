@@ -181,7 +181,7 @@ test(
     Effect.gen(function* () {
       const { play, hub, address } = yield* openPage(reader(500));
       yield* play.expect(Locator.text("Ordered.")).toExist();
-      const release = yield* hub.hold("Conversation");
+      const { release } = yield* hub.hold("Conversation");
       yield* play.click(button(/^1\s*Which pump/));
       yield* play.click(button(/Order the spare valves/));
       yield* release;
@@ -266,7 +266,7 @@ test(
       yield* play.click(button("Show more"));
       yield* play.expect(Locator.text("This session isn’t available")).toExist();
 
-      const release = yield* hub.hold("Conversation");
+      const { release } = yield* hub.hold("Conversation");
       yield* play.click(button("Try again"));
       assert.equal(play.root.query(Locator.text("The diaphragm pump.")), undefined);
 

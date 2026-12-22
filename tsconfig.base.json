@@ -21,6 +21,7 @@
     "plugins": [
       {
         "name": "@effect/language-service",
+        "ignoreEffectSuggestionsInTscExitCode": false,
         "overrides": [
           {
             "include": [
@@ -28,7 +29,7 @@
               "**/client-tests/src/testCli.ts",
               "**/apps/web/src/**/*.ts"
             ],
-            "options": { "diagnosticSeverity": { "experimentalApiUsage": "suggestion" } }
+            "options": { "diagnosticSeverity": { "experimentalApiUsage": "off" } }
           }
         ],
         "diagnosticSeverity": {
