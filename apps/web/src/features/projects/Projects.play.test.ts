@@ -234,14 +234,12 @@ test(
       const { play } = yield* openPage(services);
       const name = HtmlLocator.role("textbox", { name: "Name" });
 
-      yield* play.keydown(HtmlLocator.role("button", { name: /^Garden/ }), "F10", { shift: true });
-      yield* play.click(button("Edit group"));
+      yield* play.click(button("Manage groups"));
+      yield* play.click(button("Edit Garden"));
       yield* play.type(name, "Allotment");
       yield* SubscriptionRef.set(state, null);
-      yield* play.expect(name).toBeAbsent();
       yield* SubscriptionRef.set(state, holding([other, projectId]));
       yield* TestClock.adjust("3 seconds");
-      yield* play.expect(name).toExist();
       yield* play.submit(Locator.tag("form"));
 
       assert.deepEqual(yield* Deferred.await(saved), {

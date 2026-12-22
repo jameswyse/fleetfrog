@@ -1,4 +1,4 @@
-import { Effect, Schedule, Schema, Stream } from "effect";
+import { Effect, Function, Schedule, Schema, Stream } from "effect";
 import { Command, Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -37,6 +37,9 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
                 (a, b) => a.name.localeCompare(b.name) || a.projectId.localeCompare(b.projectId),
               ),
             },
+        ),
+        Stream.mapAccum(Function.constant<Snapshot | null>(null), (last, snapshot) =>
+          snapshot === null && last !== null ? [last, []] : [snapshot, [snapshot]],
         ),
       );
     }),

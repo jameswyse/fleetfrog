@@ -279,8 +279,7 @@ export const GroupEditor = Html.component({
                                 .class("size-4 shrink-0 accent-accent"),
                               memberArt(h, member),
                               h.span
-                                .attr("title", member.name)
-                                .class("min-w-0 flex-1 truncate font-medium")
+                                .class("min-w-0 flex-1 font-medium wrap-anywhere")
                                 .children(member.name),
                               current !== undefined &&
                                 current.id !== group?.id &&
