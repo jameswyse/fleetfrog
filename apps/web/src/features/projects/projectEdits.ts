@@ -88,13 +88,12 @@ export function nextLink(projectId: string, keys: readonly string[]) {
 }
 
 export function directoryFailure(
-  { page, pending, visit }: Model,
+  { page, pending }: Model,
   error: ClientError,
   receipt?: ProjectReceipt,
 ) {
   const conflict = error._tag === "Conflict";
   const changed = "The icon or group changed. Reopen the project to check the latest details.";
-  const retry = { visit: visit + 1 };
 
   if (
     receipt &&
@@ -108,7 +107,6 @@ export function directoryFailure(
       : "The icon and group may not have saved. Check them and try again.";
 
     return {
-      ...retry,
       page:
         page._tag === "Create"
           ? Page.Create({ ...page, created: { name, receipt } })
@@ -131,7 +129,6 @@ export function directoryFailure(
       : "Couldn’t confirm this change. Reload to check whether it was saved.";
 
   return {
-    ...retry,
     page: page._tag === "Details" ? Page.Details({ ...page, originalAppearance: null }) : page,
     edit: Edit.Problem({ text }),
   };

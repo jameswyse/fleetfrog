@@ -136,11 +136,10 @@ export const UsageView = Html.component({
     saved: SaveState,
   }),
   message: Message,
-  restore: false,
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
-    projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner, visit: 0 }) },
+    projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
     usage: {
       query: ReadUsage,
       args: ({ props: { owner, route } }) => ({

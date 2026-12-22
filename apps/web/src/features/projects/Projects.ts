@@ -42,7 +42,6 @@ import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 const initial = {
   ...closed,
-  visit: 0,
   managing: false,
 };
 
@@ -94,17 +93,11 @@ export const Projects = Html.component({
   props: Schema.Struct({ owner: Schema.String, route: ProjectsRoute }),
   model: Model,
   message: Message,
-  restore: false,
   queries: {
     projects: {
       query: LiveProjects,
       args: ({ model, props }) =>
-        model.edit._tag === "Denied"
-          ? undefined
-          : {
-              owner: props.owner,
-              visit: model.visit,
-            },
+        model.edit._tag === "Denied" ? undefined : { owner: props.owner },
       onChange: () => Message.Received(),
     },
   },
@@ -316,7 +309,6 @@ export const Projects = Html.component({
         return showsElsewhere($.model, namedProject(route))
           ? $.evolve({
               ...closed,
-              visit: $.model.visit + 1,
               edit: Edit.Problem({ text: forgottenEdit }),
             }).run(focusStatus)
           : $.evolve(directoryFailure($.model, error, receipt)).run(focusStatus);
@@ -324,7 +316,6 @@ export const Projects = Html.component({
       SavedDirectory: ($, { revision, receipt }) => {
         const creating = $.model.page._tag === "Create";
         const current = snapshotOf($.queries.projects);
-        const visit = $.model.visit + 1;
 
         if (
           receipt &&
@@ -334,7 +325,6 @@ export const Projects = Html.component({
         ) {
           return $.evolve({
             ...closed,
-            visit,
             page: creating ? $.model.page : Page.Browse(),
             edit: Edit.Waiting({ receipt, directoryRevision: revision }),
           }).run(creating ? focusStatus : focusProject);
@@ -344,7 +334,6 @@ export const Projects = Html.component({
 
         return $.evolve({
           ...closed,
-          visit,
           target: created,
           edit:
             current && current.directory.revision >= revision

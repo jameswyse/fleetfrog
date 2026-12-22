@@ -31,7 +31,7 @@ export const LimitsStrip = Html.component({
     fleet: fleetQuery,
     now: { query: Now, args: () => ({}) },
     limits: { query: ReadLimits, args: ({ props: { owner } }) => ({ owner }) },
-    projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner, visit: 0 }) },
+    projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
   },
 })
   .make({

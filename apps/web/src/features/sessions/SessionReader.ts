@@ -150,9 +150,8 @@ export const SessionReader = Html.component({
     notice: Schema.String,
   }),
   message: Message,
-  restore: false,
   queries: {
-    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner, visit: 0 }) },
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     sessions: {
       query: ListSessions,

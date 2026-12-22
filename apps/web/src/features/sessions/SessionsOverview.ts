@@ -163,9 +163,8 @@ export const SessionsOverview = Html.component({
   }),
   message: Message,
   events: Events,
-  restore: false,
   queries: {
-    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner, visit: 0 }) },
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     typed: { query: TypedText, debounce: "250 millis", args: ({ props }) => typedArgs(props) },

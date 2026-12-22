@@ -12,7 +12,7 @@ import { nextLink } from "./projectEdits.ts";
 import type { OwnerConnection } from "#/rpc/OwnerClient.ts";
 
 export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
-  args: { owner: Schema.String, visit: Schema.Int },
+  args: { owner: Schema.String },
   success: Schema.NullOr(Snapshot),
   error: Denied,
   idleTimeToLive: 0,
