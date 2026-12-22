@@ -14,6 +14,7 @@ export interface ModelResponse {
   readonly cacheWriteHour: number;
   readonly output: number;
   readonly reasoning: number | null;
+  readonly reports: readonly number[];
 }
 
 type ClaudeCounts = NonNullable<Usage["claude"]>;
@@ -25,14 +26,18 @@ function highest(left: number | null, right: number | null) {
 function claudeResponses(reports: readonly Usage[]) {
   const merged = new Map<
     string,
-    { report: Pick<ModelResponse, "at" | "model" | "speed">; counts: ClaudeCounts; reports: number }
+    {
+      report: Pick<ModelResponse, "at" | "model" | "speed">;
+      counts: ClaudeCounts;
+      reports: readonly number[];
+    }
   >();
 
-  let unusable = 0;
+  const unusable: number[] = [];
 
-  for (const { at, model, speed = null, request, claude } of reports) {
+  for (const [index, { at, model, speed = null, request, claude }] of reports.entries()) {
     if (!claude || (claude.message === null && request === null)) {
-      unusable++;
+      unusable.push(index);
       continue;
     }
 
@@ -61,7 +66,7 @@ function claudeResponses(reports: readonly Usage[]) {
             reasoning: highest(claude.reasoning, prior.counts.reasoning),
           }
         : claude,
-      reports: (prior?.reports ?? 0) + 1,
+      reports: [...(prior?.reports ?? []), index],
     });
   }
 
@@ -72,7 +77,7 @@ function claudeResponses(reports: readonly Usage[]) {
     const cacheWrite = counts.cacheWrite ?? 0;
 
     if (uncached === null || output === null) {
-      unusable += merges;
+      unusable.push(...merges);
       continue;
     }
 
@@ -92,6 +97,7 @@ function claudeResponses(reports: readonly Usage[]) {
       cacheWriteHour: Math.min(cacheWrite, counts.cacheWriteHour ?? 0),
       output,
       reasoning,
+      reports: merges,
     });
   }
 
@@ -119,12 +125,12 @@ function chargeFor({ last, total }: { last: Counts | null; total: Counts }, prio
 function codexResponses(reports: readonly Usage[]) {
   const responses: ModelResponse[] = [];
   const seen = new Set<string>();
+  const unusable: number[] = [];
   let prior: Counts | null = null;
-  let unusable = 0;
 
-  for (const { at, model, speed = null, turn, last, total } of reports) {
+  for (const [index, { at, model, speed = null, turn, last, total }] of reports.entries()) {
     if (total === null) {
-      unusable++;
+      unusable.push(index);
       continue;
     }
 
@@ -160,6 +166,7 @@ function codexResponses(reports: readonly Usage[]) {
       cacheWriteHour: 0,
       output: charge.output,
       reasoning: charge.reasoning,
+      reports: [index],
     });
   }
 
@@ -191,6 +198,6 @@ export function sessionTokens(reports: readonly Usage[]) {
 
   return {
     reported: responses.length > 0,
-    usage: { input, output, cached, reasoning, unresolved: unusable },
+    usage: { input, output, cached, reasoning, unresolved: unusable.length },
   };
 }

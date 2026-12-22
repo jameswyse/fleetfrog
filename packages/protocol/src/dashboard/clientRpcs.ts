@@ -6,6 +6,8 @@ import {
   ConversationPage,
   EventBody,
   HistoryRead,
+  PromptSteps,
+  PromptTotals,
   SearchResults,
   SessionCounts,
   SessionList,
@@ -223,6 +225,14 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Event", {
     payload: HistoryRead.Event,
     success: EventBody,
+  }),
+  Rpc.make("PromptTotals", {
+    payload: HistoryRead.PromptTotals,
+    success: PromptTotals,
+  }),
+  Rpc.make("PromptSteps", {
+    payload: HistoryRead.PromptSteps,
+    success: PromptSteps,
   }),
   Rpc.make("Search", {
     payload: HistoryRead.Search,

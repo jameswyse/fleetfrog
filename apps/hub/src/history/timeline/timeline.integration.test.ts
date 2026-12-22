@@ -1,0 +1,411 @@
+import { Array, Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { sessionLibrary } from "../testSessions.ts";
+
+import type { Schema } from "effect";
+
+const model = "gpt-6.2-sol";
+const time = (clock: string) => `2026-09-01T${clock}.000Z`;
+const ask = (at: string, body: string) => ({ kind: "user", at: time(at), body });
+const say = (at: string, body: string) => ({ kind: "assistant", at: time(at), model, body });
+
+const call = (at: string, id: string, command: string) => ({
+  kind: "call",
+  at: time(at),
+  model,
+  call: id,
+  name: "shell",
+  body: JSON.stringify({ command }),
+});
+
+const result = (at: string, id: string, body = "done") => ({
+  kind: "result",
+  at: time(at),
+  call: id,
+  body,
+});
+
+const tokenMeter = () => {
+  let total = { input: 0, output: 0, cached: 0, reasoning: 0 };
+
+  return (at: string, turn: string, input: number, output: number) => {
+    const last = { input, output, cached: 0, reasoning: 0 };
+    total = { ...total, input: total.input + input, output: total.output + output };
+
+    return { kind: "usage", at: time(at), model, turn, request: null, last, total };
+  };
+};
+
+const block = (at: string, message: string, output: number) => ({
+  kind: "usage",
+  at: time(at),
+  model: "claude-opus-5-6",
+  request: `request-${message}`,
+  claude: { message, uncached: 100, cached: 50, cacheWrite: 0, output, reasoning: null },
+  last: null,
+  total: null,
+});
+
+const unnamedBlock = (at: string) => ({
+  ...block(at, "", 5),
+  request: null,
+  claude: { ...block(at, "", 5).claude, message: null },
+});
+
+const openRecording = Effect.fnUntraced(function* (events: readonly Schema.JsonObject[]) {
+  const hub = yield* sessionLibrary;
+  const [session] = yield* hub.record([{ at: time("10:00:00"), events }]);
+  yield* hub.usageCounter.countStale;
+
+  return { ...hub, session, client: hub.reader.client };
+});
+
+test(
+  "a prompt's steps time each reply from the step before it and each tool from its call",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const spent = tokenMeter();
+
+      const { client, session } = yield* openRecording([
+        ask("10:00:10", "Which pump?"),
+        say("10:00:14", "I'll **look**."),
+        call("10:00:15", "one", "ls pond"),
+        call("10:00:15", "two", "pnpm test"),
+        result("10:00:18", "one"),
+        result("10:00:45", "two", "Exit code 2\nleaking"),
+        spent("10:00:45", "first", 1000, 100),
+        say("10:00:52", "The blue one."),
+        spent("10:00:52", "second", 1200, 20),
+      ]);
+
+      const { startedAt, runs } = yield* client("PromptSteps", { session, at: 1 });
+      const [run] = runs;
+
+      assert.equal(startedAt, time("10:00:10"));
+      assert.equal(runs.length, 1);
+      assert.match(run, { session, ordinal: 1, parent: null, start: 0, end: 42_000 });
+      assert.match(run.steps, [
+        {
+          kind: "reply",
+          ordinal: 2,
+          texts: [2],
+          excerpt: "I'll look.",
+          model,
+          start: 0,
+          end: 5000,
+          tokens: { input: 1000, cached: 0, output: 100 },
+        },
+        { kind: "tool", ordinal: 3, result: 5, summary: "ls pond", start: 5000, end: 8000 },
+        {
+          kind: "tool",
+          ordinal: 4,
+          result: 6,
+          summary: "pnpm test",
+          start: 5000,
+          end: 35_000,
+          failure: { exitCode: 2 },
+        },
+        { kind: "reply", ordinal: 8, texts: [8], start: 35_000, end: 42_000 },
+      ]);
+      assert.equal(run.steps.length, 4);
+    }),
+  ),
+);
+
+test(
+  "the blocks of one message are one reply even when a result lands between them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording([
+        ask("10:00:00", "Which pump?"),
+        { kind: "gap", at: time("10:00:03") },
+        block("10:00:03", "one", 5),
+        say("10:00:04", "Both."),
+        block("10:00:04", "one", 9),
+        call("10:00:05", "a", "ls"),
+        block("10:00:05", "one", 12),
+        result("10:00:06", "a"),
+        call("10:00:07", "b", "pwd"),
+        block("10:00:07", "one", 40),
+        result("10:00:09", "b"),
+        block("10:00:12", "two", 7),
+        ask("10:05:00", "And the valve?"),
+        say("10:05:04", "The red one."),
+        block("10:05:04", "three", 900),
+        unnamedBlock("10:05:05"),
+      ]);
+
+      const first = yield* client("PromptSteps", { session, at: 1 });
+      const { runs } = first;
+
+      assert.match(
+        runs[0].steps.map(({ kind, start, end }) => [kind, start, end]),
+        [
+          ["reply", 0, 7000],
+          ["tool", 5000, 6000],
+          ["tool", 7000, 9000],
+          ["reply", 9000, 12_000],
+        ],
+      );
+      assert.match(runs[0].steps[0], {
+        texts: [4],
+        tokens: { input: 150, cached: 50, output: 40 },
+      });
+
+      const totals = yield* client("PromptTotals", { session });
+      const valve = yield* client("PromptSteps", { session, at: 14 });
+
+      assert.match(totals, [
+        { ordinal: 1, cost: { complete: true } },
+        { ordinal: 13, cost: { complete: false } },
+      ]);
+      assert.match(valve.runs[0].cost, { complete: false });
+
+      for (const [index, { runs: steps }] of [first, valve].entries()) {
+        assert.close(steps[0].cost?.known ?? 0, totals[index]?.cost?.known ?? 1, 1e-9);
+      }
+    }),
+  ),
+);
+
+test(
+  "a time that is missing or runs backwards is unknown",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording([
+        ask("10:00:10", "Which pump?"),
+        { ...say("10:00:12", "This one."), at: null },
+        call("10:00:20", "back", "ls"),
+        result("10:00:18", "back"),
+        call("10:00:21", "never", "sleep 1"),
+        call("10:00:05", "early", "pwd"),
+        result("10:00:22", "early"),
+      ]);
+
+      const { runs } = yield* client("PromptSteps", { session, at: 1 });
+
+      assert.match(
+        runs[0].steps.map(({ kind, start, end }) => [kind, start, end]),
+        [
+          ["reply", 0, 11_000],
+          ["tool", 10_000, null],
+          ["tool", 11_000, null],
+          ["tool", null, 12_000],
+        ],
+      );
+    }),
+  ),
+);
+
+test(
+  "prompt totals add up to the session's cost, with each subagent under the prompt that was running",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+      const spent = tokenMeter();
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            say("10:00:02", "Warming up."),
+            spent("10:00:02", "warm", 100, 10),
+            ask("10:01:00", "Fix the pump"),
+            call("10:01:05", "spawn", "spawn"),
+            result("10:01:06", "spawn"),
+            spent("10:01:06", "first", 1000, 100),
+            ask("10:05:00", "And the valve"),
+            say("10:05:10", "Done."),
+            spent("10:05:10", "second", 3000, 300),
+            ask("10:09:00", "Thanks"),
+          ],
+        },
+      ]);
+
+      const helperSpent = tokenMeter();
+
+      const [helper] = yield* hub.record([
+        {
+          at: time("10:01:06"),
+          parent,
+          events: [
+            ask("10:01:06", "Check the seal"),
+            say("10:03:00", "Sealed."),
+            helperSpent("10:03:00", "helper-1", 500, 50),
+            ask("10:05:03", "Check it again"),
+            say("10:06:00", "Still sealed."),
+            helperSpent("10:06:00", "helper-2", 700, 70),
+          ],
+        },
+      ]);
+
+      const [nested] = yield* hub.record([
+        {
+          at: time("10:02:00"),
+          parent: helper,
+          events: [say("10:07:30", "Measured."), tokenMeter()("10:07:30", "nested", 900, 90)],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const { cost } = yield* client("Outline", { session: parent });
+      const totals = yield* client("PromptTotals", { session: parent });
+
+      assert(cost);
+      assert.deepEqual(
+        totals.map(({ ordinal, duration }) => [ordinal, duration]),
+        [
+          [0, 2000],
+          [3, 390_000],
+          [7, 60_000],
+          [10, null],
+        ],
+      );
+      assert(totals.every(({ cost: part }) => part?.complete !== false));
+      assert.close(
+        totals.reduce((sum, { cost: part }) => sum + (part?.known ?? 0), 0),
+        cost.known,
+        1e-9,
+      );
+
+      const steps = yield* Effect.forEach(totals, ({ ordinal }) =>
+        client("PromptSteps", { session: parent, at: ordinal }),
+      );
+
+      assert.deepEqual(
+        steps.map(({ runs }) => runs.map((run) => [run.session, run.ordinal, run.parent])),
+        [
+          [[parent, 0, null]],
+          [
+            [parent, 3, null],
+            [helper, 1, 0],
+            [nested, 0, 1],
+          ],
+          [
+            [parent, 7, null],
+            [helper, 4, 0],
+          ],
+          [[parent, 10, null]],
+        ],
+      );
+
+      for (const [index, { runs }] of steps.entries()) {
+        const total = totals[index];
+        assert(total);
+        assert.close(runs[0].cost?.known ?? 0, total.cost?.known ?? 0, 1e-9);
+        assert.equal(runs[0].end, total.duration);
+      }
+    }),
+  ),
+);
+
+test(
+  "a subagent that starts with a copy of its parent's history shows only its own work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+      const spent = tokenMeter();
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Fix the pump"),
+            say("10:00:09", "Looking."),
+            spent("10:00:09", "first", 1000, 100),
+            call("10:00:20", "spawn", "spawn"),
+            result("10:00:21", "spawn"),
+            spent("10:00:21", "second", 2000, 200),
+          ],
+        },
+      ]);
+
+      const forkSpent = tokenMeter();
+
+      const [fork] = yield* hub.record([
+        {
+          at: time("10:00:20"),
+          parent,
+          events: [
+            ask("10:00:20", "Fix the pump"),
+            say("10:00:20", "Looking."),
+            forkSpent("10:00:20", "first", 1000, 100),
+            { kind: "developer", at: time("10:00:20"), body: "You are a helper." },
+            say("10:00:40", "Sealed."),
+            forkSpent("10:00:40", "own", 1500, 150),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const { runs } = yield* client("PromptSteps", { session: parent, at: 1 });
+
+      assert.match(
+        runs.map((run) => [run.session, run.ordinal, run.start, run.end, run.steps.length]),
+        [
+          [parent, 1, 0, 40_000, 3],
+          [fork, 4, 20_000, 40_000, 1],
+        ],
+      );
+
+      const alone = yield* client("PromptSteps", { session: fork, at: 1 });
+
+      assert.match(
+        alone.runs[0].steps.map((step) => step.kind === "reply" && step.cost === "elsewhere"),
+        [true, false],
+      );
+    }),
+  ),
+);
+
+test(
+  "a session without prompts is one stretch of work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording([
+        say("10:00:09", "Sealed."),
+        tokenMeter()("10:00:09", "one", 1000, 100),
+      ]);
+
+      assert.match(yield* client("PromptTotals", { session }), [{ ordinal: 0, duration: 9000 }]);
+      assert.match((yield* client("PromptSteps", { session, at: 0 })).runs[0].steps, [
+        { kind: "reply", start: 0, end: 9000 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a timeline leaves out subagents the reader can't open",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+      const work = [ask("10:00:00", "Fix the pump"), say("10:00:09", "Sealed.")];
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events: work }]);
+
+      const [hidden] = yield* hub.record([
+        { at: time("10:00:00"), parent, project: hub.otherProject, events: work },
+      ]);
+
+      const sessions = client("PromptSteps", { session: parent, at: 1 }).pipe(
+        Effect.map(({ runs }) => Array.map(runs, (run) => run.session)),
+      );
+
+      assert.deepEqual(yield* sessions, [parent, hidden]);
+      yield* hub.limitReader([hub.project]);
+      assert.deepEqual(yield* sessions, [parent]);
+      assert.equal(
+        (yield* Effect.flip(client("PromptTotals", { session: hidden })))._tag,
+        "Denied",
+      );
+    }),
+  ),
+);

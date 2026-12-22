@@ -117,7 +117,7 @@ test("Claude's blocks for one response count once at their highest", () => {
     claude("message-1", { uncached: 3, output: 2, advisor: 0 }, { model: "swift" }),
   ]);
 
-  assert.equal(unusable, 0);
+  assert.deepEqual(unusable, []);
   assert.match(responses, [
     { model: "heron", input: 10, cacheRead: 6, cacheWrite: 2, output: 40, reasoning: 8 },
     { model: "swift", input: 3, cacheRead: null, output: 2, reasoning: null },

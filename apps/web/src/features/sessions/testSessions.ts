@@ -17,8 +17,11 @@ import { usageCosting } from "../usage/testUsage.ts";
 import type {
   ConversationEntry,
   ListedSession,
+  PromptSteps,
+  ReplyStep,
   SessionMatches,
   SessionOutline,
+  ToolStep,
 } from "@fleetfrog/protocol/domain/history";
 
 export const orchard = "f036d74d-b741-4c46-a7ea-cf941322049a";
@@ -107,6 +110,57 @@ function outline(session: ListedSession): SessionOutline {
     subagents: [],
   };
 }
+
+const span = (start: number, end: number) => ({ start: start * 1000, end: end * 1000 });
+
+const replied = (ordinal: number, start: number, end: number, excerpt: string): ReplyStep => ({
+  kind: "reply",
+  ordinal,
+  ...span(start, end),
+  texts: [ordinal],
+  excerpt,
+  model: "claude-opus-5-6",
+  tokens: { input: 1000, cached: 800, output: 50 },
+  cost: 0.25,
+});
+
+const ran = (ordinal: number, start: number, end: number, summary: string): ToolStep => ({
+  kind: "tool",
+  ordinal,
+  ...span(start, end),
+  result: ordinal + 1,
+  name: "Bash",
+  summary,
+  failure: null,
+});
+
+export const timeline: PromptSteps = {
+  startedAt: "2026-09-01T03:00:00.000Z",
+  runs: [
+    {
+      session: pumpSession,
+      ordinal: 500,
+      parent: null,
+      title: "Which pump suits the orchard?",
+      ...span(0, 100),
+      cost: { known: 1.5, complete: true },
+      steps: [
+        replied(503, 0, 10, "Ordering the valves."),
+        { ...ran(504, 10, 30, "order valves"), failure: { exitCode: 2 } },
+        replied(520, 80, 100, "Ordered."),
+      ],
+    },
+    {
+      session: lidSession,
+      ordinal: 1,
+      parent: 0,
+      title: "Compare the suppliers",
+      ...span(30, 80),
+      cost: { known: 1, complete: true },
+      steps: [replied(2, 30, 40, "Comparing."), ran(3, 40, 80, "open catalogue")],
+    },
+  ],
+};
 
 const unexpected = () => Effect.die("Unexpected request");
 
@@ -278,6 +332,13 @@ export const testSessionHub = Effect.gen(function* () {
             : { kind: "result", body: `Sent. Order 81 from event ${ordinal}`, length: 32 },
         ),
       ),
+      PromptTotals: answer("PromptTotals", ({ session }) =>
+        Effect.as(open(session), [
+          { ordinal: 0, duration: 42_000, cost: { known: 0.5, complete: true } },
+          { ordinal: 500, duration: 100_000, cost: { known: 1.5, complete: true } },
+        ]),
+      ),
+      PromptSteps: answer("PromptSteps", ({ session }) => Effect.as(open(session), timeline)),
       Search: unexpected,
       SessionMatches: answer("SessionMatches", ({ session }) =>
         Effect.andThen(open(session), Ref.get(matches)),

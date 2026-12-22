@@ -98,6 +98,10 @@ export function promptExcerpt(body: string) {
   return excerpt(sample(withoutSetup(body)));
 }
 
+export function replyExcerpt(body: string) {
+  return excerpt(markdownText(sample(body)));
+}
+
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 export function readTime(at: string | null) {
@@ -126,9 +130,7 @@ export function summarise(before: SessionSummary, events: readonly Event[]): Ses
   }
 
   const reply = Array.findLast(events, (event) =>
-    event.kind === "assistant"
-      ? Option.fromNullOr(excerpt(markdownText(sample(event.body))))
-      : Option.none(),
+    event.kind === "assistant" ? Option.fromNullOr(replyExcerpt(event.body)) : Option.none(),
   );
 
   return {

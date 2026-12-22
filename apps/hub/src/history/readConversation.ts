@@ -12,6 +12,7 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 
 import { sessionCost } from "../usage/sessionCost.ts";
+import { callSummary } from "./callSummary.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { isoTime, sessionHeader } from "./sessionHeader.ts";
 import { excerptLength, promptExcerpt, readTime } from "./sessionSummary.ts";
@@ -25,22 +26,9 @@ import type { HistoryReader } from "./visibleHistory.ts";
 
 const entriesPerPage = 200;
 const maxPageBytes = 1024 * 1024;
-const summaryLength = 160;
 
 const setupOpening = "^\\s*(<|# AGENTS)";
 const promptSample = 8 * excerptLength;
-
-const summaryArguments = [
-  "command",
-  "cmd",
-  "file_path",
-  "notebook_path",
-  "pattern",
-  "query",
-  "url",
-  "path",
-  "description",
-];
 
 const { repository, startedAt, activeAt, folder, title, reply, subagent, parent } =
   SessionOutline.fields.session.fields;
@@ -128,19 +116,6 @@ export const readOutline = Effect.fnUntraced(function* (
     subagents,
   };
 });
-
-function callSummary(sql: SqlClient.SqlClient) {
-  return sql`(select left(btrim(regexp_replace(left(coalesce((
-        select value from unnest(${summaryArguments}::text[]) with ordinality listed(name,position)
-        cross join lateral (select case jsonb_typeof(input->name)
-          when 'string' then input->>name
-          when 'array' then (select string_agg(word,' ') from jsonb_array_elements_text(input->name) word)
-          end as value) argument
-        where value ~ '[^[:space:]]' order by position limit 1
-      ),e.body),4096),'[[:space:]]+',' ','g')),${summaryLength}::integer)
-    from (select case when octet_length(e.body)<=1048576 and pg_input_is_valid(e.body,'jsonb')
-      then case when jsonb_typeof(e.body::jsonb)='object' then e.body::jsonb end end as input offset 0) arguments)`;
-}
 
 export const readConversation = Effect.fnUntraced(function* (
   reader: HistoryReader,
