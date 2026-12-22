@@ -5,11 +5,12 @@ import { DemoFleet } from "./demoFleet.ts";
 import { seedProjects } from "./seedProjects.ts";
 import { seedSessions } from "./seedSessions.ts";
 
+export const DemoProjects = Layer.effectDiscard(DemoFleet.use(({ world }) => seedProjects(world)));
+
 export const DemoWork = Layer.effectDiscard(
   Effect.gen(function* () {
     const { world, machineIds } = yield* DemoFleet;
 
-    yield* seedProjects(world);
     yield* seedSessions({ world, machineIds });
     yield* UsageCounter.use(({ countStale }) => countStale);
 
@@ -17,4 +18,4 @@ export const DemoWork = Layer.effectDiscard(
       "Demo mode: the dashboard shows simulated machines, and nothing is saved when the hub stops",
     );
   }),
-);
+).pipe(Layer.provide(DemoProjects));
