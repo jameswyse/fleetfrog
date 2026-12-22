@@ -3,4 +3,4 @@
 "@fleetfrog/web": patch
 ---
 
-Send open dashboards only the machines and working copies that changed, instead of the whole fleet after every update.
+Keep large fleets fast. The hub reads again only the machine that reported something new, and sends open dashboards only what changed.
