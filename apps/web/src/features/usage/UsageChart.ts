@@ -238,7 +238,7 @@ export function UsageChart<M>(
             ),
           timeAxis(h, slots),
         ),
-      h.div.class("min-h-23 md:min-h-17 xl:min-h-11").children(
+      h.div.class("min-h-23 md:min-h-17 lg:min-h-23 xl:min-h-11").children(
         by !== "day" &&
           h.ul
             .attr(
@@ -246,7 +246,7 @@ export function UsageChart<M>(
               `${measureLabels[measure]}, ${slot ? describeStart(slot.start) : describeDays(period)}`,
             )
             .class(
-              "grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8125rem] sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6",
+              "grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8125rem] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] sm:gap-x-6",
             )
             .children(
               series.map((item, index) =>
@@ -259,7 +259,7 @@ export function UsageChart<M>(
                       .class("size-2.5 shrink-0 rounded-xs " + seriesSwatch(item.color)),
                     h.span.class("truncate").children(seriesName(item, { by, names })),
                     h.span
-                      .class("ms-auto text-ink-muted tabular-nums")
+                      .class("ms-auto shrink-0 text-ink-muted tabular-nums")
                       .children(amounts[index] && amountText(measure, amounts[index], "compact")),
                   ),
               ),
