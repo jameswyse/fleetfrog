@@ -18,6 +18,8 @@ import { lockHistory } from "./lockHistory.ts";
 import { purgeSession } from "./manageHistory.ts";
 import {
   call,
+  claudeResponse,
+  withEarlierClaudeUsage,
   common,
   correction,
   folder,
@@ -523,6 +525,74 @@ test(
       assert.match(yield* reader.client("Session", { session: key.session }), {
         session: { machine: second, events: 3, project: garden },
       });
+    }),
+  ),
+);
+
+test(
+  "claiming an unchanged Claude session keeps the original collection date in Usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, machines, claude, reader } = hub;
+      const second = yield* secondMachine(hub);
+
+      yield* withEarlierClaudeUsage(hub);
+      yield* machines.remove(machineId);
+      assert.equal((yield* history.position(second, claude))._tag, "Position");
+      assert.match(
+        yield* reader.client("Usage", { ...usageRead, from: "2026-05-01", machine: second }),
+        {
+          total: { output: 5 },
+          claudeUsageMayBeIncompleteBefore: "2026-06-10",
+        },
+      );
+    }),
+  ),
+);
+
+test(
+  "claiming a hidden Claude session leaves the reader's own project cutoff unchanged",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, machines, claude, reader, project, owner, rpc } = hub;
+      const retired = yield* secondMachine(hub);
+      const hidden = { ...claude, session: randomUUID() };
+
+      yield* withEarlierClaudeUsage(hub);
+      yield* history.append(retired, {
+        ...hidden,
+        origin: pondOrigin,
+        position: hub.position,
+        target: 2,
+        pieces: [header, claudeResponse("hidden", "2026-03-28T10:00:00Z", 7)],
+      });
+      yield* hub.usageCounter.countStale;
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update claude_collection set observed_at='2026-04-10T10:00:00Z'
+          where machine=${retired}`,
+      ).pipe(Effect.provide(hub.database));
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project],
+        historyRead: true,
+        label: "Planner",
+      });
+
+      const report = reader.client("Usage", {
+        ...usageRead,
+        from: "2026-03-01",
+        machine: machineId,
+      });
+
+      const expected = { total: { output: 5 }, claudeUsageMayBeIncompleteBefore: "2026-06-10" };
+      assert.match(yield* report, expected);
+      yield* machines.remove(retired);
+      assert.equal((yield* history.position(machineId, hidden))._tag, "Position");
+      assert.match(yield* report, expected);
     }),
   ),
 );

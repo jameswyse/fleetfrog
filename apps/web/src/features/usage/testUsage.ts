@@ -41,5 +41,6 @@ export function usageCosting(
     ),
     topSessions: { cost: [], tokens: [] },
     uncounted: 0,
+    claudeUsageMayBeIncompleteBefore: null,
   };
 }

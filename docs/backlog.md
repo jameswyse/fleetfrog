@@ -62,7 +62,6 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Preserving on GitHub.** Push every branch of a checkout whose remote is gone to a new private repository, so it can be cloned again.
 - **Emptying the trash automatically.** Purge trashed checkouts after a set time, such as 30 days.
 - **Trash on another disk.** The trash lives in the home directory, so moving a checkout on another disk to the trash fails. A trash folder on each disk would need its own records.
-- **Restoring a branch's upstream.** A branch restored from the trash comes back without its upstream, because deleting it also removes its settings.
 
 ## Agent capabilities
 
@@ -85,6 +84,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Sessions
 
+- **Better titles and lineage for sessions.** Many sessions are subagents, or were started by another agent or app, so their titles are the first line of a machine-written prompt, such as `[T3 Code: the agent in T3 thread "…" sent this message, not the user.]`. The list should read like a list of work: a useful title for each session, the ones you started first, and the ones they started beneath them. Look at skipping wrappers that apps add to a prompt, using the titles Claude Code and Codex save for their own sessions, working out which session started another from what both files record, and hiding or grouping subagents by default. T3 Code has good titles for its own threads and a supported command line that lists them, but FleetFrog should read well without it, so treat any app's titles as an optional extra behind one small interface.
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
@@ -104,7 +104,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 - **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode signs every visitor in as the same admin, who can change settings, users and sign-in, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
 - **Visual regression tests.** Compare `pnpm screenshots` output against committed images in CI, so an unintended change to the Repos page shows up in review. Demo mode makes the page deterministic for the first 90 seconds, until the simulated fleet starts changing.
-- **More of the interface on the website.** The website still shows only the Repos page. Add the Projects, Sessions and Usage images from the README, and capture the Activity page.
+- **The Activity page in the screenshots.** The README and the website show Repos, Projects, Sessions and Usage. Capture Activity for them too.
 
 ## Website
 

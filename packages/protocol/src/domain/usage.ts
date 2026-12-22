@@ -92,6 +92,7 @@ export const UsageReport = Schema.Struct({
     tokens: Schema.Array(SessionUsage),
   }),
   uncounted: Count,
+  claudeUsageMayBeIncompleteBefore: Schema.NullOr(CalendarDay),
 });
 export type UsageReport = typeof UsageReport.Type;
 

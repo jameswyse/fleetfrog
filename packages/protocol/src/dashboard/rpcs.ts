@@ -250,7 +250,7 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("ReadMachineReadings", {
     payload: { machineId: MachineId, range: ReadingRange },
     success: MachineReadings,
-  }),
+  }).annotate(Access, "user"),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
     error: MachineNotFound,

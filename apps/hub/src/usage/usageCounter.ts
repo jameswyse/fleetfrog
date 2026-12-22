@@ -33,7 +33,7 @@ interface HeldResponse extends ModelResponse {
 }
 
 const sessionsPerRead = 100;
-const bucketMillis = 15 * 60 * 1000;
+export const bucketMillis = 15 * 60 * 1000;
 
 function heldResponses(session: string, responses: readonly ModelResponse[]) {
   const times = responses.map(({ at }) => readTime(at));
