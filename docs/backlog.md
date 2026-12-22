@@ -84,9 +84,6 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Sessions
 
-- **Better titles and lineage for sessions.** Many sessions are subagents, or were started by another agent or app, so their titles are the first line of a machine-written prompt, such as `[T3 Code: the agent in T3 thread "…" sent this message, not the user.]`. The list should read like a list of work: a useful title for each session, the ones you started first, and the ones they started beneath them. Look at skipping wrappers that apps add to a prompt, using the titles Claude Code and Codex save for their own sessions, working out which session started another from what both files record, and hiding or grouping subagents by default. T3 Code has good titles for its own threads and a supported command line that lists them, but FleetFrog should read well without it, so treat any app's titles as an optional extra behind one small interface.
-  - **Lineage is mostly there already.** A session that T3 Code's agents start names the sending thread in its first message, and the sender's own session usually records that thread's ID in a tool result. On one hub on 23/12/2026, matching the two placed 5,475 of 6,651 such sessions under the session that started them, and 16 IDs matched more than one session. Codex and Claude Code record the parents of their own subagents.
-- **Timeline of a session.** Beside the conversation, show each prompt as a tree of model replies, tool calls and subagents, with a bar for when each ran, how long it took and what it cost. The same view one level up shows a session and those it started. Each prompt needs its own scale, because the waits between prompts are often far longer than the work. In a sample of about 19,000 tool calls, every one had a start and a finish. The files don't record when a model reply starts, so its bar runs from the step before it, and a tool's time includes any wait for approval.
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
 - **OpenTelemetry.** Claude Code and Codex can export retries, approval waits and time to first response, but only after a settings change on each machine. Rely on the files agents already write, and accept telemetry only from people who already run it.
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
@@ -101,9 +98,8 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 - **Provider accounts.** Usage and billing from OpenAI, Anthropic, xAI and Fireworks, to compare the estimated cost with what was charged and to cover work done away from a paired machine. These report totals by day, key or model, so they can't all be tied to a session.
 - **Older Grok Build usage.** Grok Build, which replaced Cursor, records each session's models and tokens on the machine only since October 2026. Anything earlier is in the Cursor account.
-- **T3 Code.** Thread titles, and which thread started another, through its MCP server or command line. Never its database.
+- **T3 Code.** Its own thread titles, through its MCP server or command line. Never its database. FleetFrog should read well without it, so any app's titles are an optional extra behind one small interface.
 - **Jev.** Its API could label or summarise sessions, beside the uses under [Tidying with Jev](#tidying-with-jev).
-- **Asking FleetFrog from any agent.** Agents can already search and read past sessions through the CLI or its local MCP server. An MCP address on the hub itself would let Executor or a cloud agent connect once, with no install on each machine, under the same project access. An agent looking for earlier work should get a short answer that names the session and links to the right message, not a whole conversation.
 
 ## Networking and platforms
 

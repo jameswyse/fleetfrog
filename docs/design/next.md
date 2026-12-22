@@ -45,6 +45,8 @@ Small gaps in what already works, from the [backlog](../backlog.md) and from rev
 13. **One state for each form.** Done for the repository layout and the scanning intervals. Each kept its unsaved changes in several variables that every step had to keep in agreement.
 14. **Which report you're reading.** Done. After you chose another period or filter on Usage, the old figures stayed on screen as if they were the answer. They now dim until the new report arrives.
 15. **What was collected, and when.** Done. Settings counted the sessions collected from each machine and agent. It now shows the dates they cover too.
+16. **Machine charts for everyone.** Done in [#159](https://github.com/jameswyse/fleetfrog/pull/159). Only admins could load the readings behind a machine's chart. Everyone who can open the page can now.
+17. **Restored branches.** Done in [#154](https://github.com/jameswyse/fleetfrog/pull/154). A branch brought back after a cleanup lost its upstream and settings. It now gets both back.
 
 ## Agreed and under way
 
@@ -52,10 +54,12 @@ Decided on 23/12/2026. Each has its own pull request.
 
 - **Decisions and results.** Agents record a project's decisions and results as they work, and you confirm the results. The project opens on the ones still in force. See [how it works](outcomes.md).
 - **Repos by activity and usage.** A switch on the Repos page shows each cell's Git state, latest session or cost.
-- **Machine charts for everyone.** Only admins could load the readings behind a machine's chart. Everyone who can open the page will.
 - **Plan limits for agents.** An agent will be able to read how much of each Claude and Codex plan is used and choose a tool, if its client can read every project's sessions.
 - **Missing Claude usage.** Claude Code deletes sessions after 30 days, so totals that reach back before FleetFrog first collected are too low. Usage will say so.
 - **Two more agents.** Collect sessions and usage from the DeepSeek harness, then from Grok Build, which replaced Cursor. Both write conversations, models and token counts to files, as Codex and Claude Code do.
+- **Titles and nesting for sessions.** Many sessions were started by another agent or app, so their titles are the first line of a machine-written prompt. The list will read like a list of work: a useful title for each session, and the sessions it started beneath it. It works from the text FleetFrog already holds, without asking any other app. On one hub on 23/12/2026, that placed 5,475 of 6,651 such sessions under the session that started them.
+- **Asking FleetFrog from any agent.** The hub will have its own MCP address, so Executor or a cloud agent can connect once with no install on each machine. It uses the same tokens and project access as the command line. An agent looking for earlier work gets a short answer that names the session and links to the right message.
+- **Timeline of a session.** Beside the conversation, each prompt becomes a tree of model replies, tool calls and subagents, with a bar for when each ran, how long it took and what it cost. The files don't record when a reply starts, so its bar runs from the step before it, and a tool's time includes any wait for approval. It uses only what FleetFrog already collects.
 
 ## Decisions to make first
 
