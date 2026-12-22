@@ -164,33 +164,23 @@ pub fn without_credentials(remote: &str) -> String {
 mod tests {
     use super::*;
 
-    fn identity(remote: &str) -> Option<String> {
-        remote_identity(remote).map(|identity| identity.key())
+    #[derive(serde::Deserialize)]
+    struct Example {
+        remote: String,
+        key: Option<String>,
     }
 
     #[test]
     fn recognises_every_form_of_a_remote() {
-        let expected = Some("remote:github.com/acme/shop".to_string());
+        let examples: Vec<Example> = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/src/domain/repositoryIdentity.examples.json"
+        ))
+        .unwrap();
 
-        assert_eq!(identity("git@github.com:Acme/Shop.git"), expected);
-        assert_eq!(
-            identity("https://user:secret@GitHub.com/acme/shop/"),
-            expected
-        );
-        assert_eq!(identity("ssh://git@github.com/acme/shop.git"), expected);
-        assert_eq!(identity("github.com:acme/shop"), expected);
-        assert_eq!(
-            identity("https://gitlab.com/group/sub/project.git"),
-            Some("remote:gitlab.com/group/sub/project".into())
-        );
-        assert_eq!(identity("/srv/git/shop.git"), None);
-        assert_eq!(identity("file:///srv/git/shop.git"), None);
-        assert_eq!(identity("https://github.com/"), None);
-        assert_eq!(identity("https://github.com/a%zzb"), None);
-        assert_eq!(
-            identity("https://github.com/caf%C3%A9/x"),
-            Some("remote:github.com/café/x".into())
-        );
+        for Example { remote, key } in examples {
+            let identity = remote_identity(&remote).map(|identity| identity.key());
+            assert_eq!(identity, key, "{remote}");
+        }
     }
 
     #[test]
