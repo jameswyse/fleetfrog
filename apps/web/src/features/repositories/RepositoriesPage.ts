@@ -186,6 +186,12 @@ export const RepositoriesPage = Html.component({
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
       if (!state?.snapshot) {
+        if (state?.status === "Outdated") {
+          return EmptyState(h, "FleetFrog was updated", [
+            "Reload the page to see your repositories.",
+          ]);
+        }
+
         return state?.status === "Reconnecting"
           ? EmptyState(h, "Can't reach the hub", [
               "The dashboard will reconnect as soon as the hub is running again.",
