@@ -773,7 +773,6 @@ pub struct Cpu {
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 pub struct Versions {
-    pub node: Option<String>,
     pub git: Option<String>,
 }
 
