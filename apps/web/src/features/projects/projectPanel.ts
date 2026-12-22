@@ -1,11 +1,11 @@
 import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { groupIcon } from "../groups/groupIcon.ts";
+import { RecentSessions } from "../sessions/RecentSessions.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon as glyph } from "./directoryIcons.ts";
 import {
@@ -40,6 +40,7 @@ export function missingProject(h: Html.H<Message>) {
 
 export function projectPanel<UsageServices, EditorServices>(
   h: Html.H<Message>,
+  owner: string,
   model: Model,
   project: Project,
   snapshot: Snapshot,
@@ -111,21 +112,6 @@ export function projectPanel<UsageServices, EditorServices>(
         ),
         h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
           overview &&
-            h.a
-              .class(action + " inline-flex items-center")
-              .attr(
-                "href",
-                AppRoute.Sessions.href({
-                  search: { projects: [ProjectId.make(project.projectId)] },
-                }),
-              )
-              .children(
-                "Browse sessions",
-                h.span
-                  .class("sr-only")
-                  .children(" for " + projectName(snapshot, project.projectId)),
-              ),
-          overview &&
             h.button
               .class(action + " border border-line bg-surface text-ink")
               .disabled(blocked)
@@ -144,6 +130,19 @@ export function projectPanel<UsageServices, EditorServices>(
           managing &&
           h.code.class("basis-full text-xs text-ink-muted").children(project.projectId),
       ),
-    overview ? [children.links, children.usage] : children.editor,
+    overview
+      ? [
+          RecentSessions(h, {
+            key: "sessions-" + project.projectId,
+            props: {
+              owner,
+              project: ProjectId.make(project.projectId),
+              machines: snapshot.machines,
+            },
+          }),
+          children.links,
+          children.usage,
+        ]
+      : children.editor,
   );
 }

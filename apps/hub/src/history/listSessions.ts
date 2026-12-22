@@ -19,6 +19,7 @@ type Counts = HistoryRead["SessionCounts"];
 
 const sessionsPerPage = 50;
 const limit = sessionsPerPage + 1;
+const recentlyActive = 5;
 
 const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
 const decodeCounts = Schema.decodeUnknownEffect(SessionCounts);
@@ -37,6 +38,26 @@ function listed(
   ]);
 }
 
+const selectSessions = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  {
+    columns,
+    from,
+    order,
+    most,
+    match,
+  }: Record<"columns" | "from" | "order" | "match", Statement.Fragment> & { readonly most: number },
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`with page as (
+      select ${columns} from retained_history_sessions s ${from} order by ${order} limit ${most}
+    )
+    select s.session,s.project,s.tool,s.machine,s.events,s.events<s.target as incomplete,
+      s.prompts,${sessionHeader(sql, reader)} ${match}
+    from page s order by ${order}`.pipe(Effect.flatMap(decodeList));
+});
+
 const listSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   visible: Statement.Fragment,
@@ -46,13 +67,13 @@ const listSessions = Effect.fnUntraced(function* (
   const remaining = before ? startedAfter(sql, before, sql`false`) : sql`true`;
 
   const list = (columns: Statement.Fragment, matching: Statement.Fragment, match = sql``) =>
-    sql`with page as (
-      select ${columns} from retained_history_sessions s ${matching}
-      where ${visible} and ${remaining} order by ${newestFirst(sql)} limit ${limit}
-    )
-    select s.session,s.project,s.tool,s.machine,s.events,s.events<s.target as incomplete,
-      s.prompts,${sessionHeader(sql, reader)} ${match}
-    from page s order by ${newestFirst(sql)}`.pipe(Effect.flatMap(decodeList));
+    selectSessions(reader, {
+      columns,
+      from: sql`${matching} where ${visible} and ${remaining}`,
+      order: newestFirst(sql),
+      most: limit,
+      match,
+    });
 
   if (!text) {
     return yield* list(sql`s.*`, sql``);
@@ -100,6 +121,22 @@ export const readSessions = Effect.fnUntraced(function* (reader: HistoryReader, 
     sessions,
     before: last && found.length === limit ? `${last.startedAt ?? ""}/${last.session}` : null,
   };
+});
+
+export const readRecentSessions = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { project }: HistoryRead["RecentSessions"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const visible = yield* visibleHistory(reader, [project]);
+
+  return yield* selectSessions(reader, {
+    columns: sql`s.*`,
+    from: sql`where ${visible} and ${listed(sql, reader, { subagents: false })}`,
+    order: sql`s.active_at desc nulls last,s.session`,
+    most: recentlyActive,
+    match: sql``,
+  });
 });
 
 const countSessions = Effect.fnUntraced(function* (

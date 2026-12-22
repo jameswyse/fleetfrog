@@ -431,7 +431,7 @@ export const Projects = Html.component({
       return projectView(
         h,
         showsElsewhere(model, projectId) ? { ...model, page: Page.Browse() } : model,
-        { projectId, result: h.queries.projects },
+        { owner: h.props.owner, projectId, result: h.queries.projects },
         {
           overview: h.children.overview(),
           sidebar: h.children.sidebar(),

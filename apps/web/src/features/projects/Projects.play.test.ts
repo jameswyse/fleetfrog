@@ -795,7 +795,9 @@ test(
       );
 
       const reads = () =>
-        hub.requests.map(({ payload }) => Schema.decodeUnknownSync(UsageRead)(payload));
+        hub.requests
+          .filter(({ tag }) => tag === "Usage")
+          .map(({ payload }) => Schema.decodeUnknownSync(UsageRead)(payload));
 
       const { play, visit } = yield* openPage(hub.layer, AppRoute.Projects());
       const names = HtmlLocator.role("link", { name: /^(Orchard|Workshop)$/ });

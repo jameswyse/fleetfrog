@@ -65,9 +65,11 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
   h: Html.H<Message>,
   model: Model,
   {
+    owner,
     projectId,
     result,
   }: {
+    owner: string;
     projectId: string | null;
     result: AsyncResult.AsyncResult<Snapshot | null, unknown>;
   },
@@ -218,7 +220,7 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
           !dialog && feedback,
           project === undefined
             ? !locked(model) && missingProject(h)
-            : projectPanel(h, model, project, snapshot, children),
+            : projectPanel(h, owner, model, project, snapshot, children),
         ),
       editor,
     ],
