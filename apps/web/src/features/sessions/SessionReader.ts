@@ -412,6 +412,8 @@ export const SessionReader = Html.component({
       const more = loaded?.more ?? { _tag: "End" as const };
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
 
+      const project = projectLabel(h, projectOf(places, session.project));
+
       const facts = [
         `${agent} on ${machineName(places, session.machine)}`,
         from === null ? null : started.format(DateTime.toEpochMillis(from)),
@@ -525,7 +527,17 @@ export const SessionReader = Html.component({
                       "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
                     )
                     .children(
-                      projectLabel(h, projectOf(places, session.project)),
+                      session.project !== null && places.projects.has(session.project)
+                        ? h.a
+                            .attr(
+                              "href",
+                              AppRoute.Project.href({ params: { projectId: session.project } }),
+                            )
+                            .class(
+                              "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
+                            )
+                            .children(project)
+                        : project,
                       facts.map((fact) => h.span.key(fact).children(fact)),
                       session.incomplete && incompleteNote(h),
                     ),

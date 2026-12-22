@@ -11,7 +11,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { SessionsPage, SessionsPageRoute } from "./SessionsPage.ts";
-import { lidSession, pumpSession, testSessionHub } from "./testSessions.ts";
+import { lidSession, orchard, pumpSession, testSessionHub } from "./testSessions.ts";
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: SessionsPageRoute } });
 
@@ -334,6 +334,19 @@ test(
       const tags = hub.requests.slice(before).map(({ tag }) => tag);
       assert(tags.includes("Outline"));
       assert.equal(tags.includes("SessionCounts"), false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session links to its project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(reader());
+      assert.equal(
+        play.root.get(link(/^Orchard$/)).attrs?.href,
+        AppRoute.Project.href({ params: { projectId: orchard } }),
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
