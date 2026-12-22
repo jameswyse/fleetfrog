@@ -3,8 +3,6 @@ import { MarkdownParser } from "effect/ui/html";
 
 import type { Markdown } from "effect/ui/html";
 
-const cutOffLink = /\[([^\]]+)\]\([^()\s]*…$/;
-
 function inlineText(content: ReadonlyArray<Markdown.Inline>): string {
   return content
     .map((inline) =>
@@ -32,9 +30,20 @@ function blockText(blocks: ReadonlyArray<Markdown.Block>): string {
         CodeBlock: ({ value }) => value,
         Blockquote: ({ blocks: quoted }) => blockText(quoted),
         List: ({ startNumber, items }) =>
-          Option.match(startNumber, { onNone: () => "", onSome: (first) => `${first}. ` }) +
-          blockText(items.flatMap((item) => item.blocks)),
-        Table: () => "",
+          items
+            .map((item, index) => {
+              const marker = Option.match(startNumber, {
+                onNone: () => "•",
+                onSome: (first) => `${first + index}.`,
+              });
+
+              return `${marker} ${blockText(item.blocks)}`;
+            })
+            .join(" "),
+        Table: ({ headerRow, bodyRows }) =>
+          [headerRow, ...bodyRows]
+            .flatMap(({ cells }) => cells.map(({ content }) => inlineText(content)))
+            .join(" "),
         ThematicBreak: () => "",
         Island: () => "",
       }),
@@ -42,10 +51,6 @@ function blockText(blocks: ReadonlyArray<Markdown.Block>): string {
     .join(" ");
 }
 
-export function plainText(excerpt: string) {
-  const { document } = MarkdownParser.parseMarkdownLenient(excerpt.replace(cutOffLink, "$1…"), {
-    islands: {},
-  });
-
-  return blockText(document.blocks).trim();
+export function markdownText(source: string) {
+  return blockText(MarkdownParser.parseMarkdownLenient(source, { islands: {} }).document.blocks);
 }

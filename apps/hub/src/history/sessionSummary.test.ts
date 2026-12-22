@@ -48,6 +48,38 @@ test("a later batch keeps the first title and start and takes the latest reply",
   });
 });
 
+test("a reply is summarised as plain text, before it is shortened", () => {
+  const replies = {
+    "**Done.** `pump.ts` stops at the [high mark](https://example.test/mark_(old)).":
+      "Done. pump.ts stops at the high mark.",
+    "## Result\n\nKept `src/**/*.ts`.\n\n## Checks\n\n> Use *staging* and _preview_":
+      "Result Kept src/**/*.ts. Checks Use staging and preview",
+    "Closes #12, costs 2 ** 3 and names snake_case":
+      "Closes #12, costs 2 ** 3 and names snake_case",
+    "1. Drain the pond\n2. Feed the fish": "1. Drain the pond 2. Feed the fish",
+    "Changed:\n\n- The pump\n- The filter": "Changed: • The pump • The filter",
+    "| Pond | Fish |\n| --- | --- |\n| North | 12 |": "Pond Fish North 12",
+    "Is Map<string, Frog> a <div>?": "Is Map<string, Frog> a <div>?",
+    ["```ts\n" + "drain(pond);\n".repeat(200) + "```"]:
+      "drain(pond); ".repeat(12) + "drain(pond);…",
+    ["[" + "north pond ".repeat(20) + "](https://example.test/pond)"]:
+      "north pond ".repeat(16).trim() + "…",
+  };
+
+  assert.deepEqual(
+    Object.keys(replies).map(
+      (body) => summarise(empty, [{ ...common, kind: "assistant", body }]).reply,
+    ),
+    Object.values(replies),
+  );
+});
+
+test("a title keeps what the person typed", () => {
+  const typed = "Why does src/*/*.ts miss `pond.ts`, and is 2**3 + 4**5 right?";
+
+  assert.equal(summarise(empty, [user(typed)]).title, typed);
+});
+
 test("a long title ends after its last whole word and says it was shortened", () => {
   const titleOf = (prompt: string) => summarise(empty, [user(prompt)]).title;
   const words = "a".repeat(170);

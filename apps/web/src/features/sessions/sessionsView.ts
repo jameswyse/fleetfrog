@@ -5,7 +5,6 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { ungrouped, type GroupChoice, type GroupSelection } from "../overview/overviewSections.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
-import { plainText } from "./plainText.ts";
 import { startedBetween } from "./sessionDates.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
@@ -248,7 +247,7 @@ export function startOf({ startedAt }: Pick<ListedSession, "startedAt">) {
 }
 
 export function sessionTitle({ title }: Pick<ListedSession, "title">) {
-  return plainText(title ?? "") || "No opening prompt";
+  return title?.trim() || "No opening prompt";
 }
 
 export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Day) {

@@ -14,7 +14,6 @@ import {
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
-import { plainText } from "./plainText.ts";
 import {
   agentNames,
   instant,
@@ -42,7 +41,7 @@ export const sessionTableColumns = [
   { column: "started", label: "Started" },
 ] as const satisfies ReadonlyArray<OverviewColumn<SessionColumn>>;
 
-export const sessionNameWidth = "@machines:min-w-48 @machines:flex-1 ";
+export const sessionNameWidth = "@machines:min-w-48 @machines:grow @machines:basis-88 ";
 
 export const sessionColumnWidths = {
   project: "@machines:basis-40 ",
@@ -93,7 +92,7 @@ function detail<M>(
       );
   }
 
-  const summary = plainText(reply ?? "") || null;
+  const summary = reply?.trim() || null;
   const text = summary ?? folder;
 
   return h.span

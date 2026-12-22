@@ -12,7 +12,6 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/domain/history";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { plainText } from "./plainText.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { agentNames, instant, machineName, sessionTitle } from "./sessionsView.ts";
 
@@ -52,7 +51,7 @@ function recentRow(h: Html.H<never>, item: ListedSession, machines: ReadonlyMap<
           h.span
             .attr("dir", "auto")
             .class("truncate text-[13px] text-ink-muted")
-            .children(plainText(reply ?? "") || "No reply yet"),
+            .children(reply?.trim() || "No reply yet"),
         ),
         h.span
           .class(

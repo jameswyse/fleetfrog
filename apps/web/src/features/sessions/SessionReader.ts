@@ -19,7 +19,6 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { conversationEvent, conversationTurn, timeOf } from "./conversation.ts";
-import { plainText } from "./plainText.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
 import { SessionOptions } from "./SessionOptions.ts";
@@ -489,7 +488,7 @@ export const SessionReader = Html.component({
                             h.span
                               .attr("dir", "auto")
                               .class("line-clamp-2 min-w-0")
-                              .children(plainText(prompt)),
+                              .children(prompt.trim()),
                           ),
                       ),
                     ),
