@@ -27,7 +27,7 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { TailscaleRejected } from "./tailnetAccount.ts";
 
-export const sessionJson = HttpServerResponse.schemaJson(Schema.toCodecJson(Session));
+const sessionJson = HttpServerResponse.schemaJson(Schema.toCodecJson(Session));
 
 export function cookieOptions(request: HttpServerRequest.HttpServerRequest) {
   return {
@@ -95,7 +95,7 @@ export function authResponse<R>(
   );
 }
 
-export const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
+const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   const auth = yield* AuthSettingsStore;
   const preferences = yield* PreferencesStore;
   const repositoryLayouts = yield* RepositoryLayoutStore;
@@ -133,6 +133,10 @@ export const describeSession = Effect.fnUntraced(function* (userId: UserId | nul
   });
 });
 
+export const sessionResponse = Effect.fnUntraced(function* (userId: UserId | null) {
+  return yield* sessionJson(yield* describeSession(userId));
+});
+
 export const signedInResponse = Effect.fnUntraced(function* ({
   userId,
   token,
@@ -141,7 +145,7 @@ export const signedInResponse = Effect.fnUntraced(function* ({
   readonly token: string;
 }) {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const response = yield* sessionJson(yield* describeSession(userId));
+  const response = yield* sessionResponse(userId);
 
   return yield* HttpServerResponse.setCookie(response, sessionCookie, token, {
     ...cookieOptions(request),

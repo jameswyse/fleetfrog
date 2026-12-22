@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, Result } from "effect";
+import { Duration, Effect, Layer, Option, Result } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
@@ -43,7 +43,7 @@ const toProvider = Effect.fnUntraced(function* (request: OidcStart) {
   );
 });
 
-export const oidcStart = HttpRouter.add(
+const start = HttpRouter.add(
   "GET",
   "/auth/oidc/start",
   Effect.gen(function* () {
@@ -64,7 +64,7 @@ export const oidcStart = HttpRouter.add(
   }).pipe(authResponse),
 );
 
-export const oidcActivate = HttpRouter.add(
+const activate = HttpRouter.add(
   "POST",
   "/auth/oidc/activate",
   Effect.gen(function* () {
@@ -92,7 +92,7 @@ export const oidcActivate = HttpRouter.add(
   }).pipe(authResponse),
 );
 
-export const oidcCallback = HttpRouter.add(
+const callback = HttpRouter.add(
   "GET",
   "/auth/oidc/callback",
   Effect.gen(function* () {
@@ -145,3 +145,5 @@ export const oidcCallback = HttpRouter.add(
     });
   }).pipe(authResponse),
 );
+
+export const oidcRoutes = Layer.mergeAll(start, activate, callback);

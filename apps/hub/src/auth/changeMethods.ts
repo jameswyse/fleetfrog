@@ -10,10 +10,9 @@ import { HubConfig } from "../hubConfig.ts";
 import {
   authResponse,
   cookieOptions,
-  describeSession,
   forbidden,
   refuse,
-  sessionJson,
+  sessionResponse,
   signedInResponse,
 } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -75,7 +74,7 @@ export const changeMethods = HttpRouter.add(
       Effect.catchTag("NotSignedIn", () => Effect.succeed(false)),
     );
 
-    const current = describeSession(signedIn?.userId ?? null).pipe(Effect.flatMap(sessionJson));
+    const current = sessionResponse(signedIn?.userId ?? null);
 
     const turnOn = Effect.fnUntraced(function* <R>(
       method: keyof SignInSwitches,
@@ -187,7 +186,7 @@ export const changeMethods = HttpRouter.add(
         }
 
         return yield* HttpServerResponse.expireCookie(
-          yield* sessionJson(yield* describeSession(null)),
+          yield* sessionResponse(null),
           sessionCookie,
           cookieOptions(request),
         );

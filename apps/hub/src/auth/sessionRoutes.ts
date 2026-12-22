@@ -1,17 +1,11 @@
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
-import {
-  authResponse,
-  cookieOptions,
-  describeSession,
-  forbidden,
-  sessionJson,
-} from "./authResponse.ts";
+import { authResponse, cookieOptions, forbidden, sessionResponse } from "./authResponse.ts";
 import { DashboardSessions, sessionCookie } from "./dashboardSessions.ts";
 
-export const session = HttpRouter.add(
+const session = HttpRouter.add(
   "GET",
   "/auth/session",
   Effect.gen(function* () {
@@ -22,9 +16,7 @@ export const session = HttpRouter.add(
       .viewer(request.headers)
       .pipe(Effect.catchTag("NotSignedIn", () => Effect.succeed(null)));
 
-    const response = yield* sessionJson(
-      yield* describeSession(viewer?._tag === "SignedIn" ? viewer.userId : null),
-    );
+    const response = yield* sessionResponse(viewer?._tag === "SignedIn" ? viewer.userId : null);
 
     if (viewer?._tag === "SignedIn") {
       yield* sessions.extend(viewer.sessionHash);
@@ -34,7 +26,7 @@ export const session = HttpRouter.add(
   }).pipe(authResponse),
 );
 
-export const logout = HttpRouter.add(
+const logout = HttpRouter.add(
   "POST",
   "/auth/logout",
   Effect.gen(function* () {
@@ -58,3 +50,5 @@ export const logout = HttpRouter.add(
     );
   }).pipe(authResponse),
 );
+
+export const sessionRoutes = Layer.mergeAll(session, logout);

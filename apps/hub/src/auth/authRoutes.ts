@@ -4,10 +4,10 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { imageRoute } from "../images/imageRoute.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { changeMethods } from "./changeMethods.ts";
-import { oidcActivate, oidcCallback, oidcStart } from "./oidcRoutes.ts";
+import { oidcRoutes } from "./oidcRoutes.ts";
 import { passwordSignIn } from "./passwordSignIn.ts";
 import { ProviderIconStore } from "./providerIconStore.ts";
-import { logout, session } from "./sessionRoutes.ts";
+import { sessionRoutes } from "./sessionRoutes.ts";
 import { tailscaleSignIn } from "./tailscaleSignIn.ts";
 import { UserStore } from "./userStore.ts";
 
@@ -38,14 +38,11 @@ const providerIcon = HttpRouter.add(
 );
 
 export const AuthRoutes = Layer.mergeAll(
-  session,
+  sessionRoutes,
   passwordSignIn,
-  logout,
   tailscaleSignIn,
   changeMethods,
-  oidcStart,
-  oidcActivate,
-  oidcCallback,
+  oidcRoutes,
   providerIcon,
   avatars,
 );
