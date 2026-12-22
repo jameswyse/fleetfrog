@@ -128,3 +128,30 @@ test("[deterministic] all dashboard sections load through their route", async ({
     await expect(screen.getByRole("heading", { name: heading, exact: true }).first()).toBeVisible();
   }
 });
+
+test("[deterministic] browser history keeps no machine or repository details from a page", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const kept: string[] = [];
+
+  for (const route of ["/settings/cleanup", "/cleanup/archive"]) {
+    await app.open(route);
+    await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
+    await screen
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name: /^Repos/ })
+      .click();
+    await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
+    await browser.back();
+    expect(new URL(await browser.url()).pathname).toBe(route);
+    const state = await browser.evaluate<string>("() => JSON.stringify(history.state)");
+
+    if (/E2E|clean-project/.test(state)) {
+      kept.push(route);
+    }
+  }
+
+  expect(kept).toEqual([]);
+});
