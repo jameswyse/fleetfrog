@@ -10,7 +10,8 @@ import type { Statement } from "effect/sql";
 type Sql = SqlClient.SqlClient;
 type Fragment = Statement.Fragment;
 
-const maxProbedEvents = 5000;
+const maxCountedEvents = 5000;
+const maxProbedEvents = 1000;
 const maxCollectedEvents = 50_000;
 const recentSessions = 500;
 
@@ -32,28 +33,24 @@ export function startedAfter(sql: Sql, before: string, sameSession: Fragment) {
     : sql`(s.started_at is null and ${next})`;
 }
 
-function everyMatch(sql: Sql, visible: Fragment, text: string) {
-  return sql`(with e as materialized (
-      select e.owner,e.session,e.ordinal from history_events e where ${containsText(sql, text)}
-    )
-    select session,e.ordinal from e join retained_history_sessions s using(owner,session)
-    where ${visible})`;
-}
-
-export const probeMatches = Effect.fnUntraced(function* (visible: Fragment, text: string) {
+const matchesUnder = Effect.fnUntraced(function* (most: number, visible: Fragment, text: string) {
   const sql = yield* SqlClient.SqlClient;
 
   const matches = yield* sql`select session,e.ordinal from history_events e
     join retained_history_sessions s using(owner,session)
-    where ${visible} and ${containsText(sql, text)} limit ${maxProbedEvents}`.pipe(
+    where ${visible} and ${containsText(sql, text)} limit ${most}`.pipe(
     Effect.flatMap(decodeMatches),
   );
 
-  return matches.length < maxProbedEvents
+  return matches.length < most
     ? sql`unnest(${matches.map(({ session }) => session)}::uuid[],
         ${matches.map(({ ordinal }) => ordinal)}::integer[])`
     : null;
 });
+
+export function countableMatches(visible: Fragment, text: string) {
+  return matchesUnder(maxCountedEvents, visible, text);
+}
 
 interface Search {
   readonly visible: Fragment;
@@ -78,21 +75,12 @@ function walkNewest(
     ) e order by ${newestFirst(sql)},e.ordinal limit ${limit})`;
 }
 
-const hasTooManyToCollect = Effect.fnUntraced(function* (text: string) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const events = yield* sql`select 1 from history_events e where ${containsText(sql, text)}
-    offset ${maxCollectedEvents} limit 1`;
-
-  return events.length > 0;
-});
-
 export const readNewestMatches = Effect.fnUntraced(function* <A, E>(
   search: Search,
   read: (matches: Fragment) => Effect.Effect<readonly A[], E, SqlClient.SqlClient>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const probed = yield* probeMatches(search.visible, search.text);
+  const probed = yield* matchesUnder(maxProbedEvents, search.visible, search.text);
 
   if (probed) {
     return yield* read(probed);
@@ -104,9 +92,7 @@ export const readNewestMatches = Effect.fnUntraced(function* <A, E>(
     return newest;
   }
 
-  return yield* read(
-    (yield* hasTooManyToCollect(search.text))
-      ? walkNewest(sql, search, null)
-      : everyMatch(sql, search.visible, search.text),
-  );
+  const collected = yield* matchesUnder(maxCollectedEvents, search.visible, search.text);
+
+  return yield* read(collected ?? walkNewest(sql, search, null));
 });

@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionCounts, SessionList } from "@fleetfrog/protocol/domain/history";
 
-import { newestFirst, probeMatches, readNewestMatches, startedAfter } from "./newestMatches.ts";
+import { countableMatches, newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
 import { runSearch, matchedText } from "./searchText.ts";
 import { sessionHeader, visibleParent } from "./sessionHeader.ts";
 import { visibleHistory } from "./visibleHistory.ts";
@@ -152,7 +152,7 @@ const countSessions = Effect.fnUntraced(function* (
 
 const countMatches = Effect.fnUntraced(function* (visible: Statement.Fragment, text: string) {
   const sql = yield* SqlClient.SqlClient;
-  const matches = yield* probeMatches(visible, text);
+  const matches = yield* countableMatches(visible, text);
 
   return matches
     ? yield* countSessions(
