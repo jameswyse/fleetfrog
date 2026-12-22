@@ -23,6 +23,7 @@ import {
   folder,
   header,
   line,
+  orchard,
   origin,
   setup,
   usageRead,
@@ -218,14 +219,31 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* setup;
-      const { history, machineId, key, position, rpc, owner, project, create, database } = hub;
+      const { history, machineId, key, position, rpc, owner, editor, project, database } = hub;
       const second = SessionId.make(randomUUID());
       const batch = { ...key, position, target: 1, pieces: [header] };
       yield* history.append(machineId, batch);
       yield* history.append(machineId, { ...batch, session: second });
 
       const later = randomUUID();
-      const deletion = { _tag: "Delete", projectId: project, revision: 2, commandId: randomUUID() };
+      const commandId = randomUUID();
+      const deletion = { _tag: "Delete", projectId: project, revision: 2, commandId };
+
+      const link = {
+        _tag: "Link",
+        projectId: later,
+        linkId: randomUUID(),
+        commandId: randomUUID(),
+        key: orchard,
+        purpose: "API",
+      };
+
+      yield* execute(editor.client, {
+        _tag: "Create",
+        projectId: later,
+        name: "Orchard",
+        commandId: randomUUID(),
+      });
 
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -245,13 +263,49 @@ test(
 
         yield* overlapWrites(
           Effect.andThen(lockHistory(account), change(second)),
-          create(later),
+          rpc(owner, link),
           change(key.session),
         );
       }).pipe(Effect.provide(database));
 
       assert.equal(yield* projectOf(hub, key.session), later);
       assert.equal(yield* projectOf(hub, second), later);
+    }),
+  ),
+);
+
+test(
+  "a project can be deleted while its sessions and its owner's account are changing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { machineId, rpc, owner, project, database } = yield* setup;
+      const commandId = randomUUID();
+      const deletion = { _tag: "Delete", projectId: project, revision: 2, commandId };
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const account = yield* machineOwner(machineId);
+
+        const waiting = (count: number) =>
+          sql`select 1 from pg_stat_activity
+            where wait_event_type='Lock' and datname=current_database()`.pipe(
+            Effect.repeat({ until: (waits) => waits.length >= count }),
+          );
+
+        const changeAccount = waiting(1).pipe(
+          Effect.andThen(sql`lock table users in share row exclusive mode`),
+          Effect.andThen(sql`update users set display_name='Rosella' where id=${account}`),
+          sql.withTransaction,
+        );
+
+        const [, [deleted]] = yield* overlapWrites(
+          lockHistory(account),
+          Effect.all([rpc(owner, deletion), changeAccount], { concurrency: "unbounded" }),
+          waiting(2),
+        );
+
+        assert.equal(deleted.outcome, "Success");
+      }).pipe(Effect.timeout("4 seconds"), Effect.provide(database));
     }),
   ),
 );
