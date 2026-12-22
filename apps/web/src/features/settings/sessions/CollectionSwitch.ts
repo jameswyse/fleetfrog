@@ -63,7 +63,7 @@ export const CollectionSwitch = Html.component({
 
       const lines = ({ sessions, days }: typeof CollectedText.Type) => [
         h.p.key("sessions").children(sessions),
-        days !== null && h.p.key("days").class("text-xs").children(days),
+        days !== null && h.p.key("days").class("text-xs max-sm:hidden").children(days),
       ];
 
       return h.div.class("space-y-1").children(
