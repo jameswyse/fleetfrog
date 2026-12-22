@@ -120,7 +120,7 @@ const EventWindows = Html.component({
             "Show from the start",
           ),
         (prose ? h.p : h.pre)
-          .onMount(revealMatch({ wanted: from !== null }))
+          .onMount(revealMatch({ wanted: pages[0]?.offset === from }))
           .attrs(
             prose
               ? { dir: "auto" }

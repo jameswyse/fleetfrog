@@ -17,3 +17,20 @@ test("a snippet stays whole when the match is near its start or can't be found",
 test("an unbroken lead-in keeps only its end", () => {
   assert.equal(nearMatch("x".repeat(60) + "pump", "pump"), "…" + "x".repeat(16) + "pump");
 });
+
+test("a letter that grows in lower case doesn't hide the match", () => {
+  const snippet = "İzmir's lower field needs 32 m of lift, so the Diaphragm pump suits it best.";
+  assert.equal(nearMatch(snippet, "diaphragm"), "…lift, so the Diaphragm pump suits it best.");
+});
+
+test("punctuation in a search is matched as it is typed", () => {
+  const snippet =
+    "The lower field needs 32 m of lift, so read parts/1.csv (again) before ordering.";
+
+  assert.equal(
+    nearMatch(snippet, "1.csv (again)"),
+    "…so read parts/1.csv (again) before ordering.",
+  );
+
+  assert.equal(nearMatch(snippet, "1+csv"), snippet);
+});
