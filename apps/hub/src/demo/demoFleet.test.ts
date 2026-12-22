@@ -30,7 +30,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
-import { DemoWork } from "./demoWork.ts";
+import { DemoProjects, DemoWork } from "./demoWork.ts";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
@@ -57,14 +57,12 @@ const FleetHub = DemoFleet.layer.pipe(
   Layer.provide(config),
 );
 
-const DemoHub = DemoWork.pipe(Layer.provideMerge(FleetHub));
-
-const demoDashboard = Effect.gen(function* () {
+const demoDashboard = Effect.fnUntraced(function* (work: typeof DemoWork) {
   const context = yield* Layer.build(
     HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provide(VisitorSignedIn),
-      Layer.provideMerge(DemoHub),
+      Layer.provideMerge(work.pipe(Layer.provideMerge(FleetHub))),
       Layer.provide(config),
     ),
   );
@@ -216,7 +214,7 @@ describe("DemoFleet", () => {
     "a visitor without an account sees projects, sessions, usage and plan limits",
     liveEffect(() =>
       Effect.gen(function* () {
-        const { url, visitor } = yield* demoDashboard;
+        const { url, visitor } = yield* demoDashboard(DemoWork);
 
         const session = yield* Effect.promise((signal) =>
           fetch(`${url}/auth/session`, { signal }).then((response) => response.json()),
@@ -277,7 +275,7 @@ describe("DemoFleet", () => {
     "a visitor stays signed in to the demo and to a real hub on the same hostname",
     liveEffect(() =>
       Effect.gen(function* () {
-        const { url, visitor } = yield* demoDashboard;
+        const { url, visitor } = yield* demoDashboard(DemoProjects);
 
         const post = (path: string, body?: unknown) =>
           Effect.promise((signal) =>

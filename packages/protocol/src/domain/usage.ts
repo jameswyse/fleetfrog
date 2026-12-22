@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { CalendarDay } from "./calendarDay.ts";
-import { Count } from "./count.ts";
+import { Amount, Count } from "./count.ts";
 import { HistoryTool, ProjectId, SessionId, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
 
@@ -37,8 +37,6 @@ export const UsageRead = Schema.Struct({
   ...UsageFilters.fields,
 });
 export type UsageRead = typeof UsageRead.Type;
-
-const Amount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 
 export const TokenCounts = Schema.Struct({
   input: Amount,

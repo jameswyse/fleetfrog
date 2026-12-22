@@ -65,7 +65,7 @@ test(
             nodeServer(createServer(), {
               port: 0,
               shutdownGrace: Duration.millis(200),
-              maximumMessageBytes: 1024,
+              websocket: { maxPayload: 1024 },
             }),
           ),
         ),
@@ -133,7 +133,7 @@ test(
             nodeServer(createServer(), {
               port: 0,
               shutdownGrace: Duration.millis(200),
-              maximumMessageBytes: 1024,
+              websocket: { maxPayload: 1024 },
             }),
           ),
         ),

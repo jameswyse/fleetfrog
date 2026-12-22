@@ -97,6 +97,7 @@ function outline(session: ListedSession): SessionOutline {
       nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),
     },
     tokens: { known: 1200, complete: true },
+    cost: { known: 13.74, complete: true },
     prompts: [
       ...(session.session === pumpSession
         ? [{ ordinal: 0, text: "Which pump suits the orchard?" }]

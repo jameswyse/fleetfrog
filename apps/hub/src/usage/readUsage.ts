@@ -5,7 +5,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
 import { readableBy, visibleHistory, type HistoryReader } from "../history/visibleHistory.ts";
-import { rates } from "./prices.ts";
+import { pricedUsage } from "./pricedUsage.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -27,9 +27,6 @@ const decodeReport = Schema.decodeUnknownEffect(
     }),
   ]),
 );
-
-const ratesJson = JSON.stringify(rates);
-const dateSuffix = String.raw`-\d{4}-?\d{2}-?\d{2}$`;
 
 const topSessionCount = 10;
 
@@ -63,14 +60,8 @@ const usageReport = Effect.fnUntraced(function* (
   const rows = sql`select u.session,s.tool as agent,${groupings[by]} as id,
       to_char(date_trunc(${step},${local}),${format}) as bucket,
       u.input,u.cache_read,u.cache_write,u.output,u.reasoning,
-      (u.input*p.input+u.cache_read*p."cacheRead"+(u.cache_write-u.cache_write_hour)*p."cacheWrite"
-        +u.cache_write_hour*p."cacheWriteHour"+u.output*p.output)/1000000 as cost,
-      (u.cache_read*(p.input-p."cacheRead")-(u.cache_write-u.cache_write_hour)*(p."cacheWrite"-p.input)
-        -u.cache_write_hour*(p."cacheWriteHour"-p.input))/1000000 as saving,
-      case when p.model is null then u.input+u.cache_read+u.cache_write+u.output else 0 end as unpriced
-    from history_usage u join retained_history_sessions s using(owner,session)
-    left join prices p on p.model=regexp_replace(u.model,${dateSuffix},'')
-      and p.speed=coalesce(u.speed,'standard') and p."promptOver"=u.prompt_over
+      u.cost,u.saving,u.unpriced
+    from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
     where ${sql.and([
       visible,
       sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'`,
@@ -81,12 +72,7 @@ const usageReport = Effect.fnUntraced(function* (
     ])}`;
 
   const [{ totals, series, topSessions, uncounted }] =
-    yield* sql`with recursive prices as materialized (
-      select * from jsonb_to_recordset(${ratesJson}::jsonb) as r(
-        model text,speed text,"promptOver" integer,input numeric,"cacheRead" numeric,
-        "cacheWrite" numeric,"cacheWriteHour" numeric,output numeric
-      )
-    ), rows as materialized (${rows}),
+    yield* sql`with recursive rows as materialized (${rows}),
     totals as (
       select id,agent,
         case when grouping(id)=0 then 'group' when grouping(agent)=0 then 'agent' else 'total' end as level,
