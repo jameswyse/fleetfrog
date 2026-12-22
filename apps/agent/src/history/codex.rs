@@ -20,11 +20,41 @@ fn counts(row: &Value) -> Option<Value> {
     Some(counts)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Speed {
+    Standard,
+    Fast,
+    Ultrafast,
+    Unknown,
+}
+
+impl Speed {
+    fn from_service_tier(tier: &Value) -> Self {
+        match tier.as_str() {
+            Some("default") => Self::Standard,
+            Some("priority" | "fast") => Self::Fast,
+            Some("ultrafast") => Self::Ultrafast,
+            None if tier.is_null() => Self::Standard,
+            _ => Self::Unknown,
+        }
+    }
+
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Standard => Some("standard"),
+            Self::Fast => Some("fast"),
+            Self::Ultrafast => Some("ultrafast"),
+            Self::Unknown => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Transcript {
     started: bool,
     model: Option<String>,
     turn: Option<String>,
+    speed: Option<Speed>,
 }
 
 impl Transcript {
@@ -67,15 +97,26 @@ impl Transcript {
                 let total = counts(&info["total_token_usage"]);
                 let last = counts(&info["last_token_usage"]);
                 (total.is_some() || last.is_some()).then(|| {
-                    json!({
+                    let mut usage = json!({
                         "kind": "usage",
                         "request": identifier(&payload["request_id"]),
                         "total": total,
                         "last": last,
-                    })
+                    });
+                    if let Some(speed) = self.speed {
+                        usage["speed"] = json!(speed.name());
+                    }
+                    usage
                 })
             }
-            Some("event_msg") => Some(json!({"kind": "notice"})),
+            Some("event_msg") => {
+                if payload["type"] == "thread_settings_applied"
+                    && let Some(tier) = payload["thread_settings"].get("service_tier")
+                {
+                    self.speed = Some(Speed::from_service_tier(tier));
+                }
+                Some(json!({"kind": "notice"}))
+            }
             _ => None,
         }
         .unwrap_or_else(|| json!({"kind": "gap"}));
@@ -120,7 +161,38 @@ fn response(p: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::Transcript;
-    use serde_json::json;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn reports_the_speed_each_response_ran_at() {
+        let mut transcript = Transcript::default();
+        let mut speed_after = |tier: Option<Value>| {
+            if let Some(tier) = tier {
+                let settings = json!({"service_tier":tier});
+                transcript.event(json!({"type":"event_msg","payload":{
+                    "type":"thread_settings_applied","thread_settings":settings
+                }}));
+            }
+            let tokens = json!({"input_tokens":4,"output_tokens":2});
+            let usage = transcript.event(json!({"type":"event_msg","payload":{
+                "type":"token_count","info":{"last_token_usage":tokens}
+            }}));
+            usage.get("speed").cloned()
+        };
+
+        assert_eq!(speed_after(None), None);
+        for (tier, speed) in [
+            (json!("default"), json!("standard")),
+            (json!("priority"), json!("fast")),
+            (json!("ultrafast"), json!("ultrafast")),
+            (json!("undocumented"), Value::Null),
+            (json!(7), Value::Null),
+            (Value::Null, json!("standard")),
+        ] {
+            assert_eq!(speed_after(Some(tier)), Some(speed.clone()));
+            assert_eq!(speed_after(None), Some(speed));
+        }
+    }
 
     #[test]
     fn keeps_text_and_call_ids_around_withheld_images() {
