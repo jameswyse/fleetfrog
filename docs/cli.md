@@ -74,6 +74,8 @@ read -r -p 'Session ID: ' session
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 ```
 
+Only the first page of `history-session` includes `usage` for the whole session. Leave out `--from` and `--offset` to get it. Add `input`, `cacheRead`, `cacheWrite` and `output` for the total. Input excludes cache reads and writes. Output includes reasoning. Use `history-usage` for totals across sessions so a response copied into a fork counts once.
+
 With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.
 
 The CLI writes JSON results to standard output. Before sending any edit, it prints the project and command IDs and any link ID to standard error. Keep them. A failed command exits with code 1 and prints a reason and advice to standard error. If the outcome is `Unknown`, check whether the edit was saved before retrying. Reuse the same IDs and arguments for a retry.

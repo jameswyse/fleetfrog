@@ -129,7 +129,12 @@ test("session totals report what they couldn't use instead of guessing", () => {
     sessionTokens([claude("message-1", { uncached: 10, cached: 6, cacheWrite: 2 })]),
     {
       reported: false,
-      usage: { input: 0, output: 0, cached: null, reasoning: null, unresolved: 1 },
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: null,
+      unresolved: 1,
     },
   );
 });

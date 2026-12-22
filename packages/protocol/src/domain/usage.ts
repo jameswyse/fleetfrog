@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { CalendarDay } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
-import { HistoryTool, ProjectId, SessionId, Usage } from "./history.ts";
+import { HistoryTool, ProjectId, SessionId, TokenCounts, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
 
 export const UsageGrouping = Schema.Literals(["project", "machine", "model", "agent", "day"]);
@@ -37,15 +37,6 @@ export const UsageRead = Schema.Struct({
   ...UsageFilters.fields,
 });
 export type UsageRead = typeof UsageRead.Type;
-
-export const TokenCounts = Schema.Struct({
-  input: Amount,
-  cacheRead: Amount,
-  cacheWrite: Amount,
-  output: Amount,
-  reasoning: Schema.NullOr(Amount),
-});
-export type TokenCounts = typeof TokenCounts.Type;
 
 const UsageTotal = Schema.Struct({
   sessions: Count,

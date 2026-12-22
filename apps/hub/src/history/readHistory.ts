@@ -167,13 +167,12 @@ export const readSession = Effect.fnUntraced(function* (
   });
 
   const next = from + events.length;
-  const { reported, usage } = yield* sessionUsage(owner, input.session);
+  const firstPage = from === 0 && (window?.offset ?? 0) === 0;
 
   return {
     session,
     events,
-    reported,
-    usage,
+    ...(firstPage && { usage: yield* sessionUsage(owner, input.session) }),
     from: next < session.events ? next : null,
   };
 });

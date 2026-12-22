@@ -170,27 +170,32 @@ export function modelResponses(reports: readonly Usage[]) {
   return reports[0]?.claude ? claudeResponses(reports) : codexResponses(reports);
 }
 
-function sumKnown(values: ReadonlyArray<number | null>) {
-  return values.reduce<number | null>(
-    (sum, value) => (value === null ? sum : (sum ?? 0) + value),
-    null,
-  );
-}
-
 export function sessionTokens(reports: readonly Usage[]) {
   const { responses, unusable } = modelResponses(reports);
-  const cached = sumKnown(responses.map(({ cacheRead }) => cacheRead));
-  const reasoning = sumKnown(responses.map((response) => response.reasoning));
   let input = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
   let output = 0;
+  let reasoning: number | null = null;
 
   for (const response of responses) {
-    input += response.input + (response.cacheRead ?? 0) + response.cacheWrite;
+    input += response.input;
+    cacheRead += response.cacheRead ?? 0;
+    cacheWrite += response.cacheWrite;
     output += response.output;
+
+    if (response.reasoning !== null) {
+      reasoning = (reasoning ?? 0) + response.reasoning;
+    }
   }
 
   return {
+    input,
+    cacheRead,
+    cacheWrite,
+    output,
+    reasoning,
     reported: responses.length > 0,
-    usage: { input, output, cached, reasoning, unresolved: unusable },
+    unresolved: unusable,
   };
 }
