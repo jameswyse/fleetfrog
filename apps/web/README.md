@@ -10,7 +10,7 @@ Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects` and `
 
 ## Work on a page
 
-1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Put the page's components, commands and tests alongside it. The fleet inventory lives in `features/repositories` and owner-created projects in `features/projects`. The session list and reader live in `features/sessions`, and client access and deletion receipts in `features/history`. The machine list, pairing and machine settings live in `features/fleet`.
+1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Put the page's components, commands and tests alongside it. The fleet inventory lives in `features/repositories` and owner-created projects in `features/projects`. The session list and reader live in `features/sessions`, and session collection, deletion receipts and client access in `features/settings`. The machine list, pairing and machine settings live in `features/fleet`.
 2. Declare the component's props with a one-route subset. The shell supplies the route, document title, sidebar and access checks. [redirectFor.ts](src/app/redirectFor.ts) handles redirects. The hub enforces permissions.
 3. Read search values from props. Build links with `AppRoute.Running.href({ search })` and issue `Router.patchSearch` for in-place edits. The page key includes the path, so editing the search keeps the page mounted. Leaving a signed-in account clears its drafts, including on Authentication. First-admin setup stays mounted as the dashboard moves from open access to signed in. Use `rel="external"` for same-origin links that must load a document, such as sign-in through a provider.
 
@@ -83,7 +83,7 @@ Import `Component` from `effect/ui` and `Html` and `HtmlCommand` from `effect/ui
 
 ## Test the change
 
-Read `pnpm --filter @fleetfrog/web exec ubq guide` before adding tests. Use a Story for updates, an HtmlScene for controls and focus commands, and an HtmlPlay with test layers for effects. See [ClientEditor.test.ts](src/features/history/ClientEditor.test.ts) and [routes.test.ts](src/app/routes.test.ts).
+Read `pnpm --filter @fleetfrog/web exec ubq guide` before adding tests. Use a Story for updates, an HtmlScene for controls and focus commands, and an HtmlPlay with test layers for effects. See [ClientEditor.test.ts](src/features/settings/clients/ClientEditor.test.ts) and [routes.test.ts](src/app/routes.test.ts).
 
 ```sh
 pnpm --filter @fleetfrog/web test:unit src/app/routes.test.ts

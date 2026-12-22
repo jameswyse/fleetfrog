@@ -141,7 +141,7 @@ If you are recovering a backup, leave both ports blocked and return to the recov
 
 An updated agent collects every Codex and Claude Code session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. Before you update any agent:
 
-- Check who can read your history. Existing clients keep their project and history permissions. Review them under **Sessions**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
+- Check who can read your history. Existing clients keep their project and history permissions. Review them in **Settings › Clients**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
 - Choose the machines whose sessions should stay off the hub. The next section explains how to turn collection off before their agents connect.
 
 Then [update the agents](#update-the-agents) and confirm each machine comes online.
@@ -156,7 +156,7 @@ Keep the existing pairing. In the original account, check `fleetfrog status` wit
 
 For a release, use the install command from **Fleet › Add machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
 
-To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected.
+To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected. To turn off only Codex or Claude Code on a machine, an admin can untick it in **Settings › Sessions** before you update the agent.
 
 - For a custom configuration directory, preserve the service definition and environment. Point the original supervisor at the new binary and restart it, or use `fleetfrog run` in the original environment.
 - For a standard service, run `fleetfrog service install` with the instance name set for a named service or unset for the default service.
@@ -196,11 +196,11 @@ If the backup predates migration 0007, keep both ports blocked. Take a new stopp
 
 With the previous host offline, restrict the proxy to the owner and block the agent port before running `publish`. Sign in privately. Under Users, reset passwords changed since the backup, remove obsolete accounts and correct roles. Check provider settings and group membership before allowing anyone else in. If you cannot establish owner access safely, keep both ports blocked.
 
-Before allowing agents to reconnect, verify the agent TLS certificate and trusted inventory. [Update the retained agents](#update-the-agents) to match the recovered hub release or source revision. Keep the agent port blocked until the binaries match. If only the IP address changed, point the existing dashboard hostname at the recovery host. Agents always use TCP 17421 on the dashboard hostname. Forward that port to the restored TLS listener and allow connections from the reviewed machines. Confirm they can reach the listener before replacing any pairing.
+Before allowing agents to reconnect, verify the agent TLS certificate and trusted inventory. [Update the retained agents](#update-the-agents) to match the recovered hub release or source revision. Keep the agent port blocked until the binaries match. The restore also returns **Settings › Sessions** to the choices in the backup, so check each machine there and turn off any agent turned off since. If only the IP address changed, point the existing dashboard hostname at the recovery host. Agents always use TCP 17421 on the dashboard hostname. Forward that port to the restored TLS listener and allow connections from the reviewed machines. Confirm they can reach the listener before replacing any pairing.
 
 If the hostname changed, keep the old endpoint offline. Verify the new dashboard address and certificate before removing obsolete pairings. Stop each affected v1 agent. In its original account, restore the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings it ran with. Check that they select the intended v1 pairing.
 
-Create a code in **Fleet › Add machine** and run the pairing command with the installed binary in that shell. This replaces that instance's pairing and assigns it a new machine ID. Resume the original service or run `fleetfrog run` in that shell. The generated service does not carry a custom `FLEETFROG_CONFIG_DIR`.
+Create a code in **Fleet › Add machine** and run the pairing command with the installed binary in that shell. This replaces that instance's pairing and assigns it a new machine ID, which starts with every agent turned on. In **Settings › Sessions**, turn off the ones that should stay off. Then resume the original service or run `fleetfrog run` in that shell. The generated service does not carry a custom `FLEETFROG_CONFIG_DIR`.
 
 Confirm a retained machine reports and a removed machine stays blocked. With a fresh owner sign-in, read Projects, search for a retained session and confirm purged sessions stay absent.
 

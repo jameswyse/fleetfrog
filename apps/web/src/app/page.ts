@@ -6,20 +6,22 @@ import { RunningPage } from "#/features/activity/RunningPage.ts";
 import { ArchivePage } from "#/features/cleanup/ArchivePage.ts";
 import { TrashPage } from "#/features/cleanup/TrashPage.ts";
 import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
-import { SessionAccess } from "#/features/history/SessionAccess.ts";
 import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
 import { SessionsPage, type SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
 import { AuthenticationSettings } from "#/features/settings/access/AuthenticationSettings.ts";
 import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
 import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
 import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
+import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
+import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
 
 import { AppRoute } from "./routes.ts";
 
 import type { Html } from "effect/ui/html";
 
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
+import type { User } from "@fleetfrog/protocol/domain/user";
 
 const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
@@ -29,7 +31,13 @@ const Usage = Component.lazy("Usage", () =>
   import("#/features/usage/UsagePage.ts").then((module) => module.UsagePage),
 );
 
-export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, revision: number) {
+export function page<M>(
+  h: Html.H<M>,
+  current: AppRoute,
+  user: Pick<User, "id" | "role"> | null,
+  revision: number,
+) {
+  const owner = user?.id ?? null;
   const key = `${revision}:${AppRoute.printPath(current)}`;
 
   const fleet = (route: typeof FleetRoute.Type) =>
@@ -68,6 +76,10 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Trash: (route) => TrashPage(h, { key, props: { route } }),
     Scanning: (route) => ScanningSettings(h, { key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { key, props: { route } }),
+    SessionSettings: () =>
+      user &&
+      h.div.key(key).children(SessionSettings(h, { owner: user.id, admin: user.role === "admin" })),
+    ClientSettings: () => owner && h.div(ClientSettings(h, { key, props: { owner } })),
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
     Users: (route) => UsersSettings(h, { key, props: { route } }),
     Oidc: (route) => OidcSettings(h, { key, props: { route } }),
@@ -79,8 +91,6 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Project: projects,
     Sessions: sessions,
     Session: sessions,
-    SessionAccess: () =>
-      owner === null ? null : h.div(SessionAccess(h, { key, props: { owner } })),
     History: () => null,
     Usage: (route) =>
       owner === null

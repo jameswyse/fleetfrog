@@ -1,0 +1,162 @@
+import { Option, Redacted, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component, Query, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+
+import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
+
+import { action } from "./accessStyles.ts";
+import { clientAccess } from "./clientAccess.ts";
+import { ClientEditor, ClientTask } from "./ClientEditor.ts";
+
+const Message = UiSchema.TaggedEnum({
+  Denied: {},
+  Refreshed: {},
+  OpenedClient: { task: Schema.Redacted(ClientTask) },
+  ClosedClient: { notice: Schema.String },
+});
+
+const args = { owner: Schema.String, revision: Schema.Int };
+const options = { staleTime: "Infinity", idleTimeToLive: 0, error: ClientError } as const;
+
+export class ClientProjects extends Query.Service<ClientProjects>()("Clients/projects", {
+  ...options,
+  args,
+  success: ProjectSnapshot,
+}) {
+  static readonly layer = this.toLayer(({ owner }) =>
+    OwnerClient.use((api) => api.request(owner, (client) => client("ReadProjects", {}))),
+  );
+}
+
+export class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
+  ...options,
+  args,
+  success: Schema.Array(ClientGrant),
+}) {
+  static readonly layer = this.toLayer(({ owner }) =>
+    OwnerClient.use((api) => api.request(owner, (client) => client("ListGrants", {}))),
+  );
+}
+
+const heading = Html.ref("Clients", "h1");
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+
+function checkAccess(result: AsyncResult.AsyncResult<unknown, ClientError>) {
+  return Option.exists(AsyncResult.error(result), (error) => error._tag === "Denied")
+    ? Message.Denied()
+    : undefined;
+}
+
+function settled<A>(query: AsyncResult.AsyncResult<A, ClientError>) {
+  return AsyncResult.isSuccess(query) && !query.waiting ? query.value : null;
+}
+
+export const ClientSettings = Html.component({
+  name: "ClientSettings",
+  props: Schema.Struct({ owner: Schema.String }),
+  model: Schema.Struct({
+    client: Schema.NullOr(Schema.Redacted(ClientTask)),
+    denied: Schema.Boolean,
+    notice: Schema.String,
+    revision: Schema.Int,
+  }),
+  message: Message,
+  restore: false,
+  queries: {
+    projects: {
+      query: ClientProjects,
+      args: ({ model, props }) =>
+        model.denied ? undefined : { owner: props.owner, revision: model.revision },
+      onChange: checkAccess,
+    },
+    grants: {
+      query: ClientGrants,
+      args: ({ model, props }) =>
+        model.denied || model.client ? undefined : { owner: props.owner, revision: model.revision },
+      onChange: checkAccess,
+    },
+  },
+})
+  .make({
+    init: () => ({ client: null, denied: false, notice: "", revision: 0 }),
+    update: {
+      Denied: ($) => $.evolve({ denied: true, client: null, notice: "" }).run(focusHeading),
+      Refreshed: ($) =>
+        $.evolve({ denied: false, revision: $.model.revision + 1 }).run(focusHeading),
+      OpenedClient: ($, { task }) => $.evolve({ client: task, notice: "" }),
+      ClosedClient: ($, { notice }) =>
+        $.model.client
+          ? $.evolve({ client: null, notice, revision: $.model.revision + 1 }).run(focusHeading)
+          : $.model,
+    },
+    view: (h, { client, denied, notice }) => {
+      const { projects, grants } = h.queries;
+      const data = settled(projects);
+      const clients = settled(grants);
+      const loading = !denied && (projects.waiting || grants.waiting);
+
+      const retry = (message: string) =>
+        h.div
+          .class("space-y-2")
+          .children(
+            h.p.attr("role", "alert").children(message),
+            h.button.class(action).on("click", Message.Refreshed()).children("Try again"),
+          );
+
+      const content = () => {
+        if (denied) {
+          return retry(
+            "The hub refused this request. Check your account and permissions, then try again.",
+          );
+        }
+
+        if (client) {
+          return ClientEditor(h, {
+            props: { owner: h.props.owner, task: Redacted.value(client), data },
+            onEmit: {
+              Closed: ({ notice: closed }) => Message.ClosedClient({ notice: closed }),
+              Denied: () => Message.Denied(),
+            },
+            fallback: () =>
+              h.div.class("space-y-2").children(
+                h.p
+                  .attr("role", "alert")
+                  .children("Couldn’t show this client. Check its access before trying again."),
+                h.button
+                  .class(action)
+                  .on("click", Message.ClosedClient({ notice: "" }))
+                  .children("Back to clients"),
+              ),
+          });
+        }
+
+        return clients
+          ? clientAccess(h, clients, data, (task) => Message.OpenedClient({ task }))
+          : AsyncResult.isFailure(grants) &&
+              retry("Couldn’t load client access. Check your connection and try again.");
+      };
+
+      return SidebarPage(h, {
+        title: "Clients",
+        heading,
+        content: [
+          h.div.class("space-y-4 text-sm wrap-anywhere").children(
+            h.div
+              .class("empty:sr-only")
+              .attr("role", "status")
+              .children(loading ? "Loading clients…" : notice),
+            !denied &&
+              !client &&
+              AsyncResult.isFailure(projects) &&
+              retry("Couldn’t load project names. You can still manage access."),
+            content(),
+          ),
+        ],
+      });
+    },
+  })
+  .pipe(Component.provide([ClientProjects.layer, ClientGrants.layer]));

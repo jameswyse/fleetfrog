@@ -20,8 +20,9 @@ testOwner(
   "[deterministic] a new reader can't read sessions until someone allows it",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/history?view=sources`);
+    await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
+    await link(screen, "Clients").click();
     await button(screen, "Connect reader").click();
-    expect(await browser.url()).toBe(`${fleet.url}/sessions/access`);
     await screen.getByRole("textbox", { name: "Client name" }).fill("Orchard reader");
     await screen.getByRole("radio", { name: "All current and future projects" }).check();
     await button(screen, "Review access").click();
@@ -89,6 +90,17 @@ testOwner(
     await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
 
     await browser.goto(`${fleet.url}/sessions`);
+    await session.click();
+
+    await link(screen, "Settings").click();
+    await link(screen, "Sessions").last().click();
+    const collected = screen.getByRole("row").filter({ hasText: "1 collected" });
+    const codex = collected.getByRole("checkbox", { name: /Codex/ });
+    await codex.uncheck();
+    await expect(screen.getByText("Saved")).toBeVisible();
+    await browser.reload();
+    await expect(codex).not.toBeChecked();
+    await link(screen, "Sessions").first().click();
     await session.click();
 
     await button(screen, "Session options").click();

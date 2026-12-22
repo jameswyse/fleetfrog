@@ -2,14 +2,14 @@ import { Array as Arr, Effect, Redacted, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { projectName } from "../projects/projectLabels.ts";
+import { projectName } from "../../projects/projectLabels.ts";
 import { action, panel, primary } from "./accessStyles.ts";
 import { accessSummary } from "./clientAccess.ts";
-import { HistoryFailure, historyFailure } from "./historyFailure.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
@@ -51,7 +51,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   Issued: { id: Schema.String, token: Token },
   ToggledToken: {},
   Saved: {},
-  Failed: { reason: HistoryFailure },
+  Failed: { reason: ClientFailure },
   Closed: {},
 });
 
@@ -72,7 +72,7 @@ export class SaveAccess extends Command.Service<SaveAccess>()("ClientEditor/save
           const input = Redacted.value(change);
 
           const onFailure = (error: ClientError) =>
-            ClientMessage.Failed({ reason: historyFailure(error) });
+            ClientMessage.Failed({ reason: clientFailure(error) });
 
           return api
             .write(owner, ({ request }): Effect.Effect<typeof ClientMessage.Type, ClientError> => {
