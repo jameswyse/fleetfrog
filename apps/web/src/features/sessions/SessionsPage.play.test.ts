@@ -91,6 +91,21 @@ test(
 );
 
 test(
+  "a link to a match deep in a long result shows the text there",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, address } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: { at: 502, offset: 48_000 } }),
+      );
+
+      yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
+      yield* play.click(button(/Order the spare valves/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "choosing a prompt that hasn't loaded opens the conversation there",
   testEffect(() =>
     Effect.gen(function* () {

@@ -21,6 +21,7 @@ import {
 const project = "ef4016e4-e2b6-418c-b7e3-efb815002e58";
 const missing = "fd30f838-f7af-4a57-a558-d567d9bd73bc";
 const owner = "owner";
+const origin = "https://hub.example.test";
 
 const grant = {
   id: "ea5b7090-7f33-4a09-973b-efd68f855c82",
@@ -47,6 +48,7 @@ const tokenField = HtmlLocator.role("textbox", { name: "Reader token" });
 test("a new connection needs a name and an explicit selection, and only reveals its token on request", () => {
   const scene = HtmlScene.start(ClientEditor, {
     owner,
+    origin,
     task: { _tag: "Connect", id: grant.id },
     data,
   }).resolve(focusEditor, { found: true });
@@ -94,6 +96,8 @@ test("a new connection needs a name and an explicit selection, and only reveals 
     .resolve(SaveAccess, ClientMessage.Issued({ id: grant.id, token: Redacted.make(value) }))
     .resolve(focusEditor, { found: true });
   assert.equal(scene.query(tokenField), undefined);
+  const address = scene.get(HtmlLocator.role("textbox", { name: "MCP address" }));
+  assert.equal(HtmlLocator.value(address), "https://hub.example.test/mcp");
   scene.click(button("Show token")).resolve(selectToken, { found: true });
   assert.equal(HtmlLocator.value(scene.get(tokenField)), value);
   scene.click(button("Hide token"));
@@ -104,7 +108,7 @@ test("a new connection needs a name and an explicit selection, and only reveals 
 test("missing projects stay selected until removed and enabling history uses the displayed revision", () => {
   const task = { _tag: "Edit", grant } as const;
 
-  const scene = HtmlScene.start(ClientEditor, { owner, task, data })
+  const scene = HtmlScene.start(ClientEditor, { owner, origin, task, data })
     .resolve(focusEditor, { found: true })
     .change(history, { checked: true })
     .click(button("Review access"))
@@ -145,6 +149,7 @@ test("missing projects stay selected until removed and enabling history uses the
 test("the owner can undo a removal and narrow a reader while project names are unavailable", () => {
   const scene = HtmlScene.start(ClientEditor, {
     owner,
+    origin,
     task: { _tag: "Edit", grant },
     data: null,
   }).resolve(focusEditor, { found: true });
@@ -170,6 +175,7 @@ test("the owner can undo a removal and narrow a reader while project names are u
 test("a second click while connecting cannot issue another token and a lost reply sends the owner back to check", () => {
   const scene = HtmlScene.start(ClientEditor, {
     owner,
+    origin,
     task: { _tag: "Connect", id: grant.id },
     data,
   })
@@ -206,6 +212,7 @@ test("an editor can change history but cannot appear limited to a selection", ()
 
   const scene = HtmlScene.start(ClientEditor, {
     owner,
+    origin,
     task: { _tag: "Edit", grant: editor },
     data: null,
   }).resolve(focusEditor, { found: true });
@@ -236,6 +243,7 @@ test("an editor can change history but cannot appear limited to a selection", ()
 test("revocation confirms the specific client and reloads after a conflict", () => {
   const scene = HtmlScene.start(ClientEditor, {
     owner,
+    origin,
     task: { _tag: "Revoke", grant },
     data,
   }).resolve(focusEditor, { found: true });
@@ -285,6 +293,7 @@ test(
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(ClientEditor, {
           owner,
+          origin,
           task: { _tag: "Connect", id: grant.id },
           data,
         });
