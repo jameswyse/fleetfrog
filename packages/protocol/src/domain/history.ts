@@ -156,6 +156,7 @@ export const HistoryRead = {
     session: Schema.optionalKey(SessionId),
     before: Schema.optionalKey(matchCursor),
   }),
+  SessionMatches: Schema.Struct({ session: SessionId, text: phrase }),
   Session: Schema.Struct({
     session: SessionId,
     window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
@@ -200,6 +201,8 @@ export const SearchResults = Schema.Struct({
   hits: Schema.Array(Hit),
   before: Schema.NullOr(matchCursor),
 });
+
+export const SessionMatches = Schema.Array(Schema.Struct({ ordinal, offset }));
 
 export const SessionList = Schema.Struct({
   sessions: Schema.Array(

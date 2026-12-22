@@ -98,15 +98,7 @@ function settledValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
   return result.waiting ? null : loadedValue(result);
 }
 
-function describeMatches({
-  count,
-  current,
-  more,
-}: {
-  readonly count: number | null;
-  readonly current: number | null;
-  readonly more: boolean;
-}) {
+function describeMatches(count: number | null, current: number | null) {
   if (count === null) {
     return "Searching this session…";
   }
@@ -115,13 +107,11 @@ function describeMatches({
     return "No matches in this session.";
   }
 
-  const total = more ? `the first ${count} matches` : plural(count, "match", "matches");
+  const total = whole.format(count);
 
-  if (current !== null) {
-    return `Match ${current + 1} of ${more ? total : count}`;
-  }
-
-  return more ? `Showing ${total}` : total;
+  return current === null
+    ? `${total} ${count === 1 ? "match" : "matches"}`
+    : `Match ${whole.format(current + 1)} of ${total}`;
 }
 
 const refreshConversation = Command.make(
@@ -392,9 +382,7 @@ export const SessionReader = Html.component({
         );
       };
 
-      const hits = AsyncResult.isSuccess(found)
-        ? found.value.hits.toSorted((left, right) => left.ordinal - right.ordinal)
-        : null;
+      const hits = AsyncResult.isSuccess(found) ? found.value : null;
 
       const hit = hits?.findLastIndex(({ ordinal }) => ordinal <= (at ?? -1)) ?? -1;
       const exact = at !== undefined && hits?.[hit]?.ordinal === at;
@@ -605,11 +593,7 @@ export const SessionReader = Html.component({
                       .children(
                         AsyncResult.isFailure(found)
                           ? describeFailure(failureOf(found) ?? null, "search this session")
-                          : describeMatches({
-                              count: hits?.length ?? null,
-                              current: exact ? hit : null,
-                              more: AsyncResult.isSuccess(found) && found.value.before !== null,
-                            }),
+                          : describeMatches(hits?.length ?? null, exact ? hit : null),
                       ),
                     failureOf(found) !== undefined &&
                       failureOf(found)?._tag !== "Denied" &&

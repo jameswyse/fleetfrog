@@ -9,6 +9,7 @@ import {
   SearchResults,
   SessionCounts,
   SessionList,
+  SessionMatches,
   SessionOutline,
   SessionPage,
 } from "../domain/history.ts";
@@ -220,6 +221,11 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Search", {
     payload: HistoryRead.Search,
     success: SearchResults,
+    error: SearchTimeout,
+  }),
+  Rpc.make("SessionMatches", {
+    payload: HistoryRead.SessionMatches,
+    success: SessionMatches,
     error: SearchTimeout,
   }),
   Rpc.make("Usage", {
