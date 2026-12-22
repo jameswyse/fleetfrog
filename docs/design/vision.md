@@ -1,6 +1,6 @@
 # FleetFrog product vision
 
-Discussion draft, 20/12/2026. This describes how FleetFrog could work. The implementation and release order remain open.
+Discussion draft, 20/12/2026. This describes how FleetFrog could work. The [plan](next.md) lists what to build next.
 
 FleetFrog is a self-hosted, open-source companion for people who work with AI agents across tools and computers. It keeps a searchable history of each project, shows where your AI usage went and helps you keep your machines ready for work. You choose where to work and which agent to use.
 
