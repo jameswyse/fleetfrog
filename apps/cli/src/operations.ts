@@ -169,7 +169,7 @@ export const operations = [
   operation(
     "locate",
     [],
-    "Find the projects you may be working in from exactly one of three clues. path is an absolute folder path without a trailing slash, . or .. segments, and matches linked folders and checkouts at or above it. Add machineId from list to look on one machine only. remote is a Git remote URL, such as the output of git config --get remote.origin.url. jira is an issue key, such as SHOP-123, or a Jira project key. Each match shows the links and references that fit, as read does. Keep the chosen project. Ask if several match. If none match, history-sessions can search what earlier sessions said.",
+    "Find the projects you may be working in from exactly one of three clues. path is an absolute folder path without a trailing slash, . or .. segments, and matches linked folders and checkouts at or above it. Add machineId from list to look on one machine only. remote is a Git remote URL, such as the output of git config --get remote.origin.url. jira is an issue key, such as SHOP-123, or a Jira project key, and matches projects with a Jira project reference. Boards don't match. Each match shows the links and references that fit, as read does. Keep the chosen project. Ask if several match. If none match, history-sessions can search what earlier sessions said.",
     ProjectClue,
     (client, clue) => read(client).pipe(Effect.map((snapshot) => locateProjects(snapshot, clue))),
   ),
