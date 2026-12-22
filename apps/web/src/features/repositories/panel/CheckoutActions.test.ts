@@ -101,14 +101,12 @@ test(
       yield* TestClock.adjust("5 minutes");
       yield* play.expect(Locator.text("No remote")).toBeAbsent();
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          TestHost.layer(),
-          Layer.mock(Hub, {}),
-          CurrentSession.toLayer(() => Stream.never),
-          LiveRuns.toLayer(() => Stream.make({ ...runs, latest: [run] })),
-        ),
-      ),
+      Effect.provide([
+        TestHost.layer(),
+        Layer.mock(Hub, {}),
+        CurrentSession.toLayer(() => Stream.never),
+        LiveRuns.toLayer(() => Stream.make({ ...runs, latest: [run] })),
+      ]),
     );
   }),
 );
@@ -207,14 +205,12 @@ test(
       yield* play.expect(Locator.text(new HubRequestUnconfirmed({}).message)).toExist();
       assert.equal(play.root.get(button("Cancel")).attrs?.disabled, undefined);
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          TestHost.layer(),
-          Layer.mock(Hub, { write: () => Effect.fail(new HubRequestUnconfirmed({})) }),
-          CurrentSession.toLayer(() => Stream.never),
-          LiveRuns.toLayer(() => Stream.make({ ...runs, active: [active] })),
-        ),
-      ),
+      Effect.provide([
+        TestHost.layer(),
+        Layer.mock(Hub, { write: () => Effect.fail(new HubRequestUnconfirmed({})) }),
+        CurrentSession.toLayer(() => Stream.never),
+        LiveRuns.toLayer(() => Stream.make({ ...runs, active: [active] })),
+      ]),
     ),
   ),
 );

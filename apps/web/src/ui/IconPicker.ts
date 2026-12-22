@@ -4,9 +4,11 @@ import { Html } from "effect/ui/html";
 import { Upload } from "lucide";
 
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 
 import { Icon } from "./Icon.ts";
 import { PickedIcon } from "./PickedIcon.ts";
+import { drawImage } from "./resizeImage.ts";
 import { SymbolGrid } from "./SymbolGrid.ts";
 
 export const IconEvents = UiSchema.TaggedEnum({
@@ -94,47 +96,42 @@ const suggestions = {
   ],
 };
 
+function drawIcon(bitmap: ImageBitmap) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const context = canvas.getContext("2d");
+
+  if (!context) {
+    return null;
+  }
+
+  const ratio = 64 / Math.max(bitmap.width, bitmap.height);
+  const width = bitmap.width * ratio;
+  const height = bitmap.height * ratio;
+  context.drawImage(bitmap, (64 - width) / 2, (64 - height) / 2, width, height);
+
+  return canvas.toDataURL("image/png");
+}
+
+function isAccepted(file: File) {
+  return imageMediaTypes.some((type) => type === file.type) && file.size <= 5 * 1024 * 1024;
+}
+
 export const readIcon = Command.make(
   "web/ReadIcon",
   { args: { file: Schema.instanceOf(File) }, mode: "switch" },
   ({ file }) =>
-    Effect.tryPromise(async () => {
-      if (
-        !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
-        file.size > 5 * 1024 * 1024
-      ) {
-        return null;
-      }
-
-      const bitmap = await createImageBitmap(file);
-
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 64;
-        const context = canvas.getContext("2d");
-
-        if (!context) {
-          return null;
-        }
-
-        const ratio = 64 / Math.max(bitmap.width, bitmap.height);
-        const w = bitmap.width * ratio;
-        const height = bitmap.height * ratio;
-        context.drawImage(bitmap, (64 - w) / 2, (64 - height) / 2, w, height);
-
-        return canvas.toDataURL("image/png");
-      } finally {
-        bitmap.close();
-      }
-    }).pipe(
-      Effect.match({
-        onSuccess: (value) =>
-          value && Schema.is(DirectoryIcon)(value)
-            ? Message.ChangedIcon({ icon: value })
-            : Message.FailedImage(),
-        onFailure: () => Message.FailedImage(),
-      }),
-    ),
+    isAccepted(file)
+      ? drawImage(file, drawIcon).pipe(
+          Effect.match({
+            onSuccess: (icon) =>
+              Schema.is(DirectoryIcon)(icon)
+                ? Message.ChangedIcon({ icon })
+                : Message.FailedImage(),
+            onFailure: () => Message.FailedImage(),
+          }),
+        )
+      : Effect.succeed(Message.FailedImage()),
 );
 
 export const IconPicker = Html.component({

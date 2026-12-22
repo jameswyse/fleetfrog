@@ -1,6 +1,8 @@
+import { Effect, Predicate, Schema } from "effect";
+
 import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 
-import type { ImageMediaType, UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
+import type { ImageMediaType } from "@fleetfrog/protocol/domain/uploadedImage";
 
 const side = 256;
 
@@ -34,24 +36,39 @@ function frame({ width, height }: ImageBitmap, fit: "cover" | "contain") {
   };
 }
 
-export async function resizeImage(file: File, fit: "cover" | "contain"): Promise<UploadedImage> {
-  const bitmap = await createImageBitmap(file);
-  const { left, top, sourceWidth, sourceHeight, width, height } = frame(bitmap, fit);
-  const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext("2d");
+export class UnreadableImage extends Schema.TaggedError<
+  UnreadableImage,
+  { readonly brand: unique symbol }
+>()("UnreadableImage", {}) {}
 
-  if (context === null) {
-    throw new Error("This browser can't resize images.");
+const readImage = <A>(read: () => Promise<A>) =>
+  Effect.tryPromise({ try: read, catch: () => new UnreadableImage() });
+
+export const drawImage = <A>(file: File, draw: (bitmap: ImageBitmap) => A | null) =>
+  Effect.acquireUseRelease(
+    readImage(() => createImageBitmap(file)),
+    (bitmap) => Effect.try({ try: () => draw(bitmap), catch: () => new UnreadableImage() }),
+    (bitmap) => Effect.sync(() => bitmap.close()),
+  ).pipe(Effect.filterOrFail(Predicate.isNotNull, () => new UnreadableImage()));
+
+export const resizeImage = Effect.fnUntraced(function* (file: File, fit: "cover" | "contain") {
+  const canvas = yield* drawImage(file, (bitmap) => {
+    const { left, top, sourceWidth, sourceHeight, width, height } = frame(bitmap, fit);
+    const resized = new OffscreenCanvas(width, height);
+    const context = resized.getContext("2d");
+    context?.drawImage(bitmap, left, top, sourceWidth, sourceHeight, 0, 0, width, height);
+
+    return context && resized;
+  });
+
+  const blob = yield* readImage(() => canvas.convertToBlob({ type: "image/webp", quality: 0.9 }));
+  const { type } = blob;
+
+  if (!isImageMediaType(type)) {
+    return yield* new UnreadableImage();
   }
 
-  context.drawImage(bitmap, left, top, sourceWidth, sourceHeight, 0, 0, width, height);
-  bitmap.close();
+  const data = yield* readImage(() => blob.arrayBuffer());
 
-  const blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.9 });
-
-  if (!isImageMediaType(blob.type)) {
-    throw new Error(`This browser saved the image as ${blob.type}.`);
-  }
-
-  return { mediaType: blob.type, data: new Uint8Array(await blob.arrayBuffer()) };
-}
+  return { mediaType: type, data: new Uint8Array(data) };
+});

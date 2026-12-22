@@ -2,6 +2,7 @@ import { Schema, Effect } from "effect";
 import { UiSchema, Command } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { copyText } from "#/ui/copyText.ts";
 import { gitHost, logoPaths } from "#/ui/gitHost.ts";
 
 import { repositoryTarget, serviceTarget } from "./destinations.ts";
@@ -37,12 +38,7 @@ type Model = {
 };
 
 const copyPath = Command.make("Projects/copy", { args: { path: Schema.String } }, ({ path }) =>
-  Effect.tryPromise(() => navigator.clipboard.writeText(path)).pipe(
-    Effect.match({
-      onSuccess: () => Message.Copied({ success: true }),
-      onFailure: () => Message.Copied({ success: false }),
-    }),
-  ),
+  Effect.map(copyText(path), (success) => Message.Copied({ success })),
 );
 
 const observed = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });

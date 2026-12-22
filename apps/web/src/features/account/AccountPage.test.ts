@@ -58,17 +58,15 @@ test(
       assert(play.root.query(Locator.text("Not saved. Offline. Try again.")));
       assert.equal(HtmlLocator.checked(play.root.get(toggle)), false);
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          TestHost.layer(),
-          CurrentPreferences.toLayer(() =>
-            Stream.make({ ...defaultPreferences, blurPersonal: false }),
-          ),
-          Layer.mock(PreferencesService, {
-            change: () => Effect.fail(new HubRequestFailed({ message: "Offline. Try again." })),
-          }),
+      Effect.provide([
+        TestHost.layer(),
+        CurrentPreferences.toLayer(() =>
+          Stream.make({ ...defaultPreferences, blurPersonal: false }),
         ),
-      ),
+        Layer.mock(PreferencesService, {
+          change: () => Effect.fail(new HubRequestFailed({ message: "Offline. Try again." })),
+        }),
+      ]),
     ),
   ),
 );
@@ -85,15 +83,13 @@ test(
       assert(play.root.query(Locator.text("Not saved. Try again.")));
       assert.equal(HtmlLocator.value(play.root.get(name)), admin.displayName);
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          TestHost.layer(),
-          Layer.mock(SessionService, {}),
-          Layer.mock(Hub, {
-            write: () => Effect.fail(new HubRequestFailed({ message: "Try again." })),
-          }),
-        ),
-      ),
+      Effect.provide([
+        TestHost.layer(),
+        Layer.mock(SessionService, {}),
+        Layer.mock(Hub, {
+          write: () => Effect.fail(new HubRequestFailed({ message: "Try again." })),
+        }),
+      ]),
     ),
   ),
 );

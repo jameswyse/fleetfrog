@@ -123,14 +123,12 @@ test(
       const play = yield* HtmlPlay.make(AuthenticationSettings, {
         route: AppRoute.Authentication(),
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            TestHost.layer(),
-            Layer.mock(SessionService, {}),
-            Layer.mock(Hub, hub),
-            CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
-          ),
-        ),
+        Effect.provide([
+          TestHost.layer(),
+          Layer.mock(SessionService, {}),
+          Layer.mock(Hub, hub),
+          CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
+        ]),
       );
 
       const auth = yield* Queue.take(requests);

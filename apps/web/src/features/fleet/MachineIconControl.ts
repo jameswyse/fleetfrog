@@ -49,7 +49,7 @@ class SaveMachineIcon extends Command.Service<SaveMachineIcon>()("web/SaveMachin
       return ({ machineId, change }) =>
         change._tag === "Named"
           ? submit(machineId, change.icon)
-          : Effect.tryPromise(() => resizeImage(change.file, "contain")).pipe(
+          : resizeImage(change.file, "contain").pipe(
               Effect.matchEffect({
                 onFailure: () =>
                   Effect.succeed(

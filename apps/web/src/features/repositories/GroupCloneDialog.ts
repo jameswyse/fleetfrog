@@ -41,14 +41,12 @@ export const GroupCloneDialog = Html.component({
   events: ActionEvents,
 })
   .make({
-    init: ({ props }) => {
-      return {
-        ...ready,
-        machineId:
-          choices(props).find(({ missing, blocked }) => missing > 0 && blocked === null)?.machine
-            .id ?? null,
-      };
-    },
+    init: ({ props }) => ({
+      ...ready,
+      machineId:
+        choices(props).find(({ missing, blocked }) => missing > 0 && blocked === null)?.machine
+          .id ?? null,
+    }),
     update: {
       ChoseMachine: ($, { id }) => $.evolve({ machineId: id }),
       Closed: ($) => $.emit(ActionEvents.Closed()),

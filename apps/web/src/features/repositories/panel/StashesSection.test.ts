@@ -134,20 +134,18 @@ test(
       yield* play.expect(submit).toExist();
       assert(play.root.query(warning));
     }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          TestHost.layer(),
-          CurrentSession.toLayer(() =>
-            Stream.make({
-              _tag: "Open",
-              preferences: defaultPreferences,
-              repositoryLayout: unsavedRepositoryLayout,
-            }),
-          ),
-          LiveRuns.toLayer(() => Stream.make({ active: [], activeBatches: [], latest: [] })),
-          Layer.mock(Hub, { write: () => Effect.fail(new HubRequestUnconfirmed({})) }),
+      Effect.provide([
+        TestHost.layer(),
+        CurrentSession.toLayer(() =>
+          Stream.make({
+            _tag: "Open",
+            preferences: defaultPreferences,
+            repositoryLayout: unsavedRepositoryLayout,
+          }),
         ),
-      ),
+        LiveRuns.toLayer(() => Stream.make({ active: [], activeBatches: [], latest: [] })),
+        Layer.mock(Hub, { write: () => Effect.fail(new HubRequestUnconfirmed({})) }),
+      ]),
     ),
   ),
 );
