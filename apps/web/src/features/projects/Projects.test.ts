@@ -6,7 +6,6 @@ import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
-import { patchedRoute } from "#/app/testNavigation.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
@@ -16,27 +15,33 @@ import { Message, Page, locked, Submission } from "./directoryModel.ts";
 import { Save, Arrange } from "./projectCommands.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
-import { ProjectList } from "./ProjectList.ts";
 import { Projects } from "./Projects.ts";
-import { namedProject, ProjectsRoute } from "./projectSelection.ts";
+import { ProjectsRoute } from "./projectSelection.ts";
+import { ProjectsOverview } from "./ProjectsOverview.ts";
 import { draft } from "./referenceDraft.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 import { snapshot, other, projectId } from "./testProjects.ts";
 
 const orchard = { name: "Orchard", projectId: other, revision: 1, links: [], references: [] };
 
-function at(project?: string) {
+function at(id?: string) {
   return {
     owner: "tester",
-    route: AppRoute.Projects({ search: project === undefined ? {} : { project } }),
+    route: id === undefined ? AppRoute.Projects() : AppRoute.Project({ params: { projectId: id } }),
   };
 }
 
 function land<Page extends HtmlScene.Steps<typeof Projects> | Story.Steps<typeof Projects>>(
   page: Page,
+  navigation: typeof Router.Push | typeof Router.Replace = Router.Push,
 ) {
-  const { route } = patchedRoute(ProjectsRoute, page.current.props.route, page.pending);
-  page.resolve(Router.PatchSearch, "navigated").props({ ...page.current.props, route });
+  const pending = page.pending.find(({ command }) => command.name === navigation.key);
+
+  const { route } = Schema.decodeUnknownSync(Schema.Struct({ route: ProjectsRoute }))(
+    pending?.command.args,
+  );
+
+  page.resolve(navigation, "navigated").props({ ...page.current.props, route });
 
   return page;
 }
@@ -94,22 +99,6 @@ test("copying a path leaves the partial link warning visible", () => {
   assert(scene.query(warning));
 });
 
-test("the first project starts with one action and no directory to search", () => {
-  const scene = HtmlScene.start(Projects, at());
-  const directory = HtmlLocator.role("navigation", { name: "Project directory" });
-  assert.equal(scene.query(Locator.tag("aside")), undefined);
-  scene
-    .loaded("projects", { ...snapshot, projects: [] })
-    .resolve(HtmlCommand.Focus, { found: true });
-  assert.equal(scene.query(directory), undefined);
-  scene
-    .click("Create project")
-    .resolve(HtmlCommand.Focus, { found: true })
-    .childEmit(ProjectEditor, "Create", { _tag: "Cancelled" })
-    .resolve(HtmlCommand.Focus, { found: true });
-  assert(scene.query(HtmlLocator.role("button", { name: "Create project" })));
-});
-
 test("deleting the last project waits for the directory to catch up", () => {
   const one = { ...snapshot, projects: snapshot.projects.slice(0, 1) };
 
@@ -117,8 +106,7 @@ test("deleting the last project waits for the directory to catch up", () => {
     .loaded("projects", one)
     .resolve(HtmlCommand.Focus, { found: true })
     .click("Edit project")
-    .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
-    .resolve(HtmlCommand.Focus, { found: true });
+    .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" });
 
   assert.equal(scene.pending.length, 0);
   scene.click(HtmlLocator.role("button", { name: "Delete project" }));
@@ -140,12 +128,9 @@ test("deleting the last project waits for the directory to catch up", () => {
   assert(scene.query(Locator.text("Waiting for the project list")));
   scene
     .resolve(HtmlCommand.Focus, { found: true })
-    .loaded("projects", { ...snapshot, projects: [] })
-    .resolve(HtmlCommand.Focus, { found: true });
-  land(scene);
-  assert.equal(scene.query(Locator.tag("aside")), undefined);
-  scene.click("Create project");
-  assert(scene.query(HtmlLocator.role("heading", { name: "Create project" })));
+    .loaded("projects", { ...snapshot, projects: [] });
+  land(scene, Router.Replace);
+  assert.deepEqual(scene.current.props, at());
 });
 
 test("deleting a project elsewhere releases the view waiting for a rename", () => {
@@ -164,7 +149,8 @@ test("deleting a project elsewhere releases the view waiting for a rename", () =
       }),
     )
     .loaded("projects", { ...snapshot, projects: [] });
-  assert(scene.query(HtmlLocator.role("button", { name: "Create project" })));
+  assert(!scene.query(Locator.text("Waiting for the project list")));
+  assert(scene.query(Locator.text("This project isn't in your list")));
 });
 
 test("a rejected deletion must be reopened before submitting again", () => {
@@ -175,7 +161,6 @@ test("a rejected deletion must be reopened before submitting again", () => {
     .resolve(HtmlCommand.Focus, { found: true })
     .click("Edit project")
     .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
-    .resolve(HtmlCommand.Focus, { found: true })
     .click(submit);
 
   const command = pendingChange(scene);
@@ -184,24 +169,21 @@ test("a rejected deletion must be reopened before submitting again", () => {
   assert(scene.query(Locator.text("Cancel and review")));
 });
 
-test("cancelling creation after the original project disappeared selects a remaining project", () => {
-  const scene = HtmlScene.start(Projects, at(other))
+test("a draft of a new project survives another project being deleted elsewhere", () => {
+  const scene = HtmlScene.start(Projects, at())
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
-    .childEmit(ProjectList, { _tag: "Opened", page: Page.Create({ groupId: null }) })
-    .resolve(HtmlCommand.Focus, { found: true })
-    .loaded("projects", { ...snapshot, projects: snapshot.projects.slice(1) })
-    .childEmit(ProjectEditor, "Create", { _tag: "Cancelled" });
+    .childEmit(ProjectsOverview, { _tag: "Opened", page: Page.Create({ groupId: null }) })
+    .loaded("projects", { ...snapshot, projects: snapshot.projects.slice(1) });
 
-  assert(scene.query(HtmlLocator.role("heading", { name: "Orchard" })));
+  assert(scene.query(HtmlLocator.role("dialog", { name: "Create project" })));
 });
 
 test("first creation focuses the project when it appears", () => {
   const scene = HtmlScene.start(Projects, at())
     .loaded("projects", { ...snapshot, projects: [] })
     .resolve(HtmlCommand.Focus, { found: true })
-    .click("Create project")
-    .resolve(HtmlCommand.Focus, { found: true })
+    .childEmit(ProjectsOverview, { _tag: "Opened", page: Page.Create({ groupId: null }) })
     .childEmit(ProjectEditor, "Create", details("Greenhouse", null, null));
 
   const { commandId, projectId: createdId } = pendingChange(scene);
@@ -219,8 +201,9 @@ test("first creation focuses the project when it appears", () => {
         { projectId: createdId, name: "Greenhouse", revision: 1, links: [], references: [] },
       ],
     });
+  land(scene);
   assert(scene.query(HtmlLocator.role("heading", { name: "Greenhouse" })));
-  land(scene).resolve(HtmlCommand.Focus, { found: true });
+  scene.resolve(HtmlCommand.Focus, { found: true });
 });
 
 test("a missing delete reply offers retry until the hub confirms the conflict", () => {
@@ -231,7 +214,6 @@ test("a missing delete reply offers retry until the hub confirms the conflict", 
     .resolve(HtmlCommand.Focus, { found: true })
     .click("Edit project")
     .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
-    .resolve(HtmlCommand.Focus, { found: true })
     .click(submit);
 
   const command = pendingChange(scene);
@@ -281,7 +263,6 @@ test("a new project waits for its group and icon before opening", () => {
     .loaded("projects", { ...snapshot, projects: [], directory })
     .resolve(HtmlCommand.Focus, { found: true })
     .send(Message.Opened({ page: Page.Create({ groupId: null }) }))
-    .resolve(HtmlCommand.Focus, { found: true })
     .send(details("Seedlings", "leaf", other));
 
   const { commandId, projectId: created } = Schema.decodeUnknownSync(
@@ -323,7 +304,7 @@ test("a new project waits for its group and icon before opening", () => {
       appearances: [{ projectId: created, groupId: other, revision: 1, icon: "leaf" }],
     },
   });
-  assert.equal(namedProject(land(scene).current.props.route), created);
+  assert.deepEqual(land(scene).current.props, at(created));
   assert.equal(scene.model.page._tag, "Browse");
 });
 
@@ -337,7 +318,6 @@ for (const rename of [false, true]) {
         .loaded("projects", snapshot)
         .resolve(HtmlCommand.Focus, { found: true })
         .send(Message.Opened({ page: Page.Create({ groupId: null }) }))
-        .resolve(HtmlCommand.Focus, { found: true })
         .send(details("Seedlings", "leaf", null));
 
       const { commandId, projectId: created } = Schema.decodeUnknownSync(
@@ -411,7 +391,7 @@ for (const rename of [false, true]) {
           },
         ],
       });
-      assert.equal(namedProject(land(scene).current.props.route), created);
+      assert.deepEqual(land(scene).current.props, at(created));
       assert.equal(scene.model.page._tag, "Browse");
       assert(!locked(scene.model));
     },
@@ -429,9 +409,7 @@ for (const create of [false, true]) {
         .resolve(HtmlCommand.Focus, { found: true });
 
       if (create) {
-        scene
-          .send(Message.Opened({ page: Page.Create({ groupId: null }) }))
-          .resolve(HtmlCommand.Focus, { found: true });
+        scene.send(Message.Opened({ page: Page.Create({ groupId: null }) }));
       } else {
         scene.send(Message.Opened({ page: detailsPage(snapshot, orchard), projectId: other }));
       }
@@ -525,7 +503,6 @@ for (const leftFirst of [false, true]) {
         .resolve(HtmlCommand.Focus, { found: true })
         .click("Edit project")
         .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
-        .resolve(HtmlCommand.Focus, { found: true })
         .click(submit);
 
       const lost = Message.Failed({
@@ -552,8 +529,8 @@ for (const leftFirst of [false, true]) {
 for (const removedFirst of [false, true]) {
   test(
     removedFirst
-      ? "a lost delete reply after the project disappears shows the remaining project"
-      : "the project disappearing after a lost delete reply shows the remaining project",
+      ? "a lost delete reply after the project disappears returns to the overview"
+      : "the project disappearing after a lost delete reply returns to the overview",
     () => {
       const remaining = { ...snapshot, projects: snapshot.projects.slice(1) };
 
@@ -562,7 +539,6 @@ for (const removedFirst of [false, true]) {
         .resolve(HtmlCommand.Focus, { found: true })
         .click("Edit project")
         .childEmit(ProjectEditor, "Details", { _tag: "RequestedDelete" })
-        .resolve(HtmlCommand.Focus, { found: true })
         .click(HtmlLocator.role("button", { name: "Delete project" }));
 
       const lost = Message.Failed({
@@ -579,8 +555,7 @@ for (const removedFirst of [false, true]) {
           .loaded("projects", remaining);
       }
 
-      scene.resolve(HtmlCommand.Focus, { found: true });
-      assert.equal(namedProject(land(scene).current.props.route), projectId);
+      assert.deepEqual(land(scene, Router.Replace).current.props, at());
       assert.equal(scene.query(HtmlLocator.role("button", { name: "Retry" })), undefined);
     },
   );

@@ -135,7 +135,7 @@ export const MachinePage = Html.component({
 
     return h.div
       .key(machineId)
-      .class("machine-details @container mx-auto max-w-7xl space-y-5")
+      .class("details-page @container mx-auto max-w-7xl space-y-5")
       .children(
         MachineHeader(h, {
           key: "header",

@@ -7,61 +7,99 @@ import { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 import { apply, loadCopy, preferenceKey, saveCopy } from "./preferenceCopy.ts";
 
+import type { DashboardClient } from "#/rpc/dashboardClient.ts";
+
+type Change = Partial<Preferences>;
+
+interface State {
+  readonly saved: Preferences;
+  readonly unsaved: ReadonlyArray<Change>;
+}
+
+function shown({ saved, unsaved }: State) {
+  const preferences = { ...saved };
+
+  for (const change of unsaved) {
+    Object.assign(preferences, change);
+  }
+
+  return preferences;
+}
+
 const makePreferences = Effect.gen(function* () {
   const session = yield* SessionService;
   const hub = yield* Hub;
   const lock = yield* Semaphore.make(1);
-  const state = yield* SubscriptionRef.make(loadCopy());
+  const state = yield* SubscriptionRef.make<State>({ saved: loadCopy(), unsaved: [] });
+  const current = Effect.map(SubscriptionRef.get(state), shown);
 
-  const show = (next: Preferences) =>
-    Effect.sync(() => apply(next)).pipe(Effect.andThen(SubscriptionRef.set(state, next)));
+  const update = (next: (state: State) => State) =>
+    SubscriptionRef.updateAndGet(state, next).pipe(
+      Effect.tap((updated) => Effect.sync(() => apply(shown(updated)))),
+    );
 
-  yield* show(yield* SubscriptionRef.get(state));
+  const load = (saved: Preferences) => update((previous) => ({ ...previous, saved }));
+
+  apply(yield* current);
   yield* session.changes.pipe(
     Stream.map((s) => (s._tag === "Open" || s._tag === "SignedIn" ? s.preferences : null)),
     Stream.changes,
     Stream.runForEach((prefs) =>
       prefs === null
         ? Effect.void
-        : Effect.sync(() => saveCopy(prefs)).pipe(Effect.andThen(show(prefs)), lock.withPermits(1)),
+        : Effect.sync(() => saveCopy(prefs)).pipe(Effect.andThen(load(prefs)), lock.withPermits(1)),
     ),
     Effect.forkScoped,
   );
   yield* Stream.fromEventListener<StorageEvent>(window, "storage").pipe(
     Stream.filter((e) => preferenceKey(e.key)),
-    Stream.runForEach(() => Effect.suspend(() => show(loadCopy())).pipe(lock.withPermits(1))),
+    Stream.runForEach(() => Effect.suspend(() => load(loadCopy())).pipe(lock.withPermits(1))),
     Effect.forkScoped,
   );
 
-  const change = Effect.fn("Preferences.change")(function* (patch: Partial<Preferences>) {
-    const current = yield* session.current;
+  const change = Effect.fn("Preferences.change")(function* (patch: Change) {
+    const opened = yield* session.current;
 
-    if (current._tag === "Unreachable") {
+    if (opened._tag === "Unreachable") {
       return yield* new WriteRejected("Disconnected");
     }
 
-    const owner = viewer(current);
+    const owner = viewer(opened);
+    const unsaved = { ...patch };
 
-    return yield* hub.write((client) =>
+    const forget = ({ saved, unsaved: changes }: State) => ({
+      saved,
+      unsaved: changes.filter((other) => other !== unsaved),
+    });
+
+    const save = (client: DashboardClient) =>
       Effect.gen(function* () {
         if (owner === null || viewer(yield* session.current) !== owner) {
           return yield* new WriteRejected("ViewerChanged");
         }
 
-        const previous = yield* SubscriptionRef.get(state);
-        const next = { ...previous, ...patch };
-        yield* show(next);
-        yield* client
-          .SetPreferences({ preferences: next })
-          .pipe(Effect.onError(() => show(previous)));
+        const { saved } = yield* SubscriptionRef.get(state);
+        const next = { ...saved, ...patch };
+        yield* client.SetPreferences({ preferences: next });
         saveCopy(next);
+        yield* update((latest) => ({ ...forget(latest), saved: next }));
 
         return undefined;
-      }).pipe(lock.withPermits(1)),
+      }).pipe(lock.withPermits(1));
+
+    return yield* hub.write((client) =>
+      update((previous) => ({ ...previous, unsaved: [...previous.unsaved, unsaved] })).pipe(
+        Effect.andThen(save(client)),
+        Effect.ensuring(update(forget)),
+      ),
     );
   });
 
-  return { change, changes: SubscriptionRef.changes(state), current: SubscriptionRef.get(state) };
+  return {
+    change,
+    changes: SubscriptionRef.changes(state).pipe(Stream.map(shown), Stream.changes),
+    current,
+  };
 });
 
 export class PreferencesService extends Context.Service<

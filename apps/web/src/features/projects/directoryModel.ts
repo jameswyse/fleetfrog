@@ -10,7 +10,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectSnapshot, ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
-import { ProjectsRoute } from "./projectSelection.ts";
+import { OverviewRoute, ProjectsRoute } from "./projectSelection.ts";
 import { Draft } from "./referenceDraft.ts";
 
 export const Snapshot = Schema.Struct({ ...ProjectSnapshot.fields, directory: ProjectDirectory });
@@ -103,12 +103,9 @@ export const Model = Schema.Struct({
   pending: Schema.NullOr(
     Schema.Union([Submission.cases.Details, Submission.cases.Directory, Submission.cases.Links]),
   ),
-  reveal: Schema.NullOr(
-    Schema.Struct({ sequence: Schema.Int, groupId: Schema.NullOr(Schema.String) }),
-  ),
+  overview: OverviewRoute,
 });
 export type Model = typeof Model.Type;
-export type ShownModel = Model & { readonly projectId: string | null };
 
 export const Message = UiSchema.TaggedEnum({
   Received: {},
@@ -160,8 +157,8 @@ export function acceptsFeedback(model: Model, next: typeof Feedback.Type) {
     : current === "Uploading" || !locked(model);
 }
 
-export function editing(model: Model) {
-  return model.page._tag !== "Browse";
+export function opensDialog(page: Page) {
+  return page._tag === "Create" || page._tag === "Details" || page._tag === "Delete";
 }
 
 export const action =

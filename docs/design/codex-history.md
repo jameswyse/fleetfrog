@@ -92,7 +92,7 @@ If an imported tool result contains Executor call references, the dashboard show
 
 ## Check the dashboard
 
-In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be selected in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
+In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be open in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
 
 In History, open Sources and access to review the approval. You can also approve repository copies here. Match the repository key, machine, path and project before confirming. Approval lets the machine import after a local preview and confirmation. It does not start an upload. Before granting history access, check which projects each client can read.
 

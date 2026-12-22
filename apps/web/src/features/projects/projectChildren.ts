@@ -1,34 +1,48 @@
 import { Component } from "effect/ui";
 
-import { locked, Message, Page, type ShownModel, type Snapshot } from "./directoryModel.ts";
+import { AppRoute } from "#/app/routes.ts";
+
+import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
-import { ProjectList } from "./ProjectList.ts";
+import {
+  namedProject,
+  overviewRoute,
+  sessionsRoute,
+  type ProjectsRoute,
+} from "./projectSelection.ts";
+import { ProjectSidebar } from "./ProjectSidebar.ts";
+import { ProjectsOverview } from "./ProjectsOverview.ts";
 import { ReferenceEditor } from "./ReferenceEditor.ts";
 import { RepositoryEditor } from "./RepositoryEditor.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 
-export function projectChildren(model: ShownModel, snapshot: Snapshot | null) {
-  const { page, projectId, target, reveal } = model;
+export function projectChildren(model: Model, route: ProjectsRoute, snapshot: Snapshot | null) {
+  const { page, target } = model;
+  const overview = overviewRoute(model, route);
+  const projectId = sessionsRoute(route) === null ? namedProject(route) : null;
 
   const blocked = locked(model);
   const common = { snapshot, blocked };
 
   const project = snapshot?.projects.find((p) => p.projectId === target);
 
-  const list = Component.child(ProjectList, {
-    props: {
-      snapshot,
-      blocked: blocked || page._tag !== "Browse",
-      panel: page._tag !== "Browse" ? "Editor" : model.managing ? "Manage" : "Browse",
-      projectId,
-      reveal,
-    },
-    onEmit: (event) => event,
-  });
-
   return {
-    list,
+    overview: Component.child(ProjectsOverview, {
+      props: { ...common, route: overview, shown: route._tag === "Projects" },
+      onEmit: (event) => event,
+    }),
+    sidebar:
+      projectId !== null &&
+      Component.child(ProjectSidebar, {
+        props: {
+          snapshot,
+          projectId,
+          overviewUrl: AppRoute.print(overview),
+          blocked: blocked || page._tag !== "Browse",
+        },
+        onEmit: (event) => event,
+      }),
     links:
       projectId !== null &&
       Component.child(ProjectLinks, {

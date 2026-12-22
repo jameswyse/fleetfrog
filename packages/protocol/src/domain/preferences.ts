@@ -3,37 +3,53 @@ import { Schema } from "effect";
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
 
-export const fleetColumns = ["status", "cpu", "memory", "disk", "repositories"] as const;
-export const FleetColumn = Schema.Literals(fleetColumns);
-export type FleetColumn = typeof FleetColumn.Type;
+function overviewView<const Column extends string>(columns: ReadonlyArray<Column>) {
+  return Schema.Struct({
+    sort: Schema.NullOr(
+      Schema.Struct({
+        by: Schema.Literals(["name", ...columns]),
+        descending: Schema.Boolean,
+      }),
+    ),
+    compact: Schema.Boolean,
+    grouped: Schema.Boolean,
+    hideEmptyGroups: Schema.Boolean,
+    hiddenColumns: Schema.Array(Schema.Literals(columns)),
+  });
+}
 
-export const FleetSort = Schema.Struct({
-  by: Schema.Literals(["name", ...fleetColumns]),
-  descending: Schema.Boolean,
-});
-export type FleetSort = typeof FleetSort.Type;
+export type OverviewView<Column extends string> = ReturnType<typeof overviewView<Column>>["Type"];
 
-export const FleetView = Schema.Struct({
-  sort: Schema.NullOr(FleetSort),
-  compact: Schema.Boolean,
-  grouped: Schema.Boolean,
-  hideEmptyGroups: Schema.Boolean,
-  hiddenColumns: Schema.Array(FleetColumn),
-});
-export type FleetView = typeof FleetView.Type;
-
-export const defaultFleetView: FleetView = {
+const standardView = {
   sort: null,
   compact: false,
   grouped: true,
   hideEmptyGroups: false,
   hiddenColumns: [],
+} as const;
+
+export const fleetColumns = ["status", "cpu", "memory", "disk", "repositories"] as const;
+export type FleetColumn = (typeof fleetColumns)[number];
+export const FleetView = overviewView(fleetColumns);
+export type FleetView = typeof FleetView.Type;
+export const defaultFleetView: FleetView = standardView;
+
+export const projectColumns = ["repositories", "machines", "services", "activity"] as const;
+export type ProjectColumn = (typeof projectColumns)[number];
+export const ProjectsView = overviewView(projectColumns);
+export type ProjectsView = typeof ProjectsView.Type;
+
+export const defaultProjectsView: ProjectsView = {
+  ...standardView,
+  sort: { by: "name", descending: false },
+  compact: true,
 };
 
 export const Preferences = Schema.Struct({
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
+  projects: ProjectsView,
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -41,4 +57,5 @@ export const defaultPreferences: Preferences = {
   colorScheme: "system",
   blurPersonal: false,
   fleet: defaultFleetView,
+  projects: defaultProjectsView,
 };

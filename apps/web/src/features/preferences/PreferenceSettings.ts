@@ -1,39 +1,20 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Switch } from "#/ui/TextField.ts";
-import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 
-import { save, SaveStatus, SaveState } from "../settings/SaveState.ts";
+import { SaveStatus, SaveState } from "../settings/SaveState.ts";
 import { SettingsSection, SettingsRow } from "../settings/SettingsSection.ts";
-import { CurrentPreferences, PreferencesService } from "./PreferencesService.ts";
+import { CurrentPreferences } from "./PreferencesService.ts";
+import { PreferencePatch, SavePreference } from "./SavePreference.ts";
 import { ThemePicker } from "./ThemePicker.ts";
 
-const Patch = Schema.Union([
-  Schema.Struct({ colorScheme: ColorScheme }),
-  Schema.Struct({ blurPersonal: Schema.Boolean }),
-]);
-
 const Message = UiSchema.TaggedEnum({
-  ChangedPreference: { patch: Patch },
+  ChangedPreference: { patch: PreferencePatch },
   FinishedSave: { state: SaveState },
 });
-
-class SavePreference extends Command.Service<SavePreference>()("web/SavePreference", {
-  args: { patch: Patch },
-  success: SaveState,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      PreferencesService,
-      (prefs) =>
-        ({ patch }) =>
-          save(prefs.change(patch)),
-    ),
-  );
-}
 
 export const PreferenceSettings = Html.component({
   name: "PreferenceSettings",
@@ -60,7 +41,7 @@ export const PreferenceSettings = Html.component({
       }
 
       const { colorScheme, blurPersonal } = prefs.value;
-      const change = (patch: typeof Patch.Type) => Message.ChangedPreference({ patch });
+      const change = (patch: PreferencePatch) => Message.ChangedPreference({ patch });
 
       return SettingsSection(h, {
         title: h.props.title,

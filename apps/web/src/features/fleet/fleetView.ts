@@ -1,36 +1,23 @@
 import { DateTime, Schema } from "effect";
 
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
-import { MachineGroupId, type MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
+import {
+  overviewSections,
+  type GroupSelection,
+  type OverviewSection,
+} from "../overview/overviewSections.ts";
 import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
+import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { shortProcessorName } from "./systemFormat.ts";
 
-import type { FleetSort, FleetView } from "@fleetfrog/protocol/domain/preferences";
+import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 export const MachineFilter = Schema.Literals(["online", "offline", "attention"]);
 export type MachineFilter = typeof MachineFilter.Type;
 
-export const ungrouped = "ungrouped";
-export const ChosenGroup = Schema.Union([Schema.Literal(ungrouped), MachineGroupId]);
-export type GroupSelection = typeof ChosenGroup.Type | null;
-
-export interface GroupChoice {
-  readonly selection: GroupSelection;
-  readonly label: string;
-  readonly count: number;
-}
-
 const nearlyFull = 0.9;
-
-interface RepositoryTotals {
-  readonly total: number;
-  readonly problems: number;
-  readonly uncommitted: number;
-  readonly toPush: number;
-  readonly toPull: number;
-}
 
 interface CurrentReadings {
   readonly cpu: number | null;
@@ -42,16 +29,14 @@ interface CurrentReadings {
 export interface FleetMachine extends CurrentReadings {
   readonly machine: Machine;
   readonly name: string;
+  readonly groupId: Machine["groupId"];
   readonly processor: string | null;
   readonly online: boolean;
   readonly repositories: RepositoryTotals;
   readonly needsAttention: boolean;
 }
 
-export interface FleetSection {
-  readonly group: MachineGroup | null;
-  readonly machines: ReadonlyArray<FleetMachine>;
-}
+export type FleetSection = OverviewSection<FleetMachine>;
 
 function cellsByMachine({ repositories }: Fleet) {
   return Map.groupBy(
@@ -62,16 +47,6 @@ function cellsByMachine({ repositories }: Fleet) {
     ),
     ({ primary }) => primary.machineId,
   );
-}
-
-function repositoryTotals(cells: ReadonlyArray<CellSummary>): RepositoryTotals {
-  return {
-    total: cells.length,
-    problems: cells.filter(({ problem }) => problem !== null).length,
-    uncommitted: cells.filter(({ changes }) => changes > 0).length,
-    toPush: cells.filter(({ toPush }) => toPush).length,
-    toPull: cells.filter(({ toPull }) => toPull).length,
-  };
 }
 
 export function currentReadings({ connection, usage, info }: Machine): CurrentReadings {
@@ -91,11 +66,12 @@ export function currentReadings({ connection, usage, info }: Machine): CurrentRe
 function describe(machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMachine {
   const { info } = machine;
   const readings = currentReadings(machine);
-  const repositories = repositoryTotals(cells);
+  const repositories = repositoryTotals(cells.map((cell) => [cell]));
 
   return {
     machine,
     name: machineLabel(machine),
+    groupId: machine.groupId,
     processor: info.system && shortProcessorName(info.system.cpu.model),
     online: machine.connection._tag === "Online",
     ...readings,
@@ -140,18 +116,12 @@ function passesFilters(machine: FleetMachine, filters: ReadonlyArray<MachineFilt
   );
 }
 
-function matchesSearch(fleet: Fleet, { machine, name, processor }: FleetMachine, search: string) {
-  const { info, groupId } = machine;
-
-  return [
-    name,
-    info.hostname,
-    fleet.groups.find(({ id }) => id === groupId)?.name,
-    processor,
-    info.system?.model?.name,
-    info.system?.os,
-  ].some((text) => text?.toLowerCase().includes(search));
-}
+const searchedWords = ({ machine: { info }, processor }: FleetMachine) => [
+  info.hostname,
+  processor,
+  info.system?.model?.name,
+  info.system?.os,
+];
 
 function uptimeRank({ machine }: FleetMachine) {
   const { system } = machine.info;
@@ -159,7 +129,7 @@ function uptimeRank({ machine }: FleetMachine) {
   return system === null ? null : -DateTime.toEpochMillis(system.bootedAt);
 }
 
-function sortValue(machine: FleetMachine, by: Exclude<FleetSort["by"], "name">) {
+function sortValue(machine: FleetMachine, by: FleetColumn) {
   switch (by) {
     case "status":
       return machine.online ? uptimeRank(machine) : null;
@@ -178,56 +148,6 @@ function sortValue(machine: FleetMachine, by: Exclude<FleetSort["by"], "name">) 
   }
 }
 
-function compareMachines({ by, descending }: FleetSort) {
-  const direction = descending ? -1 : 1;
-
-  if (by === "name") {
-    return (left: FleetMachine, right: FleetMachine) =>
-      direction * left.name.localeCompare(right.name, undefined, { numeric: true });
-  }
-
-  return (left: FleetMachine, right: FleetMachine) => {
-    const [a, b] = [sortValue(left, by), sortValue(right, by)];
-
-    if (a === null || b === null) {
-      return Number(a === null) - Number(b === null);
-    }
-
-    return direction * (a - b);
-  };
-}
-
-const groupOf = (fleet: Fleet, { machine }: FleetMachine) =>
-  fleet.groups.some(({ id }) => id === machine.groupId) ? machine.groupId : null;
-
-export function groupChoices(
-  fleet: Fleet,
-  machines: ReadonlyArray<FleetMachine>,
-  { hideEmptyGroups }: Pick<FleetView, "hideEmptyGroups">,
-): ReadonlyArray<GroupChoice> {
-  const groups = fleet.groups
-    .map(({ id, name }) => ({
-      selection: id,
-      label: name,
-      count: machines.filter((machine) => groupOf(fleet, machine) === id).length,
-    }))
-    .filter(({ count }) => count > 0 || !hideEmptyGroups);
-
-  if (groups.length === 0) {
-    return [];
-  }
-
-  const loose = machines.filter((machine) => groupOf(fleet, machine) === null).length;
-
-  return [
-    { selection: null, label: "All", count: machines.length },
-    ...groups,
-    ...(loose > 0
-      ? [{ selection: ungrouped, label: "Other machines", count: loose } as const]
-      : []),
-  ];
-}
-
 export function fleetSections(
   fleet: Fleet,
   machines: ReadonlyArray<FleetMachine>,
@@ -235,42 +155,17 @@ export function fleetSections(
     readonly selection: GroupSelection;
     readonly search: string;
     readonly filters: ReadonlyArray<MachineFilter>;
-    readonly sort: FleetSort | null;
-    readonly grouped: boolean;
-    readonly hideEmptyGroups: boolean;
+    readonly view: Pick<FleetView, "sort" | "grouped" | "hideEmptyGroups">;
   },
 ): ReadonlyArray<FleetSection> {
-  const { selection, filters, sort, grouped, hideEmptyGroups } = options;
-  const search = options.search.trim().toLowerCase();
-  const narrowed = search !== "" || filters.length > 0;
+  const { selection, search, filters, view } = options;
 
-  const chosen = (group: MachineGroupId | null) =>
-    selection === null || selection === (group ?? ungrouped);
-
-  const found = machines.filter(
-    (machine) =>
-      chosen(groupOf(fleet, machine)) &&
-      passesFilters(machine, filters) &&
-      matchesSearch(fleet, machine, search),
-  );
-
-  const sorted = sort === null ? found : found.toSorted(compareMachines(sort));
-
-  if (!grouped || fleet.groups.length === 0) {
-    return sorted.length === 0 ? [] : [{ group: null, machines: sorted }];
-  }
-
-  return [
-    ...fleet.groups
-      .filter(({ id }) => chosen(id))
-      .map((group) => ({
-        group,
-        machines: sorted.filter((machine) => groupOf(fleet, machine) === group.id),
-      }))
-      .filter(({ machines: { length } }) => length > 0 || !(narrowed || hideEmptyGroups)),
-    {
-      group: null,
-      machines: sorted.filter((machine) => groupOf(fleet, machine) === null),
-    },
-  ].filter(({ group, machines: { length } }) => group !== null || length > 0);
+  return overviewSections(fleet.groups, machines, {
+    selection,
+    search,
+    words: searchedWords,
+    passes: filters.length === 0 ? null : (machine) => passesFilters(machine, filters),
+    view,
+    sortValue,
+  });
 }

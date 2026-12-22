@@ -59,11 +59,18 @@ export const App = Html.component({
       const next = $.set({ route, hash });
       const change = [$.model.route._tag, route._tag].join(" to ");
 
-      return change === "Fleet to Machine"
-        ? next.viewTransition(["open-machine"])
-        : change === "Machine to Fleet"
-          ? next.viewTransition(["close-machine"])
-          : next;
+      switch (change) {
+        case "Fleet to Machine":
+        case "Projects to Project":
+          return next.viewTransition(["open-details"]);
+
+        case "Machine to Fleet":
+        case "Project to Projects":
+          return next.viewTransition(["close-details"]);
+
+        default:
+          return next;
+      }
     },
     RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
   },

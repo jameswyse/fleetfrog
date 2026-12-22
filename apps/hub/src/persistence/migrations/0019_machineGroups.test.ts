@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
+import { defaultFleetView, defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -46,7 +46,13 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const preferences = yield* PreferencesStore;
-      const expected = { colorScheme: "dark", blurPersonal: true, fleet: defaultFleetView };
+
+      const expected = {
+        colorScheme: "dark",
+        blurPersonal: true,
+        fleet: defaultFleetView,
+        projects: defaultProjectsView,
+      };
 
       assert.deepEqual<unknown>(yield* preferences.get(owner), expected);
       assert.deepEqual<unknown>(yield* preferences.get(null), expected);

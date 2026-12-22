@@ -5,7 +5,7 @@ import { AppRoute } from "#/app/routes.ts";
 
 import type { Request } from "./historyModel.ts";
 
-export const HistoryRoute = AppRoute.subset(["History", "Projects"]);
+export const HistoryRoute = AppRoute.subset(["History", "Project"]);
 export type HistoryRoute = typeof HistoryRoute.Type;
 
 const everyProject = "all";
@@ -40,7 +40,7 @@ export function historyPlace({
 export function startingPlace(route: HistoryRoute): HistoryPlace {
   return {
     sources: false,
-    listed: route._tag === "Projects" ? (route.search.project ?? null) : null,
+    listed: route._tag === "Project" ? route.params.projectId : null,
     request: null,
   };
 }
@@ -69,7 +69,7 @@ export function showHistory(route: HistoryRoute, place: HistoryPlace, history: "
   };
 
   return [
-    (route._tag === "Projects"
+    (route._tag === "Project"
       ? Router.patchSearch(
           AppRoute,
           route,

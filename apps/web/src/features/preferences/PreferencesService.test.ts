@@ -1,0 +1,139 @@
+import { Context, Effect, Exit, Fiber, Layer, Queue, Stream } from "effect";
+import { assert, test } from "ubqtest";
+
+import { Hub } from "#/rpc/Hub.ts";
+import { SessionService, type SessionState } from "#/rpc/SessionService.ts";
+import { testDashboard } from "#/rpc/testDashboard.ts";
+import { defaultPreferences, type Preferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { PreferencesService } from "./PreferencesService.ts";
+
+const regularRows = {
+  projects: { ...defaultPreferences.projects, compact: false },
+} satisfies Partial<Preferences>;
+
+const dark = { colorScheme: "dark" } satisfies Partial<Preferences>;
+
+const browserPage = Effect.acquireRelease(
+  Effect.sync(() => {
+    const root = { dataset: {}, removeAttribute: () => {}, toggleAttribute: () => true };
+    Object.assign(globalThis, {
+      window: new EventTarget(),
+      document: { documentElement: root },
+    });
+  }),
+  () =>
+    Effect.sync(() => {
+      Reflect.deleteProperty(globalThis, "window");
+      Reflect.deleteProperty(globalThis, "document");
+    }),
+);
+
+const openPreferences = Effect.gen(function* () {
+  yield* browserPage;
+
+  const session: SessionState = {
+    _tag: "Open",
+    preferences: defaultPreferences,
+    repositoryLayout: unsavedRepositoryLayout,
+  };
+
+  const { hub, requests, write } = yield* testDashboard;
+
+  const services = yield* Layer.build(
+    PreferencesService.layer.pipe(
+      Layer.provide([
+        Layer.mock(Hub, hub),
+        Layer.mock(SessionService, {
+          current: Effect.succeed(session),
+          changes: Stream.make(session),
+        }),
+      ]),
+    ),
+  );
+
+  return { service: Context.get(services, PreferencesService), requests, write };
+});
+
+test(
+  "two quick changes both show at once and both reach the hub",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests, write } = yield* openPreferences;
+      const both = { ...defaultPreferences, ...regularRows, ...dark };
+
+      const first = yield* service.change(regularRows).pipe(Effect.forkChild);
+      const { id } = yield* Queue.take(requests);
+      const second = yield* service.change(dark).pipe(Effect.forkChild);
+      yield* service.changes.pipe(
+        Stream.filter(({ colorScheme }) => colorScheme === "dark"),
+        Stream.runHead,
+      );
+      assert.deepEqual(yield* service.current, both);
+
+      yield* write({ _tag: "Exit", clientId: 0, requestId: id, exit: Exit.void });
+      yield* Fiber.join(first);
+      const last = yield* Queue.take(requests);
+      assert.deepEqual(last.payload, { preferences: both });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.void });
+      yield* Fiber.join(second);
+      assert.deepEqual(yield* service.current, both);
+    }),
+  ),
+);
+
+test(
+  "a change the hub refuses is dropped without undoing the one made after it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests, write } = yield* openPreferences;
+
+      const refused = yield* service.change(regularRows).pipe(Effect.exit, Effect.forkChild);
+      const { id } = yield* Queue.take(requests);
+      const kept = yield* service.change(dark).pipe(Effect.forkChild);
+      yield* service.changes.pipe(
+        Stream.filter(({ colorScheme }) => colorScheme === "dark"),
+        Stream.runHead,
+      );
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      assert(Exit.isFailure(yield* Fiber.join(refused)));
+
+      const last = yield* Queue.take(requests);
+      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.void });
+      yield* Fiber.join(kept);
+      assert.deepEqual(yield* service.current, { ...defaultPreferences, ...dark });
+    }),
+  ),
+);
+
+test(
+  "a change still shows after the page that made it closes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests, write } = yield* openPreferences;
+      const both = { ...defaultPreferences, ...regularRows, ...dark };
+
+      const page = yield* service.change(regularRows).pipe(Effect.forkChild);
+      const { id } = yield* Queue.take(requests);
+      yield* Fiber.interrupt(page);
+      assert.deepEqual(yield* service.current, { ...defaultPreferences, ...regularRows });
+
+      const next = yield* service.change(dark).pipe(Effect.forkChild);
+      yield* write({ _tag: "Exit", clientId: 0, requestId: id, exit: Exit.void });
+      const last = yield* Queue.take(requests);
+      assert.deepEqual(last.payload, { preferences: both });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: last.id, exit: Exit.void });
+      yield* Fiber.join(next);
+      assert.deepEqual(yield* service.current, both);
+    }),
+  ),
+);

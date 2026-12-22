@@ -7,10 +7,13 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { LiveFleet } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { testPreferences } from "../fleet/testFleet.ts";
+import { ChosenGroup } from "../overview/overviewSections.ts";
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
 import { other, projectId, snapshot } from "./testProjects.ts";
@@ -48,28 +51,39 @@ const ProjectsPage = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(ProjectsRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) =>
-    Projects(h, { key: AppRoute.printPath(route), props: { owner: "tester", route } }),
+  view: (h, route) => Projects(h, { props: { owner: "tester", route } }),
 });
 
-function openPage(
-  services: Layer.Layer<OwnerClient>,
-  route: ProjectsRoute = AppRoute.Projects({ search: { project: other } }),
-) {
+const projectRoute = (id: string) => AppRoute.Project({ params: { projectId: id } });
+
+function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = projectRoute(other)) {
   const history = Router.memoryHistory(AppRoute.print(route));
 
   return Effect.gen(function* () {
+    const preferences = yield* testPreferences;
+
     const context = yield* Layer.build(
-      Layer.merge(services, Router.memory({ routes: AppRoute, history })),
+      Layer.mergeAll(
+        services,
+        preferences.layer,
+        LiveFleet.toLayer(() => Stream.never),
+        Router.memory({ routes: AppRoute, history }),
+      ),
     );
 
     const play = yield* HtmlPlay.make(ProjectsPage, { route }).pipe(Effect.provide(context));
+    const { navigate } = yield* Router.Router.pipe(Effect.provide(context));
 
-    return { play, history };
+    const visit = (next: ProjectsRoute) =>
+      navigate(AppRoute.print(next)).pipe(Effect.andThen(TestHost.settle));
+
+    return { play, history, visit };
   });
 }
 
 const button = (name: string) => HtmlLocator.role("button", { name });
+const link = (name: string) => HtmlLocator.role("link", { name });
+const orchard = (id: string) => link("Orchard · " + id);
 const title = HtmlLocator.role("textbox", { name: "Title" });
 
 for (const denied of [false, true]) {
@@ -92,10 +106,8 @@ for (const denied of [false, true]) {
           },
         });
 
-        const { play } = yield* openPage(services);
-
-        const selected = button("Orchard · " + projectId);
-        yield* play.click(selected);
+        const { play } = yield* openPage(services, projectRoute(projectId));
+        const selected = orchard(projectId);
         yield* play.click("Add folder");
         yield* play.type(title, "Climate station");
         yield* play.click("Browse sessions");
@@ -126,12 +138,10 @@ test(
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       });
 
-      const { play } = yield* openPage(
-        services,
-        AppRoute.Projects({ search: { project: projectId } }),
-      );
+      const { play } = yield* openPage(services, projectRoute(projectId));
 
-      assert.equal(play.root.get(button("Orchard · " + projectId)).attrs?.["aria-current"], "page");
+      assert.equal(play.root.get(orchard(projectId)).attrs?.["aria-current"], "page");
+      assert.equal(play.root.get(orchard(other)).attrs?.href, AppRoute.print(projectRoute(other)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -188,8 +198,7 @@ test(
           }).pipe(Stream.concat(Stream.never)),
       });
 
-      const { play } = yield* openPage(services, AppRoute.Projects({ search: {} }));
-      yield* play.expect(Locator.text("No projects yet.")).toExist();
+      const { play } = yield* openPage(services, AppRoute.Projects());
       yield* play.click(button("Manage groups"));
       yield* play.expect(HtmlLocator.role("button", { name: /Garden/ })).toExist();
       assert(play.root.query(HtmlLocator.role("dialog", { name: "Manage groups" })));
@@ -231,7 +240,7 @@ test(
         arrange: (change) => Deferred.succeed(saved, change).pipe(Effect.as({ revision: 3 })),
       });
 
-      const { play } = yield* openPage(services);
+      const { play } = yield* openPage(services, AppRoute.Projects());
       const name = HtmlLocator.role("textbox", { name: "Name" });
 
       yield* play.click(button("Manage groups"));
@@ -329,87 +338,19 @@ test(
           ),
       });
 
-      const { play } = yield* openPage(services, AppRoute.Projects());
+      const { play, visit } = yield* openPage(services, projectRoute(projectId));
 
       yield* play.click(button("1 copy of tools"));
       yield* play.click("Add service");
       yield* play.click("Cancel");
       assert(play.root.query(button("Copy path /work/tools")));
-      yield* play.click(button("Orchard"));
-      yield* play.click(button("Garden"));
+      yield* visit(projectRoute(other));
+      yield* visit(projectRoute(projectId));
       assert(play.root.query(button("Copy path /work/tools")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
-test(
-  "each rename clears a fresh filter even without a directory change",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
-
-      const services = projectLayer({
-        watch: () => SubscriptionRef.changes(state),
-        save: (command) =>
-          Effect.gen(function* () {
-            if (command._tag !== "Rename") {
-              return yield* Effect.die("Expected a rename");
-            }
-
-            const { projectId: id, commandId, name } = command;
-            const revision = command.revision + 1;
-            yield* SubscriptionRef.update(state, (data) => ({
-              ...data,
-              projects: data.projects.map((p) =>
-                p.projectId === id ? { ...p, name, revision } : p,
-              ),
-            }));
-
-            return { projectId: id, commandId, revision, status: "Saved" as const };
-          }),
-      });
-
-      const { play } = yield* openPage(services);
-
-      const filter = HtmlLocator.role("searchbox", { name: "Search projects" });
-
-      for (const name of ["Garden", "Climate"]) {
-        yield* play.type(filter, "Orchard");
-        yield* play.click(button("Edit project"));
-        yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), name);
-        yield* play.click(button("Save changes"));
-        assert.equal(HtmlLocator.value(play.root.get(filter)), "");
-      }
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
-  "panel actions fold the project list without clearing the search",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const services = Layer.mock(OwnerClient, {
-        watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
-      });
-
-      const { play } = yield* openPage(services);
-
-      const list = button("Project list");
-      const search = HtmlLocator.role("searchbox", { name: "Search projects" });
-      const collapsed = Locator.and(list, Locator.attr("aria-expanded", "false"));
-      yield* play.type(search, "orch");
-      yield* play.click("Add folder");
-      assert(play.root.query(collapsed));
-      yield* play.click(list);
-      yield* play.click("Cancel");
-      assert(play.root.query(collapsed));
-      yield* play.click(list);
-      yield* play.click("Manage links");
-      assert(play.root.query(collapsed));
-      assert.equal(HtmlLocator.value(play.root.get(search)), "orch");
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
 test(
   "a failed appearance save after a rename closes the picker and keeps the chosen icon",
   testEffect(() =>
@@ -539,7 +480,7 @@ test(
       yield* play.click(button("Retry"));
       yield* play.expect(Locator.text("Some repositories couldn’t be linked")).toExist();
       assert.deepEqual(
-        sent.map((link) => link.key),
+        sent.map(({ key }) => key),
         [
           "remote:example.test/api",
           "remote:example.test/app",
@@ -552,7 +493,7 @@ test(
   ),
 );
 
-function savedProjects() {
+function savedProjects({ reply = Effect.void }: { reply?: Effect.Effect<void> } = {}) {
   return Effect.gen(function* () {
     const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
 
@@ -562,6 +503,7 @@ function savedProjects() {
         Effect.gen(function* () {
           const { commandId, projectId: id } = command;
           assert(command._tag === "Create" || command._tag === "Delete");
+          yield* reply;
           yield* SubscriptionRef.update(state, (data) => ({
             ...data,
             projects:
@@ -581,22 +523,18 @@ function savedProjects() {
   });
 }
 
-const orchard = (id: string) => button("Orchard · " + id);
 const current = (name: Locator.Locator) => Locator.and(name, Locator.attr("aria-current", "page"));
-const projectUrl = (project: string) => AppRoute.Projects.href({ search: { project } });
+const projectUrl = (id: string) => AppRoute.print(projectRoute(id));
 
 test(
-  "the URL names the shown project, and Back shows the one before it without its draft",
+  "Back shows the project before this one without its draft",
   testEffect(() =>
     Effect.gen(function* () {
       const { services } = yield* savedProjects();
-      const { play, history } = yield* openPage(services, AppRoute.Projects());
+      const { play, history, visit } = yield* openPage(services);
 
-      yield* play.expect(current(orchard(other))).toExist();
-      assert.deepEqual(history.entries(), [projectUrl(other)]);
-
-      yield* play.click(orchard(projectId));
-      assert.deepEqual(history.entries(), [projectUrl(other), projectUrl(projectId)]);
+      yield* visit(projectRoute(projectId));
+      yield* play.expect(current(orchard(projectId))).toExist();
       yield* play.click("Add folder");
       yield* play.type(title, "Climate station");
 
@@ -606,33 +544,50 @@ test(
 
       history.go(1);
       yield* play.expect(current(orchard(projectId))).toExist();
+      assert(!play.root.query(title));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a created project opens at its own URL and says the change was saved",
+  "a project created from a group opens at its own URL, and Back returns to that group",
   testEffect(() =>
     Effect.gen(function* () {
+      const group = { id: other, name: "Garden", color: null, icon: null };
       const { state, services } = yield* savedProjects();
-      const { play, history } = yield* openPage(services);
+      yield* SubscriptionRef.update(state, (data) => ({
+        ...data,
+        directory: { ...data.directory, groups: [group] },
+      }));
+
+      const overview = AppRoute.Projects({ search: { group: ChosenGroup.make(group.id) } });
+      const { play, history } = yield* openPage(services, overview);
 
       yield* play.click(button("Create project"));
+      const form = HtmlLocator.role("dialog", { name: "Create project" });
+      const chosen = Locator.inside(form, HtmlLocator.role("combobox", { name: "Group" }));
+      assert.equal(HtmlLocator.value(play.root.get(chosen)), group.id);
+
       yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Seedlings");
-      yield* play.click(Locator.inside(Locator.tag("form"), button("Create project")));
+      yield* play.change(chosen, "");
+      yield* play.click(Locator.inside(form, button("Create project")));
       yield* play.expect(HtmlLocator.role("heading", { name: "Seedlings" })).toBeFocused();
       yield* play.expect(Locator.text("Changes saved.")).toExist();
 
       const { projects } = yield* SubscriptionRef.get(state);
       const created = projects.find(({ name }) => name === "Seedlings");
       assert(created);
-      assert.deepEqual(history.entries(), [projectUrl(other), projectUrl(created.projectId)]);
+      assert.deepEqual(history.entries(), [
+        AppRoute.print(overview),
+        projectUrl(created.projectId),
+      ]);
+      assert.equal(play.root.get(link("All projects")).attrs?.href, AppRoute.print(overview));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "removing the shown project replaces its URL, so Back can't return to it",
+  "deleting the open project returns to the overview, and Back can't return to it",
   testEffect(() =>
     Effect.gen(function* () {
       const { services } = yield* savedProjects();
@@ -641,9 +596,116 @@ test(
       yield* play.click(button("Edit project"));
       yield* play.click(button("Delete project"));
       yield* play.click(button("Delete project"));
-      yield* play.expect(orchard(other)).toBeAbsent();
-      yield* play.expect(HtmlLocator.role("heading", { name: "Orchard" })).toBeFocused();
-      assert.deepEqual(history.entries(), [projectUrl(projectId)]);
+      yield* play.expect(HtmlLocator.role("navigation", { name: "Projects" })).toBeAbsent();
+      yield* play.expect(link("Orchard")).toExist();
+      assert.deepEqual(history.entries(), [AppRoute.Projects.href()]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project deleted elsewhere says so in place, and the others stay a click away",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { state, services } = yield* savedProjects();
+      const { play, history } = yield* openPage(services);
+
+      yield* play.click(button("Edit project"));
+      yield* SubscriptionRef.update(state, (data) => ({
+        ...data,
+        projects: data.projects.filter((project) => project.projectId !== other),
+      }));
+      yield* play
+        .expect(HtmlLocator.role("heading", { name: "This project isn't in your list" }))
+        .toExist();
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      yield* play.expect(link("Orchard")).toExist();
+      assert.deepEqual(history.entries(), [projectUrl(other)]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "going Back to another project during a deletion stays on that project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const reply = yield* Deferred.make<void>();
+      const { services } = yield* savedProjects({ reply: Deferred.await(reply) });
+      const { play, history, visit } = yield* openPage(services);
+
+      yield* visit(projectRoute(projectId));
+      yield* play.click(button("Edit project"));
+      yield* play.click(button("Delete project"));
+      yield* play.click(button("Delete project"));
+      history.go(-1);
+      yield* play.expect(current(orchard(other))).toExist();
+
+      yield* Deferred.succeed(reply, undefined);
+      yield* play.expect(current(link("Orchard"))).toExist();
+      assert.deepEqual(history.entries(), [projectUrl(other), projectUrl(projectId)]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new project can't be started until the save before it finishes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const reply = yield* Deferred.make<void>();
+      const { services } = yield* savedProjects({ reply: Deferred.await(reply) });
+      const { play, visit } = yield* openPage(services);
+
+      yield* play.click(button("Edit project"));
+      yield* play.click(button("Delete project"));
+      yield* play.click(button("Delete project"));
+      yield* visit(AppRoute.Projects());
+      yield* play.expect(button("Create project")).toBeDisabled();
+
+      yield* Deferred.succeed(reply, undefined);
+      yield* play.expect(button("Create project")).toBeDisabled(false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new project starts without a group when the overview isn't showing the one in its link",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = { id: other, name: "Garden", color: null, icon: null };
+      const { state, services } = yield* savedProjects();
+      yield* SubscriptionRef.update(state, (data) => ({
+        ...data,
+        directory: { ...data.directory, groups: [group] },
+      }));
+
+      const { play } = yield* openPage(
+        services,
+        AppRoute.Projects({ search: { group: ChosenGroup.make(group.id) } }),
+      );
+
+      yield* play.click(HtmlLocator.role("button", { name: /^View options/ }));
+      yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
+      yield* play.click(button("Create project"));
+      const chosen = HtmlLocator.role("combobox", { name: "Group" });
+      assert.equal(HtmlLocator.value(play.root.get(chosen)), "");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filtered overview doesn't say nothing matches before the machines' repositories arrive",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { services } = yield* savedProjects();
+
+      const { play } = yield* openPage(
+        services,
+        AppRoute.Projects({ search: { filters: ["toPush"] } }),
+      );
+
+      yield* play.expect(button("Create project")).toExist();
+      assert(!play.root.query(Locator.text("No projects match.")));
+      assert(!play.root.query(Locator.text("0 projects found")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -114,7 +114,7 @@ fleetfrog-cli link --project-id "$project" \
 fleetfrog-cli read --project-id "$project"
 ```
 
-Read the project immediately through MCP. Expect two links. The dashboard receives changes as a stream while Projects is open. Select "Manage groups" above the project list to add, edit and reorder groups. Select the icon beside a project name to edit its name, icon and group. Drag a project onto a group in the sidebar to move it. Deleting a group keeps its projects. The unrelated repository stays in Repos.
+Read the project immediately through MCP. Expect two links. The dashboard receives changes as a stream while Projects is open. Select the Manage groups button beside the group filters to add, edit and reorder groups. Select the icon beside a project name to edit its name, icon and group. Drag a project onto a group in the sidebar to move it. Deleting a group keeps its projects. The unrelated repository stays in Repos.
 
 ### Find a project by folder
 

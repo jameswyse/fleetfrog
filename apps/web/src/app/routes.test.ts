@@ -86,8 +86,8 @@ test("repository links ignore an unknown tab and keep the search", () => {
   assert.deepEqual(parse("/repos?tab=about").search, { tab: "about" });
 });
 
-test("a link with an invalid project ID opens the page without it", () => {
+test("a link with an invalid project ID opens the page without it, or no page when it names the project", () => {
   assert.deepEqual(parse("/history?list=garbage").search, {});
   assert.deepEqual(parse("/history?list=all").search, { list: "all" });
-  assert.deepEqual(parse("/projects?project=garbage&view=sessions").search, { view: "sessions" });
+  assert.equal(parse("/projects/garbage")._tag, "NotFound");
 });

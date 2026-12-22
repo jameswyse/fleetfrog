@@ -44,7 +44,7 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
                     ? "Couldn't load Projects. Reload the page to try again."
                     : "Loading Projects…",
                 ),
-            key,
+            key: `${revision}:projects`,
             props: { owner, route },
           }),
         );
@@ -66,6 +66,7 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Pair: fleet,
 
     Projects: projects,
+    Project: projects,
     History: (route) =>
       owner === null ? null : h.div(History(h, { key, props: { owner, route } })),
     Home: () => null,

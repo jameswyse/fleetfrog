@@ -1,173 +1,67 @@
-import { SecureRandom } from "effect/crypto";
 import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 
 import { groupIcon } from "../groups/groupIcon.ts";
-import { cancelButton } from "./cancelButton.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon as glyph } from "./directoryIcons.ts";
 import {
   Message,
   Page,
-  Submission,
   action,
   primary,
   locked,
-  editing as editingProject,
-  type ShownModel,
+  opensDialog,
+  type Model,
   type Snapshot,
 } from "./directoryModel.ts";
-import { groupLabel, projectName } from "./projectLabels.ts";
+import { projectName } from "./projectLabels.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
 
-import type { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
-
-export type Children = {
-  links: View.Content<Message> | null;
-  list: View.Content<Message, ArrangeGroups | DeleteGroup | SaveGroup> | null;
-  editor: View.Content<Message> | null;
-};
 const projectHeading = Html.ref("Selected project", "h2");
 export const focusProject = HtmlCommand.focus(projectHeading, () => Component.noop);
 
-function projectMark(h: Html.H<Message>) {
+export function missingProject(h: Html.H<Message>) {
   return h.div
-    .attr("aria-hidden", "true")
-    .class("relative mx-auto flex h-24 w-48 items-center justify-center text-accent-text")
+    .class("py-16 text-center")
     .children(
-      h.span.class("absolute inset-x-4 border-t-2 border-dashed border-accent/35"),
-      h.span
-        .class(
-          "absolute left-1 -rotate-12 rounded-xl border border-line bg-surface p-3 [&>svg]:size-5",
-        )
-        .children(glyph(h, "branch")),
-      h.span
-        .class(
-          "relative rounded-2xl bg-accent-soft p-4 ring-4 ring-canvas [&>svg]:size-9 [&>svg]:stroke-[1.5]",
-        )
-        .children(glyph(h, "project")),
-      h.span
-        .class(
-          "absolute right-1 rotate-12 rounded-xl border border-line bg-surface p-3 [&>svg]:size-5",
-        )
-        .children(glyph(h, "folder")),
+      h.h2
+        .attr("tabindex", "-1")
+        .ref(projectHeading)
+        .class("text-xl font-semibold tracking-tight")
+        .children("This project isn't in your list"),
+      h.p.class("mt-1 text-ink-muted").children("It may have been deleted."),
     );
-}
-
-function firstProject(h: Html.H<Message>) {
-  return h.div.class("mx-auto max-w-md text-center").children(
-    projectMark(h),
-    h.h2
-      .class("mt-4 text-2xl font-semibold tracking-tight")
-      .attr("tabindex", "-1")
-      .ref(projectHeading)
-      .children("Create your first project"),
-    h.p
-      .class("mx-auto mt-2 max-w-sm text-base text-balance text-ink-muted")
-      .children("A project brings related repos, services and folders together."),
-    h.div
-      .class("mx-auto mt-6 flex max-w-60 flex-col justify-center gap-3 sm:max-w-none sm:flex-row")
-      .children(
-        h.button
-          .class(primary + " min-h-11")
-          .on("click", Message.Opened({ page: Page.Create({ groupId: null }) }))
-          .children(glyph(h, "plus"), "Create project"),
-      ),
-  );
 }
 
 export function projectPanel(
   h: Html.H<Message>,
-  model: ShownModel,
-  project: Project | undefined,
+  model: Model,
+  project: Project,
   snapshot: Snapshot,
-  children: Children,
+  children: { links: View.Content<Message> | null; editor: View.Content<Message> | null },
 ) {
   const { page, managing } = model;
 
   const blocked = locked(model);
 
   const name = Page.match(page, {
-    Browse: () => project?.name ?? "Projects",
-    Details: () => "Edit project",
-    Delete: () => "Delete project?",
-    Create: ({ created }) => (created ? "Edit project" : "Create project"),
+    Browse: () => project.name,
+    Details: () => project.name,
+    Create: () => project.name,
+    Delete: () => project.name,
     Repository: () => "Edit repository",
     LinkMany: () => "Link repositories",
     Reference: ({ value }) =>
       (value.editing ? "Edit " : "Add ") + (value.kind === "Folder" ? "folder" : "service"),
   });
 
-  const appearance = snapshot.directory.appearances.find((a) => a.projectId === project?.projectId);
-
-  if (page._tag === "Create") {
-    return h.div
-      .class("mx-auto w-full max-w-md space-y-5 text-center")
-      .children(
-        projectMark(h),
-        h.h2
-          .attr("tabindex", "-1")
-          .ref(projectHeading)
-          .class("text-2xl font-semibold tracking-tight")
-          .children(name),
-        children.editor,
-      );
-  }
+  const appearance = snapshot.directory.appearances.find((a) => a.projectId === project.projectId);
 
   const group = snapshot.directory.groups.find((g) => g.id === appearance?.groupId);
-  const overview = !editingProject(model);
-
-  if (!project) {
-    return blocked ? null : firstProject(h);
-  }
-
-  function body() {
-    if (page._tag === "Delete" && project) {
-      const changed =
-        !blocked && (project.revision !== page.revision || model.edit._tag === "Conflict");
-
-      return h.div.class("max-w-lg space-y-5").children(
-        changed
-          ? h.p
-              .attr("role", "alert")
-              .children(
-                "This project changed or was deleted. Cancel and review the latest project list.",
-              )
-          : h.p
-              .class("leading-relaxed")
-              .children(
-                "You can’t undo this. FleetFrog removes the project and its links. Your files, external services and imported history stay intact.",
-              ),
-        h.div.class("flex flex-wrap items-center gap-3").children(
-          cancelButton(h, { blocked, cancelled: Message.Cancelled() }),
-          !changed &&
-            h.button
-              .class(
-                "min-h-10 rounded-md bg-danger px-3 font-medium text-surface disabled:opacity-60",
-              )
-              .disabled(blocked)
-              .on("click", () =>
-                Message.Submitted({
-                  submission: Submission.Project({
-                    command: {
-                      _tag: "Delete",
-                      projectId: project.projectId,
-                      revision: page.revision,
-                      commandId: SecureRandom.uuidV4Unsafe(),
-                    },
-                  }),
-                }),
-              )
-              .children("Delete project"),
-        ),
-      );
-    }
-
-    return overview ? children.links : children.editor;
-  }
+  const overview = page._tag === "Browse" || opensDialog(page);
 
   return h.div.class(overview ? "space-y-6" : "mx-auto w-full max-w-xl space-y-5").children(
     h.div
@@ -198,7 +92,7 @@ export function projectPanel(
             h.div
               .attr("data-color", group.color ?? "none")
               .class("mb-0.5 flex items-center gap-1.5 text-xs font-medium text-ink-muted")
-              .children(groupIcon(h, group, "size-3.5"), groupLabel(group)),
+              .children(groupIcon(h, group, "size-3.5"), group.name),
           h.h2
             .class(
               "min-w-0 scroll-mt-48 text-xl font-semibold tracking-tight lg:scroll-mt-20 " +
@@ -208,37 +102,34 @@ export function projectPanel(
             .ref(projectHeading)
             .children(name),
         ),
-        page._tag !== "Delete" &&
-          h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
+        h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
+          h.button
+            .class(action)
+            .disabled(blocked)
+            .on("click", Message.OpenedHistory())
+            .children(
+              "Browse sessions",
+              h.span.class("sr-only").children(" for " + projectName(snapshot, project.projectId)),
+            ),
+          overview &&
             h.button
-              .class(action)
+              .class(action + " border border-line bg-surface text-ink")
               .disabled(blocked)
-              .on("click", Message.OpenedHistory())
-              .children(
-                "Browse sessions",
-                h.span
-                  .class("sr-only")
-                  .children(" for " + projectName(snapshot, project.projectId)),
-              ),
-            overview &&
-              h.button
-                .class(action + " border border-line bg-surface text-ink")
-                .disabled(blocked)
-                .on("click", Message.Opened({ page: detailsPage(snapshot, project) }))
-                .children(glyph(h, "edit"), "Edit project"),
-            overview &&
-              h.button
-                .class(managing ? primary : action + " border border-line bg-surface text-ink")
-                .disabled(blocked)
-                .on("click", Message.ToggledManagement())
-                .children(glyph(h, managing ? "done" : "edit"), managing ? "Done" : "Manage links"),
-          ),
+              .on("click", Message.Opened({ page: detailsPage(snapshot, project) }))
+              .children(glyph(h, "edit"), "Edit project"),
+          overview &&
+            h.button
+              .class(managing ? primary : action + " border border-line bg-surface text-ink")
+              .disabled(blocked)
+              .on("click", Message.ToggledManagement())
+              .children(glyph(h, managing ? "done" : "edit"), managing ? "Done" : "Manage links"),
+        ),
         !overview &&
           h.p.class("basis-full text-ink-muted").children(projectName(snapshot, project.projectId)),
         overview &&
           managing &&
           h.code.class("basis-full text-xs text-ink-muted").children(project.projectId),
       ),
-    body(),
+    overview ? children.links : children.editor,
   );
 }

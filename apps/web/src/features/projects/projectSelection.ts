@@ -4,58 +4,42 @@ import { AppRoute } from "#/app/routes.ts";
 
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-export const ProjectsRoute = AppRoute.subset(["Projects"]);
+export const OverviewRoute = AppRoute.subset(["Projects"]);
+export type OverviewRoute = typeof OverviewRoute.Type;
+
+export const ProjectsRoute = AppRoute.subset(["Projects", "Project"]);
 export type ProjectsRoute = typeof ProjectsRoute.Type;
 
-const noSessions = {
-  view: undefined,
-  list: undefined,
-  session: undefined,
-  from: undefined,
-  event: undefined,
-  offset: undefined,
-};
-
-export function hasProject(snapshot: ProjectSnapshot, projectId: string | null) {
+export function hasProject(snapshot: ProjectSnapshot, projectId: string) {
   return snapshot.projects.some((project) => project.projectId === projectId);
 }
 
-export function namedProject(route: ProjectsRoute) {
-  return route.search.project ?? null;
-}
-
-export function shownProject(route: ProjectsRoute, snapshot: ProjectSnapshot | null) {
-  const named = namedProject(route);
-
-  return snapshot === null || hasProject(snapshot, named)
-    ? named
-    : (snapshot.projects[0]?.projectId ?? null);
-}
-
-export function sessionsProject(route: ProjectsRoute) {
-  return route.search.view !== undefined ? namedProject(route) : null;
-}
-
-export function openProject(
+export function overviewRoute(
+  { overview }: { readonly overview: OverviewRoute },
   route: ProjectsRoute,
-  projectId: string | null,
-  history: "push" | "replace",
-) {
-  return [
-    Router.patchSearch(
-      AppRoute,
-      route,
-      { ...noSessions, project: projectId ?? undefined },
-      { history },
-    ).pipe(Command.asNoop),
-  ];
+): OverviewRoute {
+  return route._tag === "Projects" ? route : overview;
 }
 
-export function openSessions(route: ProjectsRoute, project: string) {
-  return Router.patchSearch(
+export function namedProject(route: ProjectsRoute) {
+  return route._tag === "Project" ? route.params.projectId : null;
+}
+
+export function sessionsRoute(route: ProjectsRoute) {
+  return route._tag === "Project" && route.search.view !== undefined ? route : null;
+}
+
+export function openProject(projectId: string) {
+  return Router.push(AppRoute, AppRoute.Project({ params: { projectId } })).pipe(Command.asNoop);
+}
+
+export function openSessions(projectId: string) {
+  return Router.push(
     AppRoute,
-    route,
-    { ...noSessions, project, view: "sessions", list: project },
-    { history: "push" },
+    AppRoute.Project({ params: { projectId }, search: { view: "sessions", list: projectId } }),
   ).pipe(Command.asNoop);
+}
+
+export function leaveProject(overview: OverviewRoute) {
+  return Router.replace(AppRoute, overview).pipe(Command.asNoop);
 }

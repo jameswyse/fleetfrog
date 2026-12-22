@@ -58,7 +58,7 @@ export const MachineProjects = Html.component({
           projects.map(({ projectId, name }) =>
             h.li.key(projectId).children(
               h.a
-                .attr("href", AppRoute.Projects.href({ search: { project: projectId } }))
+                .attr("href", AppRoute.Project.href({ params: { projectId } }))
                 .class(
                   "flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 font-semibold hover:bg-surface-raised",
                 )

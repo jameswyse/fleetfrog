@@ -41,7 +41,7 @@ export function redirectFor(
     );
   }
 
-  if (route._tag === "History" || route._tag === "Projects") {
+  if (["History", "Projects", "Project"].includes(route._tag)) {
     return access === "admin" || access === "user" ? null : start;
   }
 
