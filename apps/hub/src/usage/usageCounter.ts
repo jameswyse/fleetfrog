@@ -57,19 +57,22 @@ function bucketTotals(responses: readonly HeldResponse[]) {
   const buckets = new Map<string, Omit<ModelResponse, "key" | "at"> & { start: string }>();
 
   for (const response of responses) {
-    const { at, model } = response;
+    const { at, model, speed, promptOver } = response;
 
     const start = new Date(Math.floor(Date.parse(at) / bucketMillis) * bucketMillis).toISOString();
 
-    const key = JSON.stringify([start, model]);
+    const key = JSON.stringify([start, model, speed, promptOver]);
     const prior = buckets.get(key);
 
     buckets.set(key, {
       start,
       model,
+      speed,
+      promptOver,
       input: response.input + (prior?.input ?? 0),
       cacheRead: (response.cacheRead ?? 0) + (prior?.cacheRead ?? 0),
       cacheWrite: response.cacheWrite + (prior?.cacheWrite ?? 0),
+      cacheWriteHour: response.cacheWriteHour + (prior?.cacheWriteHour ?? 0),
       output: response.output + (prior?.output ?? 0),
       reasoning:
         response.reasoning === null
@@ -129,10 +132,13 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   yield* sql`delete from history_usage where owner=${owner} and session=${session}`;
   yield* sql`insert into history_usage
-      (owner,session,start,model,input,cache_read,cache_write,output,reasoning)
-    select ${owner},${session}::uuid,start,model,input,"cacheRead","cacheWrite",output,reasoning
+      (owner,session,start,model,speed,prompt_over,
+        input,cache_read,cache_write,cache_write_hour,output,reasoning)
+    select ${owner},${session}::uuid,start,model,speed,"promptOver",
+      input,"cacheRead","cacheWrite","cacheWriteHour",output,reasoning
     from jsonb_to_recordset(${JSON.stringify(buckets)}::jsonb) as b(
-      start timestamptz,model text,input bigint,"cacheRead" bigint,"cacheWrite" bigint,
+      start timestamptz,model text,speed text,"promptOver" integer,
+      input bigint,"cacheRead" bigint,"cacheWrite" bigint,"cacheWriteHour" bigint,
       output bigint,reasoning bigint
     )`;
 

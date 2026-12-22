@@ -3,16 +3,16 @@ import { CalendarRange, ListFilter, Settings2, X } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
-import { tokenColumns } from "@fleetfrog/protocol/domain/preferences";
+import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
-import { describeDays, groupingLabels, groupName, tokenLabels } from "./usageLabels.ts";
+import { describeDays, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
 import { groupKey, UsageRange } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { TokenColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
@@ -118,10 +118,10 @@ export function UsageToolbar<M>(
     readonly by: UsageGrouping;
     readonly filter: Parameters<typeof filterMenu<M>>[1];
     readonly view: {
-      readonly columns: ReadonlyArray<TokenColumn>;
+      readonly columns: ReadonlyArray<UsageColumn>;
       readonly open: boolean;
       readonly onOpenChange: (open: boolean) => M;
-      readonly onChange: (columns: ReadonlyArray<TokenColumn>) => M;
+      readonly onChange: (columns: ReadonlyArray<UsageColumn>) => M;
     };
     readonly onRange: (range: UsageRange) => M;
     readonly onGroup: (by: UsageGrouping) => M;
@@ -196,8 +196,8 @@ export function UsageToolbar<M>(
           trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
           content: [
             h.fieldset.children(
-              h.legend.class("px-3 pt-2 pb-1 text-xs text-ink-muted").children("Token columns"),
-              tokenColumns.map((column) =>
+              h.legend.class("px-3 pt-2 pb-1 text-xs text-ink-muted").children("Extra columns"),
+              usageColumns.map((column) =>
                 h.label
                   .key(column)
                   .class(
@@ -209,13 +209,13 @@ export function UsageToolbar<M>(
                       .checked(view.columns.includes(column))
                       .on("change", ({ checked }) =>
                         view.onChange(
-                          tokenColumns.filter((other) =>
+                          usageColumns.filter((other) =>
                             other === column ? checked : view.columns.includes(other),
                           ),
                         ),
                       )
                       .class("size-4 shrink-0 accent-accent"),
-                    tokenLabels[column],
+                    columnLabels[column],
                   ),
               ),
             ),

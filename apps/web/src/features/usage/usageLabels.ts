@@ -10,10 +10,11 @@ import { projectTitle } from "../projects/projectLabels.ts";
 import type { Html } from "effect/ui/html";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
-import type { TokenColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import type { Snapshot } from "../projects/directoryModel.ts";
+import type { Amount, UsageMeasure } from "./usageView.ts";
 
 export const groupingLabels = {
   project: { label: "Project", others: "Other projects", icon: FolderKanban },
@@ -23,13 +24,19 @@ export const groupingLabels = {
   day: { label: "Day", others: "Other days", icon: CalendarDays },
 } satisfies Record<UsageGrouping, { label: string; others: string; icon: IconNode }>;
 
-export const tokenLabels = {
+export const columnLabels = {
   input: "Input",
   cacheRead: "Cache read",
   cacheWrite: "Cache write",
   output: "Output",
   reasoning: "Reasoning",
-} satisfies Record<TokenColumn, string>;
+  cacheSaving: "Cache savings",
+} satisfies Record<UsageColumn, string>;
+
+export const measureLabels = {
+  cost: "Cost",
+  tokens: "Tokens",
+} satisfies Record<UsageMeasure, string>;
 
 export const compactNumber = new Intl.NumberFormat(undefined, {
   notation: "compact",
@@ -37,6 +44,55 @@ export const compactNumber = new Intl.NumberFormat(undefined, {
 });
 
 export const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+const currency = {
+  style: "currency",
+  currency: "USD",
+  currencyDisplay: "narrowSymbol",
+} as const;
+
+const dollars = new Intl.NumberFormat(undefined, currency);
+
+const compactDollars = new Intl.NumberFormat(undefined, {
+  ...currency,
+  notation: "compact",
+  minimumFractionDigits: 0,
+  maximumSignificantDigits: 3,
+});
+
+const wholeDollars = new Intl.NumberFormat(undefined, { ...currency, maximumFractionDigits: 0 });
+
+export function money(cost: number) {
+  return cost > 0 && cost < 0.01 ? `<${dollars.format(0.01)}` : dollars.format(cost);
+}
+
+export function shortMoney(cost: number) {
+  return Math.abs(cost) >= 1000 ? wholeDollars.format(cost) : money(cost);
+}
+
+export function describeUnpriced(tokens: number) {
+  return `Leaves out ${compactNumber.format(tokens)} tokens with no known price.`;
+}
+
+export function amountText(
+  measure: UsageMeasure,
+  { value, unpriced }: Amount,
+  size: "compact" | "whole",
+) {
+  if (measure === "tokens") {
+    return (size === "compact" ? compactNumber : wholeNumber).format(value);
+  }
+
+  if (unpriced > 0 && value === 0) {
+    return "Unpriced";
+  }
+
+  return (size === "compact" ? shortMoney : money)(value) + (unpriced > 0 ? "+" : "");
+}
+
+export function axisText(measure: UsageMeasure, value: number) {
+  return (measure === "cost" ? compactDollars : compactNumber).format(value);
+}
 
 export const share = new Intl.NumberFormat(undefined, {
   style: "percent",

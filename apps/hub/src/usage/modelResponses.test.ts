@@ -133,3 +133,41 @@ test("session totals report what they couldn't use instead of guessing", () => {
     },
   );
 });
+
+test("each response keeps what its price depends on", () => {
+  const { responses } = modelResponses([
+    claude("short", {
+      uncached: 10,
+      cached: 80_000,
+      cacheWrite: 20,
+      cacheWriteHour: 15,
+      output: 1,
+    }),
+    claude("over 100,000", { uncached: 1, cached: 100_000, output: 1 }, { speed: "fast" }),
+    claude("exactly 272,000", { uncached: 0, cached: 272_000, output: 1 }),
+    claude("over 272,000", { uncached: 1, cached: 272_000, output: 1 }),
+  ]);
+
+  assert.match(responses, [
+    { promptOver: 0, speed: null, cacheWrite: 20, cacheWriteHour: 15 },
+    { promptOver: 100_000, speed: "fast", cacheWriteHour: 0 },
+    { promptOver: 100_000 },
+    { promptOver: 272_000 },
+  ]);
+});
+
+test("Codex cache writes are part of its input, so they come out of uncached input", () => {
+  const written = { ...counts(300_000, 10, 200_000), cacheWrite: 60_000 };
+
+  assert.match(modelResponses([{ ...common, last: written, total: written }]).responses, [
+    { input: 40_000, cacheRead: 200_000, cacheWrite: 60_000, promptOver: 272_000 },
+  ]);
+});
+
+test("a Claude Code message that used no tokens isn't a response", () => {
+  const { responses } = modelResponses([
+    claude("notice", { uncached: 0, cached: 0, cacheWrite: 0, output: 0 }, { model: null }),
+  ]);
+
+  assert.deepEqual(responses, []);
+});

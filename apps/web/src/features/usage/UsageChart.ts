@@ -3,20 +3,21 @@ import { Mount } from "effect/ui";
 import { followPointer } from "#/ui/followPointer.ts";
 
 import {
-  compactNumber,
+  amountText,
+  axisText,
   describeDays,
   describeStart,
   groupingLabels,
   groupName,
+  measureLabels,
   shortStart,
-  wholeNumber,
 } from "./usageLabels.ts";
-import { axisTop, chartUsage } from "./usageView.ts";
+import { addAmounts, axisTop, chartUsage } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { ChartSeries, ChartSlot, UsagePeriod } from "./usageView.ts";
+import type { ChartSeries, ChartSlot, UsageMeasure, UsagePeriod } from "./usageView.ts";
 
 const fills = [
   "fill-chart-1",
@@ -73,7 +74,7 @@ function bar<M>(
   const width = Math.min(widestBarShare, count * barSharePerSlot);
   let below = 0;
 
-  return slot.values.map((value, position) => {
+  return slot.values.map(({ value }, position) => {
     if (value === 0) {
       return null;
     }
@@ -121,27 +122,31 @@ export function UsageChart<M>(
   h: Html.H<M>,
   options: {
     readonly period: UsagePeriod;
+    readonly measure: UsageMeasure;
     readonly names: UsageNames;
     readonly colors: ReadonlyArray<string>;
     readonly cursor: number | null;
     readonly onPoint: (position: number | null) => M;
   },
 ) {
-  const { period, names, colors, cursor, onPoint } = options;
+  const { period, measure, names, colors, cursor, onPoint } = options;
   const { by } = period;
-  const { series, slots } = chartUsage(period, colors);
-  const top = axisTop(Math.max(...slots.map(({ total }) => total)));
+  const { series, slots } = chartUsage(period, { colors, measure });
+  const top = axisTop(Math.max(...slots.map(({ total }) => total.value)));
   const count = slots.length;
   const pointed = cursor === null ? null : Math.min(count - 1, Math.floor(cursor * count));
   const slot = pointed === null ? undefined : slots[pointed];
 
-  const amounts = series.map((_, index) =>
-    slot
-      ? (slot.values[index] ?? 0)
-      : slots.reduce((sum, { values }) => sum + (values[index] ?? 0), 0),
-  );
+  const amounts = slot
+    ? slot.values
+    : series.map((_, index) =>
+        slots.reduce(
+          (sum, { values: { [index]: amount } }) => (amount ? addAmounts(sum, amount) : sum),
+          { value: 0, unpriced: 0 },
+        ),
+      );
 
-  const label = `${period.from === period.to ? "Hourly" : "Daily"} tokens`;
+  const label = `${period.from === period.to ? "Hourly" : "Daily"} ${measureLabels[measure].toLowerCase()}`;
   const described = slot ?? slots.at(-1);
 
   return h.figure
@@ -156,7 +161,7 @@ export function UsageChart<M>(
             .class("text-[0.8125rem] text-ink-muted tabular-nums")
             .children(
               slot
-                ? `${describeStart(slot.start)} · ${wholeNumber.format(slot.total)}`
+                ? `${describeStart(slot.start)} · ${amountText(measure, slot.total, "whole")}`
                 : describeDays(period),
             ),
         ),
@@ -170,7 +175,7 @@ export function UsageChart<M>(
             .class("-my-2 flex min-w-8 flex-col justify-between text-end")
             .children(
               [top, top / 2, 0].map((tick) =>
-                h.span.key(String(tick)).children(compactNumber.format(tick)),
+                h.span.key(String(tick)).children(axisText(measure, tick)),
               ),
             ),
           h.div
@@ -211,14 +216,16 @@ export function UsageChart<M>(
                   "aria-valuetext":
                     described &&
                     [
-                      `${describeStart(described.start)}, ${wholeNumber.format(described.total)} tokens`,
+                      `${describeStart(described.start)}, ${amountText(measure, described.total, "whole")}${measure === "tokens" ? " tokens" : ""}`,
                       ...(by === "day"
                         ? []
                         : series.flatMap((item, index) => {
-                            const amount = described.values[index] ?? 0;
+                            const amount = described.values[index];
 
-                            return amount > 0
-                              ? [`${seriesName(item, { by, names })} ${wholeNumber.format(amount)}`]
+                            return amount && amount.value + amount.unpriced > 0
+                              ? [
+                                  `${seriesName(item, { by, names })} ${amountText(measure, amount, "whole")}`,
+                                ]
                               : [];
                           })),
                     ].join(", "),
@@ -236,7 +243,7 @@ export function UsageChart<M>(
           h.ul
             .attr(
               "aria-label",
-              slot ? `Tokens, ${describeStart(slot.start)}` : "Tokens in this period",
+              `${measureLabels[measure]}, ${slot ? describeStart(slot.start) : describeDays(period)}`,
             )
             .class(
               "grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8125rem] sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6",
@@ -253,7 +260,7 @@ export function UsageChart<M>(
                     h.span.class("truncate").children(seriesName(item, { by, names })),
                     h.span
                       .class("ms-auto text-ink-muted tabular-nums")
-                      .children(compactNumber.format(amounts[index] ?? 0)),
+                      .children(amounts[index] && amountText(measure, amounts[index], "compact")),
                   ),
               ),
             ),

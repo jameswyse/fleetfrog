@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { tokenColumns } from "@fleetfrog/protocol/domain/preferences";
+import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import {
   addDays,
   CalendarDay,
@@ -9,7 +9,7 @@ import {
   UsageReport,
 } from "@fleetfrog/protocol/domain/usage";
 
-import type { UsageFilters, UsageGroup } from "@fleetfrog/protocol/domain/usage";
+import type { UsageFilters, UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
 export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
 export type UsageRange = typeof UsageRange.Type;
@@ -24,7 +24,16 @@ export const rangeDays = {
   quarter: 90,
 } satisfies Record<UsageRange, number>;
 
-export const UsageSort = Schema.Literals(["name", "tokens", "sessions", ...tokenColumns]);
+export const UsageMeasure = Schema.Literals(["cost", "tokens"]);
+export type UsageMeasure = typeof UsageMeasure.Type;
+export const defaultMeasure = "cost";
+
+export const UsageSort = Schema.Literals([
+  "name",
+  ...UsageMeasure.literals,
+  "sessions",
+  ...usageColumns,
+]);
 export type UsageSort = typeof UsageSort.Type;
 
 export const UsagePeriod = Schema.Struct({
@@ -42,13 +51,34 @@ export interface ChartSeries {
   readonly ids: ReadonlyArray<GroupId>;
 }
 
+export interface Amount {
+  readonly value: number;
+  readonly unpriced: number;
+}
+
 export interface ChartSlot {
   readonly start: string;
-  readonly total: number;
-  readonly values: ReadonlyArray<number>;
+  readonly total: Amount;
+  readonly values: ReadonlyArray<Amount>;
 }
 
 const chartedGroups = 6;
+const nothing: Amount = { value: 0, unpriced: 0 };
+
+export function addAmounts(left: Amount, right: Amount): Amount {
+  return { value: left.value + right.value, unpriced: left.unpriced + right.unpriced };
+}
+
+function measuredAmount(
+  measure: UsageMeasure,
+  { tokens, cost, unpriced }: Pick<UsageTotal, "cost" | "unpriced"> & { readonly tokens: number },
+): Amount {
+  return measure === "cost" ? { value: cost ?? 0, unpriced } : { value: tokens, unpriced: 0 };
+}
+
+export function amountOf(measure: UsageMeasure, row: UsageTotal) {
+  return measuredAmount(measure, { ...row, tokens: totalTokens(row) });
+}
 
 export function groupKey(id: GroupId) {
   return id ?? "none";
@@ -57,13 +87,14 @@ export function groupKey(id: GroupId) {
 export function assignColors(
   held: ReadonlyArray<string>,
   { by, groups }: Pick<UsagePeriod, "by" | "groups">,
+  measure: UsageMeasure,
 ): ReadonlyArray<string> {
   if (by === "day") {
     return held;
   }
 
   const wanted = groups
-    .toSorted((left, right) => totalTokens(right) - totalTokens(left))
+    .toSorted((left, right) => amountOf(measure, right).value - amountOf(measure, left).value)
     .slice(0, chartedGroups)
     .map(({ id }) => groupKey(id));
 
@@ -100,8 +131,11 @@ function slotStarts({ from, to }: Pick<UsagePeriod, "from" | "to">) {
   return days;
 }
 
-export function chartUsage(period: UsagePeriod, colors: ReadonlyArray<string>) {
-  const { by, groups, series: tokens } = period;
+export function chartUsage(
+  period: UsagePeriod,
+  { colors, measure }: { colors: ReadonlyArray<string>; measure: UsageMeasure },
+) {
+  const { by, groups, series: points } = period;
   const present = new Map(groups.map(({ id }) => [groupKey(id), id]));
 
   const charted = colors.flatMap((key, color): ChartSeries[] => {
@@ -122,16 +156,20 @@ export function chartUsage(period: UsagePeriod, colors: ReadonlyArray<string>) {
   const seriesOf = new Map(series.flatMap(({ ids }, index) => ids.map((id) => [id, index])));
 
   const slots = new Map(
-    slotStarts(period).map((start) => [start, { start, total: 0, values: series.map(() => 0) }]),
+    slotStarts(period).map((start) => [
+      start,
+      { start, total: nothing, values: series.map(() => nothing) },
+    ]),
   );
 
-  for (const { start, id, tokens: amount } of tokens) {
-    const slot = slots.get(start);
-    const index = seriesOf.get(id);
+  for (const point of points) {
+    const slot = slots.get(point.start);
+    const index = seriesOf.get(point.id);
 
     if (slot && index !== undefined) {
-      slot.total += amount;
-      slot.values[index] = (slot.values[index] ?? 0) + amount;
+      const amount = measuredAmount(measure, point);
+      slot.total = addAmounts(slot.total, amount);
+      slot.values[index] = addAmounts(slot.values[index] ?? nothing, amount);
     }
   }
 
@@ -139,7 +177,7 @@ export function chartUsage(period: UsagePeriod, colors: ReadonlyArray<string>) {
 }
 
 export function axisTop(peak: number) {
-  const power = 10 ** Math.floor(Math.log10(Math.max(1, peak)));
+  const power = 10 ** Math.floor(Math.log10(peak > 0 ? peak : 1));
 
   return power * ([1, 2, 3, 4, 5, 6, 8].find((step) => step * power >= peak) ?? 10);
 }

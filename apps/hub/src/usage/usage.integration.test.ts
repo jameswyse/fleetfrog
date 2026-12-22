@@ -75,6 +75,112 @@ const forkedSession = Effect.gen(function* () {
   return { ...hub, original, fork };
 });
 
+const priced = (
+  message: string,
+  model: string,
+  counts: { uncached: number; cached?: number; output: number } & Record<string, number>,
+  speed?: string,
+) =>
+  line({
+    ...common,
+    at: "2026-06-03T10:00:00Z",
+    kind: "usage",
+    model,
+    request: "request-" + message,
+    claude: { message, cached: 0, cacheWrite: 0, reasoning: null, ...counts },
+    ...(speed && { speed }),
+    last: null,
+    total: null,
+  });
+
+const costs = Effect.fnUntraced(function* (pieces: readonly string[]) {
+  const hub = yield* setup;
+  const session = { ...hub.claude, session: NativeSessionId.make(randomUUID()) };
+
+  yield* hub.history.append(hub.machineId, {
+    ...session,
+    position: hub.position,
+    target: pieces.length + 1,
+    pieces: [header, ...pieces],
+  });
+
+  yield* hub.usageCounter.countStale;
+
+  return yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+});
+
+const cents = (cost: number | null | undefined) => cost && Number(cost.toFixed(6));
+
+test(
+  "each model's tokens cost what its provider lists for that prompt size, speed and cache",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { groups } = yield* costs([
+        priced("example", "claude-opus-5-6", { uncached: 10_000, cached: 40_000, output: 15_000 }),
+        priced("quick", "claude-fable-5-2", { uncached: 1_000_000, output: 100_000 }, "fast"),
+        priced("dated", "claude-haiku-4-5-20251001", { uncached: 1_000_000, output: 100_000 }),
+        priced("short", "claude-haiku-5-5", { uncached: 100_000, output: 10_000 }),
+        priced("long", "claude-haiku-5-5", { uncached: 200_000, output: 10_000 }),
+        priced("hour", "claude-sonnet-5-6", {
+          uncached: 0,
+          cacheWrite: 1_000_000,
+          cacheWriteHour: 600_000,
+          output: 0,
+        }),
+      ]);
+
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "claude-opus-5-6": 0.348,
+        "claude-fable-5-2": 24,
+        "claude-haiku-4-5-20251001": 1.5,
+        "claude-haiku-5-5": 0.14,
+        "claude-sonnet-5-6": 3.4,
+      });
+    }),
+  ),
+);
+
+test(
+  "caching saves the full input price less what cached tokens cost, less the extra to write them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { total } = yield* costs([
+        priced("cached", "claude-opus-5-6", {
+          uncached: 0,
+          cached: 1_000_000,
+          cacheWrite: 200_000,
+          cacheWriteHour: 100_000,
+          output: 0,
+        }),
+      ]);
+
+      assert.equal(cents(total.cacheSaving), 3.3);
+    }),
+  ),
+);
+
+test(
+  "tokens without a known price are reported as unpriced and add nothing to the cost",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { groups, total, series } = yield* costs([
+        priced("known", "claude-opus-5-6", { uncached: 1_000_000, output: 0 }),
+        priced("unknown", "heron", { uncached: 500, output: 20 }),
+      ]);
+
+      assert.match(
+        groups.find(({ id }) => id === "heron"),
+        { cost: null, cacheSaving: null, unpriced: 520 },
+      );
+      assert.match(
+        series.find(({ id }) => id === "heron"),
+        { cost: null, tokens: 520 },
+      );
+      assert.match(total, { cost: 4, unpriced: 520 });
+    }),
+  ),
+);
+
 test(
   "responses copied into a fork count once, along with what the fork added",
   liveEffect(() =>
@@ -212,15 +318,15 @@ test(
       const days = yield* reader.client("Usage", read);
 
       assert.deepEqual(days.series, [
-        { start: "2026-06-02", id: "heron", tokens: 116 },
-        { start: "2026-06-03", id: "heron", tokens: 236 },
+        { start: "2026-06-02", id: "heron", tokens: 116, cost: null, unpriced: 116 },
+        { start: "2026-06-03", id: "heron", tokens: 236, cost: null, unpriced: 236 },
       ]);
 
       const day = yield* reader.client("Usage", { ...read, from: "2026-06-03", to: "2026-06-03" });
 
       assert.deepEqual(day.series, [
-        { start: "2026-06-03T00:00", id: "heron", tokens: 117 },
-        { start: "2026-06-03T12:00", id: "heron", tokens: 119 },
+        { start: "2026-06-03T00:00", id: "heron", tokens: 117, cost: null, unpriced: 117 },
+        { start: "2026-06-03T12:00", id: "heron", tokens: 119, cost: null, unpriced: 119 },
       ]);
       assert.match(day, { total: { sessions: 1, output: 6 }, uncounted: 0 });
     }),
@@ -371,7 +477,9 @@ test(
         by: "model",
       });
 
-      assert.deepEqual(day.series, [{ start: "2025-11-02T00:00", id: "heron", tokens: 236 }]);
+      assert.deepEqual(day.series, [
+        { start: "2025-11-02T00:00", id: "heron", tokens: 236, cost: null, unpriced: 236 },
+      ]);
       assert.equal(day.total.output, 6);
     }),
   ),

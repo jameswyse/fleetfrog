@@ -5,6 +5,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
 import { visibleHistory, type HistoryReader } from "../history/readHistory.ts";
+import { rates } from "./prices.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -25,6 +26,9 @@ const decodeReport = Schema.decodeUnknownEffect(
     }),
   ]),
 );
+
+const ratesJson = JSON.stringify(rates);
+const dateSuffix = String.raw`-\d{8}$`;
 
 const usageReport = Effect.fnUntraced(function* (
   visible: Statement.Fragment,
@@ -52,8 +56,15 @@ const usageReport = Effect.fnUntraced(function* (
 
   const rows = sql`select u.session,s.tool as agent,${groupings[by]} as id,
       to_char(date_trunc(${step},${local}),${format}) as bucket,
-      u.input,u.cache_read,u.cache_write,u.output,u.reasoning
+      u.input,u.cache_read,u.cache_write,u.output,u.reasoning,
+      (u.input*p.input+u.cache_read*p."cacheRead"+(u.cache_write-u.cache_write_hour)*p."cacheWrite"
+        +u.cache_write_hour*p."cacheWriteHour"+u.output*p.output)/1000000 as cost,
+      (u.cache_read*(p.input-p."cacheRead")-(u.cache_write-u.cache_write_hour)*(p."cacheWrite"-p.input)
+        -u.cache_write_hour*(p."cacheWriteHour"-p.input))/1000000 as saving,
+      case when p.model is null then u.input+u.cache_read+u.cache_write+u.output else 0 end as unpriced
     from history_usage u join retained_history_sessions s using(owner,session)
+    left join prices p on p.model=regexp_replace(u.model,${dateSuffix},'')
+      and p.speed=coalesce(u.speed,'standard') and p."promptOver"=u.prompt_over
     where ${sql.and([
       visible,
       sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'`,
@@ -62,7 +73,12 @@ const usageReport = Effect.fnUntraced(function* (
       ...chosen,
     ])}`;
 
-  const [{ totals, series, uncounted }] = yield* sql`with rows as materialized (${rows}),
+  const [{ totals, series, uncounted }] = yield* sql`with prices as materialized (
+      select * from jsonb_to_recordset(${ratesJson}::jsonb) as r(
+        model text,speed text,"promptOver" integer,input numeric,"cacheRead" numeric,
+        "cacheWrite" numeric,"cacheWriteHour" numeric,output numeric
+      )
+    ), rows as materialized (${rows}),
     totals as (
       select id,agent,
         case when grouping(id)=0 then 'group' when grouping(agent)=0 then 'agent' else 'total' end as level,
@@ -71,10 +87,12 @@ const usageReport = Effect.fnUntraced(function* (
         coalesce(sum(cache_read),0) as "cacheRead",
         coalesce(sum(cache_write),0) as "cacheWrite",
         coalesce(sum(output),0) as output,
-        sum(reasoning) as reasoning
+        sum(reasoning) as reasoning,
+        sum(cost) as cost,sum(saving) as "cacheSaving",coalesce(sum(unpriced),0) as unpriced
       from rows group by grouping sets ((id),(agent),())
     ), series as (
-      select bucket as start,id,sum(input+cache_read+cache_write+output) as tokens
+      select bucket as start,id,sum(input+cache_read+cache_write+output) as tokens,
+        sum(cost) as cost,sum(unpriced) as unpriced
       from rows group by bucket,id
     )
     select (select json_agg(totals) from totals) as totals,

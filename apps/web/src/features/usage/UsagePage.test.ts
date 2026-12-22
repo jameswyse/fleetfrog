@@ -27,7 +27,18 @@ const orchard = {
   projects: snapshot.projects.filter((project) => project.projectId === projectId),
 };
 
-const counts = { sessions: 2, input: 5, cacheRead: 90, cacheWrite: 0, output: 5, reasoning: null };
+const counts = {
+  sessions: 2,
+  input: 5,
+  cacheRead: 90,
+  cacheWrite: 0,
+  output: 5,
+  reasoning: null,
+  cost: 12.5,
+  cacheSaving: 40,
+  unpriced: 0,
+};
+
 const groupIds = { project: projectId, model: "swift", machine: null, agent: "codex", day: null };
 
 function report(by: UsageGrouping): UsagePeriod {
@@ -38,7 +49,7 @@ function report(by: UsageGrouping): UsagePeriod {
     total: counts,
     agents: [{ ...counts, id: "codex" }],
     groups: [{ ...counts, id: groupIds[by] }],
-    series: [{ start: "2026-03-31", id: groupIds[by], tokens: 100 }],
+    series: [{ start: "2026-03-31", id: groupIds[by], tokens: 100, cost: 12.5, unpriced: 0 }],
     uncounted: 0,
   };
 }
@@ -157,6 +168,76 @@ test(
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Remove project filter, Orchard")).toExist();
       assert(play.root.query(button("Show only swift")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the page opens on cost, and choosing Tokens charts those and shares by them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          groups: [
+            { ...counts, id: projectId, cost: 10 },
+            { ...counts, id: null, cost: 2.5 },
+          ],
+        }),
+      );
+
+      const chart = (name: string) => HtmlLocator.role("figure", { name });
+
+      yield* play.expect(chart("Daily cost")).toExist();
+      yield* play.expect(HtmlLocator.role("cell", { name: "80.0%" })).toExist();
+
+      yield* play.click(button(/^Tokens.*100$/));
+      yield* play.expect(chart("Daily tokens")).toExist();
+      yield* play.expect(HtmlLocator.role("cell", { name: "80.0%" })).toBeAbsent();
+      assert.equal(history.entries().at(-1), "/usage?measure=tokens");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a model without a price is unpriced rather than free, and the total says what it leaves out",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          total: { ...counts, unpriced: 30 },
+          groups: [
+            { ...counts, id: projectId },
+            { ...counts, id: null, cost: null, cacheSaving: null, unpriced: 30 },
+          ],
+        }),
+      );
+
+      yield* play.expect(HtmlLocator.role("cell", { name: "Unpriced" })).toExist();
+      assert(
+        play.root.query(
+          Locator.text(
+            "Cost is in US dollars at API list prices. Leaves out 30 tokens with no known price.",
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "when nothing has a price the page shows tokens",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const free = { ...counts, cost: null, cacheSaving: null, unpriced: 100 };
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({ ...report(by), total: free, groups: [{ ...free, id: projectId }] }),
+      );
+
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily tokens" })).toExist();
+      assert(play.root.query(button(/^Estimated cost.*Unpriced$/)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
