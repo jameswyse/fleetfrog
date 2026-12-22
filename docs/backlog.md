@@ -54,6 +54,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Branch triage.** Sort branches whose commits exist only on one machine, recognising names like `wip-test` or `scratch`, so likely throwaway branches are easier to review.
 - **Automatic permission mode.** Decide whether to allow an action without asking, like the automatic modes in AI coding agents. It matters once FleetFrog runs actions nobody clicked, such as automatic pulls or scheduled tidying.
 
+## Agents and MCP
+
+- **MCP clients that need OAuth.** The hub's MCP address accepts only a FleetFrog token sent as a bearer token. In December 2026, ChatGPT's custom connectors list OAuth, no authentication or a mix of both, so they can't connect. claude.ai's connectors have a beta setting for request headers, which hasn't been tried with the hub. Both would also need the hub to be reachable from the internet. Executor or another gateway can send the token for them.
+
 ## Archive and trash
 
 - **Hiding repositories.** A hub-side flag that hides a repository from the Repos page without touching any machine.
