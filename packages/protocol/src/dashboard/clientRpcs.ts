@@ -13,7 +13,7 @@ import {
   SessionOutline,
   SessionPage,
 } from "../domain/history.ts";
-import { AccountLimits } from "../domain/limits.ts";
+import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
@@ -293,6 +293,7 @@ export const HistoryRpcs = RpcGroup.make(
     payload: {},
     success: Schema.Array(RepositorySessions),
   }),
+  Rpc.make("PlanLimits", { payload: {}, success: Schema.Array(PlanLimits) }),
   Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),
 )
   .annotateRpcs(RequestTrace, "history")
