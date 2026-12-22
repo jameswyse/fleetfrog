@@ -83,11 +83,27 @@ Purging the session that counted a response passes it to the next session that h
 
 Someone who can read only some of the sessions sees a response in Usage only when they can read the session that counts it. If a session's own total is higher than its share of Usage, they can tell that another session holds a copy, but not which one.
 
-[Claude input](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) splits into ordinary input, cache writes and cache reads. Usage keeps those three apart for both tools and adds them to output for the total. Reasoning is already part of output. It shows as not reported when none of the responses gave a count, which is different from zero. Model names come from each tool's log. These counts can't tell you which subscription paid for the work.
+[Claude input](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) splits into ordinary input, cache writes and cache reads. Usage keeps those three apart for both tools and adds them to output for the total. Codex counts cache reads and writes as part of its input, so the hub takes both out. Reasoning is already part of output. It shows as not reported when none of the responses gave a count, which is different from zero. Model names come from each tool's log. These counts can't tell you which subscription paid for the work.
 
-The hub saves each session's responses in 15-minute steps by model, so the Usage page doesn't read events. Every time zone's days start on one of those steps. The hub checks for changed sessions every two seconds and recounts each one in its own transaction. New events, a replaced file and a purge all change `history_sessions.chain`, and a session waits for a recount whenever `counted_chain` differs from it. Usage reports how many sessions are waiting. A purge deletes the session's events at once. Its response IDs, times and token counts stay in the database until the next recount, which also passes its responses to other copies. Usage never reads the purged session's rows in the meantime. [Reading usage](../../apps/hub/src/usage/readUsage.ts) applies the same access rules as reading sessions, using the session's current project.
+The hub saves each session's responses in 15-minute steps by model, speed and prompt size, so the Usage page doesn't read events. Every time zone's days start on one of those steps. The hub checks for changed sessions every two seconds and recounts each one in its own transaction. New events, a replaced file and a purge all change `history_sessions.chain`, and a session waits for a recount whenever `counted_chain` differs from it. Usage reports how many sessions are waiting. A purge deletes the session's events at once. Its response IDs, times and token counts stay in the database until the next recount, which also passes its responses to other copies. Usage never reads the purged session's rows in the meantime. [Reading usage](../../apps/hub/src/usage/readUsage.ts) applies the same access rules as reading sessions, using the session's current project.
 
 If the counting rules change, add a migration that sets `counted_chain` to null so the hub counts every session again. [Migration 0025](../../apps/hub/src/persistence/migrations/0025_usage.ts) did this when it replaced the counts saved on each session.
+
+### Estimating cost
+
+Cost is an estimate of what the tokens would cost through each provider's API at its list prices, in US dollars. It isn't a charge, and it says nothing about what a subscription costs. The prices are in [`prices.ts`](../../apps/hub/src/usage/prices.ts), copied from the [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI](https://developers.openai.com/api/docs/pricing) price lists. The hub applies them when it reads usage and saves no cost, so adding or correcting a price also changes past days. It keeps one price for each model, so after a provider changes a price, earlier days show the new one.
+
+A price depends on the model, its speed, the size of the prompt and how long a cache write lasts:
+
+- A response with no recorded speed gets the standard price.
+- Some models charge more for the whole response once its prompt passes 100,000 or 272,000 tokens. The hub saves the highest of those steps each prompt passed, even for a model without a long-prompt price.
+- Claude cache writes cost 1.25 times the input price when they last five minutes and twice the input price when they last an hour. Logs that don't split the two get the five-minute price. Codex cache writes cost 1.25 times the input price.
+
+Cache savings compare cache reads with the input price, less the extra paid for cache writes, so they can be negative.
+
+Tokens have no price when the model isn't in the list, when its speed has no listed price, or when a Codex rise covers several responses and its model is unknown. Usage reports those tokens as unpriced and leaves them out of the cost. A group with no priced tokens has no cost, which is different from zero.
+
+To price a new model, add it to `prices.ts`. The hub doesn't need to count sessions again unless the model charges by a prompt size other than those two steps, which needs a new step and a migration that sets `counted_chain` to null.
 
 Keep one copy of each permitted event. This lets the hub rebuild search and correct accounting after a laptop retires. A separate archive of compressed, filtered source records would also let the hub rerun a newer parser on the fields those records retained. That adds a second sensitive store to secure, back up and purge. With the proposed design, recovering discarded fields requires an authorised reimport while the originals still exist.
 
