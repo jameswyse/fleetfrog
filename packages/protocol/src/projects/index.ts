@@ -12,4 +12,4 @@ export {
   ProjectSnapshot,
   SavedLink,
 } from "./projectSnapshot.ts";
-export { linkedFolders, locateProjects } from "./locateProjects.ts";
+export { linkedFolders, locateProjects, ProjectClue } from "./locateProjects.ts";

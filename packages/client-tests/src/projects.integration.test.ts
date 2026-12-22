@@ -223,6 +223,12 @@ test(
         matches: [{ projectId, links: [{ copies: [{ archived: true }] }] }],
       });
 
+      const remote = "git@example.test:backend.git";
+      const byRemote = yield* mcp.callTool({ tool: locate, arguments: { remote } });
+      assert.match(byRemote.structuredContent, { matches: [{ projectId }] });
+      const twoClues = yield* mcp.callTool({ tool: locate, arguments: { remote, path } });
+      assert(twoClues.isError);
+
       assert.equal((yield* rpc(cookie, { _tag: "Revoke", revision: 1, id })).outcome, "Success");
       const refused = yield* lookup;
       assert(refused.isError);
@@ -612,7 +618,7 @@ test(
       assert(tool);
       const locate = mcp.callTool({ tool, arguments: { machineId, path: "/work/src" } });
       assert.match((yield* locate).structuredContent, {
-        matches: [{ projectId: orchard, folders: [{ label: "Orchard" }] }],
+        matches: [{ projectId: orchard, references: [{ label: "Orchard" }] }],
       });
 
       const saved = yield* rpc(owner, {
@@ -626,7 +632,7 @@ test(
 
       assert.equal(saved.outcome, "Success");
       assert.match((yield* locate).structuredContent, {
-        matches: [{ projectId: privateId, folders: [{ label: "Personal" }] }],
+        matches: [{ projectId: privateId, references: [{ label: "Personal" }] }],
       });
       assert.equal((yield* rpc(owner, { _tag: "Revoke", revision: 2, id })).outcome, "Success");
       assert((yield* locate).isError);
