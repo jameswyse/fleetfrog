@@ -55,6 +55,7 @@ Decided on 23/12/2026. Each has its own pull request.
 - **Machine charts for everyone.** Only admins could load the readings behind a machine's chart. Everyone who can open the page will.
 - **Plan limits for agents.** An agent will be able to read how much of each Claude and Codex plan is used and choose a tool, if its client can read every project's sessions.
 - **Missing Claude usage.** Claude Code deletes sessions after 30 days, so totals that reach back before FleetFrog first collected are too low. Usage will say so.
+- **Two more agents.** Collect sessions and usage from Cursor's agent, which T3 Code calls Grok Build, and from the DeepSeek harness, as far as the files they write allow.
 
 ## Decisions to make first
 
@@ -70,4 +71,3 @@ Most of these change what FleetFrog is, or are hard to take back, so they need a
 
 - An inbox of suggested projects. The vision says nothing needs sorting before you can start.
 - Parent projects, until someone needs one.
-- Importing from other clients. Codex and Claude Code cover the machines in use.
