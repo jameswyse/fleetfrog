@@ -1,4 +1,4 @@
-import { Effect, Exit, Queue } from "effect";
+import { Effect, Queue } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -27,10 +27,10 @@ const shown = ({ root }: Groups) =>
     .map((row) => /Cloud|Homelab/.exec(Locator.textOf(row))?.[0]);
 
 test(
-  "a new order shows at once, and a later one is saved after it",
+  "each new order shows at once and is sent without waiting for the one before it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, sent, write } = yield* controlledHub;
+      const { hub, sent } = yield* controlledHub;
 
       yield* Effect.gen(function* () {
         const play = yield* openGroups;
@@ -40,14 +40,11 @@ test(
         yield* swap(play);
         assert.deepEqual(shown(play), ["Cloud", "Homelab"]);
 
-        const earlier = yield* Queue.take(sent);
-        assert.deepEqual(earlier.payload, { groupIds: [homelab.id, cloud.id] });
-        assert.equal(yield* Queue.size(sent), 0);
-
-        yield* write({ _tag: "Exit", clientId: 0, requestId: earlier.id, exit: Exit.void });
-        yield* TestHost.settle;
-        const later = yield* Queue.take(sent);
-        assert.deepEqual(later.payload, { groupIds: [cloud.id, homelab.id] });
+        const requests = yield* Queue.takeAll(sent);
+        assert.deepEqual(
+          requests.map(({ payload }) => payload),
+          [{ groupIds: [homelab.id, cloud.id] }, { groupIds: [cloud.id, homelab.id] }],
+        );
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

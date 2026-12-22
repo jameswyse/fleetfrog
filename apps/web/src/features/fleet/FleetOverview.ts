@@ -58,7 +58,7 @@ const Message = UiSchema.TaggedEnum({
   Folded: { folded: Schema.Boolean },
   OpenedDialog: { dialog: GroupDialog },
   ClosedDialog: {},
-  DeletedGroup: {},
+  ReturnedToToolbar: {},
 });
 
 const searchRef = Html.ref("Machine search", "input");
@@ -142,7 +142,7 @@ export const FleetOverview = Html.component({
       Folded: ($, { folded }) => $.evolve({ folded }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
-      DeletedGroup: ($) =>
+      ReturnedToToolbar: ($) =>
         $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
     },
     subscriptions: ({ props }) => [
@@ -310,7 +310,7 @@ export const FleetOverview = Html.component({
           ManageGroups(h, {
             key: "manage",
             props: { fleet },
-            onEmit: { Closed: () => Message.ClosedDialog() },
+            onEmit: { Closed: () => Message.ReturnedToToolbar() },
           }),
         dialog?._tag === "Edit" &&
           MachineGroupEditor(h, {
@@ -318,7 +318,7 @@ export const FleetOverview = Html.component({
             props: { group: dialog.group, fleet },
             onEmit: {
               Closed: () => Message.ClosedDialog(),
-              Deleted: () => Message.DeletedGroup(),
+              Deleted: () => Message.ReturnedToToolbar(),
             },
           }),
       );

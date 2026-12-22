@@ -22,7 +22,7 @@ const Events = UiSchema.TaggedEnum({ Closed: {} });
 
 const Message = UiSchema.TaggedEnum({
   Arranged: { order: Order },
-  FinishedSave: { order: Order, state: SaveState },
+  FinishedSave: { state: SaveState },
   ReceivedOrder: {},
   OpenedEditor: { group: Schema.NullOr(MachineGroup) },
   ClosedEditor: {},
@@ -43,11 +43,6 @@ class ArrangeMachineGroups extends Command.Service<ArrangeMachineGroups>()(
     ),
   );
 }
-
-const saveOrder = (order: typeof Order.Type) =>
-  Command.map(ArrangeMachineGroups.make({ groupIds: order }), (state) =>
-    Message.FinishedSave({ order, state }),
-  );
 
 const idsOf = (groups: ReadonlyArray<MachineGroup>) => groups.map(({ id }) => id);
 
@@ -85,7 +80,7 @@ export const ManageGroups = Html.component({
   props: Schema.Struct({ fleet: Fleet }),
   model: Schema.Struct({
     order: Schema.NullOr(Order),
-    saving: Schema.Boolean,
+    pending: Schema.Number,
     error: Schema.String,
     editor: Schema.NullOr(Schema.Struct({ group: Schema.NullOr(MachineGroup) })),
   }),
@@ -94,29 +89,30 @@ export const ManageGroups = Html.component({
   restore: false,
 })
   .make({
-    init: () => ({ order: null, saving: false, error: "", editor: null }),
+    init: () => ({ order: null, pending: 0, error: "", editor: null }),
     onPropsChange: ({ fleet }, previous) =>
       Equal.equals(idsOf(fleet.groups), idsOf(previous.fleet.groups))
         ? undefined
         : Message.ReceivedOrder(),
     update: {
-      Arranged: ($, { order }) => {
-        const next = $.evolve({ order, saving: true, error: "" });
+      Arranged: ($, { order }) =>
+        $.evolve({ order, pending: $.model.pending + 1, error: "" }).run(
+          Command.map(ArrangeMachineGroups.make({ groupIds: order }), (state) =>
+            Message.FinishedSave({ state }),
+          ),
+        ),
+      FinishedSave: ($, { state }) => {
+        const pending = $.model.pending - 1;
 
-        return $.model.saving ? next : next.run(saveOrder(order));
+        return state._tag === "Failed"
+          ? $.evolve({
+              pending,
+              order: pending > 0 ? $.model.order : null,
+              error: state.message,
+            })
+          : $.evolve({ pending });
       },
-      FinishedSave: ($, { order, state }) => {
-        if (state._tag === "Failed") {
-          return $.evolve({ order: null, saving: false, error: state.message });
-        }
-
-        const latest = $.model.order;
-
-        return latest === null || Equal.equals(latest, order)
-          ? $.evolve({ saving: false })
-          : $.run(saveOrder(latest));
-      },
-      ReceivedOrder: ($) => ($.model.saving ? $.model : $.evolve({ order: null })),
+      ReceivedOrder: ($) => ($.model.pending > 0 ? $.model : $.evolve({ order: null })),
       OpenedEditor: ($, { group }) => $.evolve({ editor: { group } }),
       ClosedEditor: ($) => $.evolve({ editor: null }),
       DeletedGroup: ($) =>
@@ -217,7 +213,7 @@ export const ManageGroups = Html.component({
                     );
                   },
                 }),
-            h.p.attr("role", "status").class("text-danger empty:hidden").children(error),
+            h.p.attr("role", "status").class("text-danger empty:sr-only").children(error),
             h.button
               .ref(newGroupRef)
               .attr("type", "button")
