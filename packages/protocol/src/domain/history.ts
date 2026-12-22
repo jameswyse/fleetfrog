@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { Count } from "./count.ts";
+import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 
 export const HistoryTool = Schema.Literals(["codex", "claude-code"]);
@@ -259,6 +259,8 @@ export const SessionPage = Schema.Struct({
   from: Schema.NullOr(ordinal),
 });
 
+export const SessionCost = Schema.Struct({ known: Amount, complete: Schema.Boolean });
+
 export const SessionOutline = Schema.Struct({
   session: Schema.Struct({
     ...SessionPage.fields.session.fields,
@@ -266,6 +268,7 @@ export const SessionOutline = Schema.Struct({
     repository: Schema.NullOr(Schema.String),
   }),
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
+  cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
   subagents: Schema.Array(
     Schema.Struct({

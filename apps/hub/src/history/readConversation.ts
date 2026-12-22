@@ -11,6 +11,7 @@ import {
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
+import { sessionCost } from "../usage/sessionCost.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { isoTime, sessionHeader } from "./sessionHeader.ts";
 import { excerptLength, promptExcerpt, readTime } from "./sessionSummary.ts";
@@ -118,6 +119,7 @@ export const readOutline = Effect.fnUntraced(function* (
     tokens: reported
       ? { known: usage.input + usage.output, complete: usage.unresolved === 0 }
       : null,
+    cost: yield* sessionCost(reader, session),
     prompts: prompts.flatMap(({ ordinal, body }) => {
       const text = promptExcerpt(body);
 

@@ -24,6 +24,7 @@ import {
 } from "../history/testHistory.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { readUsage } from "./readUsage.ts";
+import { sessionCost } from "./sessionCost.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
@@ -484,7 +485,10 @@ const spentSessions = Effect.gen(function* () {
   const top = (projects: HistoryReader["projects"] = "all") =>
     readUsage({ owner, projects }, usageRead).pipe(Effect.map(({ topSessions }) => topSessions));
 
-  return { spend, top };
+  const cost = (session: typeof SessionId.Type, projects: HistoryReader["projects"] = "all") =>
+    sessionCost({ owner, projects }, session);
+
+  return { spend, top, cost };
 });
 
 test(
@@ -532,6 +536,31 @@ test(
       assert.equal(everyone.tokens.length, 1);
       assert.match(limited.tokens, [{ session: main, project, tokens: 3210 }]);
       assert.equal(limited.tokens.length, 1);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a session's cost includes the subagents the reader can see, and says when it leaves tokens out",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { spend, cost } = yield* spentSessions;
+      const project = ProjectId.make(randomUUID());
+      const previous = [ProjectId.make(randomUUID())];
+
+      const main = yield* spend("claude-opus-5-6", 1_000_000, { project });
+      const subagent = yield* spend("claude-opus-5-6", 500_000, { project, parent: main });
+      yield* spend("claude-opus-5-6", 50_000, { project, parent: subagent });
+      yield* spend("claude-opus-5-6", 2_000_000, { project, previous, parent: main });
+      yield* spend("claude-opus-5-6", 4_000_000, { project });
+
+      assert.deepEqual(yield* cost(main), { known: 71, complete: true });
+      assert.deepEqual(yield* cost(main, [project]), { known: 31, complete: true });
+
+      const unpriced = yield* spend("heron", 100, { project, parent: main });
+
+      assert.deepEqual(yield* cost(main), { known: 71, complete: false });
+      assert.equal(yield* cost(unpriced), null);
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );
