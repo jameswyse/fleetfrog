@@ -15,7 +15,7 @@ const PairedHub = Layer.merge(AgentServer, DashboardServer);
 
 const DemoHub = DashboardServer.pipe(
   Layer.provide(VisitorSignedIn),
-  Layer.provideMerge(DemoWork),
+  Layer.provide(DemoWork),
   Layer.provide(DemoFleet.layer),
   Layer.provide(DemoVisitor.layer),
 );
