@@ -240,7 +240,7 @@ export const ReferenceEditor = Html.component({
             .class("text-xs leading-relaxed text-ink-muted")
             .children(
               kind === "Folder"
-                ? "Files stay on the machine. A folder inside an approved checkout excludes its sessions from history."
+                ? "Files stay on the machine. Sessions started in this folder on that machine belong to this project."
                 : "This link doesn’t grant access. Leave out credentials.",
             ),
         ),

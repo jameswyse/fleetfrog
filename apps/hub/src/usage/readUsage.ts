@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
-import { visibleHistory, type HistoryReader } from "../history/readHistory.ts";
+import { visibleHistory, type HistoryReader } from "../history/visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -97,7 +97,7 @@ const usageReport = Effect.fnUntraced(function* (
 });
 
 export const readUsage = Effect.fnUntraced(function* (reader: HistoryReader, read: UsageRead) {
-  const visible = yield* visibleHistory(reader, read.project ?? undefined);
+  const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
 
-  return visible ? yield* usageReport(visible, read) : null;
+  return yield* usageReport(visible, read);
 });

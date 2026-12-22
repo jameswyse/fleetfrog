@@ -3,9 +3,11 @@ import { Option, Schema } from "effect";
 import {
   defaultFleetView,
   defaultProjectsView,
+  defaultSessionsView,
   defaultUsageView,
   FleetView,
   ProjectsView,
+  SessionsView,
   UsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 
@@ -16,15 +18,19 @@ const retiredSlowProjectUpdatesKey = "fleetfrog.slowProjectUpdates";
 const blurPersonalKey = "fleetfrog.blurPersonal";
 const fleetViewKey = "fleetfrog.fleetView";
 const projectsViewKey = "fleetfrog.projectsView";
+const sessionsViewKey = "fleetfrog.sessionsView";
 const usageViewKey = "fleetfrog.usageView";
 const FleetViewJson = Schema.fromJsonString(FleetView);
 const ProjectsViewJson = Schema.fromJsonString(ProjectsView);
+const SessionsViewJson = Schema.fromJsonString(SessionsView);
 const UsageViewJson = Schema.fromJsonString(UsageView);
 const decodeFleetView = Schema.decodeUnknownOption(FleetViewJson);
 const decodeProjectsView = Schema.decodeUnknownOption(ProjectsViewJson);
+const decodeSessionsView = Schema.decodeUnknownOption(SessionsViewJson);
 const decodeUsageView = Schema.decodeUnknownOption(UsageViewJson);
 const encodeFleetView = Schema.encodeSync(FleetViewJson);
 const encodeProjectsView = Schema.encodeSync(ProjectsViewJson);
+const encodeSessionsView = Schema.encodeSync(SessionsViewJson);
 const encodeUsageView = Schema.encodeSync(UsageViewJson);
 
 function readItem(key: string) {
@@ -60,15 +66,22 @@ export function loadCopy(): Preferences {
       decodeProjectsView(readItem(projectsViewKey)),
       () => defaultProjectsView,
     ),
+    sessions: Option.getOrElse(
+      decodeSessionsView(readItem(sessionsViewKey)),
+      () => defaultSessionsView,
+    ),
     usage: Option.getOrElse(decodeUsageView(readItem(usageViewKey)), () => defaultUsageView),
   } satisfies Preferences;
 }
 
-export function saveCopy({ colorScheme, blurPersonal, fleet, projects, usage }: Preferences) {
+export function saveCopy(preferences: Preferences) {
+  const { colorScheme, blurPersonal, fleet, projects, sessions, usage } = preferences;
+
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
   writeItem(fleetViewKey, encodeFleetView(fleet));
   writeItem(projectsViewKey, encodeProjectsView(projects));
+  writeItem(sessionsViewKey, encodeSessionsView(sessions));
   writeItem(usageViewKey, encodeUsageView(usage));
 }
 
@@ -87,6 +100,13 @@ export function apply({ colorScheme, blurPersonal }: Preferences) {
 export function preferenceKey(key: string | null) {
   return (
     key === null ||
-    [colorSchemeKey, blurPersonalKey, fleetViewKey, projectsViewKey, usageViewKey].includes(key)
+    [
+      colorSchemeKey,
+      blurPersonalKey,
+      fleetViewKey,
+      projectsViewKey,
+      sessionsViewKey,
+      usageViewKey,
+    ].includes(key)
   );
 }

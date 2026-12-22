@@ -3,17 +3,22 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
-import { ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
+import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { projectName } from "../projects/projectLabels.ts";
+import { action, panel, primary } from "./accessStyles.ts";
+import { accessSummary } from "./clientAccess.ts";
 import { HistoryFailure, historyFailure } from "./historyFailure.ts";
-import { ClientTask } from "./historyModel.ts";
-import { accessSummary } from "./management.ts";
-import { action, panel, primary } from "./reader.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
-import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+
+export const ClientTask = Schema.TaggedUnion({
+  Connect: { id: ClientGrant.fields.id },
+  Edit: { grant: ClientGrant },
+  Revoke: { grant: ClientGrant },
+});
+export type ClientTask = typeof ClientTask.Type;
 
 const Token = Schema.Redacted(Schema.String);
 const Scope = Schema.Literals(["all", "selected"]);
@@ -255,7 +260,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
                 .attrs({ type: "checkbox", name: "history" })
                 .checked(model.historyRead)
                 .on("change", ({ checked }) => ClientMessage.CheckedHistory({ checked })),
-              "Allow history access",
+              "Allow reading sessions",
             ),
             h.p
               .class("text-ink-muted")
@@ -265,7 +270,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
           )
         : h.p
             .class("text-ink-muted")
-            .children("History starts off. You can allow it later in Edit access."),
+            .children("Session access is off by default. You can allow it later in Edit access."),
       h.div
         .class("flex flex-wrap gap-2")
         .children(
@@ -489,10 +494,10 @@ export const ClientEditor = Html.component({
           .class("text-ink-muted")
           .children(
             revoke
-              ? "Every agent using this token will lose access. You can't restore the token. Projects and saved history will stay on the hub."
+              ? "Every agent using this token will lose access. You can't restore the token. Projects and collected sessions will stay on the hub."
               : model.historyRead
                 ? "Every agent using this token can search and read conversations, tool results and usage in these projects."
-                : "No history or token counts will be shared.",
+                : "No sessions or token counts will be shared.",
           ),
         h.div.class("flex flex-wrap items-center gap-2").children(
           !revoke &&

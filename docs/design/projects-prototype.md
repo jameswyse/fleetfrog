@@ -66,12 +66,12 @@ In Projects, select Create project, enter Orchard and press Enter. Choose Link r
 
 ### Limit a reader to Orchard
 
-1. In **History**, open **Access and deletions**. Under **Client access**, choose **Connect reader**.
+1. In **Sessions**, open **Access and deletions**. Under **Client access**, choose **Connect reader**.
 2. Enter a name you can recognise. Leave secrets out of the name. The default shares all current and future projects. It also shares machine IDs and labels, plus active repository keys and labels across the fleet. Choose **Selected projects only** and tick Orchard. Match the ID if names repeat.
-3. Choose **Review access**. Check for Orchard alone and **History off**. The reader can see Orchard's references, linked folders and every reported copy of a linked repository, including archived copies.
+3. Choose **Review access**. Check for Orchard alone and **Can’t read sessions**. The reader can see Orchard's references, linked folders and every reported copy of a linked repository, including archived copies.
 4. Choose **Create token**, then **Show token**. Save the token in the client's private environment as `FLEETFROG_PROJECTS_TOKEN`. Choose **Done**. You cannot reveal the token again. If the reply goes missing, match the client ID in the notice to the list. Revoke that reader before trying again. Names can repeat.
 5. Create another project. Run the CLI or MCP `list` command with the reader token. Only Orchard should appear. New projects stay private until you change the selection.
-6. To share conversations and token counts, choose **Edit access** for this reader. Select **Allow history access**, review the project list and choose **Save access**. The same token can now read eligible [history](codex-history.md) from both tools. Every agent using the token shares this access.
+6. To share conversations and token counts, choose **Edit access** for this reader. Select **Allow reading sessions**, review the project list and choose **Save access**. The same token can now read eligible [history](codex-history.md) from both tools. Every agent using the token shares this access.
 7. Choose **Revoke access** for the reader. Check the name and ID before confirming. Repeat `list` and expect `Denied`. The projects and recordings stay on the hub.
 
 ### Try a reader and an editor across all projects

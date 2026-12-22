@@ -1,4 +1,4 @@
-# Use Projects and History from a terminal or an MCP client
+# Use projects and sessions from a terminal or an MCP client
 
 `fleetfrog-cli` runs both clients. It requires Node 26. The separate `fleetfrog` command runs the machine agent.
 
@@ -21,10 +21,10 @@ To try an unreleased hub from a checkout, run `pnpm install --frozen-lockfile` a
 
 ## Connect a reader
 
-1. Sign in to the dashboard and open **History › Access and deletions › Client access**. Choose **Connect reader**.
+1. Sign in to the dashboard and open **Sessions › Access and deletions › Client access**. Choose **Connect reader**.
 2. Name the client, choose **Selected projects only** and select the projects to share. The reader can see folder paths and repository copies. The default selection shares all current and future projects.
 3. Choose **Review access**, check the selection, then choose **Create token** and **Show token**. Save the token in your secret manager before choosing **Done**. You can only reveal it once.
-4. To let the reader search and read imported conversations, choose **Edit access**, select **Allow history access**, review the projects and choose **Save access**. This can expose prompts and tool results.
+4. To let the reader search and read collected conversations, choose **Edit access**, select **Allow reading sessions**, review the projects and choose **Save access**. This can expose prompts and tool results.
 
 Use a separate grant per client so you can revoke each one independently. To remove a client's access, choose **Revoke access**. The hub checks the grant on each call.
 

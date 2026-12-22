@@ -6,11 +6,11 @@ The dashboard runs as one Effect UI app. With a hub listening on port 7420, star
 pnpm --filter @fleetfrog/web dev --host 0.0.0.0
 ```
 
-Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects` and `/history`. For local setup see [the Projects guide](../../docs/design/projects-prototype.md). Use the memory store for development.
+Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects` and `/sessions`. For local setup see [the Projects guide](../../docs/design/projects-prototype.md). Use the memory store for development.
 
 ## Work on a page
 
-1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Put the page's components, commands and tests alongside it. The fleet inventory lives in `features/repositories` and owner-created projects in `features/projects`. The machine list, pairing and machine settings live in `features/fleet`.
+1. Find the path and search schema in [routes.ts](src/app/routes.ts). Follow the tag in [page.ts](src/app/page.ts) to the feature's `.ts` file. Put the page's components, commands and tests alongside it. The fleet inventory lives in `features/repositories` and owner-created projects in `features/projects`. The session list and reader live in `features/sessions`, and client access and deletion receipts in `features/history`. The machine list, pairing and machine settings live in `features/fleet`.
 2. Declare the component's props with a one-route subset. The shell supplies the route, document title, sidebar and access checks. [redirectFor.ts](src/app/redirectFor.ts) handles redirects. The hub enforces permissions.
 3. Read search values from props. Build links with `AppRoute.Running.href({ search })` and issue `Router.patchSearch` for in-place edits. The page key includes the path, so editing the search keeps the page mounted. Leaving a signed-in account clears its drafts, including on Authentication. First-admin setup stays mounted as the dashboard moves from open access to signed in. Use `rel="external"` for same-origin links that must load a document, such as sign-in through a provider.
 
@@ -50,7 +50,7 @@ export const RunningPage = Html.component({
 
 - [SessionService](src/rpc/SessionService.ts) supplies `CurrentSession`, refresh, sign-in, sign-out, method changes and user updates. The session service runs its HTTP submissions through the same `runWrite` helper as the RPC clients. Use `restore: false` for sensitive components and `Schema.Redacted` throughout password handling.
 - [Hub](src/rpc/Hub.ts) supplies `LiveFleet` and `LiveRuns`. The fleet value includes connection status, the last snapshot with its receipt time, and the outdated flag. Use `hub.request(client => client.SomeRpc(input))` for a read that should stop when the page closes. Handle domain errors inside the callback if the page needs more than the display message.
-- [OwnerClient](src/rpc/OwnerClient.ts) supplies Projects and History. Read it in a query or command layer and pass the signed-in owner to `request`, `watch` or `write`. Keep every step of a submitted change inside the `write` callback so navigation can stop the page without cancelling the change. A read-only test can provide `Layer.mock(OwnerClient, { watch: () => Stream.make(snapshot) })`. To test a write, build `Layer.effect(OwnerClient, makeOwnerClient(() => Effect.succeed(connection)))` with a fake connection in the outer test scope. Then closing the page leaves the service running, as it does in the dashboard.
+- [OwnerClient](src/rpc/OwnerClient.ts) supplies Projects and Sessions. Read it in a query or command layer and pass the signed-in owner to `request`, `watch` or `write`. Keep every step of a submitted change inside the `write` callback so navigation can stop the page without cancelling the change. A read-only test can provide `Layer.mock(OwnerClient, { watch: () => Stream.make(snapshot) })`. To test a write, build `Layer.effect(OwnerClient, makeOwnerClient(() => Effect.succeed(connection)))` with a fake connection in the outer test scope. Then closing the page leaves the service running, as it does in the dashboard.
 - [PreferencesService](src/features/preferences/PreferencesService.ts) supplies `CurrentPreferences` and accepts a patch through `change`.
 - [RepositoryLayoutService](src/features/repositories/RepositoryLayoutService.ts) supplies `CurrentLayout`. Pass a pure layout update to `change`. The service reapplies pending edits when another tab saves a newer revision.
 

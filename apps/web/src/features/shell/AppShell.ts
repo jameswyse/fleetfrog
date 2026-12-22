@@ -147,7 +147,7 @@ export const AppShell = Html.component({
                         ),
                       user && link(AppRoute.Projects.href(), "Projects"),
                       link(AppRoute.Repositories.href(), "Repos"),
-                      user && link(AppRoute.History.href(), "History"),
+                      user && link(AppRoute.Sessions.href(), "Sessions"),
                       user && link(AppRoute.Usage.href(), "Usage"),
                       admin && link(AppRoute.Cleanup.href(), "Cleanup"),
                       link(AppRoute.Activity.href(), "Activity"),

@@ -1,4 +1,4 @@
-import { Cause, Schema } from "effect";
+import { Schema } from "effect";
 import { Router } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
@@ -6,10 +6,9 @@ import { Locator, Story } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
-import { History } from "../history/History.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { Message, Page, locked, Submission } from "./directoryModel.ts";
 import { Save, Arrange } from "./projectCommands.ts";
@@ -18,7 +17,6 @@ import { ProjectLinks } from "./ProjectLinks.ts";
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
 import { ProjectsOverview } from "./ProjectsOverview.ts";
-import { draft } from "./referenceDraft.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
 import { snapshot, other, projectId } from "./testProjects.ts";
 
@@ -49,25 +47,6 @@ function land<Page extends HtmlScene.Steps<typeof Projects> | Story.Steps<typeof
 function details(name: string, icon: string | null, groupId: string | null) {
   return Message.Submitted({ submission: Submission.Details({ name, icon, groupId }) });
 }
-
-test("after history fails, returning to a refused project keeps the previous draft hidden", () => {
-  const scene = HtmlScene.start(Projects, at(other))
-    .loaded("projects", snapshot)
-    .resolve(HtmlCommand.Focus, { found: true })
-    .childEmit(ProjectLinks, {
-      _tag: "Opened",
-      page: Page.Reference({ value: { ...draft(), label: "Greenhouse" } }),
-    })
-    .resolve(HtmlCommand.Focus, { found: true })
-    .click("Browse sessions");
-
-  land(scene).childFailure(History, other, Cause.die("History failed"));
-  assert(scene.query(HtmlLocator.role("alert")));
-  land(scene.click("Back to project")).loadFailed("projects", new Denied());
-  assert.equal(scene.query(HtmlLocator.role("textbox")), undefined);
-  assert.equal(scene.query(Locator.text("Orchard")), undefined);
-  assert(scene.query(Locator.text("don't have access")));
-});
 
 function pendingChange(scene: HtmlScene.Steps<typeof Projects>) {
   const args = scene.pending[0]?.command.args;
