@@ -370,7 +370,7 @@ export const SessionReader = Html.component({
         : null;
 
       const hit = hits?.findLastIndex(({ ordinal }) => ordinal <= (at ?? -1)) ?? -1;
-      const exact = hits !== null && hits[hit]?.ordinal === at;
+      const exact = at !== undefined && hits?.[hit]?.ordinal === at;
 
       const step = (label: string, index: number, icon: typeof ChevronUp) => {
         const target = hits?.[index];
@@ -402,7 +402,9 @@ export const SessionReader = Html.component({
         from === null ? null : started.format(DateTime.toEpochMillis(from)),
         duration === null || duration < 1000 ? null : formatDuration(duration),
         plural(prompts.length, "prompt"),
-        tokens === null ? null : `${compact.format(tokens)} tokens`,
+        tokens === null
+          ? null
+          : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
         matchedProject === null || matchedProject === session.project
           ? null
           : `Matched to ${projectOf(places, matchedProject).name}`,
@@ -592,10 +594,14 @@ export const SessionReader = Html.component({
                   ),
                 ),
               ),
-          earlier !== undefined &&
-            Button(h, { onPress: Message.Opened({ at: earlier.ordinal, keepFocus: false }) })
+          start !== null &&
+            start > 0 &&
+            Button(h, { onPress: Message.Opened({ at: earlier?.ordinal ?? 0, keepFocus: false }) })
               .key("earlier")
-              .children(Icon(h, ChevronUp), "Show the previous prompt"),
+              .children(
+                Icon(h, ChevronUp),
+                earlier ? "Show the previous prompt" : "Show the start of the session",
+              ),
           loaded === null
             ? h.p
                 .key("loading")

@@ -265,7 +265,7 @@ export const SessionOutline = Schema.Struct({
     ...about,
     repository: Schema.NullOr(Schema.String),
   }),
-  tokens: Schema.NullOr(Count),
+  tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
   subagents: Schema.Array(
     Schema.Struct({

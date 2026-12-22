@@ -11,7 +11,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { SessionsPage, SessionsPageRoute } from "./SessionsPage.ts";
-import { pumpSession, testSessionHub } from "./testSessions.ts";
+import { lidSession, pumpSession, testSessionHub } from "./testSessions.ts";
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: SessionsPageRoute } });
 
@@ -103,6 +103,40 @@ test(
 
       yield* play.click(button("Show the previous prompt"));
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a conversation opened at its first prompt can go back to what came before it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, address } = yield* openPage(
+        AppRoute.Session({ params: { session: lidSession }, search: { at: 503 } }),
+      );
+
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      yield* play.expect(Locator.text("The diaphragm pump.")).toBeAbsent();
+      yield* play.click(button("Show the start of the session"));
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* play.expect(button("Show the start of the session")).toBeAbsent();
+      assert.equal(address(), `/sessions/${lidSession}?at=0`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session reached from another one during a search counts its matches without a position",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, go, follow, pass, address } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* follow(link(/Which pump/));
+      yield* play.expect(Locator.text("Match 1 of 1")).toExist();
+      yield* go(`/sessions/${lidSession}`);
+      assert.equal(address(), `/sessions/${lidSession}`);
+      yield* play.expect(Locator.text("1 match")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

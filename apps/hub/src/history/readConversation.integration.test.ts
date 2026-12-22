@@ -61,12 +61,26 @@ test(
           parent: null,
         },
         subagents: [],
-        tokens: 60,
+        tokens: { known: 60, complete: true },
       });
       assert.deepEqual(outline.prompts, [
         { ordinal: 4, text: question.slice(0, 180) },
         { ordinal: 6, text: "Thanks" },
       ]);
+    }),
+  ),
+);
+
+test(
+  "an outline says when some token usage couldn't be counted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const unknown = { ...usage, request: null, total: null };
+      const { client, session } = yield* openRecording([usage, unknown]);
+
+      assert.match(yield* client("Outline", { session }), {
+        tokens: { known: 60, complete: false },
+      });
     }),
   ),
 );

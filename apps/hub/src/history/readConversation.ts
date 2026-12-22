@@ -115,7 +115,9 @@ export const readOutline = Effect.fnUntraced(function* (
 
   return {
     session: { ...header, ...about },
-    tokens: reported ? usage.input + usage.output : null,
+    tokens: reported
+      ? { known: usage.input + usage.output, complete: usage.unresolved === 0 }
+      : null,
     prompts: prompts.flatMap(({ ordinal, body }) => {
       const text = promptExcerpt(body);
 

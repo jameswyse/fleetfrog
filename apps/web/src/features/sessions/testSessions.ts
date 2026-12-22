@@ -87,9 +87,11 @@ function outline(session: ListedSession): SessionOutline {
       requiredProjects: session.project === null ? [] : [session.project],
       nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),
     },
-    tokens: 1200,
+    tokens: { known: 1200, complete: true },
     prompts: [
-      { ordinal: 0, text: "Which pump suits the orchard?" },
+      ...(session.session === pumpSession
+        ? [{ ordinal: 0, text: "Which pump suits the orchard?" }]
+        : []),
       { ordinal: 500, text: "Order the spare valves" },
     ],
     subagents: [],
