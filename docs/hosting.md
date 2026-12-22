@@ -139,21 +139,24 @@ Expect three services at `1/1` with no published ports. Verify the project and a
 
 If you are recovering a backup, leave both ports blocked and return to the recovery procedure after the private checks. For a normal upgrade, [publish on the private network](#publish-only-on-the-private-network), reload the dashboard and update clients.
 
-[Update the agents](#update-the-agents) and confirm each machine comes online.
+An updated agent collects every Codex and Claude Code session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. Before you update any agent:
+
+- Check who can read your history. Existing clients keep their project and history permissions. Review them under **History**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
+- Choose the machines whose sessions should stay off the hub. The next section explains how to turn collection off before their agents connect.
+
+Then [update the agents](#update-the-agents) and confirm each machine comes online.
 
 Before enabling history for a limited reader, check any sessions moved more than once before migration 0007. Earlier hubs kept only the original and current projects. A reader with both can see the session even if it lacks an intermediate project.
 
-Existing clients keep their project and history permissions. Review them under **History**, **Access and deletions**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
-
 After the upgrade, Projects rebuilds the owner list from stored events. If a request returns `Unavailable`, wait for the list to catch up before retrying with the original IDs.
-
-Agents now collect every Codex and Claude Code session on their machines, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. Before updating agents, check which clients can read all your history. The updated agent starts collecting as soon as it connects. To keep one tool on one machine out, turn it off in the dashboard after updating the hub and before updating that machine's agent. Afterwards, `fleetfrog deny sessions` on a machine stops all collection there.
 
 ### Update the agents
 
 Keep the existing pairing. In the original account, check `fleetfrog status` with the instance's usual `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR` settings. Update only instances paired to this hub.
 
 For a release, use the install command from **Fleet › Add machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
+
+To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected.
 
 - For a custom configuration directory, preserve the service definition and environment. Point the original supervisor at the new binary and restart it, or use `fleetfrog run` in the original environment.
 - For a standard service, run `fleetfrog service install` with the instance name set for a named service or unset for the default service.
