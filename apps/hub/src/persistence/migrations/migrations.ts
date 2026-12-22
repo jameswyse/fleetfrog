@@ -24,6 +24,7 @@ import { addProjectsView } from "./0023_projectsView.ts";
 import { sessionCollection } from "./0024_sessionCollection.ts";
 import { usage } from "./0025_usage.ts";
 import { usagePrices } from "./0026_usagePrices.ts";
+import { limits } from "./0027_limits.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -52,4 +53,5 @@ export const migrations = {
   "0024_sessionCollection": sessionCollection,
   "0025_usage": usage,
   "0026_usagePrices": usagePrices,
+  "0027_limits": limits,
 };

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs::DirEntry;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::config::is_uuid;
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
+use crate::time::Utc;
 
 const CODEX_EXTENSIONS: [&str; 4] = [".jsonl", ".jsonl.gz", ".jsonl.zst", ".jsonl.zstd"];
 const SUBAGENT_ID_LENGTH: usize = 256;
@@ -52,19 +53,39 @@ fn layout(tool: HistoryTool) -> Layout {
     }
 }
 
-fn session_folders(tool: HistoryTool) -> HashSet<PathBuf> {
-    let Layout {
-        variable,
-        home,
-        folders,
-    } = layout(tool);
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ToolHome {
+    pub tool: HistoryTool,
+    pub path: PathBuf,
+}
+
+impl ToolHome {
+    pub fn variable(&self) -> &'static str {
+        layout(self.tool).variable
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.path == Path::new(&paths::home()).join(layout(self.tool).home)
+    }
+
+    fn session_folders(&self) -> impl Iterator<Item = PathBuf> {
+        layout(self.tool)
+            .folders
+            .iter()
+            .filter_map(|folder| self.path.join(folder).canonicalize().ok())
+            .filter(|folder| folder.is_dir())
+    }
+}
+
+fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
+    let Layout { variable, home, .. } = layout(tool);
     let user = PathBuf::from(paths::home());
     let siblings = user
         .read_dir()
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|entry| {
+        .filter(move |entry| {
             entry
                 .file_name()
                 .to_str()
@@ -78,9 +99,12 @@ fn session_folders(tool: HistoryTool) -> HashSet<PathBuf> {
         .into_iter()
         .chain([user.join(home)])
         .chain(siblings.map(|entry| entry.path()))
-        .flat_map(|home| folders.iter().map(move |folder| home.join(folder)))
-        .filter_map(|folder| folder.canonicalize().ok())
-        .filter(|folder| folder.is_dir())
+        .map(move |path| ToolHome { tool, path })
+}
+
+fn session_folders(tool: HistoryTool) -> HashSet<PathBuf> {
+    tool_homes(tool)
+        .flat_map(|home| home.session_folders().collect::<Vec<_>>())
         .collect()
 }
 
@@ -141,25 +165,45 @@ fn read_file(root: &Path, entry: &DirEntry, tool: HistoryTool) -> Option<Session
     })
 }
 
-pub fn list(tools: &[HistoryTool]) -> Vec<SessionFile> {
+fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
     let mut files = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
 
-    for &tool in tools {
-        for root in session_folders(tool) {
-            let mut folders = vec![root.clone()];
-
-            while let Some(folder) = folders.pop() {
-                for entry in folder.read_dir().into_iter().flatten().flatten() {
-                    match entry.file_type() {
-                        Ok(kind) if kind.is_dir() => folders.push(entry.path()),
-                        Ok(kind) if kind.is_file() => files.extend(read_file(&root, &entry, tool)),
-                        _ => (),
-                    }
-                }
+    while let Some(folder) = folders.pop() {
+        for entry in folder.read_dir().into_iter().flatten().flatten() {
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => folders.push(entry.path()),
+                Ok(kind) if kind.is_file() => files.extend(read_file(root, &entry, tool)),
+                _ => (),
             }
         }
     }
 
+    files
+}
+
+pub fn list(tools: &[HistoryTool]) -> Vec<SessionFile> {
+    let mut files: Vec<SessionFile> = tools
+        .iter()
+        .flat_map(|&tool| {
+            session_folders(tool)
+                .into_iter()
+                .flat_map(move |folder| read_folder(&folder, tool))
+        })
+        .collect();
+
     files.sort_by(|left, right| (right.modified, &left.path).cmp(&(left.modified, &right.path)));
     files
+}
+
+pub fn homes_used_since(tools: &[HistoryTool], since: Utc) -> BTreeSet<ToolHome> {
+    tools
+        .iter()
+        .flat_map(|&tool| tool_homes(tool))
+        .filter(|home| {
+            home.session_folders()
+                .flat_map(|folder| read_folder(&folder, home.tool))
+                .any(|file| file.modified / 1_000_000 >= since.millis())
+        })
+        .collect()
 }

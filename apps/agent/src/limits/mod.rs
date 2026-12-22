@@ -1,0 +1,148 @@
+mod claude;
+mod codex;
+mod program;
+
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use tokio::sync::watch;
+
+use crate::history::sources::{ToolHome, homes_used_since};
+use crate::history::{in_background, permitted_tools};
+use crate::hub::rpc::HubClient;
+use crate::log;
+use crate::protocol::{AgentRequest, HistoryTool, HomeLimits, LimitWindow, LimitsTurn};
+use crate::sha256_hex;
+use crate::time::Utc;
+use program::Home;
+
+const READ_DEADLINE: Duration = Duration::from_secs(30);
+const REPORT_RETRY_DELAY: Duration = Duration::from_secs(10 * 60);
+const HOME_USED_WITHIN_MILLIS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+pub struct Reading {
+    account: Option<String>,
+    plan: Option<String>,
+    windows: Vec<LimitWindow>,
+}
+
+fn account_key(id: &str) -> String {
+    sha256_hex(id.as_bytes())
+}
+
+fn decode<T: DeserializeOwned>(reply: Value) -> io::Result<T> {
+    serde_json::from_value(reply)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "The reply had an unknown shape"))
+}
+
+async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
+    let selected = Home {
+        variable: home.variable(),
+        path: (!home.is_default()).then_some(home.path.as_path()),
+    };
+    let reading = async {
+        match home.tool {
+            HistoryTool::ClaudeCode => claude::read(&selected).await,
+            HistoryTool::Codex => codex::read(&selected).await,
+        }
+    };
+
+    match tokio::time::timeout(READ_DEADLINE, reading).await {
+        Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Ok(result) => result,
+        Err(_) => Err(io::ErrorKind::TimedOut.into()),
+    }
+}
+
+async fn check(home: &ToolHome) -> HomeLimits {
+    let tool = home.tool;
+    let path = home.path.to_string_lossy().into_owned();
+
+    match read(home).await {
+        Ok(Some(Reading {
+            account,
+            plan,
+            windows,
+        })) => HomeLimits::Read {
+            tool,
+            home: path,
+            account,
+            plan,
+            windows,
+        },
+        Ok(None) => HomeLimits::NoLimits { tool, home: path },
+        Err(error) => {
+            log::warning(&format!("Could not read the plan limits for {path}"), error);
+            HomeLimits::Failed { tool, home: path }
+        }
+    }
+}
+
+fn unchanged(home: &ToolHome) -> HomeLimits {
+    HomeLimits::Unchanged {
+        tool: home.tool,
+        home: home.path.to_string_lossy().into_owned(),
+    }
+}
+
+async fn send(client: &HubClient, homes: Vec<HomeLimits>) -> Result<LimitsTurn, String> {
+    let reply = client
+        .call(AgentRequest::ReportLimits { homes })
+        .await
+        .map_err(|error| error.to_string())?;
+
+    serde_json::from_value(reply).map_err(|error| error.to_string())
+}
+
+pub async fn report(client: Arc<HubClient>, mut configured: watch::Receiver<Vec<HistoryTool>>) {
+    let mut checked: Option<(ToolHome, HomeLimits)> = None;
+
+    if configured.changed().await.is_err() {
+        return;
+    }
+
+    loop {
+        let tools = permitted_tools(&configured);
+        let since = Utc::from_millis(Utc::now().millis() - HOME_USED_WITHIN_MILLIS);
+        let homes = in_background(move || homes_used_since(&tools, since)).await;
+
+        let entries = homes
+            .iter()
+            .map(|home| match checked.take_if(|(found, _)| found == home) {
+                Some((_, limits)) => limits,
+                None => unchanged(home),
+            })
+            .collect();
+
+        checked = None;
+
+        let wait = match send(&client, entries).await {
+            Ok(LimitsTurn::Read { home }) => {
+                let turn = homes.into_iter().nth(home);
+
+                if let Some(home) =
+                    turn.filter(|home| permitted_tools(&configured).contains(&home.tool))
+                {
+                    let limits = check(&home).await;
+
+                    checked = Some((home, limits));
+                }
+
+                continue;
+            }
+            Ok(LimitsTurn::Wait { seconds }) => Duration::from_secs(seconds),
+            Err(error) => {
+                log::warning("Could not report plan limits", error);
+                REPORT_RETRY_DELAY
+            }
+        };
+
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {}
+            changed = configured.changed() => if changed.is_err() { return },
+        }
+    }
+}

@@ -21,6 +21,7 @@ use crate::cpu_usage::CpuUsage;
 use crate::folders::create_repository_folder;
 use crate::history::Collector;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
+use crate::limits;
 use crate::log;
 use crate::machine::{read_machine_info, read_system_usage};
 use crate::protocol::{
@@ -510,6 +511,10 @@ async fn run_session(
         config.clone(),
         client.clone(),
         session.scanner.clone(),
+        session.collected_tools.subscribe(),
+    )));
+    session.track(tokio::spawn(limits::report(
+        client.clone(),
         session.collected_tools.subscribe(),
     )));
 
