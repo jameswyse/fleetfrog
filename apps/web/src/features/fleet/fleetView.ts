@@ -3,7 +3,7 @@ import { DateTime } from "effect";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
-import { cellFor } from "../repositories/cellSummary.ts";
+import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
 import { shortProcessorName } from "./systemFormat.ts";
 
 import type { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
@@ -49,11 +49,18 @@ export interface FleetSection {
   readonly machines: ReadonlyArray<FleetMachine>;
 }
 
-function repositoryTotals(fleet: Fleet, machine: Machine): RepositoryTotals {
-  const cells = fleet.repositories
-    .map((repository) => cellFor(repository, machine.id))
-    .filter((cell) => cell !== null);
+function cellsByMachine({ repositories }: Fleet) {
+  return Map.groupBy(
+    repositories.flatMap(({ checkouts }) =>
+      [...Map.groupBy(checkouts, ({ machineId }) => machineId).values()].flatMap(
+        (entries) => summariseCell(entries) ?? [],
+      ),
+    ),
+    ({ primary }) => primary.machineId,
+  );
+}
 
+function repositoryTotals(cells: ReadonlyArray<CellSummary>): RepositoryTotals {
   return {
     total: cells.length,
     problems: cells.filter(({ problem }) => problem !== null).length,
@@ -63,13 +70,13 @@ function repositoryTotals(fleet: Fleet, machine: Machine): RepositoryTotals {
   };
 }
 
-function describe(fleet: Fleet, machine: Machine): FleetMachine {
+function describe(machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMachine {
   const { usage, info } = machine;
   const online = machine.connection._tag === "Online";
   const shares = online && usage !== null ? usageShares(usage, info.system) : null;
   const disk = shares?.disk ?? null;
   const diskNearlyFull = disk !== null && disk >= nearlyFull;
-  const repositories = repositoryTotals(fleet, machine);
+  const repositories = repositoryTotals(cells);
 
   return {
     machine,
@@ -86,8 +93,11 @@ function describe(fleet: Fleet, machine: Machine): FleetMachine {
   };
 }
 
-export const describeFleet = (fleet: Fleet) =>
-  fleet.machines.map((machine) => describe(fleet, machine));
+export function describeFleet(fleet: Fleet) {
+  const cells = cellsByMachine(fleet);
+
+  return fleet.machines.map((machine) => describe(machine, cells.get(machine.id) ?? []));
+}
 
 export function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
   switch (filter) {
