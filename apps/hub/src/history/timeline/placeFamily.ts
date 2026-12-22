@@ -114,10 +114,10 @@ const readResponses = Effect.fnUntraced(function* (
 
   const needed = within
     ? sql`and (e.session<>${within.session} or e.details::json->'claude' is null or ${inside}
-        or ${message}=any(array(
+        or ${message} in (
           select ${message} from history_events e
           where e.owner=${owner} and e.session=${within.session} and e.kind='usage' and ${inside}
-        )))`
+        ))`
     : sql``;
 
   const reports = yield* sql`select e.session,e.ordinal,e.details

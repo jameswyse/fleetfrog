@@ -127,6 +127,8 @@
   color-scheme: dark;
 }
 
+@custom-variant short (@media (height < 31rem));
+
 @custom-variant dark {
   :root[data-color-scheme="dark"] & {
     @slot;

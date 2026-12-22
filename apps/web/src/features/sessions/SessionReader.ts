@@ -532,6 +532,7 @@ export const SessionReader = Html.component({
                 loaded: true,
                 listed,
                 searching: false,
+                detailed: timeline,
               }),
             )
             .children(

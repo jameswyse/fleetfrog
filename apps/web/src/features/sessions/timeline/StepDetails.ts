@@ -97,7 +97,7 @@ export function StepDetails<M>(
     .attr("aria-labelledby", "step-details")
     .on("keydown", ({ key }) => (key === "Escape" ? onClose : undefined), { preventDefault: true })
     .class(
-      "@container sticky bottom-4 z-[2] flex h-[min(20rem,45dvh)] flex-col rounded-lg border border-line bg-surface shadow-lg",
+      "@container sticky bottom-4 z-[2] flex h-(--details) flex-col rounded-lg border border-line bg-surface shadow-lg short:overflow-y-auto short:overscroll-contain",
     )
     .children(
       h.div.class("flex items-start gap-2 border-b border-line py-2 ps-4 pe-2").children(
@@ -149,9 +149,10 @@ export function StepDetails<M>(
         .key(row.key)
         .attrs({ tabindex: "0", role: "region", "aria-label": "Step contents" })
         .class(
-          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 [&_pre]:max-h-none",
+          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 short:flex-none short:overflow-visible [&_pre]:max-h-none",
         )
         .children(
+          h.p.class("text-xs text-ink-muted").children(timingNotes[item.kind]),
           h.div
             .class(
               item.kind === "tool"
@@ -159,7 +160,6 @@ export function StepDetails<M>(
                 : "max-w-prose space-y-3",
             )
             .children(recorded(h, row, { ...event, session, target: null })),
-          h.p.class("text-xs text-ink-muted").children(timingNotes[item.kind]),
         ),
     );
 }

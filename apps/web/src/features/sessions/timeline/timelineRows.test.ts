@@ -3,7 +3,7 @@ import { assert, describe, test } from "ubqtest";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { axisTicks } from "./axisTicks.ts";
-import { rowKey, timelineRows, type RowPlace } from "./timelineRows.ts";
+import { openedRows, rowKey, type RowPlace } from "./timelineRows.ts";
 import { splitTime } from "./timeSplit.ts";
 
 import type {
@@ -66,7 +66,7 @@ const steps: PromptSteps = {
 const place = (session: typeof SessionId.Type, step: RowPlace["step"]) => ({ session, step });
 
 const shown = (opened: ReadonlyArray<RowPlace>, selected: RowPlace | null = null) =>
-  timelineRows(steps, opened.map(rowKey), selected).map(({ place: { session, step }, level }) =>
+  openedRows(steps, opened.map(rowKey), selected).rows.map(({ place: { session, step }, level }) =>
     [level, session.slice(-2), step].join(" "),
   );
 

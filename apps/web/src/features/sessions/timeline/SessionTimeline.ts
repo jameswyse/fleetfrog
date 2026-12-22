@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -16,8 +16,8 @@ import { noText } from "../sessionList.ts";
 import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
-import { isWithin, rowKey, RowPlace, timelineRows, type TimelineRow } from "./timelineRows.ts";
-import { rowButton, TimelineTable } from "./TimelineTable.ts";
+import { isWithin, openedRows, rowKey, RowPlace, type TimelineRow } from "./timelineRows.ts";
+import { promptLength, rowButton, RowKeyName, timelineTable } from "./TimelineTable.ts";
 import { splitTime } from "./timeSplit.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
@@ -28,7 +28,8 @@ type TimelineRoute = typeof TimelineRoute.Type;
 const Message = UiSchema.TaggedEnum({
   Selected: { place: RowPlace },
   ChangedSelection: {},
-  Moved: { key: Schema.String },
+  Pressed: { key: Schema.String, name: RowKeyName },
+  Settled: { key: Schema.String },
   Toggled: { key: Schema.String },
   RequestedMore: {},
   Closed: {},
@@ -37,31 +38,51 @@ const Message = UiSchema.TaggedEnum({
 
 const rowsPerPage = 200;
 
+const settle = Command.make(
+  "Timeline/settle",
+  { args: { key: Schema.String }, mode: "switch" },
+  ({ key }) => Effect.sleep("120 millis").pipe(Effect.as(Message.Settled({ key }))),
+);
+
+const table = timelineTable<typeof Message.Type>({
+  onSelect: (place) => Message.Selected({ place }),
+  onPress: (key, name) => Message.Pressed({ key, name }),
+  onToggle: (key) => Message.Toggled({ key }),
+});
+
 function selectionOf({ params, search }: TimelineRoute): RowPlace | null {
   return search.step === undefined
     ? null
     : { session: search.subagent ?? params.session, step: search.step };
 }
 
-function select(route: TimelineRoute, place: RowPlace | null) {
+function select(route: TimelineRoute, place: RowPlace | null, history: "push" | "replace") {
   const subagent = place?.session === route.params.session ? undefined : place?.session;
 
-  return Router.patchSearch(
-    AppRoute,
-    route,
-    { step: place?.step, subagent },
-    { history: "replace" },
-  ).pipe(Command.asNoop);
+  return Router.patchSearch(AppRoute, route, { step: place?.step, subagent }, { history }).pipe(
+    Command.asNoop,
+  );
 }
 
-function shownCount(rows: ReadonlyArray<TimelineRow>, limit: number, selected: RowPlace | null) {
-  const chosen = selected === null ? -1 : rows.findIndex(({ key }) => key === rowKey(selected));
+function shownSteps(
+  steps: PromptSteps | null,
+  { opened, limit }: { readonly opened: ReadonlyArray<string>; readonly limit: number },
+  route: TimelineRoute,
+) {
+  if (steps === null) {
+    return { rows: [], shown: [], open: new Set<string>(), selected: undefined };
+  }
 
-  return Math.max(limit, chosen + 1);
-}
+  const selection = selectionOf(route);
+  const { rows, open } = openedRows(steps, opened, selection);
+  const chosen = selection ? rows.findIndex(({ key }) => key === rowKey(selection)) : -1;
 
-function openRows(rows: ReadonlyArray<TimelineRow>) {
-  return rows.flatMap(({ key, item }) => (item.kind === "subagent" && item.open ? [key] : []));
+  return {
+    rows,
+    shown: rows.slice(0, Math.max(limit, chosen + 1)),
+    open,
+    selected: rows[chosen],
+  };
 }
 
 function focusRow(key: string) {
@@ -158,143 +179,204 @@ export const SessionTimeline = Html.component({
         : Message.ChangedSelection(),
     update: ($, message) => {
       const { route } = $.props;
-      const { opened, limit } = $.model;
-      const selected = selectionOf(route);
-      const steps = loadedValue($.queries.steps);
-      const rows = steps === null ? [] : timelineRows(steps, opened, selected);
+
+      const { rows, shown, open, selected } = shownSteps(
+        loadedValue($.queries.steps),
+        $.model,
+        route,
+      );
+
+      const move = (target: TimelineRow | null | undefined) => {
+        if (!target) {
+          return $.model;
+        }
+
+        const { key } = target;
+        const next = $.evolve({ opened: [...open], focused: key }).run(focusRow(key));
+
+        return selected === undefined ? next : next.run(settle.make({ key }));
+      };
+
+      const toggle = (row: TimelineRow) => {
+        const { key, place } = row;
+
+        if (!open.has(key)) {
+          return $.evolve({ opened: [...open, key] });
+        }
+
+        const { focused } = $.model;
+        const holdsFocus = rows.some((other) => other.key === focused && isWithin(other, key));
+
+        const next = $.evolve({
+          opened: [...open].filter((other) => other !== key),
+          focused: holdsFocus ? key : focused,
+        });
+
+        return selected !== undefined && isWithin(selected, key)
+          ? next.run(select(route, place, "replace"))
+          : next;
+      };
+
+      const close = (key: string | undefined) =>
+        selected === undefined || key === undefined
+          ? $.model
+          : $.evolve({ opened: [...open], focused: key })
+              .run(select(route, null, "push"))
+              .run(focusRow(key));
 
       return Message.match(message, {
-        Selected: ({ place }) =>
-          $.evolve({ opened: openRows(rows), focused: rowKey(place) }).run(select(route, place)),
+        Selected: ({ place }) => {
+          const key = rowKey(place);
+          const next = $.evolve({ opened: [...open], focused: key });
+
+          return key === selected?.key ? next : next.run(select(route, place, "push"));
+        },
         ChangedSelection: () =>
-          selected === null
+          selected === undefined
             ? $.model
             : $.run(
-                HtmlCommand.scrollIntoView(rowButton.at(rowKey(selected)), () => Component.noop, {
+                HtmlCommand.scrollIntoView(rowButton.at(selected.key), () => Component.noop, {
                   block: "nearest",
                 }),
               ),
-        Moved: ({ key }) => {
-          const target = rows.find((row) => row.key === key);
-          const next = $.evolve({ opened: openRows(rows), focused: key }).run(focusRow(key));
+        Pressed: ({ key, name }) => {
+          const index = shown.findIndex((row) => row.key === key);
+          const row = shown[index];
 
-          return selected === null || target === undefined
-            ? next
-            : next.run(select(route, target.place));
+          if (row === undefined) {
+            return $.model;
+          }
+
+          const isSubagent = row.item.kind === "subagent";
+
+          switch (name) {
+            case "ArrowUp":
+              return move(shown[index - 1]);
+            case "ArrowDown":
+              return move(shown[index + 1]);
+            case "Home":
+              return move(shown[0]);
+            case "End":
+              return move(shown.at(-1));
+            case "ArrowRight":
+              return !isSubagent ? $.model : open.has(key) ? move(shown[index + 1]) : toggle(row);
+            case "ArrowLeft":
+              return isSubagent && open.has(key) ? toggle(row) : move(row.within);
+            case "Escape":
+              return close(key);
+
+            default: {
+              const _exhaustive: never = name;
+
+              return _exhaustive;
+            }
+          }
+        },
+        Settled: ({ key }) => {
+          const row = rows.find((candidate) => candidate.key === key);
+
+          return row === undefined || selected === undefined || key !== $.model.focused
+            ? $.model
+            : $.run(select(route, row.place, "replace"));
         },
         Toggled: ({ key }) => {
           const row = rows.find((candidate) => candidate.key === key);
-          const open = openRows(rows);
 
-          if (row === undefined || !open.includes(key)) {
-            return $.evolve({ opened: [...open, key] });
-          }
-
-          const holds = (inside: string | null) =>
-            rows.some((candidate) => candidate.key === inside && isWithin(candidate, key));
-
-          const next = $.evolve({
-            opened: open.filter((other) => other !== key),
-            focused: (focused) => (holds(focused) ? key : focused),
-          });
-
-          return selected !== null && holds(rowKey(selected))
-            ? next.run(select(route, row.place))
-            : next;
+          return row === undefined ? $.model : toggle(row);
         },
         RequestedMore: () => {
-          const shown = shownCount(rows, limit, selected);
-          const first = rows[shown]?.key ?? null;
-          const next = $.evolve({ limit: shown + rowsPerPage, focused: first });
+          const next = $.evolve({ limit: shown.length + rowsPerPage });
+          const first = rows[shown.length];
 
-          return first === null ? next : next.run(focusRow(first));
+          return first === undefined
+            ? next
+            : next.evolve({ focused: first.key }).run(focusRow(first.key));
         },
-        Closed: () => {
-          const next = $.evolve({ opened: openRows(rows) }).run(select(route, null));
-
-          return selected === null ? next : next.run(focusRow(rowKey(selected)));
-        },
+        Closed: () => close(selected?.key),
         Retried: () => $.run(refreshReader.make({})),
       });
     },
-    view: (h, { opened, limit, focused }) => {
+    view: (h, { focused, ...model }) => {
       const { owner, purges, route, position } = h.props;
       const result = keepLoaded(h.queries.steps);
       const steps = AsyncResult.isSuccess(result) ? result.value : null;
-      const selection = selectionOf(route);
-      const rows = steps === null ? [] : timelineRows(steps, opened, selection);
-
-      const shown = rows.slice(0, shownCount(rows, limit, selection));
-      const selected = shown.find(({ key }) => selection !== null && key === rowKey(selection));
+      const { rows, shown, open, selected } = shownSteps(steps, model, route);
       const tabStop = shown.find(({ key }) => key === focused) ?? selected ?? shown[0];
-      const { end = null, cost = null } = steps?.runs[0] ?? {};
-      const length = end === 0 ? null : end;
+      const length = steps && promptLength(steps.runs);
+      const cost = steps && steps.runs[0].cost;
       const withSubagents = steps !== null && steps.runs.length > 1;
 
-      return h.div.class("@container space-y-4").children(
-        h.p
-          .key("facts")
-          .class("flex min-h-5 flex-wrap gap-x-3 text-[0.8125rem] text-ink-muted tabular-nums")
-          .children(
-            position !== null && h.span.key("position").children(position),
-            steps !== null &&
-              steps.startedAt !== null &&
-              h.span.key("start").children(timeOf(h, steps.startedAt)),
-            length !== null && h.span.key("time").children(formatShortDuration(length)),
-            cost !== null && h.span.key("cost").children(describeCost(cost, { withSubagents })),
-          ),
-        AsyncResult.isFailure(result) &&
-          h.div
-            .key("failure")
-            .class("space-y-3")
-            .children(
-              h.p
-                .attr("role", "alert")
-                .children(describeFailure(failureOf(result) ?? null, "load this timeline")),
-              Button(h, { onPress: Message.Retried() }).children("Try again"),
-            ),
-        AsyncResult.isInitial(result) &&
+      return h.div
+        .class(
+          "@container space-y-4 " +
+            (selected === undefined
+              ? "[--covered:0rem]"
+              : "[--covered:calc(var(--details)+1rem)] [--details:min(20rem,45dvh)] short:[--details:30dvh]"),
+        )
+        .children(
           h.p
-            .key("loading")
-            .class("flex items-center gap-2 text-ink-muted")
-            .children(Spinner(h), "Loading timeline…"),
-        isOutdated([h.queries.steps]) &&
-          h.p
-            .key("outdated")
-            .class("text-ink-muted")
-            .children("This timeline couldn’t be refreshed. It may be out of date."),
-        steps !== null &&
-          rows.length === 0 &&
-          h.p.key("empty").class("text-ink-muted").children("Nothing ran here."),
-        steps !== null && length !== null && rows.length > 0 && splitBar(h, steps, length),
-        rows.length > 0 &&
-          h.div
-            .key("steps")
-            .class("rounded-lg border border-line bg-surface")
+            .key("facts")
+            .class("flex min-h-5 flex-wrap gap-x-3 text-[0.8125rem] text-ink-muted tabular-nums")
             .children(
-              TimelineTable(h, {
-                rows: shown,
-                length,
-                selected: selected?.key ?? null,
-                tabStop: tabStop?.key ?? null,
-                onSelect: (place) => Message.Selected({ place }),
-                onMove: (key) => Message.Moved({ key }),
-                onToggle: (key) => Message.Toggled({ key }),
-                onClose: Message.Closed(),
-              }),
+              position !== null && h.span.key("position").children(position),
+              steps !== null &&
+                steps.startedAt !== null &&
+                h.span.key("start").children(timeOf(h, steps.startedAt)),
+              length !== null && h.span.key("time").children(formatShortDuration(length)),
+              cost !== null && h.span.key("cost").children(describeCost(cost, { withSubagents })),
             ),
-        shown.length < rows.length &&
-          Button(h, { onPress: Message.RequestedMore() })
-            .key("more")
-            .children(`Show more, ${(rows.length - shown.length).toLocaleString()} steps left`),
-        selected !== undefined &&
-          StepDetails(h, {
-            row: selected,
-            opened: route.params.session,
-            event: { owner, purges, text: noText },
-            onClose: Message.Closed(),
-          }),
-      );
+          AsyncResult.isFailure(result) &&
+            h.div
+              .key("failure")
+              .class("space-y-3")
+              .children(
+                h.p
+                  .attr("role", "alert")
+                  .children(describeFailure(failureOf(result) ?? null, "load this timeline")),
+                Button(h, { onPress: Message.Retried() }).children("Try again"),
+              ),
+          AsyncResult.isInitial(result) &&
+            h.p
+              .key("loading")
+              .class("flex items-center gap-2 text-ink-muted")
+              .children(Spinner(h), "Loading timeline…"),
+          isOutdated([h.queries.steps]) &&
+            h.p
+              .key("outdated")
+              .class("text-ink-muted")
+              .children("This timeline couldn’t be refreshed. It may be out of date."),
+          steps !== null &&
+            rows.length === 0 &&
+            h.p.key("empty").class("text-ink-muted").children("Nothing ran here."),
+          steps !== null && length !== null && rows.length > 0 && splitBar(h, steps, length),
+          steps !== null &&
+            rows.length > 0 &&
+            h.div
+              .key("steps")
+              .class("rounded-lg border border-line bg-surface")
+              .children(
+                table(h, {
+                  steps,
+                  rows: shown,
+                  stateOf: (key) => ({
+                    current: key === selected?.key,
+                    tabStop: key === tabStop?.key,
+                    open: open.has(key),
+                  }),
+                }),
+              ),
+          shown.length < rows.length &&
+            Button(h, { onPress: Message.RequestedMore() })
+              .key("more")
+              .children(`Show more, ${(rows.length - shown.length).toLocaleString()} steps left`),
+          selected !== undefined &&
+            StepDetails(h, {
+              row: selected,
+              opened: route.params.session,
+              event: { owner, purges, text: noText },
+              onClose: Message.Closed(),
+            }),
+        );
     },
   })
   .pipe(Component.provide(ReadPromptSteps.layer));

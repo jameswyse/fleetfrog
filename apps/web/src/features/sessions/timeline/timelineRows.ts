@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Function, Schema } from "effect";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
@@ -25,7 +25,6 @@ export type RowPlace = typeof RowPlace.Type;
 interface SubagentItem {
   readonly kind: "subagent";
   readonly run: TimelineRun;
-  readonly open: boolean;
 }
 
 export interface TimelineRow {
@@ -42,8 +41,8 @@ export function rowKey({ session, step }: RowPlace) {
   return `${session}/${step}`;
 }
 
-function subagentPlace({ session, ordinal }: TimelineRun): RowPlace {
-  return { session, step: `subagent-${ordinal}` };
+function subagentPlace({ session, ordinal }: TimelineRun) {
+  return { session, step: `subagent-${ordinal}` } satisfies RowPlace;
 }
 
 function stepPlace(session: TimelineRun["session"], { kind, ordinal }: ReplyStep | ToolStep) {
@@ -54,36 +53,7 @@ function byStart(left: TimelineRun, right: TimelineRun) {
   return (left.start ?? Infinity) - (right.start ?? Infinity) || left.ordinal - right.ordinal;
 }
 
-function runsAround(runs: PromptSteps["runs"], selected: RowPlace | null) {
-  const around = new Set<TimelineRun>();
-
-  if (selected === null) {
-    return around;
-  }
-
-  const own = runs.filter(({ session }) => session === selected.session);
-  const subagent = own.find((run) => subagentPlace(run).step === selected.step);
-
-  let run = subagent
-    ? runs[subagent.parent ?? 0]
-    : own.find(({ session, steps }) =>
-        steps.some((step) => stepPlace(session, step).step === selected.step),
-      );
-
-  while (run) {
-    around.add(run);
-    run = run.parent === null ? undefined : runs[run.parent];
-  }
-
-  return around;
-}
-
-export function timelineRows(
-  { runs }: PromptSteps,
-  opened: ReadonlyArray<string>,
-  selected: RowPlace | null,
-) {
-  const revealed = runsAround(runs, selected);
+const timelineRows = Function.memoize(({ runs }: PromptSteps) => {
   const subagents = Map.groupBy(runs, ({ parent }) => parent);
   const rows: TimelineRow[] = [];
 
@@ -93,16 +63,20 @@ export function timelineRows(
 
     const addSubagent = (subagent: TimelineRun) => {
       const place = subagentPlace(subagent);
-      const key = rowKey(place);
-      const open = opened.includes(key) || revealed.has(subagent);
       const { start, end } = subagent;
-      const item: SubagentItem = { kind: "subagent", run: subagent, open };
-      const row = { key, place, level, within, start, end, item };
-      rows.push(row);
 
-      if (open) {
-        add(subagent, row);
-      }
+      const row = {
+        key: rowKey(place),
+        place,
+        level,
+        within,
+        start,
+        end,
+        item: { kind: "subagent", run: subagent },
+      } satisfies TimelineRow;
+
+      rows.push(row);
+      add(subagent, row);
     };
 
     for (const step of run.steps) {
@@ -128,8 +102,30 @@ export function timelineRows(
   add(runs[0], null);
 
   return rows;
+});
+
+function ancestors(row: TimelineRow | undefined) {
+  const found: TimelineRow[] = [];
+
+  for (let outer = row?.within; outer; outer = outer.within) {
+    found.push(outer);
+  }
+
+  return found;
 }
 
-export function isWithin(row: TimelineRow, key: string): boolean {
-  return row.within !== null && (row.within.key === key || isWithin(row.within, key));
+export function isWithin(row: TimelineRow, key: string) {
+  return ancestors(row).some((ancestor) => ancestor.key === key);
+}
+
+export function openedRows(
+  steps: PromptSteps,
+  opened: ReadonlyArray<string>,
+  selected: RowPlace | null,
+) {
+  const all = timelineRows(steps);
+  const chosen = selected ? all.find(({ key }) => key === rowKey(selected)) : undefined;
+  const open = new Set([...opened, ...ancestors(chosen).map(({ key }) => key)]);
+
+  return { open, rows: all.filter((row) => ancestors(row).every(({ key }) => open.has(key))) };
 }

@@ -17,6 +17,8 @@ const details = HtmlLocator.role("region", { name: "Step contents" });
 const orders = button(/^Bash Failed order valves/);
 const supplier = button(/^Subagent Compare the suppliers/);
 const comparing = button(/Reply Comparing/);
+const catalogue = button(/open catalogue/);
+const ordered = button("Reply Ordered.");
 
 const timelineOf = (
   at: number,
@@ -31,7 +33,7 @@ test(
   "a failed tool call found in the timeline opens at the same place in the conversation",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, follow, address } = yield* openPage(
+      const { play, hub, follow, address, back } = yield* openPage(
         AppRoute.Session({ params: { session: pumpSession }, search: { at: 500 } }),
       );
 
@@ -44,6 +46,10 @@ test(
       yield* play.expect(Locator.text("Failed with exit code 2")).toExist();
       yield* play.expect(Locator.text("from event 502")).toExist();
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline&step=tool-501`);
+
+      yield* back;
+      yield* play.expect(details).toBeAbsent();
+      yield* play.click(orders);
 
       const before = hub.requests.length;
       yield* follow(link("Open in conversation"));
@@ -63,7 +69,7 @@ test(
   "the keyboard moves through the steps, into a subagent, and through their details",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, address } = yield* openPage(timelineOf(500));
+      const { play, hub, address, pass } = yield* openPage(timelineOf(500));
       const first = button("Reply");
       yield* play.expect(comparing).toBeAbsent();
 
@@ -78,13 +84,23 @@ test(
       yield* play.click(comparing);
       yield* play.expect(details).toExist();
       yield* play.keydown(comparing, "ArrowDown");
-      yield* play.expect(button(/open catalogue/)).toBeFocused();
-      assert.equal(
-        address(),
-        `/sessions/${pumpSession}?at=500&view=timeline&step=tool-4&subagent=${lidSession}`,
+      yield* play.expect(catalogue).toBeFocused();
+      yield* play.keydown(catalogue, "ArrowDown");
+      yield* play.expect(ordered).toBeFocused();
+      yield* pass("300 millis");
+      assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline&step=reply-503`);
+
+      const read = hub.requests.filter(({ tag }) => tag === "Event");
+      assert.deepEqual(
+        read.map(({ payload }) => payload),
+        [
+          { session: lidSession, ordinal: 3, offset: 0 },
+          { session: pumpSession, ordinal: 503, offset: 0 },
+        ],
       );
 
-      yield* play.keydown(button(/open catalogue/), "ArrowLeft");
+      yield* play.keydown(ordered, "ArrowUp");
+      yield* play.keydown(catalogue, "ArrowLeft");
       yield* play.expect(supplier).toBeFocused();
       yield* play.keydown(supplier, "Escape");
       yield* play.expect(details).toBeAbsent();
