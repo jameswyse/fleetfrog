@@ -69,7 +69,7 @@ export function addAmounts(left: Amount, right: Amount): Amount {
   return { value: left.value + right.value, unpriced: left.unpriced + right.unpriced };
 }
 
-function measuredAmount(
+export function measuredAmount(
   measure: UsageMeasure,
   { tokens, cost, unpriced }: Pick<UsageTotal, "cost" | "unpriced"> & { readonly tokens: number },
 ): Amount {

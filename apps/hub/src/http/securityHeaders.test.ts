@@ -43,7 +43,7 @@ const served = Effect.gen(function* () {
         nodeServer(createServer(), {
           port: 0,
           shutdownGrace: Duration.zero,
-          maximumMessageBytes: 1024,
+          websocket: { maxPayload: 1024 },
         }),
       ),
     ),

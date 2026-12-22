@@ -38,6 +38,7 @@ function period(
     agents: [],
     groups,
     series: [],
+    topSessions: { cost: [], tokens: [] },
     uncounted: 0,
     ...changes,
   };

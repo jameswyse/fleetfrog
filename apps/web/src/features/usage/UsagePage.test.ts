@@ -9,6 +9,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute, routing } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -17,6 +18,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
+import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
@@ -52,6 +54,7 @@ function report(by: UsageGrouping): UsagePeriod {
     agents: [{ ...counts, id: "codex" }],
     groups: [{ ...counts, id: groupIds[by] }],
     series: [{ start: "2026-03-31", id: groupIds[by], tokens: 100, cost: 12.5, unpriced: 0 }],
+    topSessions: { cost: [], tokens: [] },
     uncounted: 0,
   };
 }
@@ -100,6 +103,11 @@ const openPage = Effect.fnUntraced(function* (
 });
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+
+const showTokens = button(/^Tokens/).pipe(
+  Locator.inside(HtmlLocator.role("group", { name: "Show in chart" })),
+);
+
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
 
 test(
@@ -122,6 +130,62 @@ test(
       history.go(-1);
       yield* play.expect(button("Show only Orchard")).toExist();
       assert.equal(play.root.query(button("Remove project filter, Orchard")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the sessions behind the usage are ranked by what the chart shows, and open their conversation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const session = {
+        project: projectId,
+        machine: "0f8f5c5e-3c61-4f0f-9a86-0a5b7c1d2e3f",
+        agent: "codex",
+        unpriced: 0,
+      } as const;
+
+      const pricey = {
+        ...session,
+        session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
+        title: "Prune the orchard",
+        tokens: 20,
+        cost: 10,
+      };
+
+      const lengthy = {
+        ...session,
+        session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a11"),
+        title: null,
+        tokens: 80,
+        cost: 2.5,
+      };
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({
+          ...report(by),
+          topSessions: { cost: [pricey, lengthy], tokens: [lengthy, pricey] },
+        }),
+      );
+
+      const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
+      const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
+      const paths = [`/sessions/${pricey.session}`, `/sessions/${lengthy.session}`];
+
+      const largestShare = Locator.text(percent.format(0.8));
+      const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
+      const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
+
+      yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
+      assert.deepEqual(ranked(), paths);
+      yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
+
+      yield* play.click(showTokens);
+      yield* play
+        .expect(Locator.text(wholeNumber.format(80)).pipe(Locator.inside(byTokens)))
+        .toExist();
+      yield* play.expect(largestShare.pipe(Locator.inside(byTokens))).toExist();
+      assert.deepEqual(ranked(), paths.toReversed());
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -222,11 +286,11 @@ test(
       const chart = (name: string) => HtmlLocator.role("figure", { name });
 
       yield* play.expect(chart("Daily cost")).toExist();
-      yield* play.expect(HtmlLocator.role("cell", { name: "80.0%" })).toExist();
+      yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toExist();
 
-      yield* play.click(button(/^Tokens.*100$/));
+      yield* play.click(showTokens);
       yield* play.expect(chart("Daily tokens")).toExist();
-      yield* play.expect(HtmlLocator.role("cell", { name: "80.0%" })).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toBeAbsent();
       assert.equal(history.entries().at(-1), "/usage?measure=tokens");
     }).pipe(Effect.provide(TestHost.layer())),
   ),

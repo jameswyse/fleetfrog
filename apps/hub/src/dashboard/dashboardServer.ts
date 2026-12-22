@@ -14,6 +14,7 @@ import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";
+import { CompressedResponses } from "../http/compressedResponses.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { nodeServer } from "../http/nodeServer.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
@@ -93,6 +94,7 @@ export const DashboardServer = Layer.unwrap(
       AuthRoutes,
       MachineImageRoute,
       ClientServer,
+      CompressedResponses,
       securityHeaders({ scriptHashes }),
       bodyLimit(maximumBodyBytes),
     );
@@ -105,7 +107,7 @@ export const DashboardServer = Layer.unwrap(
         nodeServer(server, {
           port: config.dashboardPort,
           host: config.host ?? undefined,
-          maximumMessageBytes,
+          websocket: { maxPayload: maximumMessageBytes, perMessageDeflate: true },
         }),
       ),
     );

@@ -247,6 +247,7 @@ test(
       yield* edit("idleStatusSeconds", "7");
       yield* report({ ...polling, idleStatusSeconds: 420 });
       yield* report({ ...polling, idleStatusSeconds: 480 });
+      assert.equal(play.root.query(Locator.attr("id", "idleStatusSeconds"))?.props?.value, "7");
       yield* reply();
       play.root.setProps({ open: false });
       yield* TestHost.settle;

@@ -30,6 +30,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
+import { DemoProjects, DemoWork } from "./demoWork.ts";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
@@ -47,7 +48,7 @@ const fastDemo = Layer.effect(Clock.Clock)(
   })),
 );
 
-const DemoHub = DemoFleet.pipe(
+const FleetHub = DemoFleet.layer.pipe(
   Layer.provide(fastDemo),
   Layer.provideMerge(DemoVisitor.layer),
   Layer.provideMerge(StoredServices),
@@ -56,12 +57,12 @@ const DemoHub = DemoFleet.pipe(
   Layer.provide(config),
 );
 
-const demoDashboard = Effect.gen(function* () {
+const demoDashboard = Effect.fnUntraced(function* (work: typeof DemoWork) {
   const context = yield* Layer.build(
     HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provide(VisitorSignedIn),
-      Layer.provideMerge(DemoHub),
+      Layer.provideMerge(work.pipe(Layer.provideMerge(FleetHub))),
       Layer.provide(config),
     ),
   );
@@ -156,7 +157,7 @@ describe("DemoFleet", () => {
           demoMachines.map((machine) => machine.prettyName ?? machine.hostname),
         );
         assert.greaterThan(fleet.archive.length, 0);
-      }).pipe(Effect.provide(DemoHub)),
+      }).pipe(Effect.provide(FleetHub)),
     ),
   );
 
@@ -205,7 +206,7 @@ describe("DemoFleet", () => {
         assert.match(yield* pull(changed), {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
         });
-      }).pipe(Effect.provide(DemoHub)),
+      }).pipe(Effect.provide(FleetHub)),
     ),
   );
 
@@ -213,7 +214,7 @@ describe("DemoFleet", () => {
     "a visitor without an account sees projects, sessions, usage and plan limits",
     liveEffect(() =>
       Effect.gen(function* () {
-        const { url, visitor } = yield* demoDashboard;
+        const { url, visitor } = yield* demoDashboard(DemoWork);
 
         const session = yield* Effect.promise((signal) =>
           fetch(`${url}/auth/session`, { signal }).then((response) => response.json()),
@@ -238,13 +239,9 @@ describe("DemoFleet", () => {
           new Set([null, ...projects.map(({ projectId }) => projectId)]),
         );
 
-        const { sessions } = yield* visitor("Sessions", { subagents: false });
+        const { sessions } = yield* visitor("Sessions", { subagents: true });
 
-        const outlines = yield* Effect.forEach(sessions, ({ session: id }) =>
-          visitor("Outline", { session: id }),
-        );
-
-        assert(outlines.some(({ subagents }) => subagents.length > 0));
+        assert(sessions.some(({ parent }) => parent !== null));
 
         const now = yield* DateTime.now;
 
@@ -278,7 +275,7 @@ describe("DemoFleet", () => {
     "a visitor stays signed in to the demo and to a real hub on the same hostname",
     liveEffect(() =>
       Effect.gen(function* () {
-        const { url, visitor } = yield* demoDashboard;
+        const { url, visitor } = yield* demoDashboard(DemoProjects);
 
         const post = (path: string, body?: unknown) =>
           Effect.promise((signal) =>
