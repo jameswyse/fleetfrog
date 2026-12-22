@@ -63,6 +63,7 @@ testOwner(
         async () => {
           await button(screen, "Search").click();
           await expect(button(screen, "Clear search")).toBeVisible();
+          await expect(screen.getByText("Loading history…")).toBeHidden();
 
           return result.isVisible();
         },
