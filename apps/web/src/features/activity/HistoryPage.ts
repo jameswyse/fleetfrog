@@ -99,7 +99,7 @@ function eventRow<M>(
     h.td.class(timeClass).children(RelativeTime(h, { key, props: { at: entry.at } })),
     h.th
       .attr("scope", "row")
-      .class(`${cellClass} text-start font-normal`)
+      .class(`${cellClass} text-start font-normal max-md:wrap-anywhere`)
       .children(
         describeEvent(entry.event),
         entry.by !== null &&
