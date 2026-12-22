@@ -1,6 +1,6 @@
 //! Fetching, pulling, switching, stashing, cloning and the branch trash.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::git::{self, CheckoutLocation, remote::cloneable_url};
 use crate::paths::{self, DestinationCheck};
@@ -489,6 +489,54 @@ fn deleted_branch_settings(deleted: &str) -> String {
     format!("fleetfrog-deleted.{deleted}")
 }
 
+async fn settings_in(path: &str, section: &str) -> Result<Vec<(String, String)>, GitError> {
+    let listed = run_git(path, &["config", "--local", "--list", "-z"]).await?;
+
+    Ok(listed
+        .split_terminator('\0')
+        .filter_map(|entry| {
+            let (key, value) = entry.split_once('\n').unwrap_or((entry, "true"));
+            let name = key.strip_prefix(section)?.strip_prefix('.')?;
+
+            (!name.contains('.')).then(|| (name.to_string(), value.to_string()))
+        })
+        .collect())
+}
+
+async fn clear_settings(path: &str, section: &str) -> Result<(), GitError> {
+    let names: BTreeSet<String> = settings_in(path, section)
+        .await?
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+
+    for name in names {
+        run_git(
+            path,
+            &["config", "--unset-all", &format!("{section}.{name}")],
+        )
+        .await?;
+    }
+
+    Ok(())
+}
+
+async fn move_settings(path: &str, from: &str, to: &str) -> Result<(), GitError> {
+    let settings = settings_in(path, from).await?;
+
+    if settings.is_empty() {
+        return Ok(());
+    }
+
+    clear_settings(path, to).await?;
+
+    for (name, value) in &settings {
+        run_git(path, &["config", "--add", &format!("{to}.{name}"), value]).await?;
+    }
+
+    clear_settings(path, from).await
+}
+
 /// Moves branches to the trash: each is kept as `refs/fleetfrog/deleted/<time>/<name>` and removed
 /// from `refs/heads` in one transaction, which Git applies only if every branch in it still points
 /// at the commit the dashboard showed. A branch that moved or is in use by a worktree is left out
@@ -535,14 +583,10 @@ pub async fn delete_branches(
     run_git_action(action, context.cancel).await?;
 
     for (name, _) in &deletable {
-        let _ = run_git(
+        let _ = move_settings(
             &location.path,
-            &[
-                "config",
-                "--rename-section",
-                &format!("branch.{name}"),
-                &deleted_branch_settings(&format!("{DELETED_BRANCH_PREFIX}{deleted_at}/{name}")),
-            ],
+            &format!("branch.{name}"),
+            &deleted_branch_settings(&format!("{DELETED_BRANCH_PREFIX}{deleted_at}/{name}")),
         )
         .await;
     }
@@ -594,23 +638,20 @@ pub async fn restore_branch(
     }
 
     let branch = free_branch_name(&location.path, &name).await;
+
+    move_settings(
+        &location.path,
+        &deleted_branch_settings(deleted),
+        &format!("branch.{branch}"),
+    )
+    .await?;
+
     let mut action = GitAction::new(&location.path, &["update-ref", "--stdin"], context.output);
 
     action.input = Some(format!(
         "create refs/heads/{branch} {sha}\ndelete {deleted} {sha}\n"
     ));
     run_git_action(action, context.cancel).await?;
-
-    let _ = run_git(
-        &location.path,
-        &[
-            "config",
-            "--rename-section",
-            &deleted_branch_settings(deleted),
-            &format!("branch.{branch}"),
-        ],
-    )
-    .await;
 
     Ok(succeeded(ActionResult::Restored {
         path: None,

@@ -308,12 +308,21 @@ async fn a_branch_keeps_its_upstream_through_the_trash_until_it_is_purged() {
         output: &crate::output::ActionOutput::new(),
     };
     git(&main.path, &["branch", "--track", "fix/lid", "main"]).await;
+    for similar in ["fix/lid.v2", "fix/lid]v2"] {
+        git(&main.path, &["branch", "--track", similar, "main"]).await;
+    }
     git(&main.path, &["config", "branch.fix/lid.rebase", "true"]).await;
     let branch = BranchAtCommit {
         name: "fix/lid".into(),
         sha: git(&main.path, &["rev-parse", "fix/lid"]).await,
     };
-    let settings = || async { git(&main.path, &["config", "--local", "--list"]).await };
+    let settings = || async {
+        let listed = git(&main.path, &["config", "--local", "--list"]).await;
+        let mut settings: Vec<String> = listed.lines().map(String::from).collect();
+        settings.sort();
+        settings
+    };
+    let mentions = |settings: &[String], key: &str| settings.iter().any(|line| line.contains(key));
     let before = settings().await;
     let delete = || async {
         git_actions::delete_branches(&main, std::slice::from_ref(&branch), &context)
@@ -325,7 +334,19 @@ async fn a_branch_keeps_its_upstream_through_the_trash_until_it_is_purged() {
     };
 
     let deleted = delete().await;
-    assert!(!settings().await.contains("branch.fix/lid"));
+    let without = settings().await;
+    assert!(!mentions(&without, "branch.fix/lid.merge"));
+    assert!(mentions(&without, "branch.fix/lid.v2.merge"));
+    assert!(mentions(&without, "branch.fix/lid]v2.merge"));
+
+    let lock = home.path("main/.git/config.lock");
+    fs::write(&lock, "").unwrap();
+    assert!(
+        git_actions::restore_branch(&main, &deleted, &context)
+            .await
+            .is_err()
+    );
+    fs::remove_file(&lock).unwrap();
     git_actions::restore_branch(&main, &deleted, &context)
         .await
         .unwrap();
@@ -335,7 +356,7 @@ async fn a_branch_keeps_its_upstream_through_the_trash_until_it_is_purged() {
     git_actions::purge_branch(&main, &deleted, &context)
         .await
         .unwrap();
-    assert!(!settings().await.contains("fix/lid"));
+    assert_eq!(settings().await.len(), before.len() - 3);
 }
 
 #[tokio::test]
