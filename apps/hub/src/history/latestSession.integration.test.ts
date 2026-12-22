@@ -7,7 +7,7 @@ import { setup, header, call, correction } from "./testHistory.ts";
 
 const longerCopy = Effect.gen(function* () {
   const hub = yield* setup;
-  const { history, machineId, key, position, reader } = hub;
+  const { history, machineId, key, position } = hub;
 
   const start = {
     ...key,
@@ -18,20 +18,17 @@ const longerCopy = Effect.gen(function* () {
 
   const first = yield* history.append(machineId, start);
   assert(first._tag === "Position");
-  const totals = reader.client("Usage", {});
 
-  return { ...hub, start, first, totals };
+  return { ...hub, start, first };
 });
 
 test(
   "an identical first batch from a longer copy leaves a gap until it finishes",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, key, reader, start, first, totals } = yield* longerCopy;
+      const { history, machineId, key, reader, start, first } = yield* longerCopy;
 
-      assert.match(yield* totals, [{ incomplete: 0, input: null }]);
       assert.deepEqual(yield* history.append(machineId, { ...start, target: 65 }), first);
-      assert.match(yield* totals, [{ incomplete: 1, input: null }]);
       const read = { session: key.session };
       assert.equal((yield* reader.client("Session", read)).session.incomplete, true);
 
@@ -45,7 +42,6 @@ test(
         "Position",
       );
       assert.equal((yield* reader.client("Session", read)).session.incomplete, false);
-      assert.match(yield* totals, [{ incomplete: 0, input: null }]);
     }),
   ),
 );

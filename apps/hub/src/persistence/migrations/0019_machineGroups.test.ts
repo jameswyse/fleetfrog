@@ -9,6 +9,7 @@ import {
   defaultFleetView,
   defaultProjectsView,
   defaultSessionsView,
+  defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -57,6 +58,7 @@ test(
         fleet: defaultFleetView,
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
+        usage: defaultUsageView,
       };
 
       assert.deepEqual<unknown>(yield* preferences.get(owner), expected);

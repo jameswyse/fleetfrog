@@ -8,6 +8,7 @@ import {
   defaultPreferences,
   defaultProjectsView,
   defaultSessionsView,
+  defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -58,12 +59,14 @@ test(
         fleet: { ...personal.fleet, hideEmptyGroups: false },
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
+        usage: defaultUsageView,
       });
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
         fleet: { ...shared.fleet, hideEmptyGroups: false },
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
+        usage: defaultUsageView,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),

@@ -13,6 +13,7 @@ import {
   isLongEnoughToSearch,
   ProjectId,
 } from "@fleetfrog/protocol/domain/history";
+import { UsageFilters, UsageRead, addDays, calendarDay } from "@fleetfrog/protocol/domain/usage";
 import { ProjectCommand, ProjectLocation, locateProjects } from "@fleetfrog/protocol/projects";
 
 import {
@@ -290,12 +291,25 @@ export const operations = [
   operation(
     "history-usage",
     [],
-    "Show known token totals by project. Supply a project ID to narrow the results. The byModel rows split input and output by recorded model. A null model means the response could not be attributed. Missing or unresolved usage can leave totals incomplete. Input includes cache reads and writes. Only reads count as cached. Output includes reasoning tokens.",
-    Schema.Struct(Struct.omit(HistoryRead.cases.Usage.fields, ["_tag"])),
-    (client, args) =>
-      client("Usage", args).pipe(
-        Effect.map((projects) => ({ projects })),
-        requestResult,
-      ),
+    "Show tokens used in permitted sessions between two days, both included. Defaults to the last 30 days in this computer's time zone, grouped by project. Set by to project, machine, model, agent or day, and filter by project ID, machine ID, model or agent. Input excludes cacheRead and cacheWrite. Output includes reasoning. A response copied into a forked session counts once. A null id means the project or model is unknown. Totals can still rise while uncounted, the number of sessions waiting to be counted, is above zero.",
+    Schema.Struct({
+      ...UsageFilters.fields,
+      from: Schema.optionalKey(UsageRead.fields.from),
+      to: Schema.optionalKey(UsageRead.fields.to),
+      timeZone: Schema.optionalKey(UsageRead.fields.timeZone),
+      by: Schema.optionalKey(UsageRead.fields.by),
+    }),
+    (client, input) => {
+      const { timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone } = input;
+      const { to = calendarDay(new Date(), timeZone) } = input;
+
+      return client("Usage", {
+        by: "project",
+        from: addDays(to, -29),
+        ...input,
+        timeZone,
+        to,
+      }).pipe(requestResult);
+    },
   ),
 ];

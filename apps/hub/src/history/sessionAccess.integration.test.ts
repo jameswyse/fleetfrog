@@ -5,7 +5,17 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { setup, common, line, header, correction, usage } from "./testHistory.ts";
+import {
+  setup,
+  common,
+  line,
+  header,
+  correction,
+  usage,
+  readTokens,
+  tokens,
+  usageRead,
+} from "./testHistory.ts";
 
 const restrictedMove = Effect.gen(function* () {
   const hub = yield* setup;
@@ -38,7 +48,7 @@ const restrictedMove = Effect.gen(function* () {
     "Position",
   );
   const { client, id } = reader;
-  assert.match(yield* client("Usage", {}), [{ sessions: 2, project, input: 40 }]);
+  assert.match(yield* readTokens(hub, client), [{ id: project, sessions: 1, ...tokens }]);
 
   const select = Effect.fnUntraced(function* (revision: number, projects: readonly string[]) {
     const saved = yield* rpc(owner, {
@@ -65,6 +75,7 @@ const restrictedMove = Effect.gen(function* () {
   yield* move(project, middle);
 
   return {
+    ...hub,
     client,
     project,
     middle,
@@ -85,7 +96,8 @@ test(
   "moving outside the grant hides previews, messages and cached usage",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { client, project, middle, session } = yield* restrictedMove;
+      const hub = yield* restrictedMove;
+      const { client, project, middle, session } = hub;
 
       const visible = { tool: "claude-code", project } as const;
       assert.match(yield* client("Sessions", {}), {
@@ -96,9 +108,12 @@ test(
         hits: [visible],
         before: null,
       });
-      assert.match(yield* client("Usage", {}), [{ project, sessions: 1, unknown: 1 }]);
+      assert.deepEqual(yield* readTokens(hub, client), []);
       assert.equal((yield* Effect.flip(client("Session", { session })))._tag, "Denied");
-      assert.equal((yield* Effect.flip(client("Usage", { project: middle })))._tag, "Denied");
+      assert.equal(
+        (yield* Effect.flip(client("Usage", { ...usageRead, project: middle })))._tag,
+        "Denied",
+      );
       assert.equal(
         (yield* Effect.flip(client("Search", { text: "garden", project: middle })))._tag,
         "Denied",
@@ -129,9 +144,10 @@ test(
   "access to the destination alone does not reveal a recording that visited an excluded project",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { client, end, session, select, middle } = yield* returnedRecording;
+      const hub = yield* returnedRecording;
+      const { client, end, session, select, middle } = hub;
 
-      assert.deepEqual(yield* client("Usage", { project: end }), []);
+      assert.deepEqual(yield* readTokens(hub, client, { project: end }), []);
       assert.equal(
         (yield* Effect.flip(client("Session", { session, window: "latest" })))._tag,
         "Denied",
@@ -161,13 +177,12 @@ test(
   "access to every visited project restores messages, usage and search results",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { client, project, session } = yield* restoredAccess;
+      const hub = yield* restoredAccess;
+      const { client, project, session } = hub;
 
       const page = yield* client("Session", { session });
       assert.match(page.events[3], { event: { body: "Corrected to revision two." } });
-      assert.match(yield* client("Usage", {}), [
-        { project, sessions: 2, incomplete: 0, input: 40 },
-      ]);
+      assert.match(yield* readTokens(hub, client), [{ id: project, sessions: 1, ...tokens }]);
       assert.match((yield* client("Search", { text: "Corrected" })).hits, [{ session, project }]);
     }),
   ),

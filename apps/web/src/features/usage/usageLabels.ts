@@ -1,0 +1,163 @@
+import { Bot, Box, CalendarDays, FolderKanban, Monitor, type IconNode, CircleDashed } from "lucide";
+
+import { AgentIcon } from "#/ui/AgentIcon.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
+
+import { projectTitle } from "../projects/projectLabels.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { TokenColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+
+import type { Snapshot } from "../projects/directoryModel.ts";
+
+export const groupingLabels = {
+  project: { label: "Project", others: "Other projects", icon: FolderKanban },
+  machine: { label: "Machine", others: "Other machines", icon: Monitor },
+  model: { label: "Model", others: "Other models", icon: Box },
+  agent: { label: "Agent", others: "Other agents", icon: Bot },
+  day: { label: "Day", others: "Other days", icon: CalendarDays },
+} satisfies Record<UsageGrouping, { label: string; others: string; icon: IconNode }>;
+
+export const tokenLabels = {
+  input: "Input",
+  cacheRead: "Cache read",
+  cacheWrite: "Cache write",
+  output: "Output",
+  reasoning: "Reasoning",
+} satisfies Record<TokenColumn, string>;
+
+export const compactNumber = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+
+export const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+export const share = new Intl.NumberFormat(undefined, {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+const shortDayFormat = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+const hourFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" });
+
+const startDate = (start: string) => new Date(start.length === 10 ? start : start + "Z");
+
+export function describeStart(start: string) {
+  return (start.length === 10 ? dayFormat : hourFormat).format(startDate(start));
+}
+
+export function shortStart(start: string) {
+  return (start.length === 10 ? shortDayFormat : hourFormat).format(startDate(start));
+}
+
+export function describeDays({ from, to }: { readonly from: string; readonly to: string }) {
+  return from === to
+    ? dayFormat.format(startDate(from))
+    : shortDayFormat.formatRange(startDate(from), startDate(to));
+}
+
+export interface UsageNames {
+  readonly snapshot: Snapshot | null;
+  readonly fleet: Fleet | null;
+}
+
+export function agentName(agent: string | null) {
+  return agent === "claude-code" ? "Claude Code" : "Codex";
+}
+
+export function groupName(by: UsageGrouping, id: string | null, { snapshot, fleet }: UsageNames) {
+  switch (by) {
+    case "project": {
+      if (id === null) {
+        return "No project";
+      }
+
+      const project = snapshot?.projects.find(({ projectId }) => projectId === id);
+
+      return snapshot && project ? projectTitle(snapshot, project) : "Unavailable project";
+    }
+
+    case "machine": {
+      const machine = fleet?.machines.find((other) => other.id === id);
+      const saved = snapshot?.machines.find(({ machineId }) => machineId === id);
+
+      return saved?.label ?? machine?.customName ?? machine?.info.hostname ?? "Unavailable machine";
+    }
+
+    case "model":
+      return id ?? "Unknown model";
+    case "agent":
+      return agentName(id);
+    case "day":
+      return id === null ? "" : describeStart(id);
+
+    default: {
+      const _exhaustive: never = by;
+
+      return _exhaustive;
+    }
+  }
+}
+
+export function GroupPicture<M>(
+  h: Html.H<M>,
+  { by, id, names }: { by: UsageGrouping; id: string | null; names: UsageNames },
+) {
+  switch (by) {
+    case "project": {
+      if (id === null) {
+        return Icon(h, CircleDashed, "size-5");
+      }
+
+      const icon = names.snapshot?.directory.appearances.find(
+        ({ projectId }) => projectId === id,
+      )?.icon;
+
+      return PickedIcon(h, { icon: icon ?? null, fallback: "project", className: "size-5" });
+    }
+
+    case "machine": {
+      const machine = names.fleet?.machines.find((other) => other.id === id);
+
+      return machine
+        ? MachineArt(h, { key: machine.id, machine, className: "h-6" })
+        : Icon(h, Monitor, "size-5");
+    }
+
+    case "model":
+      return id?.startsWith("claude")
+        ? AgentIcon(h, "claude-code", "size-5")
+        : id?.startsWith("gpt")
+          ? AgentIcon(h, "codex", "size-5")
+          : Icon(h, Box, "size-5");
+    case "agent":
+      return AgentIcon(h, id === "claude-code" ? "claude-code" : "codex", "size-5");
+    case "day":
+      return Icon(h, CalendarDays, "size-5");
+
+    default: {
+      const _exhaustive: never = by;
+
+      return _exhaustive;
+    }
+  }
+}

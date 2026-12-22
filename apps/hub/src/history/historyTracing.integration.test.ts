@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { readSpans, traceReceiver } from "../testTraceReceiver.ts";
-import { setup, common, line, header } from "./testHistory.ts";
+import { setup, common, line, header, usageRead } from "./testHistory.ts";
 
 const failedRequests = Effect.gen(function* () {
   const { tracing, bodies } = yield* traceReceiver;
@@ -75,7 +75,7 @@ const failedRequests = Effect.gen(function* () {
     ]);
     yield* reader.client("Sessions", {});
     yield* reader.client("Session", { session: key.session });
-    yield* reader.client("Usage", {});
+    yield* reader.client("Usage", usageRead);
     const next = { ...start, session: randomUUID() };
     yield* SqlClient.SqlClient.use((sql) => sql`drop table history_events`).pipe(
       Effect.provide(database),

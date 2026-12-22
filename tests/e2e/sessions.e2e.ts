@@ -44,7 +44,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] a session the agent collected on its own can be found, read, filtered and deleted",
+  "[deterministic] a session the agent collected on its own can be found, read, filtered, counted and deleted",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
@@ -79,7 +79,13 @@ testOwner(
     await expect(screen.getByText("No sessions match.")).toBeVisible();
     await browser.reload();
     await expect(screen.getByText("No sessions match.")).toBeVisible();
-    await button(screen, "Show all sessions").click();
+    await browser.goto(`${fleet.url}/usage?from=2026-12-19&to=2026-12-21`);
+    const usage = screen.getByRole("row", { name: /Orchard/ });
+    await expect(usage).toContainText("120");
+    await usage.getByRole("button", { name: "Show only Orchard" }).click();
+    await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
+
+    await browser.goto(`${fleet.url}/sessions`);
     await session.click();
 
     await button(screen, "Session options").click();

@@ -26,6 +26,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { sessionCookie } from "../auth/dashboardSessions.ts";
+import { usageRead } from "../history/testHistory.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { domainStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -62,9 +63,14 @@ test(
         "Denied",
       );
 
-      for (const _tag of ["Sessions", "Usage", "Receipts", "PurgeCount"]) {
-        assert.equal((yield* rpc(cookie, { _tag })).outcome, "Success");
-        assert.equal((yield* rpc(cookie, { _tag }, expected)).outcome, "Denied");
+      for (const read of [
+        { _tag: "Sessions" },
+        { _tag: "Usage", ...usageRead },
+        { _tag: "Receipts" },
+        { _tag: "PurgeCount" },
+      ]) {
+        assert.equal((yield* rpc(cookie, read)).outcome, "Success");
+        assert.equal((yield* rpc(cookie, read, expected)).outcome, "Denied");
       }
     }),
   ),

@@ -57,8 +57,10 @@ Stop the foreground test agent with Ctrl+C. Leave the hub running. In the origin
 
 ```sh
 fleetfrog-cli history-sessions --project "$project"
-fleetfrog-cli history-usage --project "$project"
+fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
+
+The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, the hub is still counting that many sessions, so run it again. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
 
 Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted upload can appear before its first event arrives.
 
@@ -90,15 +92,15 @@ Search for `result_50%/end.ts`. Search needs at least three characters. It ignor
 
 A subagent's session appears in the list only while you search. Otherwise open it from the session that started it.
 
-The dashboard shows a session's total tokens in its header. Compare the project totals with `history-usage` in the CLI or MCP. The example contributes 80 input tokens, of which 20 were cached. Of the 40 output tokens, 10 were for reasoning. A project can have reliable input and output totals while some sessions omit cached or reasoning counts. FleetFrog reports each known subtotal and how many sessions lack that breakdown. Incomplete uploads and unresolved observations can leave the counts short.
+The dashboard shows a session's total tokens in its header. The example contributes 120.
 
-Check `projects[].byModel` in the same output. The `example` model should have 80 input and 40 output tokens. These rows divide the project total. If the records cannot identify the model, its `model` field is `null`. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
+Open Usage and add `?from=2026-12-19&to=2026-12-21` to the address, because the example session has fixed dates. Orchard should show 120 tokens. Choose Orchard to see its models, then use Back to return to every project. Hover over the chart to read one day, or select it and use the arrow keys. View adds columns for input, cache reads, cache writes, output and reasoning.
 
 ## Correct a session's project
 
 Create a second project called Lantern. It doesn't need a linked checkout. Open the example session, then open Session options and choose Move to another project. Select Lantern and choose Move session. The machine can be offline.
 
-Choose All sessions. The session should disappear from the Orchard results. Filter by Lantern, search for `Result_50%/end.ts` and open the same result. `history-usage` should now count the 80 input and 40 output tokens under Lantern.
+Choose All sessions. The session should disappear from the Orchard results. Filter by Lantern, search for `Result_50%/end.ts` and open the same result. Usage should now count the 120 tokens under Lantern.
 
 Run `fleetfrog-cli history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.matchedProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
 
@@ -127,12 +129,12 @@ In the owner's shell, search for the tool result and open the session.
 claude_session="$(fleetfrog-cli history-search --project "$project" --text 'Mango row 42' |
   jq -er '.hits[] | select(.tool == "claude-code") | .session')"
 fleetfrog-cli history-session --session "$claude_session"
-fleetfrog-cli history-usage --project "$project"
+fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
 
 Both examples deliberately use the same original session ID. Open the Claude Code result in Sessions, then open Session options. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves, deletions and recovery. Using the original Claude Code ID here would select the Codex session.
 
-The Claude Code session adds 25 input and 7 output tokens. The `swift` model accounts for 22 input and 5 output tokens. The `heron` advisor accounts for the rest. With both examples in Orchard, check for 105 input and 47 output tokens. Restart the agent. The totals should stay the same.
+The Claude Code session adds 32 tokens. The `swift` model accounts for 27 of them and the `heron` advisor for the other 5. With both examples in Orchard, check for 152 tokens in Usage. Restart the agent. The total should stay the same.
 
 ## Stop access or erase a session
 

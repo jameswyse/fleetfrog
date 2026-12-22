@@ -60,7 +60,7 @@ The hub groups moves, deletions, malformed input and requests refused before dec
 
 `.Interrupted` means the operation ended through interruption alone. If rollback also fails, the trace shows an error. A disconnected request may already have committed. Use the normal resume check to find out.
 
-Stop the viewer and leave the hub and agent running. [Import the Claude Code example](codex-history.md#import-a-claude-code-session-from-the-same-checkout) and search for its tool result. With just the two examples, check for 105 input and 47 output tokens. Repeat the import and check that the totals stay the same.
+Stop the viewer and leave the hub and agent running. [Collect the Claude Code example](codex-history.md#collect-a-claude-code-session-from-the-same-checkout) and search for its tool result. With just the two examples, check for 152 tokens. Restart the agent and check that the total stays the same.
 
 Export is optional and retries can deliver the same span more than once. Count each span ID once per trace. The hub never uses these IDs for access or to decide what to import.
 

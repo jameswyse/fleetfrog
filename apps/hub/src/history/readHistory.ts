@@ -11,7 +11,6 @@ import {
 
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
-import { projectUsage } from "./projectUsage.ts";
 import { containsText, matchedText, runSearch } from "./searchText.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
@@ -43,15 +42,6 @@ const decodePage = Schema.decodeUnknownEffect(
     }),
   ),
 );
-
-export const readUsage = Effect.fnUntraced(function* (
-  reader: HistoryReader,
-  { project }: Extract<HistoryRead, { _tag: "Usage" }>,
-) {
-  return yield* projectUsage(
-    yield* visibleHistory(reader, project === undefined ? project : [project]),
-  );
-});
 
 export const searchHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,

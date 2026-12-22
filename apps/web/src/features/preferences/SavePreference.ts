@@ -6,6 +6,7 @@ import {
   FleetView,
   ProjectsView,
   SessionsView,
+  UsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { save, SaveState } from "../settings/SaveState.ts";
@@ -17,6 +18,7 @@ export const PreferencePatch = Schema.Union([
   Schema.Struct({ fleet: FleetView }),
   Schema.Struct({ projects: ProjectsView }),
   Schema.Struct({ sessions: SessionsView }),
+  Schema.Struct({ usage: UsageView }),
 ]);
 export type PreferencePatch = typeof PreferencePatch.Type;
 

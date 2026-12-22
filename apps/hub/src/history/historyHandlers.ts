@@ -7,6 +7,7 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+import { readUsage } from "../usage/readUsage.ts";
 import { readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import {
@@ -19,7 +20,7 @@ import {
   collectionCounts,
 } from "./manageHistory.ts";
 import { readConversation, readEvent, readOutline } from "./readConversation.ts";
-import { readSession, readUsage, searchHistory } from "./readHistory.ts";
+import { readSession, searchHistory } from "./readHistory.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -73,7 +74,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Conversation: (input) =>
         read((reader) => readConversation(reader, { ...input, _tag: "Conversation" })),
       Event: (input) => read((reader) => readEvent(reader, { ...input, _tag: "Event" })),
-      Usage: (input) => read((reader) => readUsage(reader, { ...input, _tag: "Usage" })),
+      Usage: (input) => read((reader) => readUsage(reader, input)),
       Search: (input) => read((reader) => searchHistory(reader, { ...input, _tag: "Search" })),
       Session: (input) => read((reader) => readSession(reader, { ...input, _tag: "Session" })),
       Receipts: () => manage(listReceipts, "read"),

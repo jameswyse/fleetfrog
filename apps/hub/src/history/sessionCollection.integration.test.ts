@@ -16,7 +16,17 @@ import { overlapWrites } from "../persistence/testDatabase.ts";
 import { hubSessionId } from "./historyIngest.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { purgeSession } from "./manageHistory.ts";
-import { call, common, correction, folder, header, line, origin, setup } from "./testHistory.ts";
+import {
+  call,
+  common,
+  correction,
+  folder,
+  header,
+  line,
+  origin,
+  setup,
+  usageRead,
+} from "./testHistory.ts";
 
 const prompt = (body: string) => line({ ...common, kind: "user", body });
 
@@ -229,7 +239,7 @@ test(
       assert.equal(limited.outcome, "Success");
       assert.deepEqual((yield* client("Sessions", {})).sessions, []);
       assert.deepEqual((yield* client("Search", { text: "pond" })).hits, []);
-      assert.deepEqual(yield* client("Usage", {}), []);
+      assert.match(yield* client("Usage", usageRead), { groups: [] });
       assert.equal((yield* Effect.flip(client("Session", read)))._tag, "Denied");
     }),
   ),

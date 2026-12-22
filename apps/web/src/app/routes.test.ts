@@ -115,3 +115,14 @@ test("links to the old history pages open the same session, project or access pa
   assert.equal(redirectFor(parse(`/projects/${project}`), "user"), null);
   assert.equal(redirectFor(parse("/history"), "Open"), "/fleet");
 });
+
+test("a usage link can ask for work without a project or a known model, and drops filters it can't read", () => {
+  assert.deepEqual(parse("/usage?project=none&model=none").search, { project: null, model: null });
+  assert.deepEqual(
+    parse("/usage?by=model&project=garbage&agent=garbage&from=2026-02-30&model=swift").search,
+    { by: "model", model: "swift" },
+  );
+
+  const route = AppRoute.Usage({ search: { project: null, model: null } });
+  assert.deepEqual(parse(AppRoute.print(route)), route);
+});

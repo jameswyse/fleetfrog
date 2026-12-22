@@ -6,12 +6,14 @@ import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { SessionPeriod, StartDate } from "#/features/sessions/sessionDates.ts";
+import { UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { BodyWindow, HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { CalendarDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 const activity = {
   machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
@@ -42,6 +44,17 @@ const searchText = Schema.String.pipe(
     ),
   }),
 );
+
+const orNone = <Value extends string>(value: Schema.Codec<Value, string>) =>
+  Schema.Union([
+    Schema.Literal("none").pipe(
+      Schema.decodeTo(Schema.Null, {
+        decode: SchemaGetter.transform(() => null),
+        encode: SchemaGetter.transform(() => "none" as const),
+      }),
+    ),
+    value,
+  ]);
 
 const failure = Schema.optionalKey(Schema.String);
 
@@ -88,6 +101,20 @@ export const AppRoute = Route.union({
   Session: Route.make("/sessions/:session", {
     params: { session: SessionId },
     search: { at: Schema.optionalKey(BodyWindow.fields.ordinal) },
+  }),
+  Usage: Route.make("/usage", {
+    search: {
+      by: Schema.optionalKey(UsageGrouping),
+      range: Schema.optionalKey(UsageRange),
+      from: Schema.optionalKey(CalendarDay),
+      to: Schema.optionalKey(CalendarDay),
+      project: Schema.optionalKey(orNone(ProjectId)),
+      machine: Schema.optionalKey(MachineId),
+      model: Schema.optionalKey(orNone(Schema.String)),
+      agent: Schema.optionalKey(HistoryTool),
+      sort: Schema.optionalKey(UsageSort),
+      order: Schema.optionalKey(Schema.Literal("ascending")),
+    },
   }),
   Account: Route.make("/account"),
   Activity: Route.make("/activity", { search: activity }),
@@ -145,6 +172,7 @@ export const titles = {
   Sessions: "Sessions",
   SessionAccess: "Access and deletions",
   Session: "Session",
+  Usage: "Usage",
   Projects: "Projects",
   Project: "Project",
   Settings: "Settings",

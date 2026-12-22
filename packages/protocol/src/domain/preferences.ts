@@ -66,12 +66,19 @@ export const defaultSessionsView: SessionsView = {
   hiddenColumns: ["active"],
 };
 
+export const tokenColumns = ["input", "cacheRead", "cacheWrite", "output", "reasoning"] as const;
+export type TokenColumn = (typeof tokenColumns)[number];
+export const UsageView = Schema.Struct({ columns: Schema.Array(Schema.Literals(tokenColumns)) });
+export type UsageView = typeof UsageView.Type;
+export const defaultUsageView: UsageView = { columns: [] };
+
 export const Preferences = Schema.Struct({
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
   projects: ProjectsView,
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
+  usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -81,4 +88,5 @@ export const defaultPreferences: Preferences = {
   fleet: defaultFleetView,
   projects: defaultProjectsView,
   sessions: defaultSessionsView,
+  usage: defaultUsageView,
 };

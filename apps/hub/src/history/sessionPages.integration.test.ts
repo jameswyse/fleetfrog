@@ -7,7 +7,17 @@ import { assert, test } from "ubqtest";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { folder, setup, common, line, header, call, counts } from "./testHistory.ts";
+import {
+  folder,
+  setup,
+  common,
+  line,
+  header,
+  call,
+  counts,
+  readTokens,
+  tokens,
+} from "./testHistory.ts";
 
 const hideNewerSession = Effect.fnUntraced(function* (hub: Effect.Success<typeof setup>) {
   const { history, machineId, owner, reader, key, position, project, create, rpc } = hub;
@@ -185,10 +195,11 @@ const repeatedHits = Effect.gen(function* () {
 
   const direct = line({
     ...common,
+    at: "2026-06-03T10:00:00Z",
     kind: "usage",
     last: counts,
-    total: null,
-    request: "request-one",
+    total: counts,
+    request: null,
   });
 
   const missing = line({ ...common, kind: "usage", last: counts, total: null, request: null });
@@ -222,15 +233,15 @@ test(
 );
 
 test(
-  "paging events preserves session usage without counting repeated requests twice",
+  "paging events preserves session usage without counting a repeated total twice",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, key } = yield* repeatedHits;
+      const { hub, reader, key } = yield* repeatedHits;
 
       const page = yield* reader.client("Session", { session: key.session });
       assert.equal(page.from, 50);
       const more = yield* reader.client("Session", { session: key.session, from: 50 });
-      assert.match(yield* reader.client("Usage", {}), [{ ...counts, unresolved: 1 }]);
+      assert.match(yield* readTokens(hub, reader.client), [tokens]);
       assert.equal(more.from, null);
       assert.deepEqual(
         more.events.map((e) => e.ordinal),

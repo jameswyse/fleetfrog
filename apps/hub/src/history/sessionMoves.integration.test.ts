@@ -7,7 +7,17 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { folder, setup, common, line, header, call, counts, usage } from "./testHistory.ts";
+import {
+  folder,
+  setup,
+  common,
+  line,
+  header,
+  call,
+  usage,
+  readTokens,
+  tokens,
+} from "./testHistory.ts";
 
 const movedImport = Effect.gen(function* () {
   const hub = yield* setup;
@@ -28,8 +38,7 @@ const movedImport = Effect.gen(function* () {
   assert(first._tag === "Position");
 
   const { client } = reader;
-  const countsBefore = yield* client("Usage", {});
-  assert.match(countsBefore, [{ project, sessions: 1, ...counts, incomplete: 1 }]);
+  assert.match(yield* readTokens(hub, client), [{ id: project, sessions: 1, ...tokens }]);
 
   const move = { _tag: "Move", session, from: project, project: destination };
   const response = yield* rpc(owner, move);
@@ -37,7 +46,6 @@ const movedImport = Effect.gen(function* () {
   return {
     ...hub,
     first,
-    countsBefore,
     batch,
     result,
     session,
@@ -52,21 +60,9 @@ test(
   "retrying a move returns the same destination without redirecting later uploads",
   liveEffect(() =>
     Effect.gen(function* () {
-      const {
-        response,
-        destination,
-        project,
-        session,
-        rpc,
-        owner,
-        move,
-        client,
-        history,
-        machineId,
-        key,
-        first,
-        countsBefore,
-      } = yield* movedImport;
+      const hub = yield* movedImport;
+      const { response, destination, project, session, rpc, owner, move } = hub;
+      const { client, history, machineId, key, first } = hub;
 
       assert.equal(response.outcome, "Success");
       assert.deepEqual(response.value, {
@@ -74,11 +70,10 @@ test(
         project: destination,
       });
       assert.equal((yield* rpc(owner, move)).outcome, "Success");
-      assert.deepEqual(yield* client("Usage", { project }), []);
-      assert.deepEqual(
-        yield* client("Usage", { project: destination }),
-        countsBefore.map((row) => ({ ...row, project: destination })),
-      );
+      assert.deepEqual(yield* readTokens(hub, client, { project }), []);
+      assert.match(yield* readTokens(hub, client, { project: destination }), [
+        { id: destination, sessions: 1, ...tokens },
+      ]);
 
       assert.deepEqual(yield* history.position(machineId, key), first);
     }),
@@ -120,7 +115,8 @@ test(
   "a moved session appears only under its destination in lists, searches and usage",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { session, client, destination, project } = yield* finishedImport;
+      const hub = yield* finishedImport;
+      const { session, client, destination, project } = hub;
 
       assert.deepEqual((yield* client("Sessions", { projects: [project] })).sessions, []);
       assert.match((yield* client("Sessions", { projects: [destination] })).sessions, [
@@ -131,9 +127,7 @@ test(
       assert.match((yield* client("Search", { ...query, project: destination })).hits, [
         { session, project: destination, ordinal: 3 },
       ]);
-      assert.match(yield* client("Usage", {}), [
-        { project: destination, sessions: 1, ...counts, incomplete: 0 },
-      ]);
+      assert.match(yield* readTokens(hub, client), [{ id: destination, sessions: 1, ...tokens }]);
     }),
   ),
 );
@@ -142,11 +136,12 @@ test(
   "moving a recording home restores its original project totals",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { move, destination, project, rpc, owner, client, session } = yield* finishedImport;
+      const hub = yield* finishedImport;
+      const { move, destination, project, rpc, owner, client, session } = hub;
 
       const back = { ...move, from: destination, project };
       assert.equal((yield* rpc(owner, back)).outcome, "Success");
-      assert.match(yield* client("Usage", {}), [{ project, sessions: 1, ...counts }]);
+      assert.match(yield* readTokens(hub, client), [{ id: project, sessions: 1, ...tokens }]);
       assert.match((yield* client("Session", { session })).session, {
         project,
         matchedProject: project,
@@ -246,21 +241,9 @@ test(
   "a purge wins over a waiting move and blocks further imports",
   liveEffect(() =>
     Effect.gen(function* () {
-      const {
-        one,
-        first,
-        second,
-        reader,
-        session,
-        project,
-        rpc,
-        owner,
-        move,
-        database,
-        history,
-        machineId,
-        key,
-      } = yield* competingMoves;
+      const hub = yield* competingMoves;
+      const { one, first, second, reader, session, project, rpc, owner, move } = hub;
+      const { database, history, machineId, key } = hub;
 
       const current = one.outcome === "Success" ? first : second;
 
@@ -274,7 +257,7 @@ test(
 
         assert.equal(late.outcome, "Conflict");
       }).pipe(Effect.provide(database));
-      assert.deepEqual(yield* reader.client("Usage", {}), []);
+      assert.deepEqual(yield* readTokens(hub, reader.client), []);
       assert.equal((yield* history.position(machineId, key))._tag, "Held");
     }),
   ),

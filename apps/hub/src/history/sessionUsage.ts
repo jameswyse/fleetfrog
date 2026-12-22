@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { Usage } from "@fleetfrog/protocol/domain/history";
 
-import { reconcileUsage } from "./reconcileUsage.ts";
+import { sessionTokens } from "../usage/modelResponses.ts";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -21,5 +21,5 @@ export const sessionUsage = Effect.fnUntraced(function* (
   const observations = yield* sql`select details from history_events where owner=${owner}
    and session=${session} and kind='usage' order by ordinal`.pipe(Effect.flatMap(decodeUsage));
 
-  return reconcileUsage(observations.map((row) => row.details));
+  return sessionTokens(observations.map((row) => row.details));
 });
