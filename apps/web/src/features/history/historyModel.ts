@@ -8,7 +8,6 @@ import { PurgeReceipt, SessionChange } from "@fleetfrog/protocol/dashboard/histo
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   BodyWindow,
-  ProjectUsage,
   SearchResults,
   SessionId,
   SessionList,
@@ -96,7 +95,6 @@ export const Message = UiSchema.TaggedEnum({
   Typed: { text: Text },
   Filtered: { project: Schema.String },
   Searched: {},
-  BrowsedProject: { project: Schema.String },
   RetriedResults: {},
   Older: { before: Schema.String },
   Newer: {},
@@ -135,20 +133,6 @@ export class Projects extends Query.Service<Projects>()("History/projects", {
     readHistory(owner, (client) => client("ReadProjects", {})),
   );
 }
-
-export class Usage extends Query.Service<Usage>()("History/usage", {
-  ...options,
-  args,
-  success: Schema.Array(ProjectUsage),
-}) {
-  static readonly layer = this.toLayer(({ owner }) =>
-    readHistory(owner, (client) => client("Usage", {})),
-  );
-}
-
-export const refreshUsage = Command.make("History/refreshUsage", { args }, (input) =>
-  Usage.invalidate(input).pipe(Effect.as(Component.noop)),
-);
 
 export class ClientGrants extends Query.Service<ClientGrants>()("History/grants", {
   ...options,

@@ -23,6 +23,7 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { UsageCounter } from "../usage/usageCounter.ts";
 import { ClientServer } from "./clientServer.ts";
 
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
@@ -175,6 +176,7 @@ function* serveInstallation(store: typeof configuredStore) {
     users,
     sessions,
     history: Context.get(context, HistoryIngest),
+    usageCounter: Context.get(context, UsageCounter),
     machines: Context.get(context, MachineStore),
     checkouts: Context.get(context, CheckoutStore),
   };

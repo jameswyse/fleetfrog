@@ -4,7 +4,7 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
-import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { defaultPreferences, defaultUsageView } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -64,8 +64,12 @@ test(
     Effect.gen(function* () {
       const { get } = yield* PreferencesStore;
 
-      assert.deepEqual<unknown>(yield* get(owner), { ...personal, projects });
-      assert.deepEqual<unknown>(yield* get(null), { ...shared, projects });
+      assert.deepEqual<unknown>(yield* get(owner), {
+        ...personal,
+        projects,
+        usage: defaultUsageView,
+      });
+      assert.deepEqual<unknown>(yield* get(null), { ...shared, projects, usage: defaultUsageView });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),
   ),

@@ -1,0 +1,165 @@
+import type { Counts, Usage } from "@fleetfrog/protocol/domain/history";
+
+export interface ModelResponse {
+  readonly key: string | null;
+  readonly at: string | null;
+  readonly model: string | null;
+  readonly input: number;
+  readonly cacheRead: number | null;
+  readonly cacheWrite: number;
+  readonly output: number;
+  readonly reasoning: number | null;
+}
+
+type ClaudeCounts = NonNullable<Usage["claude"]>;
+
+function highest(left: number | null, right: number | null) {
+  return left === null || right === null ? (left ?? right) : Math.max(left, right);
+}
+
+function claudeResponses(reports: readonly Usage[]) {
+  const merged = new Map<
+    string,
+    { report: Pick<Usage, "at" | "model">; counts: ClaudeCounts; reports: number }
+  >();
+
+  let unusable = 0;
+
+  for (const { at, model, request, claude } of reports) {
+    if (!claude || (claude.message === null && request === null)) {
+      unusable++;
+      continue;
+    }
+
+    const key = JSON.stringify([claude.message, request, claude.advisor ?? null]);
+    const prior = merged.get(key);
+
+    merged.set(key, {
+      report: prior ? { at: prior.report.at, model: prior.report.model ?? model } : { at, model },
+      counts: prior
+        ? {
+            ...claude,
+            uncached: highest(claude.uncached, prior.counts.uncached),
+            cached: highest(claude.cached, prior.counts.cached),
+            cacheWrite: highest(claude.cacheWrite, prior.counts.cacheWrite),
+            output: highest(claude.output, prior.counts.output),
+            reasoning: highest(claude.reasoning, prior.counts.reasoning),
+          }
+        : claude,
+      reports: (prior?.reports ?? 0) + 1,
+    });
+  }
+
+  const responses: ModelResponse[] = [];
+
+  for (const [key, { report, counts, reports: merges }] of merged) {
+    const { uncached, cached, cacheWrite, output, reasoning } = counts;
+
+    if (uncached === null || output === null) {
+      unusable += merges;
+      continue;
+    }
+
+    responses.push({
+      key,
+      ...report,
+      input: uncached,
+      cacheRead: cached,
+      cacheWrite: cacheWrite ?? 0,
+      output,
+      reasoning,
+    });
+  }
+
+  return { responses, unusable };
+}
+
+function rise(after: number | null, before: number | null) {
+  return after === null ? null : Math.max(0, after - (before ?? 0));
+}
+
+function chargeFor({ last, total }: { last: Counts | null; total: Counts }, prior: Counts | null) {
+  if (prior === null || total.input < prior.input || total.output < prior.output) {
+    return last ?? total;
+  }
+
+  return {
+    input: total.input - prior.input,
+    output: total.output - prior.output,
+    cached: rise(total.cached, prior.cached),
+    reasoning: rise(total.reasoning, prior.reasoning),
+  };
+}
+
+function codexResponses(reports: readonly Usage[]) {
+  const responses: ModelResponse[] = [];
+  const seen = new Set<string>();
+  let prior: Counts | null = null;
+  let unusable = 0;
+
+  for (const { at, model, turn, last, total } of reports) {
+    if (total === null) {
+      unusable++;
+      continue;
+    }
+
+    const key = turn === null ? null : JSON.stringify([turn, total.input, total.output]);
+
+    if (key !== null) {
+      if (seen.has(key)) {
+        continue;
+      }
+
+      seen.add(key);
+    }
+
+    const charge = chargeFor({ last, total }, prior);
+    prior = total;
+
+    if (charge.input === 0 && charge.output === 0) {
+      continue;
+    }
+
+    responses.push({
+      key,
+      at,
+      model: last?.input === charge.input && last.output === charge.output ? model : null,
+      input: Math.max(0, charge.input - (charge.cached ?? 0)),
+      cacheRead: charge.cached,
+      cacheWrite: 0,
+      output: charge.output,
+      reasoning: charge.reasoning,
+    });
+  }
+
+  return { responses, unusable };
+}
+
+export function modelResponses(reports: readonly Usage[]) {
+  return reports[0]?.claude ? claudeResponses(reports) : codexResponses(reports);
+}
+
+function sumKnown(values: ReadonlyArray<number | null>) {
+  return values.reduce<number | null>(
+    (sum, value) => (value === null ? sum : (sum ?? 0) + value),
+    null,
+  );
+}
+
+export function sessionTokens(reports: readonly Usage[]) {
+  const { responses, unusable } = modelResponses(reports);
+  const cached = sumKnown(responses.map(({ cacheRead }) => cacheRead));
+  const reasoning = sumKnown(responses.map((response) => response.reasoning));
+  let input = 0;
+  let output = 0;
+
+  for (const response of responses) {
+    input += response.input + (response.cacheRead ?? 0) + response.cacheWrite;
+    output += response.output;
+  }
+
+  return {
+    reported: responses.length > 0,
+    usage: { input, output, cached, reasoning, unresolved: unusable },
+  };
+}

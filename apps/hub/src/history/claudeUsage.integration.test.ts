@@ -3,7 +3,7 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { setup, common, line, header, counts, usage } from "./testHistory.ts";
+import { setup, common, line, header, counts, usage, usageRead } from "./testHistory.ts";
 
 const completedResponse = Effect.gen(function* () {
   const hub = yield* setup;
@@ -11,6 +11,7 @@ const completedResponse = Effect.gen(function* () {
 
   const block = {
     ...common,
+    at: "2026-06-03T10:00:00Z",
     kind: "usage",
     model: "swift",
     request: "req_1",
@@ -43,8 +44,14 @@ const completedResponse = Effect.gen(function* () {
   const first = { position, target: 3, pieces: [header, line(block), advisor] };
   const initial = yield* history.append(machineId, { ...claude, ...first });
   assert(initial._tag === "Position");
-  const totals = reader.client("Usage", { project });
-  assert.match(yield* totals, [{ input: 21, output: 3, cached: 6, unresolved: 0 }]);
+
+  const totals = hub.usageCounter.countStale.pipe(
+    Effect.andThen(reader.client("Usage", { ...usageRead, by: "model", project })),
+  );
+
+  assert.match(yield* totals, {
+    total: { input: 13, cacheRead: 6, cacheWrite: 2, output: 3, reasoning: 0 },
+  });
 
   const final = line({
     ...block,
@@ -73,26 +80,30 @@ test(
     Effect.gen(function* () {
       const { reader, project, totals, block } = yield* completedResponse;
 
-      const expectedUsage = { input: 25, output: 7, cached: 8, reasoning: 2, unresolved: 0 };
+      const expected = {
+        total: { sessions: 1, input: 13, cacheRead: 8, cacheWrite: 4, output: 7, reasoning: 2 },
+      };
 
-      const expected = [
-        {
-          ...expectedUsage,
-          sessions: 1,
-          byModel: [
-            { model: "heron", input: 3, output: 2 },
-            { model: "swift", input: 22, output: 5 },
-          ],
-        },
-      ];
-
+      const { groups } = yield* totals;
       assert.match(yield* totals, expected);
-      assert.match(yield* totals, expected);
+      assert.match(
+        groups.toSorted((left, right) => (left.id ?? "").localeCompare(right.id ?? "")),
+        [
+          { id: "heron", input: 3, output: 2 },
+          { id: "swift", input: 10, cacheRead: 8, cacheWrite: 4, output: 5 },
+        ],
+      );
       const { sessions } = yield* reader.client("Sessions", { project });
       const [recording] = sessions;
       assert(recording);
       const page = yield* reader.client("Session", { session: recording.session });
-      assert.deepEqual(page.usage, expectedUsage);
+      assert.deepEqual(page.usage, {
+        input: 25,
+        output: 7,
+        cached: 8,
+        reasoning: 2,
+        unresolved: 0,
+      });
       assert.match(page.events[1]?.event, { last: block.last, claude: block.claude });
     }),
   ),

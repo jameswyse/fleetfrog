@@ -123,7 +123,6 @@ export const HistoryRead = Schema.TaggedUnion({
     project: Schema.optionalKey(ProjectId),
     before: Schema.optionalKey(cursor),
   },
-  Usage: { project: Schema.optionalKey(ProjectId) },
   Session: {
     session: SessionId,
     window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
@@ -196,24 +195,3 @@ export const SessionPage = Schema.Struct({
   usage: Schema.Struct({ ...Counts.fields, unresolved: Count }),
   from: Schema.NullOr(ordinal),
 });
-
-const tokenTotals = { input: Schema.NullOr(Count), output: Schema.NullOr(Count) };
-
-export const ModelUsage = Schema.Struct({
-  model: Usage.fields.model,
-  ...tokenTotals,
-});
-export type ModelUsage = typeof ModelUsage.Type;
-
-export const ProjectUsage = Schema.Struct({
-  ...SessionPage.fields.usage.fields,
-  ...tokenTotals,
-  byModel: Schema.Array(ModelUsage),
-  project: Schema.NullOr(ProjectId),
-  sessions: Count,
-  unknown: Count,
-  unknownCached: Count,
-  unknownReasoning: Count,
-  incomplete: Count,
-});
-export type ProjectUsage = typeof ProjectUsage.Type;

@@ -103,7 +103,9 @@ export const UserMenu = Html.component({
           ? [
               Avatar(h, { key: "trigger", props: { ...user, size: 28 } }),
               model.signOut !== "Failed" &&
-                h.span.class("hidden max-w-40 truncate sm:inline").children(user.displayName),
+                h.span
+                  .class("hidden max-w-40 truncate sm:inline lg:max-xl:hidden")
+                  .children(user.displayName),
               Icon(h, ChevronDown, "text-ink-muted"),
             ]
           : [Icon(h, Settings2)],

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
@@ -45,11 +45,18 @@ export const defaultProjectsView: ProjectsView = {
   compact: true,
 };
 
+export const tokenColumns = ["input", "cacheRead", "cacheWrite", "output", "reasoning"] as const;
+export type TokenColumn = (typeof tokenColumns)[number];
+export const UsageView = Schema.Struct({ columns: Schema.Array(Schema.Literals(tokenColumns)) });
+export type UsageView = typeof UsageView.Type;
+export const defaultUsageView: UsageView = { columns: [] };
+
 export const Preferences = Schema.Struct({
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
   fleet: FleetView,
   projects: ProjectsView,
+  usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -58,4 +65,5 @@ export const defaultPreferences: Preferences = {
   blurPersonal: false,
   fleet: defaultFleetView,
   projects: defaultProjectsView,
+  usage: defaultUsageView,
 };

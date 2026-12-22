@@ -91,3 +91,14 @@ test("a link with an invalid project ID opens the page without it, or no page wh
   assert.deepEqual(parse("/history?list=all").search, { list: "all" });
   assert.equal(parse("/projects/garbage")._tag, "NotFound");
 });
+
+test("a usage link can ask for work without a project or a known model, and drops filters it can't read", () => {
+  assert.deepEqual(parse("/usage?project=none&model=none").search, { project: null, model: null });
+  assert.deepEqual(
+    parse("/usage?by=model&project=garbage&agent=garbage&from=2026-02-30&model=swift").search,
+    { by: "model", model: "swift" },
+  );
+
+  const route = AppRoute.Usage({ search: { project: null, model: null } });
+  assert.deepEqual(parse(AppRoute.print(route)), route);
+});

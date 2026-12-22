@@ -96,7 +96,7 @@ export const AppShell = Html.component({
             "aria-current": path === href || path.startsWith(href + "/") ? "page" : undefined,
           })
           .class(
-            "flex items-center gap-1.5 rounded-md px-2 py-1.5 sm:px-3 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink",
+            "flex items-center gap-1.5 rounded-md px-2 py-1.5 sm:px-3 lg:px-2 xl:px-3 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink",
           )
           .children(
             label,
@@ -148,6 +148,7 @@ export const AppShell = Html.component({
                       user && link(AppRoute.Projects.href(), "Projects"),
                       link(AppRoute.Repositories.href(), "Repos"),
                       user && link(AppRoute.History.href(), "History"),
+                      user && link(AppRoute.Usage.href(), "Usage"),
                       admin && link(AppRoute.Cleanup.href(), "Cleanup"),
                       link(AppRoute.Activity.href(), "Activity"),
                       admin && link(AppRoute.Settings.href(), "Settings"),

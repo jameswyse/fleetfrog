@@ -10,9 +10,8 @@ import {
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
+import { sessionTokens } from "../usage/modelResponses.ts";
 import { executorCalls, maxExecutorResultBytes } from "./executorCalls.ts";
-import { projectUsage } from "./projectUsage.ts";
-import { reconcileUsage } from "./reconcileUsage.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -137,12 +136,12 @@ const listSessions = Effect.fnUntraced(function* (
   };
 });
 
-interface HistoryReader {
+export interface HistoryReader {
   readonly owner: UserId;
   readonly projects: ProjectSelection;
 }
 
-const visibleHistory = Effect.fnUntraced(function* (
+export const visibleHistory = Effect.fnUntraced(function* (
   { owner, projects }: HistoryReader,
   project?: string,
 ) {
@@ -166,15 +165,6 @@ export const readSessions = Effect.fnUntraced(function* (
   const visible = yield* visibleHistory(reader, input.project);
 
   return visible ? yield* listSessions(visible, input) : null;
-});
-
-export const readUsage = Effect.fnUntraced(function* (
-  reader: HistoryReader,
-  input: Extract<HistoryRead, { _tag: "Usage" }>,
-) {
-  const visible = yield* visibleHistory(reader, input.project);
-
-  return visible ? yield* projectUsage(visible) : null;
 });
 
 export const searchHistory = Effect.fnUntraced(function* (
@@ -265,7 +255,7 @@ export const readSession = Effect.fnUntraced(function* (
   });
 
   const next = from + events.length;
-  const { reported, usage } = reconcileUsage(observations.map((row) => row.details));
+  const { reported, usage } = sessionTokens(observations.map((row) => row.details));
 
   return {
     session,

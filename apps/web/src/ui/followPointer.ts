@@ -9,17 +9,33 @@ export const followPointer = Mount.makeStream("FollowPointer", { args: {} }, (bo
         const { signal } = listeners;
         const leave = () => Queue.offerUnsafe(queue, null);
 
-        box.addEventListener(
-          "pointermove",
-          ({ clientX }) => {
-            const { left, width } = box.getBoundingClientRect();
+        const follow = ({ clientX }: PointerEvent) => {
+          const { left, width } = box.getBoundingClientRect();
 
-            Queue.offerUnsafe(queue, Math.min(1, Math.max(0, (clientX - left) / width)));
+          Queue.offerUnsafe(queue, Math.min(1, Math.max(0, (clientX - left) / width)));
+        };
+
+        box.addEventListener("pointerdown", follow, { signal });
+        box.addEventListener("pointermove", follow, { signal });
+        box.addEventListener("pointercancel", leave, { signal });
+        box.addEventListener(
+          "pointerleave",
+          ({ pointerType }) => {
+            if (pointerType !== "touch") {
+              leave();
+            }
           },
           { signal },
         );
-        box.addEventListener("pointerleave", leave, { signal });
-        box.addEventListener("pointercancel", leave, { signal });
+        document.addEventListener(
+          "pointerdown",
+          ({ target }) => {
+            if (!(target instanceof Node && box.contains(target))) {
+              leave();
+            }
+          },
+          { signal },
+        );
 
         return listeners;
       }),

@@ -5,7 +5,17 @@ import { assert, test } from "ubqtest";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { setup, common, line, header, call, correction, counts, usage } from "./testHistory.ts";
+import {
+  setup,
+  common,
+  line,
+  header,
+  call,
+  correction,
+  usage,
+  readTokens,
+  tokens,
+} from "./testHistory.ts";
 
 test(
   "a request with an older version cannot resume or append",
@@ -71,7 +81,8 @@ test(
   "a shorter archive cannot hide an interrupted import's missing records",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, reader, key, position } = yield* setup;
+      const hub = yield* setup;
+      const { history, machineId, reader, key, position } = hub;
       const start = { ...key, position, target: 4, pieces: [header, call] };
       const first = yield* history.append(machineId, start);
       assert(first._tag === "Position");
@@ -85,8 +96,7 @@ test(
 
       assert(resumed._tag === "Position");
       const read = { session: key.session };
-      const totals = reader.client("Usage", {});
-      assert.match(yield* totals, [{ unknown: 1, input: null, incomplete: 1 }]);
+      assert.deepEqual(yield* readTokens(hub, reader.client), []);
       assert.equal((yield* reader.client("Session", read)).session.incomplete, true);
       assert.match((yield* reader.client("Search", { text: "revision two" })).hits, [
         { incomplete: true },
@@ -100,7 +110,7 @@ test(
         "Position",
       );
       assert.equal((yield* reader.client("Session", read)).session.incomplete, false);
-      assert.match(yield* totals, [{ ...counts, unknown: 0, incomplete: 0 }]);
+      assert.match(yield* readTokens(hub, reader.client), [tokens]);
     }),
   ),
 );

@@ -44,7 +44,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] History finds a tool result in a session the agent collected on its own",
+  "[deterministic] A session the agent collected on its own is searchable in History and counted in Usage",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
@@ -78,5 +78,11 @@ testOwner(
     await expect(screen.getByRole("region", { name: "Assistant" })).toContainText(
       "Fixed by switching to revision two.",
     );
+
+    await browser.goto(`${fleet.url}/usage?from=2026-12-19&to=2026-12-21`);
+    const project = screen.getByRole("row", { name: /Orchard/ });
+    await expect(project).toContainText("120");
+    await project.getByRole("button", { name: "Show only Orchard" }).click();
+    await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
   },
 );

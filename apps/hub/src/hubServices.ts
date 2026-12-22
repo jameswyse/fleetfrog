@@ -27,6 +27,7 @@ import { CleanupStore } from "./settings/cleanupStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
+import { UsageCounter } from "./usage/usageCounter.ts";
 
 const Stores = Layer.mergeAll(
   MachineStore.layer,
@@ -56,6 +57,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
 
 const Requests = Layer.mergeAll(
   HistoryIngest.layer,
+  UsageCounter.layer,
   ActionDispatcher.layer,
   FolderRequests.layer,
   InspectionRequests.layer,

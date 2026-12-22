@@ -12,7 +12,6 @@ import type { Html } from "effect/ui/html";
 import type {
   Counts,
   HistoryTool,
-  ProjectUsage,
   Event,
   SearchResults,
   SessionList,
@@ -107,147 +106,23 @@ function tokenCount(count: number | null | undefined) {
   return count === null || count === undefined ? "Unknown" : number.format(count);
 }
 
-function tokens(h: H, usage: Counts | ProjectUsage | NonNullable<Usage["claude"]> | null) {
+function tokens(h: H, usage: Counts | NonNullable<Usage["claude"]> | null) {
   const components = usage !== null && "uncached" in usage;
-  const project = usage && "sessions" in usage ? usage : null;
 
   return h.dl.class("grid grid-cols-2 gap-3 tabular-nums sm:grid-cols-4").children(
     (
       [
         [components ? "Uncached input" : "Input", components ? usage.uncached : usage?.input],
-        [components ? "Cache reads" : "Of which cached", usage?.cached, project?.unknownCached],
+        [components ? "Cache reads" : "Of which cached", usage?.cached],
         ["Output", usage?.output],
-        ["Of which reasoning", usage?.reasoning, project?.unknownReasoning],
+        ["Of which reasoning", usage?.reasoning],
       ] as const
-    ).map(([label, count, missing]) =>
+    ).map(([label, count]) =>
       h.div.children(
         h.dt.class("text-xs text-ink-muted").children(label),
-        h.dd
-          .class("mt-1 text-base font-semibold")
-          .children(
-            tokenCount(count),
-            missing !== undefined &&
-              missing > 0 &&
-              h.span
-                .class("block text-xs font-normal text-changes")
-                .children(`Sessions missing this count: ${number.format(missing)}`),
-          ),
+        h.dd.class("mt-1 text-base font-semibold").children(tokenCount(count)),
       ),
     ),
-  );
-}
-
-function tokensByModel(h: H, name: string, rows: ProjectUsage["byModel"]) {
-  if (rows.length === 0) {
-    return null;
-  }
-
-  const cell = (label: string, count: number | null) =>
-    h.td
-      .class("py-2 @max-2xl:min-w-fit @max-2xl:flex-1 @max-2xl:text-start @2xl:ps-2")
-      .children(
-        h.span
-          .class("block text-xs text-ink-muted @2xl:hidden")
-          .attr("aria-hidden", "true")
-          .children(label),
-        tokenCount(count),
-      );
-
-  return h.details.class("@container min-w-0 lg:col-span-2").children(
-    h.summary
-      .class("cursor-pointer py-2 font-medium text-accent-text")
-      .children("Tokens by model", h.span.class("sr-only").children(` for ${name}`)),
-    h.table.class("w-full text-end tabular-nums @max-2xl:block @2xl:table-fixed").children(
-      h.caption.class("sr-only").children(`Tokens by model for ${name}`),
-      h.thead
-        .class("@max-2xl:sr-only")
-        .children(
-          h.tr
-            .class("text-xs text-ink-muted")
-            .children(
-              h.th
-                .attr("scope", "col")
-                .class("w-2/5 py-2 text-start font-medium")
-                .children("Model"),
-              h.th.attr("scope", "col").class("font-medium").children("Input"),
-              h.th.attr("scope", "col").class("font-medium").children("Output"),
-            ),
-        ),
-      h.tbody.class("@max-2xl:block").children(
-        rows.map((item) =>
-          h.tr
-            .class(
-              "border-t border-line align-top @max-2xl:flex @max-2xl:flex-wrap @max-2xl:gap-x-3",
-            )
-            .children(
-              h.th
-                .attr("scope", "row")
-                .class("pt-2 text-start font-medium @max-2xl:w-full @2xl:pe-2 @2xl:pb-2")
-                .children(item.model ?? "Model unknown"),
-              cell("Input", item.input),
-              cell("Output", item.output),
-            ),
-        ),
-      ),
-    ),
-    rows.some((item) => item.model === null) &&
-      h.p
-        .class("mt-1 text-xs text-ink-muted")
-        .children(
-          "Model unknown includes tokens with no recorded model or no clear match to a response.",
-        ),
-  );
-}
-
-export function totals(h: H, data: ProjectSnapshot | null, usage: readonly ProjectUsage[]) {
-  return h.section.class(panel).children(
-    h.h2.class("text-base font-semibold").children("Tokens by project"),
-    usage.length === 0
-      ? h.p
-          .class("mt-2 text-ink-muted")
-          .children(
-            "No sessions yet. They appear here once the agent on a connected machine has sent them.",
-          )
-      : h.div.children(
-          h.p
-            .class("mt-1 text-ink-muted")
-            .children(
-              "Known counts across all collected sessions. Missing or unresolved usage can leave totals incomplete.",
-            ),
-          h.ul.class("mt-3 divide-y divide-line").children(
-            usage.map((item) => {
-              const name = projectName(data, item.project);
-
-              return h.li
-                .key(item.project ?? "none")
-                .class("grid gap-3 py-4 lg:grid-cols-[2fr_3fr]")
-                .children(
-                  h.div.children(
-                    h.h3.class("font-semibold").children(name),
-                    h.p
-                      .class("text-xs text-ink-muted")
-                      .children(`Sessions: ${number.format(item.sessions)}`),
-                    (item.unknown > 0 || item.incomplete > 0 || item.unresolved > 0) &&
-                      h.p
-                        .class("mt-1 text-changes")
-                        .children(
-                          `Incomplete imports: ${number.format(item.incomplete)} · Unknown usage: ${number.format(item.unknown)} · Unresolved observations: ${number.format(item.unresolved)}`,
-                        ),
-                    item.project !== null &&
-                      h.button
-                        .class(action + " -ml-3 mt-1")
-                        .on("click", Message.BrowsedProject({ project: item.project }))
-                        .children(
-                          "Browse sessions",
-                          h.span.class("sr-only").children(` for ${name}`),
-                        ),
-                  ),
-                  tokens(h, item),
-                  tokensByModel(h, name, item.byModel),
-                );
-            }),
-          ),
-        ),
   );
 }
 

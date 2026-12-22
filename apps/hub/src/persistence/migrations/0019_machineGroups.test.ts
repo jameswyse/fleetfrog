@@ -5,7 +5,11 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { defaultFleetView, defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
+import {
+  defaultFleetView,
+  defaultProjectsView,
+  defaultUsageView,
+} from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -52,6 +56,7 @@ test(
         blurPersonal: true,
         fleet: defaultFleetView,
         projects: defaultProjectsView,
+        usage: defaultUsageView,
       };
 
       assert.deepEqual<unknown>(yield* preferences.get(owner), expected);
