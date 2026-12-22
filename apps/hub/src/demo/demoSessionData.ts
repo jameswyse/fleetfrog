@@ -10,9 +10,21 @@ export const demoAgents = {
   sol: { tool: "codex", model: "gpt-6.2-sol" },
 } as const satisfies Record<string, { readonly tool: HistoryTool; readonly model: string }>;
 
+interface DemoStepResult {
+  readonly output: string;
+  readonly note?: string;
+  readonly weight?: number;
+}
+
+export type DemoStep = DemoStepResult &
+  (
+    | { readonly command: string }
+    | { readonly name: string; readonly input: Readonly<Record<string, string>> }
+  );
+
 export interface DemoTurn {
   readonly prompt: string;
-  readonly steps?: ReadonlyArray<{ readonly command: string; readonly output: string }>;
+  readonly steps?: ReadonlyArray<DemoStep>;
   readonly reply: string;
 }
 
@@ -34,25 +46,82 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     machine: "macbook",
     agent: "opus",
     hoursAgo: 1.4,
-    minutes: 48,
+    minutes: 24,
     turns: [
       {
         prompt:
           "A customer's endpoint was down for three days and we kept retrying their webhooks the whole time. Cap retries at 24 hours, then mark the delivery as failed so they can resend it from the dashboard.",
         steps: [
           {
+            note: "I'll find where the next attempt is scheduled, and have a subagent check who reads a delivery's status.",
             command: "rg -n 'nextAttempt|maxAttempts' src/webhooks",
             output:
               "src/webhooks/deliver.ts:41:  const nextAttempt = backoff(delivery.attempts);\nsrc/webhooks/backoff.ts:7:export function backoff(attempts: number) {",
+            weight: 0.4,
+          },
+          {
+            name: "Agent",
+            input: {
+              description: "Find readers of a delivery's status",
+              prompt:
+                "Find every place that reads a webhook delivery's status, and say what each one does with a status it doesn't recognise.",
+            },
+            output: "The subagent is working in the background.",
+            weight: 0.2,
+          },
+          {
+            name: "Read",
+            input: { file_path: "src/webhooks/deliver.ts" },
+            output:
+              "const response = await post(delivery);\n\nif (response.ok) {\n  return markDelivered(delivery);\n}\n\nconst nextAttempt = backoff(delivery.attempts);",
+            weight: 0.2,
+          },
+          {
+            name: "Edit",
+            input: {
+              file_path: "src/webhooks/deliver.test.ts",
+              old_string: "});",
+              new_string:
+                "test('stops retrying a day after the first attempt', async () => {\n  const delivery = await failingFor({ hours: 24 });\n  expect(delivery.status).toBe('failed');\n});",
+            },
+            output: "Updated src/webhooks/deliver.test.ts.",
+            note: "The limit belongs in `deliver.ts`. I'll write the test first.",
+            weight: 0.3,
           },
           {
             command: "pnpm test src/webhooks",
             output:
-              " ✓ src/webhooks/backoff.test.ts (4)\n ✗ src/webhooks/deliver.test.ts (6)\n   → stops retrying a day after the first attempt\n     expected 'pending' to be 'failed'",
+              "Exit code 1\n ✓ src/webhooks/backoff.test.ts (4)\n ✗ src/webhooks/deliver.test.ts (6)\n   → stops retrying a day after the first attempt\n     expected 'pending' to be 'failed'",
+            weight: 14,
+          },
+          {
+            name: "Edit",
+            input: {
+              file_path: "src/webhooks/deliver.ts",
+              old_string: "const nextAttempt = backoff(delivery.attempts);",
+              new_string:
+                "const nextAttempt = backoff(delivery.attempts);\n\nif (nextAttempt > addHours(delivery.createdAt, 24)) {\n  return markFailed(delivery);\n}",
+            },
+            output: "Updated src/webhooks/deliver.ts.",
+            note: "It fails for the right reason. Now the change.",
+            weight: 0.3,
           },
           {
             command: "pnpm test src/webhooks",
             output: " ✓ src/webhooks/backoff.test.ts (4)\n ✓ src/webhooks/deliver.test.ts (6)",
+            weight: 15,
+          },
+          {
+            command: "pnpm typecheck",
+            output: "Found 0 errors.",
+            weight: 9,
+          },
+          {
+            command:
+              "psql staging -c \"select count(*) from deliveries where status = 'pending' and created_at < now() - interval '1 day'\"",
+            output: " count\n-------\n  1900",
+            note: "I'll check what this does to deliveries that are already waiting.",
+            weight: 1.5,
           },
         ],
         reply:
@@ -74,8 +143,35 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
         prompt: "Good. Add a test for the edges and open a PR.",
         steps: [
           {
+            name: "Edit",
+            input: {
+              file_path: "src/webhooks/deliver.test.ts",
+              old_string: "failingFor({ hours: 24 })",
+              new_string: "failingFor({ hours: 24, seconds })",
+            },
+            output: "Updated src/webhooks/deliver.test.ts.",
+            weight: 0.3,
+          },
+          {
+            command: "pnpm test src/webhooks",
+            output: " ✓ src/webhooks/backoff.test.ts (4)\n ✓ src/webhooks/deliver.test.ts (8)",
+            weight: 16,
+          },
+          {
+            command: "git commit -am 'fix(webhooks): stop retrying a delivery after a day'",
+            output:
+              "[fix/webhook-retries 4be1d07] fix(webhooks): stop retrying a delivery after a day\n 2 files changed, 38 insertions(+), 3 deletions(-)",
+            weight: 4,
+          },
+          {
             command: "git push -u origin fix/webhook-retries",
             output: "branch 'fix/webhook-retries' set up to track 'origin/fix/webhook-retries'.",
+            weight: 2,
+          },
+          {
+            command: "gh pr create --fill",
+            output: "https://github.com/lily-pond/lilypad-api/pull/1284",
+            weight: 2,
           },
         ],
         reply:
