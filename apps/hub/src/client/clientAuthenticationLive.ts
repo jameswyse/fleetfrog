@@ -22,7 +22,12 @@ import type { Headers } from "effect/http";
 
 const decodeGrant = Schema.decodeUnknownEffect(
   Schema.Array(
-    Schema.Struct({ owner: UserId, access: ClientGrant.fields.access, projects: ProjectSelection }),
+    Schema.Struct({
+      id: ClientGrant.fields.id,
+      owner: UserId,
+      access: ClientGrant.fields.access,
+      projects: ProjectSelection,
+    }),
   ),
 );
 
@@ -120,7 +125,7 @@ export const authenticateClient = Effect.fn(
   const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
     const permission = operation === "history" ? sql`and history_read ` : sql``;
 
-    const [grant] = yield* sql`select owner,access,
+    const [grant] = yield* sql`select project_grants.id,owner,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
        where token_hash=${digest} ${permission} for share of project_grants`.pipe(
       Effect.flatMap(decodeGrant),
@@ -133,7 +138,7 @@ export const authenticateClient = Effect.fn(
     return grant;
   });
 
-  const { owner, access, projects } = yield* lookup("projects");
+  const { id, owner, access, projects } = yield* lookup("projects");
 
   if (access === "edit" && projects !== "all") {
     return yield* denied;
@@ -151,6 +156,7 @@ export const authenticateClient = Effect.fn(
 
   return CurrentCaller.of({
     _tag: "Grant",
+    id,
     owner,
     access,
     projects: check("projects"),

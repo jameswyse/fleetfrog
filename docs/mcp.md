@@ -50,6 +50,9 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-sessions` finds sessions by phrase, project, machine, agent or day. Each result has the project, machine, date, first prompt and a link. With a phrase, it includes a short excerpt of the first match, and the link opens the dashboard at that message.
 - `history-search` lists each message, tool call and tool result that contains a phrase, in one session or across all of them.
 - `history-session` reads a session from a given message.
+- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it.
+
+An agent with an [editor token](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
 
 Search matches a phrase exactly, ignoring case. A word or two that someone probably used works better than a description. `history-sessions` and `history-search` return 10 results unless the agent sets `limit`, up to 50.
 

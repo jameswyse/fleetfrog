@@ -40,8 +40,8 @@ const tools = operations.map(({ name, newIds, description, schema }) => {
     }),
     annotations: McpSchema.ToolAnnotations.make({
       readOnlyHint,
-      destructiveHint: !readOnlyHint,
-      idempotentHint: readOnlyHint,
+      destructiveHint: !readOnlyHint && name !== "record",
+      idempotentHint: readOnlyHint || name === "record",
       openWorldHint: false,
     }),
   });

@@ -1,0 +1,54 @@
+import { Schema } from "effect";
+
+import { HistoryTool, SessionId } from "../domain/history.ts";
+import { Id } from "./projectFields.ts";
+
+const text = (limit: number) =>
+  Schema.Trim.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(limit),
+    Schema.makeFilter((value) => value.isWellFormed() && !value.includes("\0")),
+  );
+
+const fields = {
+  projectId: Id,
+  kind: Schema.Literals(["decision", "result"]),
+  title: text(240),
+};
+
+export const RecordInput = Schema.Struct({
+  ...fields,
+  commandId: Id,
+  explanation: Schema.optionalKey(text(2000)),
+  replaces: Schema.optionalKey(Id),
+});
+export type RecordInput = typeof RecordInput.Type;
+
+export const RecordReceipt = Schema.Struct({
+  projectId: Id,
+  commandId: Id,
+  recordId: Id,
+  status: Schema.Literals(["Recorded", "Unchanged"]),
+});
+export type RecordReceipt = typeof RecordReceipt.Type;
+
+export const RecordTarget = Schema.Struct({ projectId: Id, recordId: Id });
+
+export const ProjectRecord = Schema.Struct({
+  ...fields,
+  recordId: Id,
+  explanation: Schema.NullOr(text(2000)),
+  recordedAt: Schema.String,
+  recordedBy: Schema.NullOr(Id),
+  confirmedAt: Schema.NullOr(Schema.String),
+  replacedBy: Schema.NullOr(Id),
+  source: Schema.NullOr(
+    Schema.Struct({
+      session: SessionId,
+      title: Schema.NullOr(Schema.String),
+      tool: HistoryTool,
+      machine: Schema.String,
+    }),
+  ),
+});
+export type ProjectRecord = typeof ProjectRecord.Type;

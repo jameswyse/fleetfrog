@@ -1,6 +1,11 @@
 import { Schema } from "effect";
 
-import { Denied, EditRejection, SearchTimeout } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import {
+  Conflict,
+  Denied,
+  EditRejection,
+  SearchTimeout,
+} from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
@@ -40,7 +45,7 @@ export class Unconfirmed extends Schema.TaggedError<
   projectId: ids.projectId,
   commandId: ids.commandId,
   linkId: Schema.optionalKey(ids.linkId),
-  retry: Schema.Union([Unavailable, Denied, SearchTimeout, Rejected]),
+  retry: Schema.Union([Unavailable, Conflict, Denied, SearchTimeout, Rejected]),
 }) {}
 
 export type ClientFailure =
@@ -49,6 +54,7 @@ export type ClientFailure =
   | PlanLimitsDenied
   | Configuration
   | Unavailable
+  | Conflict
   | Denied
   | SearchTimeout
   | Rejected
@@ -59,6 +65,8 @@ const messages = {
   SearchTooShort: `Search text needs at least ${minSearchLength} characters.`,
   Configuration:
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
+  Conflict:
+    "Check current records with locate. Replace only a current record of the same kind and use a fresh command ID for each change.",
   PlanLimitsDenied:
     "Access denied. Plan limits require a token that can read sessions in all projects.",
   Denied:
