@@ -81,7 +81,7 @@ const signedIn = Effect.fn("Projects.session")(function* (
   );
 });
 
-const authenticate = Effect.fn(
+export const authenticate = Effect.fn(
   "Projects.authorize",
   diagnostic("step"),
 )(function* (headers: Headers.Headers) {

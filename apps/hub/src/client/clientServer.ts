@@ -1,5 +1,10 @@
-import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { ByteSize, Effect, Layer } from "effect";
+import {
+  HttpIncomingMessage,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { clientPath } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -9,8 +14,11 @@ import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
+import { LibraryRoutes } from "../library/libraryRoutes.ts";
 import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { ProjectHandlers } from "./projectHandlers.ts";
+
+const maximumBodySize = ByteSize.mebibytes(2);
 
 export const ClientServer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -42,10 +50,11 @@ export const ClientServer = Layer.effectDiscard(
           "cache-control": "no-store",
           "x-accel-buffering": "no",
         });
-      }),
+      }).pipe(Effect.provideService(HttpIncomingMessage.MaxBodySize, maximumBodySize)),
     );
   }),
 ).pipe(
+  Layer.merge(LibraryRoutes),
   Layer.provide([
     ProjectHandlers,
     HistoryHandlers,

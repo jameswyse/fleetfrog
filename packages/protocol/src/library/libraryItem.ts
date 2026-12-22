@@ -163,6 +163,12 @@ export const LibrarySaveProgress = Schema.TaggedUnion({
 });
 export type LibrarySaveProgress = typeof LibrarySaveProgress.Type;
 
+export const LibrarySaveReceipt = Schema.Struct({
+  item: Id,
+  save: Id,
+  status: Schema.Literal("SavingToLibrary"),
+});
+
 export const LibraryEdit = Schema.Struct({
   item: Id,
   title: Schema.optionalKey(Title),
@@ -288,7 +294,13 @@ export class LibraryUploadDamaged extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("LibraryUploadDamaged", { path: LibraryFile.fields.path }) {}
 
+export class LibraryFileUnexpected extends Schema.TaggedError<
+  LibraryFileUnexpected,
+  { readonly brand: unique symbol }
+>()("LibraryFileUnexpected", {}) {}
+
 export const LibraryUploadError = Schema.Union([
+  LibraryFileUnexpected,
   LibraryFull,
   LibraryItemMissing,
   LibraryUnavailable,
