@@ -9,6 +9,6 @@ export const sidebarList = {
   row: (current: boolean) =>
     "relative w-full rounded-lg px-2.5 text-start focus-visible:-outline-offset-2 " +
     (current
-      ? "bg-accent/20 before:absolute before:inset-y-2 before:start-0 before:w-1 before:rounded-full before:bg-accent"
+      ? "bg-accent/20 before:absolute before:inset-y-2 before:start-0 before:rounded-full before:border-s-4 before:border-accent"
       : "hover:bg-ink/5"),
 };
