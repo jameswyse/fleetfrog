@@ -1,17 +1,14 @@
-import { Option, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 
-import { describeFailure, failureOf } from "./sessionFailure.ts";
+import { describeFailure, failureOf, shownValue } from "./sessionFailure.ts";
 import { noText } from "./sessionList.ts";
 import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
 import { SessionsOverview, SessionsRoute } from "./SessionsOverview.ts";
-
-import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 export const SessionsPageRoute = AppRoute.subset(["Sessions", "Session"]);
 type SessionsPageRoute = typeof SessionsPageRoute.Type;
@@ -25,10 +22,6 @@ const Message = UiSchema.TaggedEnum({
 
 function overviewRoute({ overview }: { overview: SessionsRoute }, route: SessionsPageRoute) {
   return route._tag === "Sessions" ? route : overview;
-}
-
-function purgeCount(result: AsyncResult.AsyncResult<number, ClientError>) {
-  return failureOf(result)?._tag === "Denied" ? null : Option.getOrNull(AsyncResult.value(result));
 }
 
 export const SessionsPage = Html.component({
@@ -45,7 +38,7 @@ export const SessionsPage = Html.component({
         route: overviewRoute(model, route),
         shown: route._tag === "Sessions",
         text: model.text,
-        purges: purgeCount(queries.purges),
+        purges: shownValue(queries.purges),
       },
       onEmit: { Searched: ({ text }) => Message.Searched({ text }) },
     }),
@@ -67,7 +60,7 @@ export const SessionsPage = Html.component({
     view: (h, { overview, text }) => {
       const { route, owner } = h.props;
       const { purges } = h.queries;
-      const count = purgeCount(purges);
+      const count = shownValue(purges);
 
       const failure = count === null ? failureOf(purges) : undefined;
 

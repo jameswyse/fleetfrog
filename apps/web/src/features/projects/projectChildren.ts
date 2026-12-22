@@ -3,7 +3,6 @@ import { Component } from "effect/ui";
 import { AppRoute } from "#/app/routes.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
-import { RecentSessions } from "../sessions/RecentSessions.ts";
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
@@ -59,13 +58,6 @@ export function projectChildren(
       Component.child(ProjectLinks, {
         props: { ...common, projectId, managing: model.managing },
         onEmit: (event) => event,
-      }),
-    sessions:
-      projectId !== null &&
-      snapshot !== null &&
-      Component.child(RecentSessions, {
-        key: projectId,
-        props: { owner, project: ProjectId.make(projectId), snapshot },
       }),
     usage:
       projectId !== null &&

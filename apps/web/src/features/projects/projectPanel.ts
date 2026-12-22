@@ -2,8 +2,10 @@ import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { groupIcon } from "../groups/groupIcon.ts";
+import { RecentSessions } from "../sessions/RecentSessions.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon as glyph } from "./directoryIcons.ts";
 import {
@@ -36,13 +38,13 @@ export function missingProject(h: Html.H<Message>) {
     );
 }
 
-export function projectPanel<SessionServices, UsageServices, EditorServices>(
+export function projectPanel<UsageServices, EditorServices>(
   h: Html.H<Message>,
+  owner: string,
   model: Model,
   project: Project,
   snapshot: Snapshot,
   children: {
-    sessions: View.Content<Message, SessionServices> | null;
     links: View.Content<Message> | null;
     usage: View.Content<Message, UsageServices> | null;
     editor: View.Content<Message, EditorServices> | null;
@@ -128,6 +130,19 @@ export function projectPanel<SessionServices, UsageServices, EditorServices>(
           managing &&
           h.code.class("basis-full text-xs text-ink-muted").children(project.projectId),
       ),
-    overview ? [children.sessions, children.links, children.usage] : children.editor,
+    overview
+      ? [
+          RecentSessions(h, {
+            key: "sessions-" + project.projectId,
+            props: {
+              owner,
+              project: ProjectId.make(project.projectId),
+              machines: snapshot.machines,
+            },
+          }),
+          children.links,
+          children.usage,
+        ]
+      : children.editor,
   );
 }

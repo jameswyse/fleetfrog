@@ -8,11 +8,10 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/domain/history";
+import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { Snapshot } from "../projects/directoryModel.ts";
-import { agentNames, instant, machineName, sessionPlaces, sessionTitle } from "./sessionsView.ts";
-
-import type { SessionPlaces } from "./sessionsView.ts";
+import { failureOf, describeFailure, shownValue } from "./sessionFailure.ts";
+import { agentNames, instant, machineName, sessionTitle } from "./sessionsView.ts";
 
 const shown = 5;
 
@@ -36,7 +35,7 @@ class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/r
   );
 }
 
-function recentRow(h: Html.H<never>, item: ListedSession, places: SessionPlaces) {
+function recentRow(h: Html.H<never>, item: ListedSession, machines: ReadonlyMap<string, string>) {
   const { session, tool, machine, reply } = item;
   const active = instant(item.activeAt);
 
@@ -44,7 +43,7 @@ function recentRow(h: Html.H<never>, item: ListedSession, places: SessionPlaces)
     h.a
       .attr("href", AppRoute.Session.href({ params: { session } }))
       .class(
-        "group grid gap-x-5 gap-y-0.5 px-4 py-3 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:px-5",
+        "group grid gap-x-5 gap-y-0.5 px-4 py-3 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:grid-cols-[minmax(0,1fr)_fit-content(45%)] sm:px-5",
       )
       .children(
         h.span.class("grid min-w-0 gap-y-0.5").children(
@@ -71,7 +70,7 @@ function recentRow(h: Html.H<never>, item: ListedSession, places: SessionPlaces)
               ),
             h.span
               .class("truncate")
-              .children(`${agentNames[tool]} on ${machineName(places, machine)}`),
+              .children(`${agentNames[tool]} on ${machineName({ machines }, machine)}`),
           ),
       ),
   );
@@ -79,7 +78,11 @@ function recentRow(h: Html.H<never>, item: ListedSession, places: SessionPlaces)
 
 export const RecentSessions = Html.component({
   name: "RecentSessions",
-  props: Schema.Struct({ owner: Schema.String, project: ProjectId, snapshot: Snapshot }),
+  props: Schema.Struct({
+    owner: Schema.String,
+    project: ProjectId,
+    machines: ProjectSnapshot.fields.machines,
+  }),
   model: Schema.Null,
   message: Schema.Never,
   queries: {
@@ -93,17 +96,21 @@ export const RecentSessions = Html.component({
     init: () => null,
     update: () => null,
     view: (h) => {
-      const { project, snapshot } = h.props;
+      const { project } = h.props;
       const { recent } = h.queries;
-      const sessions = AsyncResult.getOrElse(recent, () => null);
-      const places = sessionPlaces(snapshot);
+      const sessions = shownValue(recent);
+      const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
+      const failure = failureOf(recent);
 
-      const status = AsyncResult.isFailure(recent)
-        ? "Unable to load the latest sessions. FleetFrog will try again within a minute."
-        : null;
+      const status =
+        failure === undefined
+          ? null
+          : failure?._tag === "Denied"
+            ? describeFailure(failure, "load the latest sessions")
+            : "Unable to load the latest sessions. FleetFrog will try again within a minute.";
 
       return h.section
-        .class("space-y-2")
+        .class("space-y-2 [&_a]:scroll-mt-48 lg:[&_a]:scroll-mt-20")
         .children(
           h.div
             .class("flex min-h-9 items-center text-sm")
@@ -118,7 +125,7 @@ export const RecentSessions = Html.component({
           AsyncResult.isInitial(recent) &&
             h.p
               .class(
-                "grid min-h-83 place-items-center rounded-xl border border-line bg-surface text-sm text-ink-muted",
+                "grid min-h-108 place-items-center rounded-xl border border-line bg-surface text-sm text-ink-muted sm:min-h-83",
               )
               .children("Loading sessions…"),
           sessions !== null &&
@@ -127,14 +134,14 @@ export const RecentSessions = Html.component({
               .class(
                 "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
               )
-              .children(sessions.map((item) => recentRow(h, item, places))),
+              .children(sessions.map((item) => recentRow(h, item, machines))),
           sessions?.length === 0 &&
             h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
               .children(
-                "No sessions yet. A session joins this project when it starts in a linked repository or folder.",
+                "No sessions yet. Sessions run in a linked repository or folder appear here.",
               ),
-          h.p.attr("role", "status").class("text-sm text-ink-muted empty:hidden").children(status),
+          h.p.attr("role", "status").class("text-sm text-ink-muted empty:sr-only").children(status),
         );
     },
   })

@@ -9,6 +9,7 @@ import {
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { usageCosting } from "../usage/testUsage.ts";
@@ -37,7 +38,7 @@ export const snapshot = {
   repositories: [],
 };
 
-function listed(
+export function listed(
   changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
 ): ListedSession {
   return {
@@ -118,6 +119,8 @@ export const testSessionHub = Effect.gen(function* () {
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
+  const interrupted = yield* Ref.make(false);
+  const stored = yield* Ref.make<ReadonlyArray<ListedSession>>(sessions);
   const usage = yield* Ref.make(usageCosting({}));
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -146,18 +149,25 @@ export const testSessionHub = Effect.gen(function* () {
 
   const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {
     const gone = yield* Ref.get(purged);
-    const found = sessions.find(({ session }) => session === id && !gone.includes(id));
+
+    const found = (yield* Ref.get(stored)).find(
+      ({ session }) => session === id && !gone.includes(id),
+    );
 
     return found ?? (yield* new Denied());
   });
 
-  const visible = Effect.map(Ref.get(purged), (gone) =>
-    sessions.filter(({ session }) => !gone.includes(session)),
+  const visible = Effect.zipWith(Ref.get(stored), Ref.get(purged), (items, gone) =>
+    items.filter(({ session }) => !gone.includes(session)),
   );
 
-  const allowed = Effect.flatMap(Ref.get(signedOut), (denied) =>
-    denied ? Effect.fail(new Denied()) : visible,
-  );
+  const allowed = Effect.gen(function* () {
+    if (yield* Ref.get(interrupted)) {
+      return yield* new StorageUnavailable();
+    }
+
+    return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
+  });
 
   const handlers = ClientRpcs.toLayer(
     ClientRpcs.of({
@@ -300,6 +310,8 @@ export const testSessionHub = Effect.gen(function* () {
     usage,
     hold,
     refuse: Ref.set(signedOut, true),
+    interrupt: Ref.set(interrupted, true),
+    stored,
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(
       OwnerClient,
