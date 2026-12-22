@@ -253,7 +253,7 @@ export const ProjectsFromRepositories = Html.component({
                 .attr("id", "repositories-help")
                 .class("mb-3")
                 .children(
-                  "Each repository you choose becomes a project, and its existing sessions join it.",
+                  "Each repository you choose becomes a project. Its sessions join it, unless they're already in another project.",
                 ),
               AsyncResult.isInitial(waiting)
                 ? h.p
@@ -314,7 +314,7 @@ export const ProjectsFromRepositories = Html.component({
                                         .children(
                                           history
                                             ? plural(history.sessions, "session")
-                                            : "No sessions",
+                                            : "No sessions to add",
                                         ),
                                       history?.activeAt &&
                                         h.span.class("block text-xs").children(

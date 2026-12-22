@@ -62,6 +62,7 @@ testOwner(
     await button(screen, "Create 2 projects").click();
     await expect(dialog).toBeHidden();
     await expect(link(screen, "clone-project")).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Projects", level: 1 })).toBeFocused();
 
     await link(screen, "Sessions").click();
     await expect(session).toContainText("clean-project");

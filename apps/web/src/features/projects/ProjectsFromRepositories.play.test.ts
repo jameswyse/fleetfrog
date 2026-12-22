@@ -124,7 +124,12 @@ test(
 
       assert.match(
         play.root.all(HtmlLocator.role("listitem")).map((item) => Locator.textOf(item)),
-        [/^pump1 session/, /^pond12 sessions/, /^lampNo sessions$/, /kettleNo sessions$/],
+        [
+          /^pump1 session/,
+          /^pond12 sessions/,
+          /^lampNo sessions to add$/,
+          /kettleNo sessions to add$/,
+        ],
       );
 
       yield* play.click(checkbox(/pond/));

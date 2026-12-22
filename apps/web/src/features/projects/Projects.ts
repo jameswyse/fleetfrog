@@ -176,7 +176,7 @@ export const Projects = Html.component({
       },
       CreatingSeveral: ($) => $.evolve({ edit: Edit.Saving() }),
       RefusedSeveral: ($) => $.evolve({ edit: Edit.Idle() }),
-      CreatedSeveral: ($) => $.evolve({ ...closed, edit: Edit.Saved() }),
+      CreatedSeveral: ($) => $.evolve({ ...closed, edit: Edit.Saved() }).run(focusHeading),
       ToggledManagement: ($) =>
         $.evolve({ ...closed, managing: !$.model.managing }).run(focusProject),
       ChangedFeedback: ($, { edit }) =>
