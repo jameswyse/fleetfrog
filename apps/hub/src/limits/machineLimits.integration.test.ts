@@ -298,3 +298,50 @@ test(
     }),
   ),
 );
+
+test(
+  "plan limits require session access to all projects, even when a selection covers every project today",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, grant, owner, rpc, project, reader, editor } = yield* twoMachines;
+
+      yield* at(-30);
+      yield* report(first, [
+        read("shared", 15),
+        read("another", 40, { home: "/pond/.codex-work" }),
+      ]);
+
+      const plans = yield* reader.client("PlanLimits", {});
+      assert.deepEqual(new Set(plans.map((plan) => plan.accountNumber)), new Set([1, 2]));
+      assert.deepEqual(
+        new Set(plans.map((plan) => plan.windows[0]?.usedPercent)),
+        new Set([15, 40]),
+      );
+
+      for (const plan of plans) {
+        assert(plan.ageSeconds >= 1800 && plan.ageSeconds < 1900);
+      }
+
+      assert.equal((yield* Effect.flip(editor.client("PlanLimits", {})))._tag, "Denied");
+
+      const selected = yield* grant(owner, {
+        _tag: "IssueReader",
+        id: randomUUID(),
+        label: "Selected",
+        projects: [project],
+      });
+
+      const update = {
+        _tag: "Update",
+        id: selected.id,
+        revision: 1,
+        label: "Selected",
+        projects: [project],
+        historyRead: true,
+      };
+
+      assert.equal((yield* rpc(owner, update)).outcome, "Success");
+      assert.equal((yield* Effect.flip(selected.client("PlanLimits", {})))._tag, "Denied");
+    }),
+  ),
+);
