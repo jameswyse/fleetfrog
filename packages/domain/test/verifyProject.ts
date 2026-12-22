@@ -6,8 +6,6 @@ import { Project } from "../src/Project/Project.aggregate.ts";
 
 Verify.aggregate(Project, {
   source: new URL("../src/Project/Project.aggregate.ts", import.meta.url),
-  depth: 2,
-  budget: 200,
 }).pipe(
   Effect.flatMap((report) => Console.log(Verify.render(report))),
   Effect.provide(NodeServices.layer),

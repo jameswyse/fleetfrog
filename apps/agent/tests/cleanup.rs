@@ -87,6 +87,7 @@ async fn cancelling_a_purge_after_git_removes_the_ref_still_refreshes_before_fin
                     let configure = json!({
                         "_tag": "Configure",
                         "discoveryRoots": [repo],
+                        "collectSessions": [],
                         "archiveFolder": null,
                         "schedule": {"statusSeconds":600,"discoverySeconds":600,"githubSeconds":600}
                     });

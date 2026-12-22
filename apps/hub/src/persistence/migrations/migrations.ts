@@ -25,6 +25,7 @@ import { sessionCollection } from "./0024_sessionCollection.ts";
 import { usage } from "./0025_usage.ts";
 import { usagePrices } from "./0026_usagePrices.ts";
 import { limits } from "./0027_limits.ts";
+import { sessionIndexes } from "./0028_sessionIndexes.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -54,4 +55,5 @@ export const migrations = {
   "0025_usage": usage,
   "0026_usagePrices": usagePrices,
   "0027_limits": limits,
+  "0028_sessionIndexes": sessionIndexes,
 };

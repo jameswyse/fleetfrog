@@ -2,13 +2,8 @@ import { DateTime, Effect, Schema } from "effect";
 import { Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
-import {
-  addDays,
-  calendarDay,
-  CalendarDay,
-  UsageFilters,
-  UsageGrouping,
-} from "@fleetfrog/protocol/domain/usage";
+import { addDays, calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import { UsageDay, UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { rangeDays, UsagePeriod, UsageRange } from "./usageView.ts";
 
@@ -17,8 +12,8 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
     owner: Schema.String,
     attempt: Schema.Int,
     range: UsageRange,
-    from: Schema.optionalKey(CalendarDay),
-    to: Schema.optionalKey(CalendarDay),
+    from: Schema.optionalKey(UsageDay),
+    to: Schema.optionalKey(UsageDay),
     by: UsageGrouping,
     ...UsageFilters.fields,
   },
@@ -32,7 +27,7 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
     Effect.map(OwnerClient, (api) =>
       Effect.fnUntraced(function* ({ owner, attempt: _, range, from, to, by, ...filters }) {
         const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-        const last = to ?? calendarDay(DateTime.toDate(yield* DateTime.now), timeZone);
+        const last = to ?? calendarDay(yield* DateTime.now, DateTime.zoneMakeLocal());
         const first = from ?? addDays(last, 1 - rangeDays[range]);
         const read = { from: first, to: last, by };
 
