@@ -1,6 +1,6 @@
 # Library
 
-Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). Nothing is built yet, and the [open questions](#still-to-decide) come first.
+Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). Nothing is built yet.
 
 ## What you get
 
@@ -21,6 +21,30 @@ A file's contents never pass through an MCP message, because the agent would hav
 Each save has an ID that appears in the agent's own call, and that call is part of the session FleetFrog collects. This links an item to its session in the same way as a decision or result. An item from a machine that isn't collected has no session link and says so.
 
 FleetFrog doesn't collect files by itself. A document that Claude Code wrote in one step is usually in the collected session already, so a "Save to Library" button there can come later.
+
+## Finding and reading items
+
+Agents get three tools, on the command line and MCP, with the same access rules as the dashboard.
+
+- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version and any result that points to it. Text inside PDFs can follow.
+- **Read** a version. Text comes back a page at a time and an image comes back as an image. Anything else returns its details and a download address.
+- **Download** a version to a folder with the command line, with every file under its original name. This is how an agent picks up a model to edit it. MCP returns a short-lived address for the same files.
+
+An agent that finds a project with `locate` also learns how many items it has, so it knows to look.
+
+## Showing an item in a chat
+
+[MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) is an open standard that lets an MCP tool show a small page beside its result. [T3 Code supports it](https://github.com/pingdotgg/t3code/blob/main/docs/user/html-renders.md) with Codex and Claude Code, on web, desktop and mobile. Other clients that support the standard should work too, so FleetFrog needs nothing written for T3 Code.
+
+A `show` tool opens one item in the chat: the document, gallery, video or a 3D model you can turn, with its title, version and a link to FleetFrog. An agent that saves something can show it straight away, and an agent asked for "the lid that fitted" can show that version. A client without the standard gets the title and link as text.
+
+Effect's MCP server can declare these pages. The page is a small viewer from FleetFrog, and the item's files load from the hub, which has three effects:
+
+- The device showing the chat must be able to reach the hub.
+- T3 Code limits a page to 5 MB, but that applies to the viewer and not to the item.
+- The addresses in a chat expire. An old chat should say so and link to the item instead of showing a broken preview.
+
+Try this first with one image, one video and one model in T3 Code on a computer and a phone. T3 Code has an [open report](https://github.com/pingdotgg/t3code/issues/43982) that pages using WebAssembly fail to start, which could affect a viewer for STEP files.
 
 ## Where the files go
 
@@ -72,10 +96,11 @@ A client limited to some projects sees only their items. An item without a proje
 
 ## Order of work
 
-1. Storage in a folder, saving from the command line and MCP, and the Library page with documents, images, galleries, PDFs, video and 3D models. Items appear on their project's page.
-2. Websites made of static files.
-3. S3-compatible storage, starting with R2.
-4. Public links, on their own address, with an expiry and a way to withdraw them.
+1. Storage in a folder, and saving, searching, reading and downloading from the command line and MCP. The Library page shows documents, images, galleries, PDFs, video and 3D models, and a project's page shows its items.
+2. Showing an item in a chat.
+3. Websites made of static files.
+4. S3-compatible storage, starting with R2.
+5. Public links, on their own address, with an expiry and a way to withdraw them.
 
 Comments that an agent can read back, and saving from a session, can follow.
 
@@ -84,8 +109,8 @@ Comments that an agent can read back, and saving from a session, can follow.
 - **Running web apps.** An item can link to wherever an app runs. Running it would make FleetFrog a hosting service.
 - **A task manager.** A task list is a document with checkboxes.
 
-## Still to decide
+## Decided
 
-1. **Old versions.** Keep all of them until you delete one, and show how much space each item uses. Deleting old ones automatically could remove the version a result points to.
-2. **Deleting.** Keep a deleted item for 30 days so you can restore it.
-3. **Size limits.** Allow 2 GB a file by default, which the owner can change, and refuse a save that would leave the storage nearly full.
+1. **FleetFrog keeps every version** until you delete one, and shows how much space each item uses. Deleting old versions automatically could remove the one a result points to.
+2. **Deleted items go to the trash for 30 days**, where you can restore them.
+3. **A file can be up to 2 GB.** The owner can change this in Settings. FleetFrog also refuses a save that would leave the storage nearly full.
