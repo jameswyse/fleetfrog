@@ -161,9 +161,9 @@ export const HistoryRead = {
   SessionMatches: Schema.Struct({ session: SessionId, text: phrase }),
   Session: Schema.Struct({
     session: SessionId,
-    window: Schema.optionalKey(Schema.Union([BodyWindow, Schema.Literal("latest")])),
+    window: Schema.optionalKey(BodyWindow),
     from: Schema.optionalKey(ordinal),
-  }).check(Schema.makeFilter(({ window, from }) => window !== "latest" || from === undefined)),
+  }),
 };
 export type HistoryRead = {
   [Name in keyof typeof HistoryRead]: (typeof HistoryRead)[Name]["Type"];
@@ -240,6 +240,15 @@ export const ExecutorCallId = Schema.String.check(
   Schema.isPattern(/^call_[0-9a-hjkmnp-tv-z]{14}$/u),
 ).pipe(Schema.brand("ExecutorCallId"));
 
+export const TokenCounts = Schema.Struct({
+  input: Amount,
+  cacheRead: Amount,
+  cacheWrite: Amount,
+  output: Amount,
+  reasoning: Schema.NullOr(Amount),
+});
+export type TokenCounts = typeof TokenCounts.Type;
+
 export const SessionPage = Schema.Struct({
   session: Schema.Struct({
     ...Session.fields,
@@ -247,7 +256,6 @@ export const SessionPage = Schema.Struct({
     requiredProjects: Schema.Array(ProjectId),
     nativeSession: NativeSessionId,
   }),
-  reported: Schema.Boolean,
   events: Schema.Array(
     Schema.Struct({
       ordinal: Count,
@@ -259,7 +267,9 @@ export const SessionPage = Schema.Struct({
       ),
     }),
   ),
-  usage: Schema.Struct({ ...Counts.fields, unresolved: Count }),
+  usage: Schema.optionalKey(
+    Schema.Struct({ ...TokenCounts.fields, reported: Schema.Boolean, unresolved: Count }),
+  ),
   from: Schema.NullOr(ordinal),
 });
 

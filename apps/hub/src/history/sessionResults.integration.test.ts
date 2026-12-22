@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { setup, header, call, correction, counts, usage } from "./testHistory.ts";
+import { setup, header, call, correction, tokens, usage } from "./testHistory.ts";
 
 const resultBatch = Effect.gen(function* () {
   const hub = yield* setup;
@@ -130,7 +130,11 @@ test(
     Effect.gen(function* () {
       const { history, machineId, finish, done, reader, read } = yield* completeResult;
       assert.deepEqual(yield* history.append(machineId, finish), done);
-      assert.deepEqual((yield* reader.client("Session", read)).usage, { ...counts, unresolved: 0 });
+      assert.deepEqual((yield* reader.client("Session", read)).usage, {
+        ...tokens,
+        reported: true,
+        unresolved: 0,
+      });
     }),
   ),
 );
@@ -238,7 +242,7 @@ test(
 
       const page = yield* reader.client("Session", read);
 
-      assert.deepEqual(page.usage, { ...counts, unresolved: 0 });
+      assert.deepEqual(page.usage, { ...tokens, reported: true, unresolved: 0 });
     }),
   ),
 );

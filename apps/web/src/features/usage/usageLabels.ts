@@ -1,16 +1,19 @@
+import { Schema } from "effect";
 import { Bot, Box, CalendarDays, FolderKanban, Monitor, type IconNode, CircleDashed } from "lucide";
 
 import { AgentIcon } from "#/ui/AgentIcon.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
+import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { projectTitle } from "../projects/projectLabels.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { SessionCost } from "@fleetfrog/protocol/domain/history";
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -89,7 +92,7 @@ export function describeUnpriced(tokens: number) {
 }
 
 export function countingText(sessions: number) {
-  return `Still counting ${plural(sessions, "session")}. Totals may change.`;
+  return `Usage for ${plural(sessions, "session")} may be incomplete.`;
 }
 
 export function amountText(
@@ -158,8 +161,14 @@ export interface UsageNames {
   readonly fleet: Fleet | null;
 }
 
+const isAgent = Schema.is(HistoryTool);
+
 export function agentName(agent: string | null) {
-  return agent === "claude-code" ? "Claude Code" : "Codex";
+  return isAgent(agent) ? agentNames[agent] : (agent ?? "Unknown agent");
+}
+
+export function UsageAgentIcon<M>(h: Html.H<M>, agent: string | null, size: string) {
+  return isAgent(agent) ? AgentIcon(h, agent, size) : Icon(h, Bot, size);
 }
 
 export function groupName(by: UsageGrouping, id: string | null, { snapshot, fleet }: UsageNames) {
@@ -178,7 +187,7 @@ export function groupName(by: UsageGrouping, id: string | null, { snapshot, flee
       const machine = fleet?.machines.find((other) => other.id === id);
       const saved = snapshot?.machines.find(({ machineId }) => machineId === id);
 
-      return saved?.label ?? machine?.customName ?? machine?.info.hostname ?? "Unavailable machine";
+      return saved?.label ?? (machine ? machineLabel(machine) : "Unavailable machine");
     }
 
     case "model":
@@ -228,7 +237,7 @@ export function GroupPicture<M>(
           ? AgentIcon(h, "codex", "size-5")
           : Icon(h, Box, "size-5");
     case "agent":
-      return AgentIcon(h, id === "claude-code" ? "claude-code" : "codex", "size-5");
+      return UsageAgentIcon(h, id, "size-5");
     case "day":
       return Icon(h, CalendarDays, "size-5");
 

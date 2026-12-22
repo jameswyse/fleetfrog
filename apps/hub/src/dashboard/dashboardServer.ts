@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
-import { ByteSize, Effect, Layer, Option } from "effect";
+import { ByteSize, Effect, FileSystem, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
@@ -76,13 +75,12 @@ export const DashboardServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* HubConfig;
     const { webRoot } = config;
+    const files = yield* FileSystem.FileSystem;
 
     const scriptHashes =
       webRoot === null
         ? []
-        : inlineScriptHashes(
-            yield* Effect.promise(() => readFile(path.join(webRoot, "index.html"), "utf8")),
-          );
+        : inlineScriptHashes(yield* files.readFileString(path.join(webRoot, "index.html")));
 
     const rpc = RpcServer.layer(DashboardRpcs, { disableFatalDefects: true }).pipe(
       Layer.provide(dashboardProtocol),
@@ -115,8 +113,7 @@ export const DashboardServer = Layer.unwrap(
     return config.dashboardSocket === null
       ? dashboard
       : Layer.effectDiscard(listenOnServeSocket(server, config.dashboardSocket)).pipe(
-          Layer.provide(NodeFileSystem.layer),
           Layer.provideMerge(dashboard),
         );
   }),
-);
+).pipe(Layer.provide(NodeFileSystem.layer));
