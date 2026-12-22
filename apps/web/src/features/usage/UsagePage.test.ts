@@ -103,6 +103,11 @@ const openPage = Effect.fnUntraced(function* (
 });
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+
+const showTokens = button(/^Tokens/).pipe(
+  Locator.inside(HtmlLocator.role("group", { name: "Show in chart" })),
+);
+
 const column = (name: string) => HtmlLocator.role("columnheader", { name });
 
 test(
@@ -171,11 +176,15 @@ test(
       const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
       const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
 
-      yield* play.expect(byCost).toExist();
+      const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
+      const count = new Intl.NumberFormat();
+
+      yield* play.expect(Locator.text(dollars.format(10)).pipe(Locator.inside(byCost))).toExist();
       assert.deepEqual(ranked(), paths);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
 
-      yield* play.click(HtmlLocator.role("button", { name: /^Tokens\s*\d/ }));
+      yield* play.click(showTokens);
+      yield* play.expect(Locator.text(count.format(80)).pipe(Locator.inside(byTokens))).toExist();
       yield* play.expect(largestShare.pipe(Locator.inside(byTokens))).toExist();
       assert.deepEqual(ranked(), paths.toReversed());
     }).pipe(Effect.provide(TestHost.layer())),
@@ -280,7 +289,7 @@ test(
       yield* play.expect(chart("Daily cost")).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toExist();
 
-      yield* play.click(button(/^Tokens.*100$/));
+      yield* play.click(showTokens);
       yield* play.expect(chart("Daily tokens")).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toBeAbsent();
       assert.equal(history.entries().at(-1), "/usage?measure=tokens");
