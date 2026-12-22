@@ -576,7 +576,7 @@ export const HistoryView = Html.component({
           !change &&
             !model.client &&
             h.div.class("flex flex-wrap gap-1").children(
-              h.props.route._tag === "Projects" && !manage && !request && h.slots.back,
+              h.props.route._tag === "Project" && !manage && !request && h.slots.back,
               !blocked &&
                 (request
                   ? h.button

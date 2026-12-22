@@ -1,3 +1,5 @@
+import { Equal } from "effect";
+import { Mount } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   ArrowDownWideNarrow,
@@ -5,30 +7,25 @@ import {
   FolderCog,
   FolderPlus,
   ListFilter,
-  Plus,
   Settings2,
 } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
+import { SearchBox } from "#/ui/SearchBox.ts";
 import { Select } from "#/ui/Select.ts";
 import { Switch } from "#/ui/TextField.ts";
-import { fleetColumns, FleetSort } from "@fleetfrog/protocol/domain/preferences";
+import { watchOverflow } from "#/ui/watchOverflow.ts";
 
-import {
-  MachineFilter,
-  passesFilter,
-  type FleetMachine,
-  type GroupChoice,
-  type GroupSelection,
-} from "./fleetView.ts";
-import { columnLabels } from "./machineTable.ts";
+import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
 
-import type { View } from "effect/ui";
+import type { Renderer, View } from "effect/ui";
 
-import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
+import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
+
+import type { GroupChoice, GroupSelection } from "./overviewSections.ts";
+import type { OverviewColumn } from "./OverviewTable.ts";
 
 export const manageGroupsRef = Html.ref("Manage groups", "button");
 
@@ -43,14 +40,8 @@ const checkClass =
 
 const menuDivider = "border-t border-line pt-1 mt-1";
 
-export function addMachineLink<M>(h: Html.H<M>, labelClass = "") {
-  return h.a
-    .attr("href", AppRoute.Pair.href())
-    .class(
-      "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover max-md:px-2.5",
-    )
-    .children(Icon(h, Plus), h.span.class(labelClass).children("Add machine"));
-}
+export const addButtonClass =
+  "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover disabled:opacity-60 max-md:px-2.5";
 
 function manageGroupsButton<M>(
   h: Html.H<M>,
@@ -74,7 +65,7 @@ function manageGroupsButton<M>(
     );
 }
 
-export function GroupChoices<M>(
+function groupPicker<M>(
   h: Html.H<M>,
   options: {
     choices: ReadonlyArray<GroupChoice>;
@@ -153,68 +144,60 @@ export function GroupChoices<M>(
   ];
 }
 
-const filterLabels = {
-  online: "Online",
-  offline: "Offline",
-  attention: "Needs attention",
-} satisfies Record<MachineFilter, string>;
+interface FilterMenuOptions<M, Filter extends string> {
+  readonly legend: string;
+  readonly filters: ReadonlyArray<{ value: Filter; label: string; count: number }>;
+  readonly active: ReadonlyArray<Filter>;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => M;
+  readonly onChange: (filters: ReadonlyArray<Filter>) => M;
+}
 
-export function FilterMenu<M>(
+function filterMenu<M, Filter extends string>(
   h: Html.H<M>,
-  options: {
-    machines: ReadonlyArray<FleetMachine>;
-    filters: ReadonlyArray<MachineFilter>;
-    open: boolean;
-    onOpenChange: (open: boolean) => M;
-    onChange: (filters: ReadonlyArray<MachineFilter>) => M;
-  },
+  { legend, filters, active, open, onOpenChange, onChange }: FilterMenuOptions<M, Filter>,
 ) {
-  const { machines, filters, onChange } = options;
-  const active = filters.length > 0;
+  const filtering = active.length > 0;
 
   return Menu(h, {
     key: "filter",
-    label: active ? `Filter, ${filters.length} active` : "Filter",
-    open: options.open,
-    onOpenChange: options.onOpenChange,
-    triggerClass: toolClass(active),
+    label: filtering ? `Filter, ${active.length} active` : "Filter",
+    open,
+    onOpenChange,
+    triggerClass: toolClass(filtering),
     trigger: [
       Icon(h, ListFilter),
       h.span.class("max-md:hidden").children("Filter"),
-      active &&
+      filtering &&
         h.span
           .class(
             "grid min-w-4.5 place-items-center rounded-full bg-accent px-1 text-xs leading-4.5 text-accent-ink max-md:absolute max-md:-end-1.5 max-md:-top-1.5",
           )
-          .children(String(filters.length)),
+          .children(String(active.length)),
     ],
     content: [
       h.fieldset.children(
-        h.legend.class("px-3 pt-2 pb-1 text-xs text-ink-muted").children("Show machines that are"),
-        MachineFilter.literals.map((filter) =>
+        h.legend.class("px-3 pt-2 pb-1 text-xs text-ink-muted").children(legend),
+        filters.map(({ value, label, count }) =>
           h.label
-            .key(filter)
+            .key(value)
             .class(checkClass)
             .children(
               h.input
                 .attr("type", "checkbox")
-                .checked(filters.includes(filter))
+                .checked(active.includes(value))
                 .on("change", ({ checked }) =>
                   onChange(
-                    checked ? [...filters, filter] : filters.filter((other) => other !== filter),
+                    checked ? [...active, value] : active.filter((other) => other !== value),
                   ),
                 )
                 .class("size-4 shrink-0 accent-accent"),
-              filterLabels[filter],
-              h.span
-                .class("ms-auto text-ink-muted tabular-nums")
-                .children(
-                  String(machines.filter((machine) => passesFilter(machine, filter)).length),
-                ),
+              label,
+              h.span.class("ms-auto text-ink-muted tabular-nums").children(String(count)),
             ),
         ),
       ),
-      active &&
+      filtering &&
         h.div
           .class(menuDivider)
           .children(
@@ -226,23 +209,22 @@ export function FilterMenu<M>(
   });
 }
 
-const sortLabels = { name: "Name", ...columnLabels };
-const sortOptions = FleetSort.fields.by.literals;
+interface ViewMenuOptions<M, Column extends string> {
+  readonly view: OverviewView<Column>;
+  readonly defaultView: OverviewView<Column>;
+  readonly columns: ReadonlyArray<OverviewColumn<Column>>;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => M;
+  readonly onChange: (view: OverviewView<Column>) => M;
+}
 
-export function ViewMenu<M>(
+function viewMenu<M, Column extends string>(
   h: Html.H<M>,
-  options: {
-    view: FleetView;
-    changed: boolean;
-    hasGroups: boolean;
-    open: boolean;
-    onOpenChange: (open: boolean) => M;
-    onChange: (view: FleetView) => M;
-    onReset: M;
-  },
+  options: ViewMenuOptions<M, Column> & { readonly hasGroups: boolean },
 ) {
-  const { view, changed, hasGroups, onChange } = options;
+  const { view, defaultView, columns, hasGroups, onChange } = options;
   const { sort, compact, grouped, hideEmptyGroups, hiddenColumns } = view;
+  const sorts = [{ column: "name" as const, label: "Name" }, ...columns];
   const row = "flex min-h-11 items-center justify-between gap-3 px-3";
 
   return Menu(h, {
@@ -254,16 +236,16 @@ export function ViewMenu<M>(
     trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
     content: [
       h.div.class(row).children(
-        h.label.attr("for", "fleet-sort").children("Sort by"),
+        h.label.attr("for", "overview-sort").children("Sort by"),
         h.span.class("flex min-w-0 gap-1").children(
           Select(h, {
             tone: "soft",
             className: "w-40 sm:w-36",
             element: h.select
-              .attr("id", "fleet-sort")
+              .attr("id", "overview-sort")
               .value(sort?.by ?? "")
               .on("change", ({ value }) => {
-                const by = sortOptions.find((option) => option === value);
+                const by = sorts.find(({ column }) => column === value)?.column;
 
                 return onChange({
                   ...view,
@@ -271,9 +253,9 @@ export function ViewMenu<M>(
                 });
               }),
             children: [
-              h.option.attr("value", "").children("Default order"),
-              ...sortOptions.map((by) =>
-                h.option.key(by).attr("value", by).children(sortLabels[by]),
+              defaultView.sort === null && h.option.attr("value", "").children("Default order"),
+              ...sorts.map(({ column, label }) =>
+                h.option.key(column).attr("value", column).children(label),
               ),
             ],
           }),
@@ -335,7 +317,7 @@ export function ViewMenu<M>(
         h.legend
           .class("float-start col-span-2 px-3 pt-2 pb-1 text-xs text-ink-muted")
           .children("Columns"),
-        fleetColumns.map((column) =>
+        columns.map(({ column, label }) =>
           h.label
             .key(column)
             .class(checkClass)
@@ -352,18 +334,83 @@ export function ViewMenu<M>(
                   }),
                 )
                 .class("size-4 shrink-0 accent-accent"),
-              columnLabels[column],
+              label,
             ),
         ),
       ),
-      changed &&
-        h.div
-          .class(menuDivider)
-          .children(
-            Button(h, { tone: "quiet", className: "w-full", onPress: options.onReset }).children(
-              "Reset view",
-            ),
-          ),
+      !Equal.equals(view, defaultView) &&
+        h.div.class(menuDivider).children(
+          Button(h, {
+            tone: "quiet",
+            className: "w-full",
+            onPress: onChange(defaultView),
+          }).children("Reset view"),
+        ),
     ],
   });
+}
+
+export function OverviewToolbar<M, Filter extends string, Column extends string>(
+  h: Html.H<M>,
+  options: {
+    readonly kind: MemberKind;
+    readonly groups: {
+      readonly choices: ReadonlyArray<GroupChoice>;
+      readonly saved: boolean;
+      readonly selection: GroupSelection;
+      readonly folded: boolean;
+      readonly onFold: (folded: boolean) => M;
+      readonly onChoose: (selection: GroupSelection) => M;
+      readonly onManage: M;
+    };
+    readonly search: {
+      readonly inputRef: Renderer.Ref<HTMLInputElement>;
+      readonly value: string;
+      readonly onSearch: (search: string) => M;
+      readonly onClear: M;
+    };
+    readonly filter: FilterMenuOptions<M, Filter>;
+    readonly view: ViewMenuOptions<M, Column>;
+    readonly several: boolean;
+    readonly add: View.Content<M>;
+  },
+) {
+  const { kind, groups, search, filter, view, several, add } = options;
+  const { choices, saved, selection, folded, onFold, onChoose, onManage } = groups;
+  const { grouped } = view.view;
+
+  return h.div.class("group/toolbar flex flex-wrap items-center gap-2 max-md:gap-1.5").children(
+    grouped || selection !== null || !saved
+      ? h.div
+          .key("groups")
+          .class(
+            "relative min-w-27 flex-1 max-md:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden",
+          )
+          .onMount(watchOverflow().pipe(Mount.map(onFold)))
+          .children(
+            groupPicker(h, {
+              choices: grouped || selection !== null ? choices : [],
+              hasGroups: saved,
+              selection,
+              folded,
+              onChoose,
+              onManage,
+            }),
+          )
+      : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
+    several && [
+      SearchBox(h, {
+        inputRef: search.inputRef,
+        label: memberWords[kind].search,
+        placeholder: "Search",
+        value: search.value,
+        className: "text-base max-md:min-w-10 max-md:flex-1 md:w-40 md:text-sm xl:w-56",
+        onSearch: search.onSearch,
+        onClear: search.onClear,
+      }),
+      filterMenu(h, filter),
+    ],
+    viewMenu(h, { ...view, hasGroups: saved }),
+    add,
+  );
 }

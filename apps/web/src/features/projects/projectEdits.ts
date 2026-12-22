@@ -164,14 +164,3 @@ export function rejection(write: ProjectWrite, error: ClientError) {
     }
   }
 }
-
-export function revealProject({ reveal, pending }: Model) {
-  const groupId =
-    pending?._tag === "Details"
-      ? pending.groupId
-      : pending?._tag === "Directory" && pending.change._tag === "SetAppearance"
-        ? pending.change.groupId
-        : null;
-
-  return { sequence: (reveal?.sequence ?? 0) + 1, groupId };
-}

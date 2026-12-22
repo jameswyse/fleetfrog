@@ -1,0 +1,151 @@
+import { Effect, Schema, Stream } from "effect";
+import { Component, Mount } from "effect/ui";
+import { ArrowLeft, ChevronDown } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+import { SearchBox } from "#/ui/SearchBox.ts";
+import { sharedElement } from "#/ui/sharedElement.ts";
+import { sidebarList } from "#/ui/sidebarList.ts";
+
+import { groupIcon } from "../groups/groupIcon.ts";
+import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
+
+import type { Renderer, View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { Group } from "../groups/groupCommands.ts";
+
+const revealCurrent = Mount.make(
+  "RevealCurrent",
+  {
+    args: {
+      current: Schema.NullOr(Schema.String),
+      loaded: Schema.Boolean,
+      listed: Schema.Boolean,
+      searching: Schema.Boolean,
+    },
+  },
+  (list: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.filter(({ searching }) => !searching),
+      Stream.runForEach(() =>
+        Effect.sync(() => {
+          const row = list.querySelector("[aria-current=page]")?.getBoundingClientRect();
+          const area = list.getBoundingClientRect();
+
+          if (row && (row.top < area.top || row.bottom > area.bottom)) {
+            list.scrollTop += row.top - area.top - (area.height - row.height) / 2;
+          }
+        }),
+      ),
+      Effect.as(Component.noop),
+    ),
+);
+
+const toolClass =
+  "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink";
+
+export function OverviewSidebar<M, R>(
+  h: Html.H<M>,
+  options: {
+    readonly kind: MemberKind;
+    readonly overviewUrl: string;
+    readonly current: string | null;
+    readonly loaded: boolean;
+    readonly listed: boolean;
+    readonly search: string;
+    readonly searchRef: Renderer.Ref<HTMLInputElement>;
+    readonly onSearch: (search: string) => M;
+    readonly onClearSearch: M;
+    readonly onToggleList: M;
+    readonly sections: ReadonlyArray<View.Content<M, R>>;
+  },
+) {
+  const { kind, overviewUrl, current, loaded, listed, search, searchRef, sections } = options;
+  const words = memberWords[kind];
+  const searching = search.trim() !== "";
+
+  return h.nav.attr("aria-label", words.title).children(
+    h.div.class(sidebarList.toolbar).children(
+      h.a
+        .attrs({ href: overviewUrl, "aria-label": words.all, title: words.all })
+        .class(toolClass)
+        .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
+      SearchBox(h, {
+        inputRef: searchRef,
+        label: words.search,
+        placeholder: "Search",
+        value: search,
+        className: "min-w-0 flex-1",
+        onSearch: options.onSearch,
+        onClear: options.onClearSearch,
+      }),
+      h.button
+        .attrs({
+          type: "button",
+          "aria-label": words.list,
+          "aria-expanded": listed ? "true" : "false",
+        })
+        .on("click", options.onToggleList)
+        .class(toolClass + " md:hidden")
+        .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
+    ),
+    h.div
+      .class(
+        "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-11.3rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+          sidebarList.scroller +
+          " " +
+          (listed ? "" : "max-md:hidden"),
+      )
+      .onMount(revealCurrent({ current, loaded, listed, searching }))
+      .children(
+        h.p
+          .attr("role", "status")
+          .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
+          .children(searching && sections.length === 0 && words.noMatch),
+        sections,
+      ),
+  );
+}
+
+export function SidebarGroup<M, R>(
+  h: Html.H<M>,
+  options: {
+    readonly kind: MemberKind;
+    readonly group: Group | null;
+    readonly count: number;
+    readonly folded: boolean;
+    readonly searching: boolean;
+    readonly foldedNote?: View.Content<M> | false;
+    readonly rows: ReadonlyArray<View.Content<M, R>>;
+    readonly onToggle: M;
+  },
+) {
+  const { kind, group, count, folded, searching, foldedNote, rows, onToggle } = options;
+  const id = group?.id ?? "other";
+  const listId = "sidebar-group-" + id;
+  const open = searching || !folded;
+
+  return [
+    h.button
+      .key("heading")
+      .attrs({
+        type: "button",
+        "aria-expanded": open ? "true" : "false",
+        "aria-controls": open ? listId : undefined,
+      })
+      .on("click", onToggle)
+      .class(sidebarList.heading)
+      .children(
+        groupIcon(h, group ?? { icon: null }, "size-4"),
+        h.span
+          .class("shared-element min-w-0 truncate")
+          .onMount(sharedElement({ name: `${kind}s-${id}` }))
+          .children(group?.name ?? memberWords[kind].others),
+        !open && foldedNote,
+        h.span.class(sidebarList.headingCount).children(String(count)),
+        Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
+      ),
+    open && h.ul.key("rows").attr("id", listId).class(sidebarList.rows).children(rows),
+  ];
+}

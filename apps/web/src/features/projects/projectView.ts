@@ -1,21 +1,31 @@
 import { AsyncResult } from "effect/reactivity";
-import { Component } from "effect/ui";
+import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { Dialog } from "#/ui/Dialog.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 
 import { icon as glyph } from "./directoryIcons.ts";
 import {
-  Page,
   Message,
   Edit,
   Submission,
   action,
   locked,
-  type ShownModel,
+  opensDialog,
+  type Model,
+  type Page,
   type Snapshot,
 } from "./directoryModel.ts";
-import { projectPanel, type Children } from "./projectPanel.ts";
+import { projectDeletion } from "./projectDeletion.ts";
+import { missingProject, projectPanel } from "./projectPanel.ts";
+
+interface Children<OverviewServices, SidebarServices> {
+  readonly overview: View.Content<Message, OverviewServices> | null;
+  readonly sidebar: View.Content<Message, SidebarServices> | null;
+  readonly links: View.Content<Message> | null;
+  readonly editor: View.Content<Message> | null;
+}
 
 const status = Html.ref("Project status", "div");
 export const focusStatus = HtmlCommand.focus(status, () => Component.noop);
@@ -38,37 +48,37 @@ function loading(h: Html.H<Message>, label: string) {
     );
 }
 
-export function projectView(
+function dialogTitle(page: Page) {
+  if (page._tag === "Delete") {
+    return "Delete project?";
+  }
+
+  return page._tag === "Create" && !page.created ? "Create project" : "Edit project";
+}
+
+export function projectView<OverviewServices, SidebarServices>(
   h: Html.H<Message>,
-  model: ShownModel,
-  result: AsyncResult.AsyncResult<Snapshot | null, unknown>,
-  children: Children,
+  model: Model,
+  {
+    projectId,
+    result,
+  }: {
+    projectId: string | null;
+    result: AsyncResult.AsyncResult<Snapshot | null, unknown>;
+  },
+  children: Children<OverviewServices, SidebarServices>,
 ) {
-  const { edit } = model;
+  const { edit, page } = model;
   const denied = edit._tag === "Denied" || AsyncResult.isFailure(result);
   const snapshot = !denied && AsyncResult.isSuccess(result) ? result.value : null;
-  const project = snapshot?.projects.find((p) => p.projectId === model.projectId);
-
-  const creating = model.page._tag === "Create";
-
-  const savingCreation = creating && (edit._tag === "Saving" || edit._tag === "Waiting");
-
-  const waitingForCreation = !denied && model.page._tag === "Create" && edit._tag === "Waiting";
-  const details = model.page._tag === "Details";
-
-  const empty = snapshot?.projects.length === 0;
-
-  const listed =
-    !creating && snapshot !== null && !(empty && snapshot.directory.groups.length === 0);
-
-  const centered = !snapshot || creating || (empty && model.page._tag === "Browse");
+  const project = snapshot?.projects.find((p) => p.projectId === projectId);
+  const dialog = opensDialog(page);
 
   const copied = edit._tag === "Clipboard" ? edit.success : null;
 
   const floating =
     snapshot &&
-    !savingCreation &&
-    !details &&
+    !dialog &&
     (edit._tag === "Saved" ||
       edit._tag === "Saving" ||
       edit._tag === "Arranged" ||
@@ -83,7 +93,7 @@ export function projectView(
         floating
           ? "project-notice " + (edit._tag === "Saved" || copied === true ? "project-saved" : "")
           : "scroll-mt-48 space-y-1 empty:sr-only " +
-              (project && model.page._tag === "Browse" ? "py-3" : ""),
+              (!dialog && page._tag === "Browse" ? "py-3" : ""),
       )
       .children(
         copied !== null &&
@@ -120,21 +130,20 @@ export function projectView(
             Uploading: () => "Reading image…",
             Arranged: () => "Updating projects…",
             PartialDetails: ({ text }) => text,
-            Saving: () =>
-              creating ? loading(h, "Creating project…") : details ? null : "Saving changes…",
+            Saving: () => (dialog ? null : "Saving changes…"),
             Retryable: ({ reason }) =>
               reason === "ProjectNotVisible"
                 ? "The project list is catching up. Retry in a moment."
                 : "The hub didn't confirm the change. Retry before leaving this page to check whether it was saved.",
             Waiting: () =>
-              creating && snapshot
-                ? loading(h, "Opening project…")
+              page._tag === "Create"
+                ? "Project created. Opening it…"
                 : "Changes saved. Waiting for the project list to catch up…",
             Unchanged: () =>
               "No changes made. Check the existing project, repository link or reference for a duplicate.",
             Saved: () => h.p.class("text-clean").children("Changes saved."),
             Conflict: () =>
-              model.page._tag === "Delete"
+              page._tag === "Delete"
                 ? null
                 : "Check for a duplicate. If the saved details have changed, copy your edits, choose Cancel and reopen the latest version.",
             Invalid: () => "The hub refused the change. Check the fields and try again.",
@@ -151,44 +160,62 @@ export function projectView(
         .children("Retry"),
   ];
 
-  return ListPanelLayout(h, {
-    heading: h.h1.class("sr-only").attr("tabindex", "-1").ref(heading).children("Projects"),
+  const title = h.h1.class("sr-only").attr("tabindex", "-1").ref(heading).children("Projects");
 
-    list: listed ? children.list : null,
-    layout:
-      project && (model.page._tag === "Browse" || details)
-        ? "flush"
-        : centered
-          ? "centered"
-          : "padded",
-    panel: [
-      ...(details && snapshot
-        ? [
-            h.dialog
-              .modal(true)
-              .attr("aria-label", "Edit project")
-              .class(
-                "m-auto max-h-[92dvh] w-[min(30rem,94vw)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-5 text-sm text-ink shadow-xl backdrop:bg-black/45 sm:p-6",
-              )
-              .on("cancel", () => (locked(model) ? undefined : Message.Cancelled()))
-              .children(
-                h.h2.class("mb-4 text-xl font-semibold tracking-tight").children("Edit project"),
-                feedback,
-                children.editor,
-              ),
-          ]
-        : feedback),
-      waitingForCreation
-        ? h.button.class(action).on("click", Message.Cancelled()).children("Back to projects")
-        : snapshot &&
-          !savingCreation &&
-          projectPanel(
-            h,
-            details ? { ...model, page: Page.Browse() } : model,
-            project,
-            snapshot,
-            children,
+  if (snapshot === null) {
+    return h.div
+      .class("flex flex-1 flex-col items-center justify-center px-4 py-16 text-center text-sm")
+      .children(title, feedback);
+  }
+
+  const deleting = page._tag === "Delete" && projectId !== null;
+
+  const editor =
+    dialog &&
+    Dialog(h, {
+      key: deleting ? "delete-project" : "project",
+      title: dialogTitle(page),
+      open: true,
+      onClose: Message.Cancelled(),
+      dismissible: !locked(model) || edit._tag === "Waiting",
+      content: [
+        h.div
+          .class("space-y-4 text-sm")
+          .children(
+            feedback,
+            deleting
+              ? projectDeletion(h, model, snapshot, { projectId, revision: page.revision })
+              : children.editor,
           ),
+      ],
+    });
+
+  if (projectId === null) {
+    return h.div
+      .class("flex flex-1 flex-col text-sm")
+      .children(
+        title,
+        !dialog && h.div.class("mx-auto w-full max-w-repositories px-4 sm:px-8").children(feedback),
+        children.overview,
+        editor,
+      );
+  }
+
+  return ListPanelLayout(h, {
+    heading: title,
+    list: children.sidebar,
+    layout: project && (page._tag === "Browse" || dialog) ? "flush" : "padded",
+    panel: [
+      h.div
+        .key(projectId)
+        .class("details-page")
+        .children(
+          !dialog && feedback,
+          project === undefined
+            ? !locked(model) && missingProject(h)
+            : projectPanel(h, model, project, snapshot, children),
+        ),
+      editor,
     ],
   });
 }

@@ -9,32 +9,28 @@ import type { Html } from "effect/ui/html";
 import type { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
 const Target = Schema.Struct({ kind: Schema.Literals(["project", "group"]), id: Schema.String });
-export type Target = typeof Target.Type;
+type Target = typeof Target.Type;
 export const Menu = Schema.Struct({ ...Target.fields, x: Schema.Number, y: Schema.Number });
 
-export function menuButton<M>(
+export function menuArea<M>(
   h: Html.H<M>,
   target: Target,
   { blocked, opened }: { blocked: boolean; opened: (menu: typeof Menu.Type) => M },
 ) {
-  const button = h.button.disabled(blocked);
+  const area = h.div;
 
-  if (blocked) {
-    return button;
-  }
-
-  return button
-    .on("contextmenu", ({ x, y }) => opened({ ...target, x, y }), {
-      preventDefault: true,
-    })
-    .on(
-      "keydown",
-      ({ key, shift }) =>
-        key === "ContextMenu" || (key === "F10" && shift)
-          ? opened({ ...target, x: 0, y: 0 })
-          : undefined,
-      { preventDefault: true },
-    );
+  return blocked
+    ? area
+    : area
+        .on("contextmenu", ({ x, y }) => opened({ ...target, x, y }), { preventDefault: true })
+        .on(
+          "keydown",
+          ({ key, shift }) =>
+            key === "ContextMenu" || (key === "F10" && shift)
+              ? opened({ ...target, x: 0, y: 0 })
+              : undefined,
+          { preventDefault: true },
+        );
 }
 
 export function projectMenu<M>(

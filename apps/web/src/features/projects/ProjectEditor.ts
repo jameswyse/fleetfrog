@@ -21,7 +21,6 @@ import {
   Page,
   Details,
 } from "./directoryModel.ts";
-import { groupLabel } from "./projectLabels.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedIcon: { icon: DirectoryIcon },
@@ -48,9 +47,9 @@ function groupPicker(h: Html.H<Message>, model: Model, snapshot: Snapshot, block
         .value(model.groupId ?? "")
         .on("change", ({ value }) => Message.ChoseGroup({ id: value || null })),
       children: [
-        h.option.attr("value", "").children("Ungrouped"),
+        h.option.attr("value", "").children("No group"),
         ...snapshot.directory.groups.map((group) =>
-          h.option.attr("value", group.id).children(groupLabel(group)),
+          h.option.attr("value", group.id).children(group.name),
         ),
       ],
     }),
@@ -137,6 +136,7 @@ export const ProjectEditor = Html.component({
             .class(input)
             .attrs({
               name: "name",
+              autofocus: page._tag === "Create" ? "" : undefined,
               required: "",
               maxlength: "100",
               pattern: ".*\\S.*",
@@ -184,7 +184,15 @@ export const ProjectEditor = Html.component({
             .class(primary)
             .attr("type", "submit")
             .disabled(blocked)
-            .children(creating ? "Create project" : blocked ? "Saving…" : "Save changes"),
+            .children(
+              blocked
+                ? creating
+                  ? "Creating…"
+                  : "Saving…"
+                : creating
+                  ? "Create project"
+                  : "Save changes",
+            ),
         ),
       );
   },

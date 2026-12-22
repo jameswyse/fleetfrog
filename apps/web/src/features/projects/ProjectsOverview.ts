@@ -1,0 +1,288 @@
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { Plus } from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { Button } from "#/ui/Button.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
+import {
+  defaultProjectsView,
+  ProjectsView,
+  type Preferences,
+} from "@fleetfrog/protocol/domain/preferences";
+
+import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
+import { OverviewTable } from "../overview/OverviewTable.ts";
+import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { SaveState } from "../settings/SaveState.ts";
+import { editorProps, Page } from "./directoryModel.ts";
+import { firstProject } from "./firstProject.ts";
+import { groupedProjects } from "./projectGroupCommands.ts";
+import { overviewColumns, projectRow } from "./projectRow.ts";
+import { OverviewRoute } from "./projectSelection.ts";
+import { describeProjects, passesFilter, ProjectFilter, projectSections } from "./projectsView.ts";
+
+const OpenMenu = Schema.Literals(["filter", "view"]);
+
+const Events = UiSchema.TaggedEnum({ Opened: { page: Page } });
+
+const Message = UiSchema.TaggedEnum({
+  ChoseGroup: { selection: Schema.NullOr(ChosenGroup) },
+  Searched: { search: Schema.String },
+  RequestedSearch: {},
+  ClearedSearch: {},
+  Filtered: { filters: Schema.Array(ProjectFilter) },
+  ShowedAll: {},
+  ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
+  ChangedView: { view: ProjectsView },
+  FinishedSave: { state: SaveState },
+  Folded: { folded: Schema.Boolean },
+  OpenedDialog: { dialog: GroupDialog },
+  ClosedDialog: {},
+  ReturnedToToolbar: {},
+  RequestedProject: { groupId: Schema.NullOr(Schema.String) },
+});
+
+const searchRef = Html.ref("Project search", "input");
+
+const filterLabels = {
+  uncommitted: "Uncommitted changes",
+  toPush: "Commits to push",
+  toPull: "Commits to pull",
+  problems: "Problems",
+} satisfies Record<ProjectFilter, string>;
+
+function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
+  return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
+}
+
+function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
+  return AsyncResult.isSuccess(preferences) ? preferences.value.projects : defaultProjectsView;
+}
+
+export const ProjectsOverview = Html.component({
+  name: "ProjectsOverview",
+  props: Schema.Struct({
+    ...editorProps,
+    route: OverviewRoute,
+    shown: Schema.Boolean,
+  }),
+  model: Schema.Struct({
+    menu: Schema.NullOr(OpenMenu),
+    folded: Schema.Boolean,
+    saved: SaveState,
+    dialog: Schema.NullOr(GroupDialog),
+  }),
+  message: Message,
+  events: Events,
+  restore: false,
+  queries: {
+    fleet: fleetQuery,
+    preferences: { query: CurrentPreferences, args: () => ({}) },
+  },
+})
+  .make({
+    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), dialog: null }),
+    update: {
+      ChoseGroup: ($, { selection }) =>
+        $.run(narrow($.props.route, { group: selection ?? undefined })),
+      Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
+      RequestedSearch: ($) =>
+        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
+          HtmlCommand.select(searchRef, () => Component.noop),
+        ),
+      ClearedSearch: ($) =>
+        $.run(
+          narrow($.props.route, { q: undefined }),
+          HtmlCommand.focus(searchRef, () => Component.noop),
+        ),
+      Filtered: ($, { filters }) =>
+        $.run(narrow($.props.route, { filters: filters.length > 0 ? filters : undefined })),
+      ShowedAll: ($) =>
+        $.run(
+          narrow($.props.route, { group: undefined, q: undefined, filters: undefined }),
+          HtmlCommand.focus(searchRef, () => Component.noop),
+        ),
+      ToggledMenu: ($, { menu, open }) =>
+        $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
+      ChangedView: ($, { view }) => {
+        const { grouped } = savedView($.queries.preferences);
+
+        return $.evolve({ saved: SaveState.Idle() }).run(
+          Command.map(SavePreference.make({ patch: { projects: view } }), (state) =>
+            Message.FinishedSave({ state }),
+          ),
+          ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
+        );
+      },
+      FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+      Folded: ($, { folded }) => $.evolve({ folded }),
+      OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
+      ClosedDialog: ($) => $.evolve({ dialog: null }),
+      ReturnedToToolbar: ($) =>
+        $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
+      RequestedProject: ($, { groupId }) =>
+        $.emit(Events.Opened({ page: Page.Create({ groupId }) })),
+    },
+    subscriptions: ({ props }) => [
+      props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+    ],
+    view: (h, { menu, folded, saved, dialog }) => {
+      const { route, snapshot, blocked } = h.props;
+
+      if (snapshot === null) {
+        return h.div();
+      }
+
+      const { groups } = snapshot.directory;
+
+      const manageGroups = Message.OpenedDialog({
+        dialog: managingGroups({ hasGroups: groups.length > 0 }),
+      });
+
+      const dialogs = GroupDialogs(h, {
+        dialog,
+        kind: "project",
+        groups,
+        members: groupedProjects(snapshot),
+        finished: Message.ReturnedToToolbar(),
+        closedEditor: Message.ClosedDialog(),
+      });
+
+      if (snapshot.projects.length === 0) {
+        return h.div
+          .class("flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-sm")
+          .children(
+            firstProject(h, { blocked, onCreate: Message.RequestedProject({ groupId: null }) }),
+            groups.length > 0 &&
+              Button(h, { tone: "quiet", onPress: manageGroups })
+                .ref(manageGroupsRef)
+                .children("Manage groups"),
+            dialogs,
+          );
+      }
+
+      const view = savedView(h.queries.preferences);
+      const fleet = currentFleet(h.queries.fleet);
+      const projects = describeProjects(snapshot, fleet);
+      const several = projects.length > 1;
+      const search = (several && route.search.q) || "";
+      const filters = (several && route.search.filters) || [];
+
+      const choices = groupChoices(groups, projects, {
+        hideEmptyGroups: view.hideEmptyGroups,
+        others: "Other projects",
+      });
+
+      const chosenGroup = choices.find(
+        ({ selection }) => selection !== null && selection === route.search.group,
+      );
+
+      const selection = chosenGroup?.selection ?? null;
+      const groupId = groups.find(({ id }) => id === selection)?.id ?? null;
+      const sections = projectSections(snapshot, projects, { selection, search, filters, view });
+      const found = sections.reduce((sum, { items }) => sum + items.length, 0);
+      const counted = fleet !== null || filters.length === 0;
+      const narrowed = search.trim() !== "" || filters.length > 0;
+      const changeView = (next: ProjectsView) => Message.ChangedView({ view: next });
+
+      const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
+        Message.ToggledMenu({ menu: name, open });
+
+      return h.div
+        .class("mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8")
+        .children(
+          OverviewToolbar(h, {
+            kind: "project",
+            groups: {
+              choices,
+              saved: groups.length > 0,
+              selection,
+              folded,
+              onFold: (value) => Message.Folded({ folded: value }),
+              onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
+              onManage: manageGroups,
+            },
+            search: {
+              inputRef: searchRef,
+              value: search,
+              onSearch: (text) => Message.Searched({ search: text }),
+              onClear: Message.ClearedSearch(),
+            },
+            filter: {
+              legend: "Show projects with",
+              filters: ProjectFilter.literals.map((value) => ({
+                value,
+                label: filterLabels[value],
+                count: projects.filter((item) => passesFilter(item, value)).length,
+              })),
+              active: filters,
+              open: menu === "filter",
+              onOpenChange: toggleMenu("filter"),
+              onChange: (next) => Message.Filtered({ filters: next }),
+            },
+            view: {
+              view,
+              defaultView: defaultProjectsView,
+              columns: overviewColumns,
+              open: menu === "view",
+              onOpenChange: toggleMenu("view"),
+              onChange: changeView,
+            },
+            several,
+            add: h.button
+              .attr("type", "button")
+              .disabled(blocked)
+              .class(addButtonClass)
+              .on("click", Message.RequestedProject({ groupId }))
+              .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Create project")),
+          }),
+          h.p
+            .attr("role", "status")
+            .class("sr-only")
+            .children(counted && narrowed && `${plural(found, "project")} found`),
+          saved._tag === "Failed" &&
+            h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
+          h.div.class("@container space-y-5").children(
+            sections.map((section) =>
+              OverviewTable(h, {
+                kind: "project",
+                section,
+                title:
+                  section.group?.name ??
+                  chosenGroup?.label ??
+                  (view.grouped && choices.length > 0 ? "Other projects" : "Projects"),
+                columns: overviewColumns.filter(
+                  ({ column }) => !view.hiddenColumns.includes(column),
+                ),
+                sort: view.sort,
+                defaultSort: defaultProjectsView.sort,
+                row: (item) => projectRow(h, item, view),
+                onSort: (sort) => changeView({ ...view, sort }),
+                onChooseMembers: (group) =>
+                  Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+              }),
+            ),
+            counted &&
+              sections.length === 0 &&
+              h.div
+                .class(
+                  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                )
+                .children(
+                  "No projects match.",
+                  Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
+                ),
+          ),
+          dialogs,
+        );
+    },
+  })
+  .pipe(Component.provide(SavePreference.layer));

@@ -1,8 +1,10 @@
 import { Option, Predicate, Schema, SchemaGetter } from "effect";
 import { Route } from "effect/ui";
 
-import { ChosenGroup, MachineFilter } from "#/features/fleet/fleetView.ts";
+import { MachineFilter } from "#/features/fleet/fleetView.ts";
 import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
+import { ChosenGroup } from "#/features/overview/overviewSections.ts";
+import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { BodyWindow, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -60,10 +62,14 @@ export const AppRoute = Route.union({
   }),
   Projects: Route.make("/projects", {
     search: {
-      project: Schema.optionalKey(ProjectId),
-      view: Schema.optionalKey(Schema.Literals(["sessions", "sources"])),
-      ...sessions,
+      group: Schema.optionalKey(ChosenGroup),
+      q: Schema.optionalKey(searchText),
+      filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ProjectFilter))),
     },
+  }),
+  Project: Route.make("/projects/:projectId", {
+    params: { projectId: ProjectId },
+    search: { view: Schema.optionalKey(Schema.Literals(["sessions", "sources"])), ...sessions },
   }),
   History: Route.make("/history", {
     search: { view: Schema.optionalKey(Schema.Literal("sources")), ...sessions },
@@ -122,6 +128,7 @@ export const titles = {
   Login: "Sign in",
   History: "History",
   Projects: "Projects",
+  Project: "Project",
   Settings: "Settings",
   Cleanup: "Cleanup",
   NotFound: "Page not found",

@@ -7,7 +7,7 @@ import { gitHost, logoPaths } from "#/ui/gitHost.ts";
 import { repositoryTarget, serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
 import { Page, Edit, Snapshot, action, subtle } from "./directoryModel.ts";
-import { visibleSpaces, referenceContext } from "./projectLabels.ts";
+import { visibleSpaces, referenceContext, repositoryTitle } from "./projectLabels.ts";
 import { draft, serviceKind } from "./referenceDraft.ts";
 
 import type {
@@ -141,11 +141,7 @@ function repositoryRow(h: Html.H<Message>, model: Model, link: ProjectLink) {
     ? gitHost({ _tag: "Remote", host: remote.host, path: remote.path }, "exact")
     : null;
 
-  const title =
-    link.title ||
-    remote?.path.split("/").at(-1) ||
-    link.copies[0]?.path.split("/").at(-1) ||
-    "Local repository";
+  const title = repositoryTitle(link);
 
   const count = link.copies.length;
 

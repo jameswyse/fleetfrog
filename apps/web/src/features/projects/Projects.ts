@@ -1,7 +1,9 @@
 import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component } from "effect/ui";
+import { Component, Head } from "effect/ui";
 import { Html } from "effect/ui/html";
+
+import { AppRoute } from "#/app/routes.ts";
 
 import { History } from "../history/History.ts";
 import {
@@ -12,8 +14,8 @@ import {
   action,
   closed,
   locked,
+  opensDialog,
   acceptsFeedback,
-  type ShownModel,
   type Snapshot,
 } from "./directoryModel.ts";
 import { projectChildren } from "./projectChildren.ts";
@@ -24,30 +26,29 @@ import {
   nextLink,
   projectChange,
   rejection,
-  revealProject,
   saved,
 } from "./projectEdits.ts";
 import { projectGroupCommands } from "./projectGroupCommands.ts";
 import { focusProject } from "./projectPanel.ts";
 import {
   hasProject,
+  leaveProject,
   namedProject,
   openProject,
   openSessions,
+  overviewRoute,
   ProjectsRoute,
-  sessionsProject,
-  shownProject,
+  sessionsRoute,
 } from "./projectSelection.ts";
 import { focusHeading, focusStatus, projectView } from "./projectView.ts";
 
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
-const initial: Model = {
+const initial = {
   ...closed,
   returning: false,
   visit: 0,
   managing: false,
-  reveal: null,
 };
 
 const forgottenEdit =
@@ -68,7 +69,7 @@ function needsProject(page: Page) {
 }
 
 function focusesItself(page: Page) {
-  return page._tag === "Details" || page._tag === "Repository";
+  return opensDialog(page) || page._tag === "Repository";
 }
 
 function changedElsewhere({ page }: Model, command: ProjectCommand, projectId: string | null) {
@@ -79,32 +80,18 @@ function showsElsewhere({ target }: Model, projectId: string | null) {
   return target !== null && target !== projectId;
 }
 
-function shownModel(model: Model, projectId: string | null): ShownModel {
-  return {
-    ...model,
-    projectId,
-    page: showsElsewhere(model, projectId) ? Page.Browse() : model.page,
-  };
+function focusPage(route: ProjectsRoute) {
+  return route._tag === "Projects" ? focusHeading : focusProject;
 }
 
-function nameShownProject(
-  route: ProjectsRoute,
-  snapshot: Snapshot | null,
-  model: Pick<Model, "page" | "edit">,
-) {
-  const projectId = shownProject(route, snapshot);
+const afterRemoval = { ...closed, managing: false, returning: false };
 
-  return snapshot === null ||
-    projectId === namedProject(route) ||
-    sessionsProject(route) !== null ||
-    model.page._tag === "Create" ||
-    model.edit._tag === "Saving"
-    ? []
-    : openProject(route, projectId, "replace");
+function deletedHere({ page, target }: Model, route: ProjectsRoute) {
+  return page._tag === "Delete" && namedProject(route) === target;
 }
 
-function afterRemoval(model: Model) {
-  return { ...closed, managing: false, returning: false, reveal: revealProject(model) };
+function leaveRemoved(model: Model, route: ProjectsRoute) {
+  return deletedHere(model, route) ? leaveProject(model.overview) : focusPage(route);
 }
 
 export const Projects = Html.component({
@@ -117,7 +104,7 @@ export const Projects = Html.component({
     projects: {
       query: LiveProjects,
       args: ({ model, props }) =>
-        sessionsProject(props.route) !== null || model.edit._tag === "Denied"
+        sessionsRoute(props.route) !== null || model.edit._tag === "Denied"
           ? undefined
           : {
               owner: props.owner,
@@ -127,14 +114,15 @@ export const Projects = Html.component({
     },
   },
 
-  children: ({ model, props, queries }) => {
-    const snapshot = snapshotOf(queries.projects);
-
-    return projectChildren({ ...model, projectId: shownProject(props.route, snapshot) }, snapshot);
-  },
+  children: ({ model, props: { route }, queries }) =>
+    projectChildren(model, route, snapshotOf(queries.projects)),
 })
   .make({
-    init: ($) => $.set(initial).run(focusHeading),
+    init: ($) =>
+      $.set({
+        ...initial,
+        overview: overviewRoute({ overview: AppRoute.Projects() }, $.props.route),
+      }).run(focusHeading),
     onPropsChange: ({ route }, previous) =>
       Equal.equals(route, previous.route)
         ? undefined
@@ -144,9 +132,8 @@ export const Projects = Html.component({
         const { route } = $.props;
         const { model } = $;
         const named = namedProject(route);
-        const before = namedProject(previous);
-        const moved = named !== before;
-        const returned = sessionsProject(previous) !== null && sessionsProject(route) === null;
+        const moved = named !== namedProject(previous);
+        const returned = sessionsRoute(previous) !== null && sessionsRoute(route) === null;
 
         const unconfirmedElsewhere =
           model.edit._tag === "Retryable" &&
@@ -154,6 +141,7 @@ export const Projects = Html.component({
 
         const next = {
           ...model,
+          overview: overviewRoute(model, previous),
           ...(moved && { managing: false }),
           ...(unconfirmedElsewhere && { ...closed, edit: Edit.Problem({ text: forgottenEdit }) }),
           ...(moved &&
@@ -167,30 +155,25 @@ export const Projects = Html.component({
         const focus = returned
           ? [focusHeading]
           : moved &&
-              named !== null &&
-              (before !== null || next.target === named) &&
-              sessionsProject(route) === null &&
-              !focusesItself(next.page)
-            ? [focusProject]
+              sessionsRoute(route) === null &&
+              (!focusesItself(next.page) || showsElsewhere(next, named))
+            ? [focusPage(route)]
             : [];
 
-        return $.set(next).run(
-          ...focus,
-          ...nameShownProject(route, snapshotOf($.queries.projects), next),
-        );
+        return $.set(next).run(...focus);
       },
       OpenedHistory: ($) => {
-        const { route } = $.props;
-        const projectId = shownProject(route, snapshotOf($.queries.projects));
+        const projectId = namedProject($.props.route);
 
-        return projectId !== null ? $.run(openSessions(route, projectId)) : $.model;
+        return projectId === null ? $.model : $.run(openSessions(projectId));
       },
-      ClosedHistory: ($) =>
-        $.run(...openProject($.props.route, namedProject($.props.route), "push")),
+      ClosedHistory: ($) => {
+        const projectId = namedProject($.props.route);
 
+        return projectId === null ? $.model : $.run(openProject(projectId));
+      },
       Opened: ($, { page, projectId }) => {
-        const { route } = $.props;
-        const current = shownProject(route, snapshotOf($.queries.projects));
+        const current = namedProject($.props.route);
         const chosen = projectId ?? current;
 
         const next = $.evolve({
@@ -200,20 +183,16 @@ export const Projects = Html.component({
           managing: page._tag === "Browse" ? false : $.model.managing,
         });
 
-        return chosen !== current
-          ? next.run(...openProject(route, chosen, "push"))
+        return chosen !== null && chosen !== current
+          ? next.run(openProject(chosen))
           : focusesItself(page)
             ? next
             : next.run(focusProject);
       },
       Cancelled: ($) => {
-        const { route } = $.props;
-        const snapshot = snapshotOf($.queries.projects);
+        const next = $.evolve(closed);
 
-        return $.evolve(closed).run(
-          snapshot ? focusProject : focusStatus,
-          ...nameShownProject(route, snapshot, closed),
-        );
+        return $.props.route._tag === "Project" ? next.run(focusProject) : next;
       },
       ToggledManagement: ($) =>
         $.evolve({ ...closed, managing: !$.model.managing }).run(focusProject),
@@ -320,7 +299,7 @@ export const Projects = Html.component({
             edit: progress,
             managing: false,
             returning: false,
-          }).run(...openProject(route, projectId, "push"));
+          }).run(openProject(projectId));
         }
 
         const named = namedProject(route);
@@ -331,33 +310,28 @@ export const Projects = Html.component({
         );
 
         if (removed && page._tag !== "Create" && edit._tag !== "Saving") {
-          return $.evolve(afterRemoval($.model)).run(
-            ...(named !== null && !hasProject(snapshot, named) ? [focusProject] : []),
-            ...nameShownProject(route, snapshot, closed),
-          );
+          return deletedHere($.model, route)
+            ? $.evolve(afterRemoval).run(leaveProject($.model.overview))
+            : $.evolve(afterRemoval);
         }
 
-        const next = { edit: progress, page };
-
-        return $.evolve({ returning: false, edit: progress }).run(
-          ...nameShownProject(route, snapshot, next),
-        );
+        return $.evolve({ returning: false, edit: progress });
       },
       FailedDirectory: ($, { error, receipt }) => {
         const { route } = $.props;
         const { page } = $.model;
-        const shown = shownProject(route, snapshotOf($.queries.projects));
 
         if (error._tag === "Denied") {
           return {
             ...initial,
+            overview: $.model.overview,
             edit: Edit.Denied({
               saved: receipt ? (page._tag === "Create" ? "Created" : "Renamed") : null,
             }),
           };
         }
 
-        return showsElsewhere($.model, shown)
+        return showsElsewhere($.model, namedProject(route))
           ? $.evolve({
               ...closed,
               visit: $.model.visit + 1,
@@ -366,11 +340,9 @@ export const Projects = Html.component({
           : $.evolve(directoryFailure($.model, error, receipt)).run(focusStatus);
       },
       SavedDirectory: ($, { revision, receipt }) => {
-        const { route } = $.props;
         const creating = $.model.page._tag === "Create";
         const current = snapshotOf($.queries.projects);
         const visit = $.model.visit + 1;
-        const reveal = revealProject($.model);
 
         if (
           receipt &&
@@ -381,7 +353,6 @@ export const Projects = Html.component({
           return $.evolve({
             ...closed,
             visit,
-            reveal,
             page: creating ? $.model.page : Page.Browse(),
             edit: Edit.Waiting({ receipt, directoryRevision: revision }),
           }).run(creating ? focusStatus : focusProject);
@@ -392,13 +363,12 @@ export const Projects = Html.component({
         return $.evolve({
           ...closed,
           visit,
-          reveal,
           target: created,
           edit:
             current && current.directory.revision >= revision
               ? Edit.Saved()
               : Edit.Arranged({ revision }),
-        }).run(...(created === null ? [focusProject] : openProject(route, created, "push")));
+        }).run(created === null ? focusPage($.props.route) : openProject(created));
       },
       Committed: ($, { receipt }) => {
         const { route } = $.props;
@@ -407,37 +377,28 @@ export const Projects = Html.component({
         const snapshot = snapshotOf($.queries.projects);
 
         if (!creating && snapshot && !hasProject(snapshot, receipt.projectId)) {
-          return $.evolve(afterRemoval($.model)).run(
-            focusProject,
-            ...nameShownProject(route, snapshot, closed),
-          );
+          return $.evolve(afterRemoval).run(leaveRemoved($.model, route));
         }
 
         if (receipt.status === "Unchanged" && pending?._tag !== "Links") {
           return $.evolve({
-            ...(showsElsewhere($.model, shownProject(route, snapshot)) && closed),
+            ...(showsElsewhere($.model, namedProject(route)) && closed),
             edit: Edit.Unchanged(),
           }).run(focusStatus);
         }
 
         const edit = saved(snapshot, receipt);
 
-        const reveal =
-          creating || page._tag === "Details" || page._tag === "Delete"
-            ? revealProject($.model)
-            : $.model.reveal;
-
         if (page._tag === "Delete" || (creating && edit._tag === "Waiting")) {
-          return $.evolve({ edit, reveal, managing: false }).run(focusStatus);
+          return $.evolve({ edit, managing: false }).run(focusStatus);
         }
 
         return $.evolve({
           ...closed,
           target: creating ? receipt.projectId : null,
           edit,
-          reveal,
           managing: !creating && $.model.managing,
-        }).run(...(creating ? openProject(route, receipt.projectId, "push") : [focusProject]));
+        }).run(creating ? openProject(receipt.projectId) : focusProject);
       },
       Failed: ($, { _tag, error, ...write }) => {
         const { route } = $.props;
@@ -446,7 +407,7 @@ export const Projects = Html.component({
         const edit = rejection(write, error);
 
         if (edit._tag === "Denied") {
-          return { ...initial, edit };
+          return { ...initial, overview: $.model.overview, edit };
         }
 
         if (
@@ -454,10 +415,7 @@ export const Projects = Html.component({
           snapshot &&
           !hasProject(snapshot, command.projectId)
         ) {
-          return $.evolve(afterRemoval($.model)).run(
-            focusProject,
-            ...nameShownProject(route, snapshot, closed),
-          );
+          return $.evolve(afterRemoval).run(leaveRemoved($.model, route));
         }
 
         if (changedElsewhere($.model, command, namedProject(route))) {
@@ -473,22 +431,35 @@ export const Projects = Html.component({
           return $.evolve({ ...closed, edit: Edit.PartialLinks() }).run(focusStatus);
         }
 
-        return $.evolve({ edit }).run(
-          command._tag === "Delete" && edit._tag === "Conflict" ? focusProject : focusStatus,
-        );
+        return $.evolve({ edit }).run(focusStatus);
       },
+    },
+    head: ({ props, queries }) => {
+      const projectId = namedProject(props.route);
+
+      const project = snapshotOf(queries.projects)?.projects.find(
+        (item) => item.projectId === projectId,
+      );
+
+      return project === undefined ? [] : [Head.title(project.name + " · FleetFrog")];
     },
     view: (h, model) => {
       const { owner, route } = h.props;
-      const project = sessionsProject(route);
+      const sessions = sessionsRoute(route);
 
-      if (project === null) {
+      if (sessions === null) {
+        const projectId = namedProject(route);
+
         return projectView(
           h,
-          shownModel(model, shownProject(route, snapshotOf(h.queries.projects))),
-          model.returning ? AsyncResult.initial(true) : h.queries.projects,
+          showsElsewhere(model, projectId) ? { ...model, page: Page.Browse() } : model,
           {
-            list: h.children.list(),
+            projectId,
+            result: model.returning ? AsyncResult.initial(true) : h.queries.projects,
+          },
+          {
+            overview: h.children.overview(),
+            sidebar: h.children.sidebar(),
             links: h.children.links(),
             editor:
               h.children.details() ??
@@ -505,8 +476,8 @@ export const Projects = Html.component({
         .children("Back to project");
 
       return History(h, {
-        key: project,
-        props: { owner, route },
+        key: sessions.params.projectId,
+        props: { owner, route: sessions },
         slots: { back },
         fallback: () =>
           h.div

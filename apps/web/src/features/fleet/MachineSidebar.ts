@@ -1,21 +1,20 @@
-import { Effect, Schema, Stream } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, Mount, UiSchema } from "effect/ui";
+import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { ArrowLeft, ChevronDown, TriangleAlert } from "lucide";
+import { TriangleAlert } from "lucide";
 
 import { AppRoute, MachineTab } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
-import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
-import { groupIcon } from "../groups/groupIcon.ts";
+import { ungrouped } from "../overview/overviewSections.ts";
+import { OverviewSidebar, SidebarGroup } from "../overview/OverviewSidebar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { describeFleet, fleetSections } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
@@ -29,39 +28,12 @@ const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
   RequestedSearch: {},
   ClearedSearch: {},
-  ToggledGroup: { id: MachineGroupId },
+  ToggledGroup: { id: Schema.String },
   ToggledList: {},
   ChoseMachine: {},
   OpenedMachine: {},
 });
 type Message = typeof Message.Type;
-
-const revealOpenMachine = Mount.make(
-  "RevealOpenMachine",
-  {
-    args: {
-      machineId: Schema.NullOr(MachineId),
-      loaded: Schema.Boolean,
-      listed: Schema.Boolean,
-      searching: Schema.Boolean,
-    },
-  },
-  (list: HTMLElement, _args, changes) =>
-    changes.pipe(
-      Stream.filter(({ searching }) => !searching),
-      Stream.runForEach(() =>
-        Effect.sync(() => {
-          const row = list.querySelector("[aria-current=page]")?.getBoundingClientRect();
-          const area = list.getBoundingClientRect();
-
-          if (row && (row.top < area.top || row.bottom > area.bottom)) {
-            list.scrollTop += row.top - area.top - (area.height - row.height) / 2;
-          }
-        }),
-      ),
-      Effect.as(Component.noop),
-    ),
-);
 
 const searchRef = Html.ref("Sidebar search", "input");
 
@@ -160,7 +132,7 @@ export const MachineSidebar = Html.component({
   }),
   model: Schema.Struct({
     search: Schema.String,
-    folded: Schema.Array(MachineGroupId),
+    folded: Schema.Array(Schema.String),
     listed: Schema.Boolean,
   }),
   message: Message,
@@ -194,7 +166,7 @@ export const MachineSidebar = Html.component({
       );
 
       return $.evolve({
-        folded: (folded) => folded.filter((id) => id !== opened?.groupId),
+        folded: (folded) => folded.filter((id) => id !== (opened?.groupId ?? ungrouped)),
       });
     },
   },
@@ -215,108 +187,61 @@ export const MachineSidebar = Html.component({
             selection: null,
             search,
             filters: [],
-            sort: view.sort,
-            grouped: view.grouped,
-            hideEmptyGroups: true,
+            view: { ...view, hideEmptyGroups: true },
           });
 
-    const list = (machines: FleetSection["machines"]) =>
+    const rows = (machines: FleetSection["items"]) =>
       machines.map((described) =>
         machineLink(h, described, { current: described.machine.id === machineId, tab }),
       );
 
-    return h.nav.attr("aria-label", "Machines").children(
-      h.div.class(sidebarList.toolbar).children(
-        h.a
-          .attrs({
-            href: h.props.overviewUrl,
-            "aria-label": "All machines",
-            title: "All machines",
-          })
-          .class(
-            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
-          )
-          .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
-        SearchBox(h, {
-          inputRef: searchRef,
-          label: "Search machines",
-          placeholder: "Search",
-          value: search,
-          className: "min-w-0 flex-1",
-          onSearch: (text) => Message.Searched({ search: text }),
-          onClear: Message.ClearedSearch(),
-        }),
-        h.button
-          .attrs({
-            type: "button",
-            "aria-label": "Machine list",
-            "aria-expanded": listed ? "true" : "false",
-          })
-          .on("click", Message.ToggledList())
-          .class(
-            "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink md:hidden",
-          )
-          .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
-      ),
-      h.div
-        .class(
-          "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-11.3rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
-            sidebarList.scroller +
-            " " +
-            (listed ? "" : "max-md:hidden"),
-        )
-        .onMount(revealOpenMachine({ machineId, loaded: fleet !== null, listed, searching }))
-        .children(
-          h.p
-            .attr("role", "status")
-            .class("px-4 py-6 text-center text-ink-muted empty:sr-only empty:p-0")
-            .children(searching && sections.length === 0 && "No machines match."),
-          sections.map(({ group, machines }) => {
-            if (group === null) {
-              return h.ul
-                .key("other")
-                .class(sidebarList.ungrouped + " " + sidebarList.rows)
-                .children(list(machines));
-            }
+    const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
 
-            const open = searching || !folded.includes(group.id);
-            const full = machines.filter(({ diskNearlyFull }) => diskNearlyFull).length;
-            const listId = "sidebar-group-" + group.id;
+    return OverviewSidebar(h, {
+      kind: "machine",
+      overviewUrl: h.props.overviewUrl,
+      current: machineId,
+      loaded: fleet !== null,
+      listed,
+      search,
+      searchRef,
+      onSearch: (text) => Message.Searched({ search: text }),
+      onClearSearch: Message.ClearedSearch(),
+      onToggleList: Message.ToggledList(),
+      sections: sections.map(({ group, items }) => {
+        if (!grouped) {
+          return h.ul
+            .key("all")
+            .class(sidebarList.ungrouped + " " + sidebarList.rows)
+            .children(rows(items));
+        }
 
-            return h.div
-              .key(group.id)
-              .class(sidebarList.group)
-              .attr("data-color", group.color ?? "none")
-              .children(
-                h.button
-                  .attrs({
-                    type: "button",
-                    "aria-expanded": open ? "true" : "false",
-                    "aria-controls": open ? listId : undefined,
-                  })
-                  .on("click", Message.ToggledGroup({ id: group.id }))
-                  .class(sidebarList.heading)
+        const id = group?.id ?? ungrouped;
+
+        return h.div
+          .key(id)
+          .class(group ? sidebarList.group : sidebarList.ungrouped)
+          .attr("data-color", group?.color ?? "none")
+          .children(
+            SidebarGroup(h, {
+              kind: "machine",
+              group,
+              count: items.length,
+              folded: folded.includes(id),
+              searching,
+              foldedNote:
+                items.some(({ diskNearlyFull }) => diskNearlyFull) &&
+                h.span
+                  .class("text-danger")
                   .children(
-                    groupIcon(h, group, "size-4"),
-                    h.span
-                      .class("shared-element min-w-0 truncate")
-                      .onMount(sharedElement({ name: "machines-" + group.id }))
-                      .children(group.name),
-                    !open &&
-                      full > 0 &&
-                      h.span
-                        .class("text-danger")
-                        .children(
-                          Icon(h, TriangleAlert, "size-3.75"),
-                          h.span.class("sr-only").children("Has a disk that is nearly full"),
-                        ),
-                    h.span.class(sidebarList.headingCount).children(String(machines.length)),
-                    Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
+                    Icon(h, TriangleAlert, "size-3.75"),
+                    h.span.class("sr-only").children("Has a disk that is nearly full"),
                   ),
-                open && h.ul.attr("id", listId).class(sidebarList.rows).children(list(machines)),
-              );
-          }),
-        ),
-    );
+              rows: rows(items),
+              onToggle: Message.ToggledGroup({ id }),
+            }),
+          );
+      }),
+    });
   },
 });

@@ -1,6 +1,6 @@
 import { expect } from "e2e";
 
-import { button, createProject, linkRepository, showProjectList, testOwner } from "./testOwner.ts";
+import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
 
 testOwner(
   "[deterministic] Projects links an inventory repository and shows both machines' copies",
@@ -31,11 +31,15 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
+    await link(screen, "All projects").click();
     await createProject(screen, "Garden");
+    await browser.back();
+    await expect(screen.getByRole("link", { name: /^Orchard/ })).toBeVisible();
     await browser.back();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
     await browser.reload();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await browser.forward();
     await browser.forward();
     await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();
   },
@@ -46,11 +50,12 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Sapling");
-    await showProjectList(screen);
+    await link(screen, "All projects").click();
     await button(screen, "New group").click();
     await screen.getByRole("textbox", { name: "Name", exact: true }).fill("Garden");
     await button(screen, "Create group").click();
     await expect(button(screen, "Manage groups")).toBeVisible();
+    await screen.getByRole("link", { name: /^Sapling/ }).click();
     await button(screen, "Edit project").click();
     await screen.getByRole("textbox", { name: "Project name" }).fill("Orchard");
     await screen.getByRole("combobox", { name: "Group" }).selectOption({ label: "Garden" });
@@ -63,16 +68,17 @@ testOwner(
     await expect(screen.getByText("Changes saved.", { exact: true })).toBeVisible();
     await browser.reload();
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
-    await showProjectList(screen);
-    await expect(button(screen, "Orchard")).toBeVisible();
-    await button(screen, "Garden").click();
-    await expect(button(screen, "Orchard")).toBeHidden();
+    await expect(link(screen, "Orchard")).toBeVisible();
+    await screen.getByRole("button", { name: /^Garden/ }).click();
+    await expect(link(screen, "Orchard")).toBeHidden();
     await button(screen, "Edit project").click();
     await icons.click();
     await expect(leaf).toBeChecked();
     await button(screen, "Delete project").click();
-    await expect(screen.getByRole("heading", { name: "Delete project?" })).toBeVisible();
-    await button(screen, "Delete project").click();
+    await screen
+      .getByRole("dialog", { name: "Delete project?" })
+      .getByRole("button", { name: "Delete project", exact: true })
+      .click();
     const empty = screen.getByRole("heading", { name: "Create your first project" });
     await expect(empty).toBeVisible();
     await browser.reload();
@@ -83,14 +89,14 @@ testOwner(
 testOwner(
   "[deterministic] Projects explains a refused stale rename and keeps the newer name",
   async ({ fleet, browser, screen }) => {
-    const projects = `${fleet.url}/projects`;
-    await browser.goto(projects);
+    await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
+    const project = await browser.url();
     await button(screen, "Edit project").click();
     const name = screen.getByRole("textbox", { name: "Project name" });
     await name.fill("Stale draft");
     const tab = await browser.newTab();
-    await browser.goto(projects);
+    await browser.goto(project);
     await button(screen, "Edit project").click();
     await name.fill("Market");
     await button(screen, "Save changes").click();
@@ -133,20 +139,21 @@ testOwner(
     await browser.goto(projects);
     await createProject(screen, "Orchard");
     await observer.activate();
-    await showProjectList(screen);
-    await expect(button(screen, "Orchard")).toBeVisible();
+    await expect(screen.getByRole("link", { name: /^Orchard/ })).toBeVisible();
     await editor.activate();
     await button(screen, "Edit project").click();
     await screen.getByRole("textbox", { name: "Project name" }).fill("Garden");
     await button(screen, "Save changes").click();
     await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();
     await observer.activate();
-    await expect(button(screen, "Garden")).toBeVisible();
+    await expect(screen.getByRole("link", { name: /^Garden/ })).toBeVisible();
     await editor.activate();
     await button(screen, "Edit project").click();
     await button(screen, "Delete project").click();
-    await expect(screen.getByRole("heading", { name: "Delete project?" })).toBeVisible();
-    await button(screen, "Delete project").click();
+    await screen
+      .getByRole("dialog", { name: "Delete project?" })
+      .getByRole("button", { name: "Delete project", exact: true })
+      .click();
     await expect(empty).toBeVisible();
     await observer.activate();
     await expect(empty).toBeVisible();
@@ -157,9 +164,10 @@ testOwner(
 testOwner(
   "[deterministic] switching accounts in another tab hides private projects and reloads the same URL",
   async ({ fleet, browser, screen }) => {
-    const projects = `${fleet.url}/projects#content`;
-    await browser.goto(projects);
+    await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
+    const project = `${await browser.url()}#content`;
+    await browser.goto(project);
     const other = await browser.newTab();
     await browser.goto(`${fleet.url}/settings/authentication/users`);
     await button(screen, "Add user").click();
@@ -182,8 +190,12 @@ testOwner(
     await expect(screen.getByRole("alert")).toContainText("Your session changed");
     await expect(screen.getByRole("heading", { name: "Orchard" })).toBeHidden();
     await button(screen, "Reload dashboard").press("Enter");
+    await expect(
+      screen.getByRole("heading", { name: "This project isn't in your list" }),
+    ).toBeVisible();
+    expect(await browser.url()).toBe(project);
+    await link(screen, "All projects").click();
     await expect(screen.getByRole("heading", { name: "Create your first project" })).toBeVisible();
-    expect(await browser.url()).toBe(projects);
     await createProject(screen, "Garden");
     await browser.reload();
     await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();

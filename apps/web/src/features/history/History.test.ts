@@ -53,7 +53,10 @@ const props = { owner: "tester", route: AppRoute.History() };
 
 const projectSessions = {
   owner: "tester",
-  route: AppRoute.Projects({ search: { project, view: "sessions", list: project } }),
+  route: AppRoute.Project({
+    params: { projectId: project },
+    search: { view: "sessions", list: project },
+  }),
 };
 
 function settleFocus(scene: HtmlScene.Steps<typeof History>) {

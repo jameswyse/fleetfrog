@@ -2,6 +2,7 @@ import { DateTime } from "effect";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import {
   checkoutWith,
@@ -9,10 +10,12 @@ import {
   mainGit,
   repository,
 } from "../actions/testActionTargets.ts";
-import { describeFleet, fleetSections, groupChoices, ungrouped } from "./fleetView.ts";
+import { groupChoices, ungrouped } from "../overview/overviewSections.ts";
+import { describeFleet, fleetSections } from "./fleetView.ts";
 import { cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 const usage: NonNullable<Machine["usage"]> = {
   cpuUsedShare: 0.2,
@@ -30,24 +33,21 @@ const named = (index: number, customName: string, rest: Partial<Machine> = {}): 
   ...rest,
 });
 
-const everything = {
-  selection: null,
-  search: "",
-  filters: [],
-  sort: null,
-  grouped: true,
-  hideEmptyGroups: false,
-} as const;
+const everything = { selection: null, search: "", filters: [] } as const;
 
 function shown(
   machines: ReadonlyArray<Machine>,
-  options: Partial<Parameters<typeof fleetSections>[2]> = {},
+  options: Partial<Parameters<typeof fleetSections>[2]> & Partial<FleetView> = {},
 ) {
+  const { selection, search, filters, ...view } = { ...everything, ...options };
   const value: Fleet = { ...fleet, groups: [cloud, homelab], machines };
 
-  return fleetSections(value, describeFleet(value), { ...everything, ...options }).map(
-    ({ group, machines: found }) => [group?.name ?? null, found.map(({ name }) => name)],
-  );
+  return fleetSections(value, describeFleet(value), {
+    selection,
+    search,
+    filters,
+    view: { ...defaultFleetView, ...view },
+  }).map(({ group, items: found }) => [group?.name ?? null, found.map(({ name }) => name)]);
 }
 
 const nas = named(1, "nas", { groupId: homelab.id });
@@ -120,9 +120,10 @@ test("the choice for machines without a group appears only when there are some",
   const labels = (machines: ReadonlyArray<Machine>) => {
     const value = { ...fleet, groups: [homelab], machines };
 
-    return groupChoices(value, describeFleet(value), { hideEmptyGroups: false }).map(
-      ({ label, count }) => [label, count],
-    );
+    return groupChoices(value.groups, describeFleet(value), {
+      hideEmptyGroups: false,
+      others: "Other machines",
+    }).map(({ label, count }) => [label, count]);
   };
 
   assert.deepEqual(labels([nas]), [

@@ -1,53 +1,35 @@
-import { Effect, Equal, Schema } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { Layers } from "lucide";
+import { Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
-import { SearchBox } from "#/ui/SearchBox.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { watchOverflow } from "#/ui/watchOverflow.ts";
 import {
   defaultFleetView,
   FleetView,
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
-import { Group } from "../groups/groupCommands.ts";
-import { GroupEditor } from "../groups/GroupEditor.ts";
-import { ManageGroups } from "../groups/ManageGroups.ts";
-import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
-import { save, SaveState } from "../settings/SaveState.ts";
+import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
+import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
+import { OverviewTable } from "../overview/OverviewTable.ts";
+import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { SaveState } from "../settings/SaveState.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
-import {
-  addMachineLink,
-  FilterMenu,
-  GroupChoices,
-  manageGroupsRef,
-  ViewMenu,
-} from "./fleetToolbar.ts";
-import {
-  ChosenGroup,
-  describeFleet,
-  fleetSections,
-  groupChoices,
-  MachineFilter,
-} from "./fleetView.ts";
+import { describeFleet, fleetSections, MachineFilter, passesFilter } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
-import { MachineSection } from "./machineTable.ts";
+import { machineColumns, machineRow } from "./machineTable.ts";
 
 export const OverviewRoute = AppRoute.subset(["Fleet"]);
 export type OverviewRoute = typeof OverviewRoute.Type;
-
-const GroupDialog = Schema.TaggedUnion({
-  Manage: {},
-  Edit: { group: Schema.NullOr(Group) },
-});
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
 
@@ -66,8 +48,15 @@ const Message = UiSchema.TaggedEnum({
   ClosedDialog: {},
   ReturnedToToolbar: {},
 });
+type Message = typeof Message.Type;
 
 const searchRef = Html.ref("Machine search", "input");
+
+const filterLabels = {
+  online: "Online",
+  offline: "Offline",
+  attention: "Needs attention",
+} satisfies Record<MachineFilter, string>;
 
 function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
   return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
@@ -77,18 +66,11 @@ function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
 }
 
-class SaveFleetView extends Command.Service<SaveFleetView>()("web/SaveFleetView", {
-  args: { view: FleetView },
-  success: SaveState,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      PreferencesService,
-      (preferences) =>
-        ({ view }) =>
-          save(preferences.change({ fleet: view })),
-    ),
-  );
+function addMachineLink(h: Html.H<Message>, labelClass = "") {
+  return h.a
+    .attr("href", AppRoute.Pair.href())
+    .class(addButtonClass)
+    .children(Icon(h, Plus), h.span.class(labelClass).children("Add machine"));
 }
 
 export const FleetOverview = Html.component({
@@ -97,8 +79,6 @@ export const FleetOverview = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
-    chosenView: Schema.NullOr(FleetView),
-    pending: Schema.Number,
     saved: SaveState,
     dialog: Schema.NullOr(GroupDialog),
   }),
@@ -110,14 +90,7 @@ export const FleetOverview = Html.component({
   },
 })
   .make({
-    init: () => ({
-      menu: null,
-      folded: false,
-      chosenView: null,
-      pending: 0,
-      saved: SaveState.Idle(),
-      dialog: null,
-    }),
+    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), dialog: null }),
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -141,23 +114,16 @@ export const FleetOverview = Html.component({
       ToggledMenu: ($, { menu, open }) =>
         $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
       ChangedView: ($, { view }) => {
-        const { chosenView, pending } = $.model;
-        const { grouped } = chosenView ?? savedView($.queries.preferences);
+        const { grouped } = savedView($.queries.preferences);
 
-        return $.evolve({ chosenView: view, pending: pending + 1, saved: SaveState.Idle() }).run(
-          Command.map(SaveFleetView.make({ view }), (state) => Message.FinishedSave({ state })),
+        return $.evolve({ saved: SaveState.Idle() }).run(
+          Command.map(SavePreference.make({ patch: { fleet: view } }), (state) =>
+            Message.FinishedSave({ state }),
+          ),
           ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
         );
       },
-      FinishedSave: ($, { state }) => {
-        const pending = $.model.pending - 1;
-
-        return $.evolve({
-          pending,
-          saved: state,
-          chosenView: pending > 0 ? $.model.chosenView : null,
-        });
-      },
+      FinishedSave: ($, { state }) => $.evolve({ saved: state }),
       Folded: ($, { folded }) => $.evolve({ folded }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
@@ -167,7 +133,7 @@ export const FleetOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, model) => {
+    view: (h, { menu, folded, saved, dialog }) => {
       const fleet = currentFleet(h.queries.fleet);
 
       const page = h.div.class(
@@ -200,99 +166,74 @@ export const FleetOverview = Html.component({
         );
       }
 
-      const view = model.chosenView ?? savedView(h.queries.preferences);
-
-      const machines = describeFleet(fleet);
-      const hasGroups = fleet.groups.length > 0;
-      const groups = groupChoices(fleet, machines, view);
-
       const { route } = h.props;
-      const named = route.search.group ?? null;
-      const chosenGroup = groups.find(({ selection: id }) => id !== null && id === named);
-      const selection = chosenGroup?.selection ?? null;
-      const choices = view.grouped || selection !== null ? groups : [];
-      const grouping = view.grouped || selection !== null || !hasGroups;
-
+      const view = savedView(h.queries.preferences);
+      const machines = describeFleet(fleet);
       const several = machines.length > 1;
       const search = (several && route.search.q) || "";
       const filters = (several && route.search.filters) || [];
-      const { menu, folded, saved, dialog } = model;
 
-      const sections = fleetSections(fleet, machines, {
-        selection,
-        search,
-        filters,
-        sort: view.sort,
-        grouped: view.grouped,
+      const choices = groupChoices(fleet.groups, machines, {
         hideEmptyGroups: view.hideEmptyGroups,
+        others: "Other machines",
       });
 
+      const chosenGroup = choices.find(
+        ({ selection }) => selection !== null && selection === route.search.group,
+      );
+
+      const selection = chosenGroup?.selection ?? null;
+      const sections = fleetSections(fleet, machines, { selection, search, filters, view });
+      const found = sections.reduce((sum, { items }) => sum + items.length, 0);
+      const narrowed = search.trim() !== "" || filters.length > 0;
       const changeView = (next: FleetView) => Message.ChangedView({ view: next });
 
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
         Message.ToggledMenu({ menu: name, open });
 
-      const found = sections.reduce((sum, section) => sum + section.machines.length, 0);
-      const narrowed = search.trim() !== "" || filters.length > 0;
-
       return page.children(
-        h.div.class("group/toolbar flex flex-wrap items-center gap-2 max-md:gap-1.5").children(
-          grouping
-            ? h.div
-                .key("groups")
-                .class(
-                  "relative min-w-27 flex-1 " +
-                    (selection === null
-                      ? "max-md:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden"
-                      : ""),
-                )
-                .onMount(
-                  watchOverflow().pipe(
-                    Mount.map((overflows) => Message.Folded({ folded: overflows })),
-                  ),
-                )
-                .children(
-                  GroupChoices(h, {
-                    choices,
-                    hasGroups,
-                    selection,
-                    folded,
-                    onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
-                    onManage: Message.OpenedDialog({
-                      dialog: hasGroups ? { _tag: "Manage" } : { _tag: "Edit", group: null },
-                    }),
-                  }),
-                )
-            : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
-          several && [
-            SearchBox(h, {
-              inputRef: searchRef,
-              label: "Search machines",
-              placeholder: "Search",
-              value: search,
-              className: "text-base max-md:min-w-20 max-md:flex-1 md:w-40 md:text-sm xl:w-56",
-              onSearch: (text) => Message.Searched({ search: text }),
-              onClear: Message.ClearedSearch(),
+        OverviewToolbar(h, {
+          kind: "machine",
+          groups: {
+            choices,
+            saved: fleet.groups.length > 0,
+            selection,
+            folded,
+            onFold: (value) => Message.Folded({ folded: value }),
+            onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
+            onManage: Message.OpenedDialog({
+              dialog: managingGroups({ hasGroups: fleet.groups.length > 0 }),
             }),
-            FilterMenu(h, {
-              machines,
-              filters,
-              open: menu === "filter",
-              onOpenChange: toggleMenu("filter"),
-              onChange: (next) => Message.Filtered({ filters: next }),
-            }),
-          ],
-          ViewMenu(h, {
+          },
+          search: {
+            inputRef: searchRef,
+            value: search,
+            onSearch: (text) => Message.Searched({ search: text }),
+            onClear: Message.ClearedSearch(),
+          },
+          filter: {
+            legend: "Show machines that are",
+            filters: MachineFilter.literals.map((value) => ({
+              value,
+              label: filterLabels[value],
+              count: machines.filter((machine) => passesFilter(machine, value)).length,
+            })),
+            active: filters,
+            open: menu === "filter",
+            onOpenChange: toggleMenu("filter"),
+            onChange: (next) => Message.Filtered({ filters: next }),
+          },
+          view: {
             view,
-            changed: !Equal.equals(view, defaultFleetView),
-            hasGroups,
+            defaultView: defaultFleetView,
+            columns: machineColumns,
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: changeView,
-            onReset: changeView(defaultFleetView),
-          }),
-          addMachineLink(h, "max-md:sr-only"),
-        ),
+          },
+          several,
+          add: addMachineLink(h, "max-md:sr-only"),
+        }),
         h.p
           .attr("role", "status")
           .class("sr-only")
@@ -301,17 +242,19 @@ export const FleetOverview = Html.component({
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
         h.div.class("@container space-y-5").children(
           sections.map((section) =>
-            MachineSection(h, {
+            OverviewTable(h, {
+              kind: "machine",
               section,
               title:
                 section.group?.name ??
                 chosenGroup?.label ??
                 (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
-              hubVersion: fleet.hubVersion,
-              view,
+              columns: machineColumns.filter(({ column }) => !view.hiddenColumns.includes(column)),
+              sort: view.sort,
+              defaultSort: defaultFleetView.sort,
+              row: (machine) => machineRow(h, machine, { hubVersion: fleet.hubVersion, view }),
               onSort: (sort) => changeView({ ...view, sort }),
-              onChooseMachines: (group) =>
-                Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+              onChooseMembers: (group) => Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
             }),
           ),
           sections.length === 0 &&
@@ -327,27 +270,15 @@ export const FleetOverview = Html.component({
         h.div
           .class("flex flex-wrap justify-end gap-2 empty:hidden")
           .children(UpdateAllAgents(h, { key: "updates", props: { fleet } })),
-        dialog?._tag === "Manage" &&
-          ManageGroups(h, {
-            key: "manage",
-            props: { kind: "machine", groups: fleet.groups, members: groupedMachines(fleet) },
-            onEmit: { Closed: () => Message.ReturnedToToolbar() },
-          }),
-        dialog?._tag === "Edit" &&
-          GroupEditor(h, {
-            key: dialog.group?.id ?? "new",
-            props: {
-              kind: "machine",
-              group: dialog.group,
-              groups: fleet.groups,
-              members: groupedMachines(fleet),
-            },
-            onEmit: {
-              Closed: () => Message.ClosedDialog(),
-              Deleted: () => Message.ReturnedToToolbar(),
-            },
-          }),
+        GroupDialogs(h, {
+          dialog,
+          kind: "machine",
+          groups: fleet.groups,
+          members: groupedMachines(fleet),
+          finished: Message.ReturnedToToolbar(),
+          closedEditor: Message.ClosedDialog(),
+        }),
       );
     },
   })
-  .pipe(Component.provide([SaveFleetView.layer, machineGroupCommands]));
+  .pipe(Component.provide([SavePreference.layer, machineGroupCommands]));

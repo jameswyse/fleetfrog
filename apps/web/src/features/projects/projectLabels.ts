@@ -1,5 +1,11 @@
-import type { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
-import type { Project, ProjectReference, ProjectSnapshot } from "@fleetfrog/protocol/projects";
+import { repositoryTarget } from "./destinations.ts";
+
+import type {
+  Project,
+  ProjectLink,
+  ProjectReference,
+  ProjectSnapshot,
+} from "@fleetfrog/protocol/projects";
 
 export function visibleSpaces(value: string) {
   return value.startsWith('"') || value !== value.trim().replace(/\s+/gu, " ")
@@ -27,8 +33,13 @@ export function projectTitle(snapshot: ProjectSnapshot, { projectId, name }: Pro
     : name;
 }
 
-export function groupLabel(group: DirectoryGroup) {
-  return group.name === "Ungrouped" ? "Ungrouped · group" : group.name;
+export function repositoryTitle({ title, key, copies }: ProjectLink) {
+  return (
+    title ||
+    repositoryTarget(key)?.path.split("/").at(-1) ||
+    copies[0]?.path.split("/").at(-1) ||
+    "Local repository"
+  );
 }
 
 export function referenceContext(item: ProjectReference) {
