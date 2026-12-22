@@ -3,15 +3,46 @@
   <img alt="FleetFrog" src="docs/images/logo-light.svg" width="304" height="64">
 </picture>
 
-FleetFrog is a self-hosted dashboard for the computers you develop on. An agent on each machine finds its Git repositories and reports their state to a hub, and the dashboard shows every repository against every machine: branch, uncommitted and untracked changes, stashes, commits to push or pull, and open pull requests.
-
-From the dashboard you can also fetch, pull and clone repositories on any machine.
+FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex and Claude Code sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
 FleetFrog v1 runs on a private Linux host. The hub, dashboard and agents use the same release. Start with a new database and pair each machine afresh.
 
+## What it shows
+
+### Repos
+
+Every repository against every machine: branch, uncommitted and untracked changes, stashes, commits to push or pull, and open pull requests. You can fetch, pull and clone from here on any machine. **Fleet** shows how busy and how full each machine is.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.webp">
-  <img alt="The FleetFrog dashboard. Repositories run down the side and five machines across the top, and each cell shows a checkout's branch, uncommitted changes and commits to push or pull. A side panel summarises the fleet." src="docs/images/screenshot-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.webp">
+  <img alt="The Repos page. Repositories run down the side and five machines across the top, and each cell shows a checkout's branch, uncommitted changes and commits to push or pull. A side panel summarises the fleet." src="docs/images/repos-light.webp">
+</picture>
+
+### Projects
+
+A project brings together its repositories, links and sessions, whichever machine or tool the work happened on. You decide which projects exist. Once you link a repository, sessions that ran in any copy of it usually join the project on their own, and you can move any session yourself.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-dark.webp">
+  <img alt="A project's page, with its recent sessions, the repositories it links and how many copies of each there are." src="docs/images/project-light.webp">
+</picture>
+
+### Sessions
+
+Browse and search Codex and Claude Code sessions from all your machines, then read the conversation with its tool calls. You can also let your agents read them from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">
+  <img alt="A session. Its prompts are listed at the side, and the conversation shows each prompt with the agent's reply." src="docs/images/session-light.webp">
+</picture>
+
+### Usage
+
+An estimate of what the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude and Codex plan you've used.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
+  <img alt="The Usage page. Two plans show how much of their limits is used, above a chart of each day's cost by project and a table of the projects." src="docs/images/usage-light.webp">
 </picture>
 
 ## Try the demo
@@ -146,7 +177,7 @@ To inspect a machine rename, project edit or session upload, [start the local tr
 
 Ctrl+C stops each foreground process. After changing the Rust agent, rebuild it and run it again.
 
-`pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how the Repos page looks, run it yourself. It builds the dashboard, starts a demo hub and captures the page in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts), with its projects in `demoProjectData.ts` and its conversations in `demoSessionData.ts` beside it.
+`pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how one of the pages looks, run it yourself. It builds the dashboard, starts a demo hub and captures the pages in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts), with its projects in `demoProjectData.ts` and its conversations in `demoSessionData.ts` beside it.
 
 Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories.
 

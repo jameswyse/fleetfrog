@@ -36,6 +36,15 @@ Small gaps in what already works, from the [backlog](../backlog.md) and from rev
 4. **An agent checks a machine.** Done. `list` gave an agent only a machine's ID and name, so it couldn't tell which one to work on. `machines` adds the operating system, hardware, free disk space, memory use and whether the machine is online.
 5. **Idle agents stay idle.** Done. Each time a dashboard connected, every agent checked all of its sessions and plan limits again. A tab left open through a hub update reconnected every few seconds, which kept two agents and the hub busy. Agents now check again only when what they collect changes, and an outdated tab waits to be reloaded.
 6. **A demo of the whole product.** Done. `pnpm demo` ran with sign-in off, so Projects, Sessions and Usage were missing, and an account you created found them empty. It now signs you in as an invented person and shows projects, conversations, spending and plan limits.
+7. **Session lists you can read.** Done. Titles and replies were cut off mid-word, replies showed Markdown symbols, and titles shared the width with columns that didn't need it. Shortened text now ends after a whole word, new replies read as plain text, and titles use the space the other columns leave.
+8. **Dashboard on a phone.** Done. Wide tables, toolbars and dialogs overflowed a phone's screen or hid their controls. Each page now fits at 320 pixels wide.
+9. **The sessions behind your usage.** Done. A spike in Usage led to a project, a model or a machine, but not to the work. The page now lists the ten sessions that cost the most or used the most tokens, with their subagents included, and each one opens.
+10. **What a session cost.** Done. A session's header shows its estimated cost beside its tokens, with its subagents included.
+11. **Large histories.** Done. Backing up a 6.4 GB database, which every upgrade does while the hub is offline, took 224 seconds and now takes 39. Counting imported usage on a new hub is about ten times faster.
+12. **Slow connections.** Done. The first visit downloaded 2.1 MB. The hub now compresses pages, conversations and live updates, which leaves about 0.6 MB.
+13. **One state for each form.** Done for the repository layout and the scanning intervals. Each kept its unsaved changes in several variables that every step had to keep in agreement.
+14. **Which report you're reading.** Done. After you chose another period or filter on Usage, the old figures stayed on screen as if they were the answer. They now dim until the new report arrives.
+15. **What was collected, and when.** Done. Settings counted the sessions collected from each machine and agent. It now shows the dates they cover too.
 
 ## Decisions to make first
 
