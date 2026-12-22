@@ -135,12 +135,11 @@ test(
 );
 
 test(
-  "group deletion from the keyboard menu keeps the uploaded icon on cancel",
+  "cancelling a group deletion returns to its editor with the uploaded icon",
   testEffect(() =>
     Effect.gen(function* () {
       const group = {
-        id: projectId,
-        revision: 1,
+        id: other,
         name: "Garden",
         color: "green",
         icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAAAA",
@@ -150,16 +149,24 @@ test(
         watch: () =>
           Stream.make({
             ...snapshot,
-            directory: { revision: 1, groups: [group], appearances: [] },
+            directory: {
+              revision: 1,
+              groups: [group],
+              appearances: [{ projectId, groupId: group.id, icon: null, revision: 1 }],
+            },
           }).pipe(Stream.concat(Stream.never)),
       });
 
-      const { play } = yield* openPage(services, AppRoute.Groups());
+      const { play } = yield* openPage(services);
 
       yield* play.keydown(HtmlLocator.role("button", { name: /^Garden/ }), "F10", { shift: true });
+      yield* play.click(button("Edit group"));
       yield* play.click(button("Delete group"));
+      yield* play
+        .expect(Locator.text("Its 1 project will stay in Projects without a group."))
+        .toExist();
       yield* play.click(button("Cancel"));
-      assert(play.root.query(Locator.attr("src", group.icon)));
+      assert.equal(play.root.all(Locator.attr("src", group.icon)).length, 2);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

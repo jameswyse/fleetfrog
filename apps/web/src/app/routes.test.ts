@@ -36,8 +36,8 @@ test("FleetFrog opens on Fleet, or on Repos for people who can't see Fleet", () 
   }
 });
 
-test("a signed-in owner can manage groups without administration access", () => {
-  for (const path of ["/settings/groups", "/history", "/projects"]) {
+test("a signed-in owner can open projects and history without administration access", () => {
+  for (const path of ["/history", "/projects"]) {
     assert.equal(redirectFor(parse(path), "user"), null);
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }

@@ -8,9 +8,9 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { fleetColumns } from "@fleetfrog/protocol/domain/preferences";
 
+import { groupIcon } from "../groups/groupIcon.ts";
 import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { Gauge } from "./Gauge.ts";
-import { groupIcon } from "./groupIcon.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { describeReadingAmount, percent } from "./systemFormat.ts";

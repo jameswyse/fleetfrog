@@ -1,16 +1,28 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { FolderCog, FolderPlus } from "lucide";
 
+import { Icon } from "#/ui/Icon.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 
+import { Group } from "../groups/groupCommands.ts";
+import { GroupEditor } from "../groups/GroupEditor.ts";
+import { groupIcon } from "../groups/groupIcon.ts";
+import { ManageGroups } from "../groups/ManageGroups.ts";
 import { icon } from "./directoryIcons.ts";
 import { Page, Snapshot, Submission, Model as PageModel, subtle } from "./directoryModel.ts";
-import { badge } from "./IconPicker.ts";
+import { groupedProjects } from "./projectGroupCommands.ts";
 import { groupLabel, projectName } from "./projectLabels.ts";
 import { Menu, menuButton, projectMenu, type Target } from "./projectMenu.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
+
+const GroupDialog = Schema.TaggedUnion({
+  Manage: {},
+  Edit: { group: Schema.NullOr(Group) },
+});
 
 const State = Schema.Struct({
   filter: Schema.String,
@@ -19,6 +31,7 @@ const State = Schema.Struct({
   menu: Schema.NullOr(Menu),
   dragging: Schema.NullOr(Schema.String),
   dropId: Schema.NullOr(Schema.String),
+  dialog: Schema.NullOr(GroupDialog),
 });
 
 const Props = Schema.Struct({
@@ -44,6 +57,8 @@ export const ListMessage = UiSchema.TaggedEnum({
   ToggledSidebar: {},
   ToggledGroup: { id: Schema.String },
   Filtered: { filter: Schema.String },
+  OpenedDialog: { dialog: GroupDialog },
+  ClosedDialog: {},
   Revealed: {},
   ChangedPanel: {},
 });
@@ -75,7 +90,7 @@ function dropZone(h: Html.H<Message>, model: Model, id: string) {
     .attr("data-drop", model.dropId === id ? "true" : undefined);
 }
 
-function groupedProjects(
+function projectSections(
   h: Html.H<Message>,
   model: Model,
   snapshot: Snapshot,
@@ -102,7 +117,11 @@ function groupedProjects(
       .attrs({ "aria-current": active ? "page" : undefined, title })
       .on("click", Message.Opened({ page: Page.Browse(), projectId }))
       .children(
-        badge(h, byProject.get(projectId)?.icon ?? null, "project"),
+        PickedIcon(h, {
+          icon: byProject.get(projectId)?.icon ?? null,
+          fallback: "project",
+          className: "size-5",
+        }),
         h.span.class("min-w-0 truncate").children(title),
       );
   };
@@ -144,7 +163,7 @@ function groupedProjects(
           })
           .on("click", () => (query ? undefined : Message.ToggledGroup({ id })))
           .children(
-            h.span.class("group-mark").children(badge(h, group?.icon ?? null, "folder")),
+            groupIcon(h, group ?? { icon: null }, "size-5"),
             h.span.class("truncate").children(name),
             h.span
               .class(sidebarList.headingCount)
@@ -167,6 +186,8 @@ function groupedProjects(
 
 function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
   const blocked = model.blocked;
+  const hasGroups = snapshot.directory.groups.length > 0;
+  const manageLabel = hasGroups ? "Manage groups" : "New group";
 
   return h.nav.attr("aria-label", "Project directory").children(
     h.div.class(sidebarList.toolbar).children(
@@ -196,6 +217,17 @@ function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
         ),
       h.button
         .class(subtle)
+        .attrs({ "aria-label": manageLabel, title: manageLabel })
+        .disabled(blocked)
+        .on(
+          "click",
+          Message.OpenedDialog({
+            dialog: hasGroups ? { _tag: "Manage" } : { _tag: "Edit", group: null },
+          }),
+        )
+        .children(Icon(h, hasGroups ? FolderCog : FolderPlus)),
+      h.button
+        .class(subtle)
         .attrs({ "aria-label": "Create project", title: "Create project" })
         .disabled(blocked)
         .on("click", Message.Opened({ page: Page.Create({ groupId: null }) }))
@@ -203,7 +235,7 @@ function sidebar(h: Html.H<Message>, model: Model, snapshot: Snapshot) {
     ),
     h.div
       .class((model.sidebar ? "" : "hidden ") + "md:block")
-      .children(groupedProjects(h, model, snapshot, { blocked })),
+      .children(projectSections(h, model, snapshot, { blocked })),
   );
 }
 
@@ -215,7 +247,7 @@ export const ProjectList = Html.component({
   events: Events,
   restore: false,
 }).make({
-  init: () => ({ ...stop, menu: null, filter: "", sidebar: false, collapsed: [] }),
+  init: () => ({ ...stop, menu: null, dialog: null, filter: "", sidebar: false, collapsed: [] }),
   onPropsChange: (props, prev) =>
     props.reveal?.sequence !== prev.reveal?.sequence
       ? Message.Revealed()
@@ -226,6 +258,8 @@ export const ProjectList = Html.component({
     Opened: ($, event) => $.evolve({ ...stop, menu: null, sidebar: false }).emit(event),
     OpenedMenu: ($, { kind, id, x, y }) => $.evolve({ menu: { kind, id, x, y } }),
     ClosedMenu: ($) => $.evolve({ menu: null }),
+    OpenedDialog: ($, { dialog }) => $.evolve({ dialog, menu: null }),
+    ClosedDialog: ($) => $.evolve({ dialog: null }),
     StartedDrag: ($, { id }) => $.evolve({ dragging: id, menu: null }),
     EndedDrag: ($) => $.evolve(stop),
     DraggedOver: ($, { id }) => $.evolve({ dropId: $.model.dragging ? id : null }),
@@ -282,14 +316,29 @@ export const ProjectList = Html.component({
     }
 
     const model = { ...state, ...h.props };
+    const { groups } = snapshot.directory;
+    const members = groupedProjects(snapshot);
 
     return h.div(
       projectMenu(h, model.menu, snapshot, {
-        groups: false,
         opened: Message.Opened,
+        editGroup: (group) => Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+        manageGroups: Message.OpenedDialog({ dialog: { _tag: "Manage" } }),
         closed: Message.ClosedMenu(),
       }),
       sidebar(h, model, snapshot),
+      model.dialog?._tag === "Manage" &&
+        ManageGroups(h, {
+          key: "manage",
+          props: { kind: "project", groups, members },
+          onEmit: { Closed: () => Message.ClosedDialog() },
+        }),
+      model.dialog?._tag === "Edit" &&
+        GroupEditor(h, {
+          key: model.dialog.group?.id ?? "new",
+          props: { kind: "project", group: model.dialog.group, groups, members },
+          onEmit: { Closed: () => Message.ClosedDialog(), Deleted: () => Message.ClosedDialog() },
+        }),
     );
   },
 });

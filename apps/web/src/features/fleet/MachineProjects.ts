@@ -4,9 +4,9 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { badge } from "../projects/IconPicker.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { sectionTitle } from "./MachineFacts.ts";
 import { forwardLink } from "./MachineNotices.ts";
@@ -65,7 +65,13 @@ export const MachineProjects = Html.component({
                 .children(
                   h.span
                     .class("grid size-9 shrink-0 place-items-center rounded-lg bg-fill-hover")
-                    .children(badge(h, icons.get(projectId) ?? null, "project")),
+                    .children(
+                      PickedIcon(h, {
+                        icon: icons.get(projectId) ?? null,
+                        fallback: "project",
+                        className: "size-5",
+                      }),
+                    ),
                   h.span.class("line-clamp-2 min-w-0").children(name),
                 ),
             ),

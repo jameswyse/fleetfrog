@@ -200,7 +200,6 @@ export const AppShell = Html.component({
                   route,
                   fleet,
                   AsyncResult.isSuccess(runs) ? runs.value.activeBatches.length : 0,
-                  user?.id ?? null,
                 ),
                 body,
               )

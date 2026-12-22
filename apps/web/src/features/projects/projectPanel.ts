@@ -2,6 +2,9 @@ import { SecureRandom } from "effect/crypto";
 import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { PickedIcon } from "#/ui/PickedIcon.ts";
+
+import { groupIcon } from "../groups/groupIcon.ts";
 import { cancelButton } from "./cancelButton.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon as glyph } from "./directoryIcons.ts";
@@ -16,15 +19,15 @@ import {
   type ShownModel,
   type Snapshot,
 } from "./directoryModel.ts";
-import { GroupList } from "./GroupList.ts";
-import { badge } from "./IconPicker.ts";
 import { groupLabel, projectName } from "./projectLabels.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
 
+import type { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
+
 export type Children = {
   links: View.Content<Message> | null;
-  list: View.Content<Message> | null;
+  list: View.Content<Message, ArrangeGroups | DeleteGroup | SaveGroup> | null;
   editor: View.Content<Message> | null;
 };
 const projectHeading = Html.ref("Selected project", "h2");
@@ -89,8 +92,6 @@ export function projectPanel(
 
   const name = Page.match(page, {
     Browse: () => project?.name ?? "Projects",
-    Group: ({ original }) => (original ? "Edit group" : "Create group"),
-    Groups: () => "Project groups",
     Details: () => "Edit project",
     Delete: () => "Delete project?",
     Create: ({ created }) => (created ? "Edit project" : "Create project"),
@@ -99,21 +100,6 @@ export function projectPanel(
     Reference: ({ value }) =>
       (value.editing ? "Edit " : "Add ") + (value.kind === "Folder" ? "folder" : "service"),
   });
-
-  if (page._tag === "Groups" || page._tag === "Group") {
-    return h.div
-      .class("mx-auto w-full max-w-2xl space-y-5")
-      .children(
-        h.h2
-          .attr("tabindex", "-1")
-          .ref(projectHeading)
-          .class("text-2xl font-semibold tracking-tight")
-          .children(name),
-        page._tag === "Groups"
-          ? GroupList(h, { props: { snapshot, blocked }, onEmit: (event) => event })
-          : children.editor,
-      );
-  }
 
   const appearance = snapshot.directory.appearances.find((a) => a.projectId === project?.projectId);
 
@@ -194,22 +180,25 @@ export function projectPanel(
         overview &&
           h.button
             .class(
-              "grid size-12 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent [&>*]:size-7",
+              "grid size-12 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
             )
             .attrs({ title: "Edit project details", "aria-label": "Edit project details" })
             .disabled(blocked)
             .on("click", Message.Opened({ page: detailsPage(snapshot, project) }))
-            .children(badge(h, appearance?.icon ?? null, "project")),
+            .children(
+              PickedIcon(h, {
+                icon: appearance?.icon ?? null,
+                fallback: "project",
+                className: "size-7",
+              }),
+            ),
         h.div.class("min-w-0 flex-1 basis-40").children(
           overview &&
             group &&
             h.div
               .attr("data-color", group.color ?? "none")
               .class("mb-0.5 flex items-center gap-1.5 text-xs font-medium text-ink-muted")
-              .children(
-                h.span.class("group-mark [&>*]:size-3.5").children(badge(h, group.icon, "folder")),
-                groupLabel(group),
-              ),
+              .children(groupIcon(h, group, "size-3.5"), groupLabel(group)),
           h.h2
             .class(
               "min-w-0 scroll-mt-48 text-xl font-semibold tracking-tight lg:scroll-mt-20 " +

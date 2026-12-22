@@ -66,7 +66,6 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Pair: fleet,
 
     Projects: projects,
-    Groups: projects,
     History: (route) =>
       owner === null ? null : h.div(History(h, { key, props: { owner, route } })),
     Home: () => null,

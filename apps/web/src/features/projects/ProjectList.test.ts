@@ -21,7 +21,7 @@ test("search reveals a collapsed group without changing its collapsed state", ()
       ...snapshot,
       directory: {
         revision: 2,
-        groups: [{ id: other, revision: 1, name: "Work", color: "green", icon: null }],
+        groups: [{ id: other, name: "Work", color: "green", icon: null }],
         appearances: [{ projectId, groupId: other, icon: null, revision: 1 }],
       },
     },
@@ -45,7 +45,7 @@ test("empty groups stay out of the sidebar", () => {
       ...snapshot,
       directory: {
         revision: 1,
-        groups: [{ id: other, revision: 1, name: "Garden", color: "green", icon: null }],
+        groups: [{ id: other, name: "Garden", color: "green", icon: null }],
         appearances: [],
       },
     },
@@ -61,7 +61,7 @@ test("dropping a project into a group preserves its icon and checks the current 
       ...snapshot,
       directory: {
         revision: 3,
-        groups: [{ id: other, name: "Garden", icon: null, color: null, revision: 1 }],
+        groups: [{ id: other, name: "Garden", icon: null, color: null }],
         appearances: [{ projectId, revision: 2, icon: "leaf", groupId: null }],
       },
     },

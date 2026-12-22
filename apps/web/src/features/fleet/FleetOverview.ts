@@ -12,13 +12,15 @@ import { plural } from "#/ui/plural.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { watchOverflow } from "#/ui/watchOverflow.ts";
-import { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import {
   defaultFleetView,
   FleetView,
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
+import { Group } from "../groups/groupCommands.ts";
+import { GroupEditor } from "../groups/GroupEditor.ts";
+import { ManageGroups } from "../groups/ManageGroups.ts";
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 import { save, SaveState } from "../settings/SaveState.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
@@ -36,16 +38,15 @@ import {
   groupChoices,
   MachineFilter,
 } from "./fleetView.ts";
-import { MachineGroupEditor } from "./MachineGroupEditor.ts";
+import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
 import { MachineSection } from "./machineTable.ts";
-import { ArrangeMachineGroups, ManageGroups } from "./ManageGroups.ts";
 
 export const OverviewRoute = AppRoute.subset(["Fleet"]);
 export type OverviewRoute = typeof OverviewRoute.Type;
 
 const GroupDialog = Schema.TaggedUnion({
   Manage: {},
-  Edit: { group: Schema.NullOr(MachineGroup) },
+  Edit: { group: Schema.NullOr(Group) },
 });
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
@@ -329,13 +330,18 @@ export const FleetOverview = Html.component({
         dialog?._tag === "Manage" &&
           ManageGroups(h, {
             key: "manage",
-            props: { fleet },
+            props: { kind: "machine", groups: fleet.groups, members: groupedMachines(fleet) },
             onEmit: { Closed: () => Message.ReturnedToToolbar() },
           }),
         dialog?._tag === "Edit" &&
-          MachineGroupEditor(h, {
+          GroupEditor(h, {
             key: dialog.group?.id ?? "new",
-            props: { group: dialog.group, fleet },
+            props: {
+              kind: "machine",
+              group: dialog.group,
+              groups: fleet.groups,
+              members: groupedMachines(fleet),
+            },
             onEmit: {
               Closed: () => Message.ClosedDialog(),
               Deleted: () => Message.ReturnedToToolbar(),
@@ -344,4 +350,4 @@ export const FleetOverview = Html.component({
       );
     },
   })
-  .pipe(Component.provide([SaveFleetView.layer, ArrangeMachineGroups.layer]));
+  .pipe(Component.provide([SaveFleetView.layer, machineGroupCommands]));

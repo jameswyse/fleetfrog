@@ -44,13 +44,13 @@ testOwner(
 testOwner(
   "[deterministic] Projects saves a rename, group and icon and deletes the project",
   async ({ fleet, browser, screen }) => {
-    await browser.goto(`${fleet.url}/settings/groups`);
-    await button(screen, "Create group").click();
-    await screen.getByRole("textbox", { name: "Group name" }).fill("Garden");
-    await button(screen, "Create group").click();
-    await expect(screen.getByRole("button", { name: /Garden/ })).toBeVisible();
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Sapling");
+    await showProjectList(screen);
+    await button(screen, "New group").click();
+    await screen.getByRole("textbox", { name: "Name", exact: true }).fill("Garden");
+    await button(screen, "Create group").click();
+    await expect(button(screen, "Manage groups")).toBeVisible();
     await button(screen, "Edit project").click();
     await screen.getByRole("textbox", { name: "Project name" }).fill("Orchard");
     await screen.getByRole("combobox", { name: "Group" }).selectOption({ label: "Garden" });
