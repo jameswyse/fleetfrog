@@ -23,9 +23,12 @@ export const databaseUrl = Config.Redacted("FLEETFROG_DATABASE_URL");
 
 export const maxMessageSize = 128 * 1024 * 1024;
 
+const withoutCompiling = { jit: "off" };
+
 const hubClient = PgClient.layerConfig({
   url: databaseUrl,
   maxMessageSize: Config.succeed(maxMessageSize),
+  startupParameters: Config.succeed(withoutCompiling),
   acquireTimeout: Config.succeed("5 seconds"),
 }).pipe(
   Layer.tap((context) =>
@@ -51,7 +54,7 @@ export const DisposableClient = Layer.unwrap(
 
     const client = PgClient.layer({
       url,
-      startupParameters: { search_path: `${schema}, public` },
+      startupParameters: { ...withoutCompiling, search_path: `${schema}, public` },
       maxConnections: 4,
       maxMessageSize,
     });
