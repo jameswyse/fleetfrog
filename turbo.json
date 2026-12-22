@@ -56,6 +56,7 @@
         "$TURBO_ROOT$/packages/protocol/package.json",
         "$TURBO_ROOT$/packages/protocol/src/agent/testWireMessages.ts",
         "$TURBO_ROOT$/packages/protocol/src/domain/history.recorded.json",
+        "$TURBO_ROOT$/packages/protocol/src/domain/repositoryIdentity.examples.json",
         "$TURBO_ROOT$/tools/database/localDockerArgs.ts",
         "$TURBO_ROOT$/tools/database/startPostgres.ts",
         "$TURBO_ROOT$/tools/database/withPostgres.ts",
