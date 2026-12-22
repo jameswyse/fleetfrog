@@ -43,7 +43,7 @@ function recorded<M>(h: Html.H<M>, { item }: TimelineRow, event: EventProps) {
   switch (item.kind) {
     case "reply":
       return item.texts.length === 0
-        ? [missing(h, "This reply only called tools.")]
+        ? [missing(h, "No text recorded for this reply.")]
         : item.texts.map((ordinal) =>
             recordedText(h, event, { ordinal, label: "Reply", kind: "assistant" }),
           );

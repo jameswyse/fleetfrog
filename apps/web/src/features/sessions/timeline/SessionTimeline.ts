@@ -112,7 +112,7 @@ function splitBar<M>(h: Html.H<M>, steps: PromptSteps, length: number) {
           ),
         ),
       h.p
-        .class("max-w-prose text-xs text-ink-muted")
+        .class("max-w-prose text-xs text-pretty text-ink-muted")
         .children(
           "A reply’s time runs from the end of the step before it, because agents don’t record when a reply starts. A tool’s time includes any wait for your approval.",
           overlaps &&

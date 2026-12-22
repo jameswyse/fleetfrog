@@ -93,6 +93,16 @@ Keep one copy of each permitted event. This lets the hub rebuild search and corr
 
 Keep history until the owner purges it or an administrator deletes the account. Warn the administrator that older backups can still contain the history. Record account removals separately and apply them before reopening a restored hub. Stopping collection keeps existing history. For a purge, use the same stable identity as collection, serialise it with writers across all copies, delete derived rows and keep a marker with no conversation text. A purge covers the session's subagents, and the hub refuses later subagents and forks of a purged session. A missing native ID or uncertain match must surface for reconciliation. A changed file path cannot prove that a purged session is new. The [restore procedure](v1.md#fresh-installs-and-recovery) must account for deletions after the snapshot before making a restored hub accessible.
 
+### Timing the steps of a prompt
+
+A session's timeline shows one prompt at a time. `PromptTotals` gives how long each prompt took and what it cost, and `PromptSteps` gives one prompt's replies, tool calls and subagents. The [hub works both out](../../apps/hub/src/history/timeline) from the stored events when someone opens the timeline, and saves nothing extra. It goes by the kind of each event and never by the agent's name, so a new agent needs no work here once its sessions are stored.
+
+- A reply starts when the step before it ends, because agents record only when a reply finishes. A tool's time runs from its call to its result, so it includes any wait for approval.
+- A time that is missing, or earlier than the one it follows, stays unknown.
+- A subagent belongs to the prompt that was running when it started. A prompt lasts until its last subagent finishes, even when that is after the next prompt.
+- Costs come from the same responses and prices as [usage](#counting-and-deleting-history). A reply whose response was copied from another session shows that its cost is counted there, so the prompts add up to the cost in the session's header.
+- A tool call counts as failed only when its output starts with an exit code or an error that the hub recognises.
+
 ### Estimating cost
 
 Cost is an estimate of what the tokens would cost through each provider's API at its list prices, in US dollars. It isn't a charge, and it says nothing about what a subscription costs. The prices are in [`prices.ts`](../../apps/hub/src/usage/prices.ts), copied from the [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI](https://developers.openai.com/api/docs/pricing) price lists. The hub applies them when it reads usage and saves no cost, so adding or correcting a price also changes past days. It keeps one price for each model, so after a provider changes a price, earlier days show the new one.

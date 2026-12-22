@@ -19,7 +19,7 @@ import type { RowPlace, TimelineRow } from "./timelineRows.ts";
 export const rowButton = Html.ref("Timeline step", "button");
 
 const columns =
-  "grid grid-cols-[minmax(0,1fr)_auto_4.75rem] items-center gap-x-3 px-2 @timeline:grid-cols-[minmax(0,24rem)_minmax(0,1fr)_6.75rem_4.75rem] @timeline:px-3 ";
+  "grid grid-cols-[minmax(0,1fr)_6.5rem_3.75rem] items-center gap-x-2 px-2 @timeline:gap-x-3 @timeline:grid-cols-[minmax(0,24rem)_minmax(0,1fr)_6.75rem_4.75rem] @timeline:px-3 ";
 
 const indents = ["", "ps-3 @timeline:ps-5", "ps-6 @timeline:ps-10", "ps-9 @timeline:ps-15"];
 const deepest = "ps-12 @timeline:ps-20";
@@ -164,7 +164,7 @@ export function TimelineTable<M>(
                 h.th
                   .attrs({ role: "rowheader", scope: "row" })
                   .class(
-                    "flex min-w-0 items-center gap-1.5 text-start font-normal " +
+                    "flex min-w-0 items-center gap-1.5 text-start font-normal @max-timeline:col-span-full " +
                       (indents[level - 1] ?? deepest),
                   )
                   .children(
@@ -209,7 +209,7 @@ export function TimelineTable<M>(
                         "flex min-h-8 min-w-0 flex-1 scroll-mt-48 items-center gap-1.5 text-start focus-visible:outline-0 after:pointer-events-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink lg:scroll-mt-32 " +
                           (selected === null
                             ? "scroll-mb-4"
-                            : "scroll-mb-[calc(min(20rem,45dvh)+2rem)]"),
+                            : "scroll-mb-[calc(min(20rem,45dvh)+4rem)] @timeline:scroll-mb-[calc(min(20rem,45dvh)+2rem)]"),
                       )
                       .children(
                         level > 1 && h.span.class("sr-only").children(`Level ${level}: `),
@@ -236,21 +236,18 @@ export function TimelineTable<M>(
                             .children(summary),
                       ),
                   ),
-                h.td
-                  .attrs({ role: "cell", title: describeStart(row) })
-                  .class("@max-timeline:col-span-full @max-timeline:row-start-2")
-                  .children(
-                    h.span.class("sr-only").children(describeStart(row)),
-                    h.svg
-                      .attr("aria-hidden", "true")
-                      .class("block h-5 w-full overflow-visible")
-                      .children(
-                        h.line
-                          .attrs({ x1: "0", x2: "100%", y1: "10", y2: "10" })
-                          .class("stroke-line stroke-1"),
-                        bar(h, row, length),
-                      ),
-                  ),
+                h.td.attrs({ role: "cell", title: describeStart(row) }).children(
+                  h.span.class("sr-only").children(describeStart(row)),
+                  h.svg
+                    .attr("aria-hidden", "true")
+                    .class("block h-5 w-full overflow-visible")
+                    .children(
+                      h.line
+                        .attrs({ x1: "0", x2: "100%", y1: "10", y2: "10" })
+                        .class("stroke-line stroke-1"),
+                      bar(h, row, length),
+                    ),
+                ),
                 h.td
                   .attr("role", "cell")
                   .class("text-end whitespace-nowrap tabular-nums")
