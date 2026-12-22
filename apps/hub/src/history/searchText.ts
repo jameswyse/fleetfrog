@@ -22,12 +22,24 @@ export function matchedText(sql: SqlClient.SqlClient, text: string) {
   };
 }
 
+function takeWorkers(sql: SqlClient.SqlClient) {
+  return sql`case
+    when pg_try_advisory_xact_lock(hashtextextended('search workers 1',0)) then '4'
+    when pg_try_advisory_xact_lock(hashtextextended('search workers 2',0)) then '4'
+    else '0' end`;
+}
+
 export const runSearch = Effect.fnUntraced(function* <A>(
   search: Effect.Effect<A, StorageError, SqlClient.SqlClient>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select set_config('statement_timeout','10s',true),
-    set_config('plan_cache_mode','force_custom_plan',true)`;
+    set_config('plan_cache_mode','force_custom_plan',true),
+    set_config('work_mem','2MB',true),
+    set_config('min_parallel_table_scan_size','0',true),
+    set_config('parallel_setup_cost','0',true),
+    set_config('parallel_tuple_cost','0',true),
+    set_config('max_parallel_workers_per_gather',${takeWorkers(sql)},true)`;
 
   return yield* search.pipe(
     Effect.catchReason("SqlError", "StatementTimeoutError", () => new SearchTimeout()),

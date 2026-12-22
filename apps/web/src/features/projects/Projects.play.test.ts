@@ -228,14 +228,20 @@ test(
 );
 
 test(
-  "a streamed rename keeps the dialog locked until the appearance reply",
+  "a save unlocks the project once the live update has the new appearance",
   testEffect(() =>
     Effect.gen(function* () {
       const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
       const appearance = yield* Deferred.make<{ revision: number }>();
+      const watches = yield* Ref.make(0);
 
       const services = projectLayer({
-        watch: () => SubscriptionRef.changes(state),
+        watch: () =>
+          Stream.unwrap(
+            Ref.update(watches, (count) => count + 1).pipe(
+              Effect.as(SubscriptionRef.changes(state)),
+            ),
+          ),
         save: (command) =>
           Effect.gen(function* () {
             const { commandId, projectId: id } = command;
@@ -263,6 +269,20 @@ test(
       yield* Deferred.succeed(appearance, { revision: 1 });
       yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
       yield* play.expect(HtmlLocator.role("heading", { name: "Garden" })).toBeFocused();
+      yield* play.expect(button("Edit project")).toBeDisabled();
+
+      yield* SubscriptionRef.update(state, (data) => ({
+        ...data,
+        directory: {
+          ...data.directory,
+          revision: 1,
+          appearances: [{ projectId: other, revision: 1, icon: "leaf" as const, groupId: null }],
+        },
+      }));
+      yield* TestHost.settle;
+      yield* play.click(button("Edit project"));
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Edit project" })).toExist();
+      assert.equal(yield* Ref.get(watches), 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
