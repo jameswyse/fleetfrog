@@ -8,6 +8,13 @@ import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { rangeDays, UsagePeriod, UsageScope } from "./usageView.ts";
 
+export const usageDates = Effect.fnUntraced(function* ({ range, from, to }: UsageScope) {
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  const last = to ?? calendarDay(yield* DateTime.now, DateTime.zoneMakeLocal());
+
+  return { from: from ?? addDays(last, 1 - rangeDays[range]), to: last, timeZone };
+});
+
 export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
   args: {
     owner: Schema.String,
@@ -25,13 +32,11 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
       stayRefused(
         Effect.fnUntraced(function* ({ owner, by, ...scope }) {
           const { range, from, to, ...filters } = scope;
-          const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-          const last = to ?? calendarDay(yield* DateTime.now, DateTime.zoneMakeLocal());
-          const first = from ?? addDays(last, 1 - rangeDays[range]);
-          const read = { from: first, to: last, by };
+          const dates = yield* usageDates(scope);
+          const read = { from: dates.from, to: dates.to, by };
 
           const report = yield* api.request(owner, (client) =>
-            client("Usage", { ...read, timeZone, ...filters }),
+            client("Usage", { ...dates, by, ...filters }),
           );
 
           return { ...report, ...read, scope };

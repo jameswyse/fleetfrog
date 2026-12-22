@@ -2,6 +2,8 @@ import { rates } from "./prices.ts";
 
 import type { SqlClient } from "effect/sql";
 
+import type { UsageRead } from "@fleetfrog/protocol/domain/usage";
+
 const ratesJson = JSON.stringify(rates);
 const dateSuffix = String.raw`-\d{4}-?\d{2}-?\d{2}$`;
 
@@ -17,4 +19,13 @@ export function pricedUsage(sql: SqlClient.SqlClient) {
       "cacheWrite" numeric,"cacheWriteHour" numeric,output numeric
     ) on p.model=regexp_replace(u.model,${dateSuffix},'')
       and p.speed=coalesce(u.speed,'standard') and p."promptOver"=u.prompt_over`;
+}
+
+export function usagePeriod(
+  sql: SqlClient.SqlClient,
+  { from, to, timeZone }: Pick<UsageRead, "from" | "to" | "timeZone">,
+) {
+  return sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'
+    and u.start<(${to}::date + 2)::timestamp at time zone 'UTC'
+    and (u.start at time zone ${timeZone}::text)::date between ${from}::date and ${to}::date`;
 }

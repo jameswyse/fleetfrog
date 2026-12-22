@@ -15,11 +15,13 @@ import {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
+import { GridMode, EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 
 const triggerClass =
-  "inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised";
+  "inline-flex min-h-9 justify-center @max-[65rem]:px-2 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised";
+
+const sortWidth = "w-48 @max-[65rem]:w-42 @max-[52rem]:w-9";
 
 const ownerId = "group-by-owner";
 const groupsTrigger = Html.ref("Groups", "button");
@@ -43,6 +45,7 @@ const sorts = [
 }>;
 
 const Props = Schema.Struct({
+  mode: Schema.optionalKey(GridMode),
   repositories: Schema.Array(Repository),
   layout: RepositoryLayout,
 });
@@ -92,7 +95,8 @@ export const ViewControls = Html.component({
       FailedChangeViewLayout: ($, { error }) => $.evolve({ error }),
     },
     view: (h, { sortOpen, groupsOpen, groupId, error }) => {
-      const { layout, repositories } = h.props;
+      const { layout, repositories, mode } = h.props;
+      const order = mode === "usage" ? "Highest cost first" : "Latest session first";
       const current = sorts.find(({ value }) => value === layout.sort) ?? sorts[0];
 
       const sortMenu = Menu(h, {
@@ -101,11 +105,11 @@ export const ViewControls = Html.component({
         open: sortOpen,
         initialFocus: false,
         onOpenChange: (open) => Message.ChangedSortMenu({ open }),
-        triggerClass,
+        triggerClass: triggerClass + " " + sortWidth,
         trigger: [
           Icon(h, ArrowDownUp, "size-4 text-ink-muted"),
-          h.span(h.span.class("sr-only").children("Sort: "), current.label),
-          Icon(h, ChevronDown, "size-4 text-ink-muted"),
+          h.span.class("truncate @max-[52rem]:sr-only").children(current.label),
+          Icon(h, ChevronDown, "size-4 text-ink-muted @max-[65rem]:hidden"),
         ],
         content: !sortOpen
           ? []
@@ -148,8 +152,8 @@ export const ViewControls = Html.component({
         triggerClass,
         trigger: [
           Icon(h, Layers, "size-4 text-ink-muted"),
-          "Groups",
-          Icon(h, ChevronDown, "size-4 text-ink-muted"),
+          h.span.class("@max-[65rem]:sr-only").children("Groups"),
+          Icon(h, ChevronDown, "size-4 text-ink-muted @max-[65rem]:hidden"),
         ],
         content: !groupsOpen
           ? []
@@ -183,7 +187,15 @@ export const ViewControls = Html.component({
       });
 
       return h.div.class("contents").children(
-        sortMenu,
+        mode === "usage" || mode === "activity"
+          ? h.span
+              .class("flex h-9 items-center justify-center gap-2 text-sm font-medium " + sortWidth)
+              .attr("title", order)
+              .children(
+                Icon(h, ArrowDownUp, "size-4 text-ink-muted"),
+                h.span.class("@max-[52rem]:sr-only").children(order),
+              )
+          : sortMenu,
         groupsMenu,
         h.p.attr("role", "status").class("text-sm text-danger empty:hidden").children(error),
         groupId !== null &&
