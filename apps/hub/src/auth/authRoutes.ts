@@ -14,6 +14,7 @@ import { Email, isSignInOn } from "@fleetfrog/protocol/domain/user";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { clientAddress, tailscaleIdentity } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { imageRoute } from "../images/imageRoute.ts";
 import {
   httpStorage,
   isStorageError,
@@ -722,29 +723,7 @@ const oidcCallback = HttpRouter.add(
   }).pipe(authResponse),
 );
 
-const avatars = HttpRouter.add(
-  "GET",
-  "/avatars/:id",
-  Effect.gen(function* () {
-    const { id } = yield* HttpRouter.params;
-
-    const avatar =
-      id === undefined ? Option.none() : yield* UserStore.use((store) => store.findAvatar(id));
-
-    return Option.match(avatar, {
-      onNone: () => HttpServerResponse.text("No such picture.", { status: 404 }),
-      onSome: ({ mediaType, data }) =>
-        HttpServerResponse.uint8Array(data, {
-          contentType: mediaType,
-          headers: {
-            "cache-control": "public, max-age=31536000, immutable",
-            "content-security-policy": "default-src 'none'; sandbox",
-            "x-content-type-options": "nosniff",
-          },
-        }),
-    });
-  }).pipe(httpStorage),
-);
+const avatars = imageRoute("/avatars", (id) => UserStore.use((store) => store.findAvatar(id)));
 
 const providerIcon = HttpRouter.add(
   "GET",

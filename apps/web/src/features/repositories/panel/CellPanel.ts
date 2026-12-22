@@ -2,17 +2,11 @@ import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { MachineKindIcon } from "#/ui/Icon.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
-import {
-  Fleet,
-  Machine,
-  Repository,
-  machineKind,
-  machineLabel,
-} from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { cellFor } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
@@ -85,7 +79,7 @@ export const CellPanel = Html.component({
           h.span
             .class("flex min-w-0 shrink-0 items-center gap-1.5")
             .children(
-              MachineKindIcon(h, machineKind(machine)),
+              MachineGlyph(h, { key: machine.id, machine }),
               h.span.class("truncate").children(machineLabel(machine)),
               machine.connection._tag === "Offline" &&
                 h.span.class("font-normal text-ink-muted").children("(offline)"),

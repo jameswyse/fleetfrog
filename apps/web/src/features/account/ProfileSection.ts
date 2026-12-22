@@ -6,11 +6,11 @@ import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
 import { Button } from "#/ui/Button.ts";
+import { resizeImage } from "#/ui/resizeImage.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
 import { saveFailure, SaveStatus, SaveState } from "../settings/SaveState.ts";
 import { SettingsSection, SettingsRow } from "../settings/SettingsSection.ts";
-import { resizeAvatar } from "./resizeAvatar.ts";
 
 const PictureFile = Schema.NullOr(Schema.instanceOf(File));
 
@@ -55,13 +55,9 @@ class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
                 file === null
                   ? null
                   : yield* Effect.tryPromise({
-                      try: () => resizeAvatar(file),
+                      try: () => resizeImage(file, "cover"),
                       catch: () => new WriteRejected("UnreadableAvatar"),
                     });
-
-              if (file !== null && avatar === null) {
-                return yield* new WriteRejected("UnreadableAvatar");
-              }
 
               return yield* client.SetAvatar({ avatar });
             }).pipe(Effect.flatMap(session.replaceUser)),

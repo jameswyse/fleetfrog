@@ -8,13 +8,14 @@ import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
-import { Icon, MachineKindIcon } from "#/ui/Icon.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { TrashTarget } from "@fleetfrog/protocol/domain/action";
 import { ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
-import { Machine, machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
@@ -42,7 +43,7 @@ function entryDetails<M>(h: Html.H<M>, entry: TrashEntry) {
       h.span.children(
         item._tag === "Checkout" ? "Checkout on" : `${item._tag} in ${entry.repositoryLabel} on`,
       ),
-      MachineKindIcon(h, machineKind(entry.machine)),
+      MachineGlyph(h, { key: entry.key, machine: entry.machine }),
       h.span.children(machineLabel(entry.machine)),
       h.span.attr("aria-hidden", "true").children("·"),
       h.span.children(

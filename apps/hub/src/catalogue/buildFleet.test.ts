@@ -30,7 +30,7 @@ function machine(id: MachineId, hostname: string) {
       system: null,
     },
     customName: null,
-    customKind: null,
+    customIcon: null,
     discoveryRoots: ["~/Projects", "~/Code"],
     rootStatuses: [{ path: "~/Projects", status: "Folder" }],
     usage: null,

@@ -24,18 +24,20 @@ export function makeTabs<V extends string>(schema: Schema.Codec<V, string>) {
       props: { tabs: options.tabs, value: options.current, activateOnFocus: true, loopFocus: true },
       onEmit: { Selected: ({ value }) => options.onChoose(value) },
       view: (p) => {
-        const list = p.list(h.div.attr("aria-label", options.label).class("flex gap-4")).children(
-          options.tabs.map(({ value, label }) =>
-            p
-              .tab({
-                element: h.button.class(
-                  "-mb-px flex min-h-10 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-ink-muted hover:text-ink aria-selected:border-accent aria-selected:text-ink",
-                ),
-                value,
-              })
-              .children(label),
-          ),
-        );
+        const list = p
+          .list(h.div.attr("aria-label", options.label).class("flex gap-x-4 max-[22rem]:gap-x-3"))
+          .children(
+            options.tabs.map(({ value, label }) =>
+              p
+                .tab({
+                  element: h.button.class(
+                    "-mb-px flex min-h-10 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium whitespace-nowrap text-ink-muted hover:text-ink aria-selected:border-accent aria-selected:text-ink",
+                  ),
+                  value,
+                })
+                .children(label),
+            ),
+          );
 
         return p.root(h.div).children(
           options.header ? options.header(list) : list,

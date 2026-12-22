@@ -27,7 +27,7 @@ const machine: Machine = {
     system: null,
   },
   customName: null,
-  customKind: null,
+  customIcon: null,
   connection: { _tag: "Offline", lastSeenAt: null },
   discoveryRoots: [],
   archiveFolder: null,

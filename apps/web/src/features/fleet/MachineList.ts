@@ -1,14 +1,10 @@
 import { Plus, Search } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Icon, MachineKindIcon } from "#/ui/Icon.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
-import {
-  machineKind,
-  machineLabel,
-  type Fleet,
-  type Machine,
-} from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { AgentUpdateChip } from "./AgentUpdate.ts";
 import { ConnectionStatus, describeHardware, repositoryCount } from "./MachineStatus.ts";
@@ -106,7 +102,7 @@ function machineRows<M>(h: Html.H<M>, fleet: Fleet, route: AppRoute, filter: str
           .children(
             h.div
               .class("flex items-center gap-2 text-sm font-semibold text-ink")
-              .children(MachineKindIcon(h, machineKind(machine)), name),
+              .children(MachineArt(h, { key: machine.id, machine, className: "w-8" }), name),
             h.div
               .attr("id", "readings-" + machine.id)
               .class("space-y-1")

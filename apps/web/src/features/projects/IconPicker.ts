@@ -3,11 +3,12 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Icon } from "#/ui/Icon.ts";
-import { iconNames, namedIcon } from "#/ui/iconLibrary.ts";
+import { namedIcon } from "#/ui/iconLibrary.ts";
+import { SymbolGrid } from "#/ui/SymbolGrid.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
 import { icon as glyph } from "./directoryIcons.ts";
-import { action, input, Edit, EditorFeedback } from "./directoryModel.ts";
+import { action, Edit, EditorFeedback } from "./directoryModel.ts";
 
 export const IconEvents = UiSchema.TaggedEnum({
   ChangedIcon: { icon: DirectoryIcon },
@@ -18,8 +19,7 @@ const Message = UiSchema.TaggedEnum({
   ChangedIcon: { icon: DirectoryIcon },
   FailedImage: {},
   PickedFile: { files: Schema.Array(Schema.instanceOf(File)) },
-  ConfirmedSearch: {},
-  SearchedIcons: { text: Schema.String },
+  ChoseSymbol: { name: Schema.String },
 });
 
 const popular = [
@@ -133,15 +133,14 @@ export const IconPicker = Html.component({
     fallback: Schema.Literals(["folder", "project"]),
     disabled: Schema.Boolean,
   }),
-  model: Schema.String,
+  model: Schema.Null,
   message: Message,
   events: IconEvents,
   restore: false,
 }).make({
-  init: () => "",
+  init: () => null,
   update: {
-    ConfirmedSearch: ($) => $.model,
-    SearchedIcons: (_, { text }) => text,
+    ChoseSymbol: ($, { name }) => $.emit(IconEvents.ChangedIcon({ icon: name })),
     ChangedIcon: ($, { icon }) => $.emit(IconEvents.ChangedIcon({ icon })),
     PickedFile: ($, { files: [file] }) =>
       file
@@ -158,15 +157,8 @@ export const IconPicker = Html.component({
         }),
       ),
   },
-  view: (h, filter) => {
+  view: (h) => {
     const { fallback, disabled } = h.props;
-    const query = filter.trim().toLowerCase().replaceAll(" ", "-");
-
-    const matches = query
-      ? iconNames
-          .filter((name) => name.includes(query))
-          .toSorted((a, b) => Number(b === query) - Number(a === query))
-      : popular;
 
     return h.fieldset.class("min-w-0 space-y-3").children(
       h.legend.class("font-medium").children("Icon"),
@@ -207,53 +199,10 @@ export const IconPicker = Html.component({
         .attr("id", "image-help")
         .class("text-xs text-ink-muted")
         .children("PNG, JPEG or WebP up to 5 MB."),
-      h.input
-        .class(input)
-        .attrs({ type: "search", placeholder: "Search Lucide icons", "aria-label": "Search icons" })
-        .value(filter)
-        .on(
-          "keydown",
-          ({ key, composing }) =>
-            key === "Enter" && !composing ? Message.ConfirmedSearch() : undefined,
-          { preventDefault: true },
-        )
-        .disabled(disabled)
-        .on("input", ({ value }) => Message.SearchedIcons({ text: value })),
-      h.div
-        .class(
-          "grid grid-cols-[repeat(auto-fill,minmax(2.5rem,1fr))] gap-1 rounded-xl border border-line bg-surface p-2",
-        )
-        .children(
-          matches.slice(0, 48).map((name) =>
-            h.label
-              .key(name)
-              .class(
-                "grid min-h-10 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-canvas has-checked:bg-accent-soft has-checked:text-accent-text has-checked:ring-1 has-checked:ring-accent focus-within:outline-2",
-              )
-              .attr("title", name)
-              .children(
-                h.input
-                  .class("sr-only")
-                  .attrs({ type: "radio", name: "icon", "aria-label": name })
-                  .checked(h.props.icon === name)
-                  .disabled(disabled)
-                  .on("change", () => Message.ChangedIcon({ icon: name })),
-                badge(h, name, fallback),
-              ),
-          ),
-          !matches.length &&
-            h.p.class("col-span-full p-3 text-ink-muted").children("No matching icons."),
-        ),
-      h.p
-        .attr("role", "status")
-        .class("text-xs text-ink-muted")
-        .children(
-          query
-            ? matches.length > 48
-              ? "Showing the first 48 results. Refine your search for more."
-              : ""
-            : "Search the full library by name.",
-        ),
+      SymbolGrid(h, {
+        props: { selected: h.props.icon, suggestions: popular, disabled },
+        onEmit: Message.ChoseSymbol,
+      }),
     );
   },
 });

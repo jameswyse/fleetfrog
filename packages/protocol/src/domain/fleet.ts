@@ -4,7 +4,8 @@ import { AgentCapabilities } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
-import { MachineId, MachineInfo, MachineKind, SystemUsage } from "./machine.ts";
+import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
+import { MachineIcon } from "./machineIcon.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
@@ -36,7 +37,7 @@ export const Machine = Schema.Struct({
   id: MachineId,
   info: MachineInfo,
   customName: Schema.NullOr(Schema.String),
-  customKind: Schema.NullOr(MachineKind),
+  customIcon: Schema.NullOr(MachineIcon),
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),
@@ -74,10 +75,6 @@ export const Fleet = Schema.Struct({
   cleanup: CleanupSettings,
 });
 export type Fleet = typeof Fleet.Type;
-
-export function machineKind(machine: Pick<Machine, "customKind" | "info">): MachineKind {
-  return machine.customKind ?? machine.info.system?.kind ?? "server";
-}
 
 export function machineLabel(machine: Pick<Machine, "customName" | "info">): string {
   return machine.customName ?? machine.info.prettyName ?? machine.info.hostname;

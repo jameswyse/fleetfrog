@@ -3,9 +3,9 @@ import { Command, Router, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { MachineKindIcon } from "#/ui/Icon.ts";
+import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
-import { Fleet, machineKind, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -180,7 +180,7 @@ export const HistoryFilters = Html.component({
               choices: (fleet?.machines ?? []).map((machine) => ({
                 value: machine.id,
                 label: machineLabel(machine),
-                icon: MachineKindIcon(h, machineKind(machine), "text-ink-muted"),
+                icon: MachineGlyph(h, { key: machine.id, machine, className: "text-ink-muted" }),
               })),
               selected: machines,
               onChange: (values) => Message.ChangedMachines({ values }),

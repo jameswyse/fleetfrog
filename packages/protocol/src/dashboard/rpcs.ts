@@ -13,7 +13,8 @@ import {
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { Fleet, FolderOutcome } from "../domain/fleet.ts";
-import { MachineId, MachineKind } from "../domain/machine.ts";
+import { MachineId } from "../domain/machine.ts";
+import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
@@ -21,9 +22,9 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { InspectionResult } from "../domain/trash.ts";
+import { UploadedImage } from "../domain/uploadedImage.ts";
 import {
   AuthSettingsView,
-  AvatarMediaType,
   DisplayName,
   OidcInput,
   Email,
@@ -132,10 +133,10 @@ export class InvalidIcon extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InvalidIcon", {}) {}
 
-export class InvalidAvatar extends Schema.TaggedError<
-  InvalidAvatar,
+export class InvalidImage extends Schema.TaggedError<
+  InvalidImage,
   { readonly brand: unique symbol }
->()("InvalidAvatar", {}) {}
+>()("InvalidImage", {}) {}
 
 export class TailscaleServeUnavailable extends Schema.TaggedError<
   TailscaleServeUnavailable,
@@ -223,9 +224,9 @@ export const FleetRpcs = RpcGroup.make(
   })
     .annotate(RequestTrace, "rename")
     .annotate(Rpc.TracingEnabled, "client"),
-  Rpc.make("SetMachineKind", {
-    payload: { machineId: MachineId, kind: Schema.NullOr(MachineKind) },
-    error: MachineNotFound,
+  Rpc.make("SetMachineIcon", {
+    payload: { machineId: MachineId, icon: Schema.NullOr(MachineIconChoice) },
+    error: Schema.Union([MachineNotFound, InvalidImage]),
   }),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
@@ -293,10 +294,10 @@ export const AccountRpcs = RpcGroup.make(
   }).annotate(Access, "user"),
   Rpc.make("SetAvatar", {
     payload: {
-      avatar: Schema.NullOr(Schema.Struct({ mediaType: AvatarMediaType, data: Schema.Uint8Array })),
+      avatar: Schema.NullOr(UploadedImage),
     },
     success: User,
-    error: Schema.Union([NotSignedIn, ManagedByProvider, InvalidAvatar]),
+    error: Schema.Union([NotSignedIn, ManagedByProvider, InvalidImage]),
   }).annotate(Access, "user"),
   Rpc.make("SetPreferences", {
     payload: { preferences: Preferences },

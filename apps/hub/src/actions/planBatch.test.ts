@@ -39,7 +39,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
       system: null,
     },
     customName: null,
-    customKind: null,
+    customIcon: null,
     connection:
       connection === "offline"
         ? { _tag: "Offline", lastSeenAt: null }
