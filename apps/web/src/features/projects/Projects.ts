@@ -174,6 +174,9 @@ export const Projects = Html.component({
 
         return $.props.route._tag === "Project" ? next.run(focusProject) : next;
       },
+      CreatingSeveral: ($) => $.evolve({ edit: Edit.Saving() }),
+      RefusedSeveral: ($) => $.evolve({ edit: Edit.Idle() }),
+      CreatedSeveral: ($) => $.evolve({ ...closed, edit: Edit.Saved() }).run(focusHeading),
       ToggledManagement: ($) =>
         $.evolve({ ...closed, managing: !$.model.managing }).run(focusProject),
       ChangedFeedback: ($, { edit }) =>
@@ -436,6 +439,7 @@ export const Projects = Html.component({
           usage: h.children.usage(),
           editor:
             h.children.details() ??
+            h.children.several() ??
             h.children.reference() ??
             h.children.repository() ??
             h.children.picker(),

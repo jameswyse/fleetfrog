@@ -4,7 +4,7 @@ import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
-import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
+import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -23,6 +23,7 @@ import {
   folder,
   header,
   line,
+  orchard,
   origin,
   setup,
   usageRead,
@@ -209,6 +210,92 @@ test(
       assert.equal((yield* rpc(owner, deletion)).outcome, "Success");
       assert.equal(yield* projectOf(hub, key.session), null);
       assert.equal(yield* projectOf(hub, moved), chosen);
+    }),
+  ),
+);
+
+test(
+  "a project edit waits for a write that changes the sessions it moves",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, rpc, owner, editor, project, database } = hub;
+      const second = SessionId.make(randomUUID());
+      const batch = { ...key, position, target: 1, pieces: [header] };
+      yield* history.append(machineId, batch);
+      yield* history.append(machineId, { ...batch, session: second });
+
+      const later = randomUUID();
+      const commandId = randomUUID();
+      const deletion = { _tag: "Delete", projectId: project, revision: 2, commandId };
+
+      const link = {
+        _tag: "Link",
+        projectId: later,
+        linkId: randomUUID(),
+        commandId: randomUUID(),
+        key: orchard,
+        purpose: "API",
+      };
+
+      yield* execute(editor.client, {
+        _tag: "Create",
+        projectId: later,
+        name: "Orchard",
+        commandId: randomUUID(),
+      });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const account = yield* machineOwner(machineId);
+
+        const change = (session: typeof SessionId.Type) =>
+          sql`update history_sessions set machine=machine
+            where owner=${account} and session=${session}`;
+
+        const [, deleted] = yield* overlapWrites(
+          Effect.andThen(lockHistory(account), change(key.session)),
+          rpc(owner, deletion),
+          change(second),
+        );
+
+        assert.equal(deleted.outcome, "Success");
+
+        const [, linked] = yield* overlapWrites(
+          Effect.andThen(lockHistory(account), change(second)),
+          rpc(owner, link),
+          change(key.session),
+        );
+
+        assert.equal(linked.outcome, "Success");
+      }).pipe(Effect.provide(database));
+
+      assert.equal(yield* projectOf(hub, key.session), later);
+      assert.equal(yield* projectOf(hub, second), later);
+    }),
+  ),
+);
+
+test(
+  "a project can be deleted while its owner's account is changing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { machineId, rpc, owner, project, database } = yield* setup;
+      const commandId = randomUUID();
+      const deletion = { _tag: "Delete", projectId: project, revision: 2, commandId };
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const account = yield* machineOwner(machineId);
+
+        const [, deleted] = yield* overlapWrites(
+          sql`lock table users in share row exclusive mode`,
+          rpc(owner, deletion),
+          sql`update users set display_name='Rosella' where id=${account}`,
+        );
+
+        assert.equal(deleted.outcome, "Success");
+      }).pipe(Effect.provide(database));
     }),
   ),
 );

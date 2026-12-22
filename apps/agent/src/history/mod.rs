@@ -1,6 +1,8 @@
 mod claude;
 mod codex;
 mod content;
+#[cfg(test)]
+mod event_examples;
 mod origin;
 mod record;
 pub mod sources;

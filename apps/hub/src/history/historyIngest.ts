@@ -318,7 +318,14 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
 
     pending = 0;
 
-    const event = yield* decodeEvent(line).pipe(Effect.mapError(() => held));
+    const event = yield* decodeEvent(line).pipe(
+      Effect.tapError(() =>
+        Effect.logWarning(
+          "A session can't be collected because the hub doesn't recognise one of its events. Check that the agent and the hub run the same version.",
+        ).pipe(Effect.annotateLogs({ machine, tool, session, event: row.events + events.length })),
+      ),
+      Effect.mapError(() => held),
+    );
 
     if (
       event.kind === "usage" &&

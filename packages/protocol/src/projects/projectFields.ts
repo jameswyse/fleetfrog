@@ -2,7 +2,8 @@ import { Schema } from "effect";
 
 export const Id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 export const Revision = Schema.Int.check(Schema.isGreaterThan(0));
-export const Name = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(100));
+export const nameLimit = 100;
+export const Name = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(nameLimit));
 
 export const link = {
   linkId: Id,

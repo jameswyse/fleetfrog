@@ -38,7 +38,7 @@ export function missingProject(h: Html.H<Message>) {
     );
 }
 
-export function projectPanel<UsageServices>(
+export function projectPanel<UsageServices, EditorServices>(
   h: Html.H<Message>,
   model: Model,
   project: Project,
@@ -46,7 +46,7 @@ export function projectPanel<UsageServices>(
   children: {
     links: View.Content<Message> | null;
     usage: View.Content<Message, UsageServices> | null;
-    editor: View.Content<Message> | null;
+    editor: View.Content<Message, EditorServices> | null;
   },
 ) {
   const { page, managing } = model;
@@ -57,6 +57,7 @@ export function projectPanel<UsageServices>(
     Browse: () => project.name,
     Details: () => project.name,
     Create: () => project.name,
+    CreateSeveral: () => project.name,
     Delete: () => project.name,
     Repository: () => "Edit repository",
     LinkMany: () => "Link repositories",

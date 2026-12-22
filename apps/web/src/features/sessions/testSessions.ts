@@ -1,7 +1,7 @@
 import { Deferred, Effect, Layer, Ref, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
 
-import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import {
   ClientAuthentication,
   ClientRpcs,
@@ -179,6 +179,19 @@ export const testSessionHub = Effect.gen(function* () {
       Session: unexpected,
       Permit: unexpected,
       Receipts: unexpected,
+      RepositoriesWithoutProject: () =>
+        Effect.succeed([
+          {
+            repository: "remote:example.test/pump",
+            sessions: 1,
+            activeAt: "2026-09-02T00:00:00.000Z",
+          },
+          {
+            repository: "remote:example.test/pond",
+            sessions: 12,
+            activeAt: "2026-09-01T00:00:00.000Z",
+          },
+        ]),
       CollectionCounts: () => Effect.succeed([]),
       PurgeCount: Effect.fnUntraced(function* () {
         if (yield* Ref.get(signedOut)) {
@@ -267,8 +280,12 @@ export const testSessionHub = Effect.gen(function* () {
     Effect.provide([handlers, authentication]),
   );
 
+  const request: OwnerConnection["request"] = (call) =>
+    call(client).pipe(Effect.catchTag("RpcClientError", Effect.die));
+
   return {
     requests,
+    request,
     usage,
     hold,
     refuse: Ref.set(signedOut, true),
@@ -277,7 +294,7 @@ export const testSessionHub = Effect.gen(function* () {
       OwnerClient,
       makeOwnerClient(() =>
         Effect.succeed({
-          request: (call) => call(client).pipe(Effect.catchTag("RpcClientError", Effect.die)),
+          request,
           watch: () => client("WatchProjects", {}).pipe(Stream.orDie),
           save: () => Effect.die("Unexpected project change"),
           arrange: () => Effect.die("Unexpected directory change"),

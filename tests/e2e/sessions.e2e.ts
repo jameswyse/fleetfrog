@@ -45,6 +45,31 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] repositories become projects that their existing sessions join",
+  async ({ fleet, browser, screen }) => {
+    recordCodexSession(fleet.directory);
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await expect(session).toBeVisible({ timeout: 60_000 });
+    await expect(session).toContainText("No project");
+
+    await link(screen, "Projects").click();
+    await button(screen, "Create from repositories").click();
+    const dialog = screen.getByRole("dialog", { name: "Create projects from repositories" });
+    await expect(dialog.getByRole("listitem").first()).toContainText("1 session");
+    await dialog.getByRole("checkbox", { name: /^clean-project/ }).check();
+    await dialog.getByRole("checkbox", { name: /^clone-project/ }).check();
+    await button(screen, "Create 2 projects").click();
+    await expect(dialog).toBeHidden();
+    await expect(link(screen, "clone-project")).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Projects", level: 1 })).toBeFocused();
+
+    await link(screen, "Sessions").click();
+    await expect(session).toContainText("clean-project");
+  },
+);
+
+testOwner(
   "[deterministic] a session the agent collected on its own can be found, read, filtered, counted and deleted",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);

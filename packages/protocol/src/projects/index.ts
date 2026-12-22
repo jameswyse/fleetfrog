@@ -1,3 +1,4 @@
+export { nameLimit } from "./projectFields.ts";
 export { ProjectCommand, ProjectReceipt } from "./projectCommand.ts";
 export {
   ProjectLocation,

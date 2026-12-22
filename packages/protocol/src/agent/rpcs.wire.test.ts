@@ -2,6 +2,8 @@ import { Array, Predicate, Schema, SchemaAST } from "effect";
 import { Rpc } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
+import recorded from "../domain/history.recorded.json" with { type: "json" };
+import { Event } from "../domain/history.ts";
 import { PairingRpcs } from "../pairing/rpcs.ts";
 import { HistoryBatch, HistoryKeys } from "./history.ts";
 import { AgentRpcs, HubCommand } from "./rpcs.ts";
@@ -138,6 +140,10 @@ for (const [tag, rpc] of rpcs) {
   });
 }
 
+test("the hub reads every event the agent records", () => {
+  checkMessages("session event", Event, [...recorded.codex, ...recorded["claude-code"]]);
+});
+
 function requireFields(
   schema: Schema.Codec<unknown, unknown>,
   messages: readonly Schema.Json[],
@@ -177,6 +183,7 @@ test("commands require explicit targets and permissions", () => {
   assert(commands);
   requireFields(HubCommand, commands, [
     "archiveFolder",
+    "collectSessions",
     "worktree",
     "stashChanges",
     "discardChanges",

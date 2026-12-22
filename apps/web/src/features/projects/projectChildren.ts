@@ -8,11 +8,19 @@ import { locked, Message, Page, type Model, type Snapshot } from "./directoryMod
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
 import { namedProject, overviewRoute, type ProjectsRoute } from "./projectSelection.ts";
+import { ProjectsFromRepositories } from "./ProjectsFromRepositories.ts";
 import { ProjectSidebar } from "./ProjectSidebar.ts";
 import { ProjectsOverview } from "./ProjectsOverview.ts";
 import { ReferenceEditor } from "./ReferenceEditor.ts";
 import { RepositoryEditor } from "./RepositoryEditor.ts";
 import { RepositoryPicker } from "./RepositoryPicker.ts";
+
+const severalMessages = {
+  Saving: Message.CreatingSeveral(),
+  Refused: Message.RefusedSeveral(),
+  Created: Message.CreatedSeveral(),
+  Cancelled: Message.Cancelled(),
+};
 
 export function projectChildren(
   model: Model,
@@ -66,12 +74,24 @@ export function projectChildren(
       Component.child(ProjectEditor, {
         key: page._tag,
         props: { ...common, page, appearanceFailed: model.edit._tag === "PartialDetails" },
-        onEmit: (event) =>
-          event._tag !== "RequestedDelete"
+        onEmit: (event) => {
+          if (event._tag === "RequestedRepositories") {
+            return Message.Opened({ page: Page.CreateSeveral({ groupId: event.groupId }) });
+          }
+
+          return event._tag !== "RequestedDelete"
             ? event
             : project
               ? Message.Opened({ page: Page.Delete({ revision: project.revision }) })
-              : Message.Cancelled(),
+              : Message.Cancelled();
+        },
+      }),
+    several:
+      page._tag === "CreateSeveral" &&
+      snapshot !== null &&
+      Component.child(ProjectsFromRepositories, {
+        props: { owner, snapshot, groupId: page.groupId },
+        onEmit: ({ _tag }) => severalMessages[_tag],
       }),
     reference:
       page._tag === "Reference" &&

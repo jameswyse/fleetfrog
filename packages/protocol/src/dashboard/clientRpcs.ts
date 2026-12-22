@@ -26,6 +26,7 @@ import {
   MoveReceipt,
   PermitReceipt,
   PurgeReceipt,
+  RepositorySessions,
 } from "./history.ts";
 import { DirectoryChange, DirectoryReceipt, ProjectDirectory } from "./projectDirectory.ts";
 
@@ -253,6 +254,10 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("CollectionCounts", {
     payload: Struct.omit(manage.CollectionCounts.fields, ["_tag"]),
     success: Schema.Array(MachineCollection),
+  }),
+  Rpc.make("RepositoriesWithoutProject", {
+    payload: Struct.omit(manage.RepositoriesWithoutProject.fields, ["_tag"]),
+    success: Schema.Array(RepositorySessions),
   }),
   Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),
 )
