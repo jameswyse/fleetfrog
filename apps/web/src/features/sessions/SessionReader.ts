@@ -545,7 +545,9 @@ export const SessionReader = Html.component({
                               "href",
                               AppRoute.Project.href({ params: { projectId: session.project } }),
                             )
-                            .class("-my-1 min-w-0 py-1 hover:text-ink hover:underline")
+                            .class(
+                              "-my-1 min-w-0 py-1 font-medium text-accent-text hover:underline",
+                            )
                             .children(project)
                         : project,
                       facts.map((fact) => h.span.key(fact).children(fact)),
