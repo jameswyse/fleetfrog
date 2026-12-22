@@ -2,6 +2,7 @@ import { Array, Predicate, Schema, SchemaAST } from "effect";
 import { Rpc } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
+import recorded from "../domain/history.recorded.json" with { type: "json" };
 import { Event } from "../domain/history.ts";
 import { PairingRpcs } from "../pairing/rpcs.ts";
 import { HistoryBatch, HistoryKeys } from "./history.ts";
@@ -139,12 +140,8 @@ for (const [tag, rpc] of rpcs) {
   });
 }
 
-test("a history batch carries every kind of session event", () => {
-  const pieces = Schema.decodeUnknownSync(
-    Schema.Array(Schema.Struct({ pieces: Schema.Array(Schema.fromJsonString(Schema.Json)) })),
-  )(fixtures.HistoryBatch?.payload).flatMap((batch) => batch.pieces);
-
-  checkMessages("session event", Event, pieces);
+test("the hub reads every event the agent records", () => {
+  checkMessages("session event", Event, [...recorded.codex, ...recorded["claude-code"]]);
 });
 
 function requireFields(

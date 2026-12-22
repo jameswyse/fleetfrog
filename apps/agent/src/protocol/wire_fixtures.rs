@@ -9,15 +9,15 @@ use std::process::Command;
 use std::sync::LazyLock;
 
 #[derive(Deserialize)]
-pub(crate) struct Examples {
-    pub(crate) payload: Vec<Value>,
+struct Examples {
+    payload: Vec<Value>,
     success: Vec<Value>,
     error: Vec<Value>,
     #[serde(default)]
     stream: Vec<Value>,
 }
 
-pub(crate) static MESSAGES: LazyLock<BTreeMap<String, Examples>> = LazyLock::new(|| {
+static MESSAGES: LazyLock<BTreeMap<String, Examples>> = LazyLock::new(|| {
     let output = Command::new("pnpm")
         .args([
             "--silent",

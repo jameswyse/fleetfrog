@@ -1216,4 +1216,4 @@ impl AgentRequest {
 }
 
 #[cfg(test)]
-pub(crate) mod wire_fixtures;
+mod wire_fixtures;
