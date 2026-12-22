@@ -250,7 +250,7 @@ export function ViewMenu<M>(
     label: "View options",
     open: options.open,
     onOpenChange: options.onOpenChange,
-    triggerClass: toolClass(changed),
+    triggerClass: toolClass(false),
     trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
     content: [
       h.div.class(row).children(

@@ -1,5 +1,5 @@
-import { Effect, Equal, Schema, Semaphore } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Effect, Equal, Schema, Semaphore, Stream } from "effect";
+import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { SortableList } from "effect/ui/kit";
 import { GripVertical, Plus } from "lucide";
@@ -70,6 +70,40 @@ function moved(groups: ReadonlyArray<MachineGroup>, { from, to }: { from: number
 
   return ids.toSpliced(from, 1).toSpliced(to, 0, ...ids.slice(from, from + 1));
 }
+
+function dragLayout({ from, to }: { from: number; to: number }, index: number) {
+  const above = index < from;
+  const displaced = above ? index >= to : index <= to;
+
+  if (index === from) {
+    return { row: "", content: "" };
+  }
+
+  return above
+    ? {
+        row: "translate-y-1/2",
+        content: "[transform:translateY(-50%)] " + (displaced ? "translate-y-full" : ""),
+      }
+    : {
+        row: "-translate-y-1/2",
+        content: "[transform:translateY(50%)] " + (displaced ? "-translate-y-full" : ""),
+      };
+}
+
+const limitDragToList = Mount.make(
+  "LimitDragToList",
+  { args: { above: Schema.Int, below: Schema.Int } },
+  (row: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.runForEach(({ above, below }) =>
+        Effect.sync(() => {
+          row.style.setProperty("--rows-above", String(above));
+          row.style.setProperty("--rows-below", String(below));
+        }),
+      ),
+      Effect.as(Component.noop),
+    ),
+);
 
 const moves = {
   PickedUp: ({ name, place }: { name: string; place: string }) =>
@@ -155,9 +189,19 @@ export const ManageGroups = Html.component({
                         ),
                     sortable
                       .list(h.ul)
-                      .class("divide-y divide-line rounded-xl border border-line")
+                      .class(
+                        "rounded-xl border border-line p-1 " +
+                          (dragging
+                            ? "bg-fill before:fixed before:inset-0 before:z-20 before:cursor-grabbing"
+                            : ""),
+                      )
                       .children(
-                        groups.map((group) => {
+                        groups.map((group, index) => {
+                          const layout =
+                            moving !== undefined && dragging
+                              ? dragLayout(moving, index)
+                              : { row: "", content: "" };
+
                           const members = fleet.machines.filter(
                             ({ groupId }) => groupId === group.id,
                           ).length;
@@ -165,36 +209,56 @@ export const ManageGroups = Html.component({
                           return sortable
                             .item({ element: h.li, id: group.id })
                             .attr("data-color", group.color ?? "none")
+                            .onMount(
+                              limitDragToList({ above: index, below: groups.length - 1 - index }),
+                            )
                             .class(
-                              "relative flex min-h-13 items-center gap-3 bg-surface py-1.5 ps-2 pe-3 first:rounded-t-xl last:rounded-b-xl data-moving:bg-accent-soft data-dragging:z-10 data-dragging:translate-y-(--sortable-drag-y) data-dragging:rounded-xl data-dragging:shadow-xl data-drop-position:before:absolute data-drop-position:before:inset-x-0 data-drop-position:before:z-20 data-drop-position:before:h-0.5 data-drop-position:before:bg-accent data-[drop-position=after]:before:-bottom-px data-[drop-position=before]:before:-top-px" +
-                                (several ? " cursor-grab" : " ps-4"),
+                              "group/row relative data-dragging:z-10 data-dragging:translate-y-[clamp(-100%*var(--rows-above),var(--sortable-drag-y),100%*var(--rows-below))] " +
+                                (dragging
+                                  ? layout.row
+                                  : "data-drop-position:before:absolute data-drop-position:before:inset-x-0 data-drop-position:before:z-20 data-drop-position:before:h-0.5 data-drop-position:before:bg-accent data-[drop-position=after]:before:-bottom-px data-[drop-position=before]:before:-top-px"),
                             )
                             .children(
-                              several &&
-                                sortable
-                                  .handle({ element: handle, id: group.id })
-                                  .attr("aria-label", `Move ${group.name}`)
-                                  .class(
-                                    "grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-ink-muted select-none hover:bg-surface-raised hover:text-ink",
-                                  )
-                                  .children(Icon(h, GripVertical)),
-                              groupIcon(h, group, "size-4.5"),
-                              h.span
-                                .class("flex min-w-0 flex-1 items-baseline gap-x-2 max-sm:flex-col")
+                              h.div
+                                .class(
+                                  "flex min-h-13 items-center gap-3 rounded-lg bg-surface py-1.5 pe-2 group-data-moving/row:bg-accent-soft group-data-dragging/row:shadow-xl " +
+                                    (several ? "cursor-grab ps-1 " : "ps-3 ") +
+                                    (dragging
+                                      ? "motion-safe:transition-[translate] motion-safe:duration-150 motion-safe:ease-out " +
+                                        layout.content
+                                      : ""),
+                                )
                                 .children(
+                                  several &&
+                                    sortable
+                                      .handle({ element: handle, id: group.id })
+                                      .attr("aria-label", `Move ${group.name}`)
+                                      .class(
+                                        "grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-ink-muted select-none hover:bg-surface-raised hover:text-ink",
+                                      )
+                                      .children(Icon(h, GripVertical)),
+                                  groupIcon(h, group, "size-4.5"),
                                   h.span
-                                    .class("max-w-full truncate font-medium")
-                                    .children(group.name),
-                                  h.span
-                                    .class("shrink-0 text-ink-muted")
-                                    .children(members === 0 ? "Empty" : plural(members, "machine")),
+                                    .class(
+                                      "flex min-w-0 flex-1 items-baseline gap-x-2 max-sm:flex-col",
+                                    )
+                                    .children(
+                                      h.span
+                                        .class("max-w-full truncate font-medium")
+                                        .children(group.name),
+                                      h.span
+                                        .class("shrink-0 text-ink-muted")
+                                        .children(
+                                          members === 0 ? "Empty" : plural(members, "machine"),
+                                        ),
+                                    ),
+                                  Button(h, {
+                                    size: "compact",
+                                    onPress: Message.OpenedEditor({ group }),
+                                  })
+                                    .attr("aria-label", `Edit ${group.name}`)
+                                    .children("Edit"),
                                 ),
-                              Button(h, {
-                                size: "compact",
-                                onPress: Message.OpenedEditor({ group }),
-                              })
-                                .attr("aria-label", `Edit ${group.name}`)
-                                .children("Edit"),
                             );
                         }),
                       ),

@@ -266,9 +266,14 @@
   visibility: visible;
 }
 
-.project-group {
-  background-color: color-mix(in srgb, var(--group-color, transparent) 10%, transparent);
+.group-band {
+  --band-color: var(--group-color, var(--ink-muted));
+  background-color: light-dark(
+    color-mix(in srgb, var(--band-color) 6%, var(--surface)),
+    color-mix(in srgb, var(--band-color) 9%, var(--surface))
+  );
 }
+
 .group-mark {
   color: var(--group-color, inherit);
 }

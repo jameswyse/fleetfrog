@@ -10,6 +10,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
+import { sidebarList } from "#/ui/sidebarList.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
@@ -110,10 +111,7 @@ function machineLink(
         "aria-describedby": "sidebar-" + machine.id,
       })
       .on("click", Message.ChoseMachine())
-      .class(
-        "block rounded-lg px-2.5 py-2 ring-inset focus-visible:-outline-offset-2 " +
-          (current ? "bg-accent-soft ring-[1.5px] ring-accent" : "hover:bg-ink/6"),
-      )
+      .class("block py-2.5 " + sidebarList.row(current))
       .children(
         h.span.class("flex items-center gap-2.5").children(
           h.span
@@ -228,7 +226,7 @@ export const MachineSidebar = Html.component({
       );
 
     return h.nav.attr("aria-label", "Machines").children(
-      h.div.class("flex items-center gap-2 border-b border-line p-3").children(
+      h.div.class(sidebarList.toolbar).children(
         h.a
           .attrs({
             href: h.props.overviewUrl,
@@ -262,7 +260,9 @@ export const MachineSidebar = Html.component({
       ),
       h.div
         .class(
-          "relative max-h-[min(18rem,50dvh)] space-y-px overflow-y-auto overscroll-contain pb-4 md:max-h-[calc(100dvh-11.8rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.8rem)] " +
+          "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-11.3rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+            sidebarList.scroller +
+            " " +
             (listed ? "" : "max-md:hidden"),
         )
         .onMount(revealOpenMachine({ machineId, loaded: fleet !== null, listed, searching }))
@@ -273,7 +273,10 @@ export const MachineSidebar = Html.component({
             .children(searching && sections.length === 0 && "No machines match."),
           sections.map(({ group, machines }) => {
             if (group === null) {
-              return h.ul.key("other").class("space-y-0.5 px-2.5 py-2").children(list(machines));
+              return h.ul
+                .key("other")
+                .class(sidebarList.ungrouped + " " + sidebarList.rows)
+                .children(list(machines));
             }
 
             const open = searching || !folded.includes(group.id);
@@ -282,7 +285,7 @@ export const MachineSidebar = Html.component({
 
             return h.div
               .key(group.id)
-              .class("project-group px-2.5 py-1")
+              .class(sidebarList.group)
               .attr("data-color", group.color ?? "none")
               .children(
                 h.button
@@ -292,16 +295,9 @@ export const MachineSidebar = Html.component({
                     "aria-controls": open ? listId : undefined,
                   })
                   .on("click", Message.ToggledGroup({ id: group.id }))
-                  .class(
-                    "flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-start font-medium hover:bg-ink/6",
-                  )
+                  .class(sidebarList.heading)
                   .children(
-                    Icon(
-                      h,
-                      ChevronDown,
-                      "text-ink-muted " + (open ? "" : "-rotate-90 rtl:rotate-90"),
-                    ),
-                    groupIcon(h, group, "size-4.5"),
+                    groupIcon(h, group, "size-4"),
                     h.span
                       .class("shared-element min-w-0 truncate")
                       .onMount(sharedElement({ name: "machines-" + group.id }))
@@ -314,17 +310,10 @@ export const MachineSidebar = Html.component({
                           Icon(h, TriangleAlert, "size-3.75"),
                           h.span.class("sr-only").children("Has a disk that is nearly full"),
                         ),
-                    h.span
-                      .class("ms-auto text-xs font-normal text-ink-muted tabular-nums")
-                      .children(String(machines.length)),
+                    h.span.class(sidebarList.headingCount).children(String(machines.length)),
+                    Icon(h, ChevronDown, open ? "" : "-rotate-90 rtl:rotate-90"),
                   ),
-                open &&
-                  h.ul
-                    .attr("id", listId)
-                    .class(
-                      "relative ms-4 space-y-0.5 ps-2 pb-1 before:absolute before:inset-y-1 before:start-0 before:border-s before:border-ink-muted/35",
-                    )
-                    .children(list(machines)),
+                open && h.ul.attr("id", listId).class(sidebarList.rows).children(list(machines)),
               );
           }),
         ),

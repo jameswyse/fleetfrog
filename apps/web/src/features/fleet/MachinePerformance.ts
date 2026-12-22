@@ -16,7 +16,9 @@ import { ReadMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { pointNear, ReadingMetric, readingMetrics, readingSeries } from "./readingSeries.ts";
-import { describeReadingAmount, formatDiskSize, formatLoad, percent } from "./systemFormat.ts";
+import { describeReadingAmount, formatLoad, freeSpace, percent } from "./systemFormat.ts";
+
+import type { SystemUsage } from "@fleetfrog/protocol/domain/machine";
 
 import type { MachineHistory } from "./machineHistory.ts";
 
@@ -86,7 +88,7 @@ function metricButton(
 function rangeButtons(h: Html.H<Message>, chosen: ReadingRange) {
   return h.div
     .attrs({ role: "group", "aria-label": "Time range" })
-    .class("flex rounded-md bg-fill p-0.5")
+    .class("flex rounded-md bg-fill p-0.5 whitespace-nowrap")
     .children(
       rangeLabels.map(([range, text, name]) =>
         h.button
@@ -119,38 +121,46 @@ function readout(history: MachineHistory, metric: ReadingMetric, cursor: number 
     : `${peakLabels[history.range]} ${percent.format(Math.max(...points.map(({ share }) => share)))}`;
 }
 
+function figure(h: Html.H<Message>, text: string) {
+  return h.span.class("font-medium text-ink tabular-nums").children(text);
+}
+
+function loadAverages(h: Html.H<Message>, [one, five, fifteen]: SystemUsage["loadAverage"]) {
+  return [
+    h.span.children("Load average"),
+    ...[["1 min", one] as const, ["5 min", five] as const, ["15 min", fifteen] as const].map(
+      ([window, load]) =>
+        h.span
+          .key(window)
+          .class("whitespace-nowrap")
+          .children(window, " ", figure(h, formatLoad(load))),
+    ),
+  ];
+}
+
+function freeFigure(h: Html.H<Message>, machine: Machine, metric: "memory" | "disk") {
+  const space = freeSpace(machine, metric);
+
+  return (
+    space &&
+    h.span.children(
+      figure(h, space.free),
+      " free",
+      space.purgeable && `, including ${space.purgeable} macOS can purge`,
+    )
+  );
+}
+
 function footnote(h: Html.H<Message>, machine: Machine, metric: ReadingMetric) {
-  if (machine.usage === null) {
-    return null;
-  }
-
-  if (metric === "cpu") {
-    const [one, five, fifteen] = machine.usage.loadAverage;
-
-    return h.dl.class("flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-ink-muted").children(
-      h.dt.children("Load average"),
-      [["1 min", one] as const, ["5 min", five] as const, ["15 min", fifteen] as const].map(
-        ([window, load]) =>
-          h.dd
-            .key(window)
-            .children(
-              window,
-              " ",
-              h.span.class("font-medium text-ink tabular-nums").children(formatLoad(load)),
-            ),
-      ),
+  return h.p
+    .class(
+      "flex min-h-5 flex-wrap content-start gap-x-4 text-[0.8125rem] leading-5 text-ink-muted @max-[28rem]:min-h-10",
+    )
+    .children(
+      metric === "cpu"
+        ? machine.usage && loadAverages(h, machine.usage.loadAverage)
+        : freeFigure(h, machine, metric),
     );
-  }
-
-  const purgeableBytes = metric === "disk" ? (machine.usage.disk?.purgeableBytes ?? 0) : 0;
-
-  return purgeableBytes > 0
-    ? h.p
-        .class("text-[0.8125rem] text-ink-muted")
-        .children(
-          `The free space includes ${formatDiskSize(purgeableBytes)} that macOS can purge when it's needed.`,
-        )
-    : null;
 }
 
 function missingHistory(h: Html.H<Message>, machine: Machine, failed: boolean) {
@@ -230,14 +240,20 @@ export const MachinePerformance = Html.component({
             ),
           h.div.class("flex min-w-0 flex-col gap-4 px-2 py-1.5 sm:ps-0 sm:pe-3").children(
             h.div
-              .class("flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-2")
+              .class(
+                "flex justify-between gap-x-3 gap-y-2 @max-[30rem]:flex-col @max-[30rem]:items-start @min-[30rem]:items-center",
+              )
               .children(
                 h.h3
-                  .class("flex items-baseline gap-2 text-[0.9375rem] font-semibold")
+                  .class(
+                    "flex items-baseline gap-x-2 text-[0.9375rem] font-semibold whitespace-nowrap @max-[21rem]:flex-col",
+                  )
                   .children(
                     label,
                     h.span
-                      .class("text-[0.8125rem] font-normal text-ink-muted tabular-nums")
+                      .class(
+                        "text-[0.8125rem] @max-[21rem]:min-h-[1lh] font-normal text-ink-muted tabular-nums",
+                      )
                       .children(history && readout(history, metric, cursor)),
                   ),
                 rangeButtons(h, range),
@@ -257,7 +273,7 @@ export const MachinePerformance = Html.component({
                     }),
                   )
               : h.div
-                  .class("grid min-h-46 place-items-center content-center gap-3 text-ink-muted")
+                  .class("grid min-h-42 place-items-center content-center gap-3 text-ink-muted")
                   .children(missingHistory(h, machine, AsyncResult.isFailure(result))),
             footnote(h, machine, metric),
           ),
