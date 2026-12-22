@@ -10,10 +10,10 @@ import {
   ConversationPage,
   EventBody,
   HistoryRead,
-  SearchResults,
   SessionCounts,
   SessionId,
   SessionList,
+  SessionMatches,
   SessionOutline,
   isLongEnoughToSearch,
   windowSize,
@@ -178,11 +178,13 @@ export class ReadConversation extends Query.InfiniteService<ReadConversation>()(
 export class FindInSession extends Query.Service<FindInSession>()("Sessions/find", {
   ...options,
   args: { ...session, text: SearchText },
-  success: SearchResults,
+  success: SessionMatches,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, session: id, text }) =>
-      read(owner, (client) => client("Search", { session: id, text: Redacted.value(text).trim() })),
+      read(owner, (client) =>
+        client("Matches", { session: id, text: Redacted.value(text).trim() }),
+      ),
     ),
   );
 }

@@ -373,7 +373,7 @@ test(
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
       yield* follow(link(/Which pump/));
-      yield* hub.interruptOnly("Search");
+      yield* hub.interruptOnly("Matches");
       yield* hub.addEvent;
       yield* pass("30 seconds");
       yield* play.expect(Locator.text("Couldn’t refresh this session.")).toExist();
@@ -392,7 +392,7 @@ test(
       const { play, hub, follow, pass } = yield* openPage(list);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
-      yield* hub.interruptOnly("Search");
+      yield* hub.interruptOnly("Matches");
       yield* follow(link(/Which pump/));
       yield* play.expect(Locator.text("Couldn’t search this session.")).toExist();
       yield* play.expect(button("Try again")).toExist();

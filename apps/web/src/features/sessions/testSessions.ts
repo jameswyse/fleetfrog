@@ -267,23 +267,9 @@ export const testSessionHub = Effect.gen(function* () {
             : { kind: "result", body: `Sent. Order 81 from event ${ordinal}`, length: 32 },
         ),
       ),
-      Search: answer("Search", ({ session = pumpSession }) =>
-        Effect.map(open(session), ({ project, tool }) => ({
-          hits: [
-            {
-              id: "9",
-              tool,
-              project,
-              session,
-              ordinal: 502,
-              kind: "result",
-              offset: 6,
-              snippet: "Sent. Order 81",
-              incomplete: false,
-            },
-          ],
-          before: null,
-        })),
+      Search: unexpected,
+      Matches: answer("Matches", ({ session }) =>
+        Effect.as(open(session), [{ ordinal: 502, offset: 6 }]),
       ),
       Move: answer("Move", ({ session, project }) => Effect.succeed({ session, project })),
       Purge: answer("Purge", ({ session }) =>

@@ -26,6 +26,13 @@ Done when an agent in a fresh checkout on a second machine can name the project,
 1. **Dashboard refreshes.** Done. A failed background refresh replaced the page you were reading with an error. The page now keeps the data and says it may be out of date.
 2. **One way to do each thing in the hub.** Done in [#129](https://github.com/jameswyse/fleetfrog/pull/129). History requests are no longer tagged, untagged and tagged again, provider icons come through Effect's HTTP client, and unused code is gone.
 
+## 4. Refinements
+
+Small gaps in what already works, taken from the [backlog](../backlog.md).
+
+1. **Every match in a session.** Done. The reader stepped through the first 50 matches of a search and stopped. It now steps through all of them and shows how many there are.
+2. **Settings that overwrite each other.** Preferences, OpenID Connect settings and a machine's discovery folders are saved as whole records, so when two tabs edit the same one, the later save undoes the earlier one without saying so. Send only the fields that changed, as polling and cleanup settings do.
+
 ## Decisions to make first
 
 Most of these change what FleetFrog is, or are hard to take back, so they need a decision and usually a concept before any code.

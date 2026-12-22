@@ -22,7 +22,7 @@ import {
 } from "./manageHistory.ts";
 import { repositoriesWithoutProject } from "./matchSessions.ts";
 import { readConversation, readEvent, readOutline } from "./readConversation.ts";
-import { readSession, searchHistory } from "./readHistory.ts";
+import { findMatches, readSession, searchHistory } from "./readHistory.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -77,6 +77,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Event: (input) => read((reader) => readEvent(reader, input)),
       Usage: (input) => read((reader) => readUsage(reader, input)),
       Search: (input) => read((reader) => searchHistory(reader, input)),
+      Matches: (input) => read((reader) => findMatches(reader, input)),
       Session: (input) => read((reader) => readSession(reader, input)),
       Receipts: () => manage(listReceipts, "read"),
       PurgeCount: () => manage(purgeCount, "read"),

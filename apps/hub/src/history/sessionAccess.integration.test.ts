@@ -153,6 +153,7 @@ test(
         "Denied",
       );
       assert.deepEqual((yield* client("Search", { text: "Corrected" })).hits, []);
+      assert.deepEqual(yield* client("Matches", { session, text: "Corrected" }), []);
       yield* select(3, [middle, end]);
       assert.equal((yield* Effect.flip(client("Session", { session })))._tag, "Denied");
       assert.deepEqual((yield* client("Sessions", {})).sessions, []);
@@ -184,6 +185,9 @@ test(
       assert.match(page.events[3], { event: { body: "Corrected to revision two." } });
       assert.match(yield* readTokens(hub, client), [{ id: project, sessions: 1, ...tokens }]);
       assert.match((yield* client("Search", { text: "Corrected" })).hits, [{ session, project }]);
+      assert.deepEqual(yield* client("Matches", { session, text: "Corrected" }), [
+        { ordinal: 3, offset: 0 },
+      ]);
     }),
   ),
 );

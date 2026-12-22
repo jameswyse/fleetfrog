@@ -461,3 +461,30 @@ test(
     }),
   ),
 );
+
+test(
+  "every match in one session comes back at once, in order, with where it starts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [session] = yield* record([
+        {
+          events: [
+            say("Close the hatch"),
+            ...Array.makeBy(60, (index) => say("x".repeat(index) + " VALVE")),
+          ],
+        },
+        { events: [say("valve two")] },
+      ]);
+
+      const matches = yield* reader.client("Matches", { text: "Valve", session });
+
+      assert.deepEqual(
+        matches,
+        Array.makeBy(60, (index) => ({ ordinal: index + 2, offset: index + 1 })),
+      );
+      assert.deepEqual(yield* reader.client("Matches", { text: "gasket", session }), []);
+    }),
+  ),
+);

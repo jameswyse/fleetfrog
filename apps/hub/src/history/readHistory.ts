@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import {
   SearchResults,
   SessionList,
+  SessionMatches,
   SessionPage,
   eventsPerWindow,
   windowSize,
@@ -33,6 +34,8 @@ const decodeHits = Schema.decodeUnknownEffect(
     }),
   ),
 );
+
+const decodeMatches = Schema.decodeUnknownEffect(SessionMatches);
 
 const decodePage = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -99,6 +102,18 @@ export const searchHistory = Effect.fnUntraced(function* (
         ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}`
         : null,
   };
+});
+
+export const findMatches = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { session, text }: HistoryRead["Matches"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select e.ordinal,${matchedText(sql, text).offset} as "offset"
+    from retained_history_sessions s join history_events e using(owner,session)
+    where ${yield* visibleHistory(reader)} and s.session=${session} and ${containsText(sql, text)}
+    order by e.ordinal`.pipe(Effect.flatMap(decodeMatches), runSearch);
 });
 
 export const readSession = Effect.fnUntraced(function* (
