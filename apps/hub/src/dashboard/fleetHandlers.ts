@@ -84,14 +84,11 @@ export const FleetHandlers = FleetRpcs.toLayer(
             return yield* new InvalidImage();
           }
 
-          yield* machines.setIcon(update);
-
-          return yield* feed.invalidate;
-        }).pipe(rpcStorage),
-      SaveMachineGroup: (saved) =>
-        groups.save(saved).pipe(Effect.andThen(feed.invalidate), rpcStorage),
+          return yield* machines.setIcon(update);
+        }).pipe(commitMachineChange(), rpcStorage),
+      SaveMachineGroup: (saved) => groups.save(saved).pipe(commitMachineChange(), rpcStorage),
       DeleteMachineGroup: ({ groupId }) =>
-        groups.remove(groupId).pipe(Effect.andThen(feed.invalidate), rpcStorage),
+        groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
       SetDiscoveryRoots: (update) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(update.machineId);

@@ -3,6 +3,7 @@ import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { checkoutWith, mainGit, repository } from "../actions/testActionTargets.ts";
 import { describeFleet, fleetSections, groupChoices, ungrouped } from "./fleetView.ts";
 import { cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
@@ -125,4 +126,26 @@ test("the choice for machines without a group appears only when there are some",
     ["Homelab", 1],
     ["Other machines", 1],
   ]);
+});
+
+test("a repository with commits on GitHub that haven't been fetched counts as one to pull", () => {
+  const checkout = checkoutWith(mainGit);
+  assert(checkout.github);
+
+  const [described] = describeFleet({
+    ...fleet,
+    repositories: [
+      {
+        ...repository,
+        checkouts: [
+          {
+            machineId: machine.id,
+            checkout: { ...checkout, github: { ...checkout.github, remoteSha: "newer-sha" } },
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(described?.repositories.toPull, 1);
 });

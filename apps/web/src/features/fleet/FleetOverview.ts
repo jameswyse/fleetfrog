@@ -53,7 +53,6 @@ const searchRef = Html.ref("Machine search", "input");
 class SaveFleetView extends Command.Service<SaveFleetView>()("web/SaveFleetView", {
   args: { view: FleetView },
   success: SaveState,
-  mode: "queue",
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -176,13 +175,18 @@ export const FleetOverview = Html.component({
         (AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView);
 
       const machines = describeFleet(fleet);
-      const choices = groupChoices(fleet, machines);
+      const hasGroups = fleet.groups.length > 0;
+      const grouping = view.grouped || !hasGroups;
+      const choices = view.grouped ? groupChoices(fleet, machines) : [];
 
       const selection = choices.some((choice) => choice.selection === model.selection)
         ? model.selection
         : null;
 
-      const { search, filters, menu, folded, saved, editor } = model;
+      const several = machines.length > 1;
+      const search = several ? model.search : "";
+      const filters = several ? model.filters : [];
+      const { menu, folded, saved, editor } = model;
 
       const sections = fleetSections(fleet, machines, {
         selection,
@@ -197,33 +201,39 @@ export const FleetOverview = Html.component({
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
         Message.ToggledMenu({ menu: name, open });
 
-      const several = machines.length > 1;
       const found = sections.reduce((sum, section) => sum + section.machines.length, 0);
       const narrowed = search.trim() !== "" || filters.length > 0;
 
       return page.children(
-        h.div.class("flex flex-wrap items-center gap-2").children(
-          h.div
-            .class("relative min-w-0 flex-1 " + (choices.length > 0 ? "max-sm:basis-full" : ""))
-            .onMount(
-              watchOverflow().pipe(Mount.map((overflows) => Message.Folded({ folded: overflows }))),
-            )
-            .children(
-              GroupChoices(h, {
-                choices,
-                selection,
-                folded,
-                onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
-                onAdd: Message.OpenedEditor({ group: null }),
-              }),
-            ),
+        h.div.class("group/toolbar flex flex-wrap items-center gap-2 max-sm:gap-1.5").children(
+          grouping
+            ? h.div
+                .key("groups")
+                .class(
+                  "relative flex-1 max-sm:min-w-27 sm:min-w-0 max-sm:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden",
+                )
+                .onMount(
+                  watchOverflow().pipe(
+                    Mount.map((overflows) => Message.Folded({ folded: overflows })),
+                  ),
+                )
+                .children(
+                  GroupChoices(h, {
+                    choices,
+                    selection,
+                    folded,
+                    onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
+                    onAdd: Message.OpenedEditor({ group: null }),
+                  }),
+                )
+            : h.div.key("ungrouped").class("flex-1 max-sm:hidden"),
           several && [
             SearchBox(h, {
               inputRef: searchRef,
               label: "Search machines",
               placeholder: "Search",
               value: search,
-              className: "min-w-28 text-base max-sm:flex-1 sm:w-40 sm:text-sm xl:w-56",
+              className: "text-base max-sm:min-w-20 max-sm:flex-1 sm:w-40 sm:text-sm xl:w-56",
               onSearch: (text) => Message.Searched({ search: text }),
               onClear: Message.ClearedSearch(),
             }),
@@ -238,13 +248,14 @@ export const FleetOverview = Html.component({
           ViewMenu(h, {
             view,
             changed: !Equal.equals(view, defaultFleetView),
-            hasGroups: choices.length > 0,
+            hasGroups,
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: changeView,
             onReset: changeView(defaultFleetView),
           }),
           addMachineLink(h, "max-sm:sr-only"),
+          UpdateAllAgents(h, { key: "updates", props: { fleet } }),
         ),
         h.p
           .attr("role", "status")
@@ -252,14 +263,11 @@ export const FleetOverview = Html.component({
           .children(narrowed && `${plural(found, "machine")} found`),
         saved._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
-        h.div
-          .class("flex justify-end empty:hidden")
-          .children(UpdateAllAgents(h, { key: "updates", props: { fleet } })),
         h.div.class("@container space-y-5").children(
           sections.map((section) =>
             MachineSection(h, {
               section,
-              title: section.group?.name ?? (sections.length > 1 ? "Other machines" : "Machines"),
+              title: section.group?.name ?? (choices.length > 0 ? "Other machines" : "Machines"),
               hubVersion: fleet.hubVersion,
               view,
               onSort: (sort) => changeView({ ...view, sort }),

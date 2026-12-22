@@ -255,9 +255,7 @@ export const UpdateAllAgents = Html.component({
         return h.text("");
       }
 
-      return h.div.class("flex items-center gap-3").children(
-        model.error !== "" &&
-          h.p.attr("role", "status").class("text-sm text-danger").children(model.error),
+      return h.div.class("contents").children(
         updatable.length > 0 &&
           Button(h, {
             disabled: model.pending,
@@ -267,6 +265,8 @@ export const UpdateAllAgents = Html.component({
               ? "Updating…"
               : `Update ${plural(updatable.length, "agent", "agents")} to ${fleet.hubVersion}`,
           ),
+        model.error !== "" &&
+          h.p.attr("role", "status").class("basis-full text-sm text-danger").children(model.error),
       );
     },
   })

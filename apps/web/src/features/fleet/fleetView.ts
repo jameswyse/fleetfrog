@@ -59,7 +59,7 @@ function repositoryTotals(fleet: Fleet, machine: Machine): RepositoryTotals {
     problems: cells.filter(({ problem }) => problem !== null).length,
     uncommitted: cells.filter(({ changes }) => changes > 0).length,
     toPush: cells.filter(({ ahead }) => ahead > 0).length,
-    toPull: cells.filter(({ behind }) => behind > 0).length,
+    toPull: cells.filter(({ behind, remoteMoved }) => behind > 0 || remoteMoved).length,
   };
 }
 

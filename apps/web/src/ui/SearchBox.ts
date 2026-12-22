@@ -34,7 +34,7 @@ export function SearchBox<M>(
       .value(options.value)
       .on("input", ({ value }) => options.onSearch(value))
       .class(
-        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 [&::-webkit-search-cancel-button]:appearance-none",
+        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:appearance-none",
       ),
     h.button
       .attrs({ type: "button", "aria-label": "Clear the search" })

@@ -80,6 +80,8 @@ test(
         yield* play.click(button("Delete group"));
         const request = yield* Queue.take(sent);
         assert.deepEqual(request.payload, { groupId: homelab.id });
+        yield* play.expect(button("Cancel")).toBeDisabled();
+        yield* play.expect(button("Close")).toBeAbsent();
 
         yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: Exit.void });
         yield* TestHost.settle;

@@ -116,3 +116,40 @@ test(
     ),
   ),
 );
+
+test(
+  "turning groups off shows every machine, even when one group was chosen",
+  testEffect(() =>
+    withFleet(({ play }) =>
+      Effect.gen(function* () {
+        yield* play.click(button(/^Homelab/));
+        yield* play.expect(link("laptop")).toBeAbsent();
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("switch", { name: "Groups" }));
+
+        yield* play.expect(link("laptop")).toExist();
+        yield* play.expect(button(/^Homelab/)).toBeAbsent();
+        assert(play.root.query(link("nas")));
+      }),
+    ),
+  ),
+);
+
+test(
+  "the last machine stays visible when a search that hid it can no longer be cleared",
+  testEffect(() =>
+    withFleet(({ play, dashboard: { state } }) =>
+      Effect.gen(function* () {
+        yield* play.type(HtmlLocator.role("searchbox", { name: "Search machines" }), "nas");
+        yield* play.expect(link("laptop")).toBeAbsent();
+        yield* SubscriptionRef.set(
+          state,
+          live({ ...grouped, machines: grouped.machines.slice(1) }),
+        );
+
+        yield* TestHost.settle;
+        assert(play.root.query(link("laptop")));
+      }),
+    ),
+  ),
+);

@@ -50,7 +50,7 @@ const cell = "min-w-0 @machines:col-span-1 ";
 const note = "text-[0.8125rem] leading-snug text-ink-muted ";
 
 function detailNote(compact: boolean) {
-  return note + (compact ? "@machines:hidden " : "");
+  return note + (compact ? "hidden " : "block truncate ");
 }
 
 function readingNote({ machine: { usage, info } }: FleetMachine, reading: Reading) {
@@ -84,15 +84,14 @@ function readingCell<M>(
       cell +
         "col-span-2 " +
         (compact
-          ? "@machines:grid @machines:grid-cols-[3rem_minmax(0,1fr)] @machines:items-center @machines:gap-2"
+          ? "@machines:grid @machines:grid-cols-[3.75rem_minmax(0,1fr)] @machines:items-center @machines:gap-2"
           : ""),
     )
     .children(
       h.span
         .class(
           "flex items-baseline justify-between gap-2 " +
-            (compact ? "" : "mb-1.5 ") +
-            "@max-machines:mb-1.5",
+            (compact ? "@max-machines:mb-1" : "mb-1.5"),
         )
         .children(
           h.span
@@ -116,7 +115,7 @@ function readingCell<M>(
                     (problem ? "text-danger" : ""),
                 )
                 .children(
-                  problem && !compact && Icon(h, TriangleAlert, "size-3.5"),
+                  problem && Icon(h, TriangleAlert, "size-3.5"),
                   percent.format(share),
                   problem && h.span.class("sr-only").children("nearly full"),
                 ),
@@ -156,7 +155,7 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
           online ? "Online" : "Offline",
         ),
       h.span
-        .class(detailNote(compact) + "block truncate @machines:ps-4")
+        .class(detailNote(compact) + "@machines:ps-4")
         .children(
           connection._tag === "Online"
             ? system !== null && [
@@ -246,14 +245,14 @@ function identity<M>(
   const update = describeAgentUpdate(machine, hubVersion);
 
   return h.span
-    .class(cell + "col-span-4 flex items-center " + (compact ? "gap-3 @machines:gap-3" : "gap-3.5"))
+    .class(cell + "col-span-4 flex items-center " + (compact ? "gap-3" : "gap-3.5"))
     .children(
       MachineArt(h, {
         key: "art",
         machine,
         className:
-          "w-11.25 drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-          (compact ? "@machines:w-8 " : "") +
+          "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
+          (compact ? "w-8 " : "w-11.25 ") +
           (online ? "" : "grayscale"),
       }),
       h.span
@@ -264,17 +263,17 @@ function identity<M>(
           h.span
             .class(
               "block truncate leading-snug font-semibold group-hover:text-accent-text " +
-                (compact ? "text-base @machines:text-[0.9375rem] " : "text-base ") +
+                (compact ? "text-[0.9375rem] " : "text-base ") +
                 (online ? "text-ink" : "text-ink-muted"),
             )
             .children(name),
           h.span
             .attr("id", "machine-note-" + machine.id)
             .class(
-              "block truncate " +
-                (update === null
-                  ? detailNote(compact)
-                  : "text-[0.8125rem] leading-snug font-medium " + updateTones[update.tone]),
+              update === null
+                ? detailNote(compact)
+                : "block truncate text-[0.8125rem] leading-snug font-medium " +
+                    updateTones[update.tone],
             )
             .children(update === null ? processor : update.label),
         ),
@@ -309,8 +308,10 @@ function machineRow<M>(
         })
         .class(
           columns +
-            " group relative items-center gap-y-3 py-3 text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 @machines:py-2 " +
-            (compact ? "@machines:min-h-11 @machines:py-1" : "@machines:min-h-17"),
+            " group relative items-center text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 " +
+            (compact
+              ? "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1"
+              : "gap-y-3 py-3 @machines:min-h-17 @machines:py-2"),
         )
         .children(
           identity(h, machine, { hubVersion, compact }),

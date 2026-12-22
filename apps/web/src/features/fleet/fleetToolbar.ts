@@ -47,7 +47,7 @@ export function addMachineLink<M>(h: Html.H<M>, labelClass = "") {
   return h.a
     .attr("href", AppRoute.Pair.href())
     .class(
-      "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 text-sm font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover",
+      "inline-flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-accent px-3 max-sm:px-2.5 text-sm font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover",
     )
     .children(Icon(h, Plus), h.span.class(labelClass).children("Add machine"));
 }
@@ -138,7 +138,7 @@ export function GroupChoices<M>(
               h.option
                 .key(key(choice.selection))
                 .attr("value", key(choice.selection))
-                .children(`${choice.label} (${choice.count})`),
+                .children(choice.label),
             ),
           }),
           add,

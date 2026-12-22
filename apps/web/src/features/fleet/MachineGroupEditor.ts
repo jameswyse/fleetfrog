@@ -182,6 +182,7 @@ export const MachineGroupEditor = Html.component({
           open: true,
           title: `Delete ${group.name}?`,
           onClose: Message.KeptGroup(),
+          dismissible: !pending,
           content: [
             h.div.class("space-y-4 text-sm").children(
               h.p(
@@ -191,7 +192,7 @@ export const MachineGroupEditor = Html.component({
               ),
               status,
               h.div.class("flex justify-end gap-3").children(
-                Button(h, { onPress: Message.KeptGroup() }).children("Cancel"),
+                Button(h, { onPress: Message.KeptGroup(), disabled: pending }).children("Cancel"),
                 Button(h, {
                   tone: "danger",
                   disabled: pending,
@@ -208,6 +209,7 @@ export const MachineGroupEditor = Html.component({
         open: true,
         title: group === null ? "New group" : `Edit ${group.name}`,
         onClose: Message.Closed(),
+        dismissible: !pending,
         content: [
           h.form
             .attr("novalidate", "")
@@ -307,7 +309,7 @@ export const MachineGroupEditor = Html.component({
                     disabled: pending,
                     onPress: Message.AskedToDelete(),
                   }).children("Delete group"),
-                Button(h, { onPress: Message.Closed() }).children("Cancel"),
+                Button(h, { onPress: Message.Closed(), disabled: pending }).children("Cancel"),
                 Button(h, { tone: "primary", type: "submit", disabled: pending }).children(
                   pending ? "Saving…" : group === null ? "Create group" : "Save",
                 ),
