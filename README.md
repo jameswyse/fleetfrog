@@ -20,7 +20,7 @@ Every repository against every machine: branch, uncommitted and untracked change
 
 ### Projects
 
-A project brings together its repositories, links and sessions, whichever machine or tool the work happened on. You decide which projects exist. Once you link a repository, the sessions that ran in any copy of it appear in the project.
+A project brings together its repositories, links and sessions, whichever machine or tool the work happened on. You decide which projects exist. Once you link a repository, the sessions that ran in any copy of it join the project, unless another project links it too or you've moved them yourself.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-dark.webp">
