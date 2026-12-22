@@ -18,7 +18,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
-import { percent } from "./usageLabels.ts";
+import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
@@ -176,15 +176,14 @@ test(
       const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
       const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
 
-      const dollars = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" });
-      const count = new Intl.NumberFormat();
-
-      yield* play.expect(Locator.text(dollars.format(10)).pipe(Locator.inside(byCost))).toExist();
+      yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
       assert.deepEqual(ranked(), paths);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
 
       yield* play.click(showTokens);
-      yield* play.expect(Locator.text(count.format(80)).pipe(Locator.inside(byTokens))).toExist();
+      yield* play
+        .expect(Locator.text(wholeNumber.format(80)).pipe(Locator.inside(byTokens)))
+        .toExist();
       yield* play.expect(largestShare.pipe(Locator.inside(byTokens))).toExist();
       assert.deepEqual(ranked(), paths.toReversed());
     }).pipe(Effect.provide(TestHost.layer())),
