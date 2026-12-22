@@ -5,7 +5,7 @@ import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
-import { HistoryTool, SessionCounts } from "../domain/history.ts";
+import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -88,7 +88,7 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
   }),
-  Rpc.make("ReportSessions", { payload: { counts: Schema.Array(SessionCounts) } }),
+  Rpc.make("ReportSessions", { payload: { counts: Schema.Array(CollectionCounts) } }),
   Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),

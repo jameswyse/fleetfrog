@@ -7,7 +7,7 @@ Search for a phrase from a past debugging session, open the failing tool call, r
 ## Privacy and import defaults
 
 - Imported conversations and tool results are private to the importing owner and their permitted clients by default. A client can search all permitted projects in its profile, even when the current task is in a different project.
-- Collection is on for every tool on every machine. The owner can turn off one tool on one machine from the dashboard, or all collection on a machine with its `sessions` policy tier. Turning collection off keeps what the hub already has.
+- Collection is on for every tool on every machine. An admin can turn off one tool on one machine from the dashboard, or all collection on a machine with its `sessions` policy tier. Turning collection off keeps what the hub already has.
 
 ## Who owns the history
 
@@ -19,7 +19,7 @@ Use a signed-in FleetFrog account for history. Keep sign-in enabled once the ins
 
 Check the owner and client grant on the hub before returning search hits, snippets, usage, exports or evaluation examples. Keep private data out of the shared fleet feed. Moving a session must never silently expand who can read it. A hub operator with access to the underlying database or its backups can still read the stored content.
 
-[Migration 0005](../../apps/hub/src/persistence/migrations/0005_session_projects.ts) keeps the matched project on the session and records a separate assignment when the [owner moves it](codex-history.md#correct-a-sessions-project). Its subagents move with it, and a subagent it starts later joins the same project. Lists, search, the session reader and token totals use the current project. Moving back clears the assignment. A purge clears both project IDs.
+[Migration 0005](../../apps/hub/src/persistence/migrations/0005_session_projects.ts) keeps the matched project on the session and records a separate assignment when the [owner moves it](codex-history.md#correct-a-sessions-project). A session and its subagents always share a project, so moving one moves them all. Lists, search, the session reader and token totals use the current project. Moving back clears the assignment. A purge clears both project IDs.
 
 The hub checks the destination against the owner's projects and applies the move only if the current project still matches the one the owner saw. A repeat request for the current destination succeeds. A different assignment returns a conflict. The check compares project IDs, so it cannot tell whether another tab moved the session away and back.
 

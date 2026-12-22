@@ -20,8 +20,8 @@ use crate::config::{AgentConfig, load_policy};
 use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::protocol::{
-    AgentRequest, HISTORY_VERSION, HistoryBatch, HistoryOrigin, HistoryPieces, HistoryPosition,
-    HistoryPositions, HistoryReply, HistoryTool, SessionCounts, Tier,
+    AgentRequest, CollectionCounts, HISTORY_VERSION, HistoryBatch, HistoryOrigin, HistoryPieces,
+    HistoryPosition, HistoryPositions, HistoryReply, HistoryTool, Tier,
 };
 use crate::scanner::Scanner;
 use origin::{Repositories, read_origin};
@@ -107,7 +107,7 @@ pub struct Collector {
     unreadable: HashMap<String, (u64, i64)>,
     deferred: HashSet<SessionKey>,
     retry_delay: Duration,
-    reported: Vec<SessionCounts>,
+    reported: Vec<CollectionCounts>,
     reported_at: Option<Instant>,
     announced: bool,
     caught_up: bool,
@@ -574,7 +574,7 @@ impl Collector {
     }
 
     async fn report(&mut self, tools: &[HistoryTool], sessions: &[Session]) {
-        let counts: Vec<SessionCounts> = tools
+        let counts: Vec<CollectionCounts> = tools
             .iter()
             .filter(|tool| !self.denied.contains(tool))
             .map(|&tool| {
@@ -582,7 +582,7 @@ impl Collector {
                     .iter()
                     .filter(|session| session.key.tool == tool && !self.is_empty(session));
 
-                SessionCounts {
+                CollectionCounts {
                     tool,
                     found: found.clone().count() as u64,
                     collected: found.filter(|session| self.is_collected(session)).count() as u64,

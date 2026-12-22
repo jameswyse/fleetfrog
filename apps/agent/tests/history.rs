@@ -563,10 +563,11 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
     world.repository("Projects/mango", Some(&url("mango")));
     world.repository("Projects/lime", Some(&url("lime")));
     world.repository("Projects/local", None);
-    world.repository("alone/kiwi", Some(&url("kiwi")));
     let worktree = world.text_path(".t3/worktrees/renamed/present");
     fs::create_dir_all(world.path(".t3/worktrees/renamed")).unwrap();
     world.git("Projects/mango", &["worktree", "add", "-q", &worktree]);
+    let neighbour = world.text_path("branches/neighbour");
+    world.git("Projects/mango", &["worktree", "add", "-q", &neighbour]);
     fs::create_dir_all(world.path("Projects/mango/docs")).unwrap();
     fs::create_dir_all(world.path("plain")).unwrap();
     let root = std::process::Command::new("git")
@@ -594,7 +595,7 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
         (".t3/worktrees/unknown/deleted", Value::Null),
         ("elsewhere/lime", Value::Null),
         ("elsewhere/lime/deleted", Value::Null),
-        ("alone/deleted", Value::Null),
+        ("branches/deleted", Value::Null),
         ("plain", Value::Null),
     ];
     let ids: Vec<String> = (0..cases.len())

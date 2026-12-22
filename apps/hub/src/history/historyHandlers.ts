@@ -15,7 +15,7 @@ import {
   permitHistory,
   purgeCount,
   purgeSession,
-  sessionCounts,
+  collectionCounts,
 } from "./manageHistory.ts";
 import { readSession, readSessions, readUsage, searchHistory } from "./readHistory.ts";
 
@@ -79,7 +79,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Session: (input) => read((reader) => readSession(reader, { ...input, _tag: "Session" })),
       Receipts: () => manage(listReceipts, "read"),
       PurgeCount: () => manage(purgeCount, "read"),
-      SessionCounts: () => manage(sessionCounts, "read"),
+      CollectionCounts: () => manage(collectionCounts, "read"),
       Purge: (input) => manage((owner) => purgeSession(owner, { ...input, _tag: "Purge" })),
       Permit: (input) => manage((owner) => permitHistory(owner, { ...input, _tag: "Permit" })),
       Move: (input) =>

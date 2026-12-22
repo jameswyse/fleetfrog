@@ -45,7 +45,7 @@ The archived copy counts once with the original. Filtering can miss secrets.
 
 The hub puts a session in the project that links its folder on that machine. If several folders match, the deepest one wins. Otherwise it uses the project that links the session's repository. A session stays outside every project when nothing matches or two projects match equally. Only the owner and clients with all projects can read it there. When you change a project's links, sessions you haven't moved follow.
 
-To stop collecting one tool from a machine, turn it off as the signed-in owner. The hub keeps what it already has. To stop on the machine itself, run `fleetfrog deny sessions` there.
+An admin can turn off one tool on one machine. The hub keeps what it already has. To stop on the machine itself, run `fleetfrog deny sessions` there.
 
 If the connection drops, the agent continues from the last part the hub saved. If a tool rewrites a session file, the agent replaces the hub's copy. The hub refuses a replacement with fewer events than it holds. The agent offers a refused session again within ten minutes, so the hub catches up once the file has grown. The hub limits each filtered event to 64 MiB.
 
@@ -102,7 +102,7 @@ Choose Back to sessions or Back to matches. The session should disappear from th
 
 Run `fleetfrog-cli history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.matchedProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
 
-Move the session back to Orchard. If another tab moved it or the connection dropped, check the current project before trying again. Later events in this session follow the move. So do its subagents, including ones it starts later. New sessions from the same folder still go to Orchard.
+Move the session back to Orchard. If another tab moved it or the connection dropped, check the current project before trying again. Later events in this session follow the move. The session and its subagents always share a project, so moving one moves them all, including subagents it starts later. New sessions from the same folder still go to Orchard.
 
 Check the list of required projects in the session. A reader limited to Orchard loses access when you move the session to Lantern. Moving it back does not restore that access. To share this session, the reader needs both projects. Adding Lantern also shares its other eligible sessions. [Earlier versions](architecture.md#who-owns-the-history) kept fewer details about moves.
 

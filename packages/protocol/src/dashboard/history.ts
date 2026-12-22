@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { SessionCounts, SessionId } from "../domain/history.ts";
+import { CollectionCounts, SessionId } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { UserId } from "../domain/user.ts";
 
@@ -20,7 +20,7 @@ export const ManageHistory = Schema.TaggedUnion({
   ...writes,
   Receipts: {},
   PurgeCount: {},
-  SessionCounts: {},
+  CollectionCounts: {},
 });
 export type ManageHistory = typeof ManageHistory.Type;
 
@@ -28,7 +28,7 @@ export const MoveReceipt = Schema.Struct({ session: SessionId, project: id });
 export const PurgeReceipt = Schema.Struct({ owner: UserId, session: SessionId });
 export const PermitReceipt = Schema.Struct({ grant: id, read: Schema.Boolean });
 
-export const MachineSessions = Schema.Struct({
+export const MachineCollection = Schema.Struct({
   machine: MachineId,
-  counts: Schema.Array(SessionCounts),
+  counts: Schema.Array(CollectionCounts),
 });

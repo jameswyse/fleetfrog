@@ -17,6 +17,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
+import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSessions } from "./matchSessions.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
@@ -95,6 +96,8 @@ export function hubSessionId(tool: HistoryTool, { session, subagent }: Recording
 const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: HistoryTool) {
   const sql = yield* SqlClient.SqlClient;
 
+  yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;
+
   const [row] = yield* sql`select m.owner from machines m cross join history_access a
     where m.id=${machine} and m.owner is not null and not ${tool}=any(m.uncollected_tools)
       and not a.quarantined for share`.pipe(Effect.flatMap(decodeOwner));
@@ -108,7 +111,7 @@ const claimAbandoned = Effect.fnUntraced(function* (
   ids: readonly (typeof SessionId.Type)[],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`select id from users where id=${owner} for share`;
+  yield* lockHistory(owner);
 
   const claimed = yield* sql`update history_sessions h set machine=${machine}
     where h.owner=${owner} and ${sql.in("h.session", ids)} and not h.purged
@@ -173,7 +176,6 @@ const restart = Effect.fnUntraced(function* (
   const claudeSession = tool === "claude-code" ? native : null;
 
   yield* lockHistory(owner);
-  yield* sql`select id from users where id=${owner} for share`;
 
   const [erased] = yield* sql`select h.session from history_sessions h
     where h.owner=${owner} and h.purged
@@ -188,15 +190,12 @@ const restart = Effect.fnUntraced(function* (
   }
 
   const [refused] = yield* sql`select 1 from history_sessions h
-    where h.owner=${owner} and (
-      h.purged and ${sql.in("h.session", [session, parent ?? session, forkedFrom ?? session])}
-      or h.session=${session} and (
-        h.claude_session is distinct from ${claudeSession} or h.subagent is distinct from ${subagent}
-        or h.machine<>${machine}
-        or ${target}<=(select max(e.ordinal) from history_events e
-          where e.owner=h.owner and e.session=h.session)
-      )
-    ) limit 1`;
+    where h.owner=${owner} and h.session=${session} and (
+      h.purged or h.machine<>${machine}
+      or h.claude_session is distinct from ${claudeSession} or h.subagent is distinct from ${subagent}
+      or ${target}<=(select max(e.ordinal) from history_events e
+        where e.owner=h.owner and e.session=h.session)
+    )`;
 
   if (refused) {
     return yield* hold;
@@ -233,21 +232,7 @@ const restart = Effect.fnUntraced(function* (
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
 
   yield* matchSessions(owner, session);
-
-  if (parent) {
-    yield* sql`with recursive subagents as (
-        select ${session}::uuid as session
-        union
-        select h.session from history_sessions h join subagents s on h.parent=s.session
-        where h.owner=${owner}
-      )
-      update history_sessions h
-      set assigned_project=p.assigned_project,previous_projects=p.previous_projects
-      from history_sessions p
-      where p.owner=${owner} and p.session=${parent} and h.owner=${owner} and not h.purged
-        and h.session in (select session from subagents)
-        and h.assigned_project is null and h.previous_projects='{}'`;
-  }
+  yield* shareProjectWithSubagents(owner, [yield* findMainSession(owner, session)]);
 
   return undefined;
 });

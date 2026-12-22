@@ -67,7 +67,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
         }).pipe(rpcStorage),
       ReportSessions: ({ counts }) =>
         CurrentMachine.use(({ id }) =>
-          machines.recordSessionCounts({ machineId: id, counts }),
+          machines.recordCollectionCounts({ machineId: id, counts }),
         ).pipe(rpcStorage),
       HistoryPositions: (payload) => CurrentMachine.use(({ id }) => history.positions(id, payload)),
       HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),

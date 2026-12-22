@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
-import { HistoryTool, SessionCounts } from "@fleetfrog/protocol/domain/history";
+import { HistoryTool, CollectionCounts } from "@fleetfrog/protocol/domain/history";
 import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
@@ -82,7 +82,7 @@ const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
-const encodeSessionCounts = Schema.encodeSync(JsonColumn(Schema.Array(SessionCounts)));
+const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
 const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
 
 function toSaved(choice: MachineIconChoice) {
@@ -159,9 +159,9 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly folder: string | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
-    readonly recordSessionCounts: (report: {
+    readonly recordCollectionCounts: (report: {
       readonly machineId: MachineId;
-      readonly counts: ReadonlyArray<SessionCounts>;
+      readonly counts: ReadonlyArray<CollectionCounts>;
     }) => Effect.Effect<void, StorageError>;
     readonly setSessionCollection: (update: {
       readonly machineId: MachineId;
@@ -361,9 +361,9 @@ export class MachineStore extends Context.Service<
             sql`update machines set archive_folder = ${folder} where id = ${machineId} returning id`,
           ),
         ),
-        recordSessionCounts: Effect.fn("MachineStore.recordSessionCounts")(
+        recordCollectionCounts: Effect.fn("MachineStore.recordCollectionCounts")(
           ({ machineId, counts }) =>
-            sql`update machines set session_counts_json = ${encodeSessionCounts(counts)} where id = ${machineId}`,
+            sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)} where id = ${machineId}`,
           Effect.asVoid,
         ),
         setSessionCollection: Effect.fn("MachineStore.setSessionCollection")(

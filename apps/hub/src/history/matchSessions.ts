@@ -2,11 +2,12 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
+import { shareProjectWithSubagents } from "./conversationProject.ts";
 
 import type { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
-import type { SessionId } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 interface SessionPlace {
@@ -62,6 +63,10 @@ const decodePlaces = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeMatched = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
+
 export const matchSessions = Effect.fn("History.matchSessions")(function* (
   owner: UserId,
   session?: typeof SessionId.Type,
@@ -69,6 +74,8 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const matchable = sql`h.owner=${owner} and not h.purged and h.assigned_project is null
+    and not exists(select 1 from history_sessions p
+      where p.owner=h.owner and p.session=h.parent and not p.purged)
     ${session ? sql`and h.session=${session}` : sql``}`;
 
   const places = yield* sql`select distinct h.machine,h.folder,h.repository,h.project
@@ -90,12 +97,18 @@ export const matchSessions = Effect.fn("History.matchSessions")(function* (
     return;
   }
 
-  yield* sql`update history_sessions h set project=c.next,
+  const matched = yield* sql`update history_sessions h set project=c.next,
       previous_projects=array_remove(array_remove(array_append(h.previous_projects,h.project),null),c.next)
     from jsonb_to_recordset(${JSON.stringify(changes)}::jsonb)
       as c(machine text,folder text,repository text,project text,next text)
     where ${matchable} and h.machine is not distinct from c.machine
       and h.folder is not distinct from c.folder
       and h.repository is not distinct from c.repository
-      and h.project is not distinct from c.project`;
+      and h.project is not distinct from c.project
+    returning h.session`.pipe(Effect.flatMap(decodeMatched));
+
+  yield* shareProjectWithSubagents(
+    owner,
+    matched.map(({ session: main }) => main),
+  );
 });

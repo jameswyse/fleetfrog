@@ -16,7 +16,7 @@ import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
-  MachineSessions,
+  MachineCollection,
   ManageHistory,
   MoveReceipt,
   PermitReceipt,
@@ -222,9 +222,9 @@ export const HistoryRpcs = RpcGroup.make(
     payload: Struct.omit(manage.PurgeCount.fields, ["_tag"]),
     success: Count,
   }),
-  Rpc.make("SessionCounts", {
-    payload: Struct.omit(manage.SessionCounts.fields, ["_tag"]),
-    success: Schema.Array(MachineSessions),
+  Rpc.make("CollectionCounts", {
+    payload: Struct.omit(manage.CollectionCounts.fields, ["_tag"]),
+    success: Schema.Array(MachineCollection),
   }),
 )
   .annotateRpcs(RequestTrace, "history")

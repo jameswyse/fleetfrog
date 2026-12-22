@@ -5,12 +5,12 @@ import { Count } from "./count.ts";
 export const HistoryTool = Schema.Literals(["codex", "claude-code"]);
 export type HistoryTool = typeof HistoryTool.Type;
 
-export const SessionCounts = Schema.Struct({
+export const CollectionCounts = Schema.Struct({
   tool: HistoryTool,
   found: Count,
   collected: Count,
 });
-export type SessionCounts = typeof SessionCounts.Type;
+export type CollectionCounts = typeof CollectionCounts.Type;
 
 const uuid = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 export const SessionId = uuid.pipe(Schema.brand("HistorySessionId"));
