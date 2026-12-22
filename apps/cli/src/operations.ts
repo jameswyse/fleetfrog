@@ -15,7 +15,7 @@ import {
   ProjectId,
 } from "@fleetfrog/protocol/domain/history";
 import { UsageFilters, UsageRead } from "@fleetfrog/protocol/domain/usage";
-import { ProjectCommand, ProjectLocation, locateProjects } from "@fleetfrog/protocol/projects";
+import { locateProjects, ProjectClue, ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import {
   Invalid,
@@ -169,10 +169,9 @@ export const operations = [
   operation(
     "locate",
     [],
-    "Find projects with a linked folder or checkout at or above an absolute path on one machine. Get the machine ID from list or, for a removed machine, from a saved folder in read. Omit trailing slashes, . and .. segments. Keep the chosen project. Ask if several match.",
-    ProjectLocation,
-    (client, location) =>
-      read(client).pipe(Effect.map((snapshot) => locateProjects(snapshot, location))),
+    "Find the projects you may be working in from exactly one of three clues. path is an absolute folder path without a trailing slash, . or .. segments, and matches linked folders and checkouts at or above it. Add machineId from list to look on one machine only. remote is a Git remote URL, such as the output of git config --get remote.origin.url. jira is an issue key, such as SHOP-123, or a Jira project key. Each match shows the links and references that fit, as read does. Keep the chosen project. Ask if several match. If none match, history-sessions can search what earlier sessions said.",
+    ProjectClue,
+    (client, clue) => read(client).pipe(Effect.map((snapshot) => locateProjects(snapshot, clue))),
   ),
   operation(
     "read",

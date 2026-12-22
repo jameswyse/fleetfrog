@@ -49,6 +49,12 @@ fleetfrog-cli history-sessions --project "$project"
 fleetfrog-cli --help
 ```
 
+Inside a checkout, `locate` finds its project from the Git remote. It also takes an absolute folder path as `--path`, or a Jira issue as `--jira`.
+
+```bash
+fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
+```
+
 Narrow `history-sessions` by machine, agent, day or text to find an earlier session. `--from` and `--to` are the first and last days a session could have started, and both count. Days are in your computer's time zone, or the one you name, such as `--time-zone Australia/Brisbane`.
 
 ```bash
