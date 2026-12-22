@@ -241,13 +241,9 @@ describe("DemoFleet", () => {
           new Set([null, ...projects.map(({ projectId }) => projectId)]),
         );
 
-        const { sessions } = yield* visitor("Sessions", { subagents: false });
+        const { sessions } = yield* visitor("Sessions", { subagents: true });
 
-        const outlines = yield* Effect.forEach(sessions, ({ session: id }) =>
-          visitor("Outline", { session: id }),
-        );
-
-        assert(outlines.some(({ subagents }) => subagents.length > 0));
+        assert(sessions.some(({ parent }) => parent !== null));
 
         const now = yield* DateTime.now;
 
