@@ -9,7 +9,12 @@ import {
   UsageReport,
 } from "@fleetfrog/protocol/domain/usage";
 
-import type { UsageFilters, UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
+import type {
+  SessionUsage,
+  UsageFilters,
+  UsageGroup,
+  UsageTotal,
+} from "@fleetfrog/protocol/domain/usage";
 
 export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
 export type UsageRange = typeof UsageRange.Type;
@@ -78,6 +83,20 @@ function measuredAmount(
 
 export function amountOf(measure: UsageMeasure, row: UsageTotal) {
   return measuredAmount(measure, { ...row, tokens: totalTokens(row) });
+}
+
+export function sessionAmount(measure: UsageMeasure, row: SessionUsage) {
+  return measuredAmount(measure, row);
+}
+
+const shownSessions = 10;
+
+export function topSessions({ topSessions: sessions }: UsagePeriod, measure: UsageMeasure) {
+  return sessions
+    .toSorted(
+      (left, right) => sessionAmount(measure, right).value - sessionAmount(measure, left).value,
+    )
+    .slice(0, shownSessions);
 }
 
 export function groupKey(id: GroupId) {

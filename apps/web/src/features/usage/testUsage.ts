@@ -39,6 +39,7 @@ export function usageCosting(
         unpriced: 0,
       })),
     ),
+    topSessions: [],
     uncounted: 0,
   };
 }

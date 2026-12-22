@@ -38,6 +38,7 @@ function period(
     agents: [],
     groups,
     series: [],
+    topSessions: [],
     uncounted: 0,
     ...changes,
   };

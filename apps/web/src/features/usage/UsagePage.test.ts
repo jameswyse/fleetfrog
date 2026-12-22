@@ -9,6 +9,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute, routing } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -52,6 +53,7 @@ function report(by: UsageGrouping): UsagePeriod {
     agents: [{ ...counts, id: "codex" }],
     groups: [{ ...counts, id: groupIds[by] }],
     series: [{ start: "2026-03-31", id: groupIds[by], tokens: 100, cost: 12.5, unpriced: 0 }],
+    topSessions: [],
     uncounted: 0,
   };
 }
@@ -122,6 +124,55 @@ test(
       history.go(-1);
       yield* play.expect(button("Show only Orchard")).toExist();
       assert.equal(play.root.query(button("Remove project filter, Orchard")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the sessions behind the usage are ranked by what the chart shows, and open their conversation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const session = {
+        project: projectId,
+        machine: "0f8f5c5e-3c61-4f0f-9a86-0a5b7c1d2e3f",
+        agent: "codex",
+        unpriced: 0,
+      } as const;
+
+      const pricey = {
+        ...session,
+        session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a10"),
+        title: "Prune the orchard",
+        tokens: 20,
+        cost: 10,
+      };
+
+      const lengthy = {
+        ...session,
+        session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a11"),
+        title: null,
+        tokens: 80,
+        cost: 2.5,
+      };
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.succeed({ ...report(by), topSessions: [pricey, lengthy] }),
+      );
+
+      const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
+      const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
+      const paths = [`/sessions/${pricey.session}`, `/sessions/${lengthy.session}`];
+
+      yield* play
+        .expect(HtmlLocator.role("link", { name: /Prune the orchard.*\$10\.00.*80\.0%/ }))
+        .toExist();
+      assert.deepEqual(ranked(), paths);
+
+      yield* play.click(HtmlLocator.role("button", { name: /^Tokens\s*\d/ }));
+      yield* play
+        .expect(HtmlLocator.role("link", { name: /No opening prompt.*80.*80\.0%/ }))
+        .toExist();
+      assert.deepEqual(ranked(), paths.toReversed());
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
