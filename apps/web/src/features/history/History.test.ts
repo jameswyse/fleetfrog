@@ -960,7 +960,7 @@ test("the notice about a moved session doesn't follow the reader to another sess
     .loaded("timeline", movable);
   assert(scene.query(status("Session moved")));
 
-  goTo(scene, listRoute).loaded("results", { sessions: [], before: null });
+  goTo(scene, listRoute).loaded("usage", []).loaded("results", { sessions: [], before: null });
   assert.equal(scene.query(status("Session moved")), undefined);
 });
 
