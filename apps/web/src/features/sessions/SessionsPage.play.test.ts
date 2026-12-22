@@ -206,6 +206,11 @@ test(
       assert(play.root.query(Locator.text("The hub refused this request.")));
       yield* play.expect(link(/Which pump/)).toBeAbsent();
       yield* play.expect(searchBox).toBeAbsent();
+
+      yield* hub.interrupt;
+      yield* pass("5 seconds");
+      assert(play.root.query(Locator.text("The hub refused this request.")));
+      yield* play.expect(link(/Which pump/)).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -229,6 +234,40 @@ test(
 );
 
 test(
+  "a list with older sessions still offers them after a failed refresh",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* hub.keepOlder;
+      yield* pass("30 seconds");
+      yield* play.expect(button("Show more sessions")).toExist();
+
+      yield* hub.interrupt;
+      yield* pass("30 seconds");
+      assert(play.root.query(Locator.text("Couldn’t refresh the session list.")));
+      assert(play.root.query(button("Show more sessions")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "reading a session stops counting the sessions in the list behind it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, follow, pass } = yield* openPage(list);
+      yield* follow(link(/Which pump/));
+      yield* pass("30 seconds");
+      const before = hub.requests.length;
+      yield* pass("30 seconds");
+
+      const tags = hub.requests.slice(before).map(({ tag }) => tag);
+      assert(tags.includes("Outline"));
+      assert.equal(tags.includes("SessionCounts"), false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an open session stays readable when it can't refresh, and Try again catches up",
   testEffect(() =>
     Effect.gen(function* () {
@@ -247,18 +286,38 @@ test(
 );
 
 test(
-  "an open session that grew loads its conversation again without asking for its outline twice",
+  "a reader at the end of a session sees new replies without asking for its outline twice",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(reader());
-      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      const { play, hub, pass } = yield* openPage(reader(500));
+      yield* play.expect(Locator.text("Ordered.")).toExist();
       const before = hub.requests.length;
       yield* hub.addEvent;
       yield* pass("30 seconds");
+      yield* play.expect(Locator.text("Later reply 1.")).toExist();
 
       const tags = hub.requests.slice(before).map(({ tag }) => tag);
       assert.equal(tags.filter((tag) => tag === "Outline").length, 1);
-      assert.equal(tags.filter((tag) => tag === "Conversation").length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "matches that couldn't refresh when a session grew catch up by themselves",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* follow(link(/Which pump/));
+      yield* hub.interruptOnly("Search");
+      yield* hub.addEvent;
+      yield* pass("30 seconds");
+      yield* play.expect(Locator.text("Couldn’t refresh this session.")).toExist();
+
+      yield* hub.recover;
+      yield* pass("30 seconds");
+      assert.equal(play.root.query(Locator.text("Couldn’t refresh")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

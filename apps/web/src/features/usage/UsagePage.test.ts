@@ -162,6 +162,7 @@ for (const { reason, error, tables, notices } of [
         );
 
         yield* play.expect(HtmlLocator.role("table")).toExist();
+
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
         assert.equal(play.root.all(HtmlLocator.role("table")).length, tables);

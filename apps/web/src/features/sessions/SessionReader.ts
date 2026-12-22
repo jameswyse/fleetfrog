@@ -1,11 +1,11 @@
-import { DateTime, Redacted, Schema } from "effect";
+import { DateTime, Effect, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
+import { isOutdated, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -27,7 +27,7 @@ import {
   ListSessions,
   ReadConversation,
   ReadOutline,
-  refreshConversation,
+  invalidateConversation,
   refreshReader,
   refreshSessions,
   SearchText,
@@ -45,6 +45,7 @@ export type SessionRoute = typeof SessionRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   Outlined: { events: Count },
+  RefreshingConversation: {},
   Loaded: {},
   Opened: { at: Count, keepFocus: Schema.Boolean },
   ChangedPlace: {},
@@ -121,6 +122,10 @@ function describeMatches({
 
   return more ? `Showing ${total}` : total;
 }
+
+const refreshConversation = Command.make("Sessions/refreshConversation", {}, () =>
+  invalidateConversation.pipe(Effect.as(Message.RefreshingConversation())),
+);
 
 export const SessionReader = Html.component({
   name: "SessionReader",
@@ -201,10 +206,16 @@ export const SessionReader = Html.component({
           return at === undefined ? next.run(focusHeading) : next;
         }
 
-        return known === events && !AsyncResult.isFailure($.queries.conversation)
+        const { conversation, found } = $.queries;
+
+        return known === events && !isOutdated([conversation, found])
           ? next
           : next.run(refreshConversation.make({}));
       },
+      RefreshingConversation: ($) =>
+        loadedValue($.queries.conversation)?.more._tag === "End"
+          ? $.loadMore("conversation")
+          : $.model,
       Loaded: ($) => {
         const { at } = $.props.route.search;
         const { conversation } = $.queries;
@@ -284,7 +295,7 @@ export const SessionReader = Html.component({
       const { owner, purges, route, overview, text } = h.props;
       const { sessions, projects } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
-      const conversation = keepLoaded(h.queries.conversation);
+      const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
       const found = keepLoaded(h.queries.found);
       const id = route.params.session;
       const { at } = route.search;
@@ -544,37 +555,44 @@ export const SessionReader = Html.component({
             .attr("role", "status")
             .class("text-ink-muted empty:sr-only")
             .children(notice),
-          RefreshNotice(h, {
-            subject: "this session",
-            results: [h.queries.outline, h.queries.conversation, h.queries.found],
-            onRetry: Message.Retried(),
-            ...(phrase !== "" && { className: "max-md:mb-14" }),
-          }),
-          phrase !== "" &&
-            h.div
-              .key("found")
-              .attrs({ role: "group", "aria-label": "Matches in this session" })
-              .class(
-                "z-[1] flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:fixed max-md:inset-x-0 max-md:mb-0 max-md:bottom-0 max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:-mx-8 md:-mt-5 md:border-b lg:top-(--app-header-height)",
-              )
-              .children(
-                h.p
-                  .attr("role", "status")
-                  .class("tabular-nums")
+          h.div
+            .key("floating")
+            .class(
+              "z-[1] flex flex-col max-md:pointer-events-none max-md:fixed max-md:inset-x-0 max-md:bottom-0 md:contents",
+            )
+            .children(
+              RefreshNotice(h, {
+                subject: "this session",
+                results: [h.queries.outline, h.queries.conversation, h.queries.found],
+                onRetry: Message.Retried(),
+                className: "max-md:static! max-md:mx-4 max-md:mb-4 max-md:self-end",
+              }),
+              phrase !== "" &&
+                h.div
+                  .key("found")
+                  .attrs({ role: "group", "aria-label": "Matches in this session" })
+                  .class(
+                    "flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:pointer-events-auto max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:z-[1] md:-mx-8 md:-mt-5 md:mb-5 md:border-b lg:top-(--app-header-height)",
+                  )
                   .children(
-                    AsyncResult.isFailure(found)
-                      ? describeFailure(failureOf(found) ?? null, "search this session")
-                      : describeMatches({
-                          count: hits?.length ?? null,
-                          current: exact ? hit : null,
-                          more: AsyncResult.isSuccess(found) && found.value.before !== null,
-                        }),
+                    h.p
+                      .attr("role", "status")
+                      .class("tabular-nums")
+                      .children(
+                        AsyncResult.isFailure(found)
+                          ? describeFailure(failureOf(found) ?? null, "search this session")
+                          : describeMatches({
+                              count: hits?.length ?? null,
+                              current: exact ? hit : null,
+                              more: AsyncResult.isSuccess(found) && found.value.before !== null,
+                            }),
+                      ),
+                    hits !== null &&
+                      hits.length > 0 &&
+                      step("Previous match", exact ? hit - 1 : hit, ChevronUp),
+                    hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
                   ),
-                hits !== null &&
-                  hits.length > 0 &&
-                  step("Previous match", exact ? hit - 1 : hit, ChevronUp),
-                hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
-              ),
+            ),
           subagents.length > 0 &&
             h.details
               .key("subagents")

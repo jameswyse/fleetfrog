@@ -2,4 +2,4 @@
 "@fleetfrog/web": minor
 ---
 
-Keep a session, the session list, usage, subscription limits and a machine's chart on the page when a refresh fails. The page says it may be out of date and offers another try.
+Keep what's loaded when a refresh fails. An open session, the session list, usage and a machine's chart say they may be out of date and offer another try. Subscription limits keep their last figures and when they were checked.

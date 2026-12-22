@@ -6,6 +6,7 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { stayRefused } from "#/rpc/stayRefused.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/domain/history";
@@ -22,8 +23,12 @@ class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/r
   refetchInterval: "30 seconds",
   idleTimeToLive: 0,
 }) {
-  static readonly layer = this.toLayer(({ owner, project }) =>
-    OwnerClient.use((api) => api.request(owner, (client) => client("RecentSessions", { project }))),
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, project }) =>
+      OwnerClient.use((api) =>
+        api.request(owner, (client) => client("RecentSessions", { project })),
+      ),
+    ),
   );
 }
 

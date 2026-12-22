@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { stayRefused } from "#/rpc/stayRefused.ts";
 import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
@@ -80,8 +81,8 @@ export class Purges extends Query.Service<Purges>()("Sessions/purges", {
   args: { owner: Schema.String },
   success: Count,
 }) {
-  static readonly layer = this.toLayer(({ owner }) =>
-    read(owner, (client) => client("PurgeCount", {})),
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner }) => read(owner, (client) => client("PurgeCount", {}))),
   );
 }
 
@@ -107,13 +108,15 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
       ? undefined
       : "30 seconds",
 }) {
-  static readonly layer = this.toLayer(({ owner, text, filter }, cursor) =>
-    read(owner, (client) =>
-      client("Sessions", {
-        ...filter,
-        ...phrase(text),
-        ...(Option.isSome(cursor) && { before: cursor.value }),
-      }),
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, text, filter }, cursor) =>
+      read(owner, (client) =>
+        client("Sessions", {
+          ...filter,
+          ...phrase(text),
+          ...(Option.isSome(cursor) && { before: cursor.value }),
+        }),
+      ),
     ),
   );
 }
@@ -122,16 +125,20 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
   ...options,
   args: {
     ...reader,
+    shown: Schema.Boolean,
     text: SearchText,
     from: listed.from,
     to: listed.to,
     subagents: listed.subagents,
   },
   success: SessionCounts,
-  refetchInterval: (_, { text }) => (isSearchable(text) ? undefined : "30 seconds"),
+  refetchInterval: (_, { shown, text }) =>
+    !shown || isSearchable(text) ? undefined : "30 seconds",
 }) {
-  static readonly layer = this.toLayer(({ owner, text, purges: _, ...during }) =>
-    read(owner, (client) => client("SessionCounts", { ...during, ...phrase(text) })),
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, text, purges: _, shown: __, ...during }) =>
+      read(owner, (client) => client("SessionCounts", { ...during, ...phrase(text) })),
+    ),
   );
 }
 
@@ -141,8 +148,10 @@ export class ReadOutline extends Query.Service<ReadOutline>()("Sessions/outline"
   success: SessionOutline,
   refetchInterval: "30 seconds",
 }) {
-  static readonly layer = this.toLayer(({ owner, session: id }) =>
-    read(owner, (client) => client("Outline", { session: id })),
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id }) =>
+      read(owner, (client) => client("Outline", { session: id })),
+    ),
   );
 }
 
@@ -158,9 +167,11 @@ export class ReadConversation extends Query.InfiniteService<ReadConversation>()(
     next: ({ next }) => Option.fromNullishOr(next),
   },
 ) {
-  static readonly layer = this.toLayer(({ owner, session: id, from }, cursor) =>
-    read(owner, (client) =>
-      client("Conversation", { session: id, from: Option.getOrElse(cursor, () => from) }),
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id, from }, cursor) =>
+      read(owner, (client) =>
+        client("Conversation", { session: id, from: Option.getOrElse(cursor, () => from) }),
+      ),
     ),
   );
 }
@@ -170,8 +181,10 @@ export class FindInSession extends Query.Service<FindInSession>()("Sessions/find
   args: { ...session, text: SearchText },
   success: SearchResults,
 }) {
-  static readonly layer = this.toLayer(({ owner, session: id, text }) =>
-    read(owner, (client) => client("Search", { session: id, text: Redacted.value(text).trim() })),
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id, text }) =>
+      read(owner, (client) => client("Search", { session: id, text: Redacted.value(text).trim() })),
+    ),
   );
 }
 
@@ -188,13 +201,15 @@ export class ReadEvent extends Query.InfiniteService<ReadEvent>()("Sessions/even
   next: ({ offset, length }) =>
     offset + windowSize < length ? Option.some(offset + windowSize) : Option.none(),
 }) {
-  static readonly layer = this.toLayer(({ owner, session: id, ordinal: event, start }, cursor) => {
-    const offset = Option.getOrElse(cursor, () => start);
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id, ordinal: event, start }, cursor) => {
+      const offset = Option.getOrElse(cursor, () => start);
 
-    return read(owner, (client) => client("Event", { session: id, ordinal: event, offset })).pipe(
-      Effect.map((window) => ({ ...window, offset })),
-    );
-  });
+      return read(owner, (client) => client("Event", { session: id, ordinal: event, offset })).pipe(
+        Effect.map((window) => ({ ...window, offset })),
+      );
+    }),
+  );
 }
 
 export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
@@ -203,12 +218,8 @@ export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
   ),
 );
 
-const invalidateConversation = Effect.suspend(() =>
+export const invalidateConversation = Effect.suspend(() =>
   Effect.all([ReadConversation.invalidate(), FindInSession.invalidate()]),
-);
-
-export const refreshConversation = Command.make("Sessions/refreshConversation", {}, () =>
-  invalidateConversation.pipe(Effect.as(Component.noop)),
 );
 
 export const refreshReader = Command.make("Sessions/refreshReader", {}, () =>

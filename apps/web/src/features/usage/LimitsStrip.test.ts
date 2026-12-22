@@ -60,6 +60,7 @@ test(
       yield* play.expect(Locator.text("42% used")).toBeAbsent();
       yield* play.expect(Locator.text("8% used")).toExist();
       assert(play.root.query(Locator.text("Max · checked 2 hours ago")));
+      assert(reads > 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

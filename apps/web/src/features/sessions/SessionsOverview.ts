@@ -5,7 +5,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { CalendarDays, X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
+import { keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -218,7 +218,7 @@ export const SessionsOverview = Html.component({
     view: (h, { menu, folded, saved, find }) => {
       const { route, text } = h.props;
       const { projects, preferences } = h.queries;
-      const sessions = keepLoaded(h.queries.sessions);
+      const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
       const { search } = route;
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
       const places = loadedPlaces(projects);

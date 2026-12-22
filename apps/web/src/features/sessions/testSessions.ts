@@ -112,7 +112,8 @@ export const testSessionHub = Effect.gen(function* () {
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
-  const interrupted = yield* Ref.make(false);
+  const interrupted = yield* Ref.make<(tag: string) => boolean>(() => false);
+  const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const held = new Map<string, Deferred.Deferred<void>>();
@@ -128,7 +129,7 @@ export const testSessionHub = Effect.gen(function* () {
           yield* Deferred.await(gate);
         }
 
-        return (yield* Ref.get(interrupted))
+        return (yield* Ref.get(interrupted))(tag)
           ? yield* new StorageUnavailable()
           : yield* run(payload);
       });
@@ -205,6 +206,10 @@ export const testSessionHub = Effect.gen(function* () {
         ]),
       CollectionCounts: () => Effect.succeed([]),
       PurgeCount: Effect.fnUntraced(function* () {
+        if ((yield* Ref.get(interrupted))("PurgeCount")) {
+          return yield* new StorageUnavailable();
+        }
+
         if (yield* Ref.get(signedOut)) {
           return yield* new Denied();
         }
@@ -212,7 +217,7 @@ export const testSessionHub = Effect.gen(function* () {
         return (yield* Ref.get(purged)).length;
       }),
       Sessions: answer("Sessions", ({ text }) =>
-        Effect.map(allowed, (items) => ({
+        Effect.zipWith(allowed, Ref.get(older), (items, more) => ({
           sessions:
             text === undefined
               ? items
@@ -222,7 +227,7 @@ export const testSessionHub = Effect.gen(function* () {
                     ...item,
                     match: { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" },
                   })),
-          before: null,
+          before: more ? "older" : null,
         })),
       ),
       RecentSessions: answer("RecentSessions", ({ project }) =>
@@ -239,8 +244,12 @@ export const testSessionHub = Effect.gen(function* () {
         ),
       ),
       Conversation: answer("Conversation", ({ session, from }) =>
-        Effect.map(open(session), () => {
-          const rest = conversation.filter(({ ordinal }) => ordinal >= from);
+        Effect.zipWith(open(session), Ref.get(added), (_session, count) => {
+          const later = Array.from({ length: count }, (_, index) =>
+            said(600 + index, "assistant", `Later reply ${index + 1}.`),
+          );
+
+          const rest = [...conversation, ...later].filter(({ ordinal }) => ordinal >= from);
 
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
@@ -307,8 +316,10 @@ export const testSessionHub = Effect.gen(function* () {
     usage,
     hold,
     refuse: Ref.set(signedOut, true),
-    interrupt: Ref.set(interrupted, true),
-    recover: Ref.set(interrupted, false),
+    interrupt: Ref.set(interrupted, () => true),
+    interruptOnly: (only: string) => Ref.set(interrupted, (tag) => tag === only),
+    recover: Ref.set(interrupted, () => false),
+    keepOlder: Ref.set(older, true),
     addEvent: Ref.update(added, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(
