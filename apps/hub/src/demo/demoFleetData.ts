@@ -1,5 +1,8 @@
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+
 import type { Operation } from "@fleetfrog/protocol/domain/checkout";
 import type { MachineKind, Platform } from "@fleetfrog/protocol/domain/machine";
+import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 
 export type DemoMachineKey = "macbook" | "studio" | "workstation" | "homelab" | "devbox";
 
@@ -1011,6 +1014,39 @@ export const demoRepositories: ReadonlyArray<DemoRepository> = [
     checkouts: {
       studio: { archivedDaysAgo: 75, fetchedMinutesAgo: 80 * day },
     },
+  },
+];
+
+export const demoMachineGroups: ReadonlyArray<{
+  readonly group: MachineGroup;
+  readonly machines: ReadonlyArray<DemoMachineKey>;
+}> = [
+  {
+    group: {
+      id: MachineGroupId.make("3f1c2b7a-8d4e-4f6a-9b0c-5e7d8c9a0b1f"),
+      name: "Workstations",
+      color: "blue",
+      icon: "monitor",
+    },
+    machines: ["macbook", "studio", "workstation"],
+  },
+  {
+    group: {
+      id: MachineGroupId.make("7a9e4d2c-1b3f-4c5d-8e6a-0f1b2c3d4e5a"),
+      name: "Homelab",
+      color: "teal",
+      icon: "server",
+    },
+    machines: ["homelab"],
+  },
+  {
+    group: {
+      id: MachineGroupId.make("c5d6e7f8-2a3b-4c1d-9e0f-6a7b8c9d0e1f"),
+      name: "Cloud",
+      color: "violet",
+      icon: "cloud",
+    },
+    machines: ["devbox"],
   },
 ];
 

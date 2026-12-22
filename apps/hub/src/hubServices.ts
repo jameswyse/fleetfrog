@@ -17,6 +17,7 @@ import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
+import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
@@ -29,6 +30,7 @@ import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
 
 const Stores = Layer.mergeAll(
   MachineStore.layer,
+  MachineGroupStore.layer,
   CheckoutStore.layer,
   ActivityStore.layer,
   PollingStore.layer,

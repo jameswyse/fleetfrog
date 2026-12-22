@@ -82,7 +82,7 @@ export const titles = {
   Oidc: "OpenID Connect",
   Fleet: "Fleet",
   Machine: "Machine settings",
-  Pair: "Pair a machine",
+  Pair: "Add a machine",
 
   Login: "Sign in",
   History: "History",

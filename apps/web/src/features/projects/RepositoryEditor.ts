@@ -3,6 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { UiSchema, Component } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { Select } from "#/ui/Select.ts";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import { cancelButton } from "./cancelButton.ts";
@@ -99,23 +100,25 @@ export const RepositoryEditor = Html.component({
       .children(
         h.label.class("min-w-0 grow basis-56").children(
           "Repository",
-          h.select
-            .class(input)
-            .ref(repository)
-            .attrs({ name: "repository", required: "" })
-            .disabled(blocked)
-            .value(key)
-            .on("change", ({ value }) => Message.Picked({ key: value }))
-            .children(
+          Select(h, {
+            className: "mt-1",
+            element: h.select
+              .ref(repository)
+              .attrs({ name: "repository", required: "" })
+              .disabled(blocked)
+              .value(key)
+              .on("change", ({ value }) => Message.Picked({ key: value })),
+            children: [
               h.option.attr("value", "").children("Choose a repository"),
               unavailable && h.option.key(key).attr("value", key).children("Unavailable · ", key),
-              available.map((repo) =>
+              ...available.map((repo) =>
                 h.option
                   .key(repo.key)
                   .attr("value", repo.key)
                   .children(`${repo.label} · ${repo.key}`),
               ),
-            ),
+            ],
+          }),
         ),
         h.label.children(
           "Title (optional)",

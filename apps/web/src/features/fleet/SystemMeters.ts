@@ -143,6 +143,30 @@ export function UsageMeter<M>(
     );
 }
 
+export function Gauge<M>(
+  h: Html.H<M>,
+  {
+    share,
+    problem,
+    className = "",
+  }: { readonly share: number; readonly problem: boolean; readonly className?: string },
+) {
+  return h.svg
+    .attrs({ viewBox: "0 0 100 1", preserveAspectRatio: "none", "aria-hidden": "true" })
+    .class("block h-1.75 w-full rounded-xs bg-chip " + className)
+    .children(
+      h.rect
+        .attrs({ width: String(share * 100), height: "1" })
+        .class(problem ? "fill-danger" : "fill-clean"),
+      ["25", "50", "75"].map((x) =>
+        h.line
+          .key(x)
+          .attrs({ x1: x, x2: x, y1: "0", y2: "1" })
+          .class("stroke-surface stroke-1 [vector-effect:non-scaling-stroke]"),
+      ),
+    );
+}
+
 const loadLevels = [
   { level: "light", below: 0.7, tone: "border-clean/30 bg-clean/10 text-clean" },
   { level: "busy", below: 1, tone: "border-changes/30 bg-changes-soft text-changes" },

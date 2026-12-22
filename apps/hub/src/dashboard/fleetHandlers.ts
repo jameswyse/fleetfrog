@@ -17,6 +17,7 @@ import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
+import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
@@ -34,6 +35,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const presence = yield* DashboardPresence;
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
+    const groups = yield* MachineGroupStore;
     const polling = yield* PollingStore;
     const cleanup = yield* CleanupStore;
     const offers = yield* PairingOffers;
@@ -82,10 +84,11 @@ export const FleetHandlers = FleetRpcs.toLayer(
             return yield* new InvalidImage();
           }
 
-          yield* machines.setIcon(update);
-
-          return yield* feed.invalidate;
-        }).pipe(rpcStorage),
+          return yield* machines.setIcon(update);
+        }).pipe(commitMachineChange(), rpcStorage),
+      SaveMachineGroup: (saved) => groups.save(saved).pipe(commitMachineChange(), rpcStorage),
+      DeleteMachineGroup: ({ groupId }) =>
+        groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
       SetDiscoveryRoots: (update) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(update.machineId);

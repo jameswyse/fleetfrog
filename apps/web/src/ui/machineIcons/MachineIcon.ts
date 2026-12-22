@@ -13,7 +13,7 @@ const LazySymbol = Component.lazy("SymbolIcon", () =>
   import("./SymbolIcon.ts").then((module) => module.SymbolIcon),
 );
 
-function LucideSymbol<M>(
+export function LucideSymbol<M>(
   h: Html.H<M>,
   { key, name, className }: { key: string; name: string; className: string },
 ) {

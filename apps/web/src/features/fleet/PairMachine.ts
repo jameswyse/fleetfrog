@@ -325,7 +325,7 @@ export const PairMachine = Html.component({
         h.h2
           .attrs({ tabindex: "-1", autofocus: "" })
           .class("text-2xl font-semibold tracking-tight")
-          .children("Pair a machine"),
+          .children("Add a machine"),
         h.div.class("space-y-4 rounded-xl border border-line bg-surface p-5").children(
           machine === undefined
             ? instructions(h, model, fleet && agentInstallCommand(fleet.hubVersion))

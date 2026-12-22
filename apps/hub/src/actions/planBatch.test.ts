@@ -40,6 +40,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     },
     customName: null,
     customIcon: null,
+    groupId: null,
     connection:
       connection === "offline"
         ? { _tag: "Offline", lastSeenAt: null }
@@ -92,6 +93,7 @@ const shopKey = RepositoryKey.make("remote:github.com/acme/shop");
 function fleetWith(checkouts: Repository["checkouts"]) {
   return {
     hubVersion: "0.0.0",
+    groups: [],
     machines: [online, offline, locked],
     repositories: [
       {

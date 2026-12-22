@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, describe, test } from "ubqtest";
 
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -46,22 +47,17 @@ describe("preferencesStore", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const preferences = yield* PreferencesStore;
-        const defaults = { colorScheme: "system" as const, blurPersonal: false };
+        const dark = { ...defaultPreferences, colorScheme: "dark", blurPersonal: true } as const;
+        const light = { ...defaultPreferences, colorScheme: "light" } as const;
 
-        assert.deepEqual(yield* preferences.get(ada), defaults);
-        assert.deepEqual(yield* preferences.get(null), defaults);
+        assert.deepEqual(yield* preferences.get(ada), defaultPreferences);
+        assert.deepEqual(yield* preferences.get(null), defaultPreferences);
 
-        yield* preferences.set(ada, { colorScheme: "dark", blurPersonal: true });
-        yield* preferences.set(null, { colorScheme: "light", blurPersonal: false });
+        yield* preferences.set(ada, dark);
+        yield* preferences.set(null, light);
 
-        assert.deepEqual(yield* preferences.get(ada), {
-          colorScheme: "dark",
-          blurPersonal: true,
-        });
-        assert.deepEqual(yield* preferences.get(null), {
-          colorScheme: "light",
-          blurPersonal: false,
-        });
+        assert.deepEqual(yield* preferences.get(ada), dark);
+        assert.deepEqual(yield* preferences.get(null), light);
       }).pipe(Effect.provide(WithUser)),
     ),
   );
@@ -72,12 +68,11 @@ describe("preferencesStore", () => {
       Effect.gen(function* () {
         const preferences = yield* PreferencesStore;
 
-        yield* preferences.set(null, { colorScheme: "dark", blurPersonal: true });
+        const saved = { ...defaultPreferences, colorScheme: "dark" } as const;
 
-        assert.deepEqual(yield* preferences.get(null), {
-          colorScheme: "dark",
-          blurPersonal: true,
-        });
+        yield* preferences.set(null, saved);
+
+        assert.deepEqual(yield* preferences.get(null), saved);
       }).pipe(Effect.provide(Fresh)),
     ),
   );

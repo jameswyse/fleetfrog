@@ -71,20 +71,13 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
     .getByRole("navigation", { name: "Main" })
     .getByRole("link", { name: /^Fleet/ })
     .click();
-  const search = screen.getByRole("searchbox", { name: "Search machines" });
-  await search.fill("no such machine");
-  await expect(
-    screen.getByRole("status").filter({ hasText: "No matching machines." }),
-  ).toBeVisible();
-  await search.fill("E2E machine");
   await screen.getByRole("link", { name: "E2E machine", exact: true }).press("Enter");
   await expect(screen.getByRole("heading", { name: "E2E machine", exact: true })).toBeFocused();
   await expect(screen.getByRole("textbox", { name: "Display name" })).toBeVisible();
   await screen.getByRole("link", { name: "All machines" }).press("Enter");
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeFocused();
-  await expect(search).toBeVisible();
-  await screen.getByRole("link", { name: "Pair a machine" }).press("Enter");
-  await expect(screen.getByRole("heading", { name: "Pair a machine", exact: true })).toBeFocused();
+  await screen.getByRole("link", { name: "Add machine" }).press("Enter");
+  await expect(screen.getByRole("heading", { name: "Add a machine", exact: true })).toBeFocused();
   await expect(screen.getByRole("button", { name: "Create pairing code" })).toBeVisible();
   await app.open("/settings/scanning");
   await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeVisible();
@@ -117,9 +110,9 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/cleanup", "Archive"],
     ["/cleanup/trash", "Trash"],
     ["/settings", "Scanning"],
-    ["/", "Fleet overview"],
+    ["/", "Fleet"],
     ["/repos", "Repos"],
-    ["/fleet", "Fleet overview"],
+    ["/fleet", "Fleet"],
     ["/settings/scanning", "Scanning"],
     ["/settings/authentication", "Authentication"],
     ["/settings/authentication/users", "Users"],

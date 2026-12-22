@@ -30,6 +30,7 @@ export const machine: Machine = {
   },
   customName: null,
   customIcon: null,
+  groupId: null,
   connection: {
     _tag: "Online",
     since: at("2026-09-01T00:00:00Z"),
@@ -170,6 +171,7 @@ export const target = { repository, machine, checkout, git: mainGit };
 
 export const fleet: Fleet = {
   hubVersion: "1.0.0",
+  groups: [],
   machines: [machine],
   repositories: [repository],
   archive: [],

@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PollingStore } from "../../settings/pollingStore.ts";
@@ -40,7 +41,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       yield* PreferencesStore.use((preferences) =>
-        preferences.set(null, { colorScheme: "dark", blurPersonal: true }),
+        preferences.set(null, { ...defaultPreferences, colorScheme: "dark" }),
       ).pipe(Effect.provide(PreferencesStore.layer));
       assert.deepEqual(
         yield* polling.pipe(Effect.provide(PollingStore.layer)),
@@ -56,7 +57,7 @@ test(
     Effect.gen(function* () {
       const preferences = yield* PreferencesStore;
       const intervals = yield* PollingStore;
-      const saved = { colorScheme: "dark", blurPersonal: true } as const;
+      const saved = { ...defaultPreferences, colorScheme: "dark" } as const;
       const patch = { discoverySeconds: 600 };
 
       yield* overlapWrites(preferences.set(null, saved), intervals.update(patch));

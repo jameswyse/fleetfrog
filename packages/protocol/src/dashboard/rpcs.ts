@@ -14,6 +14,7 @@ import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { Fleet, FolderOutcome } from "../domain/fleet.ts";
 import { MachineId } from "../domain/machine.ts";
+import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { Preferences } from "../domain/preferences.ts";
@@ -133,6 +134,11 @@ export class InvalidIcon extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InvalidIcon", {}) {}
 
+export class MachineGroupNameTaken extends Schema.TaggedError<
+  MachineGroupNameTaken,
+  { readonly brand: unique symbol }
+>()("MachineGroupNameTaken", {}) {}
+
 export class InvalidImage extends Schema.TaggedError<
   InvalidImage,
   { readonly brand: unique symbol }
@@ -228,6 +234,11 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId, icon: Schema.NullOr(MachineIconChoice) },
     error: Schema.Union([MachineNotFound, InvalidImage]),
   }),
+  Rpc.make("SaveMachineGroup", {
+    payload: { group: MachineGroup, machines: Schema.Array(MachineId) },
+    error: MachineGroupNameTaken,
+  }),
+  Rpc.make("DeleteMachineGroup", { payload: { groupId: MachineGroupId } }),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
     error: MachineNotFound,
