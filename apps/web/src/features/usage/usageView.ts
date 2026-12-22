@@ -5,11 +5,12 @@ import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import {
   totalTokens,
   UsageDay,
+  UsageFilters,
   UsageGrouping,
   UsageReport,
 } from "@fleetfrog/protocol/domain/usage";
 
-import type { UsageFilters, UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
+import type { UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
 export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
 export type UsageRange = typeof UsageRange.Type;
@@ -36,8 +37,19 @@ export const UsageSort = Schema.Literals([
 ]);
 export type UsageSort = typeof UsageSort.Type;
 
+export const UsageScope = Schema.Struct({
+  range: UsageRange,
+  from: Schema.optionalKey(UsageDay),
+  to: Schema.optionalKey(UsageDay),
+  ...UsageFilters.fields,
+});
+export type UsageScope = typeof UsageScope.Type;
+
+export const isSameScope = Schema.toEquivalence(UsageScope);
+
 export const UsagePeriod = Schema.Struct({
   ...UsageReport.fields,
+  scope: UsageScope,
   from: UsageDay,
   to: UsageDay,
   by: UsageGrouping,
