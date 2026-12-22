@@ -21,11 +21,13 @@ export interface OverviewColumn<Column extends string> {
 }
 
 const grid =
-  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
+  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
 
 export const overviewGrids = {
-  even: grid + "@machines:grid-cols-[minmax(12rem,1.7fr)]",
-  wideName: grid + "@machines:grid-cols-[minmax(12rem,3fr)]",
+  even:
+    grid +
+    "@machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)]",
+  wideName: grid + "@machines:flex",
 };
 
 export const overviewCell = "min-w-0 @machines:col-span-1 ";
