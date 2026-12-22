@@ -217,7 +217,8 @@ export const MachineSidebar = Html.component({
             filters: [],
             sort: view.sort,
             grouped: view.grouped,
-          }).filter(({ machines }) => machines.length > 0);
+            hideEmptyGroups: true,
+          });
 
     const list = (machines: FleetSection["machines"]) =>
       machines.map((described) =>

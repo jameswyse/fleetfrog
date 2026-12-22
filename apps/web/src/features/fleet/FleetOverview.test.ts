@@ -10,7 +10,15 @@ import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetPage } from "./FleetPage.ts";
-import { controlledHub, fleet, homelab, live, machine, testPreferences } from "./testFleet.ts";
+import {
+  cloud,
+  controlledHub,
+  fleet,
+  homelab,
+  live,
+  machine,
+  testPreferences,
+} from "./testFleet.ts";
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const link = (name: string) => HtmlLocator.role("link", { name });
@@ -133,6 +141,35 @@ test(
         yield* play.expect(link("laptop")).toExist();
         yield* play.expect(button(/^Homelab/)).toBeAbsent();
         assert(play.root.query(link("nas")));
+      }),
+    ),
+  ),
+);
+
+test(
+  "hiding empty groups removes the chosen one and shows every machine, but keeps a group whose machines are filtered out",
+  testEffect(() =>
+    withFleet(({ play, dashboard: { state } }) =>
+      Effect.gen(function* () {
+        const cloudHeading = HtmlLocator.role("heading", { name: /^Cloud/ });
+
+        yield* SubscriptionRef.set(state, live({ ...grouped, groups: [cloud, homelab] }));
+        yield* TestHost.settle;
+        yield* play.click(button(/^Cloud/));
+        yield* play.expect(cloudHeading).toExist();
+        yield* play.expect(link("nas")).toBeAbsent();
+
+        yield* play.click(button("View options"));
+        yield* play.click(HtmlLocator.role("switch", { name: "Hide empty groups" }));
+
+        yield* play.expect(link("nas")).toExist();
+        yield* play.expect(link("laptop")).toExist();
+        yield* play.expect(cloudHeading).toBeAbsent();
+        yield* play.expect(button(/^Cloud/)).toBeAbsent();
+
+        yield* play.type(HtmlLocator.role("searchbox", { name: "Search machines" }), "laptop");
+        yield* play.expect(link("nas")).toBeAbsent();
+        assert(play.root.query(button(/^Homelab/)));
       }),
     ),
   ),
