@@ -1,4 +1,5 @@
 import { Effect, Layer, Queue, Schema, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -7,7 +8,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
-import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -75,7 +76,6 @@ const RoutedUsage = Html.component({
 const openPage = Effect.fnUntraced(function* (
   read: (args: {
     readonly by: UsageGrouping;
-    readonly attempt: number;
     readonly project?: string | null;
   }) => Effect.Effect<UsagePeriod, ClientError>,
 ) {
@@ -130,8 +130,12 @@ test(
   "a failed read says so and offers another try",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openPage(({ by, attempt }) =>
-        attempt === 0 ? Effect.fail(new ProjectsUnavailable()) : Effect.succeed(report(by)),
+      let reads = 0;
+
+      const { play } = yield* openPage(({ by }) =>
+        Effect.suspend(() =>
+          reads++ === 0 ? Effect.fail(new ProjectsUnavailable()) : Effect.succeed(report(by)),
+        ),
       );
 
       yield* play.expect(HtmlLocator.role("alert")).toExist();
@@ -142,6 +146,31 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+for (const { reason, error, tables, notices } of [
+  { reason: "fails keeps the figures", error: new ProjectsUnavailable(), tables: 1, notices: 1 },
+  { reason: "the hub refuses removes them", error: new Denied(), tables: 0, notices: 0 },
+]) {
+  test(
+    `a refresh that ${reason}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        let reads = 0;
+
+        const { play } = yield* openPage(({ by }) =>
+          Effect.suspend(() => (reads++ === 0 ? Effect.succeed(report(by)) : Effect.fail(error))),
+        );
+
+        yield* play.expect(HtmlLocator.role("table")).toExist();
+
+        yield* TestClock.adjust("1 minute");
+        yield* TestHost.settle;
+        assert.equal(play.root.all(HtmlLocator.role("table")).length, tables);
+        assert.equal(play.root.all(Locator.text("Couldn’t refresh usage.")).length, notices);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "extra token columns start hidden, and a chosen one is saved and shows what wasn't reported",

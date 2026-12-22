@@ -6,9 +6,11 @@ import { ChartNoAxesColumn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { defaultUsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -19,7 +21,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { SaveState } from "../settings/SaveState.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits } from "./readLimits.ts";
-import { ReadUsage } from "./readUsage.ts";
+import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { UsageChart } from "./UsageChart.ts";
 import {
   agentName,
@@ -129,7 +131,6 @@ export const UsageView = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     cursor: Schema.NullOr(Schema.Number),
-    attempt: Schema.Int,
     colored: Schema.NullOr(UsageGrouping),
     colors: Schema.Array(Schema.String),
     saved: SaveState,
@@ -142,9 +143,8 @@ export const UsageView = Html.component({
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner, visit: 0 }) },
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner, route }, model: { attempt } }) => ({
+      args: ({ props: { owner, route } }) => ({
         owner,
-        attempt,
         ...periodOf(route),
         by: route.search.by ?? defaultGrouping,
         ...filtersOf(route),
@@ -156,17 +156,14 @@ export const UsageView = Html.component({
     },
     models: {
       query: ReadUsage,
-      args: ({ props: { owner, route }, model: { attempt, menu } }) =>
-        menu === "filter"
-          ? { owner, attempt, ...periodOf(route), by: "model" as const }
-          : undefined,
+      args: ({ props: { owner, route }, model: { menu } }) =>
+        menu === "filter" ? { owner, ...periodOf(route), by: "model" as const } : undefined,
     },
   },
 }).make({
   init: () => ({
     menu: null,
     cursor: null,
-    attempt: 0,
     colored: null,
     colors: [],
     saved: SaveState.Idle(),
@@ -248,15 +245,16 @@ export const UsageView = Html.component({
         ),
       ),
     FinishedSave: ($, { state }) => $.evolve({ saved: state }),
-    Retried: ($) => $.evolve({ attempt: $.model.attempt + 1 }),
+    Retried: ($) => $.run(refreshUsage.make({})),
   },
   view: (h, { menu, cursor, colored, colors: held, saved }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
-    const { usage, projects, models, preferences } = h.queries;
+    const { projects, models, preferences } = h.queries;
+    const usage = keepLoaded(h.queries.usage);
     const filters = filtersOf(route);
     const filtering = Object.keys(filters).length > 0;
-    const period = AsyncResult.isSuccess(usage) ? usage.value : null;
+    const period = loadedValue(usage);
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
     const names = { snapshot, fleet: currentFleet(h.queries.fleet) };
 
@@ -304,6 +302,11 @@ export const UsageView = Html.component({
       }),
       saved._tag === "Failed" &&
         h.p.attr("role", "alert").class("text-danger").children(saved.message),
+      RefreshNotice(h, {
+        subject: "usage",
+        results: [h.queries.usage],
+        onRetry: Message.Retried(),
+      }),
     );
 
     if (AsyncResult.isFailure(usage) && !usage.waiting) {
