@@ -251,7 +251,9 @@ export const MachinePerformance = Html.component({
                   .children(
                     label,
                     h.span
-                      .class("min-h-[1lh] text-[0.8125rem] font-normal text-ink-muted tabular-nums")
+                      .class(
+                        "text-[0.8125rem] @max-[21rem]:min-h-[1lh] font-normal text-ink-muted tabular-nums",
+                      )
                       .children(history && readout(history, metric, cursor)),
                   ),
                 rangeButtons(h, range),
