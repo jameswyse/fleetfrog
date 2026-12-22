@@ -19,6 +19,7 @@ import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
+import { VisibleMachine } from "../projects/visibleMachine.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
   HistoryChange,
@@ -97,6 +98,11 @@ const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
 
 export const ProjectRpcs = RpcGroup.make(
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
+  Rpc.make("ReadMachines", {
+    payload: {},
+    success: Schema.Array(VisibleMachine),
+    error: ProjectsUnavailable,
+  }),
   Rpc.make("WatchProjects", {
     payload: {},
     success: LiveProjects,
