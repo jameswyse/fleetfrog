@@ -7,7 +7,6 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Repositories and discovery
 
 - **Correcting repository matches.** Merge or split repositories when matching by normalised remote or root commit gets it wrong.
-- **Projects.** Group repositories, folders and external resources into a project on the hub. The [product vision](design/vision.md) links to the drafts for project organisation and searchable history.
 - **Shared layouts.** Define predictable relative paths such as `~/Projects/shop/api`, which machines should have each repository and which checkout is primary. Extra clones and tool-managed worktrees are tracked where they are. Phase 2's clone destination rule is a first step.
 - **Filesystem watchers.** React to changes instead of polling, if polling proves too slow.
 - **Cloning new repositories.** Clone a repository that no machine has yet from GitHub, onto every machine.
@@ -81,8 +80,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **DNS rebinding.** With sign-in off, the dashboard socket's `Origin` check doesn't stop DNS rebinding. A `Host` allowlist would.
 - **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and Activity attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
-- **Racing the first sign-in method.** While sign-in is off, two people turning on a method at once can leave the loser with admin access. EnablePasswords saves the loser's account and password hash, and EnableTailscale saves their tailnet identity as an admin, before the hub refuses the request. The OIDC callback turns the provider on without checking whether someone else turned sign-in on in the 10 minutes since Activate. Writing the credentials and turning the method on in one step, and carrying who started Activate in the OIDC state, would close these.
-- **Turning on a saved provider as one operation.** In the Effect UI dashboard, "Save and turn on" saves the OpenID Connect provider over the dashboard socket, then turns sign-in on with `POST /auth/methods`, which uses whichever session cookie is current. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
+- **Turning on a saved provider as one operation.** The "Save and sign in with" button saves the OpenID Connect provider over the dashboard socket, then starts sign-in with `POST /auth/oidc/activate`. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
 - **Stricter tier defaults.** A newly paired machine allows every tier until its owner runs `fleetfrog deny`. Denying `cleanup` and `update` by default would make the hub ask before it can delete checkouts or replace the agent; existing machines keep their recorded policy.
 
 ## Sessions
@@ -96,12 +94,10 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Networking and platforms
 
 - **Windows**, maybe.
-- **Faster hub-down detection.** An agent takes about 20 seconds to notice that the hub has gone.
 - **Agents after logout on macOS.** launchd agents stop when the user logs out.
 
 ## Distribution
 
-- **Agent self-update.** `fleetfrog update`, or an update the hub offers, instead of running the install script again on each machine.
 - **npm packages.** The agent through npm, as a wrapper package with one package per platform, and `@fleetfrog/protocol` built to JavaScript for other clients. The service must not run a binary from inside a Node.js installation, because nvm and similar tools remove it when Node.js changes.
 
 ## Demo mode

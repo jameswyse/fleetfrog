@@ -1,5 +1,5 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
-import { Context, Effect, Layer, Schema, Stream, Struct, Tracer } from "effect";
+import { Context, DateTime, Effect, Layer, Schema, Stream, Struct, Tracer } from "effect";
 import {
   HttpClient,
   HttpRouter,
@@ -249,6 +249,50 @@ test(
 
       assert(invalid.isError);
       assert.notContains(JSON.stringify(invalid), "private malformed input");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an MCP client compares the free disk of machines, including one that is offline",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn, machines, feed, machineId, now } = yield* installationWithMachine;
+      const { env } = yield* grant(yield* signIn("owner"), "read");
+      const disk = { totalBytes: 500, freeBytes: 120, purgeableBytes: 0 };
+
+      yield* machines.recordUsage({
+        machineId,
+        usage: {
+          cpuUsedShare: 0.5,
+          disk,
+          memoryUsedBytes: 8,
+          loadAverage: [1, 1, 1],
+          sampledAt: now,
+        },
+      });
+      yield* feed.invalidate;
+
+      const mcp = yield* connect(env);
+      const tool = (yield* mcp.listTools()).find((item) => item.name === "machines");
+      assert(tool);
+
+      const read = (input: { readonly machineId?: string }) =>
+        mcp
+          .callTool({ tool, arguments: input })
+          .pipe(Effect.map(({ structuredContent }) => structuredContent));
+
+      assert.deepEqual(yield* read({ machineId: crypto.randomUUID() }), { machines: [] });
+      assert.match(yield* read({ machineId }), { machines: [{ machineId }] });
+      assert.match(yield* read({}), {
+        machines: [
+          {
+            machineId,
+            connection: { _tag: "Offline", lastSeenAt: null },
+            usage: { disk, sampledAt: DateTime.formatIso(now) },
+          },
+        ],
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
