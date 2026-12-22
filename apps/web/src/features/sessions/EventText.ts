@@ -7,6 +7,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 
+import { FormattedReply } from "./FormattedReply.ts";
 import { highlighted } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { ReadEvent, SearchText } from "./sessionQueries.ts";
@@ -16,6 +17,8 @@ const Message = UiSchema.TaggedEnum({
   RequestedStart: {},
   Targeted: { from: Count },
 });
+
+const TextKind = Schema.Literals(["user", "assistant", "tool"]);
 
 const Target = Schema.Struct({ ordinal: Count, offset: Count });
 
@@ -64,7 +67,7 @@ const EventWindows = Html.component({
     ordinal: Count,
     from: Schema.NullOr(Count),
     label: Schema.String,
-    prose: Schema.optionalKey(Schema.Boolean),
+    kind: TextKind,
   }),
   model: Schema.Struct({ start: Count }),
   message: Message,
@@ -91,8 +94,8 @@ const EventWindows = Html.component({
       RequestedStart: () => ({ start: 0 }),
       Targeted: (_$, { from }) => ({ start: from }),
     },
-    view: (h, { start }) => {
-      const { from, label, prose = false, text } = h.props;
+    view: (h) => {
+      const { from, label, kind, text } = h.props;
       const { event } = h.queries;
 
       if (AsyncResult.isFailure(event)) {
@@ -109,9 +112,10 @@ const EventWindows = Html.component({
       }
 
       const { pages, more } = event.value;
-      const length = pages[0]?.length ?? 0;
+      const { length, offset: start } = pages[0] ?? { length: 0, offset: 0 };
       const body = pages.map((page) => page.body).join("");
       const ids = [...new Set(pages.flatMap(({ executorCalls = [] }) => executorCalls))];
+      const wanted = start === from;
       const left = length - start - pages.length * windowSize;
 
       return h.div.class("space-y-2").children(
@@ -119,19 +123,21 @@ const EventWindows = Html.component({
           Button(h, { size: "compact", onPress: Message.RequestedStart() }).children(
             "Show from the start",
           ),
-        (prose ? h.p : h.pre)
-          .onMount(revealMatch({ wanted: pages[0]?.offset === from }))
-          .attrs(
-            prose
-              ? { dir: "auto" }
-              : { dir: "auto", tabindex: "0", role: "region", "aria-label": label },
-          )
-          .class(
-            prose
-              ? "whitespace-pre-wrap"
-              : "max-h-96 overflow-auto overscroll-contain rounded-md bg-fill p-3 font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap",
-          )
-          .children(body === "" ? "Empty" : highlighted(h, body, Redacted.value(text).trim())),
+        kind === "assistant" && start === 0
+          ? FormattedReply(h, { props: { body, text, wanted } })
+          : (kind === "tool" ? h.pre : h.p)
+              .onMount(revealMatch({ wanted }))
+              .attrs(
+                kind === "tool"
+                  ? { dir: "auto", tabindex: "0", role: "region", "aria-label": label }
+                  : { dir: "auto" },
+              )
+              .class(
+                kind === "tool"
+                  ? "max-h-96 overflow-auto overscroll-contain rounded-md bg-fill p-3 font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap"
+                  : "whitespace-pre-wrap",
+              )
+              .children(body === "" ? "Empty" : highlighted(h, body, Redacted.value(text).trim())),
         more._tag !== "End" &&
           Button(h, {
             size: "compact",
@@ -158,7 +164,7 @@ export function EventText<M>(
   }: EventProps & {
     readonly ordinal: number;
     readonly label: string;
-    readonly prose?: boolean;
+    readonly kind: typeof TextKind.Type;
   },
 ) {
   const from =

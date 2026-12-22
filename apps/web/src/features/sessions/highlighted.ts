@@ -8,6 +8,8 @@ function split(body: string, phrase: string) {
   return phrase === "" ? [body] : body.split(new Pattern(`(${escape(phrase)})`, "iu"));
 }
 
+export const hasMatch = (body: string, phrase: string) => split(body, phrase).length > 1;
+
 const leadingContext = 16;
 
 export function nearMatch(snippet: string, phrase: string) {
