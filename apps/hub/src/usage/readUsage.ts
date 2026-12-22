@@ -130,7 +130,10 @@ const usageReport = Effect.fnUntraced(function* (
     )
     select (select json_agg(totals) from totals) as totals,
       (select coalesce(json_agg(series order by start),'[]') from series) as series,
-      (select coalesce(json_agg(top order by by_cost),'[]') from top) as "topSessions",
+      (select json_build_object(
+        'cost',coalesce(json_agg(top order by by_cost) filter (where by_cost<=${topSessionCount}),'[]'),
+        'tokens',coalesce(json_agg(top order by by_tokens) filter (where by_tokens<=${topSessionCount}),'[]')
+      ) from top) as "topSessions",
       (select count(*)::int from retained_history_sessions s
         where ${sql.and([visible, sql`not s.counted`, ...chosenSessions])}) as uncounted`.pipe(
       Effect.flatMap(decodeReport),

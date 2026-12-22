@@ -39,7 +39,7 @@ export function usageCosting(
         unpriced: 0,
       })),
     ),
-    topSessions: [],
+    topSessions: { cost: [], tokens: [] },
     uncounted: 0,
   };
 }

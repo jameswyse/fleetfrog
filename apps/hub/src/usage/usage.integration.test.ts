@@ -463,13 +463,17 @@ const spentSessions = Effect.gen(function* () {
   const spend = Effect.fnUntraced(function* (
     model: string,
     output: number,
-    { project = null, parent = null }: { project?: string | null; parent?: string | null } = {},
+    {
+      project = null,
+      previous = [],
+      parent = null,
+    }: { project?: string | null; previous?: readonly string[]; parent?: string | null } = {},
   ) {
     const session = SessionId.make(randomUUID());
 
     yield* sql`insert into history_sessions
-      (owner,session,machine,project,events,target,chain,counted_chain,parent,title)
-      values (${owner},${session},${machine},${project},1,1,'one','one',${parent},${`${model} ${output}`})`;
+      (owner,session,machine,project,previous_projects,events,target,chain,counted_chain,parent,title)
+      values (${owner},${session},${machine},${project},${previous}::text[],1,1,'one','one',${parent},${`${model} ${output}`})`;
     yield* sql`insert into history_usage
       (owner,session,start,model,input,cache_read,cache_write,output)
       values (${owner},${session},'2026-06-03T10:00:00Z',${model},0,0,0,${output})`;
@@ -492,19 +496,17 @@ test(
       yield* Effect.forEach(Array.range(1, 12), (output) => spend("claude-fable-5", output));
       yield* Effect.forEach(Array.range(1, 12), (output) => spend("heron", output * 100));
 
-      const titles = (yield* top()).map(({ title }) => title);
+      const ranked = yield* top();
+      const outputs = Array.range(3, 12).toReversed();
 
       assert.deepEqual(
-        new Set(titles),
-        new Set(
-          Array.range(3, 12).flatMap((output) => [
-            `claude-fable-5 ${output}`,
-            `heron ${output * 100}`,
-          ]),
-        ),
+        ranked.cost.map(({ title }) => title),
+        outputs.map((output) => `claude-fable-5 ${output}`),
       );
-      assert.equal(titles.length, 20);
-      assert.equal(titles[0], "claude-fable-5 12");
+      assert.deepEqual(
+        ranked.tokens.map(({ title }) => title),
+        outputs.map((output) => `heron ${output * 100}`),
+      );
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );
@@ -516,15 +518,20 @@ test(
       const { spend, top } = yield* spentSessions;
       const project = ProjectId.make(randomUUID());
 
-      const hidden = yield* spend("heron", 1);
+      const previous = [ProjectId.make(randomUUID())];
+
+      const hidden = yield* spend("heron", 1, { project, previous });
       const main = yield* spend("heron", 10, { project, parent: hidden });
       const subagent = yield* spend("heron", 200, { project, parent: main });
       yield* spend("heron", 3000, { project, parent: subagent });
 
-      assert.match(yield* top(), [{ session: hidden, tokens: 3211 }]);
-      assert.equal((yield* top()).length, 1);
-      assert.match(yield* top([project]), [{ session: main, project, tokens: 3210 }]);
-      assert.equal((yield* top([project])).length, 1);
+      const everyone = yield* top();
+      const limited = yield* top([project]);
+
+      assert.match(everyone.tokens, [{ session: hidden, tokens: 3211 }]);
+      assert.equal(everyone.tokens.length, 1);
+      assert.match(limited.tokens, [{ session: main, project, tokens: 3210 }]);
+      assert.equal(limited.tokens.length, 1);
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );

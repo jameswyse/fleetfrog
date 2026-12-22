@@ -18,6 +18,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
+import { percent } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
@@ -53,7 +54,7 @@ function report(by: UsageGrouping): UsagePeriod {
     agents: [{ ...counts, id: "codex" }],
     groups: [{ ...counts, id: groupIds[by] }],
     series: [{ start: "2026-03-31", id: groupIds[by], tokens: 100, cost: 12.5, unpriced: 0 }],
-    topSessions: [],
+    topSessions: { cost: [], tokens: [] },
     uncounted: 0,
   };
 }
@@ -156,22 +157,26 @@ test(
       };
 
       const { play } = yield* openPage(({ by }) =>
-        Effect.succeed({ ...report(by), topSessions: [pricey, lengthy] }),
+        Effect.succeed({
+          ...report(by),
+          topSessions: { cost: [pricey, lengthy], tokens: [lengthy, pricey] },
+        }),
       );
 
       const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
       const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
       const paths = [`/sessions/${pricey.session}`, `/sessions/${lengthy.session}`];
 
-      yield* play
-        .expect(HtmlLocator.role("link", { name: /Prune the orchard.*\$10\.00.*80\.0%/ }))
-        .toExist();
+      const largestShare = Locator.text(percent.format(0.8));
+      const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
+      const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
+
+      yield* play.expect(byCost).toExist();
       assert.deepEqual(ranked(), paths);
+      yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
 
       yield* play.click(HtmlLocator.role("button", { name: /^Tokens\s*\d/ }));
-      yield* play
-        .expect(HtmlLocator.role("link", { name: /No opening prompt.*80.*80\.0%/ }))
-        .toExist();
+      yield* play.expect(largestShare.pipe(Locator.inside(byTokens))).toExist();
       assert.deepEqual(ranked(), paths.toReversed());
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -273,11 +278,11 @@ test(
       const chart = (name: string) => HtmlLocator.role("figure", { name });
 
       yield* play.expect(chart("Daily cost")).toExist();
-      yield* play.expect(HtmlLocator.role("cell", { name: "80.0%" })).toExist();
+      yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toExist();
 
       yield* play.click(button(/^Tokens.*100$/));
       yield* play.expect(chart("Daily tokens")).toExist();
-      yield* play.expect(HtmlLocator.role("cell", { name: "80.0%" })).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toBeAbsent();
       assert.equal(history.entries().at(-1), "/usage?measure=tokens");
     }).pipe(Effect.provide(TestHost.layer())),
   ),

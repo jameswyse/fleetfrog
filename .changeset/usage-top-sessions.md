@@ -4,4 +4,4 @@
 "@fleetfrog/cli": minor
 ---
 
-Usage now lists the sessions behind it. Below the table, the ten that cost the most, or have the most tokens, open in Sessions. Each one includes its subagents. Agents get the same list as `topSessions` from `history-usage`.
+Usage now lists the sessions behind it. Below the table, the ten that cost the most, or have the most tokens, open in Sessions. Each one includes its subagents. Agents get both lists as `topSessions` from `history-usage`.

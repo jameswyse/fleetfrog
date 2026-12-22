@@ -89,7 +89,10 @@ export const UsageReport = Schema.Struct({
       unpriced: Amount,
     }),
   ),
-  topSessions: Schema.Array(SessionUsage),
+  topSessions: Schema.Struct({
+    cost: Schema.Array(SessionUsage),
+    tokens: Schema.Array(SessionUsage),
+  }),
   uncounted: Count,
 });
 export type UsageReport = typeof UsageReport.Type;

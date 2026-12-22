@@ -2,7 +2,7 @@ import { AppRoute } from "#/app/routes.ts";
 
 import { sessionTitle } from "../sessions/sessionsView.ts";
 import { agentName, amountText, groupName, GroupPicture, shareText } from "./usageLabels.ts";
-import { amountOf, sessionAmount, topSessions } from "./usageView.ts";
+import { amountOf, measuredAmount } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -38,9 +38,9 @@ export function TopSessions<M>(
       h.ol
         .class("divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface")
         .children(
-          topSessions(period, measure).map((item) => {
+          period.topSessions[measure].map((item) => {
             const { session, project, machine, agent } = item;
-            const amount = sessionAmount(measure, item);
+            const amount = measuredAmount(measure, item);
 
             return h.li.key(session).children(
               h.a
