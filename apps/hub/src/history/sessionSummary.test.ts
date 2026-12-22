@@ -48,10 +48,13 @@ test("a later batch keeps the first title and start and takes the latest reply",
   });
 });
 
-test("a long title ends after a whole word and says it was shortened", () => {
-  const sentence = "Prune every apple tree in the orchard before spring. ";
-  const { title } = summarise(empty, [user(sentence.repeat(4))]);
+test("a long title ends after its last whole word and says it was shortened", () => {
+  const titleOf = (prompt: string) => summarise(empty, [user(prompt)]).title;
+  const words = "a".repeat(170);
 
-  assert.equal(title, sentence.repeat(3) + "Prune every apple…");
-  assert.equal(summarise(empty, [user("x".repeat(180))]).title, "x".repeat(180));
+  assert.equal(titleOf(`${words} reported now`), `${words} reported…`);
+  assert.equal(titleOf(`${words} all reports`), `${words} all…`);
+  assert.equal(titleOf(`See ${"🍐".repeat(180)}`), "See…");
+  assert.equal(titleOf("x".repeat(181)), "x".repeat(179) + "…");
+  assert.equal(titleOf("x".repeat(180)), "x".repeat(180));
 });

@@ -2,7 +2,7 @@ import { DateTime } from "effect";
 import { assert, test } from "ubqtest";
 
 import { ungrouped } from "../overview/overviewSections.ts";
-import { describeCounts, plainText, sessionFilter, sessionPlaces } from "./sessionsView.ts";
+import { describeCounts, sessionFilter, sessionPlaces } from "./sessionsView.ts";
 import { orchard, snapshot, studio, workshop } from "./testSessions.ts";
 
 const garden = "7d8f6a3a-1f7e-4b0e-8a57-b2a1c43c4c01";
@@ -75,21 +75,4 @@ test("a project outside the chosen group matches nothing instead of everything",
 test("a link to a deleted group shows every session", () => {
   assert.deepEqual(sessionFilter({ group: removed }, places, day), {});
   assert.equal(describeCounts(rows, { group: removed }, places).found, 62);
-});
-
-test("a preview reads as plain text and keeps paths and unfinished formatting legible", () => {
-  assert.deepEqual(
-    [
-      "**Done.** `pump.ts` now stops at the [high mark](https://example.test/mark).",
-      "## Result Kept `src/**/*.ts` and **/fixtures, see [the no",
-      "Fixed (**twice**) in [notes](https://example.test/a-very-lo…",
-      "Closes #12, costs 2 ** 3 and names snake_case",
-    ].map(plainText),
-    [
-      "Done. pump.ts now stops at the high mark.",
-      "Result Kept src/**/*.ts and **/fixtures, see [the no",
-      "Fixed (twice) in notes",
-      "Closes #12, costs 2 ** 3 and names snake_case",
-    ],
-  );
 });

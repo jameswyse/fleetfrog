@@ -12,8 +12,9 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/domain/history";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
+import { plainText } from "./plainText.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { agentNames, instant, machineName, plainText, sessionTitle } from "./sessionsView.ts";
+import { agentNames, instant, machineName, sessionTitle } from "./sessionsView.ts";
 
 class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/recent", {
   args: { owner: Schema.String, project: ProjectId },

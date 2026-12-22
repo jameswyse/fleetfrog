@@ -5,6 +5,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { ungrouped, type GroupChoice, type GroupSelection } from "../overview/overviewSections.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
+import { plainText } from "./plainText.ts";
 import { startedBetween } from "./sessionDates.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
@@ -244,15 +245,6 @@ export function instant(at: string | null) {
 
 export function startOf({ startedAt }: Pick<ListedSession, "startedAt">) {
   return instant(startedAt);
-}
-
-export function plainText(markdown: string) {
-  return markdown
-    .replace(/\[([^\]]+)\]\([^)]*\)?/g, "$1")
-    .replace(/(?<![\w/*])\*\*(?=[^\s/*])|(?<=[^\s/*])\*\*(?![\w/*])/g, "")
-    .replace(/(^| )#{2,6} |^# /g, "$1")
-    .replaceAll("`", "")
-    .trim();
 }
 
 export function sessionTitle({ title }: Pick<ListedSession, "title">) {

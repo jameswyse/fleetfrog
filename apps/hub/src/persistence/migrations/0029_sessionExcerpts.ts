@@ -8,7 +8,7 @@ export const sessionExcerpts = Effect.gen(function* () {
     const text = sql(column);
 
     return sql`${text}=case when char_length(${text})=180
-      then regexp_replace(left(${text},179),'\\s\\S{0,30}$','')||'…' else ${text} end`;
+      then regexp_replace(${text},' \\S*$|.$','…') else ${text} end`;
   };
 
   yield* sql`update history_sessions set ${ended("title")},${ended("reply")}

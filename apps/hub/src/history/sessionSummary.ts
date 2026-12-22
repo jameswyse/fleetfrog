@@ -85,9 +85,9 @@ function excerpt(body: string) {
   return characters.length <= excerptLength
     ? start
     : characters
-        .slice(0, excerptLength - 1)
+        .slice(0, excerptLength)
         .join("")
-        .replace(/\s\S{0,30}$/, "") + "…";
+        .replace(/ \S*$|.$/u, "…");
 }
 
 export function promptExcerpt(body: string) {

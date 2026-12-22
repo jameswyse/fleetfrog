@@ -19,6 +19,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { conversationEvent, conversationTurn, timeOf } from "./conversation.ts";
+import { plainText } from "./plainText.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
 import { SessionOptions } from "./SessionOptions.ts";
@@ -35,14 +36,7 @@ import {
   Today,
 } from "./sessionQueries.ts";
 import { incompleteNote, projectLabel } from "./sessionRow.ts";
-import {
-  agentNames,
-  instant,
-  machineName,
-  plainText,
-  projectOf,
-  sessionTitle,
-} from "./sessionsView.ts";
+import { agentNames, instant, machineName, projectOf, sessionTitle } from "./sessionsView.ts";
 import { anchorOf, promptAt, sessionTurns, startFor } from "./sessionTurns.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";

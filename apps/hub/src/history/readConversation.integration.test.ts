@@ -35,7 +35,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const question = "Which pump? " + "x".repeat(200);
-      const shortened = question.slice(0, 179) + "…";
+      const shortened = "Which pump?…";
 
       const { client, session, project } = yield* openRecording([
         instructions,

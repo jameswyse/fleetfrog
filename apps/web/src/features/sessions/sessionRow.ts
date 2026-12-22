@@ -14,11 +14,11 @@ import {
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
+import { plainText } from "./plainText.ts";
 import {
   agentNames,
   instant,
   machineName,
-  plainText,
   projectOf,
   sessionTitle,
   startOf,
@@ -49,8 +49,8 @@ export const sessionColumnWidths = {
   machine: "@machines:basis-32 ",
   agent: "@machines:basis-24 ",
   prompts: "@machines:basis-14 @machines:shrink-0 ",
-  active: "@machines:basis-24 @machines:shrink-0 ",
-  started: "@machines:basis-16 @machines:shrink-0 ",
+  active: "@machines:basis-30 @machines:shrink-0 ",
+  started: "@machines:basis-20 @machines:shrink-0 ",
 } satisfies Record<SessionColumn, string>;
 
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
