@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import {
+  withEarlierClaudeUsage,
   setup,
   header,
   correction,
@@ -238,16 +239,24 @@ test(
 );
 
 test(
-  "MCP reports usage only for matching projects",
+  "MCP reports usage and possible gaps only for matching projects",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { query, expected } = yield* mcpHistory;
+      const hub = yield* mcpHistory;
+      yield* withEarlierClaudeUsage(hub);
+      const { query, expected } = hub;
       const { from, to, timeZone } = usageRead;
       const range = { from, to, timeZone };
       const totals = query("history-usage", range);
       const elsewhere = query("history-usage", { ...range, project: randomUUID() });
-      assert.match((yield* elsewhere).structuredContent, { groups: [] });
-      assert.match((yield* totals).structuredContent, expected);
+      assert.match((yield* elsewhere).structuredContent, {
+        groups: [],
+        claudeUsageMayBeIncompleteBefore: null,
+      });
+      assert.match((yield* totals).structuredContent, {
+        ...expected,
+        claudeUsageMayBeIncompleteBefore: "2026-06-10",
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -302,7 +311,9 @@ test(
   "the CLI reports a month of project usage up to the last day asked for",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { cli, project, expected } = yield* cliHistory;
+      const hub = yield* cliHistory;
+      yield* withEarlierClaudeUsage(hub);
+      const { cli, project, expected } = hub;
 
       const output = yield* cli(
         "history-usage",
@@ -314,7 +325,10 @@ test(
         "UTC",
       );
 
-      assert.match(JSON.parse(output), expected);
+      assert.match(JSON.parse(output), {
+        ...expected,
+        claudeUsageMayBeIncompleteBefore: "2026-06-10",
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

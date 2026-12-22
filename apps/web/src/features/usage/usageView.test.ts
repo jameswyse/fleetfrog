@@ -41,6 +41,7 @@ function period(
     series: [],
     topSessions: { cost: [], tokens: [] },
     uncounted: 0,
+    claudeUsageMayBeIncompleteBefore: null,
     ...changes,
   };
 }

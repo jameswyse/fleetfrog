@@ -201,7 +201,7 @@
           <img
             src="/src/images/screenshot.webp"
             srcset="/src/images/screenshot.webp 2048w, /src/images/screenshot@2x.webp 4096w"
-            sizes="(width >= 80rem) 79rem, calc(100vw - 1rem)"
+            sizes="(width >= 80rem) 78rem, (width >= 40rem) calc(100vw - 2rem), calc(100vw - 1rem)"
             width="2048"
             height="1358"
             decoding="async"
@@ -210,6 +210,94 @@
           />
         </div>
       </div>
+
+      <section class="pt-24 sm:pt-32" aria-labelledby="sessions-title">
+        <div class="page-width">
+          <h2 id="sessions-title" class="section-title max-w-3xl">
+            Your agents’ work, in one place
+          </h2>
+          <p class="section-lead max-w-[40rem]">
+            FleetFrog collects your Codex and Claude Code sessions from every machine. Change tools
+            or computers, and the history stays.
+          </p>
+        </div>
+        <div class="mt-16 grid gap-20 sm:mt-20 sm:gap-28">
+          <article>
+            <div
+              class="page-width grid gap-x-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-baseline"
+            >
+              <h3 class="feature-title">Projects follow the work</h3>
+              <p class="section-lead">
+                A project gathers its repositories, links and sessions, whichever machine or tool
+                the work happened on. Link a repository, and sessions from every copy of it usually
+                join the project on their own.
+              </p>
+            </div>
+            <div class="mx-auto mt-6 max-w-[76rem] px-2 sm:px-4">
+              <img
+                src="/src/images/project.webp"
+                srcset="/src/images/project.webp 2048w, /src/images/project@2x.webp 4096w"
+                sizes="(width >= 76rem) 74rem, (width >= 40rem) calc(100vw - 2rem), calc(100vw - 1rem)"
+                width="2048"
+                height="1358"
+                loading="lazy"
+                decoding="async"
+                class="h-auto w-full"
+                alt="A project's page, with its recent sessions, the repositories it links and how many copies of each there are."
+              />
+            </div>
+          </article>
+          <article>
+            <div
+              class="page-width grid gap-x-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-baseline"
+            >
+              <h3 class="feature-title">Every session, searchable</h3>
+              <p class="section-lead">
+                Search Codex and Claude Code sessions from all your machines, then read the
+                conversation with its tool calls. You can let your agents read them too, through the
+                command line or MCP.
+              </p>
+            </div>
+            <div class="mx-auto mt-6 max-w-[76rem] px-2 sm:px-4">
+              <img
+                src="/src/images/session.webp"
+                srcset="/src/images/session.webp 2048w, /src/images/session@2x.webp 4096w"
+                sizes="(width >= 76rem) 74rem, (width >= 40rem) calc(100vw - 2rem), calc(100vw - 1rem)"
+                width="2048"
+                height="1358"
+                loading="lazy"
+                decoding="async"
+                class="h-auto w-full"
+                alt="A session. Its prompts are listed at the side, and the conversation shows each prompt with the agent's reply."
+              />
+            </div>
+          </article>
+          <article>
+            <div
+              class="page-width grid gap-x-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-baseline"
+            >
+              <h3 class="feature-title">Know where the tokens went</h3>
+              <p class="section-lead">
+                See an estimate of what the work cost by project, machine, model, agent or day, at
+                API list prices, and how much of each Claude and Codex plan you’ve used.
+              </p>
+            </div>
+            <div class="mx-auto mt-6 max-w-[76rem] px-2 sm:px-4">
+              <img
+                src="/src/images/usage.webp"
+                srcset="/src/images/usage.webp 2048w, /src/images/usage@2x.webp 4096w"
+                sizes="(width >= 76rem) 74rem, (width >= 40rem) calc(100vw - 2rem), calc(100vw - 1rem)"
+                width="2048"
+                height="1358"
+                loading="lazy"
+                decoding="async"
+                class="h-auto w-full"
+                alt="The Usage page. Two plans show how much of their limits is used, above a chart of each day's cost by project and a table of the projects."
+              />
+            </div>
+          </article>
+        </div>
+      </section>
 
       <section id="get-started" class="py-24 sm:py-32" aria-labelledby="get-started-title">
         <div class="page-width grid gap-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
