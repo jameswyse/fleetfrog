@@ -27,7 +27,6 @@ import { StoredServices } from "../hubServices.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
-import { UsageCounter } from "../usage/usageCounter.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
@@ -68,7 +67,6 @@ const demoDashboard = Effect.gen(function* () {
   );
 
   const url = HttpServer.formatAddress(Context.get(context, HttpServer.HttpServer).address);
-  yield* Context.get(context, UsageCounter).countStale;
 
   return { url, visitor: yield* makeClient({ url, headers: {} }) };
 });

@@ -14,6 +14,7 @@ import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
+import { UsageCounter } from "../usage/usageCounter.ts";
 import { demoLayout, demoMachineGroups, demoMachines, demoRepositories } from "./demoFleetData.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { buildWorld, machineInfo, repositoryKeys } from "./demoWorld.ts";
@@ -94,6 +95,7 @@ export const DemoFleet = Layer.effectDiscard(
     yield* seedActivity({ world, machineIds });
     yield* seedProjects(world);
     yield* seedSessions({ world, machineIds });
+    yield* UsageCounter.use(({ countStale }) => countStale);
 
     yield* Effect.gen(function* () {
       const delay = yield* Random.nextBetween(40, 80);
