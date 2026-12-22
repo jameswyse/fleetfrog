@@ -54,7 +54,9 @@ function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
     .class("mt-0.5 block font-normal text-ink-muted")
     .children(
       ...(agentBehindHub(machine, hubVersion)
-        ? ["Update its agent to collect sessions."]
+        ? [
+            "Its agent is out of date, or its policy doesn’t allow sessions. Update the agent to see which.",
+          ]
         : [reason, h.code.children("fleetfrog allow sessions"), " there."]),
     );
 }
