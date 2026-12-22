@@ -49,7 +49,7 @@ test(
           projects: "all",
         },
       ]);
-      const read = { _tag: "Session", session } as const;
+      const read = { session } as const;
       assert.equal(
         (yield* Effect.flip(readSession({ owner, projects: [assigned] }, read)))._tag,
         "Denied",
@@ -62,12 +62,12 @@ test(
         session: { project: assigned, matchedProject: project },
         events: [{ event: { body: "/pond" } }],
       });
-      yield* moveSession(owner, { _tag: "Move", session, from: assigned, project });
+      yield* moveSession(owner, { session, from: assigned, project });
       assert.equal(
         (yield* Effect.flip(readSession({ owner, projects: [project] }, read)))._tag,
         "Denied",
       );
-      yield* purgeSession(owner, { _tag: "Purge", session });
+      yield* purgeSession(owner, { session });
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(
         yield* sql`select previous_projects from history_sessions where session=${session}`,

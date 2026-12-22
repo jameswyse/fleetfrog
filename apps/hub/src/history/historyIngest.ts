@@ -20,6 +20,7 @@ import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { joinConversation } from "./conversationProject.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
+import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 
 import type { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
@@ -253,8 +254,8 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
 
   const [row] = yield* sql`select h.session,h.pieces,h.chain,h.purged,h.events,h.target,h.pending,
       h.machine is distinct from ${machine} as elsewhere,h.prompts,h.title,h.reply,
-      to_char(h.started_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startedAt",
-      to_char(h.active_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "activeAt"
+      ${isoTime(sql, sql`h.started_at`)} as "startedAt",
+      ${isoTime(sql, sql`h.active_at`)} as "activeAt"
     from history_sessions h where h.owner=${owner} and h.session=${session} for update`.pipe(
     Effect.flatMap(decodeProgress),
   );
