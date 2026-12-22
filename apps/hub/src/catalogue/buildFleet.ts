@@ -164,7 +164,7 @@ export function buildFleet(sources: {
   return {
     hubVersion: sources.hubVersion,
     machines,
-    groups: sources.groups.toSorted((left, right) => collator.compare(left.name, right.name)),
+    groups: sources.groups,
     repositories,
     archive,
     polling: sources.polling,

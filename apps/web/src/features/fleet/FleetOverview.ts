@@ -17,7 +17,13 @@ import { defaultFleetView, FleetView } from "@fleetfrog/protocol/domain/preferen
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 import { save, SaveState } from "../settings/SaveState.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
-import { addMachineLink, FilterMenu, GroupChoices, newGroupRef, ViewMenu } from "./fleetToolbar.ts";
+import {
+  addMachineLink,
+  FilterMenu,
+  GroupChoices,
+  manageGroupsRef,
+  ViewMenu,
+} from "./fleetToolbar.ts";
 import {
   describeFleet,
   fleetSections,
@@ -27,9 +33,16 @@ import {
 } from "./fleetView.ts";
 import { MachineGroupEditor } from "./MachineGroupEditor.ts";
 import { MachineSection } from "./machineTable.ts";
+import { ManageGroups } from "./ManageGroups.ts";
 
 const Selection = Schema.NullOr(Schema.Union([Schema.Literal(ungrouped), MachineGroupId]));
 const Filters = Schema.Array(Schema.Literals(machineFilters));
+
+const GroupDialog = Schema.TaggedUnion({
+  Manage: {},
+  Edit: { group: Schema.NullOr(MachineGroup) },
+});
+
 const OpenMenu = Schema.Literals(["filter", "view"]);
 
 const Message = UiSchema.TaggedEnum({
@@ -43,8 +56,8 @@ const Message = UiSchema.TaggedEnum({
   ChangedView: { view: FleetView },
   FinishedSave: { state: SaveState },
   Folded: { folded: Schema.Boolean },
-  OpenedEditor: { group: Schema.NullOr(MachineGroup) },
-  ClosedEditor: {},
+  OpenedDialog: { dialog: GroupDialog },
+  ClosedDialog: {},
   DeletedGroup: {},
 });
 
@@ -76,7 +89,7 @@ export const FleetOverview = Html.component({
     chosenView: Schema.NullOr(FleetView),
     pending: Schema.Number,
     saved: SaveState,
-    editor: Schema.NullOr(Schema.Struct({ group: Schema.NullOr(MachineGroup) })),
+    dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
   restore: false,
@@ -95,7 +108,7 @@ export const FleetOverview = Html.component({
       chosenView: null,
       pending: 0,
       saved: SaveState.Idle(),
-      editor: null,
+      dialog: null,
     }),
     update: {
       ChoseGroup: ($, { selection }) => $.evolve({ selection }),
@@ -127,10 +140,10 @@ export const FleetOverview = Html.component({
         });
       },
       Folded: ($, { folded }) => $.evolve({ folded }),
-      OpenedEditor: ($, { group }) => $.evolve({ editor: { group } }),
-      ClosedEditor: ($) => $.evolve({ editor: null }),
+      OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
+      ClosedDialog: ($) => $.evolve({ dialog: null }),
       DeletedGroup: ($) =>
-        $.evolve({ editor: null }).run(HtmlCommand.focus(newGroupRef, () => Component.noop)),
+        $.evolve({ dialog: null }).run(HtmlCommand.focus(manageGroupsRef, () => Component.noop)),
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
@@ -186,7 +199,7 @@ export const FleetOverview = Html.component({
       const several = machines.length > 1;
       const search = several ? model.search : "";
       const filters = several ? model.filters : [];
-      const { menu, folded, saved, editor } = model;
+      const { menu, folded, saved, dialog } = model;
 
       const sections = fleetSections(fleet, machines, {
         selection,
@@ -223,10 +236,13 @@ export const FleetOverview = Html.component({
                 .children(
                   GroupChoices(h, {
                     choices,
+                    hasGroups,
                     selection,
                     folded,
                     onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
-                    onAdd: Message.OpenedEditor({ group: null }),
+                    onManage: Message.OpenedDialog({
+                      dialog: hasGroups ? { _tag: "Manage" } : { _tag: "Edit", group: null },
+                    }),
                   }),
                 )
             : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
@@ -273,7 +289,8 @@ export const FleetOverview = Html.component({
               hubVersion: fleet.hubVersion,
               view,
               onSort: (sort) => changeView({ ...view, sort }),
-              onEdit: (group) => Message.OpenedEditor({ group }),
+              onChooseMachines: (group) =>
+                Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
             }),
           ),
           sections.length === 0 &&
@@ -289,12 +306,18 @@ export const FleetOverview = Html.component({
         h.div
           .class("flex flex-wrap justify-end gap-2 empty:hidden")
           .children(UpdateAllAgents(h, { key: "updates", props: { fleet } })),
-        editor !== null &&
+        dialog?._tag === "Manage" &&
+          ManageGroups(h, {
+            key: "manage",
+            props: { fleet },
+            onEmit: { Closed: () => Message.ClosedDialog() },
+          }),
+        dialog?._tag === "Edit" &&
           MachineGroupEditor(h, {
-            key: editor.group?.id ?? "new",
-            props: { group: editor.group, fleet },
+            key: dialog.group?.id ?? "new",
+            props: { group: dialog.group, fleet },
             onEmit: {
-              Closed: () => Message.ClosedEditor(),
+              Closed: () => Message.ClosedDialog(),
               Deleted: () => Message.DeletedGroup(),
             },
           }),

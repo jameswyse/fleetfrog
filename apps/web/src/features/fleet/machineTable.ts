@@ -1,16 +1,8 @@
-import {
-  ArrowDown,
-  ArrowDownUp,
-  ArrowUp,
-  ChevronRight,
-  Folder,
-  Pencil,
-  TriangleAlert,
-} from "lucide";
+import { ArrowDown, ArrowDownUp, ArrowUp, ChevronRight, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { LucideSymbol, MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
@@ -19,6 +11,7 @@ import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
 
 import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { Gauge } from "./Gauge.ts";
+import { groupIcon } from "./groupIcon.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import {
@@ -390,14 +383,14 @@ export function MachineSection<M>(
     hubVersion,
     view,
     onSort,
-    onEdit,
+    onChooseMachines,
   }: {
     readonly section: FleetSection;
     readonly title: string;
     readonly hubVersion: string;
     readonly view: FleetView;
     readonly onSort: (sort: FleetSort | null) => M;
-    readonly onEdit: (group: MachineGroup) => M;
+    readonly onChooseMachines: (group: MachineGroup) => M;
   },
 ) {
   const headingId = "machines-" + (group?.id ?? "other");
@@ -409,14 +402,7 @@ export function MachineSection<M>(
     .children(
       h.div.class(columns + " items-center border-x border-transparent").children(
         h.div.class(cell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
-          group !== null &&
-            h.span
-              .class("group-mark")
-              .children(
-                group.icon === null
-                  ? Icon(h, Folder, "size-4.5")
-                  : LucideSymbol(h, { key: "icon", name: group.icon, className: "size-4.5" }),
-              ),
+          group !== null && groupIcon(h, group, "size-4.5"),
           h.h2
             .attr("id", headingId)
             .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
@@ -429,18 +415,6 @@ export function MachineSection<M>(
                 .class("text-sm font-normal text-ink-muted tabular-nums")
                 .children(String(machines.length)),
             ),
-          group !== null &&
-            h.button
-              .attrs({
-                type: "button",
-                "aria-label": `Edit ${group.name}`,
-                title: "Edit group",
-              })
-              .on("click", onEdit(group))
-              .class(
-                "grid size-7 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
-              )
-              .children(Icon(h, Pencil, "size-3.5")),
         ),
         machines.length > 0 &&
           fleetColumns
@@ -456,7 +430,7 @@ export function MachineSection<M>(
               "No machines in this group.",
               h.button
                 .attr("type", "button")
-                .on("click", onEdit(group))
+                .on("click", onChooseMachines(group))
                 .class("font-medium text-accent-text hover:underline")
                 .children("Choose machines"),
             )

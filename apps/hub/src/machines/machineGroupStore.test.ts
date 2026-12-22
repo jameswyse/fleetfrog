@@ -45,9 +45,7 @@ const pair = Effect.fnUntraced(function* (hostname: string) {
 const groupOf = (id: MachineId) =>
   MachineStore.use((machines) => Effect.map(machines.find(id), ({ groupId }) => groupId));
 
-const saved = MachineGroupStore.use(({ all }) =>
-  Effect.map(all, (groups) => groups.toSorted((a, b) => a.name.localeCompare(b.name))),
-);
+const saved = MachineGroupStore.use(({ all }) => all);
 
 const group = (name: string) => ({
   id: MachineGroupId.make(randomUUID()),
@@ -73,7 +71,7 @@ test(
 
       yield* groups.save({ group: renamed, machines: [] });
       assert.equal(yield* groupOf(nas), null);
-      assert.deepEqual(yield* saved, [network, renamed]);
+      assert.deepEqual(yield* saved, [renamed, network]);
 
       yield* groups.remove(network.id);
       assert.equal(yield* groupOf(router), null);
@@ -100,10 +98,36 @@ test(
 
       assert.equal(refused._tag, "MachineGroupNameTaken");
       assert.equal(yield* groupOf(nas), homelab.id);
-      assert.deepEqual(yield* saved, [cloud, homelab]);
+      assert.deepEqual(yield* saved, [homelab, cloud]);
 
       yield* groups.save({ group: { ...homelab, name: "homelab" }, machines: [nas] });
-      assert.deepEqual(yield* saved, [cloud, { ...homelab, name: "homelab" }]);
+      assert.deepEqual(yield* saved, [{ ...homelab, name: "homelab" }, cloud]);
+    }).pipe(Effect.provide(Stores)),
+  ),
+);
+
+test(
+  "groups keep the order they were arranged in, with ones the arrangement left out after it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const groups = yield* MachineGroupStore;
+
+      const [cloud, homelab, network, office] = [
+        group("Cloud"),
+        group("Homelab"),
+        group("Network"),
+        group("Office"),
+      ];
+
+      yield* Effect.forEach([cloud, homelab, network], (each) =>
+        groups.save({ group: each, machines: [] }),
+      );
+      yield* groups.arrange([network.id, MachineGroupId.make(randomUUID()), cloud.id]);
+      assert.deepEqual(yield* saved, [network, cloud, homelab]);
+
+      yield* groups.save({ group: office, machines: [] });
+      yield* groups.save({ group: { ...cloud, color: null }, machines: [] });
+      assert.deepEqual(yield* saved, [network, { ...cloud, color: null }, homelab, office]);
     }).pipe(Effect.provide(Stores)),
   ),
 );
