@@ -620,6 +620,22 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
 }
 
 #[tokio::test]
+async fn a_folder_outside_any_repository_does_not_wait_for_git() {
+    let mut world = World::new().await;
+    world.git_never_answers_in("Documents");
+    fs::create_dir_all(world.path("Documents/Codex/apricot")).unwrap();
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        claude(ONE).replace("/orchard/api", &world.text_path("Documents/Codex/apricot")),
+        1,
+    );
+    world.start();
+    let session = key("claude-code", ONE, None);
+    world.until_collected(std::slice::from_ref(&session)).await;
+    assert_eq!(world.stored(&session).origin["repository"], Value::Null);
+}
+
+#[tokio::test]
 async fn a_later_session_reports_the_remote_its_folder_has_gained() {
     let mut world = World::new().await;
     world.repository("Projects/guava", None);
