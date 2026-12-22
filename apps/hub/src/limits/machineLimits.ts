@@ -5,7 +5,7 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { HeldLimits, HomeLimits, LimitsTurn } from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { machineOwner } from "../history/historyIngest.ts";
+import { machineOwner } from "../history/machineOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";

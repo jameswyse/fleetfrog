@@ -1,0 +1,21 @@
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+const decodeOwner = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
+
+export const machineOwner = Effect.fnUntraced(function* (machine: MachineId, tool: HistoryTool) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;
+
+  const [row] = yield* sql`select m.owner from machines m cross join history_access a
+    where m.id=${machine} and m.owner is not null and not ${tool}=any(m.uncollected_tools)
+      and not a.quarantined for share`.pipe(Effect.flatMap(decodeOwner));
+
+  return row?.owner ?? null;
+});
