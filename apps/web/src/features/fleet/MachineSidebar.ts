@@ -40,14 +40,21 @@ const revealOpenMachine = Mount.make(
       machineId: Schema.NullOr(MachineId),
       loaded: Schema.Boolean,
       listed: Schema.Boolean,
+      searching: Schema.Boolean,
     },
   },
   (list: HTMLElement, _args, changes) =>
     changes.pipe(
+      Stream.filter(({ searching }) => !searching),
       Stream.runForEach(() =>
-        Effect.sync(() =>
-          list.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" }),
-        ),
+        Effect.sync(() => {
+          const row = list.querySelector("[aria-current=page]")?.getBoundingClientRect();
+          const area = list.getBoundingClientRect();
+
+          if (row && (row.top < area.top || row.bottom > area.bottom)) {
+            list.scrollTop += row.top - area.top - (area.height - row.height) / 2;
+          }
+        }),
       ),
       Effect.as(Component.noop),
     ),
@@ -250,10 +257,10 @@ export const MachineSidebar = Html.component({
       ),
       h.div
         .class(
-          "relative max-h-72 space-y-px overflow-y-auto overscroll-contain pb-4 md:max-h-[calc(100dvh-11.8rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.8rem)] " +
+          "relative max-h-[min(18rem,50dvh)] space-y-px overflow-y-auto overscroll-contain pb-4 md:max-h-[calc(100dvh-11.8rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.8rem)] " +
             (listed ? "" : "max-md:hidden"),
         )
-        .onMount(revealOpenMachine({ machineId, loaded: fleet !== null, listed }))
+        .onMount(revealOpenMachine({ machineId, loaded: fleet !== null, listed, searching }))
         .children(
           h.p
             .attr("role", "status")
