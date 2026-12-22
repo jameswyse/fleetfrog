@@ -24,6 +24,7 @@ struct SignIn {
 struct Account {
     #[serde(rename = "type")]
     kind: String,
+    email: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -87,7 +88,7 @@ fn read_windows((id, bucket): (String, Bucket)) -> impl Iterator<Item = LimitWin
         })
 }
 
-fn read_reply(reply: Value) -> io::Result<Option<Reading>> {
+fn read_reply(email: Option<String>, reply: Value) -> io::Result<Option<Reading>> {
     let limits: Limits = decode(reply)?;
     let plan = limits.rate_limits.plan_type.clone();
     let buckets = limits
@@ -99,7 +100,7 @@ fn read_reply(reply: Value) -> io::Result<Option<Reading>> {
     windows.sort_by_key(|window| (window.name.is_some(), window.minutes));
 
     Ok((!windows.is_empty()).then(|| Reading {
-        account: limits.account_id.as_deref().map(account_key),
+        account: account_key(limits.account_id, email),
         plan,
         windows,
     }))
@@ -125,15 +126,15 @@ pub async fn read(home: &Home<'_>) -> io::Result<Option<Reading>> {
     .await?;
     let SignIn { account } = decode(sign_in)?;
 
-    if account.is_none_or(|account| account.kind != "chatgpt") {
+    let Some(account) = account.filter(|account| account.kind == "chatgpt") else {
         program.finish().await;
         return Ok(None);
-    }
+    };
 
     let limits = ask(&mut program, 3, "account/rateLimits/read", Value::Null).await?;
 
     program.finish().await;
-    read_reply(limits)
+    read_reply(account.email, limits)
 }
 
 #[cfg(test)]
@@ -148,7 +149,7 @@ mod tests {
             "primary": {"usedPercent": 30, "windowDurationMins": 10080, "resetsAt": 1780000000},
             "secondary": {"usedPercent": 5, "windowDurationMins": 300, "resetsAt": null},
         });
-        let reading = read_reply(json!({
+        let reading = read_reply(None, json!({
             "accountId": "example",
             "rateLimits": shared,
             "rateLimitsByLimitId": {
@@ -179,5 +180,24 @@ mod tests {
             reading.windows[1].resets_at,
             Some(Utc::from_millis(1_780_000_000_000))
         );
+    }
+    #[test]
+    fn only_the_same_person_in_the_same_workspace_shares_an_account() {
+        let account = |workspace: &str, email: Option<&str>| {
+            read_reply(
+                email.map(Into::into),
+                json!({"accountId": workspace, "rateLimits": {"primary": {"usedPercent": 30}}}),
+            )
+            .unwrap()
+            .unwrap()
+            .account
+        };
+        let robin = account("orchard", Some("robin@example.test"));
+
+        assert!(robin.is_some());
+        assert_eq!(robin, account("orchard", Some("robin@example.test")));
+        assert_ne!(robin, account("orchard", Some("wren@example.test")));
+        assert_ne!(robin, account("pond", Some("robin@example.test")));
+        assert_eq!(account("orchard", None), None);
     }
 }

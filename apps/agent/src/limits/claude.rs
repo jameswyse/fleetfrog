@@ -25,8 +25,14 @@ const ARGS: [&str; 10] = [
 ];
 
 #[derive(Deserialize)]
-struct Account {
+struct SignIn {
     stored_login_organization_uuid: Option<String>,
+    account: Option<Account>,
+}
+
+#[derive(Deserialize)]
+struct Account {
+    email: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -84,8 +90,11 @@ async fn ask(program: &mut Program, id: &str, request: Value) -> io::Result<Valu
     }
 }
 
-fn read_reply(account: Value, usage: Value) -> io::Result<Option<Reading>> {
-    let account: Account = decode(account)?;
+fn read_reply(sign_in: Value, usage: Value) -> io::Result<Option<Reading>> {
+    let SignIn {
+        stored_login_organization_uuid,
+        account,
+    } = decode(sign_in)?;
     let Usage {
         subscription_type,
         rate_limits_available,
@@ -93,8 +102,8 @@ fn read_reply(account: Value, usage: Value) -> io::Result<Option<Reading>> {
     } = decode(usage)?;
     let Some(limits) = rate_limits else {
         return match rate_limits_available {
-            Some(true) => Err(io::Error::other("Claude Code could not fetch its limits")),
-            _ => Ok(None),
+            Some(false) => Ok(None),
+            _ => Err(io::Error::other("Claude Code could not fetch its limits")),
         };
     };
     let windows: Vec<LimitWindow> = [(FIVE_HOURS, limits.five_hour), (WEEK, limits.seven_day)]
@@ -110,10 +119,10 @@ fn read_reply(account: Value, usage: Value) -> io::Result<Option<Reading>> {
         .collect();
 
     Ok((!windows.is_empty()).then(|| Reading {
-        account: account
-            .stored_login_organization_uuid
-            .as_deref()
-            .map(account_key),
+        account: account_key(
+            stored_login_organization_uuid,
+            account.and_then(|account| account.email),
+        ),
         plan: subscription_type,
         windows,
     }))
@@ -121,7 +130,7 @@ fn read_reply(account: Value, usage: Value) -> io::Result<Option<Reading>> {
 
 pub async fn read(home: &Home<'_>) -> io::Result<Option<Reading>> {
     let mut program = Program::start("claude", &ARGS, home)?;
-    let account = ask(&mut program, "1", json!({"subtype": "initialize"})).await?;
+    let sign_in = ask(&mut program, "1", json!({"subtype": "initialize"})).await?;
     let usage = ask(
         &mut program,
         "2",
@@ -130,7 +139,7 @@ pub async fn read(home: &Home<'_>) -> io::Result<Option<Reading>> {
     .await?;
 
     program.finish().await;
-    read_reply(account, usage)
+    read_reply(sign_in, usage)
 }
 
 #[cfg(test)]
@@ -188,9 +197,32 @@ mod tests {
     }
 
     #[test]
-    fn limits_that_could_not_be_fetched_are_a_failed_read() {
-        let usage = json!({"rate_limits_available": true, "rate_limits": null});
+    fn a_reply_that_does_not_rule_limits_out_is_a_failed_read() {
+        for usage in [
+            json!({"rate_limits_available": true, "rate_limits": null}),
+            json!({}),
+        ] {
+            assert!(read_reply(json!({}), usage).is_err());
+        }
+    }
 
-        assert!(read_reply(json!({}), usage).is_err());
+    #[test]
+    fn only_the_same_person_in_the_same_organization_shares_an_account() {
+        let account = |organization: &str, email: Option<&str>| {
+            read_reply(
+                json!({"stored_login_organization_uuid": organization, "account": {"email": email}}),
+                json!({"rate_limits": {"five_hour": {"utilization": 40}}}),
+            )
+            .unwrap()
+            .unwrap()
+            .account
+        };
+        let robin = account("orchard", Some("robin@example.test"));
+
+        assert!(robin.is_some());
+        assert_eq!(robin, account("orchard", Some("robin@example.test")));
+        assert_ne!(robin, account("orchard", Some("wren@example.test")));
+        assert_ne!(robin, account("pond", Some("robin@example.test")));
+        assert_eq!(account("orchard", None), None);
     }
 }

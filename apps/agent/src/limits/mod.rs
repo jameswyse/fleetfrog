@@ -29,8 +29,8 @@ pub struct Reading {
     windows: Vec<LimitWindow>,
 }
 
-fn account_key(id: &str) -> String {
-    sha256_hex(id.as_bytes())
+fn account_key(workspace: Option<String>, email: Option<String>) -> Option<String> {
+    Some(sha256_hex(format!("{}\0{}", workspace?, email?).as_bytes()))
 }
 
 fn decode<T: DeserializeOwned>(reply: Value) -> io::Result<T> {
