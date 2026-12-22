@@ -225,6 +225,8 @@ describe("DemoFleet", () => {
 
         const { projects } = yield* visitor("ReadProjects", {});
 
+        assert.greaterThan(projects.length, 0);
+
         assert.deepEqual(
           projects.filter(({ links }) => links.length === 0),
           [],
@@ -237,6 +239,14 @@ describe("DemoFleet", () => {
           withSessions,
           new Set([null, ...projects.map(({ projectId }) => projectId)]),
         );
+
+        const { sessions } = yield* visitor("Sessions", { subagents: false });
+
+        const outlines = yield* Effect.forEach(sessions, ({ session: id }) =>
+          visitor("Outline", { session: id }),
+        );
+
+        assert(outlines.some(({ subagents }) => subagents.length > 0));
 
         const now = yield* DateTime.now;
 
@@ -262,6 +272,46 @@ describe("DemoFleet", () => {
           limits.map(({ tool }) => tool),
           ["codex", "claude-code"],
         );
+      }),
+    ),
+  );
+
+  test(
+    "a visitor stays signed in to the demo and to a real hub on the same hostname",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { url, visitor } = yield* demoDashboard;
+
+        const post = (path: string, body?: unknown) =>
+          Effect.promise((signal) =>
+            fetch(url + path, {
+              method: "POST",
+              headers: {
+                cookie: "fleetfrog_session=from-a-real-hub",
+                ...(body !== undefined && { "content-type": "application/json" }),
+              },
+              ...(body !== undefined && { body: JSON.stringify(body) }),
+              signal,
+            }),
+          );
+
+        const signedOut = yield* post("/auth/logout");
+
+        assert.equal(signedOut.status, 204);
+        assert.deepEqual(
+          signedOut.headers
+            .getSetCookie()
+            .filter((cookie) => cookie.startsWith("fleetfrog_session=")),
+          [],
+        );
+
+        const turnedOff = yield* post("/auth/methods", { _tag: "TurnOff" });
+
+        assert.equal(turnedOff.status, 409);
+
+        const { projects } = yield* visitor("ReadProjects", {});
+
+        assert.greaterThan(projects.length, 0);
       }),
     ),
   );

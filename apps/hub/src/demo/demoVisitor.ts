@@ -26,6 +26,8 @@ export class DemoVisitor extends Context.Service<
 
       yield* auth.update((settings) => ({ ...settings, passwords: true, gravatar: false }));
 
+      yield* users.recordSignIn(id);
+
       return { userId: id, name: displayName };
     }),
   );
@@ -39,6 +41,7 @@ export const VisitorSignedIn = Layer.effect(DashboardSessions)(
 
     return {
       ...sessions,
+      cookie: "fleetfrog_demo_session",
       viewer: Effect.fnUntraced(function* () {
         return yield* Effect.succeed(visitor);
       }),

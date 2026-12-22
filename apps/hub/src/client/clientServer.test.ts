@@ -25,7 +25,6 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
-import { sessionCookie } from "../auth/dashboardSessions.ts";
 import { usageRead } from "../history/testHistory.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { domainStore } from "../projects/projectStore.ts";
@@ -582,7 +581,7 @@ const projectRace = Effect.gen(function* () {
     ),
   );
 
-  const second = `${sessionCookie}=${yield* sessions.start(session.user_id)}`;
+  const second = `${sessions.cookie}=${yield* sessions.start(session.user_id)}`;
   const projectId = randomUUID();
   const create = { _tag: "Create", projectId, name: "Orchard", commandId: randomUUID() };
   assert.equal((yield* rpc(first, create)).outcome, "Success");

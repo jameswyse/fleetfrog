@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 
+import { recordInstallation } from "../client/clientAuthenticationLive.ts";
 import { manageDirectory } from "../projects/projectDirectory.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { demoProjectGroups } from "./demoProjectData.ts";
@@ -15,6 +16,8 @@ export const seedProjects = Effect.fn("seedProjects")(function* (world: DemoWorl
   const { userId: owner } = yield* DemoVisitor;
   const store = yield* ProjectStore;
   const everything = Effect.succeed("all" as const);
+
+  yield* recordInstallation;
 
   const visitor = {
     _tag: "Owner",
