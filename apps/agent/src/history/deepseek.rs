@@ -71,6 +71,14 @@ fn seed_end(path: &str) -> io::Result<u64> {
     end.ok_or(io::ErrorKind::InvalidData.into())
 }
 
+fn call_id(value: &Value) -> Option<String> {
+    let id = value.as_str()?;
+    if id.contains('|') {
+        return Some(format!("dsh:{}", crate::sha256_hex(id.as_bytes())));
+    }
+    identifier(value).map(str::to_owned)
+}
+
 fn content(value: &Value) -> Option<String> {
     if let Some(text) = value.as_str() {
         return Some(clean(text));
@@ -227,7 +235,7 @@ impl Transcript {
             }
             Some("tool/call") => {
                 if let (Some(call), Some(name), Some(args)) = (
-                    identifier(&data["callId"]),
+                    call_id(&data["callId"]),
                     identifier(&data["name"]),
                     data["arguments"].as_str(),
                 ) {
@@ -237,7 +245,7 @@ impl Transcript {
                 }
             }
             Some("tool/result") if row["surfaceOp"]["op"] != "replace" => {
-                if let Some(call) = identifier(&message["toolCallId"]) {
+                if let Some(call) = call_id(&message["toolCallId"]) {
                     send(
                         json!({"kind":"result","call":call,"body":content(&message["content"]).unwrap_or_else(|| "[omitted]".into())}),
                     )?;

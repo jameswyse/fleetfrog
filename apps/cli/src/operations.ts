@@ -15,7 +15,7 @@ import {
   isLongEnoughToSearch,
   ProjectId,
 } from "@fleetfrog/protocol/domain/history";
-import { PlanLimits } from "@fleetfrog/protocol/domain/limits";
+import { LimitTool, PlanLimits } from "@fleetfrog/protocol/domain/limits";
 import { UsageFilters, UsageRead } from "@fleetfrog/protocol/domain/usage";
 import {
   locateProjects,
@@ -301,7 +301,7 @@ export const operations = [
     "plan-limits",
     [],
     "Show the latest Claude Code and Codex plan limits from the last week. Requires access to sessions in all projects. Filter by agent (claude-code or codex). For each window, usedPercent shows the percentage used. resetsAt is a UTC timestamp or null if unknown. Check ageSeconds before relying on a reading. Account numbers apply only to this result.",
-    Schema.Struct({ agent: UsageFilters.fields.agent }),
+    Schema.Struct({ agent: Schema.optionalKey(LimitTool) }),
     (client, { agent }) =>
       client("PlanLimits", {}).pipe(
         requestResult,

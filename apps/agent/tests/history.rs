@@ -1011,10 +1011,11 @@ async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results()
         json!({"type":"assistant/message","data":{"message":{"id":"b","content":[
             {"type":"text","text":"Authorization: Bearer "},{"type":"text","text":"invented-marker"}
         ]}}}),
-        json!({"type":"tool/result","data":{"message":{"toolCallId":"tool","content":[
+        json!({"type":"tool/call","data":{"name":"read","callId":"call_ab|fc_cd","arguments":"fruit.txt"}}),
+        json!({"type":"tool/result","data":{"message":{"toolCallId":"call_ab|fc_cd","content":[
             {"type":"text","text":"First\nAuthorization: Bearer "},{"type":"text","text":"invented-marker"}
         ]}}}),
-        json!({"type":"tool/result","surfaceOp":{"op":"replace","startSeq":3,"endSeq":3},"data":{"message":{"toolCallId":"tool","content":"Shorter"}}}),
+        json!({"type":"tool/result","surfaceOp":{"op":"replace","startSeq":3,"endSeq":3},"data":{"message":{"toolCallId":"call_ab|fc_cd","content":"Shorter"}}}),
     ];
     world.write(
         &format!(".dsh/sessions/orchard/{ONE}/session.v4.jsonl"),
@@ -1025,16 +1026,26 @@ async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results()
     let id = key("deepseek", ONE, None);
     world.until_collected(std::slice::from_ref(&id)).await;
     let stored = world.stored(&id);
+    let events = stored.events();
     assert_eq!(
-        bodies(&stored.events()),
+        bodies(&events),
         [
             "",
             "Read the file",
             "[redacted]",
             "[redacted]",
+            "fruit.txt",
             "First\n[redacted]"
         ]
     );
+    let call = events.iter().find(|event| event["kind"] == "call").unwrap();
+    let result = events
+        .iter()
+        .find(|event| event["kind"] == "result")
+        .unwrap();
+    let id = call["call"].as_str().unwrap();
+    assert!(!id.contains('|'));
+    assert_eq!(result["call"], id);
 }
 
 #[tokio::test]

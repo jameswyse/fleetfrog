@@ -416,6 +416,7 @@ test(
       assert.deepEqual((yield* query("plan-limits", { agent: "codex" })).structuredContent, {
         accounts: [],
       });
+      assert((yield* query("plan-limits", { agent: "deepseek" })).isError);
 
       assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
       const denied = yield* plans;
