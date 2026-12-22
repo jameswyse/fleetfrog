@@ -21,7 +21,7 @@ export const percent = new Intl.NumberFormat(undefined, {
 
 interface Size {
   readonly value: string;
-  readonly unit: "GB" | "TB";
+  readonly unit: "MB" | "GB" | "TB";
 }
 
 const formatSize = ({ value, unit }: Size) => `${value} ${unit}`;
@@ -29,21 +29,22 @@ const formatSize = ({ value, unit }: Size) => `${value} ${unit}`;
 const formatShare = (used: Size, total: Size) =>
   `${used.unit === total.unit ? used.value : formatSize(used)} of ${formatSize(total)}`;
 
-export function formatMemory(bytes: number): string {
-  return `${wholeNumber.format(bytes / 1024 ** 3)} GB`;
+function memorySize(bytes: number, gigabytes = oneDecimal): Size {
+  return bytes < 1024 ** 3
+    ? { value: wholeNumber.format(bytes / 1024 ** 2), unit: "MB" }
+    : { value: gigabytes.format(bytes / 1024 ** 3), unit: "GB" };
 }
 
-const memorySize = (bytes: number): Size => ({
-  value: oneDecimal.format(bytes / 1024 ** 3),
-  unit: "GB",
-});
+export const formatMemory = (bytes: number) => formatSize(memorySize(bytes, wholeNumber));
 
 function diskSize(bytes: number): Size {
-  const terabytes = bytes / 1000 ** 4;
+  if (bytes < 1000 ** 3) {
+    return { value: wholeNumber.format(bytes / 1000 ** 2), unit: "MB" };
+  }
 
-  return terabytes >= 1
-    ? { value: oneDecimal.format(terabytes), unit: "TB" }
-    : { value: wholeNumber.format(bytes / 1000 ** 3), unit: "GB" };
+  return bytes < 1000 ** 4
+    ? { value: wholeNumber.format(bytes / 1000 ** 3), unit: "GB" }
+    : { value: oneDecimal.format(bytes / 1000 ** 4), unit: "TB" };
 }
 
 export const formatDiskSize = (bytes: number) => formatSize(diskSize(bytes));
