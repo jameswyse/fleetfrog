@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -53,6 +53,28 @@ test(
       assert.equal((yield* history.append(machineId, start))._tag, "Position");
     }),
   ),
+);
+
+test(
+  "an event the hub doesn't recognise is logged without its text",
+  liveEffect(() => {
+    const logs: string[] = [];
+    const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
+
+    return Effect.gen(function* () {
+      const { history, machineId, key, position } = yield* setup;
+      const strange = line({ ...common, kind: "private-kind", body: "private-body" });
+      const batch = { ...key, position, target: 2, pieces: [header, strange] };
+      assert.equal((yield* history.append(machineId, batch))._tag, "Held");
+
+      const warnings = logs.filter((entry) => entry.includes('"level":"WARN"'));
+      assert.equal(warnings.length, 1);
+      assert.match(JSON.parse(warnings[0] ?? ""), {
+        annotations: { machine: machineId, tool: "codex", event: 1 },
+      });
+      assert(!logs.join("").includes("private-"));
+    }).pipe(Effect.provide(logger));
+  }),
 );
 
 test(

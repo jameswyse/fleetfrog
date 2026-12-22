@@ -219,6 +219,8 @@ fn rust_variants_have_examples() {
     covered::<InspectionResult>(inspections, "result._tag");
     covered::<RemoteCheck>(inspections, "result.inspection.remote._tag");
     covered::<HistoryTool>(commands, "collectSessions");
+    covered::<HomeLimits>(&MESSAGES["ReportLimits"].payload, "homes._tag");
+    covered::<LimitsTurn>(&MESSAGES["ReportLimits"].success, "_tag");
     covered::<HistoryTool>(&MESSAGES["HistoryPositions"].payload, "tool");
     covered::<HistoryPositions>(&MESSAGES["HistoryPositions"].success, "_tag");
     covered::<HistoryBatch>(&MESSAGES["HistoryBatch"].payload, "_tag");
@@ -243,6 +245,7 @@ fn git_status_reports_the_wire_file_states() {
 fn commands_require_explicit_targets_and_permissions() {
     for (tag, key) in [
         ("Configure", "archiveFolder"),
+        ("Configure", "collectSessions"),
         ("Inspect", "worktree"),
         ("Switch", "stashChanges"),
         ("Switch", "discardChanges"),
