@@ -8,6 +8,7 @@ import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { readSessionCounts, readSessions } from "./listSessions.ts";
+import { lockHistory } from "./lockHistory.ts";
 import {
   checkHistoryAccess,
   listReceipts,
@@ -15,6 +16,7 @@ import {
   permitHistory,
   purgeCount,
   purgeSession,
+  collectionCounts,
 } from "./manageHistory.ts";
 import { readConversation, readEvent, readOutline } from "./readConversation.ts";
 import { readSession, readUsage, searchHistory } from "./readHistory.ts";
@@ -76,6 +78,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Session: (input) => read((reader) => readSession(reader, { ...input, _tag: "Session" })),
       Receipts: () => manage(listReceipts, "read"),
       PurgeCount: () => manage(purgeCount, "read"),
+      CollectionCounts: () => manage(collectionCounts, "read"),
       Purge: (input) => manage((owner) => purgeSession(owner, { ...input, _tag: "Purge" })),
       Permit: (input) => manage((owner) => permitHistory(owner, { ...input, _tag: "Permit" })),
       Move: (input) =>
@@ -85,6 +88,8 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
 
           return yield* manage((owner) =>
             Effect.gen(function* () {
+              yield* lockHistory(owner);
+
               if (!(yield* selectedProjectsExist(owner, [input.project]))) {
                 return yield* denied;
               }

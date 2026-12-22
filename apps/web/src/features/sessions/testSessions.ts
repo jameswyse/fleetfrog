@@ -163,6 +163,7 @@ export const testSessionHub = Effect.gen(function* () {
       Session: unexpected,
       Permit: unexpected,
       Receipts: unexpected,
+      CollectionCounts: unexpected,
       PurgeCount: Effect.fnUntraced(function* () {
         if (yield* Ref.get(signedOut)) {
           return yield* new Denied();

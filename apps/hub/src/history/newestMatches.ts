@@ -11,7 +11,8 @@ type Sql = SqlClient.SqlClient;
 type Fragment = Statement.Fragment;
 
 const maxProbedEvents = 5000;
-const sessionsPerWalk = 500;
+const maxCollectedEvents = 50_000;
+const recentSessions = 500;
 
 const decodeMatches = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId, ordinal: Schema.Int })),
@@ -62,16 +63,29 @@ interface Search {
   readonly limit: number;
 }
 
-function walkNewest(sql: Sql, { visible, text, remaining, matchesPerSession, limit }: Search) {
+function walkNewest(
+  sql: Sql,
+  { visible, text, remaining, matchesPerSession, limit }: Search,
+  sessions: number | null,
+) {
   return sql`(select s.session,e.ordinal from (
       select s.owner,s.session,s.started_at from retained_history_sessions s
-      where ${visible} and ${remaining.sessions} order by ${newestFirst(sql)} limit ${sessionsPerWalk}
+      where ${visible} and ${remaining.sessions} order by ${newestFirst(sql)} limit ${sessions}::bigint
     ) s cross join lateral (
       select e.ordinal from history_events e where e.owner=s.owner and e.session=s.session
         and ${remaining.events} and (${containsText(sql, text)}) is true
       order by e.ordinal limit ${matchesPerSession}
     ) e order by ${newestFirst(sql)},e.ordinal limit ${limit})`;
 }
+
+const hasTooManyToCollect = Effect.fnUntraced(function* (text: string) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const events = yield* sql`select 1 from history_events e where ${containsText(sql, text)}
+    offset ${maxCollectedEvents} limit 1`;
+
+  return events.length > 0;
+});
 
 export const readNewestMatches = Effect.fnUntraced(function* <A, E>(
   search: Search,
@@ -84,9 +98,15 @@ export const readNewestMatches = Effect.fnUntraced(function* <A, E>(
     return yield* read(probed);
   }
 
-  const newest = yield* read(walkNewest(sql, search));
+  const newest = yield* read(walkNewest(sql, search, recentSessions));
 
-  return newest.length < search.limit
-    ? yield* read(everyMatch(sql, search.visible, search.text))
-    : newest;
+  if (newest.length === search.limit) {
+    return newest;
+  }
+
+  return yield* read(
+    (yield* hasTooManyToCollect(search.text))
+      ? walkNewest(sql, search, null)
+      : everyMatch(sql, search.visible, search.text),
+  );
 });

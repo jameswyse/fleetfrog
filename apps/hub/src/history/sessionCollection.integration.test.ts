@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema } from "effect";
+import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -14,6 +14,8 @@ import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { hubSessionId } from "./historyIngest.ts";
+import { lockHistory } from "./lockHistory.ts";
+import { purgeSession } from "./manageHistory.ts";
 import { call, common, correction, folder, header, line, origin, setup } from "./testHistory.ts";
 
 const prompt = (body: string) => line({ ...common, kind: "user", body });
@@ -34,6 +36,18 @@ const collected = Effect.gen(function* () {
 });
 
 type Hub = Effect.Success<typeof setup>;
+
+const machineOwner = Effect.fnUntraced(function* (machine: MachineId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [row] = yield* sql`select owner from machines where id=${machine}`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })))),
+  );
+
+  assert(row);
+
+  return row.owner;
+});
 
 const addFolder = (hub: Hub, projectId: string, path: string) =>
   execute(hub.editor.client, {
@@ -302,37 +316,318 @@ test(
 );
 
 test(
-  "another machine's copy waits until the first machine is removed",
+  "a subagent first uploaded while its session is purged is refused",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machines, machineId, now, start, key } = yield* collected;
-      const [spec] = demoMachines;
-      assert(spec);
-      const second = MachineId.make(randomUUID());
-      yield* machines.create({
-        id: second,
-        tokenHash: randomUUID(),
-        info: machineInfo(spec, now, "1.0.0"),
-        pairedAt: now,
-        discoveryRoots: [],
-        owner: null,
-      });
+      const { history, machineId, claude, position, reader, database } = yield* setup;
+      const batch = { ...claude, position, target: 1, pieces: [header] };
+      yield* history.append(machineId, batch);
+      const [main] = (yield* reader.client("Sessions", {})).sessions;
+      assert(main);
+      const owner = yield* machineOwner(machineId).pipe(Effect.provide(database));
+
+      const [, reply] = yield* overlapWrites(
+        purgeSession(owner, { _tag: "Purge", session: main.session }),
+        history.append(machineId, {
+          ...batch,
+          subagent: "a1b2c3",
+          origin: { ...origin, parent: claude.session },
+        }),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Held");
+      assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
+    }),
+  ),
+);
+
+test(
+  "a purge also refuses what a refused subagent starts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, rpc, owner } = yield* collected;
+      const child = randomUUID();
+      const batch = { ...key, position, target: 1, pieces: [header] };
+
+      const startedBy = (parent: string, session: string) =>
+        history.append(machineId, { ...batch, session, origin: { ...origin, parent } });
+
+      const early = yield* startedBy(child, randomUUID());
+      assert.equal(early._tag, "Position");
+      yield* rpc(owner, { _tag: "Purge", session: key.session });
+      assert.equal((yield* startedBy(key.session, child))._tag, "Held");
+      assert.equal((yield* startedBy(child, randomUUID()))._tag, "Held");
+      assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
+    }),
+  ),
+);
+
+test(
+  "a fork that was collected before its original was purged keeps collecting",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, rpc, owner } = yield* collected;
+      const session = randomUUID();
+
+      const fork = {
+        ...key,
+        session,
+        position,
+        target: 1,
+        pieces: [header],
+        origin: { ...origin, forkedFrom: key.session },
+      };
+
+      yield* history.append(machineId, fork);
+      yield* rpc(owner, { _tag: "Purge", session: key.session });
+      const rewritten = { ...fork, target: 2, pieces: [header, correction] };
+      assert.equal((yield* history.append(machineId, rewritten))._tag, "Position");
+      assert.match((yield* reader.client("Sessions", {})).sessions, [{ session, events: 2 }]);
+    }),
+  ),
+);
+
+const secondMachine = Effect.fnUntraced(function* ({ machines, now }: Hub) {
+  const [spec] = demoMachines;
+  assert(spec);
+  const second = MachineId.make(randomUUID());
+  yield* machines.create({
+    id: second,
+    tokenHash: randomUUID(),
+    info: machineInfo(spec, now, "1.0.0"),
+    pairedAt: now,
+    discoveryRoots: [],
+    owner: null,
+  });
+
+  return second;
+});
+
+test(
+  "another machine continues a session once the first machine is removed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* collected;
+      const { history, machines, machineId, start, key, project, create, editor, reader } = hub;
+      const second = yield* secondMachine(hub);
 
       assert.equal((yield* history.position(second, key))._tag, "Held");
       assert.equal((yield* history.append(second, start))._tag, "Held");
+      const garden = randomUUID();
+      yield* create(garden, editor.client, "remote:example.test/garden");
+      yield* addFolder({ ...hub, machineId: second }, garden, folder);
+      assert.equal(yield* projectOf(hub, key.session), project);
+
       yield* machines.remove(machineId);
-      assert.equal((yield* history.append(second, start))._tag, "Position");
-      const next = { ...start, target: 3 };
       const current = yield* history.position(second, key);
       assert(current._tag === "Position");
-      assert.equal(
-        (yield* history.append(second, {
-          ...next,
-          position: current.position,
-          pieces: [correction],
-        }))._tag,
-        "Position",
+      const next = { ...start, target: 3, position: current.position, pieces: [correction] };
+      assert.equal((yield* history.append(second, next))._tag, "Position");
+      assert.match(yield* reader.client("Session", { session: key.session }), {
+        session: { machine: second, events: 3, project: garden },
+      });
+    }),
+  ),
+);
+
+const uploadedElsewhere = Effect.fnUntraced(function* (hub: Hub, machine: MachineId) {
+  const sql = yield* SqlClient.SqlClient;
+  const owner = yield* machineOwner(machine);
+  yield* lockHistory(owner);
+  yield* sql`insert into history_sessions(owner,session,machine,target)
+    values (${owner},${hub.key.session},${machine},2)
+    on conflict(owner,session) do update set machine=excluded.machine`;
+});
+
+test(
+  "a machine that starts a session while another first uploads it is refused",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, database, reader } = hub;
+      const second = yield* secondMachine(hub);
+
+      const [, reply] = yield* overlapWrites(
+        uploadedElsewhere(hub, machineId),
+        history.append(second, { ...key, position, target: 2, pieces: [header, call] }),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Held");
+      assert.match((yield* reader.client("Sessions", {})).sessions, [
+        { machine: machineId, events: 0 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a machine that asks for an abandoned session while another takes it over is refused",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* collected;
+      const { history, machines, machineId, key, database } = hub;
+      const second = yield* secondMachine(hub);
+      const third = yield* secondMachine(hub);
+      yield* machines.remove(machineId);
+
+      const [, reply] = yield* overlapWrites(
+        uploadedElsewhere(hub, second),
+        history.position(third, key),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Held");
+      assert.equal((yield* history.position(second, key))._tag, "Position");
+    }),
+  ),
+);
+
+test(
+  "a position request doesn't block its owner's account from being deleted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, database } = yield* collected;
+      const owner = yield* machineOwner(machineId).pipe(Effect.provide(database));
+
+      const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`select id from users where id=${owner} for update`,
+          history.position(machineId, key),
+          sql`update machines set owner=null where owner=${owner}`,
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Denied");
+    }),
+  ),
+);
+
+const startedBy = (
+  hub: Hub,
+  parent: string,
+  session: string,
+  place: typeof origin | typeof pondOrigin = origin,
+) =>
+  hub.history.append(hub.machineId, {
+    ...hub.key,
+    position: hub.position,
+    session,
+    target: 2,
+    pieces: [header, prompt("Drain the pond")],
+    origin: { ...place, parent },
+  });
+
+test(
+  "a session and its subagents always share a project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, reader, rpc, owner, project, create } = hub;
+      const lantern = randomUUID();
+      const pond = randomUUID();
+      yield* create(lantern, hub.editor.client, "remote:example.test/lantern");
+      yield* create(pond, hub.editor.client, "remote:example.test/pond");
+      const child = randomUUID();
+      const late = randomUUID();
+      const early = randomUUID();
+      const { session } = key;
+
+      const projects = reader
+        .client("Sessions", {})
+        .pipe(Effect.map(({ sessions }) => sessions.map((item) => item.project)));
+
+      yield* history.append(machineId, { ...key, position, target: 1, pieces: [header] });
+      yield* startedBy(hub, session, child, pondOrigin);
+      yield* startedBy(hub, child, randomUUID());
+      yield* startedBy(hub, late, early, pondOrigin);
+      assert.equal(yield* projectOf(hub, child), project);
+      assert.equal(yield* projectOf(hub, early), pond);
+
+      const move = { _tag: "Move", session, from: project, project: lantern };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      yield* startedBy(hub, session, late);
+      yield* startedBy(hub, child, randomUUID());
+      assert.deepEqual(
+        yield* projects,
+        Array.makeBy(6, () => lantern),
       );
+
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project, pond],
+        historyRead: true,
+        label: "Planner",
+      });
+      assert.deepEqual((yield* reader.client("Search", { text: "pond" })).hits, []);
+
+      const back = { ...move, session: child, from: lantern, project };
+      assert.equal((yield* rpc(owner, back)).outcome, "Success");
+      yield* startedBy(hub, session, randomUUID());
+      assert.deepEqual(yield* projects, []);
+    }),
+  ),
+);
+
+test(
+  "moving a subagent moves the conversation it later turns out to belong to",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, reader, rpc, owner, project, create } = hub;
+      const lantern = randomUUID();
+      const pond = randomUUID();
+      yield* create(lantern, hub.editor.client, "remote:example.test/lantern");
+      yield* create(pond, hub.editor.client, "remote:example.test/pond");
+      const child = randomUUID();
+      const nested = randomUUID();
+
+      const projects = reader
+        .client("Sessions", {})
+        .pipe(Effect.map(({ sessions }) => sessions.map((item) => item.project)));
+
+      yield* startedBy(hub, child, nested);
+      const move = { _tag: "Move", session: nested, from: project, project: lantern };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+
+      yield* startedBy(hub, key.session, child);
+      assert.deepEqual(yield* projects, [lantern, lantern]);
+      yield* history.append(machineId, { ...key, position, target: 1, pieces: [header] });
+      yield* addFolder(hub, pond, folder);
+      assert.deepEqual(yield* projects, [lantern, lantern, lantern]);
+
+      yield* rpc(owner, {
+        _tag: "Update",
+        id: reader.id,
+        revision: 2,
+        projects: [project, pond],
+        historyRead: true,
+        label: "Planner",
+      });
+      assert.deepEqual(yield* projects, []);
+    }),
+  ),
+);
+
+test(
+  "repeating a move changes nothing once the conversation is in that project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { rpc, owner, project, create, key } = hub;
+      const pond = randomUUID();
+      yield* create(pond, hub.editor.client, "remote:example.test/pond");
+      const child = randomUUID();
+
+      yield* startedBy(hub, key.session, child);
+      const move = { _tag: "Move", session: child, from: project, project: pond };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      yield* startedBy(hub, randomUUID(), key.session, pondOrigin);
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+
+      yield* addFolder(hub, project, "/pond");
+      assert.equal(yield* projectOf(hub, child), pond);
+      assert.equal(yield* projectOf(hub, key.session), pond);
     }),
   ),
 );
@@ -382,6 +677,21 @@ test(
         { event: { kind: "assistant" } },
       ]);
       assert.deepEqual(yield* sql`select 1 from history_events where owner=${first.owner}`, []);
+    }),
+  ),
+);
+
+test(
+  "only a machine's owner can read how many sessions it holds",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { machines, machineId, rpc, owner, signIn, reader } = yield* setup;
+      const counts = [{ tool: "codex", found: 3, collected: 2 }] as const;
+      yield* machines.recordCollectionCounts({ machineId, counts });
+      const read = { _tag: "CollectionCounts" };
+      assert.match(yield* rpc(owner, read), { value: [{ machine: machineId, counts }] });
+      assert.match(yield* rpc(yield* signIn("other"), read), { value: [] });
+      assert.equal((yield* Effect.flip(reader.client("CollectionCounts", {})))._tag, "Denied");
     }),
   ),
 );

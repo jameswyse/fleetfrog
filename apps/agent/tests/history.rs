@@ -402,6 +402,34 @@ async fn keeps_trying_after_the_hub_is_unavailable_and_skips_what_it_holds() {
 }
 
 #[tokio::test]
+async fn a_session_the_hub_refused_is_tried_again() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE) + &codex_message("Abandoned"), 1);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    fs::write(world.path(&path), codex(ONE)).unwrap();
+    world.check_again();
+    world
+        .until("the shorter copy is refused", |state| {
+            state.batches.len() == 2
+        })
+        .await;
+
+    let longer = codex(ONE) + &codex_message("Rewound") + &codex_message("Going again");
+    fs::write(world.path(&path), longer).unwrap();
+    world.check_again();
+    world
+        .until("the longer copy replaces it", |state| {
+            state.stored[&id].text.contains("Going again")
+        })
+        .await;
+    assert!(!world.stored(&id).text.contains("Abandoned"));
+}
+
+#[tokio::test]
 async fn a_denied_tool_leaves_the_other_collecting_and_is_tried_again() {
     let mut world = World::new().await;
     world.write(
@@ -434,6 +462,38 @@ async fn a_denied_tool_leaves_the_other_collecting_and_is_tried_again() {
     world
         .until_collected(&[key("codex", ONE, None), key("codex", TWO, None)])
         .await;
+}
+
+#[tokio::test]
+async fn a_tool_denied_while_a_retry_waits_is_left_alone_until_the_next_check() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world
+        .state()
+        .batch_answers
+        .push_back(Some(Answer::Reply(json!({"_tag":"Unavailable"}))));
+    world.start();
+    world
+        .until("the hub fails", |state| state.batches.len() == 1)
+        .await;
+    {
+        let mut state = world.state();
+        state.requests.clear();
+        state
+            .positions_answers
+            .extend((0..1000).map(|_| Answer::Reply(json!({"_tag":"Denied"}))));
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let state = world.state();
+    let lookups = state
+        .requests
+        .iter()
+        .filter(|request| *request == "HistoryPositions");
+    assert_eq!(lookups.count(), 1);
 }
 
 #[tokio::test]
@@ -503,10 +563,11 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
     world.repository("Projects/mango", Some(&url("mango")));
     world.repository("Projects/lime", Some(&url("lime")));
     world.repository("Projects/local", None);
-    world.repository("alone/kiwi", Some(&url("kiwi")));
     let worktree = world.text_path(".t3/worktrees/renamed/present");
     fs::create_dir_all(world.path(".t3/worktrees/renamed")).unwrap();
     world.git("Projects/mango", &["worktree", "add", "-q", &worktree]);
+    let neighbour = world.text_path("branches/neighbour");
+    world.git("Projects/mango", &["worktree", "add", "-q", &neighbour]);
     fs::create_dir_all(world.path("Projects/mango/docs")).unwrap();
     fs::create_dir_all(world.path("plain")).unwrap();
     let root = std::process::Command::new("git")
@@ -534,7 +595,7 @@ async fn names_the_repository_only_when_the_evidence_is_certain() {
         (".t3/worktrees/unknown/deleted", Value::Null),
         ("elsewhere/lime", Value::Null),
         ("elsewhere/lime/deleted", Value::Null),
-        ("alone/deleted", Value::Null),
+        ("branches/deleted", Value::Null),
         ("plain", Value::Null),
     ];
     let ids: Vec<String> = (0..cases.len())

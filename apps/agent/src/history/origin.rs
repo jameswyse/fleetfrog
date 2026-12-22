@@ -177,8 +177,8 @@ impl Repositories {
             return inside;
         }
 
-        let managed = managed_worktree(folder);
-        let parent = paths::dirname(managed.as_ref().map_or(folder, |worktree| &worktree.path));
+        let managed = managed_worktree(folder)?;
+        let parent = paths::dirname(&managed.path);
         let siblings = match self.siblings.get(&parent) {
             Some(known) => known.clone(),
             None => {
@@ -193,10 +193,8 @@ impl Repositories {
             Siblings::Worktrees(identity) => Some(identity),
             Siblings::Mixed => None,
             Siblings::None => {
-                let name = managed?.repository_name;
-
                 self.scanner.discovered().await;
-                self.scanner.repository_named(&name)
+                self.scanner.repository_named(&managed.repository_name)
             }
         }
     }

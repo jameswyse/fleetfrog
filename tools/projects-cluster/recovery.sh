@@ -129,8 +129,8 @@ check_agents source
 project=$(pnpm exec node -p 'JSON.parse(require("node:fs").readFileSync(0)).command.projectId' < "$work/client")
 [[ $project =~ ^[0-9a-f-]{36}$ ]]
 admin -c "WITH saved AS (
-  INSERT INTO hub.history_sessions(owner, session, project, machine, source, events, target)
-  SELECT u.id, gen_random_uuid(), '$project', m.id, gen_random_uuid(), 1, 1
+  INSERT INTO hub.history_sessions(owner, session, project, machine, events, target)
+  SELECT u.id, gen_random_uuid(), '$project', m.id, 1, 1
   FROM hub.users u CROSS JOIN hub.machines m RETURNING owner, session, machine
 )
 INSERT INTO hub.history_events(owner, session, ordinal, kind, body, details)

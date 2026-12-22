@@ -19,7 +19,13 @@ import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
-import { ManageHistory, MoveReceipt, PermitReceipt, PurgeReceipt } from "./history.ts";
+import {
+  MachineCollection,
+  ManageHistory,
+  MoveReceipt,
+  PermitReceipt,
+  PurgeReceipt,
+} from "./history.ts";
 import { DirectoryChange, DirectoryReceipt, ProjectDirectory } from "./projectDirectory.ts";
 
 import type { Effect } from "effect";
@@ -242,6 +248,10 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("PurgeCount", {
     payload: Struct.omit(manage.PurgeCount.fields, ["_tag"]),
     success: Count,
+  }),
+  Rpc.make("CollectionCounts", {
+    payload: Struct.omit(manage.CollectionCounts.fields, ["_tag"]),
+    success: Schema.Array(MachineCollection),
   }),
 )
   .annotateRpcs(RequestTrace, "history")

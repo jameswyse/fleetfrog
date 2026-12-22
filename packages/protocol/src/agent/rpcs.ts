@@ -4,9 +4,8 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
-import { Count } from "../domain/count.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
-import { HistoryTool } from "../domain/history.ts";
+import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -57,13 +56,6 @@ export const HubCommand = Schema.TaggedUnion({
 });
 export type HubCommand = typeof HubCommand.Type;
 
-export const SessionCounts = Schema.Struct({
-  tool: HistoryTool,
-  found: Count,
-  collected: Count,
-});
-export type SessionCounts = typeof SessionCounts.Type;
-
 export const ReportedRoot = Schema.Struct({ path: ReportedText, status: FolderStatus });
 export type ReportedRoot = typeof ReportedRoot.Type;
 
@@ -96,7 +88,7 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
   }),
-  Rpc.make("ReportSessions", { payload: { counts: Schema.Array(SessionCounts) } }),
+  Rpc.make("ReportSessions", { payload: { counts: Schema.Array(CollectionCounts) } }),
   Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),

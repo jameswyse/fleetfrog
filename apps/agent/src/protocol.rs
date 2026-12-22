@@ -1103,7 +1103,7 @@ pub enum HistoryBatch {
 
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-pub struct SessionCounts {
+pub struct CollectionCounts {
     pub tool: HistoryTool,
     pub found: Count,
     pub collected: Count,
@@ -1144,7 +1144,7 @@ pub enum AgentRequest {
         result: InspectionResult,
     },
     ReportSessions {
-        counts: Vec<SessionCounts>,
+        counts: Vec<CollectionCounts>,
     },
     HistoryPositions {
         version: u8,
