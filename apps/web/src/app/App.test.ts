@@ -60,7 +60,6 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
       Stream.make({
         status: "Live" as const,
         snapshot: { fleet, receivedAt: machine.pairedAt },
-        outdated: false,
       }).pipe(Stream.concat(Stream.never)),
     ),
     LiveRuns.toLayer(() => Stream.never),

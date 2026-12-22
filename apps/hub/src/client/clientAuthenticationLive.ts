@@ -36,6 +36,13 @@ export const requireOwner = CurrentCaller.pipe(
   ),
 );
 
+export const recordInstallation = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const { projects } = yield* HubConfig;
+
+  yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
+});
+
 const signedIn = Effect.fn("Projects.session")(function* (
   headers: Headers.Headers,
   intent?: "write",
@@ -57,13 +64,12 @@ const signedIn = Effect.fn("Projects.session")(function* (
   }
 
   const sql = yield* SqlClient.SqlClient;
-  const { projects } = yield* HubConfig;
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql`lock table settings in share mode`;
       const userId = yield* owner;
-      yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
+      yield* recordInstallation;
 
       return userId;
     }),

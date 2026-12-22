@@ -66,7 +66,7 @@ function CellRow<M>(
       .attr("type", "button")
       .on("click", onSelect({ repository: item.repository.key, machine: item.machine.id }))
       .class(
-        "flex w-full items-center gap-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
+        "flex w-full flex-wrap items-center gap-x-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
       )
       .children(
         h.span.class("min-w-0 flex-1 truncate font-medium").children(item.repository.label),
@@ -79,7 +79,7 @@ function CellRow<M>(
             }),
             h.span.class("truncate").children(machineLabel(item.machine)),
           ),
-        h.span.class("shrink-0 text-xs font-medium tabular-nums").children(children),
+        h.span.class("contents text-xs font-medium tabular-nums").children(children),
       ),
   );
 }
@@ -210,7 +210,7 @@ export function FleetOverview<M>(
                   children: [
                     item.cell.problem !== null &&
                       h.span
-                        .class(`font-normal ${problemTones[item.cell.problem]}`)
+                        .class(`basis-full font-normal ${problemTones[item.cell.problem]}`)
                         .children(problemWords[item.cell.problem]),
                   ],
                 }),

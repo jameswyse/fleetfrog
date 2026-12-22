@@ -147,7 +147,7 @@ const TrashRow = Html.component({
       return h.li.class("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3").children(
         Icon(h, icon, "text-ink-muted"),
         h.div
-          .class("min-w-0 flex-1 max-md:basis-48")
+          .class("min-w-0 flex-1 wrap-anywhere max-md:basis-48")
           .children(
             entryDetails(h, entry),
             h.p
@@ -159,7 +159,7 @@ const TrashRow = Html.component({
           ? h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`)
           : blocked !== null
             ? h.span.class("text-sm text-ink-muted").children(blocked)
-            : h.div.class("flex gap-2").children(
+            : h.div.class("flex flex-wrap gap-2").children(
                 Button(h, {
                   disabled: pending,
                   onPress: RowMessage.RequestedRestore(),

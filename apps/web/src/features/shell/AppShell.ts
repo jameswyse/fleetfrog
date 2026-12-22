@@ -57,7 +57,7 @@ export const AppShell = Html.component({
     const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
     const upgradeNotice =
-      state?.outdated &&
+      state?.status === "Outdated" &&
       h.div
         .class(
           "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",

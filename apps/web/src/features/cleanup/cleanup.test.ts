@@ -106,7 +106,6 @@ const withRefs: Fleet = {
 
 const live = (value: Fleet): HubState => ({
   status: "Live",
-  outdated: false,
   snapshot: { fleet: value, receivedAt: at },
 });
 

@@ -93,7 +93,7 @@ export const cloud: MachineGroup = {
 };
 
 export function live(value: Fleet): HubState {
-  return { status: "Live", snapshot: { fleet: value, receivedAt: at }, outdated: false };
+  return { status: "Live", snapshot: { fleet: value, receivedAt: at } };
 }
 
 export const unconfirmed = new HubRequestUnconfirmed().message;

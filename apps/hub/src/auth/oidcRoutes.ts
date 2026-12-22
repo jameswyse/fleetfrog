@@ -8,7 +8,7 @@ import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
 import { authResponse, cookieOptions, forbidden } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
-import { DashboardSessions, sessionCookie, sessionCookieLifetime } from "./dashboardSessions.ts";
+import { DashboardSessions, sessionCookieLifetime } from "./dashboardSessions.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
 
 import type { OidcFailure, OidcStart } from "./oidcSignIn.ts";
@@ -134,7 +134,7 @@ const callback = HttpRouter.add(
         ? HttpServerResponse.redirect(redirect)
         : yield* HttpServerResponse.setCookie(
             HttpServerResponse.redirect(redirect),
-            sessionCookie,
+            sessions.cookie,
             token,
             { ...cookieOptions(request), maxAge: sessionCookieLifetime },
           );

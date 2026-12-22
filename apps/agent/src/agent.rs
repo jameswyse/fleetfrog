@@ -282,9 +282,6 @@ impl Session {
 
         match command {
             HubCommand::Configure(next) => {
-                self.collected_tools
-                    .send_replace(next.collect_sessions.clone());
-
                 // Each of these changes where checkouts are found or what's reported about them, so
                 // discovery runs again at once.
                 let discovery_changed = {
@@ -293,6 +290,15 @@ impl Session {
                         current.discovery_roots != next.discovery_roots
                             || current.archive_folder != next.archive_folder
                     });
+                    let collection_changed = schedule
+                        .configuration
+                        .as_ref()
+                        .is_none_or(|current| current.collect_sessions != next.collect_sessions);
+
+                    if collection_changed {
+                        self.collected_tools
+                            .send_replace(next.collect_sessions.clone());
+                    }
 
                     *self.folders.lock().unwrap() = Folders {
                         roots: next.discovery_roots.clone(),
