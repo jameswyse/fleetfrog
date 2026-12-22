@@ -1,4 +1,14 @@
-import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect";
+import {
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+  Semaphore,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { Query } from "effect/ui";
 
 import { Hub, WriteRejected } from "#/rpc/Hub.ts";
@@ -22,121 +32,134 @@ const broadcast = Schema.toCodecJson(
 const encode = Schema.encodeSync(broadcast);
 const decode = Schema.decodeUnknownOption(broadcast);
 
+interface Edit {
+  readonly update: LayoutChange;
+}
+
+interface State {
+  readonly owner: string | null;
+  readonly saved: SavedRepositoryLayout;
+  readonly edits: ReadonlyArray<Edit>;
+}
+
+const nobody: State = { owner: null, saved: unsavedRepositoryLayout, edits: [] };
+
+function shown({ saved, edits }: State) {
+  return edits.reduce((layout, { update }) => {
+    const next = update(layout);
+
+    return next instanceof WriteRejected ? layout : next;
+  }, saved.layout);
+}
+
+function confirm(state: State, saved: SavedRepositoryLayout): State {
+  return saved.revision >= state.saved.revision ? { ...state, saved } : state;
+}
+
+function forget(state: State, edit: Edit): State {
+  return { ...state, edits: state.edits.filter((other) => other !== edit) };
+}
+
 const makeLayout = Effect.gen(function* () {
   const session = yield* SessionService;
   const hub = yield* Hub;
   const channel = yield* channelFor("fleetfrog.repositoryLayout");
   const lock = yield* Semaphore.make(1);
-  const state = yield* SubscriptionRef.make(unsavedRepositoryLayout.layout);
-  let owner: string | null = null;
-  let confirmed = unsavedRepositoryLayout;
-  type Edit = { update: LayoutChange };
-  const pending = new Set<Edit>();
-
-  const refresh = () =>
-    SubscriptionRef.set(
-      state,
-      [...pending].reduce((layout, edit) => {
-        const next = edit.update(layout);
-
-        return next instanceof WriteRejected ? layout : next;
-      }, confirmed.layout),
-    );
-
-  const confirm = (saved: SavedRepositoryLayout) => {
-    if (saved.revision >= confirmed.revision) {
-      confirmed = saved;
-    }
-
-    return refresh();
-  };
+  const state = yield* SubscriptionRef.make(nobody);
 
   yield* session.changes.pipe(
-    Stream.runForEach((current) => {
-      const next = current._tag === "Unreachable" ? null : viewer(current);
+    Stream.runForEach((current) =>
+      SubscriptionRef.update(state, (previous) => {
+        const owner = current._tag === "Unreachable" ? null : viewer(current);
+        const next = owner === previous.owner ? previous : { ...nobody, owner };
 
-      if (next !== owner) {
-        owner = next;
-        confirmed = unsavedRepositoryLayout;
-        pending.clear();
-      }
-
-      return current._tag === "Open" || current._tag === "SignedIn"
-        ? confirm(current.repositoryLayout)
-        : refresh();
-    }),
+        return current._tag === "Open" || current._tag === "SignedIn"
+          ? confirm(next, current.repositoryLayout)
+          : next;
+      }),
+    ),
     Effect.forkScoped,
   );
 
   if (channel !== null) {
     yield* Stream.fromEventListener<MessageEvent<unknown>>(channel, "message").pipe(
-      Stream.runForEach(({ data }) => {
-        const result = decode(data);
-
-        return result._tag === "Some" && result.value.owner === owner
-          ? confirm(result.value.saved)
-          : Effect.void;
-      }),
+      Stream.map(({ data }) => decode(data)),
+      Stream.filter(Option.isSome),
+      Stream.runForEach(({ value: { owner, saved } }) =>
+        SubscriptionRef.update(state, (current) =>
+          current.owner === owner ? confirm(current, saved) : current,
+        ),
+      ),
       Effect.forkScoped,
     );
   }
 
-  const persist = Effect.fn("RepositoryLayout.persist")(function* (
-    client: DashboardClient,
-    edit: Edit,
-  ) {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      if (owner === null || !pending.has(edit) || viewer(yield* session.current) !== owner) {
+  const persist = Effect.fn("RepositoryLayout.persist")(
+    function* (client: DashboardClient, edit: Edit) {
+      const { owner, saved, edits } = yield* SubscriptionRef.get(state);
+
+      if (owner === null || !edits.includes(edit) || viewer(yield* session.current) !== owner) {
         return yield* new WriteRejected("ViewerChanged");
       }
 
-      const { layout: base, revision: expected } = confirmed;
-      const layout = edit.update(base);
+      const layout = edit.update(saved.layout);
 
       if (layout instanceof WriteRejected) {
         return yield* layout;
       }
 
-      const result = yield* client.SetRepositoryLayout({ layout, revision: expected }).pipe(
-        Effect.map(({ revision }) => ({ saved: { layout, revision }, conflict: false })),
-        Effect.catchTag("RepositoryLayoutChanged", ({ current }) =>
-          Effect.succeed({ saved: current, conflict: true }),
-        ),
+      const { revision } = yield* client
+        .SetRepositoryLayout({ layout, revision: saved.revision })
+        .pipe(
+          Effect.tapErrorTag("RepositoryLayoutChanged", ({ current: newer }) =>
+            SubscriptionRef.update(state, (current) =>
+              current.edits.includes(edit) ? confirm(current, newer) : current,
+            ),
+          ),
+        );
+
+      const written = { layout, revision };
+
+      const kept = yield* SubscriptionRef.modify(state, (current) =>
+        current.edits.includes(edit)
+          ? [true, forget(confirm(current, written), edit)]
+          : [false, current],
       );
 
-      if (!pending.has(edit)) {
+      if (!kept) {
         return yield* new WriteRejected("ViewerChanged");
       }
 
-      if (!result.conflict) {
-        pending.delete(edit);
-        yield* confirm(result.saved);
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel messages only reach this origin.
-        channel?.postMessage(encode({ owner, saved: result.saved }));
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel messages only reach this origin.
+      channel?.postMessage(encode({ owner, saved: written }));
 
-        return undefined;
-      }
-
-      yield* confirm(result.saved);
-    }
-
-    return yield* new WriteRejected("LayoutBusy");
-  });
+      return undefined;
+    },
+    Effect.retry({ times: 4, while: Predicate.isTagged("RepositoryLayoutChanged") }),
+    Effect.catchTag("RepositoryLayoutChanged", () => Effect.fail(new WriteRejected("LayoutBusy"))),
+    lock.withPermits(1),
+    Effect.asVoid,
+  );
 
   const change = Effect.fn("RepositoryLayout.change")(function* (update: LayoutChange) {
+    const edit = { update };
+
     return yield* hub.write((client) =>
-      Effect.gen(function* () {
-        const edit = { update };
-        pending.add(edit);
-        yield* refresh().pipe(
-          Effect.andThen(persist(client, edit).pipe(lock.withPermits(1))),
-          Effect.ensuring(Effect.suspend(() => (pending.delete(edit) ? refresh() : Effect.void))),
-        );
-      }),
+      SubscriptionRef.update(state, (current) => ({
+        ...current,
+        edits: [...current.edits, edit],
+      })).pipe(
+        Effect.andThen(persist(client, edit)),
+        Effect.ensuring(SubscriptionRef.update(state, (current) => forget(current, edit))),
+      ),
     );
   });
 
-  return { change, current: SubscriptionRef.get(state), changes: SubscriptionRef.changes(state) };
+  return {
+    change,
+    current: Effect.map(SubscriptionRef.get(state), shown),
+    changes: SubscriptionRef.changes(state).pipe(Stream.map(shown), Stream.changes),
+  };
 });
 
 export class RepositoryLayoutService extends Context.Service<

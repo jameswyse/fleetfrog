@@ -1,7 +1,9 @@
 import { Effect, Exit, Fiber, Queue, Stream, SubscriptionRef } from "effect";
 import { assert, test } from "ubqtest";
 
+import { admin } from "#/rpc/testDashboard.ts";
 import { RepositoryLayoutChanged } from "@fleetfrog/protocol/dashboard/rpcs";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -82,6 +84,46 @@ test(
         requestId: next.id,
         exit: Exit.succeed({ revision: 2 }),
       });
+    }),
+  ),
+);
+
+test(
+  "a save that ends after someone else signs in leaves their layout alone and isn't tried again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { service, requests, write, session } = yield* testLayoutDashboard();
+      const theirs = { ...defaultRepositoryLayout, sort: "attention" as const };
+
+      const saving = yield* service
+        .change((layout) => ({ ...layout, groupByOwner: true }))
+        .pipe(Effect.flip, Effect.forkChild);
+
+      const { id } = yield* Queue.take(requests);
+
+      yield* SubscriptionRef.set(session, {
+        _tag: "SignedIn",
+        user: admin,
+        methods: { passwords: true, provider: null, tailscale: null },
+        preferences: defaultPreferences,
+        repositoryLayout: { layout: theirs, revision: 1 },
+      });
+      yield* service.changes.pipe(
+        Stream.filter(({ sort }) => sort === "attention"),
+        Stream.runHead,
+      );
+
+      const mine = { ...defaultRepositoryLayout, sort: "updated" as const };
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: id,
+        exit: Exit.fail(new RepositoryLayoutChanged({ current: { revision: 9, layout: mine } })),
+      });
+
+      assert.match(yield* Fiber.join(saving), { _tag: "WriteRejected", reason: "ViewerChanged" });
+      assert.deepEqual(yield* service.current, theirs);
+      assert.equal(yield* Queue.size(requests), 0);
     }),
   ),
 );
