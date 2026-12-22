@@ -33,7 +33,7 @@ Small gaps in what already works, from the [backlog](../backlog.md) and from rev
 1. **Every match in a session.** Done. Searching inside a session stepped through the first 50 matching messages and tool events and stopped. It now steps through all of them and shows how many there are.
 2. **Preferences that overwrite each other.** Preferences were saved as one record, so changing one on a second computer could undo a change made on the first. FleetFrog now sends only the preference that changed.
 3. **Fleet updates.** Done. After any reading or scan, the hub read every working copy in the fleet again and sent the whole fleet to each open dashboard: 8 MB for 20 machines and 42 MB for 100. It now keeps what it has read until a machine reports a change, or for five minutes, and sends only what changed: about 1 KB for a reading.
-4. **An agent checks a machine.** Done. `list` gave an agent only a machine's ID and name, so it couldn't tell which one to work on. `machines` adds the operating system, hardware, free disk and memory, and whether the machine is online.
+4. **An agent checks a machine.** Done. `list` gave an agent only a machine's ID and name, so it couldn't tell which one to work on. `machines` adds the operating system, hardware, free disk space, memory use and whether the machine is online.
 
 ## Decisions to make first
 

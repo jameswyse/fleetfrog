@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { usageRead } from "../history/testHistory.ts";
@@ -16,7 +17,9 @@ test(
   "one live reader sees only its selected projects, copies and machines until the owner changes access",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn, grant, rpc, url, scan, machineId } = yield* installationWithMachine;
+      const { signIn, grant, rpc, url, scan, machineId, machines, now } =
+        yield* installationWithMachine;
+
       const owner = yield* signIn("owner");
       const { client } = yield* grant(owner, "edit");
       const project = randomUUID();
@@ -31,6 +34,17 @@ test(
         });
 
       yield* create(project, "Orchard");
+      const [paired] = yield* machines.all;
+      assert(paired);
+      yield* machines.create({
+        owner: null,
+        id: MachineId.make(randomUUID()),
+        tokenHash: randomUUID(),
+        info: paired.info,
+        pairedAt: now,
+        discoveryRoots: [],
+      });
+
       yield* scan("personal");
       const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [project] };
       const result = yield* rpc(owner, issue);
@@ -86,9 +100,10 @@ test(
         machines: [{ machineId }],
         repositories: [{ key: "remote:example.test/personal" }],
       });
-      assert.match(yield* reader("ReadMachines", {}), [
-        { machineId, connection: { _tag: "Offline" }, system: { cpu: {} } },
-      ]);
+      const visible = yield* reader("ReadMachines", {});
+      assert.match(visible, [{ machineId, connection: { _tag: "Offline" }, system: { cpu: {} } }]);
+      assert.equal(visible.length, 1);
+      assert.equal((yield* client("ReadMachines", {})).length, 2);
       assert.notContains(JSON.stringify(shared), "Private purpose");
       yield* scan("personal", "Archive");
       assert.match(yield* reader("ReadProjects", {}), {

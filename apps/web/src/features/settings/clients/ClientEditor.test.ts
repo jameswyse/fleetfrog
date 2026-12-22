@@ -55,6 +55,7 @@ test("a new connection needs a name and an explicit selection, and only reveals 
   const all = HtmlLocator.role("radio", { name: "All current and future projects" });
   assert.equal(scene.query(nameError), undefined);
   assert.equal(HtmlLocator.checked(scene.get(all)), true);
+  assert(scene.query(Locator.text("latest reading of every machine")));
   scene.click(button("Review access")).resolve(focusClientName, { found: true });
   assert(scene.query(nameError));
   assert.equal(scene.query(Locator.text("Select at least one project.")), undefined);
@@ -67,6 +68,7 @@ test("a new connection needs a name and an explicit selection, and only reveals 
   assert.equal(scene.query(nameError), undefined);
   assert.equal(HtmlLocator.checked(scene.get(selected)), true);
   assert.equal(HtmlLocator.checked(scene.get(all)), false);
+  assert(scene.query(Locator.text("latest reading of each machine that has one of these")));
   assert.equal(scene.query(history), undefined);
   assert(scene.query(Locator.text("Select at least one project.")));
   scene
@@ -75,6 +77,7 @@ test("a new connection needs a name and an explicit selection, and only reveals 
     .resolve(focusEditor, { found: true });
   assert(scene.query(Locator.text("Read only · Can’t read sessions")));
   assert(scene.query(Locator.text("Orchard")));
+  assert(scene.query(Locator.text("latest reading of each machine they’re on")));
   scene.click(button("Create token")).expectExact(
     SaveAccess.make({
       owner,
@@ -175,7 +178,7 @@ test("a second click while connecting cannot issue another token and a lost repl
     .click(button("Review access"))
     .resolve(focusEditor, { found: true });
 
-  assert(scene.query(Locator.text("every machine’s hardware")));
+  assert(scene.query(Locator.text("every machine’s hostname")));
   scene.click(button("Create token")).keepPending(SaveAccess).click(button("Create token"));
   assert(scene.query(Locator.text("Saving access")));
   scene
