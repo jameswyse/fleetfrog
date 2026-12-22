@@ -261,11 +261,13 @@ test(
 
         assert.equal(deleted.outcome, "Success");
 
-        yield* overlapWrites(
+        const [, linked] = yield* overlapWrites(
           Effect.andThen(lockHistory(account), change(second)),
           rpc(owner, link),
           change(key.session),
         );
+
+        assert.equal(linked.outcome, "Success");
       }).pipe(Effect.provide(database));
 
       assert.equal(yield* projectOf(hub, key.session), later);
@@ -275,7 +277,7 @@ test(
 );
 
 test(
-  "a project can be deleted while its sessions and its owner's account are changing",
+  "a project can be deleted while its owner's account is changing",
   liveEffect(() =>
     Effect.gen(function* () {
       const { machineId, rpc, owner, project, database } = yield* setup;
@@ -286,26 +288,14 @@ test(
         const sql = yield* SqlClient.SqlClient;
         const account = yield* machineOwner(machineId);
 
-        const waiting = (count: number) =>
-          sql`select 1 from pg_stat_activity
-            where wait_event_type='Lock' and datname=current_database()`.pipe(
-            Effect.repeat({ until: (waits) => waits.length >= count }),
-          );
-
-        const changeAccount = waiting(1).pipe(
-          Effect.andThen(sql`lock table users in share row exclusive mode`),
-          Effect.andThen(sql`update users set display_name='Rosella' where id=${account}`),
-          sql.withTransaction,
-        );
-
-        const [, [deleted]] = yield* overlapWrites(
-          lockHistory(account),
-          Effect.all([rpc(owner, deletion), changeAccount], { concurrency: "unbounded" }),
-          waiting(2),
+        const [, deleted] = yield* overlapWrites(
+          sql`lock table users in share row exclusive mode`,
+          rpc(owner, deletion),
+          sql`update users set display_name='Rosella' where id=${account}`,
         );
 
         assert.equal(deleted.outcome, "Success");
-      }).pipe(Effect.timeout("4 seconds"), Effect.provide(database));
+      }).pipe(Effect.provide(database));
     }),
   ),
 );

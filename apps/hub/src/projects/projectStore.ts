@@ -355,20 +355,22 @@ export const domainStore = Layer.effect(ProjectStore)(
       { owner, project_id: projectId, attempt }: Pending,
       saved: SavedProject | null,
     ) {
+      yield* sql`lock table users in row exclusive mode`;
       yield* sql`select id from users where id=${owner} for no key update`;
-
-      if (!saved) {
-        yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
-      and exists (select 1 from project_appearance a join projects p using(owner,project_id)
-        where a.owner=${owner} and a.project_id=${projectId} and p.attempt=${attempt})`;
-      }
-
       yield* lockHistory(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
-      yield* saved
-        ? sql`update projects set saved=${JSON.stringify(saved)},pending=null,attempt=null
-      where owner=${owner} and project_id=${projectId} and attempt=${attempt}`
-        : sql`delete from projects where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
+      if (saved) {
+        yield* sql`update projects set saved=${JSON.stringify(saved)},pending=null,attempt=null
+      where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
+
+        return yield* matchOwnerSessions(owner);
+      }
+
+      yield* sql`update users set directory_revision=directory_revision+1 where id=${owner}
+      and exists (select 1 from project_appearance a join projects p using(owner,project_id)
+        where a.owner=${owner} and a.project_id=${projectId} and p.attempt=${attempt})`;
+
+      yield* sql`delete from projects where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
 
       return yield* matchOwnerSessions(owner);
     });
