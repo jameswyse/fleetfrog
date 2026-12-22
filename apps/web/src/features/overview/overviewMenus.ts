@@ -140,6 +140,95 @@ export function overviewFilterMenu<M, Filter extends string>(
   });
 }
 
+const rowHeights = [
+  { value: "regular", label: "Regular" },
+  { value: "compact", label: "Compact" },
+] as const;
+
+export function menuChoice<M, Value extends string>(
+  h: Html.H<M>,
+  options: {
+    readonly legend: string;
+    readonly choices: ReadonlyArray<{ readonly value: Value; readonly label: string }>;
+    readonly value: Value;
+    readonly onChange: (value: Value) => M;
+  },
+) {
+  const { legend, choices, value: current, onChange } = options;
+
+  return h.fieldset.class(menuRow).children(
+    h.legend.class("float-start").children(legend),
+    h.span.class("ms-auto flex rounded-md border border-line bg-canvas p-0.5").children(
+      choices.map(({ value, label }) =>
+        h.label
+          .key(value)
+          .class(
+            "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] font-medium text-ink-muted hover:text-ink has-checked:bg-chip has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent",
+          )
+          .children(
+            h.input
+              .attrs({ type: "radio", name: legend.toLowerCase().replaceAll(" ", "-") })
+              .checked(current === value)
+              .on("change", () => onChange(value))
+              .class("sr-only"),
+            label,
+          ),
+      ),
+    ),
+  );
+}
+
+interface Sort<By extends string> {
+  readonly by: By;
+  readonly descending: boolean;
+}
+
+export function sortControl<M, By extends string>(
+  h: Html.H<M>,
+  options: {
+    readonly sorts: ReadonlyArray<{ readonly by: By; readonly label: string }>;
+    readonly sort: Sort<By> | null;
+    readonly startsAscending: By;
+    readonly unsorted?: string;
+    readonly onChange: (sort: Sort<By> | null) => M;
+  },
+) {
+  const { sorts, sort, startsAscending, unsorted, onChange } = options;
+
+  return h.div.class(menuRow).children(
+    h.label.attr("for", "overview-sort").children("Sort by"),
+    h.span.class("flex min-w-0 gap-1").children(
+      Select(h, {
+        tone: "soft",
+        className: "w-40 sm:w-36",
+        element: h.select
+          .attr("id", "overview-sort")
+          .value(sort?.by ?? "")
+          .on("change", ({ value }) => {
+            const by = sorts.find((option) => option.by === value)?.by;
+
+            return onChange(by === undefined ? null : { by, descending: by !== startsAscending });
+          }),
+        children: [
+          unsorted !== undefined && h.option.attr("value", "").children(unsorted),
+          ...sorts.map(({ by, label }) => h.option.key(by).attr("value", by).children(label)),
+        ],
+      }),
+      h.button
+        .attrs({
+          type: "button",
+          "aria-label": sort?.descending ? "Sort ascending" : "Sort descending",
+        })
+        .disabled(sort === null)
+        .on("click", () => onChange(sort && { ...sort, descending: !sort.descending }))
+        .class(
+          "grid size-9 shrink-0 place-items-center rounded-md hover:bg-surface-raised disabled:opacity-50",
+        )
+        .children(Icon(h, sort?.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide)),
+    ),
+  );
+}
+
 interface ViewBasics<Column extends string> {
   readonly compact: boolean;
   readonly hiddenColumns: ReadonlyArray<Column>;
@@ -150,13 +239,13 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
   options: OpenState<M> & {
     readonly view: V;
     readonly defaultView: V;
-    readonly columns: ReadonlyArray<OverviewColumn<Column>>;
+    readonly columns: ReadonlyArray<OverviewColumn<Column>> | null;
     readonly order?: View.Children<M, R>;
     readonly grouping?: View.Children<M, R>;
     readonly onChange: (view: V) => M;
   },
 ) {
-  const { view, defaultView, columns, order = [], grouping = [], onChange } = options;
+  const { view, defaultView, columns: rows, order = [], grouping = [], onChange } = options;
   const { compact, hiddenColumns } = view;
 
   return Menu(h, {
@@ -168,39 +257,27 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
     trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
     content: [
       ...order,
-      h.fieldset.class(menuRow).children(
-        h.legend.class("float-start").children("Row height"),
-        h.span.class("ms-auto flex rounded-md border border-line bg-canvas p-0.5").children(
-          [false, true].map((value) =>
-            h.label
-              .key(String(value))
-              .class(
-                "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] font-medium text-ink-muted hover:text-ink has-checked:bg-chip has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent",
-              )
-              .children(
-                h.input
-                  .attrs({ type: "radio", name: "row-height" })
-                  .checked(compact === value)
-                  .on("change", () => onChange({ ...view, compact: value }))
-                  .class("sr-only"),
-                value ? "Compact" : "Regular",
-              ),
+      rows !== null &&
+        menuChoice(h, {
+          legend: "Row height",
+          choices: rowHeights,
+          value: compact ? "compact" : "regular",
+          onChange: (height) => onChange({ ...view, compact: height === "compact" }),
+        }),
+      ...grouping,
+      rows !== null &&
+        h.fieldset.class(menuDivider + " grid grid-cols-2").children(
+          h.legend.class("float-start col-span-2 " + menuLegend).children("Columns"),
+          rows.map(({ column, label }) =>
+            menuCheck(h, {
+              id: column,
+              label,
+              checked: !hiddenColumns.includes(column),
+              onChange: (checked) =>
+                onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !checked) }),
+            }),
           ),
         ),
-      ),
-      ...grouping,
-      h.fieldset.class(menuDivider + " grid grid-cols-2").children(
-        h.legend.class("float-start col-span-2 " + menuLegend).children("Columns"),
-        columns.map(({ column, label }) =>
-          menuCheck(h, {
-            id: column,
-            label,
-            checked: !hiddenColumns.includes(column),
-            onChange: (checked) =>
-              onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !checked) }),
-          }),
-        ),
-      ),
       !Equal.equals(view, defaultView) &&
         h.div.class(menuDivider).children(
           Button(h, {
@@ -225,50 +302,22 @@ export function overviewViewMenu<M, Column extends string>(
 ) {
   const { view, defaultView, columns, hasGroups, onChange } = options;
   const { sort, grouped, hideEmptyGroups } = view;
-  const sorts = [{ column: "name" as const, label: "Name" }, ...columns];
+
+  const sorts = [
+    { by: "name" as const, label: "Name" },
+    ...columns.map(({ column, label }) => ({ by: column, label })),
+  ];
 
   return ViewMenu(h, {
     ...options,
     order: [
-      h.div.class(menuRow).children(
-        h.label.attr("for", "overview-sort").children("Sort by"),
-        h.span.class("flex min-w-0 gap-1").children(
-          Select(h, {
-            tone: "soft",
-            className: "w-40 sm:w-36",
-            element: h.select
-              .attr("id", "overview-sort")
-              .value(sort?.by ?? "")
-              .on("change", ({ value }) => {
-                const by = sorts.find(({ column }) => column === value)?.column;
-
-                return onChange({
-                  ...view,
-                  sort: by === undefined ? null : { by, descending: by !== "name" },
-                });
-              }),
-            children: [
-              defaultView.sort === null && h.option.attr("value", "").children("Default order"),
-              ...sorts.map(({ column, label }) =>
-                h.option.key(column).attr("value", column).children(label),
-              ),
-            ],
-          }),
-          h.button
-            .attrs({
-              type: "button",
-              "aria-label": sort?.descending ? "Sort ascending" : "Sort descending",
-            })
-            .disabled(sort === null)
-            .on("click", () =>
-              onChange({ ...view, sort: sort && { ...sort, descending: !sort.descending } }),
-            )
-            .class(
-              "grid size-9 shrink-0 place-items-center rounded-md hover:bg-surface-raised disabled:opacity-50",
-            )
-            .children(Icon(h, sort?.descending ? ArrowDownWideNarrow : ArrowUpNarrowWide)),
-        ),
-      ),
+      sortControl(h, {
+        sorts,
+        sort,
+        startsAscending: "name",
+        ...(defaultView.sort === null && { unsorted: "Default order" }),
+        onChange: (next) => onChange({ ...view, sort: next }),
+      }),
     ],
     grouping: [
       hasGroups &&

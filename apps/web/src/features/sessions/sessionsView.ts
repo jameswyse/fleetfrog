@@ -12,6 +12,7 @@ import type { AppRoute } from "#/app/routes.ts";
 import type { HistoryTool, ListedSession, SessionCounts } from "@fleetfrog/protocol/domain/history";
 
 import type { Group } from "../groups/groupCommands.ts";
+import type { FacetOption } from "../overview/facetFields.ts";
 import type { Snapshot } from "../projects/directoryModel.ts";
 import type { Day, SessionFilter } from "./sessionQueries.ts";
 
@@ -145,13 +146,7 @@ const isMachineId = Schema.is(MachineId);
 
 const total = (rows: Rows) => rows.reduce((sum, { sessions }) => sum + sessions, 0);
 
-export interface FacetOption<Value> {
-  readonly value: Value;
-  readonly label: string;
-  readonly count: number | null;
-}
-
-const byLabel = <Value>(left: FacetOption<Value>, right: FacetOption<Value>) =>
+export const byLabel = <Value>(left: FacetOption<Value>, right: FacetOption<Value>) =>
   left.label.localeCompare(right.label, undefined, { numeric: true });
 
 export interface SessionCounted {

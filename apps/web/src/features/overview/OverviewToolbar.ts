@@ -9,7 +9,7 @@ import { watchOverflow } from "#/ui/watchOverflow.ts";
 
 import type { Renderer, View } from "effect/ui";
 
-import type { GroupChoice, GroupSelection } from "./overviewSections.ts";
+import type { OverviewChoice } from "./overviewSections.ts";
 
 export const manageGroupsRef = Html.ref("Manage groups", "button");
 
@@ -38,20 +38,21 @@ function manageGroupsButton<M>(
     );
 }
 
-function groupPicker<M>(
+function groupPicker<M, Selection extends string>(
   h: Html.H<M>,
   options: {
-    choices: ReadonlyArray<GroupChoice>;
+    label: string;
+    choices: ReadonlyArray<OverviewChoice<Selection>>;
     hasGroups: boolean;
-    selection: GroupSelection;
+    selection: Selection | null;
     folded: boolean;
-    onChoose: (selection: GroupSelection) => M;
+    onChoose: (selection: Selection | null) => M;
     onManage: M | undefined;
   },
 ): View.Children<M, never> {
-  const { choices, hasGroups, selection, onChoose, onManage } = options;
+  const { label, choices, hasGroups, selection, onChoose, onManage } = options;
   const folded = options.folded && choices.length > 0;
-  const key = (value: GroupSelection) => value ?? "all";
+  const key = (value: Selection | null) => value ?? "all";
   const manage = onManage !== undefined && manageGroupsButton(h, { hasGroups, onPress: onManage });
 
   return [
@@ -66,7 +67,7 @@ function groupPicker<M>(
           .children(
             choices.length > 0 &&
               h.div
-                .attrs({ role: "group", "aria-label": "Show group" })
+                .attrs({ role: "group", "aria-label": label })
                 .class("flex gap-0.5")
                 .children(
                   choices.map((choice) =>
@@ -101,7 +102,7 @@ function groupPicker<M>(
             tone: "soft",
             className: "min-w-0 flex-1 md:max-w-64",
             element: h.select
-              .attr("aria-label", "Show group")
+              .attr("aria-label", label)
               .value(key(selection))
               .on("change", ({ value }) =>
                 onChoose(
@@ -120,17 +121,18 @@ function groupPicker<M>(
   ];
 }
 
-export function OverviewToolbar<M, R = never>(
+export function OverviewToolbar<M, Selection extends string, R = never>(
   h: Html.H<M>,
   options: {
     readonly groups: {
-      readonly choices: ReadonlyArray<GroupChoice>;
+      readonly label?: string;
+      readonly choices: ReadonlyArray<OverviewChoice<Selection>>;
       readonly saved: boolean;
       readonly shown: boolean;
-      readonly selection: GroupSelection;
+      readonly selection: Selection | null;
       readonly folded: boolean;
       readonly onFold: (folded: boolean) => M;
-      readonly onChoose: (selection: GroupSelection) => M;
+      readonly onChoose: (selection: Selection | null) => M;
       readonly onManage?: M;
     };
     readonly search: {
@@ -159,6 +161,7 @@ export function OverviewToolbar<M, R = never>(
           .onMount(watchOverflow().pipe(Mount.map(onFold)))
           .children(
             groupPicker(h, {
+              label: groups.label ?? "Show group",
               choices: shown || selection !== null ? choices : [],
               hasGroups: saved,
               selection,
