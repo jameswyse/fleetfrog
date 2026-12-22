@@ -104,7 +104,7 @@ for (const [state, report, kept] of [
         yield* refuse;
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
-        assert(play.root.query(Locator.text(unavailable)));
+        assert(play.root.query(Locator.and(HtmlLocator.role("status"), Locator.text(unavailable))));
         assert.equal(play.root.query(Locator.text("Still counting")), undefined);
         assert(play.root.all(Locator.text(kept, { exact: true })).length > 0);
       }).pipe(Effect.provide(TestHost.layer())),

@@ -43,11 +43,12 @@ export function recentCosts(
     return null;
   }
 
-  const colors = period.groups.map(({ id }) => groupKey(id));
-  const { slots } = chartUsage(period, { colors, measure: "cost" });
+  const listed = period.groups.filter(({ id }) => id !== null);
+  const colors = listed.map(({ id }) => groupKey(id));
+  const { slots } = chartUsage({ ...period, groups: listed }, { colors, measure: "cost" });
 
   const groups = new Map(
-    period.groups.map((group, index) => [
+    listed.map((group, index) => [
       groupKey(group.id),
       {
         cost: group.cost,

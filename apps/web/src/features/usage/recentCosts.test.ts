@@ -25,6 +25,21 @@ test("each project gets its own days, with nothing on the days it wasn't used", 
   assert.equal(costs?.busiestDay, 6);
 });
 
+test("usage outside every project doesn't shrink the projects' daily bars", () => {
+  const { groups, series, ...rest } = period;
+
+  const costs = recentCosts(
+    AsyncResult.success({
+      ...rest,
+      groups: groups.map((group) => (group.id === "orchard" ? { ...group, id: null } : group)),
+      series: series.map((point) => (point.id === "orchard" ? { ...point, id: null } : point)),
+    }),
+  );
+
+  assert.equal(costs?.busiestDay, 1.5);
+  assert.deepEqual(costs?.groups.get("kiln")?.days, [0, 0, 0, 1.5]);
+});
+
 test("a failed refresh keeps the last costs", () => {
   const previous = AsyncResult.success<typeof period, ProjectsUnavailable>(period);
 

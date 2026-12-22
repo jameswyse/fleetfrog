@@ -123,7 +123,8 @@ export const UsageSummary = Html.component({
                       .children(
                         "Cost is in US dollars at API list prices.",
                         total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
-                        status !== null && ` ${status}`,
+                        " ",
+                        h.span.attr("role", "status").children(status ?? ""),
                       ),
                   ),
                 UsageChart(h, {
