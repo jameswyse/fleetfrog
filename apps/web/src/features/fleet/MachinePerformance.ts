@@ -246,12 +246,12 @@ export const MachinePerformance = Html.component({
               .children(
                 h.h3
                   .class(
-                    "flex items-baseline gap-2 text-[0.9375rem] font-semibold whitespace-nowrap",
+                    "flex items-baseline gap-x-2 text-[0.9375rem] font-semibold whitespace-nowrap @max-[21rem]:flex-col",
                   )
                   .children(
                     label,
                     h.span
-                      .class("text-[0.8125rem] font-normal text-ink-muted tabular-nums")
+                      .class("min-h-[1lh] text-[0.8125rem] font-normal text-ink-muted tabular-nums")
                       .children(history && readout(history, metric, cursor)),
                   ),
                 rangeButtons(h, range),
