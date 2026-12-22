@@ -46,7 +46,6 @@ export const AccountPage = Html.component({
           props: {
             title:
               session.value._tag === "Open" ? "For everyone, while sign-in is off" : "Appearance",
-            projects: signedIn !== null,
           },
         }),
       ),

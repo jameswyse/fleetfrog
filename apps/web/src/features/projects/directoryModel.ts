@@ -4,7 +4,6 @@ import { UiSchema } from "effect/ui";
 import { ClientError } from "#/rpc/OwnerClient.ts";
 import {
   ProjectDirectory,
-  DirectoryGroup,
   DirectoryIcon,
   DirectoryReceipt,
   DirectoryChange,
@@ -59,8 +58,6 @@ export const Page = UiSchema.TaggedEnum({
     groupId: Schema.NullOr(Schema.String),
     created: Schema.optionalKey(Schema.Struct({ receipt: ProjectReceipt, name: Schema.String })),
   },
-  Groups: {},
-  Group: { original: Schema.NullOr(DirectoryGroup), confirm: Schema.Boolean },
   Details: {
     revision: Schema.Int,
     originalName: Schema.String,

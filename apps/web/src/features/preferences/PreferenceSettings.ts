@@ -3,7 +3,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 
@@ -38,7 +37,7 @@ class SavePreference extends Command.Service<SavePreference>()("web/SavePreferen
 
 export const PreferenceSettings = Html.component({
   name: "PreferenceSettings",
-  props: Schema.Struct({ title: Schema.String, projects: Schema.Boolean }),
+  props: Schema.Struct({ title: Schema.String }),
   model: SaveState,
   message: Message,
   restore: false,
@@ -63,50 +62,34 @@ export const PreferenceSettings = Html.component({
       const { colorScheme, blurPersonal } = prefs.value;
       const change = (patch: typeof Patch.Type) => Message.ChangedPreference({ patch });
 
-      return h.div.class("space-y-8").children(
-        SettingsSection(h, {
-          title: h.props.title,
-          status: SaveStatus(h, { state }),
-          children: [
-            SettingsRow(h, {
-              title: h.span.attr("id", "account-theme").children("Theme"),
-              control: ThemePicker(h, {
-                colorScheme,
-                labelledBy: "account-theme",
-                onPick: (value) => change({ colorScheme: value }),
-                className: "w-64 max-w-full",
-              }),
+      return SettingsSection(h, {
+        title: h.props.title,
+        status: SaveStatus(h, { state }),
+        children: [
+          SettingsRow(h, {
+            title: h.span.attr("id", "account-theme").children("Theme"),
+            control: ThemePicker(h, {
+              colorScheme,
+              labelledBy: "account-theme",
+              onPick: (value) => change({ colorScheme: value }),
+              className: "w-64 max-w-full",
             }),
-            SettingsRow(h, {
-              title: "Blur emails and usernames",
-              description:
-                "For sharing your screen. Email addresses, and usernames from services such as GitHub, stay blurred until you point at them.",
-              htmlFor: "blur",
-              control: Switch(h, {
-                id: "blur",
-                descriptionId: "blur-description",
-                label: "Blur emails and usernames",
-                checked: blurPersonal,
-                onToggle: (on) => change({ blurPersonal: on }),
-              }),
-            }),
-          ],
-        }),
-        h.props.projects &&
-          SettingsSection(h, {
-            title: "Projects",
-            children: [
-              SettingsRow(h, {
-                title: "Project groups",
-                description: "Organise your projects across devices.",
-                control: h.a
-                  .attr("href", AppRoute.Groups.href())
-                  .class("font-medium text-accent-text hover:underline")
-                  .children("Manage groups"),
-              }),
-            ],
           }),
-      );
+          SettingsRow(h, {
+            title: "Blur emails and usernames",
+            description:
+              "For sharing your screen. Email addresses, and usernames from services such as GitHub, stay blurred until you point at them.",
+            htmlFor: "blur",
+            control: Switch(h, {
+              id: "blur",
+              descriptionId: "blur-description",
+              label: "Blur emails and usernames",
+              checked: blurPersonal,
+              onToggle: (on) => change({ blurPersonal: on }),
+            }),
+          }),
+        ],
+      });
     },
   })
   .pipe(Component.provide(SavePreference.layer));

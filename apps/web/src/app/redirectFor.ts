@@ -41,7 +41,7 @@ export function redirectFor(
     );
   }
 
-  if (route._tag === "Groups" || route._tag === "History" || route._tag === "Projects") {
+  if (route._tag === "History" || route._tag === "Projects") {
     return access === "admin" || access === "user" ? null : start;
   }
 

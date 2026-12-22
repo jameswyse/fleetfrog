@@ -6,7 +6,7 @@ The dashboard runs as one Effect UI app. With a hub listening on port 7420, star
 pnpm --filter @fleetfrog/web dev --host 0.0.0.0
 ```
 
-Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects`, `/history` and `/settings/groups`. For local setup see [the Projects guide](../../docs/design/projects-prototype.md). Use the memory store for development.
+Set `FLEETFROG_HUB_URL` to proxy another hub. Sign in to visit `/projects` and `/history`. For local setup see [the Projects guide](../../docs/design/projects-prototype.md). Use the memory store for development.
 
 ## Work on a page
 

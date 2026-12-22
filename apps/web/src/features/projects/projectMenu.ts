@@ -6,6 +6,8 @@ import { Page, type Snapshot } from "./directoryModel.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
+
 const Target = Schema.Struct({ kind: Schema.Literals(["project", "group"]), id: Schema.String });
 export type Target = typeof Target.Type;
 export const Menu = Schema.Struct({ ...Target.fields, x: Schema.Number, y: Schema.Number });
@@ -39,7 +41,12 @@ export function projectMenu<M>(
   h: Html.H<M>,
   menu: typeof Menu.Type | null,
   snapshot: Snapshot,
-  options: { groups: boolean; opened: (event: { page: Page; projectId?: string }) => M; closed: M },
+  options: {
+    opened: (event: { page: Page; projectId?: string }) => M;
+    editGroup: (group: DirectoryGroup) => M;
+    manageGroups: M;
+    closed: M;
+  },
 ) {
   if (!menu) {
     return null;
@@ -96,34 +103,20 @@ export function projectMenu<M>(
           )
           .children(icon(h, "trash"), "Delete project"),
       ],
-      group &&
-        (options.groups
-          ? [
-              h.button
-                .class(row)
-                .on(
-                  "click",
-                  options.opened({ page: Page.Group({ original: group, confirm: false }) }),
-                )
-                .children(icon(h, "edit"), "Edit group"),
-              h.button
-                .class(row + " text-danger")
-                .on(
-                  "click",
-                  options.opened({ page: Page.Group({ original: group, confirm: true }) }),
-                )
-                .children(icon(h, "trash"), "Delete group"),
-            ]
-          : [
-              h.button
-                .class(row)
-                .on("click", options.opened({ page: Page.Create({ groupId: group.id }) }))
-                .children(icon(h, "plus"), "Create project here"),
-              h.a
-                .class(row)
-                .attr("href", "/settings/groups")
-                .children(icon(h, "groups"), "Manage groups"),
-            ]),
+      group && [
+        h.button
+          .class(row)
+          .on("click", options.opened({ page: Page.Create({ groupId: group.id }) }))
+          .children(icon(h, "plus"), "Create project here"),
+        h.button
+          .class(row)
+          .on("click", options.editGroup(group))
+          .children(icon(h, "edit"), "Edit group"),
+        h.button
+          .class(row)
+          .on("click", options.manageGroups)
+          .children(icon(h, "groups"), "Manage groups"),
+      ],
       h.button
         .class(row + " border-t border-line text-ink-muted")
         .on("click", options.closed)

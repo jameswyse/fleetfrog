@@ -124,18 +124,11 @@ export function directoryFailure(
     };
   }
 
-  let text = "Couldn’t confirm this change. Reload to check whether it was saved.";
-
-  if (pending?._tag === "Directory" && pending.change._tag === "DeleteGroup" && conflict) {
-    text = "Project settings changed. Cancel and check the group before deleting it.";
-  } else if (conflict) {
-    text =
-      page._tag === "Group"
-        ? "A group with this name already exists or the settings changed. Check the name or reopen the latest settings."
-        : changed;
-  } else if (error._tag === "InvalidSelection") {
-    text = "Check the name and icon and try again.";
-  }
+  const text = conflict
+    ? changed
+    : error._tag === "InvalidSelection"
+      ? "Check the name and icon and try again."
+      : "Couldn’t confirm this change. Reload to check whether it was saved.";
 
   return {
     ...retry,

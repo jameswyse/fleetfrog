@@ -15,10 +15,10 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
+import { groupIcon } from "../groups/groupIcon.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { describeFleet, fleetSections } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
-import { groupIcon } from "./groupIcon.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { readingMetrics } from "./readingSeries.ts";
 import { percent } from "./systemFormat.ts";

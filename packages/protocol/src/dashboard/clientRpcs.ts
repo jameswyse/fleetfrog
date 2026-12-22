@@ -145,13 +145,13 @@ export const ProjectRpcs = RpcGroup.make(
     success: ProjectReceipt,
     error: EditError,
   }),
-  Rpc.make("CreateGroup", {
-    payload: Struct.omit(directory.CreateGroup.fields, ["_tag"]),
+  Rpc.make("SaveGroup", {
+    payload: Struct.omit(directory.SaveGroup.fields, ["_tag"]),
     success: DirectoryReceipt,
     error: changeError,
   }),
-  Rpc.make("EditGroup", {
-    payload: Struct.omit(directory.EditGroup.fields, ["_tag"]),
+  Rpc.make("ArrangeGroups", {
+    payload: Struct.omit(directory.ArrangeGroups.fields, ["_tag"]),
     success: DirectoryReceipt,
     error: changeError,
   }),

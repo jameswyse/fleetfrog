@@ -1,22 +1,21 @@
-import { Effect, Equal, Schema, Semaphore, Stream } from "effect";
+import { Effect, Equal, Schema, Stream } from "effect";
 import { Command, Component, Mount, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { SortableList } from "effect/ui/kit";
 import { GripVertical, Plus } from "lucide";
 
-import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
-import { Fleet } from "@fleetfrog/protocol/domain/fleet";
-import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
-import { save, SaveState } from "../settings/SaveState.ts";
+import { SaveState } from "../settings/SaveState.ts";
+import { ArrangeGroups, Group } from "./groupCommands.ts";
+import { GroupEditor } from "./GroupEditor.ts";
 import { groupIcon } from "./groupIcon.ts";
-import { MachineGroupEditor } from "./MachineGroupEditor.ts";
+import { GroupMember, MemberKind, memberWords } from "./groupMembers.ts";
 
-const Order = Schema.Array(MachineGroupId);
+const Order = Schema.Array(Schema.String);
 
 const Events = UiSchema.TaggedEnum({ Closed: {} });
 
@@ -24,7 +23,7 @@ const Message = UiSchema.TaggedEnum({
   Arranged: { order: Order },
   FinishedSave: { state: SaveState },
   ReceivedOrder: {},
-  OpenedEditor: { group: Schema.NullOr(MachineGroup) },
+  OpenedEditor: { group: Schema.NullOr(Group) },
   ClosedEditor: {},
   DeletedGroup: {},
   Closed: {},
@@ -32,31 +31,14 @@ const Message = UiSchema.TaggedEnum({
 
 const newGroupRef = Html.ref("New group", "button");
 
-export class ArrangeMachineGroups extends Command.Service<ArrangeMachineGroups>()(
-  "web/ArrangeMachineGroups",
-  { args: { groupIds: Order }, success: SaveState },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const hub = yield* Hub;
-      const lock = yield* Semaphore.make(1);
+const idsOf = (groups: ReadonlyArray<Group>) => groups.map(({ id }) => id);
 
-      return (arranged) =>
-        save(
-          hub.write((client) => client.ArrangeMachineGroups(arranged).pipe(lock.withPermits(1))),
-        );
-    }),
-  );
-}
-
-const idsOf = (groups: ReadonlyArray<MachineGroup>) => groups.map(({ id }) => id);
-
-function inOrder(groups: ReadonlyArray<MachineGroup>, order: typeof Order.Type | null) {
+function inOrder(groups: ReadonlyArray<Group>, order: typeof Order.Type | null) {
   if (order === null) {
     return groups;
   }
 
-  const place = ({ id }: MachineGroup) => {
+  const place = ({ id }: Group) => {
     const index = order.indexOf(id);
 
     return index === -1 ? order.length : index;
@@ -65,7 +47,7 @@ function inOrder(groups: ReadonlyArray<MachineGroup>, order: typeof Order.Type |
   return groups.toSorted((left, right) => place(left) - place(right));
 }
 
-function moved(groups: ReadonlyArray<MachineGroup>, { from, to }: { from: number; to: number }) {
+function moved(groups: ReadonlyArray<Group>, { from, to }: { from: number; to: number }) {
   const ids = idsOf(groups);
 
   return ids.toSpliced(from, 1).toSpliced(to, 0, ...ids.slice(from, from + 1));
@@ -116,26 +98,28 @@ const moves = {
 
 export const ManageGroups = Html.component({
   name: "ManageGroups",
-  props: Schema.Struct({ fleet: Fleet }),
+  props: Schema.Struct({
+    kind: MemberKind,
+    groups: Schema.Array(Group),
+    members: Schema.Array(GroupMember),
+  }),
   model: Schema.Struct({
     order: Schema.NullOr(Order),
     pending: Schema.Number,
     error: Schema.String,
-    editor: Schema.NullOr(Schema.Struct({ group: Schema.NullOr(MachineGroup) })),
+    editor: Schema.NullOr(Schema.Struct({ group: Schema.NullOr(Group) })),
   }),
   message: Message,
   events: Events,
   restore: false,
 }).make({
   init: () => ({ order: null, pending: 0, error: "", editor: null }),
-  onPropsChange: ({ fleet }, previous) =>
-    Equal.equals(idsOf(fleet.groups), idsOf(previous.fleet.groups))
-      ? undefined
-      : Message.ReceivedOrder(),
+  onPropsChange: ({ groups }, previous) =>
+    Equal.equals(idsOf(groups), idsOf(previous.groups)) ? undefined : Message.ReceivedOrder(),
   update: {
     Arranged: ($, { order }) =>
       $.evolve({ order, pending: $.model.pending + 1, error: "" }).run(
-        Command.map(ArrangeMachineGroups.make({ groupIds: order }), (state) =>
+        Command.map(ArrangeGroups.make({ groupIds: order }), (state) =>
           Message.FinishedSave({ state }),
         ),
       ),
@@ -154,8 +138,8 @@ export const ManageGroups = Html.component({
     Closed: ($) => $.emit(Events.Closed()),
   },
   view: (h, { order, error, editor }) => {
-    const { fleet } = h.props;
-    const groups = inOrder(fleet.groups, order);
+    const { kind, members } = h.props;
+    const groups = inOrder(h.props.groups, order);
     const nameOf = (id: string) => groups.find((group) => group.id === id)?.name ?? "";
     const several = groups.length > 1;
 
@@ -169,9 +153,7 @@ export const ManageGroups = Html.component({
       content: [
         h.div.class("space-y-4 text-sm").children(
           groups.length === 0
-            ? h.p
-                .class("text-ink-muted")
-                .children("No groups yet. Groups sort your machines into sections.")
+            ? h.p.class("text-ink-muted").children(memberWords[kind].noGroups)
             : SortableList(h, {
                 props: { items: idsOf(groups), disabled: !several },
                 onEmit: (move) => Message.Arranged({ order: moved(groups, move) }),
@@ -202,7 +184,7 @@ export const ManageGroups = Html.component({
                               ? dragLayout(moving, index)
                               : { row: "", content: "" };
 
-                          const members = fleet.machines.filter(
+                          const count = members.filter(
                             ({ groupId }) => groupId === group.id,
                           ).length;
 
@@ -248,9 +230,7 @@ export const ManageGroups = Html.component({
                                         .children(group.name),
                                       h.span
                                         .class("shrink-0 text-ink-muted")
-                                        .children(
-                                          members === 0 ? "Empty" : plural(members, "machine"),
-                                        ),
+                                        .children(count === 0 ? "Empty" : plural(count, kind)),
                                     ),
                                   Button(h, {
                                     size: "compact",
@@ -284,9 +264,9 @@ export const ManageGroups = Html.component({
             .children(Icon(h, Plus), "New group"),
         ),
         editor !== null &&
-          MachineGroupEditor(h, {
+          GroupEditor(h, {
             key: editor.group?.id ?? "new",
-            props: { group: editor.group, fleet },
+            props: { kind, group: editor.group, groups, members },
             onEmit: {
               Closed: () => Message.ClosedEditor(),
               Deleted: () => Message.DeletedGroup(),

@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import { UiSchema, Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { IconPicker } from "#/ui/IconPicker.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { Select } from "#/ui/Select.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
 
@@ -19,7 +21,6 @@ import {
   Page,
   Details,
 } from "./directoryModel.ts";
-import { IconPicker, badge } from "./IconPicker.ts";
 import { groupLabel } from "./projectLabels.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -74,8 +75,13 @@ export const ProjectEditor = Html.component({
   restore: false,
   children: ({ model, props }) => ({
     icons: Component.child(IconPicker, {
-      props: { icon: model.icon, disabled: props.blocked, fallback: "project" },
-      onEmit: (event) => event,
+      props: { icon: model.icon, disabled: props.blocked, fallback: "project", uploads: true },
+      onEmit: {
+        ChangedIcon: ({ icon }): Message => Message.ChangedIcon({ icon }),
+        StartedReading: (): Message => Message.ChangedFeedback({ edit: Edit.Uploading() }),
+        RefusedImage: ({ message }): Message =>
+          Message.ChangedFeedback({ edit: Edit.Problem({ text: message }) }),
+      },
     }),
   }),
 }).make({
@@ -151,7 +157,9 @@ export const ProjectEditor = Html.component({
             .children(
               h.span
                 .class("grid size-9 place-items-center rounded-lg bg-accent-soft text-accent-text")
-                .children(badge(h, model.icon, "project")),
+                .children(
+                  PickedIcon(h, { icon: model.icon, fallback: "project", className: "size-5" }),
+                ),
               "Project icon",
               h.span
                 .class("ml-auto text-accent-text")

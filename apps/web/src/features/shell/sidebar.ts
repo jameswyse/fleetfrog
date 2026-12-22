@@ -2,7 +2,6 @@ import {
   Archive,
   BrushCleaning,
   CirclePlay,
-  FolderTree,
   History,
   KeyRound,
   RefreshCw,
@@ -28,13 +27,7 @@ import type { Html } from "effect/ui/html";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
-export function sidebar<M>(
-  h: Html.H<M>,
-  route: AppRoute,
-  fleet: Fleet | null,
-  batches: number,
-  owner: string | null,
-) {
+export function sidebar<M>(h: Html.H<M>, route: AppRoute, fleet: Fleet | null, batches: number) {
   const link = (
     level: "top" | "sub",
     href: string,
@@ -120,7 +113,6 @@ export function sidebar<M>(
 
   return nav(
     "Settings",
-    owner !== null && link("top", AppRoute.Groups.href(), "Project groups", Icon(h, FolderTree)),
     link("top", AppRoute.Scanning.href(), "Scanning", Icon(h, RefreshCw)),
     link("top", AppRoute.CleanupSettings.href(), "Cleanup", Icon(h, BrushCleaning)),
     link(

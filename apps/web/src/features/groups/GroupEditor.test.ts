@@ -1,26 +1,24 @@
-import { Effect, Exit, Queue } from "effect";
+import { Effect, Exit, Layer, Queue } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { MachineGroupEditor } from "./MachineGroupEditor.ts";
-import { cloud, controlledHub, fleet, homelab, machine } from "./testFleet.ts";
+import { groupedMachines, machineGroupCommands } from "../fleet/machineGroupCommands.ts";
+import { cloud, controlledHub, fleet, homelab, machine } from "../fleet/testFleet.ts";
+import { GroupEditor } from "./GroupEditor.ts";
 
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const nameField = HtmlLocator.role("textbox", { name: "Name" });
 
-const grouped = {
-  ...fleet,
-  groups: [cloud, homelab],
-  machines: [{ ...machine, groupId: homelab.id }],
-};
+const groups = [cloud, homelab];
+const members = groupedMachines({ ...fleet, machines: [{ ...machine, groupId: homelab.id }] });
 
 const openEditor = (group: MachineGroup | null) =>
-  HtmlPlay.make(MachineGroupEditor, { group, fleet: grouped });
+  HtmlPlay.make(GroupEditor, { kind: "machine", group, groups, members });
 
 const withEditor = <A, E, R>(
   group: MachineGroup | null,
@@ -35,7 +33,7 @@ const withEditor = <A, E, R>(
 
     return yield* openEditor(group).pipe(
       Effect.flatMap((play) => run({ play, ...dashboard })),
-      Effect.provide(hub),
+      Effect.provide(machineGroupCommands.pipe(Layer.provideMerge(hub))),
     );
   }).pipe(Effect.provide(TestHost.layer()));
 

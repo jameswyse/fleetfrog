@@ -5,13 +5,16 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { ArrangeMachineGroups, ManageGroups } from "./ManageGroups.ts";
-import { cloud, controlledHub, fleet, homelab, unconfirmed, unconfirmedHub } from "./testFleet.ts";
+import { machineGroupCommands } from "../fleet/machineGroupCommands.ts";
+import { cloud, controlledHub, homelab, unconfirmed, unconfirmedHub } from "../fleet/testFleet.ts";
+import { ManageGroups } from "./ManageGroups.ts";
 
 const handle = (name: string) => HtmlLocator.role("button", { name: `Move ${name}` });
 
 const openGroups = HtmlPlay.make(ManageGroups, {
-  fleet: { ...fleet, groups: [cloud, homelab] },
+  kind: "machine",
+  groups: [cloud, homelab],
+  members: [],
 });
 
 type Groups = Effect.Success<typeof openGroups>;
@@ -49,7 +52,7 @@ test(
         yield* write({ _tag: "Exit", clientId: 0, requestId: first.id, exit: Exit.void });
         yield* TestHost.settle;
         assert.deepEqual((yield* Queue.take(sent)).payload, { groupIds: [cloud.id, homelab.id] });
-      }).pipe(Effect.provide(ArrangeMachineGroups.layer.pipe(Layer.provideMerge(hub))));
+      }).pipe(Effect.provide(machineGroupCommands.pipe(Layer.provideMerge(hub))));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -75,7 +78,7 @@ test(
 
         assert.deepEqual(shown(play), ["Homelab", "Cloud"]);
         yield* play.expect(Locator.text(unconfirmed)).toBeAbsent();
-      }).pipe(Effect.provide(ArrangeMachineGroups.layer.pipe(Layer.provideMerge(hub))));
+      }).pipe(Effect.provide(machineGroupCommands.pipe(Layer.provideMerge(hub))));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -90,6 +93,6 @@ test(
       yield* TestHost.settle;
       assert.deepEqual(shown(play), ["Cloud", "Homelab"]);
       yield* play.expect(Locator.text(unconfirmed)).toExist();
-    }).pipe(Effect.provide(ArrangeMachineGroups.layer.pipe(Layer.provideMerge(unconfirmedHub())))),
+    }).pipe(Effect.provide(machineGroupCommands.pipe(Layer.provideMerge(unconfirmedHub())))),
   ),
 );

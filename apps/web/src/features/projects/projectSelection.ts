@@ -4,7 +4,7 @@ import { AppRoute } from "#/app/routes.ts";
 
 import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-export const ProjectsRoute = AppRoute.subset(["Projects", "Groups"]);
+export const ProjectsRoute = AppRoute.subset(["Projects"]);
 export type ProjectsRoute = typeof ProjectsRoute.Type;
 
 const noSessions = {
@@ -21,19 +21,19 @@ export function hasProject(snapshot: ProjectSnapshot, projectId: string | null) 
 }
 
 export function namedProject(route: ProjectsRoute) {
-  return route._tag === "Projects" ? (route.search.project ?? null) : null;
+  return route.search.project ?? null;
 }
 
 export function shownProject(route: ProjectsRoute, snapshot: ProjectSnapshot | null) {
   const named = namedProject(route);
 
-  return route._tag === "Groups" || snapshot === null || hasProject(snapshot, named)
+  return snapshot === null || hasProject(snapshot, named)
     ? named
     : (snapshot.projects[0]?.projectId ?? null);
 }
 
 export function sessionsProject(route: ProjectsRoute) {
-  return route._tag === "Projects" && route.search.view !== undefined ? namedProject(route) : null;
+  return route.search.view !== undefined ? namedProject(route) : null;
 }
 
 export function openProject(
@@ -41,19 +41,17 @@ export function openProject(
   projectId: string | null,
   history: "push" | "replace",
 ) {
-  return route._tag === "Projects"
-    ? [
-        Router.patchSearch(
-          AppRoute,
-          route,
-          { ...noSessions, project: projectId ?? undefined },
-          { history },
-        ).pipe(Command.asNoop),
-      ]
-    : [];
+  return [
+    Router.patchSearch(
+      AppRoute,
+      route,
+      { ...noSessions, project: projectId ?? undefined },
+      { history },
+    ).pipe(Command.asNoop),
+  ];
 }
 
-export function openSessions(route: Extract<ProjectsRoute, { _tag: "Projects" }>, project: string) {
+export function openSessions(route: ProjectsRoute, project: string) {
   return Router.patchSearch(
     AppRoute,
     route,

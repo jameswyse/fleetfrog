@@ -27,6 +27,7 @@ import {
   revealProject,
   saved,
 } from "./projectEdits.ts";
+import { projectGroupCommands } from "./projectGroupCommands.ts";
 import { focusProject } from "./projectPanel.ts";
 import {
   hasProject,
@@ -54,10 +55,6 @@ const forgottenEdit =
 
 function snapshotOf(result: AsyncResult.AsyncResult<Snapshot | null, unknown>) {
   return AsyncResult.isSuccess(result) ? result.value : null;
-}
-
-function listPage(route: ProjectsRoute) {
-  return route._tag === "Groups" ? Page.Groups() : Page.Browse();
 }
 
 function needsProject(page: Page) {
@@ -137,7 +134,7 @@ export const Projects = Html.component({
   },
 })
   .make({
-    init: ($) => $.set({ ...initial, page: listPage($.props.route) }).run(focusHeading),
+    init: ($) => $.set(initial).run(focusHeading),
     onPropsChange: ({ route }, previous) =>
       Equal.equals(route, previous.route)
         ? undefined
@@ -186,9 +183,7 @@ export const Projects = Html.component({
         const { route } = $.props;
         const projectId = shownProject(route, snapshotOf($.queries.projects));
 
-        return route._tag === "Projects" && projectId !== null
-          ? $.run(openSessions(route, projectId))
-          : $.model;
+        return projectId !== null ? $.run(openSessions(route, projectId)) : $.model;
       },
       ClosedHistory: ($) =>
         $.run(...openProject($.props.route, namedProject($.props.route), "push")),
@@ -215,7 +210,7 @@ export const Projects = Html.component({
         const { route } = $.props;
         const snapshot = snapshotOf($.queries.projects);
 
-        return $.evolve({ ...closed, page: listPage(route) }).run(
+        return $.evolve(closed).run(
           snapshot ? focusProject : focusStatus,
           ...nameShownProject(route, snapshot, closed),
         );
@@ -399,7 +394,6 @@ export const Projects = Html.component({
           visit,
           reveal,
           target: created,
-          page: listPage(route),
           edit:
             current && current.directory.revision >= revision
               ? Edit.Saved()
@@ -488,7 +482,7 @@ export const Projects = Html.component({
       const { owner, route } = h.props;
       const project = sessionsProject(route);
 
-      if (route._tag === "Groups" || project === null) {
+      if (project === null) {
         return projectView(
           h,
           shownModel(model, shownProject(route, snapshotOf(h.queries.projects))),
@@ -498,7 +492,6 @@ export const Projects = Html.component({
             links: h.children.links(),
             editor:
               h.children.details() ??
-              h.children.group() ??
               h.children.reference() ??
               h.children.repository() ??
               h.children.picker(),
@@ -527,4 +520,9 @@ export const Projects = Html.component({
       });
     },
   })
-  .pipe(Component.provide([LiveProjects.layer, Save.layer, Arrange.layer]));
+  .pipe(
+    Component.provide([LiveProjects.layer, Save.layer, Arrange.layer]),
+    Component.provide(({ owner }: { owner: string; route: ProjectsRoute }) =>
+      projectGroupCommands(owner),
+    ),
+  );

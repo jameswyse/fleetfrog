@@ -1,7 +1,6 @@
 import { Component } from "effect/ui";
 
 import { locked, Message, Page, type ShownModel, type Snapshot } from "./directoryModel.ts";
-import { GroupEditor } from "./GroupEditor.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
 import { ProjectList } from "./ProjectList.ts";
@@ -17,19 +16,16 @@ export function projectChildren(model: ShownModel, snapshot: Snapshot | null) {
 
   const project = snapshot?.projects.find((p) => p.projectId === target);
 
-  const list =
-    page._tag !== "Groups" &&
-    page._tag !== "Group" &&
-    Component.child(ProjectList, {
-      props: {
-        snapshot,
-        blocked: blocked || page._tag !== "Browse",
-        panel: page._tag !== "Browse" ? "Editor" : model.managing ? "Manage" : "Browse",
-        projectId,
-        reveal,
-      },
-      onEmit: (event) => event,
-    });
+  const list = Component.child(ProjectList, {
+    props: {
+      snapshot,
+      blocked: blocked || page._tag !== "Browse",
+      panel: page._tag !== "Browse" ? "Editor" : model.managing ? "Manage" : "Browse",
+      projectId,
+      reveal,
+    },
+    onEmit: (event) => event,
+  });
 
   return {
     list,
@@ -50,12 +46,6 @@ export function projectChildren(model: ShownModel, snapshot: Snapshot | null) {
             : project
               ? Message.Opened({ page: Page.Delete({ revision: project.revision }) })
               : Message.Cancelled(),
-      }),
-    group:
-      page._tag === "Group" &&
-      Component.child(GroupEditor, {
-        props: { ...common, original: page.original, confirm: page.confirm },
-        onEmit: (event) => event,
       }),
     reference:
       page._tag === "Reference" &&

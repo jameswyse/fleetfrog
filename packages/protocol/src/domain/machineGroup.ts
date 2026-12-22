@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { GroupColor } from "./groupColor.ts";
+import { GroupColor, GroupName } from "./group.ts";
 import { IconName } from "./machineIcon.ts";
 
 export const MachineGroupId = Schema.String.pipe(
@@ -9,11 +9,9 @@ export const MachineGroupId = Schema.String.pipe(
 );
 export type MachineGroupId = typeof MachineGroupId.Type;
 
-export const maximumMachineGroupNameLength = 60;
-
 export const MachineGroup = Schema.Struct({
   id: MachineGroupId,
-  name: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(maximumMachineGroupNameLength)),
+  name: GroupName,
   color: Schema.NullOr(GroupColor),
   icon: Schema.NullOr(IconName),
 });

@@ -1,4 +1,5 @@
 import { Deferred, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -7,13 +8,14 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
-import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
 import { other, projectId, snapshot } from "./testProjects.ts";
 
+import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import type { Snapshot } from "./directoryModel.ts";
@@ -135,12 +137,11 @@ test(
 );
 
 test(
-  "group deletion from the keyboard menu keeps the uploaded icon on cancel",
+  "cancelling a group deletion returns to its editor with the uploaded icon",
   testEffect(() =>
     Effect.gen(function* () {
       const group = {
-        id: projectId,
-        revision: 1,
+        id: other,
         name: "Garden",
         color: "green",
         icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAAAA",
@@ -150,16 +151,102 @@ test(
         watch: () =>
           Stream.make({
             ...snapshot,
+            directory: {
+              revision: 1,
+              groups: [group],
+              appearances: [{ projectId, groupId: group.id, icon: null, revision: 1 }],
+            },
+          }).pipe(Stream.concat(Stream.never)),
+      });
+
+      const { play } = yield* openPage(services);
+
+      yield* play.keydown(HtmlLocator.role("button", { name: /^Garden/ }), "F10", { shift: true });
+      yield* play.click(button("Edit group"));
+      yield* play.click(button("Delete group"));
+      yield* play
+        .expect(Locator.text("Its 1 project will stay in Projects without a group."))
+        .toExist();
+      yield* play.click(button("Cancel"));
+      assert.equal(play.root.all(Locator.attr("src", group.icon)).length, 2);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "groups can still be managed when their last project is gone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = { id: other, name: "Garden", color: null, icon: null };
+
+      const services = Layer.mock(OwnerClient, {
+        watch: () =>
+          Stream.make({
+            ...snapshot,
+            projects: [],
             directory: { revision: 1, groups: [group], appearances: [] },
           }).pipe(Stream.concat(Stream.never)),
       });
 
-      const { play } = yield* openPage(services, AppRoute.Groups());
+      const { play } = yield* openPage(services, AppRoute.Projects({ search: {} }));
+      yield* play.expect(Locator.text("No projects yet.")).toExist();
+      yield* play.click(button("Manage groups"));
+      yield* play.expect(HtmlLocator.role("button", { name: /Garden/ })).toExist();
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "Manage groups" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
-      yield* play.keydown(HtmlLocator.role("button", { name: /^Garden/ }), "F10", { shift: true });
-      yield* play.click(button("Delete group"));
-      yield* play.click(button("Cancel"));
-      assert(play.root.query(Locator.attr("src", group.icon)));
+test(
+  "an unsaved group survives a dropped connection and keeps a project added to it elsewhere",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = { id: other, name: "Garden", color: null, icon: null };
+
+      const holding = (projects: ReadonlyArray<string>): Snapshot => ({
+        ...snapshot,
+        directory: {
+          revision: projects.length,
+          groups: [group],
+          appearances: projects.map((id) => ({
+            projectId: id,
+            groupId: group.id,
+            icon: null,
+            revision: 1,
+          })),
+        },
+      });
+
+      const state = yield* SubscriptionRef.make<Snapshot | null>(holding([other]));
+      const saved = yield* Deferred.make<DirectoryChange>();
+
+      const services = projectLayer({
+        watch: () =>
+          SubscriptionRef.changes(state).pipe(
+            Stream.mapEffect((value) =>
+              value === null ? Effect.fail(new ProjectsUnavailable()) : Effect.succeed(value),
+            ),
+          ),
+        save: () => Effect.die("Unexpected project change"),
+        arrange: (change) => Deferred.succeed(saved, change).pipe(Effect.as({ revision: 3 })),
+      });
+
+      const { play } = yield* openPage(services);
+      const name = HtmlLocator.role("textbox", { name: "Name" });
+
+      yield* play.click(button("Manage groups"));
+      yield* play.click(button("Edit Garden"));
+      yield* play.type(name, "Allotment");
+      yield* SubscriptionRef.set(state, null);
+      yield* SubscriptionRef.set(state, holding([other, projectId]));
+      yield* TestClock.adjust("3 seconds");
+      yield* play.submit(Locator.tag("form"));
+
+      assert.deepEqual(yield* Deferred.await(saved), {
+        _tag: "SaveGroup",
+        group: { ...group, name: "Allotment" },
+        projects: [other, projectId],
+      });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
