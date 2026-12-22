@@ -241,7 +241,11 @@ async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
     world
         .until_collected(&[kept_key.clone(), lost_key.clone()])
         .await;
-    let record = world.path(".local/state/fleetfrog-dev/collected-sessions.json");
+    let record = world.path(if cfg!(target_os = "macos") {
+        "Library/Application Support/FleetFrog-dev/collected-sessions.json"
+    } else {
+        ".local/state/fleetfrog-dev/collected-sessions.json"
+    });
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while !fs::read_to_string(&record).is_ok_and(|text| text.contains(TWO)) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
