@@ -227,6 +227,8 @@ export const SessionCounts = Schema.NullOr(
       machine: Schema.String,
       tool: HistoryTool,
       sessions: Count,
+      startedAt: Schema.NullOr(Schema.String),
+      activeAt: Schema.NullOr(Schema.String),
     }),
   ),
 );

@@ -240,7 +240,14 @@ export const testSessionHub = Effect.gen(function* () {
       ),
       SessionCounts: answer("SessionCounts", () =>
         Effect.map(visible, (items) =>
-          items.map(({ project, machine, tool }) => ({ project, machine, tool, sessions: 1 })),
+          items.map(({ project, machine, tool, startedAt, activeAt }) => ({
+            project,
+            machine,
+            tool,
+            sessions: 1,
+            startedAt,
+            activeAt,
+          })),
         ),
       ),
       Outline: answer("Outline", ({ session }) =>

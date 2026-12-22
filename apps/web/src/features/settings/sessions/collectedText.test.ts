@@ -9,9 +9,30 @@ const project = "f036d74d-b741-4c46-a7ea-cf941322049a";
 
 const counts = {
   held: [
-    { project, machine: studio, tool: "codex", sessions: 1200 },
-    { project: null, machine: studio, tool: "codex", sessions: 4 },
-    { project, machine: "another", tool: "codex", sessions: 9 },
+    {
+      project,
+      machine: studio,
+      tool: "codex",
+      sessions: 1200,
+      startedAt: "2026-02-14T12:00:00.000Z",
+      activeAt: "2026-09-02T12:00:00.000Z",
+    },
+    {
+      project: null,
+      machine: studio,
+      tool: "codex",
+      sessions: 4,
+      startedAt: "2026-05-01T12:00:00.000Z",
+      activeAt: "2026-09-20T12:00:00.000Z",
+    },
+    {
+      project,
+      machine: "another",
+      tool: "codex",
+      sessions: 9,
+      startedAt: "2025-01-01T12:00:00.000Z",
+      activeAt: "2026-12-01T12:00:00.000Z",
+    },
   ],
   reported: [
     {
@@ -27,12 +48,17 @@ const counts = {
 const codex = { machine: studio, tool: "codex" } as const;
 const claude = { machine: studio, tool: "claude-code" } as const;
 
-test("a machine's count adds up the sessions the hub holds from it in every project", () => {
-  assert.equal(collectedText(counts, codex), `${new Intl.NumberFormat().format(1204)} collected`);
+test("a machine's sessions from every project are counted, from the first to the latest day", () => {
+  const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
+  assert.deepEqual(collectedText(counts, codex), {
+    sessions: `${new Intl.NumberFormat().format(1204)} collected`,
+    days: day.formatRange(new Date("2026-02-14T12:00:00Z"), new Date("2026-09-20T12:00:00Z")),
+  });
 });
 
 test("an agent whose sessions were all deleted or held elsewhere counts none", () => {
-  assert.equal(collectedText(counts, claude), "0 collected");
+  assert.deepEqual(collectedText(counts, claude), { sessions: "0 collected", days: null });
 });
 
 test("nothing is counted before the machine has looked for sessions", () => {

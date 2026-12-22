@@ -5,7 +5,7 @@ import { SessionCounts, SessionList } from "@fleetfrog/protocol/domain/history";
 
 import { countableMatches, newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
 import { runSearch, matchedText } from "./searchText.ts";
-import { sessionHeader, visibleParent } from "./sessionHeader.ts";
+import { isoTime, sessionHeader, visibleParent } from "./sessionHeader.ts";
 import { visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -145,7 +145,9 @@ const countSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select project,machine,tool,count(*)::integer as sessions
+  return yield* sql`select project,machine,tool,count(*)::integer as sessions,
+      ${isoTime(sql, sql`min(s.started_at)`)} as "startedAt",
+      ${isoTime(sql, sql`max(s.active_at)`)} as "activeAt"
     from retained_history_sessions s where ${visible} ${matching}
     group by project,machine,tool order by project,machine,tool`.pipe(Effect.flatMap(decodeCounts));
 });

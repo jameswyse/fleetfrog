@@ -14,7 +14,8 @@ import type { Group } from "../groups/groupCommands.ts";
 import type { Snapshot } from "../projects/directoryModel.ts";
 import type { Day, SessionFilter } from "./sessionQueries.ts";
 
-type Rows = NonNullable<SessionCounts>;
+type Counted = NonNullable<SessionCounts>[number];
+type Rows = ReadonlyArray<Pick<Counted, "project" | "machine" | "tool" | "sessions">>;
 type Row = Rows[number];
 
 export type SessionSearch = Extract<AppRoute, { _tag: "Sessions" }>["search"];
@@ -166,7 +167,7 @@ export interface SessionCounted {
 }
 
 export function describeCounts(
-  rows: SessionCounts,
+  rows: Rows | null,
   search: SessionSearch,
   places: SessionPlaces,
 ): SessionCounted {
