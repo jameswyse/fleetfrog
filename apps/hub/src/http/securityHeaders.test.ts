@@ -116,7 +116,7 @@ describe("inlineScriptHashes", () => {
   test("hashes each inline script and skips ones loaded from a file", () => {
     const html = `<script></script><script type="module" src="/a.js"></script><script>
   x()
-</script>`;
+</script >`;
 
     assert.deepEqual(inlineScriptHashes(html), [
       scriptHash,

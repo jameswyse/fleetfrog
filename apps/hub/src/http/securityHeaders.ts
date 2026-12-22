@@ -8,7 +8,7 @@ import { requestHost } from "./serveSocket.ts";
 const hostPattern = /^[\w.:[\]-]+$/u;
 
 export function inlineScriptHashes(html: string): ReadonlyArray<string> {
-  return [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/giu)].flatMap(
+  return [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/giu)].flatMap(
     ([, attributes = "", body = ""]) =>
       /\bsrc\s*=/iu.test(attributes)
         ? []
