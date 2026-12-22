@@ -57,8 +57,10 @@ Stop the foreground test agent with Ctrl+C. Leave the hub running. In the origin
 
 ```sh
 fleetfrog-cli history-sessions --project "$project"
-fleetfrog-cli history-usage --project "$project"
+fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
+
+The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, the hub is still counting that many sessions, so run it again. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
 
 Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted upload can appear before its first event arrives.
 
@@ -86,19 +88,17 @@ If an imported tool result contains Executor call references, the dashboard show
 
 In Projects, select Orchard and choose Browse sessions. The list opens with Orchard selected for your next search. Try a different filter, then choose Back to project. Orchard should still be open in Projects. Unfinished edits stay in memory until you leave Projects or reload the page.
 
-Under Tokens by project, choose Browse sessions for Orchard. This opens the list and leaves your search text and project selection alone. Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.
+Open a session to see its latest events. Use Previous events to go back a page or First events to skip several pages. Choose Back to sessions to keep your place in the list. To browse across projects, select All projects, leave Exact text blank and choose Browse sessions.
 
 Search for `Result_50%/end.ts` with Orchard selected. Search matches the exact case and punctuation. Open the match and choose View tool call at event 5. Check the command at event 4. Choose View tool result to return to the same part of the output and read the correction below it. The dashboard counts events from one. The CLI and MCP count from zero.
 
-Go back to the matches and clear the search. Check Tokens by project. The example contributes 80 input tokens, of which 20 were cached. Of the 40 output tokens, 10 were for reasoning. Filtering the results leaves those totals unchanged. A project can have reliable input and output totals while some sessions omit cached or reasoning counts. FleetFrog shows each known subtotal and how many sessions lack that breakdown. Incomplete imports and unresolved observations can leave the counts short.
-
-Expand Tokens by model under Orchard. The `example` model should have 80 input and 40 output tokens. Check the same row in `projects[].byModel` from `history-usage` in the CLI and MCP. These rows divide the project total. If the records cannot identify the model, look for Model unknown on the dashboard or `null` in the `model` field. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
+Open Usage and add `?from=2026-12-19&to=2026-12-21` to the address, because the example session has fixed dates. Orchard should show 120 tokens. Choose Orchard to see its models, then use Back to return to every project. Hover over the chart to read one day, or select it and use the arrow keys. View adds columns for input, cache reads, cache writes, output and reasoning.
 
 ## Correct a session's project
 
 Create a second project called Lantern. It doesn't need a linked checkout. Open the example session in Orchard and expand Move session. Choose Move to Lantern, check the project names and IDs, then confirm. The machine can be offline.
 
-Choose Back to sessions or Back to matches. The session should disappear from the Orchard results. Check that Lantern now has the 80 input and 40 output tokens. Search Lantern for `Result_50%/end.ts` and open the same result. The session should still show that its folder matches Orchard.
+Choose Back to sessions or Back to matches. The session should disappear from the Orchard results. Check that Lantern now has the 120 tokens in Usage. Search Lantern for `Result_50%/end.ts` and open the same result. The session should still show that its folder matches Orchard.
 
 Run `fleetfrog-cli history-session --session "$session"` again. The `session.project` field now holds Lantern's ID. The `session.matchedProject` field still holds Orchard's ID. The same fields appear in MCP. Only the signed-in owner can move the session.
 
@@ -127,12 +127,12 @@ In the owner's shell, search for the tool result and open the session.
 claude_session="$(fleetfrog-cli history-search --project "$project" --text 'Mango row 42' |
   jq -er '.hits[] | select(.tool == "claude-code") | .session')"
 fleetfrog-cli history-session --session "$claude_session"
-fleetfrog-cli history-usage --project "$project"
+fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
 
 Both examples deliberately use the same original session ID. Open the Claude Code result in History. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves, deletions and recovery. Using the original Claude Code ID here would select the Codex session.
 
-The Claude Code session adds 25 input and 7 output tokens. The `swift` model accounts for 22 input and 5 output tokens. The `heron` advisor accounts for the rest. With both examples in Orchard, check for 105 input and 47 output tokens. Restart the agent. The totals should stay the same.
+The Claude Code session adds 32 tokens. The `swift` model accounts for 27 of them and the `heron` advisor for the other 5. With both examples in Orchard, check for 152 tokens in Usage. Restart the agent. The total should stay the same.
 
 ## Stop access or erase a session
 
