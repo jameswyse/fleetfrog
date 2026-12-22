@@ -43,6 +43,7 @@ export const sessionLineage = Effect.gen(function* () {
     new.claude_collector := null;
     new.subagent := null;
     new.parent := null;
+    new.fork_seen_at := null;
     new.sender := null;
     new.started_by := null;
     new.responded_at := null;

@@ -15,6 +15,7 @@ export function Dialog<M, R>(
     open: boolean;
     onClose: M;
     dismissible?: boolean;
+    returnFocus?: boolean;
     placement?: "centre" | "side";
     content: View.Children<M, R>;
   },
@@ -47,7 +48,7 @@ export function Dialog<M, R>(
 
   return KitDialog(h, {
     key: options.key,
-    props: { open: options.open, disablePointerDismissal: true },
+    props: { open: options.open, disablePointerDismissal: true, finalFocus: options.returnFocus },
     onEmit: {
       RequestedOpen: () => undefined,
       RequestedClose: () => (options.dismissible === false ? undefined : options.onClose),

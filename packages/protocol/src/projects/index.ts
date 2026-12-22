@@ -15,3 +15,4 @@ export {
 } from "./projectSnapshot.ts";
 export { VisibleMachine } from "./visibleMachine.ts";
 export { linkedFolders, locateProjects, ProjectClue } from "./locateProjects.ts";
+export { ProjectRecord, RecordInput, RecordReceipt, RecordTarget } from "./projectRecord.ts";

@@ -71,7 +71,7 @@ The hub reads references from unsuccessful calls and the error's call log. It ig
 
 ## Titles and what started a session
 
-The hub works out each session's title and starter once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. [Migration 0031](../../apps/hub/src/persistence/migrations/0031_sessionLineage.ts) marks every existing session as unread, so they get titles and starters without another upload. A title can be missing or out of date until the describer reaches it. It reads the most recently active sessions first.
+The hub works out each session's title and starter once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. [Migration 0032](../../apps/hub/src/persistence/migrations/0032_sessionLineage.ts) marks every existing session as unread, so they get titles and starters without another upload. A title can be missing or out of date until the describer reaches it. It reads the most recently active sessions first.
 
 A title is the opening of the first request, after removing the text an app or tool put in front of it. A title an agent gives its own session through an app replaces it.
 
