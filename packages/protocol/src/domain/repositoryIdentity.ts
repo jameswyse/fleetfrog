@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Effect, Option, Schema, SchemaGetter, SchemaIssue } from "effect";
 
 export const RepositoryIdentity = Schema.TaggedUnion({
   Remote: {
@@ -18,3 +18,52 @@ export function repositoryKey(identity: RepositoryIdentity): RepositoryKey {
     RootCommit: ({ sha }) => RepositoryKey.make(`root:${sha}`),
   });
 }
+
+const scpLikeRemote = /^(?:[^@/]+@)?(?<host>[^:/]+):(?!\/)(?<path>.+)$/u;
+const parseUrl = Option.liftThrowable((text: string) => new URL(text));
+const decodePath = Option.liftThrowable(decodeURIComponent);
+
+function remoteAddress(remote: string) {
+  const url = remote.includes("://") ? parseUrl(remote) : Option.none();
+
+  if (Option.isSome(url)) {
+    const { protocol, hostname, pathname } = url.value;
+
+    return protocol === "file:" || hostname === ""
+      ? Option.none()
+      : Option.map(decodePath(pathname), (path) => ({ host: hostname, path }));
+  }
+
+  const { host, path } = scpLikeRemote.exec(remote)?.groups ?? {};
+
+  return host === undefined || path === undefined ? Option.none() : Option.some({ host, path });
+}
+
+export function remoteKey(remote: string) {
+  return remoteAddress(remote.trim()).pipe(
+    Option.map(({ host, path }) => ({
+      host: host.toLowerCase(),
+      path: path
+        .replace(/\.git\/?$/u, "")
+        .replace(/^\/+|\/+$/gu, "")
+        .toLowerCase(),
+    })),
+    Option.filter(({ path }) => path !== ""),
+    Option.map((address) => repositoryKey(RepositoryIdentity.cases.Remote.make(address))),
+  );
+}
+
+export const RepositoryKeyFromRemote = Schema.String.pipe(
+  Schema.decodeTo(RepositoryKey, {
+    decode: SchemaGetter.transformEffect((remote, options) =>
+      Option.match(remoteKey(remote), {
+        onNone: () =>
+          Effect.fail(
+            new SchemaIssue.InvalidValue({ expected: "a Git remote URL" }, "[remote]", options),
+          ),
+        onSome: Effect.succeed,
+      }),
+    ),
+    encode: SchemaGetter.forbidden(() => "A repository key can't become a remote URL"),
+  }),
+);

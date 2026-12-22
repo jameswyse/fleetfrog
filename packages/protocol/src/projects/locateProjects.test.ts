@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { assert, test } from "ubqtest";
 
-import { locateProjects } from "./locateProjects.ts";
+import { locateProjects, ProjectClue } from "./locateProjects.ts";
 import { ProjectLocation } from "./projectReference.ts";
 
 import type { ProjectCopy, ProjectSnapshot } from "./projectSnapshot.ts";
@@ -39,48 +39,60 @@ const folder = {
   target: { _tag: "Folder", machineId, path: "/work/backend/CAD" },
 } as const;
 
+const jiraProject = {
+  linkId: "0b7e6a2c-6b1c-4a51-9b1f-52c1b1ad6a0e",
+  label: "Shop board",
+  revision: 1,
+  purpose: "Customer issues",
+  target: { _tag: "JiraProject", site: "example.atlassian.net", key: "SHOP" },
+} as const;
+
 const snapshot: ProjectSnapshot = {
   machines: [machineId, otherMachine].map((id) => ({ machineId: id, label: "Desktop" })),
   repositories: [],
   projects: [
     { projectId: orchard, name: "Sensors", revision: 4, references: [folder], links: [link] },
-    { projectId: greenhouse, name: "Sensors", revision: 2, references: [], links: [link] },
+    {
+      projectId: greenhouse,
+      name: "Sensors",
+      revision: 2,
+      references: [jiraProject],
+      links: [link],
+    },
   ],
 };
 
+const locate = (clue: typeof ProjectClue.Encoded, projects = snapshot) =>
+  locateProjects(projects, Schema.decodeSync(ProjectClue)(clue)).matches;
+
 test("a shared checkout keeps both projects and only the matching folder and worktree", () => {
-  const result = locateProjects(snapshot, { machineId, path: "/work/backend/CAD/parts" });
-  assert.equal(result.machine, "Desktop");
-  assert.equal(result.matches.length, 2);
-  const first = result.matches.find((match) => match.projectId === orchard);
-  const second = result.matches.find((match) => match.projectId === greenhouse);
-  assert.match(first, {
-    name: "Sensors",
-    links: [{ key: link.key, purpose: "Membership API", copies: [copy] }],
-    folders: [
-      {
-        label: "Drawings",
-        purpose: "Edit the enclosure",
-        resource: "Controller",
-        path: "/work/backend/CAD",
-      },
-    ],
-  });
-  assert.match(second, { name: "Sensors", links: [{ copies: [copy] }], folders: [] });
+  const matches = locate({ machineId, path: "/work/backend/CAD/parts" });
+  const links = [{ ...link, copies: [copy] }];
+  assert.deepEqual(matches, [
+    { projectId: orchard, name: "Sensors", links, references: [folder] },
+    { projectId: greenhouse, name: "Sensors", links, references: [] },
+  ]);
 });
 
-test("matching is exact about machine, case, spaces and path segments", () => {
-  const at = (path: string) => locateProjects(snapshot, { machineId, path }).matches;
+test("a path without a machine matches every machine that has it", () => {
+  const [match] = locate({ path: "/work/backend/CAD" });
+  assert.match(match, {
+    links: [{ copies: [{ machineId }, { machineId: otherMachine }] }],
+    references: [folder],
+  });
+});
+
+test("matching a path is exact about machine, case, spaces and path segments", () => {
+  const at = (path: string) => locate({ machineId, path });
   assert.equal(at("/work/backend").length, 2);
-  const drawings = (path: string) => at(path).find((match) => match.projectId === orchard)?.folders;
-  assert.equal(drawings("/work/backend/CAD")?.length, 1);
-  assert.deepEqual(drawings("/work/backend/CAD "), []);
+  assert.deepEqual(at("/work/backend/CAD")[0]?.references, [folder]);
+  assert.deepEqual(at("/work/backend/CAD ")[0]?.references, []);
   assert.deepEqual(at("/work"), []);
   assert.deepEqual(at("/work/Backend"), []);
   assert.deepEqual(at("/work/backend-old"), []);
-  const other = locateProjects(snapshot, { machineId: otherMachine, path: "/work/backend/CAD" });
-  assert.equal(other.matches.length, 2);
-  assert.equal(other.matches.find((match) => match.projectId === orchard)?.folders.length, 0);
+  const other = locate({ machineId: otherMachine, path: "/work/backend/CAD" });
+  assert.equal(other.length, 2);
+  assert.deepEqual(other[0]?.references, []);
 });
 
 test("a saved folder survives a removed machine and an empty inventory path matches nothing", () => {
@@ -98,15 +110,44 @@ test("a saved folder survives a removed machine and an empty inventory path matc
     ],
   };
 
-  assert.match(locateProjects(saved, { machineId, path: "/work/backend/CAD" }), {
-    machineId,
-    machine: null,
-    matches: [{ projectId: orchard, folders: [{ path: "/work/backend/CAD" }], links: [] }],
-  });
+  assert.deepEqual(locate({ machineId, path: "/work/backend/CAD" }, saved), [
+    { projectId: orchard, name: "Sensors", links: [], references: [folder] },
+  ]);
+  assert.deepEqual(locate({ machineId: otherMachine, path: "/elsewhere" }, saved), []);
+});
+
+test("a remote finds every project that links its repository, with all copies", () => {
+  const matches = locate({ remote: "git@Example.test:Backend.git" });
   assert.deepEqual(
-    locateProjects(saved, { machineId: otherMachine, path: "/elsewhere" }).matches,
-    [],
+    matches.map(({ projectId }) => projectId),
+    [orchard, greenhouse],
   );
+  assert.deepEqual(matches[0]?.links, [link]);
+  assert.deepEqual(matches[0]?.references, []);
+  assert.deepEqual(locate({ remote: "https://example.test/frontend" }), []);
+});
+
+test("a Jira issue finds the projects that reference its Jira project", () => {
+  for (const jira of ["SHOP-123", "shop-7", "SHOP"]) {
+    assert.deepEqual(locate({ jira }), [
+      { projectId: greenhouse, name: "Sensors", links: [], references: [jiraProject] },
+    ]);
+  }
+
+  assert.deepEqual(locate({ jira: "SHOPS-1" }), []);
+});
+
+test("a search takes exactly one clue", () => {
+  const accepts = (clue: typeof ProjectClue.Encoded) =>
+    Schema.decodeUnknownOption(ProjectClue)(clue)._tag === "Some";
+
+  assert(accepts({ path: "/work" }));
+  assert(!accepts({}));
+  assert(!accepts({ machineId }));
+  assert(!accepts({ path: "/work", jira: "SHOP-1" }));
+  assert(!accepts({ machineId, remote: "https://example.test/backend" }));
+  assert(!accepts({ remote: "/srv/git/backend.git" }));
+  assert(!accepts({ jira: "123" }));
 });
 
 test("location input rejects ambiguous spellings before comparing paths", () => {

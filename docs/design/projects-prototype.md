@@ -129,11 +129,22 @@ fleetfrog-cli locate --machine-id "$machine" \
   --path "$trial/machine/Projects/backend-release/src"
 ```
 
-Call `locate` through MCP with `machineId` and `path`. Each client checks the owner's project list for linked folders and checkout paths that equal or contain the supplied path on that machine. Use an absolute path with the same capitalisation and spaces. Leave out trailing slashes and `.` or `..` segments. The client keeps the query path out of hub requests. It doesn't inspect the filesystem, resolve aliases or confirm where an agent ran a command.
+Call `locate` through MCP with `machineId` and `path`. Each client checks the owner's project list for linked folders and checkout paths that equal or contain the supplied path on that machine. Leave out `machineId` to look on every machine. Use an absolute path with the same capitalisation and spaces. Leave out trailing slashes and `.` or `..` segments. The client keeps the query path out of hub requests. It doesn't inspect the filesystem, resolve aliases or confirm where an agent ran a command.
 
-Check a copy's observation time and archive status before using it. A stored folder can still match after the machine is removed. The dashboard marks it Unavailable and `locate` returns `null` for `machine`.
+Check a copy's observation time and archive status before using it. A stored folder can still match after the machine is removed. The dashboard marks it Unavailable, and its `machineId` is missing from `list`.
 
 If another project links the backend, both projects appear in `matches`, each with its own ID and purpose. To try this before importing history, remove the extra link afterwards. Use `unlink` with the second project's ID and the link's ID and revision from `read`. History approval requires a checkout linked to only one project.
+
+### Find a project by remote or Jira issue
+
+`locate` also takes a Git remote URL or a Jira key instead of a path. Give it one of the three.
+
+```sh
+fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
+fleetfrog-cli locate --jira SHOP-123
+```
+
+A remote matches every project that links its repository, whichever form the URL takes. Use the address as Git stores it, because `git remote get-url` applies any `insteadOf` rule and the agent does not. The client compares it on your computer and leaves it out of hub requests and results. A Jira issue matches projects with a reference to its Jira project. Two Jira sites can use the same key, so check the `site` of each reference returned.
 
 ### Check the project references
 
