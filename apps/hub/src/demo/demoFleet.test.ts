@@ -1,19 +1,36 @@
-import { Clock, Duration, Effect, Layer, Option, Stream } from "effect";
+import { NodeHttpServer } from "@effect/platform-node";
+import {
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Schedule,
+  Stream,
+} from "effect";
+import { HttpRouter, HttpServer } from "effect/http";
 import { assert, describe, test } from "ubqtest";
 
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
+import { AuthRoutes } from "../auth/authRoutes.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { ClientServer } from "../client/clientServer.ts";
 import { StoredServices } from "../hubServices.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { UsageCounter } from "../usage/usageCounter.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
+import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
@@ -33,11 +50,28 @@ const fastDemo = Layer.effect(Clock.Clock)(
 
 const DemoHub = DemoFleet.pipe(
   Layer.provide(fastDemo),
+  Layer.provideMerge(DemoVisitor.layer),
   Layer.provideMerge(StoredServices),
-  Layer.provide(configuredStore),
-  Layer.provide(TestDatabase),
+  Layer.provideMerge(configuredStore),
+  Layer.provideMerge(TestDatabase),
   Layer.provide(config),
 );
+
+const demoDashboard = Effect.gen(function* () {
+  const context = yield* Layer.build(
+    HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
+      Layer.provideMerge(NodeHttpServer.layerTest),
+      Layer.provide(VisitorSignedIn),
+      Layer.provideMerge(DemoHub),
+      Layer.provide(config),
+    ),
+  );
+
+  const url = HttpServer.formatAddress(Context.get(context, HttpServer.HttpServer).address);
+  yield* Context.get(context, UsageCounter).countStale;
+
+  return { url, visitor: yield* makeClient({ url, headers: {} }) };
+});
 
 const fleetWhere = (ready: (fleet: Fleet) => boolean) =>
   FleetFeed.use(({ watch }) =>
@@ -174,6 +208,61 @@ describe("DemoFleet", () => {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
         });
       }).pipe(Effect.provide(DemoHub)),
+    ),
+  );
+
+  test(
+    "a visitor without an account sees projects, sessions, usage and plan limits",
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { url, visitor } = yield* demoDashboard;
+
+        const session = yield* Effect.promise((signal) =>
+          fetch(`${url}/auth/session`, { signal }).then((response) => response.json()),
+        );
+
+        assert.match(session, { _tag: "SignedIn", user: { displayName: "Kit", role: "admin" } });
+
+        const { projects } = yield* visitor("ReadProjects", {});
+
+        assert.deepEqual(
+          projects.filter(({ links }) => links.length === 0),
+          [],
+        );
+
+        const counts = yield* visitor("SessionCounts", {});
+        const withSessions = new Set(counts?.map(({ project }) => project));
+
+        assert.deepEqual(
+          withSessions,
+          new Set([null, ...projects.map(({ projectId }) => projectId)]),
+        );
+
+        const now = yield* DateTime.now;
+
+        const { total } = yield* visitor("Usage", {
+          from: DateTime.formatIsoDateUtc(DateTime.subtract(now, { days: 60 })),
+          to: DateTime.formatIsoDateUtc(now),
+          timeZone: "UTC",
+          by: "project",
+        });
+
+        assert.greaterThan(total.cost ?? 0, 0);
+        assert.equal(total.unpriced, 0);
+
+        const limits = yield* visitor("Limits", {}).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("50 millis"),
+            until: (accounts) => accounts.length === 2,
+          }),
+          Effect.timeout("10 seconds"),
+        );
+
+        assert.deepEqual(
+          limits.map(({ tool }) => tool),
+          ["codex", "claude-code"],
+        );
+      }),
     ),
   );
 });

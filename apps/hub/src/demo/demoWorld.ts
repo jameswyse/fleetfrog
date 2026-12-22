@@ -124,6 +124,12 @@ export function uuidFrom(...parts: ReadonlyArray<string>): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+export function repositoryKeys({ remotes }: DemoWorld, keys: ReadonlyArray<string>) {
+  return keys.flatMap((key) =>
+    [...remotes.values()].flatMap((remote) => (remote.spec.key === key ? [remote.key] : [])),
+  );
+}
+
 export function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }

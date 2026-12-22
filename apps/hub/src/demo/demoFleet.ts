@@ -15,25 +15,22 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 import { demoLayout, demoMachineGroups, demoMachines, demoRepositories } from "./demoFleetData.ts";
-import { buildWorld, machineInfo } from "./demoWorld.ts";
+import { DemoVisitor } from "./demoVisitor.ts";
+import { buildWorld, machineInfo, repositoryKeys } from "./demoWorld.ts";
 import { liven } from "./liven.ts";
 import { runSimulatedAgent } from "./runSimulatedAgent.ts";
-import { seedHistory } from "./seedHistory.ts";
+import { seedActivity } from "./seedActivity.ts";
+import { seedProjects } from "./seedProjects.ts";
 import { seedReadings } from "./seedReadings.ts";
+import { seedSessions } from "./seedSessions.ts";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
-import type { DemoWorld } from "./demoWorld.ts";
 
 const quietStart = Duration.seconds(90);
 
-function repositoryKeys(world: DemoWorld, keys: ReadonlyArray<string>) {
-  return keys.flatMap((key) =>
-    [...world.remotes.values()].flatMap((remote) => (remote.spec.key === key ? [remote.key] : [])),
-  );
-}
-
 export const DemoFleet = Layer.effectDiscard(
   Effect.gen(function* () {
+    const { userId: owner } = yield* DemoVisitor;
     const machines = yield* MachineStore;
     const groups = yield* MachineGroupStore;
     const layouts = yield* RepositoryLayoutStore;
@@ -44,7 +41,7 @@ export const DemoFleet = Layer.effectDiscard(
     const worldChanged = yield* PubSub.sliding<void>(1);
 
     yield* layouts.save(
-      null,
+      owner,
       {
         sort: "name",
         groupByOwner: false,
@@ -68,7 +65,7 @@ export const DemoFleet = Layer.effectDiscard(
       const { token, tokenHash } = issueAgentToken();
 
       yield* machines.create({
-        owner: null,
+        owner,
         id: machineId,
         tokenHash,
         info: machineInfo(machine.spec, now, targetVersion),
@@ -94,7 +91,9 @@ export const DemoFleet = Layer.effectDiscard(
       });
     }
 
-    yield* seedHistory({ world, machineIds });
+    yield* seedActivity({ world, machineIds });
+    yield* seedProjects(world);
+    yield* seedSessions({ world, machineIds });
 
     yield* Effect.gen(function* () {
       const delay = yield* Random.nextBetween(40, 80);

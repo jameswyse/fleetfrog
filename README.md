@@ -23,7 +23,7 @@ pnpm install --frozen-lockfile
 pnpm demo
 ```
 
-Open the address the command prints. The demo starts on Fleet. Open **Repos** to fetch, pull and clone without changing real repositories. The demo rejects agent connections. Press Ctrl+C to stop it and discard the database.
+Open the address the command prints. The demo signs you in as Kit, an admin with five machines, and starts on Fleet. Projects, Sessions and Usage show invented work. Open **Repos** to fetch, pull and clone without changing real repositories. The demo rejects agent connections and is for your own computer, because anyone who can open it is signed in. Press Ctrl+C to stop it and discard the database.
 
 ## Run the hub
 
@@ -146,7 +146,7 @@ To inspect a machine rename, project edit or session upload, [start the local tr
 
 Ctrl+C stops each foreground process. After changing the Rust agent, rebuild it and run it again.
 
-`pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how the Repos page looks, run it yourself. It builds the dashboard, starts a demo hub and captures the page in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts).
+`pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how the Repos page looks, run it yourself. It builds the dashboard, starts a demo hub and captures the page in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts), with its projects in `demoProjectData.ts` and its conversations in `demoSessionData.ts` beside it.
 
 Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories.
 
