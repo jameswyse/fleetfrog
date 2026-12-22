@@ -4,8 +4,9 @@ import { SqlClient } from "effect/sql";
 import { SessionCounts, SessionList } from "@fleetfrog/protocol/domain/history";
 
 import { countableMatches, newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
+import { openSession } from "./openSession.ts";
 import { runSearch, matchedText } from "./searchText.ts";
-import { isoTime, sessionHeader, visibleParent } from "./sessionHeader.ts";
+import { isoTime, sessionHeader, startedCount } from "./sessionHeader.ts";
 import { visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -24,19 +25,47 @@ const recentlyActive = 5;
 const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
 const decodeCounts = Schema.decodeUnknownEffect(SessionCounts);
 
-export function listed(
+function startedDuring(
   sql: SqlClient.SqlClient,
-  reader: HistoryReader,
-  { from, to, subagents }: Pick<Counts, "from" | "to" | "subagents">,
+  { from, to }: Pick<Counts, "from" | "to">,
+  session: string,
 ) {
-  return sql.and([
-    ...(from ? [sql`s.started_at>=${from}::timestamptz`] : []),
-    ...(to ? [sql`s.started_at<${to}::timestamptz`] : []),
-    ...(subagents === false
-      ? [sql`(s.parent is null or ${visibleParent(sql, reader)} is null)`]
-      : []),
-  ]);
+  const startedAt = sql`${sql(session)}.started_at`;
+
+  return sql`${from ? sql`and ${startedAt}>=${from}::timestamptz` : sql``}
+    ${to ? sql`and ${startedAt}<${to}::timestamptz` : sql``}`;
 }
+
+const chosenSessions = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { projects, machines, tools, ...during }: Sessions,
+  session: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return sql`${yield* visibleHistory(reader, projects, session)}
+    ${startedDuring(sql, during, session)}
+    ${machines ? sql`and ${sql(session)}.machine=any(${machines}::text[])` : sql``}
+    ${tools ? sql`and ${sql(session)}.tool=any(${tools}::text[])` : sql``}`;
+});
+
+const beneath = Effect.fnUntraced(function* (reader: HistoryReader, input: Sessions) {
+  const sql = yield* SqlClient.SqlClient;
+  const { startedBy } = input;
+
+  if (startedBy === undefined) {
+    return sql``;
+  }
+
+  if (startedBy !== null) {
+    yield* openSession(reader, startedBy);
+
+    return sql`and s.starter=${startedBy}`;
+  }
+
+  return sql`and not exists(select 1 from retained_history_sessions p
+    where p.session=s.starter and ${yield* chosenSessions(reader, input, "p")})`;
+});
 
 const selectSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
@@ -45,8 +74,12 @@ const selectSessions = Effect.fnUntraced(function* (
     from,
     order,
     most,
+    counted,
     match,
-  }: Record<"columns" | "from" | "order" | "match", Statement.Fragment> & { readonly most: number },
+  }: Record<"columns" | "from" | "order" | "counted", Statement.Fragment> & {
+    readonly most: number;
+    readonly match?: Statement.Fragment;
+  },
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -54,13 +87,13 @@ const selectSessions = Effect.fnUntraced(function* (
       select ${columns} from retained_history_sessions s ${from} order by ${order} limit ${most}
     )
     select s.session,s.project,s.tool,s.machine,s.events,s.events<s.target as incomplete,
-      s.prompts,${sessionHeader(sql, reader)} ${match}
+      s.prompts,${sessionHeader(sql, reader)},${startedCount(sql, counted)} ${match ?? sql``}
     from page s order by ${order}`.pipe(Effect.flatMap(decodeList));
 });
 
 const listSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  visible: Statement.Fragment,
+  { visible, counted }: Record<"visible" | "counted", Statement.Fragment>,
   { text, before }: Sessions,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -72,6 +105,7 @@ const listSessions = Effect.fnUntraced(function* (
       from: sql`${matching} where ${visible} and ${remaining}`,
       order: newestFirst(sql),
       most: limit,
+      counted,
       match,
     });
 
@@ -106,13 +140,10 @@ const listSessions = Effect.fnUntraced(function* (
 
 export const readSessions = Effect.fnUntraced(function* (reader: HistoryReader, input: Sessions) {
   const sql = yield* SqlClient.SqlClient;
-  const { projects, machines, tools } = input;
+  const visible = sql`${yield* chosenSessions(reader, input, "s")} ${yield* beneath(reader, input)}`;
 
-  const visible = sql`${yield* visibleHistory(reader, projects)} and ${listed(sql, reader, input)}
-    ${machines ? sql`and s.machine=any(${machines}::text[])` : sql``}
-    ${tools ? sql`and s.tool=any(${tools}::text[])` : sql``}`;
-
-  const list = listSessions(reader, visible, input);
+  const counted = yield* chosenSessions(reader, input, "c");
+  const list = listSessions(reader, { visible, counted }, input);
   const found = yield* input.text ? runSearch(list) : list;
   const sessions = found.slice(0, sessionsPerPage);
   const last = sessions.at(-1);
@@ -128,14 +159,15 @@ export const readRecentSessions = Effect.fnUntraced(function* (
   { project }: HistoryRead["RecentSessions"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const visible = yield* visibleHistory(reader, [project]);
+  const input: Sessions = { projects: [project], startedBy: null };
+  const visible = yield* chosenSessions(reader, input, "s");
 
   return yield* selectSessions(reader, {
     columns: sql`s.*`,
-    from: sql`where ${visible} and ${listed(sql, reader, { subagents: false })}`,
+    from: sql`where ${visible} ${yield* beneath(reader, input)}`,
     order: sql`s.active_at desc nulls last,s.session`,
     most: recentlyActive,
-    match: sql``,
+    counted: yield* chosenSessions(reader, input, "c"),
   });
 });
 
@@ -169,7 +201,7 @@ export const readSessionCounts = Effect.fnUntraced(function* (
   input: Counts,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const visible = sql`${yield* visibleHistory(reader)} and ${listed(sql, reader, input)}`;
+  const visible = sql`${yield* visibleHistory(reader)} ${startedDuring(sql, input, "s")}`;
 
   return yield* input.text ? countMatches(visible, input.text) : countSessions(visible, sql``);
 });

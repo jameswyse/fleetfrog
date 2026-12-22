@@ -13,11 +13,12 @@ import {
 
 import { sessionCost } from "../usage/sessionCost.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
-import { isoTime, sessionHeader } from "./sessionHeader.ts";
-import { excerptLength, promptExcerpt, readTime } from "./sessionSummary.ts";
+import { openSession } from "./openSession.ts";
+import { promptBody, sessionHeader } from "./sessionHeader.ts";
+import { promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
-import { openSession, readableBy } from "./visibleHistory.ts";
+import { readableBy } from "./visibleHistory.ts";
 
 import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
@@ -26,9 +27,6 @@ import type { HistoryReader } from "./visibleHistory.ts";
 const entriesPerPage = 200;
 const maxPageBytes = 1024 * 1024;
 const summaryLength = 160;
-
-const setupOpening = "^\\s*(<|# AGENTS)";
-const promptSample = 8 * excerptLength;
 
 const summaryArguments = [
   "command",
@@ -42,12 +40,12 @@ const summaryArguments = [
   "description",
 ];
 
-const { repository, startedAt, activeAt, folder, title, reply, subagent, parent } =
+const { repository, startedAt, activeAt, folder, title, reply, subagent, startedBy } =
   SessionOutline.fields.session.fields;
 
 const decodeHeaders = Schema.decodeUnknownEffect(
   Schema.NonEmptyArray(
-    Schema.Struct({ repository, startedAt, activeAt, folder, title, reply, subagent, parent }),
+    Schema.Struct({ repository, startedAt, activeAt, folder, title, reply, subagent, startedBy }),
   ),
 );
 
@@ -55,7 +53,9 @@ const decodePrompts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ ordinal: Schema.Int, body: Schema.String })),
 );
 
-const decodeSubagents = Schema.decodeUnknownEffect(SessionOutline.fields.subagents);
+const decodeCount = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ subagents: SessionOutline.fields.subagents })]),
+);
 
 const [Message, Call, Step] = ConversationEntry.members;
 const next = ConversationPage.fields.next;
@@ -102,15 +102,14 @@ export const readOutline = Effect.fnUntraced(function* (
     Effect.flatMap(decodeHeaders),
   );
 
-  const prompts = yield* sql`select ordinal,
-      case when body ~ ${setupOpening} then body else left(body,${promptSample}::integer) end as body
+  const prompts = yield* sql`select ordinal,${promptBody(sql)} as body
     from history_events where owner=${owner} and session=${session} and prompt
     order by ordinal`.pipe(Effect.flatMap(decodePrompts));
 
-  const subagents = yield* sql`select s.session,s.title,s.prompts,
-      ${isoTime(sql, sql`s.started_at`)} as "startedAt"
-    from retained_history_sessions s where ${readableBy(sql, reader, "s")} and s.parent=${session}
-    order by s.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeSubagents));
+  const [{ subagents }] = yield* sql`select count(*)::integer as subagents
+    from retained_history_sessions s where ${readableBy(sql, reader, "s")} and s.parent=${session}`.pipe(
+    Effect.flatMap(decodeCount),
+  );
 
   const { reported, usage } = yield* sessionUsage(owner, session);
   const counted = usage.unresolved === 0;

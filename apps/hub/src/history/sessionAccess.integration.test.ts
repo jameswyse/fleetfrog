@@ -97,7 +97,8 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* restrictedMove;
-      const { client, project, middle, session } = hub;
+      const { client, project, middle, session, describer } = hub;
+      yield* describer.describeUnread;
 
       const visible = { tool: "claude-code", project } as const;
       assert.match(yield* client("Sessions", {}), {

@@ -1,16 +1,12 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { SessionPage } from "@fleetfrog/protocol/domain/history";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
-import type { SessionId } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const denied = new Denied();
-
-const decodeSessions = Schema.decodeUnknownEffect(Schema.Array(SessionPage.fields.session));
 
 export interface HistoryReader {
   readonly owner: UserId;
@@ -29,10 +25,11 @@ export function readableBy(
 export const visibleHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
   selected?: ReadonlyArray<string | null>,
+  session = "s",
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { projects } = reader;
-  const readable = readableBy(sql, reader, "s");
+  const readable = readableBy(sql, reader, session);
 
   if (!selected) {
     return readable;
@@ -45,23 +42,6 @@ export const visibleHistory = Effect.fnUntraced(function* (
     return yield* denied;
   }
 
-  return sql`${readable} and (s.project=any(${named}::text[])
-    ${unassigned ? sql`or s.project is null` : sql``})`;
-});
-
-export const openSession = Effect.fnUntraced(function* (
-  reader: HistoryReader,
-  session: typeof SessionId.Type,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const visible = yield* visibleHistory(reader);
-
-  const [header] =
-    yield* sql`select project,matched_project as "matchedProject",tool,native_session as "nativeSession",
-     coalesce(required_projects,'{}') as "requiredProjects",machine,events,events<target as incomplete
-   from retained_history_sessions s where ${visible} and s.session=${session} for share`.pipe(
-      Effect.flatMap(decodeSessions),
-    );
-
-  return header ?? (yield* denied);
+  return sql`${readable} and (${sql(session)}.project=any(${named}::text[])
+    ${unassigned ? sql`or ${sql(session)}.project is null` : sql``})`;
 });

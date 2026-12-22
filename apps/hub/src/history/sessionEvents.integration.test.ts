@@ -271,7 +271,7 @@ test(
 );
 
 const setupMessages = Effect.gen(function* () {
-  const { history, machineId, project, reader, key, position } = yield* setup;
+  const { history, machineId, project, reader, key, position, describer } = yield* setup;
   const instructions = `# AGENTS.md instructions for ${folder}\n\n<INSTRUCTIONS>\nUse pnpm.\n</INSTRUCTIONS>`;
   const redacted = `# AGENTS.md instructions for ${folder}\n\n<INSTRUCTIONS>\n[redacted]`;
   const environment = `<environment_context>\n<cwd>${folder}</cwd>\n</environment_context>`;
@@ -298,19 +298,21 @@ const setupMessages = Effect.gen(function* () {
     assert.equal(saved._tag, "Position");
   }
 
-  return { reader, project, question };
+  yield* describer.describeUnread;
+
+  return { reader, project };
 });
 
 test(
   "session previews skip Codex setup messages",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, project, question } = yield* setupMessages;
+      const { reader, project } = yield* setupMessages;
 
       const list = yield* reader.client("Sessions", { projects: [project] });
       assert.deepEqual(
         list.sessions.map((item) => item.title),
-        [question, question, question, question],
+        Array.from({ length: 4 }, () => "<environment_context> is in my history"),
       );
     }),
   ),

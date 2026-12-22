@@ -10,11 +10,13 @@ import { promptText, summarise } from "./sessionSummary.ts";
 import { setup } from "./testHistory.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export const workshop = randomUUID();
 export const helper = SubagentId.make("helper");
 
-interface RecordedSession {
+export interface RecordedSession {
+  readonly owner?: UserId;
   readonly project?: string | null;
   readonly machine?: string;
   readonly tool?: HistoryTool;
@@ -25,7 +27,7 @@ interface RecordedSession {
 }
 
 const unknown = { at: null, turn: null, model: null };
-const blank = { startedAt: null, activeAt: null, prompts: 0, title: null, reply: null };
+const blank = { startedAt: null, activeAt: null, prompts: 0, reply: null };
 const decodeEvents = Schema.decodeUnknownSync(Schema.NonEmptyArray(Event));
 
 export const sessionLibrary = Effect.gen(function* () {
@@ -50,7 +52,7 @@ export const sessionLibrary = Effect.gen(function* () {
 
     const saved = Array.map(sessions, (session) => {
       const id = SessionId.make(randomUUID());
-      const { at = null, events = [], parent = null } = session;
+      const { owner = account.owner, at = null, events = [], parent = null } = session;
 
       const all = decodeEvents(
         [{ kind: "session", body: "/pond", at }, ...events].map((event) =>
@@ -58,12 +60,12 @@ export const sessionLibrary = Effect.gen(function* () {
         ),
       );
 
-      const { startedAt, activeAt, prompts, title, reply } = summarise(blank, all);
+      const { startedAt, activeAt, prompts, reply } = summarise(blank, all);
 
       return {
         id,
         header: {
-          owner: account.owner,
+          owner,
           session: id,
           project: session.project === undefined ? project : session.project,
           machine: session.machine ?? workshop,
@@ -78,11 +80,10 @@ export const sessionLibrary = Effect.gen(function* () {
           started_at: startedAt,
           active_at: activeAt,
           prompts,
-          title,
           reply,
         },
         events: all.map((event, ordinal) => ({
-          owner: account.owner,
+          owner,
           session: id,
           ordinal,
           kind: event.kind,
@@ -103,6 +104,8 @@ export const sessionLibrary = Effect.gen(function* () {
     )) {
       yield* sql`insert into history_events ${sql.insert(rows)}`;
     }
+
+    yield* hub.describer.describeUnread;
 
     return Array.map(saved, ({ id }) => id);
   }, seed);

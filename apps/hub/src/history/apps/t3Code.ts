@@ -1,0 +1,59 @@
+import { Option, Schema } from "effect";
+
+import type { SessionApp } from "./sessionApp.ts";
+
+const agentNote =
+  /^\[T3 Code: (?:the agent in T3 thread "([^"\s]{1,200})"(?: on linked environment "[^"\n]*")? sent this message, not the user\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\]\s*/;
+
+const scheduleNote =
+  /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\]\s*/;
+
+const delegatedRole = /^Act as the [a-z_-]{1,40} sub-agent for this task\.\n\n\s*/;
+
+const ownThread: Readonly<Record<string, RegExp>> = {
+  orchestrator_capabilities:
+    /"parentThreadId":\s*"([^"\\]{1,200})",\s*"inheritedProviderInstanceId"/,
+  t3_thread_list: /"currentThreadId":\s*"([^"\\]{1,200})"/,
+  t3_thread_search: /"currentThreadId":\s*"([^"\\]{1,200})"/,
+};
+
+const updatedThread = /"threadId":\s*"([^"\\]{1,200})",\s*"action"/;
+const namesThread = /\bthreadId\b["']?\s*[:,}]/;
+const givenTitle = /\btitle["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'([^'\\\n]*)'|`([^`\\$]*)`)/;
+
+const decodeQuoted = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
+
+function readTitle(input: string) {
+  const [, quoted, ...plain] = givenTitle.exec(input) ?? [];
+
+  return quoted === undefined
+    ? (plain.find((title) => title !== undefined) ?? null)
+    : Option.getOrNull(decodeQuoted(`"${quoted}"`));
+}
+
+export const t3Code: SessionApp = {
+  server: "t3-code",
+  tools: ["orchestrator_capabilities", "t3_thread_list", "t3_thread_search", "t3_thread_update"],
+  unwrap: (prompt) => {
+    const [note = "", thread = null] = agentNote.exec(prompt) ?? [];
+    const message = prompt.slice(note.length);
+    const text = message.replace(delegatedRole, "");
+
+    if (text !== prompt) {
+      return { text, sentBy: "agent", thread };
+    }
+
+    const scheduled = prompt.replace(scheduleNote, "");
+
+    return scheduled === prompt ? null : { text: scheduled, sentBy: "person", thread: null };
+  },
+  readCall: ({ tool, input, result }) => {
+    if (tool !== "t3_thread_update") {
+      return { thread: ownThread[tool]?.exec(result)?.[1] ?? null, title: null };
+    }
+
+    return input === null || namesThread.test(input)
+      ? { thread: null, title: null }
+      : { thread: updatedThread.exec(result)?.[1] ?? null, title: readTitle(input) };
+  },
+};

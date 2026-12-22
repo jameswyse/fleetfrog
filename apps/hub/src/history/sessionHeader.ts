@@ -1,3 +1,4 @@
+import { excerptLength } from "./sessionSummary.ts";
 import { readableBy } from "./visibleHistory.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
@@ -8,13 +9,29 @@ export function isoTime(sql: SqlClient.SqlClient, time: Statement.Fragment) {
   return sql`to_char(${time} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 }
 
-export function visibleParent(sql: SqlClient.SqlClient, reader: HistoryReader) {
-  return sql`(select p.session from retained_history_sessions p
-    where p.session=s.parent and ${readableBy(sql, reader, "p")})`;
+const wrappedOpening = "^\\s*(<|# AGENTS|# Context from my IDE)";
+const promptSample = 8 * excerptLength;
+
+export function promptBody(sql: SqlClient.SqlClient) {
+  return sql`case when body ~ ${wrappedOpening} then body else left(body,${promptSample}::integer) end`;
+}
+
+export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {
+  return sql`case when s.parent is not null or s.sender is not null then (
+    select json_build_object('kind',case when s.parent is null then 'app' else 'subagent' end,
+      'session',p.session,'title',p.title)
+    from (select s.starter) known left join retained_history_sessions p
+      on p.session=known.starter and ${readableBy(sql, reader, "p")}
+  ) end as "startedBy"`;
+}
+
+export function startedCount(sql: SqlClient.SqlClient, counted: Statement.Fragment) {
+  return sql`(select count(*)::integer from retained_history_sessions c
+    where c.starter=s.session and ${counted}) as started`;
 }
 
 export function sessionHeader(sql: SqlClient.SqlClient, reader: HistoryReader) {
   return sql`${isoTime(sql, sql`s.started_at`)} as "startedAt",
     ${isoTime(sql, sql`s.active_at`)} as "activeAt",s.folder,s.title,s.reply,s.subagent,
-    ${visibleParent(sql, reader)} as parent`;
+    ${startedBy(sql, reader)}`;
 }

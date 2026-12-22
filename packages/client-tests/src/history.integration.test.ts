@@ -115,17 +115,29 @@ const mcpHistory = Effect.gen(function* () {
 });
 
 test(
-  "MCP lists the first question as the session preview",
+  "MCP titles sessions the same way wherever it names them, and lists what one started",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { query, key, machineId, project, question } = yield* mcpHistory;
-      const sessions = query("history-sessions", { project });
-      assert.match((yield* sessions).structuredContent, {
+      const { query, key, machineId, project, question, text, describer } = yield* mcpHistory;
+      yield* describer.describeUnread;
+      const described = { title: question, startedBy: null };
+
+      assert.match((yield* query("history-sessions", { project })).structuredContent, {
         sessions: [
-          { session: key.session, machine: machineId, project, folder, preview: question },
+          { session: key.session, machine: machineId, project, folder, ...described, started: 0 },
         ],
         before: null,
       });
+      assert.match((yield* query("history-search", { text })).structuredContent, {
+        hits: [{ session: key.session, ...described }],
+      });
+      assert.match((yield* query("history-session", { session: key.session })).structuredContent, {
+        session: { ...described, started: 0 },
+      });
+      assert.deepEqual(
+        (yield* query("history-sessions", { startedBy: key.session })).structuredContent,
+        { sessions: [], before: null },
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
