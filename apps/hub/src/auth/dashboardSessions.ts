@@ -15,7 +15,7 @@ import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
-export const sessionCookie = "fleetfrog_session";
+const sessionCookie = "fleetfrog_session";
 export const sessionCookieLifetime = Duration.days(400);
 const sessionLifetime = Duration.days(30);
 
@@ -38,6 +38,7 @@ interface Connection {
 export class DashboardSessions extends Context.Service<
   DashboardSessions,
   {
+    readonly cookie: string;
     readonly viewer: (
       headers: Headers.Headers,
       intent?: "write",
@@ -122,6 +123,7 @@ export class DashboardSessions extends Context.Service<
       });
 
       return {
+        cookie: sessionCookie,
         viewer: resolveViewer,
         optionalViewer: (headers) =>
           resolveViewer(headers).pipe(

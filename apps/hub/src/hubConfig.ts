@@ -49,6 +49,10 @@ export class HubConfig extends Context.Service<
         Config.withDefault("cluster" as const),
       ),
       demo: Config.Boolean("FLEETFROG_DEMO").pipe(Config.withDefault(false)),
-    }),
+    }).pipe(
+      Config.map((config) =>
+        config.demo ? { ...config, projects: "memory", authModeOverride: null } : config,
+      ),
+    ),
   );
 }

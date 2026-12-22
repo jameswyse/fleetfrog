@@ -6,6 +6,7 @@ import { ActionOutcome, ActionResult, SkipReason } from "@fleetfrog/protocol/dom
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
 
 import { ActivityStore } from "../activity/activityStore.ts";
+import { DemoVisitor } from "./demoVisitor.ts";
 import { shortSha } from "./demoWorld.ts";
 
 import type { ActionKind, ActionRequest } from "@fleetfrog/protocol/domain/action";
@@ -44,11 +45,12 @@ function fetched(repository: SimRepository) {
   return [`From ${repository.remote.originUrl ?? "origin"}`];
 }
 
-export const seedHistory = Effect.fn("seedHistory")(function* (options: {
+export const seedActivity = Effect.fn("seedActivity")(function* (options: {
   readonly world: DemoWorld;
   readonly machineIds: ReadonlyMap<DemoMachineKey, MachineId>;
 }) {
   const store = yield* ActivityStore;
+  const requestedBy = yield* DemoVisitor;
   const now = yield* DateTime.now;
   const { world, machineIds } = options;
 
@@ -87,7 +89,7 @@ export const seedHistory = Effect.fn("seedHistory")(function* (options: {
       kind: batch.kind,
       scope: batch.scope,
       requestedAt,
-      requestedBy: null,
+      requestedBy,
       runs: Arr.map(runs, ({ run, machineId, id }) => ({
         id,
         machineId,

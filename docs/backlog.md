@@ -102,9 +102,9 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Demo mode
 
-- **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode keeps settings, users and sign-in open to change, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
+- **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode signs every visitor in as the same admin, who can change settings, users and sign-in, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
 - **Visual regression tests.** Compare `pnpm screenshots` output against committed images in CI, so an unintended change to the Repos page shows up in review. Demo mode makes the page deterministic for the first 90 seconds, until the simulated fleet starts changing.
-- **More demo pages.** Capture Activity, Cleanup and a repository's panel as well as the Repos page, for the README and the website.
+- **More demo pages.** Capture Projects, a session, Usage and Activity as well as the Repos page, for the README and the website.
 
 ## Website
 
