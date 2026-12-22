@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
@@ -42,7 +43,7 @@ const hideNewerSession = Effect.fnUntraced(function* (hub: Effect.Success<typeof
 
 const datedSessions = Effect.gen(function* () {
   const hub = yield* setup;
-  const { history, machineId, project, key, position, owner, reader, rpc } = hub;
+  const { database, history, machineId, project, key, position, owner, reader, rpc } = hub;
 
   const latest = "2026-09-12T01:23:45.678Z";
   const start = line({ ...common, at: latest, kind: "session", body: folder });
@@ -59,20 +60,25 @@ const datedSessions = Effect.gen(function* () {
     body: folder,
   });
 
-  const appendSessions = (count: number, piece: string) =>
-    Effect.forEach(
-      Array.from({ length: count }, () => SessionId.make(randomUUID())),
-      (id) =>
-        Effect.gen(function* () {
-          assert.equal((yield* append(id, piece))._tag, "Position");
+  const appendCopies = Effect.fnUntraced(function* (count: number, piece: string) {
+    const session = SessionId.make(randomUUID());
+    assert.equal((yield* append(session, piece))._tag, "Position");
+    const copies = Array.from({ length: count - 1 }, () => SessionId.make(randomUUID()));
+    const sql = yield* SqlClient.SqlClient;
 
-          return id;
-        }),
-      { concurrency: 4 },
-    );
+    yield* sql`insert into history_sessions select copy.* from history_sessions s
+        cross join unnest(${copies}::uuid[]) as copied
+        cross join lateral jsonb_populate_record(s,jsonb_build_object('session',copied)) as copy
+        where s.session=${session}`;
+    yield* sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
+        select owner,copied,ordinal,kind,body,prompt,details from history_events
+        cross join unnest(${copies}::uuid[]) as copied where session=${session}`;
 
-  const ids = yield* appendSessions(50, sameDay);
-  const undated = yield* appendSessions(50, header);
+    return [session, ...copies];
+  }, Effect.provide(database));
+
+  const ids = yield* appendCopies(50, sameDay);
+  const undated = yield* appendCopies(50, header);
   const partial = SessionId.make(randomUUID());
 
   assert.equal((yield* append(partial, header.slice(0, 8)))._tag, "Position");
