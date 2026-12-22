@@ -223,9 +223,10 @@ test(
         matches: [{ projectId, links: [{ copies: [{ archived: true }] }] }],
       });
 
-      const remote = "git@example.test:backend.git";
+      const remote = "https://owner:private-token@example.test/backend.git";
       const byRemote = yield* mcp.callTool({ tool: locate, arguments: { remote } });
       assert.match(byRemote.structuredContent, { matches: [{ projectId }] });
+      assert.notContains(JSON.stringify(byRemote), "private-token");
       const twoClues = yield* mcp.callTool({ tool: locate, arguments: { remote, path } });
       assert(twoClues.isError);
 

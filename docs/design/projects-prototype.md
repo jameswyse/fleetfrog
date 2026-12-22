@@ -140,11 +140,11 @@ If another project links the backend, both projects appear in `matches`, each wi
 `locate` also takes a Git remote URL or a Jira key instead of a path. Give it one of the three.
 
 ```sh
-fleetfrog-cli locate --remote "$(git remote get-url origin)"
+fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
 fleetfrog-cli locate --jira SHOP-123
 ```
 
-A remote matches every project that links its repository, whichever form the URL takes. The client compares it on your computer and never sends or prints it. A Jira issue matches projects with a reference to its Jira project. Two Jira sites can use the same key, so check the `site` of each reference returned.
+A remote matches every project that links its repository, whichever form the URL takes. Use the address as Git stores it, because `git remote get-url` applies any `insteadOf` rule and the agent does not. The client compares it on your computer and leaves it out of hub requests and results. A Jira issue matches projects with a reference to its Jira project. Two Jira sites can use the same key, so check the `site` of each reference returned.
 
 ### Check the project references
 
