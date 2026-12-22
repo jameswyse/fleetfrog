@@ -15,6 +15,8 @@ import {
   usage,
   folder,
   counts,
+  tokens,
+  usageRead,
 } from "@fleetfrog/hub/testHistory";
 import { SessionPage } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -82,11 +84,8 @@ const recordedSession = Effect.gen(function* () {
 
   assert.equal(saved._tag, "Position");
 
-  const expected = {
-    projects: [
-      { project, sessions: 1, ...counts, byModel: [{ model: "swift", input: 40, output: 20 }] },
-    ],
-  };
+  yield* hub.usageCounter.countStale;
+  const expected = { groups: [{ id: project, sessions: 1, ...tokens }], uncounted: 0 };
 
   return { ...hub, question, text, firstPart, expected };
 });
@@ -176,10 +175,11 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { query, expected } = yield* mcpHistory;
-      const totals = query("history-usage", {});
-      assert.match((yield* query("history-usage", { project: randomUUID() })).structuredContent, {
-        projects: [],
-      });
+      const { from, to, timeZone } = usageRead;
+      const range = { from, to, timeZone };
+      const totals = query("history-usage", range);
+      const elsewhere = query("history-usage", { ...range, project: randomUUID() });
+      assert.match((yield* elsewhere).structuredContent, { groups: [] });
       assert.match((yield* totals).structuredContent, expected);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
@@ -232,11 +232,21 @@ const cliHistory = Effect.gen(function* () {
 });
 
 test(
-  "the CLI reports project usage by model",
+  "the CLI reports a month of project usage up to the last day asked for",
   liveEffect(() =>
     Effect.gen(function* () {
       const { cli, project, expected } = yield* cliHistory;
-      const output = yield* cli("history-usage", "--project", project);
+
+      const output = yield* cli(
+        "history-usage",
+        "--project",
+        project,
+        "--to",
+        "2026-07-02",
+        "--time-zone",
+        "UTC",
+      );
+
       assert.match(JSON.parse(output), expected);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

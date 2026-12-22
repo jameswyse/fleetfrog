@@ -8,6 +8,7 @@ import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { usageRead } from "../history/testHistory.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { execute, installation, installationWithMachine } from "./testInstallation.ts";
 
@@ -65,7 +66,7 @@ test(
         machines: [],
         repositories: [],
       });
-      assert.equal((yield* Effect.flip(reader("Usage", {})))._tag, "Denied");
+      assert.equal((yield* Effect.flip(reader("Usage", usageRead)))._tag, "Denied");
       assert.equal(
         (yield* Effect.flip(
           execute(reader, {
@@ -123,7 +124,7 @@ test(
         (yield* rpc(owner, { ...update, projects: "all", historyRead: true })).outcome,
         "Conflict",
       );
-      assert.equal((yield* Effect.flip(reader("Usage", {})))._tag, "Denied");
+      assert.equal((yield* Effect.flip(reader("Usage", usageRead)))._tag, "Denied");
       assert.match(yield* reader("ReadProjects", {}), { projects: [{ projectId: other }] });
       assert.equal((yield* rpc(owner, { _tag: "Revoke", revision: 2, id })).outcome, "Success");
       assert.equal((yield* Effect.flip(reader("ReadProjects", {})))._tag, "Denied");
@@ -276,17 +277,17 @@ test(
         );
 
         assert.equal(stale.outcome, "Conflict");
-        assert.equal((yield* Effect.flip(client("Usage", {})))._tag, "Denied");
+        assert.equal((yield* Effect.flip(client("Usage", usageRead)))._tag, "Denied");
         yield* sql`update history_access set quarantined=true`;
         assert.equal((yield* send(2, true)).outcome, "Denied");
         assert.equal((yield* send(2, false)).outcome, "Success");
         yield* sql`update history_access set quarantined=false`;
         assert.equal((yield* send(3, true)).outcome, "Success");
-        assert.deepEqual(yield* client("Usage", {}), []);
+        assert.match(yield* client("Usage", usageRead), { groups: [], uncounted: 0 });
 
         const [, denied] = yield* overlapWrites(
           sql`update project_grants set history_read=false,revision=revision+1 where id=${id}`,
-          Effect.flip(client("Usage", {})),
+          Effect.flip(client("Usage", usageRead)),
         );
 
         assert.equal(denied._tag, "Denied");

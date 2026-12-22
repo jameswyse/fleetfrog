@@ -13,8 +13,6 @@ import {
   focusPart,
   focusTool,
   Projects,
-  Usage,
-  refreshUsage,
   ClientGrants,
   Deletions,
   Results,
@@ -32,7 +30,7 @@ import {
   type HistoryPlace,
 } from "./historyPlace.ts";
 import { confirmation, clientAccess, deletionReceipts } from "./management.ts";
-import { action, resultCount, searchForm, searchResults, timeline, totals } from "./reader.ts";
+import { action, resultCount, searchForm, searchResults, timeline } from "./reader.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { SessionChange } from "@fleetfrog/protocol/dashboard/history";
@@ -112,16 +110,6 @@ export const HistoryView = Html.component({
         historyPlace(ctx.props.route).sources && !ctx.model.change && !ctx.model.client
           ? identity(ctx)
           : undefined,
-      onChange: checkAccess,
-    },
-    usage: {
-      query: Usage,
-      args: (ctx) => {
-        const { sources, request } = historyPlace(ctx.props.route);
-
-        return sources || request || ctx.model.purges === null ? undefined : identity(ctx);
-      },
-      dropPrevious: true,
       onChange: checkAccess,
     },
     results: {
@@ -239,8 +227,8 @@ export const HistoryView = Html.component({
     Filtered: ($, { project }) =>
       $.evolve({ picked: { project, listed: historyPlace($.props.route).listed } }),
     Searched: ($) => {
-      const { owner, route } = $.props;
-      const { text, submission, revision } = $.model;
+      const { route } = $.props;
+      const { text, submission } = $.model;
       const place = historyPlace(route);
       const project = chosenProject($.model, place);
 
@@ -249,19 +237,7 @@ export const HistoryView = Html.component({
         picked: null,
         submitted: { text, project, cursors: [] },
         saved: "",
-      }).run(
-        focusHeading,
-        refreshUsage.make({ owner, revision }),
-        ...showHistory(route, { ...place, listed: project }, "push"),
-      );
-    },
-    BrowsedProject: ($, { project }) => {
-      const { route } = $.props;
-
-      return $.evolve({ submission: $.model.submission + 1, submitted: null, saved: "" }).run(
-        focusHeading,
-        ...showHistory(route, { ...historyPlace(route), listed: project }, "push"),
-      );
+      }).run(focusHeading, ...showHistory(route, { ...place, listed: project }, "push"));
     },
     RetriedResults: ($) => $.evolve({ submission: $.model.submission + 1 }).run(focusHeading),
     Older: ($, { before }) => {
@@ -436,7 +412,7 @@ export const HistoryView = Html.component({
         : $.model,
   },
   view: (h, model) => {
-    const { projects, grants, deletions, usage, timeline: page, results } = h.queries;
+    const { projects, grants, deletions, timeline: page, results } = h.queries;
 
     const place = historyPlace(h.props.route);
     const { request, sources: manage } = place;
@@ -446,17 +422,13 @@ export const HistoryView = Html.component({
     const pageResults = value(results);
     const browsing = search && !Redacted.value(search.text);
     const events = value(page);
-    const counts = AsyncResult.isSuccess(usage) ? usage.value : null;
     const clients = value(grants);
     const blocked = model.error === "Denied";
     const title = request ? "Session details" : manage ? "Access and deletions" : "Session history";
 
     const loading =
       (model.purges === null && deletions.waiting) ||
-      [projects, grants, usage, page, results].some((query) => query.waiting);
-
-    const loadingMessage =
-      counts && usage.waiting ? "Refreshing token counts…" : "Loading history…";
+      [projects, grants, page, results].some((query) => query.waiting);
 
     function retry(message: string, onRetry: Message = Message.Refresh()) {
       return h.div
@@ -535,10 +507,6 @@ export const HistoryView = Html.component({
                   .on("click", Message.Reset())
                   .children(browsing ? "Close list" : "Clear search"),
               )),
-        counts && (counts.length > 0 || !usage.waiting)
-          ? totals(h, data, counts)
-          : AsyncResult.isFailure(usage) &&
-              retry("Couldn't load token counts. Check your connection and try again."),
       );
     }
 
@@ -575,7 +543,7 @@ export const HistoryView = Html.component({
           .class("empty:sr-only")
           .attr("role", "status")
           .children(
-            blocked ? "" : loading ? loadingMessage : model.saved,
+            blocked ? "" : loading ? "Loading history…" : model.saved,
             !blocked &&
               pageResults &&
               search &&
@@ -605,7 +573,6 @@ export const History = HistoryView.pipe(
     SaveHistory.layer,
     ReadReceipts.layer,
     Projects.layer,
-    Usage.layer,
     ClientGrants.layer,
     Deletions.layer,
     Results.layer,

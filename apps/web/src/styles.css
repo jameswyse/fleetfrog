@@ -90,6 +90,14 @@
   --logo-tile: light-dark(var(--neutral-97), var(--neutral-91));
   --bitbucket: light-dark(var(--atlassian-48), var(--atlassian-69));
 
+  --chart-1: light-dark(#2370cd, #338ced);
+  --chart-2: light-dark(#d65b20, #e76624);
+  --chart-3: light-dark(#009993, #00a89a);
+  --chart-4: light-dark(#a72773, #b53884);
+  --chart-5: light-dark(#a87a00, #b98a00);
+  --chart-6: light-dark(#7a5ae0, #9887ef);
+  --chart-rest: light-dark(#8a928a, #747d74);
+
   --project-gray: light-dark(#4b5563, #9ca3af);
   --project-red: light-dark(#dc2626, #f87171);
   --project-orange: light-dark(#ea580c, #fb923c);
@@ -165,6 +173,13 @@
   --color-clean: var(--clean);
   --color-logo-frog: var(--logo-frog);
   --color-logo-tile: var(--logo-tile);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-rest: var(--chart-rest);
 }
 
 /*

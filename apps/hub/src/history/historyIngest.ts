@@ -221,7 +221,6 @@ const restart = Effect.fnUntraced(function* (
     chain: "",
     events: 0,
     pending: 0,
-    usage_summary: null,
     started_at: null,
     active_at: null,
     prompts: 0,

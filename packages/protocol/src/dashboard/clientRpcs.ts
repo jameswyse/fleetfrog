@@ -4,7 +4,6 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { Count } from "../domain/count.ts";
 import {
   HistoryRead,
-  ProjectUsage,
   SearchResults,
   SessionList,
   SessionPage,
@@ -12,6 +11,7 @@ import {
 } from "../domain/history.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
+import { UsageRead, UsageReport } from "../domain/usage.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
@@ -197,8 +197,8 @@ export const HistoryRpcs = RpcGroup.make(
     success: SearchResults,
   }),
   Rpc.make("Usage", {
-    payload: Struct.omit(read.Usage.fields, ["_tag"]),
-    success: Schema.Array(ProjectUsage),
+    payload: UsageRead.fields,
+    success: UsageReport,
   }),
   Rpc.make("Session", { payload: session, success: SessionPage }),
   Rpc.make("Permit", {

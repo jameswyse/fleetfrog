@@ -1,0 +1,246 @@
+import { CalendarRange, ListFilter, Settings2, X } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+import { Menu } from "#/ui/Menu.ts";
+import { Select } from "#/ui/Select.ts";
+import { tokenColumns } from "@fleetfrog/protocol/domain/preferences";
+import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+
+import { describeDays, groupingLabels, groupName, tokenLabels } from "./usageLabels.ts";
+import { groupKey, UsageRange } from "./usageView.ts";
+
+import type { Renderer } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { TokenColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
+
+import type { UsageNames } from "./usageLabels.ts";
+
+const rangeLabels = {
+  today: "Today",
+  week: "Last 7 days",
+  month: "Last 30 days",
+  quarter: "Last 90 days",
+} satisfies Record<UsageRange, string>;
+
+export type FilterName = keyof UsageFilters;
+export type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
+
+const filterNames = [
+  "project",
+  "machine",
+  "model",
+  "agent",
+] as const satisfies ReadonlyArray<FilterName>;
+
+const everyLabel = {
+  project: "All projects",
+  machine: "All machines",
+  model: "All models",
+  agent: "All agents",
+} satisfies Record<FilterName, string>;
+
+const everything = "";
+const compactSelect = "max-md:[&_select]:ps-2 max-md:[&_select]:pe-6 max-md:[&>svg]:end-1 ";
+
+const toolClass = (active: boolean) =>
+  "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium max-md:px-2 " +
+  (active
+    ? "border-accent/50 bg-accent-soft text-accent-text"
+    : "border-line bg-surface hover:bg-surface-raised");
+
+function filterMenu<M>(
+  h: Html.H<M>,
+  options: {
+    readonly triggerRef: Renderer.Ref<HTMLButtonElement>;
+    readonly filters: UsageFilters;
+    readonly choices: FilterChoices;
+    readonly names: UsageNames;
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => M;
+    readonly onFilter: (name: FilterName, id: string | null | undefined) => M;
+  },
+) {
+  const { triggerRef, filters, choices, names, open, onOpenChange, onFilter } = options;
+  const active = filterNames.filter((name) => filters[name] !== undefined).length;
+
+  return Menu(h, {
+    key: "filter",
+    label: active > 0 ? `Filter, ${active} active` : "Filter",
+    open,
+    onOpenChange,
+    triggerRef,
+    triggerClass: toolClass(active > 0),
+    trigger: [Icon(h, ListFilter), h.span.class("max-md:hidden").children("Filter")],
+    content: [
+      h.div.class("grid gap-2 p-2").children(
+        filterNames.map((name) => {
+          const chosen = filters[name];
+
+          return h.label
+            .key(name)
+            .class("grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2 text-sm")
+            .children(
+              groupingLabels[name].label,
+              Select(h, {
+                tone: "soft",
+                element: h.select
+                  .value(chosen === undefined ? everything : groupKey(chosen))
+                  .on("change", ({ value }) =>
+                    onFilter(
+                      name,
+                      choices[name].find((id) => groupKey(id) === value),
+                    ),
+                  ),
+                children: [
+                  h.option.key(everything).attr("value", everything).children(everyLabel[name]),
+                  ...choices[name].map((id) =>
+                    h.option
+                      .key(groupKey(id))
+                      .attr("value", groupKey(id))
+                      .children(groupName(name, id, names)),
+                  ),
+                ],
+              }),
+            );
+        }),
+      ),
+    ],
+  });
+}
+
+export function UsageToolbar<M>(
+  h: Html.H<M>,
+  options: {
+    readonly range: UsageRange;
+    readonly days: { readonly from: string; readonly to: string } | null;
+    readonly by: UsageGrouping;
+    readonly filter: Parameters<typeof filterMenu<M>>[1];
+    readonly view: {
+      readonly columns: ReadonlyArray<TokenColumn>;
+      readonly open: boolean;
+      readonly onOpenChange: (open: boolean) => M;
+      readonly onChange: (columns: ReadonlyArray<TokenColumn>) => M;
+    };
+    readonly onRange: (range: UsageRange) => M;
+    readonly onGroup: (by: UsageGrouping) => M;
+  },
+) {
+  const { range, days, by, filter, view, onRange, onGroup } = options;
+  const { filters, names, onFilter } = filter;
+  const chips = filterNames.filter((name) => filters[name] !== undefined);
+  const chosenDays = "chosen";
+
+  return h.div.class("space-y-2").children(
+    h.div.class("flex flex-wrap items-center gap-2 max-md:gap-1").children(
+      h.span.class("relative").children(
+        Icon(
+          h,
+          CalendarRange,
+          "pointer-events-none absolute start-2.5 top-1/2 z-1 -translate-y-1/2 text-ink-muted max-md:hidden",
+        ),
+        Select(h, {
+          tone: "soft",
+          className: compactSelect + "md:[&_select]:ps-8.5",
+          element: h.select
+            .attr("aria-label", "Time range")
+            .value(days ? chosenDays : range)
+            .on("change", ({ value }) =>
+              onRange(UsageRange.literals.find((literal) => literal === value) ?? range),
+            ),
+          children: [
+            days && h.option.key(chosenDays).attr("value", chosenDays).children(describeDays(days)),
+            ...UsageRange.literals.map((literal) =>
+              h.option.key(literal).attr("value", literal).children(rangeLabels[literal]),
+            ),
+          ],
+        }),
+      ),
+      h.div
+        .attrs({ role: "group", "aria-label": "Group by" })
+        .class("flex gap-0.5 max-lg:hidden")
+        .children(
+          UsageGrouping.literals.map((grouping) =>
+            h.button
+              .key(grouping)
+              .attrs({ type: "button", "aria-pressed": grouping === by ? "true" : "false" })
+              .on("click", onGroup(grouping))
+              .class(
+                "inline-flex min-h-9 items-center gap-2 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
+              )
+              .children(Icon(h, groupingLabels[grouping].icon), groupingLabels[grouping].label),
+          ),
+        ),
+      Select(h, {
+        tone: "soft",
+        className: compactSelect + "lg:hidden",
+        element: h.select
+          .attr("aria-label", "Group by")
+          .value(by)
+          .on("change", ({ value }) =>
+            onGroup(UsageGrouping.literals.find((literal) => literal === value) ?? by),
+          ),
+        children: UsageGrouping.literals.map((grouping) =>
+          h.option.key(grouping).attr("value", grouping).children(groupingLabels[grouping].label),
+        ),
+      }),
+      h.div.class("ms-auto flex gap-2 max-md:gap-1").children(
+        filterMenu(h, filter),
+        Menu(h, {
+          key: "view",
+          label: "View options",
+          open: view.open,
+          onOpenChange: view.onOpenChange,
+          triggerClass: toolClass(false),
+          trigger: [Icon(h, Settings2), h.span.class("max-md:hidden").children("View")],
+          content: [
+            h.fieldset.children(
+              h.legend.class("px-3 pt-2 pb-1 text-xs text-ink-muted").children("Token columns"),
+              tokenColumns.map((column) =>
+                h.label
+                  .key(column)
+                  .class(
+                    "flex min-h-9 cursor-pointer items-center gap-2.5 rounded px-3 text-sm hover:bg-surface-raised",
+                  )
+                  .children(
+                    h.input
+                      .attr("type", "checkbox")
+                      .checked(view.columns.includes(column))
+                      .on("change", ({ checked }) =>
+                        view.onChange(
+                          tokenColumns.filter((other) =>
+                            other === column ? checked : view.columns.includes(other),
+                          ),
+                        ),
+                      )
+                      .class("size-4 shrink-0 accent-accent"),
+                    tokenLabels[column],
+                  ),
+              ),
+            ),
+          ],
+        }),
+      ),
+    ),
+    chips.length > 0 &&
+      h.ul
+        .attr("aria-label", "Filters")
+        .class("flex flex-wrap gap-2")
+        .children(
+          chips.map((name) => {
+            const label = groupName(name, filters[name] ?? null, names);
+
+            return h.li.key(name).children(
+              h.button
+                .attrs({ type: "button", "aria-label": `Remove ${name} filter, ${label}` })
+                .on("click", onFilter(name, undefined))
+                .class(
+                  "inline-flex min-h-8 items-center gap-2 rounded-md border border-accent/50 bg-accent-soft px-2.5 text-[0.8125rem] font-medium text-accent-text",
+                )
+                .children(Icon(h, groupingLabels[name].icon), label, Icon(h, X, "size-3.5")),
+            );
+          }),
+        ),
+  );
+}

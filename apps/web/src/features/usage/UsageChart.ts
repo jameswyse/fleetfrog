@@ -1,0 +1,262 @@
+import { Mount } from "effect/ui";
+
+import { followPointer } from "#/ui/followPointer.ts";
+
+import {
+  compactNumber,
+  describeDays,
+  describeStart,
+  groupingLabels,
+  groupName,
+  shortStart,
+  wholeNumber,
+} from "./usageLabels.ts";
+import { axisTop, chartUsage } from "./usageView.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { UsageNames } from "./usageLabels.ts";
+import type { ChartSeries, ChartSlot, UsagePeriod } from "./usageView.ts";
+
+const fills = [
+  "fill-chart-1",
+  "fill-chart-2",
+  "fill-chart-3",
+  "fill-chart-4",
+  "fill-chart-5",
+  "fill-chart-6",
+];
+
+const swatches = [
+  "bg-chart-1",
+  "bg-chart-2",
+  "bg-chart-3",
+  "bg-chart-4",
+  "bg-chart-5",
+  "bg-chart-6",
+];
+
+const axisLabels = 5;
+const widestBarShare = 0.74;
+const barSharePerSlot = 0.027;
+
+export function seriesFill(color: number | null) {
+  return (color !== null && fills[color]) || "fill-chart-rest";
+}
+
+export function seriesSwatch(color: number | null) {
+  return (color !== null && swatches[color]) || "bg-chart-rest";
+}
+
+const percentage = (part: number) => `${(part * 100).toFixed(3)}%`;
+
+function seriesName(
+  { ids }: ChartSeries,
+  { by, names }: { by: UsagePeriod["by"]; names: UsageNames },
+) {
+  const [only = null] = ids;
+
+  return ids.length === 1 ? groupName(by, only, names) : groupingLabels[by].others;
+}
+
+function bar<M>(
+  h: Html.H<M>,
+  options: {
+    readonly slot: ChartSlot;
+    readonly series: ReadonlyArray<ChartSeries>;
+    readonly index: number;
+    readonly count: number;
+    readonly top: number;
+  },
+) {
+  const { slot, series, index, count, top } = options;
+  const width = Math.min(widestBarShare, count * barSharePerSlot);
+  let below = 0;
+
+  return slot.values.map((value, position) => {
+    if (value === 0) {
+      return null;
+    }
+
+    below += value;
+
+    return h.rect
+      .key(`${slot.start}/${position}`)
+      .attrs({
+        x: percentage((index + (1 - width) / 2) / count),
+        y: percentage(1 - below / top),
+        width: percentage(width / count),
+        height: percentage(value / top),
+      })
+      .class(seriesFill(series[position]?.color ?? null) + " stroke-surface stroke-1");
+  });
+}
+
+function timeAxis<M>(h: Html.H<M>, slots: ReadonlyArray<ChartSlot>) {
+  const shown = Math.min(axisLabels, slots.length);
+
+  const labelled = Array.from({ length: shown }, (_, index) =>
+    Math.round(((index + 0.5) * slots.length) / shown - 0.5),
+  );
+
+  return h.svg
+    .attr("aria-hidden", "true")
+    .class("col-start-2 h-4 w-full overflow-visible")
+    .children(
+      labelled.map((index) =>
+        h.svgText
+          .key(String(index))
+          .attrs({
+            x: percentage((index + 0.5) / slots.length),
+            y: "12",
+            "text-anchor": "middle",
+          })
+          .class("fill-ink-muted")
+          .children(shortStart(slots[index]?.start ?? "")),
+      ),
+    );
+}
+
+export function UsageChart<M>(
+  h: Html.H<M>,
+  options: {
+    readonly period: UsagePeriod;
+    readonly names: UsageNames;
+    readonly colors: ReadonlyArray<string>;
+    readonly cursor: number | null;
+    readonly onPoint: (position: number | null) => M;
+  },
+) {
+  const { period, names, colors, cursor, onPoint } = options;
+  const { by } = period;
+  const { series, slots } = chartUsage(period, colors);
+  const top = axisTop(Math.max(...slots.map(({ total }) => total)));
+  const count = slots.length;
+  const pointed = cursor === null ? null : Math.min(count - 1, Math.floor(cursor * count));
+  const slot = pointed === null ? undefined : slots[pointed];
+
+  const amounts = series.map((_, index) =>
+    slot
+      ? (slot.values[index] ?? 0)
+      : slots.reduce((sum, { values }) => sum + (values[index] ?? 0), 0),
+  );
+
+  const label = `${period.from === period.to ? "Hourly" : "Daily"} tokens`;
+  const described = slot ?? slots.at(-1);
+
+  return h.figure
+    .attr("aria-label", label)
+    .class("flex min-w-0 flex-col gap-3")
+    .children(
+      h.div
+        .class("flex min-h-6 flex-wrap items-baseline gap-x-2.5 text-[0.9375rem]")
+        .children(
+          h.h2.class("font-semibold").children(label),
+          h.span
+            .class("text-[0.8125rem] text-ink-muted tabular-nums")
+            .children(
+              slot
+                ? `${describeStart(slot.start)} · ${wholeNumber.format(slot.total)}`
+                : describeDays(period),
+            ),
+        ),
+      h.div
+        .class(
+          "grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-2 text-xs text-ink-muted tabular-nums",
+        )
+        .children(
+          h.div
+            .attr("aria-hidden", "true")
+            .class("-my-2 flex min-w-8 flex-col justify-between text-end")
+            .children(
+              [top, top / 2, 0].map((tick) =>
+                h.span.key(String(tick)).children(compactNumber.format(tick)),
+              ),
+            ),
+          h.div
+            .class(
+              "relative h-40 touch-pan-y rounded-sm outline-offset-4 outline-accent has-[:focus-visible]:outline-2 sm:h-48",
+            )
+            .onMount(followPointer().pipe(Mount.map(onPoint)))
+            .children(
+              h.svg
+                .attr("aria-hidden", "true")
+                .class("absolute inset-0 size-full overflow-visible")
+                .children(
+                  pointed !== null &&
+                    h.rect
+                      .key("pointed")
+                      .attrs({
+                        x: percentage(pointed / count),
+                        y: "0",
+                        width: percentage(1 / count),
+                        height: "100%",
+                      })
+                      .class("fill-fill-hover"),
+                  ["0%", "50%", "100%"].map((y) =>
+                    h.line
+                      .key(y)
+                      .attrs({ x1: "0", x2: "100%", y1: y, y2: y })
+                      .class("stroke-line stroke-1"),
+                  ),
+                  slots.flatMap((item, index) => bar(h, { slot: item, series, index, count, top })),
+                ),
+              h.input
+                .attrs({
+                  type: "range",
+                  min: "0",
+                  max: String(count - 1),
+                  step: "1",
+                  "aria-label": label,
+                  "aria-valuetext":
+                    described &&
+                    [
+                      `${describeStart(described.start)}, ${wholeNumber.format(described.total)} tokens`,
+                      ...(by === "day"
+                        ? []
+                        : series.flatMap((item, index) => {
+                            const amount = described.values[index] ?? 0;
+
+                            return amount > 0
+                              ? [`${seriesName(item, { by, names })} ${wholeNumber.format(amount)}`]
+                              : [];
+                          })),
+                    ].join(", "),
+                })
+                .value(String(pointed ?? count - 1))
+                .on("focus", onPoint((count - 0.5) / count))
+                .on("blur", onPoint(null))
+                .on("input", ({ value }) => onPoint((Number(value) + 0.5) / count))
+                .class("pointer-events-none absolute inset-0 size-full opacity-0"),
+            ),
+          timeAxis(h, slots),
+        ),
+      h.div.class("min-h-23 md:min-h-17 xl:min-h-11").children(
+        by !== "day" &&
+          h.ul
+            .attr(
+              "aria-label",
+              slot ? `Tokens, ${describeStart(slot.start)}` : "Tokens in this period",
+            )
+            .class(
+              "grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8125rem] sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-x-6",
+            )
+            .children(
+              series.map((item, index) =>
+                h.li
+                  .key(item.color === null ? "rest" : String(item.color))
+                  .class("flex min-w-0 items-center gap-2")
+                  .children(
+                    h.span
+                      .attr("aria-hidden", "true")
+                      .class("size-2.5 shrink-0 rounded-xs " + seriesSwatch(item.color)),
+                    h.span.class("truncate").children(seriesName(item, { by, names })),
+                    h.span
+                      .class("ms-auto text-ink-muted tabular-nums")
+                      .children(compactNumber.format(amounts[index] ?? 0)),
+                  ),
+              ),
+            ),
+      ),
+    );
+}

@@ -22,6 +22,7 @@ import { machineGroupOrder } from "./0021_machineGroupOrder.ts";
 import { projectGroupOrder } from "./0022_projectGroupOrder.ts";
 import { addProjectsView } from "./0023_projectsView.ts";
 import { sessionCollection } from "./0024_sessionCollection.ts";
+import { usage } from "./0025_usage.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -48,4 +49,5 @@ export const migrations = {
   "0022_projectGroupOrder": projectGroupOrder,
   "0023_projectsView": addProjectsView,
   "0024_sessionCollection": sessionCollection,
+  "0025_usage": usage,
 };

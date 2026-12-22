@@ -21,12 +21,10 @@ import {
   focusPart,
   Message,
   Projects,
-  refreshUsage,
   Results,
   SaveHistory,
   ReadReceipts,
   Timeline,
-  Usage,
 } from "./historyModel.ts";
 import { HistoryRoute } from "./historyPlace.ts";
 
@@ -92,7 +90,6 @@ test("a project opens its session list and starts the next search in the same pr
   const scene = HtmlScene.start(History, projectSessions)
     .loaded("projects", projects)
     .loaded("deletions", 0)
-    .loaded("usage", [])
     .loaded("results", { sessions: [], before: null })
     .resolve(focusHeading, { found: true });
 
@@ -112,88 +109,22 @@ test("a project opens its session list and starts the next search in the same pr
   assert(scene.query(Locator.and(projectInResults, Locator.text("pump schedule"))));
 });
 
-test("model rows separate unattributed tokens from a named model and keep zero distinct from unknown", () => {
-  const totals = {
-    project,
-    byModel: [],
-    sessions: 2,
-    unknown: 0,
-    incomplete: 0,
-    unresolved: 0,
-    unknownCached: 0,
-    unknownReasoning: 0,
-    input: null,
-    output: 3,
-    cached: 0,
-    reasoning: 0,
-  };
+const listRoute = AppRoute.History({ search: { list: project } });
 
+function browseProject() {
   const scene = HtmlScene.start(History, props)
     .loaded("projects", projects)
     .loaded("deletions", 0)
-    .loaded("usage", [totals])
-    .resolve(focusHeading, { found: true });
-
-  const table = HtmlLocator.role("table", { name: /Tokens by model.*Orchard/, hidden: true });
-  assert.equal(scene.query(table), undefined);
-  scene.loaded("usage", [
-    {
-      ...totals,
-      byModel: [
-        { model: "unknown", input: null, output: 0 },
-        { model: null, input: 40, output: 3 },
-      ],
-    },
-  ]);
-
-  assert(scene.query(table));
-
-  const row = (name: RegExp) =>
-    Locator.inside(table, HtmlLocator.role("row", { name, hidden: true }));
-
-  assert(scene.query(row(/^unknown\s*Unknown\s*0$/)));
-  assert(scene.query(row(/^Model unknown\s*40\s*3$/)));
-
-  scene.loaded("usage", [{ ...totals, byModel: [{ model: "swift", input: null, output: 3 }] }]);
-  assert(scene.query(row(/^swift\s*Unknown\s*3$/)));
-  assert.equal(scene.query(Locator.text("Model unknown")), undefined);
-
-  scene.loaded("usage", [{ ...totals, input: 0, output: 0, byModel: [] }]);
-  assert.equal(scene.query(table), undefined);
-  assert.equal(scene.query(Locator.text("Model unknown")), undefined);
-});
-
-function browseFromUsage() {
-  const scene = HtmlScene.start(History, props)
-    .loaded("projects", projects)
-    .loaded("deletions", 0)
-    .loaded("usage", [
-      {
-        project,
-        byModel: [],
-        sessions: 1,
-        unknown: 0,
-        incomplete: 0,
-        unresolved: 0,
-        unknownCached: 0,
-        unknownReasoning: 0,
-        input: 12,
-        output: 5,
-        cached: 10,
-        reasoning: 3,
-      },
-    ])
     .resolve(focusHeading, { found: true })
     .change(HtmlLocator.role("combobox"), draftProject)
-    .type(field, "pump schedule")
-    .click(HtmlLocator.role("button", { name: /Browse sessions for Orchard/ }));
+    .type(field, "pump schedule");
 
-  return land(scene);
+  return settleFocus(scene.props({ ...props, route: listRoute }));
 }
 
-test("browsing from project usage keeps an unfinished search when the list closes", () => {
+test("browsing a project keeps an unfinished search when the list closes", () => {
   const scene = land(
-    browseFromUsage().loaded("results", { sessions: [], before: null }).click("Close list"),
+    browseProject().loaded("results", { sessions: [], before: null }).click("Close list"),
   );
 
   assert.equal(HtmlLocator.value(scene.get(field)), "pump schedule");
@@ -218,7 +149,7 @@ const session = {
 const row = HtmlLocator.role("button", { name: /Find the pump/ });
 
 test("losing access while browsing removes the prompt preview and the search form", () => {
-  const scene = browseFromUsage().loaded("results", { sessions: [session], before: null });
+  const scene = browseProject().loaded("results", { sessions: [session], before: null });
   assert(scene.query(row));
   scene.loadFailed("deletions", new Denied());
   assert.equal(scene.query(row), undefined);
@@ -241,7 +172,6 @@ test(
         .resolve(focusHeading, { found: true })
         .loaded("projects", projects)
         .loaded("deletions", 0)
-        .loaded("usage", [])
         .loaded("results", { sessions: [session], before: null });
       assert(scene.query(back));
       land(scene.type(field, "Unfinished question").click(row));
@@ -253,8 +183,7 @@ test(
         .click("Retry")
         .resolve(focusHeading, { found: true })
         .loaded("projects", projects)
-        .loaded("deletions", 1)
-        .loaded("usage", []);
+        .loaded("deletions", 1);
       assert.equal(HtmlLocator.value(scene.get(picker)), project);
       assert.equal(HtmlLocator.value(scene.get(field)), "");
       assert.equal(scene.query(row), undefined);
@@ -266,7 +195,7 @@ test(
 );
 
 function openLongSession() {
-  const scene = browseFromUsage().loaded("results", {
+  const scene = browseProject().loaded("results", {
     sessions: [{ ...session, events: 7, incomplete: true }],
     before: null,
   });
@@ -347,7 +276,6 @@ test(
           ClientGrants.toLayer(() => Effect.succeed([])),
           Projects.toLayer(() => Effect.succeed(projects)),
           Deletions.toLayer(() => Effect.succeed(0)),
-          Usage.toLayer(() => Effect.succeed([])),
           Results.toLayer(() => Effect.succeed({ sessions: [recording], before: null })),
           Timeline.toLayer(({ request }) =>
             Effect.gen(function* () {
@@ -598,11 +526,9 @@ test("a Claude search match opens the FleetFrog recording and identifies the ori
   const scene = HtmlScene.start(History, props)
     .loaded("projects", projects)
     .loaded("deletions", 0)
-    .loaded("usage", [])
     .resolve(focusHeading, { found: true })
     .type(field, "pump schedule")
-    .click(HtmlLocator.role("button", { name: "Search" }))
-    .resolve(refreshUsage, Component.noop);
+    .click(HtmlLocator.role("button", { name: "Search" }));
 
   land(scene)
     .loaded("results", { hits: [hit], before: null })
@@ -672,7 +598,7 @@ test("a Claude search match opens the FleetFrog recording and identifies the ori
 });
 
 test("the first reader's recovery notice survives a failed client list and retry", () => {
-  const scene = browseFromUsage()
+  const scene = browseProject()
     .loaded("results", { sessions: [], before: null })
     .click(HtmlLocator.role("button", { name: "Access and deletions" }));
 
@@ -707,7 +633,7 @@ test("an unconfirmed permission change reloads the client list without offering 
     revision: 1,
   } as const;
 
-  const scene = browseFromUsage()
+  const scene = browseProject()
     .loaded("results", { sessions: [], before: null })
     .click(HtmlLocator.role("button", { name: "Access and deletions" }));
 
@@ -764,7 +690,6 @@ test("leaving a session closes its unconfirmed deletion", () => {
   settleFocus(scene.props(props));
   assert.equal(scene.query(confirm), undefined);
 
-  scene.loaded("usage", []);
   settleFocus(scene.props(opened)).loaded("timeline", movable);
   assert(scene.query(originalTitle));
 });
@@ -798,7 +723,6 @@ test("Back shows the listed project in the picker, and Forward doesn't repeat a 
     HtmlScene.start(History, { owner: "tester", route: orchard })
       .loaded("projects", projects)
       .loaded("deletions", 0)
-      .loaded("usage", [])
       .loaded("results", empty),
   );
 
@@ -807,7 +731,6 @@ test("Back shows the listed project in the picker, and Forward doesn't repeat a 
       .change(picker, draftProject)
       .type(field, "pump schedule")
       .click(HtmlLocator.role("button", { name: "Search" }))
-      .resolve(refreshUsage, Component.noop)
       .keepPending("results"),
   ).loaded("results", { hits: [], before: null });
 
@@ -822,8 +745,6 @@ test("Back shows the listed project in the picker, and Forward doesn't repeat a 
 });
 
 const status = (text: string) => Locator.and(HtmlLocator.role("status"), Locator.text(text));
-const listRoute = AppRoute.History({ search: { list: project } });
-
 test("the notice about a moved session doesn't follow the reader to another session", () => {
   const scene = chooseDestination();
   settleFocus(scene.click(commitMove).resolve(SaveHistory, Message.Saved()))
@@ -832,12 +753,12 @@ test("the notice about a moved session doesn't follow the reader to another sess
     .loaded("timeline", movable);
   assert(scene.query(status("Session moved")));
 
-  goTo(scene, listRoute).loaded("usage", []).loaded("results", { sessions: [], before: null });
+  goTo(scene, listRoute).loaded("results", { sessions: [], before: null });
   assert.equal(scene.query(status("Session moved")), undefined);
 });
 
 test("a project picked but not submitted stays with the list it was picked on", () => {
-  const scene = browseFromUsage().loaded("results", { sessions: [], before: null });
+  const scene = browseProject().loaded("results", { sessions: [], before: null });
   assert.equal(HtmlLocator.value(scene.get(picker)), project);
 
   scene.change(picker, "");
@@ -871,7 +792,6 @@ for (const saved of [true, false]) {
         .loaded("deletions", 1)
         .loaded("deletions", 1)
         .loaded("projects", projects)
-        .loaded("usage", [])
         .loaded("results", { sessions: [], before: null });
       assert(scene.query(status(saved ? "Session deleted" : "didn't confirm")));
       assert.equal(scene.query(HtmlLocator.role("button", { name: "Delete session" })), undefined);

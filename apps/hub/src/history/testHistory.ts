@@ -10,8 +10,10 @@ import { execute, installationWithMachine } from "../client/testInstallation.ts"
 import type { Schema } from "effect";
 
 import type { HistoryOrigin, HistoryPosition } from "@fleetfrog/protocol/agent/history";
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { HistoryIngest } from "./historyIngest.ts";
 
@@ -141,9 +143,29 @@ export const counts = { input: 40, cached: 12, output: 20, reasoning: 4 };
 
 export const usage = line({
   ...common,
+  at: "2026-06-03T10:00:00Z",
   kind: "usage",
   model: "swift",
   last: counts,
   total: counts,
   request: null,
+});
+
+export const tokens = { input: 28, cacheRead: 12, cacheWrite: 0, output: 20, reasoning: 4 };
+
+export const usageRead = {
+  from: "2026-06-01",
+  to: "2026-06-30",
+  timeZone: "UTC",
+  by: "project",
+} as const;
+
+export const readTokens = Effect.fnUntraced(function* (
+  { usageCounter }: Pick<Effect.Success<typeof setup>, "usageCounter">,
+  client: Client,
+  filters: UsageFilters = {},
+) {
+  yield* usageCounter.countStale;
+
+  return (yield* client("Usage", { ...usageRead, ...filters })).groups;
 });

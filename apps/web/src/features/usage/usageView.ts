@@ -1,0 +1,182 @@
+import { Schema } from "effect";
+
+import { tokenColumns } from "@fleetfrog/protocol/domain/preferences";
+import {
+  addDays,
+  CalendarDay,
+  totalTokens,
+  UsageGrouping,
+  UsageReport,
+} from "@fleetfrog/protocol/domain/usage";
+
+import type { UsageFilters, UsageGroup } from "@fleetfrog/protocol/domain/usage";
+
+export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
+export type UsageRange = typeof UsageRange.Type;
+
+export const defaultRange = "month";
+export const defaultGrouping = "project";
+
+export const rangeDays = {
+  today: 1,
+  week: 7,
+  month: 30,
+  quarter: 90,
+} satisfies Record<UsageRange, number>;
+
+export const UsageSort = Schema.Literals(["name", "tokens", "sessions", ...tokenColumns]);
+export type UsageSort = typeof UsageSort.Type;
+
+export const UsagePeriod = Schema.Struct({
+  ...UsageReport.fields,
+  from: CalendarDay,
+  to: CalendarDay,
+  by: UsageGrouping,
+});
+export type UsagePeriod = typeof UsagePeriod.Type;
+
+type GroupId = UsageGroup["id"];
+
+export interface ChartSeries {
+  readonly color: number | null;
+  readonly ids: ReadonlyArray<GroupId>;
+}
+
+export interface ChartSlot {
+  readonly start: string;
+  readonly total: number;
+  readonly values: ReadonlyArray<number>;
+}
+
+const chartedGroups = 6;
+
+export function groupKey(id: GroupId) {
+  return id ?? "none";
+}
+
+export function assignColors(
+  held: ReadonlyArray<string>,
+  { by, groups }: Pick<UsagePeriod, "by" | "groups">,
+): ReadonlyArray<string> {
+  if (by === "day") {
+    return held;
+  }
+
+  const wanted = groups
+    .toSorted((left, right) => totalTokens(right) - totalTokens(left))
+    .slice(0, chartedGroups)
+    .map(({ id }) => groupKey(id));
+
+  const colors = [...held];
+
+  for (const key of wanted) {
+    if (colors.includes(key)) {
+      continue;
+    }
+
+    const free = colors.findIndex((other) => !wanted.includes(other));
+
+    if (colors.length < chartedGroups) {
+      colors.push(key);
+    } else {
+      colors[free] = key;
+    }
+  }
+
+  return colors;
+}
+
+function slotStarts({ from, to }: Pick<UsagePeriod, "from" | "to">) {
+  if (from === to) {
+    return Array.from({ length: 24 }, (_, hour) => `${from}T${String(hour).padStart(2, "0")}:00`);
+  }
+
+  const days = [];
+
+  for (let day = from; day <= to; day = addDays(day, 1)) {
+    days.push(day);
+  }
+
+  return days;
+}
+
+export function chartUsage(period: UsagePeriod, colors: ReadonlyArray<string>) {
+  const { by, groups, series: tokens } = period;
+  const present = new Map(groups.map(({ id }) => [groupKey(id), id]));
+
+  const charted = colors.flatMap((key, color): ChartSeries[] => {
+    const id = present.get(key);
+
+    return id === undefined ? [] : [{ color, ids: [id] }];
+  });
+
+  const rest = groups.filter(({ id }) => !colors.includes(groupKey(id))).map(({ id }) => id);
+
+  const series: ReadonlyArray<ChartSeries> =
+    by === "day"
+      ? [{ color: 0, ids: groups.map(({ id }) => id) }]
+      : rest.length > 0
+        ? [...charted, { color: null, ids: rest }]
+        : charted;
+
+  const seriesOf = new Map(series.flatMap(({ ids }, index) => ids.map((id) => [id, index])));
+
+  const slots = new Map(
+    slotStarts(period).map((start) => [start, { start, total: 0, values: series.map(() => 0) }]),
+  );
+
+  for (const { start, id, tokens: amount } of tokens) {
+    const slot = slots.get(start);
+    const index = seriesOf.get(id);
+
+    if (slot && index !== undefined) {
+      slot.total += amount;
+      slot.values[index] = (slot.values[index] ?? 0) + amount;
+    }
+  }
+
+  return { series, slots: [...slots.values()] satisfies ReadonlyArray<ChartSlot> };
+}
+
+export function axisTop(peak: number) {
+  const power = 10 ** Math.floor(Math.log10(Math.max(1, peak)));
+
+  return power * ([1, 2, 3, 4, 5, 6, 8].find((step) => step * power >= peak) ?? 10);
+}
+
+export function sortGroups(
+  groups: ReadonlyArray<UsageGroup>,
+  options: {
+    readonly sort: UsageSort;
+    readonly ascending: boolean;
+    readonly name: (id: GroupId) => string;
+  },
+) {
+  const { sort, ascending, name } = options;
+
+  const amount = (group: UsageGroup) =>
+    sort === "tokens" ? totalTokens(group) : sort === "name" ? 0 : (group[sort] ?? -1);
+
+  return groups.toSorted((left, right) => {
+    const order =
+      sort === "name" ? name(left.id).localeCompare(name(right.id)) : amount(left) - amount(right);
+
+    return ascending ? order : -order;
+  });
+}
+
+const nextGrouping = {
+  project: ["model", "machine", "day"],
+  machine: ["project", "model", "day"],
+  model: ["project", "machine", "day"],
+  agent: ["model", "project", "day"],
+  day: ["project", "model", "machine"],
+} satisfies Record<UsageGrouping, ReadonlyArray<UsageGrouping>>;
+
+export function groupingAfter(chosen: UsageGrouping, filters: UsageFilters) {
+  return (
+    nextGrouping[chosen].find(
+      (grouping) => grouping === "day" || filters[grouping] === undefined,
+    ) ?? "day"
+  );
+}

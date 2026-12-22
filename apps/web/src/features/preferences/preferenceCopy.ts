@@ -3,8 +3,10 @@ import { Option, Schema } from "effect";
 import {
   defaultFleetView,
   defaultProjectsView,
+  defaultUsageView,
   FleetView,
   ProjectsView,
+  UsageView,
 } from "@fleetfrog/protocol/domain/preferences";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
@@ -14,12 +16,16 @@ const retiredSlowProjectUpdatesKey = "fleetfrog.slowProjectUpdates";
 const blurPersonalKey = "fleetfrog.blurPersonal";
 const fleetViewKey = "fleetfrog.fleetView";
 const projectsViewKey = "fleetfrog.projectsView";
+const usageViewKey = "fleetfrog.usageView";
 const FleetViewJson = Schema.fromJsonString(FleetView);
 const ProjectsViewJson = Schema.fromJsonString(ProjectsView);
+const UsageViewJson = Schema.fromJsonString(UsageView);
 const decodeFleetView = Schema.decodeUnknownOption(FleetViewJson);
 const decodeProjectsView = Schema.decodeUnknownOption(ProjectsViewJson);
+const decodeUsageView = Schema.decodeUnknownOption(UsageViewJson);
 const encodeFleetView = Schema.encodeSync(FleetViewJson);
 const encodeProjectsView = Schema.encodeSync(ProjectsViewJson);
+const encodeUsageView = Schema.encodeSync(UsageViewJson);
 
 function readItem(key: string) {
   try {
@@ -54,14 +60,16 @@ export function loadCopy(): Preferences {
       decodeProjectsView(readItem(projectsViewKey)),
       () => defaultProjectsView,
     ),
+    usage: Option.getOrElse(decodeUsageView(readItem(usageViewKey)), () => defaultUsageView),
   } satisfies Preferences;
 }
 
-export function saveCopy({ colorScheme, blurPersonal, fleet, projects }: Preferences) {
+export function saveCopy({ colorScheme, blurPersonal, fleet, projects, usage }: Preferences) {
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
   writeItem(fleetViewKey, encodeFleetView(fleet));
   writeItem(projectsViewKey, encodeProjectsView(projects));
+  writeItem(usageViewKey, encodeUsageView(usage));
 }
 
 export function apply({ colorScheme, blurPersonal }: Preferences) {
@@ -78,6 +86,7 @@ export function apply({ colorScheme, blurPersonal }: Preferences) {
 
 export function preferenceKey(key: string | null) {
   return (
-    key === null || [colorSchemeKey, blurPersonalKey, fleetViewKey, projectsViewKey].includes(key)
+    key === null ||
+    [colorSchemeKey, blurPersonalKey, fleetViewKey, projectsViewKey, usageViewKey].includes(key)
   );
 }

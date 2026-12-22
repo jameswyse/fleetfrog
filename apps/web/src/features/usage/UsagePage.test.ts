@@ -1,0 +1,162 @@
+import { Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute } from "#/app/routes.ts";
+import { LiveFleet } from "#/rpc/Hub.ts";
+import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { testPreferences } from "../fleet/testFleet.ts";
+import { SavePreference } from "../preferences/SavePreference.ts";
+import { LiveProjects } from "../projects/projectCommands.ts";
+import { projectId, snapshot } from "../projects/testProjects.ts";
+import { ReadUsage } from "./readUsage.ts";
+import { UsageView } from "./UsagePage.ts";
+
+import type { ClientError } from "#/rpc/OwnerClient.ts";
+import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+
+import type { UsagePeriod } from "./usageView.ts";
+
+const orchard = {
+  ...snapshot,
+  projects: snapshot.projects.filter((project) => project.projectId === projectId),
+};
+
+const counts = { sessions: 2, input: 5, cacheRead: 90, cacheWrite: 0, output: 5, reasoning: null };
+const groupIds = { project: projectId, model: "swift", machine: null, agent: "codex", day: null };
+
+function report(by: UsageGrouping): UsagePeriod {
+  return {
+    from: "2026-03-30",
+    to: "2026-04-01",
+    by,
+    total: counts,
+    agents: [{ ...counts, id: "codex" }],
+    groups: [{ ...counts, id: groupIds[by] }],
+    series: [{ start: "2026-03-31", id: groupIds[by], tokens: 100 }],
+    uncounted: 0,
+  };
+}
+
+const UsageRoute = AppRoute.subset(["Usage"]);
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: UsageRoute } });
+
+const RoutedUsage = Html.component({
+  name: "RoutedUsage",
+  props: Schema.Struct({ route: UsageRoute }),
+  model: UsageRoute,
+  message: Message,
+}).make({
+  init: ($) => $.set($.props.route),
+  update: { ChangedRoute: ($, { route }) => $.set(route) },
+  subscriptions: ({ model }) => [
+    Router.subscription(UsageRoute, model, (route) => Message.ChangedRoute({ route })),
+  ],
+  view: (h, route) => UsageView(h, { props: { owner: "tester", route } }),
+});
+
+const openPage = Effect.fnUntraced(function* (
+  read: (args: {
+    readonly by: UsageGrouping;
+    readonly attempt: number;
+    readonly project?: string | null;
+  }) => Effect.Effect<UsagePeriod, ClientError>,
+) {
+  const preferences = yield* testPreferences;
+  const route = AppRoute.Usage();
+  const history = Router.memoryHistory(AppRoute.print(route));
+
+  const context = yield* Layer.build(
+    Layer.mergeAll(
+      ReadUsage.toLayer(read),
+      LiveProjects.toLayer(() => Stream.make(orchard).pipe(Stream.concat(Stream.never))),
+      LiveFleet.toLayer(() => Stream.never),
+      SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),
+      Router.memory({ routes: AppRoute, history }),
+    ),
+  );
+
+  const play = yield* HtmlPlay.make(RoutedUsage, { route }).pipe(Effect.provide(context));
+
+  return { play, history, saves: preferences.saves };
+});
+
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const column = (name: string) => HtmlLocator.role("columnheader", { name });
+
+test(
+  "choosing a project shows its models, and Back returns to every project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openPage(({ by, project }) =>
+        Effect.succeed({ ...report(by), uncounted: project === projectId ? 0 : 3 }),
+      );
+
+      yield* play.expect(Locator.text("Still counting 3 sessions.")).toExist();
+      yield* play.click(button("Show only Orchard"));
+      yield* play.expect(button("Show only swift")).toExist();
+      yield* play.expect(button("Remove project filter, Orchard")).toExist();
+      yield* play.expect(Locator.text("Still counting 3 sessions.")).toBeAbsent();
+      yield* play.expect(button(/^Filter/)).toBeFocused();
+
+      history.go(-1);
+      yield* play.expect(button("Show only Orchard")).toExist();
+      assert.equal(play.root.query(button("Remove project filter, Orchard")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a failed read says so and offers another try",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by, attempt }) =>
+        attempt === 0 ? Effect.fail(new ProjectsUnavailable()) : Effect.succeed(report(by)),
+      );
+
+      yield* play.expect(HtmlLocator.role("alert")).toExist();
+      yield* play.expect(HtmlLocator.role("table")).toBeAbsent();
+      yield* play.click(button("Try again"));
+      yield* play.expect(HtmlLocator.role("table")).toExist();
+      assert.equal(play.root.query(HtmlLocator.role("alert")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "extra token columns start hidden, and a chosen one is saved and shows what wasn't reported",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      yield* play.expect(column("Tokens")).toExist();
+      yield* play.expect(column("Reasoning")).toBeAbsent();
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
+      yield* play.expect(column("Reasoning")).toExist();
+      yield* play.expect(Locator.text("Not reported")).toExist();
+      assert.deepEqual(yield* Queue.take(saves), { usage: { columns: ["reasoning"] } });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "choosing a row while another grouping loads filters by what the row showed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by, project }) =>
+        by === "day" && project === undefined ? Effect.never : Effect.succeed(report(by)),
+      );
+
+      yield* play.click(button("Day"));
+      yield* play.click(button("Show only Orchard"));
+      yield* play.expect(button("Remove project filter, Orchard")).toExist();
+      assert(play.root.query(button("Show only swift")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

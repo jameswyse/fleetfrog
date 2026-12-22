@@ -24,6 +24,10 @@ const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
 );
 
+const Usage = Component.lazy("Usage", () =>
+  import("#/features/usage/UsagePage.ts").then((module) => module.UsagePage),
+);
+
 export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, revision: number) {
   const key = `${revision}:${AppRoute.printPath(current)}`;
 
@@ -69,6 +73,22 @@ export function page<M>(h: Html.H<M>, current: AppRoute, owner: string | null, r
     Project: projects,
     History: (route) =>
       owner === null ? null : h.div(History(h, { key, props: { owner, route } })),
+    Usage: (route) =>
+      owner === null
+        ? null
+        : Usage(h, {
+            key: `${revision}:usage`,
+            props: { owner, route },
+            fallback: (result) =>
+              h.p
+                .class("p-4")
+                .attr("role", "status")
+                .children(
+                  result._tag === "Failure"
+                    ? "Couldn't load Usage. Reload the page to try again."
+                    : "Loading usage…",
+                ),
+          }),
     Home: () => null,
     NotFound: () => h.h1("Page not found"),
     Login: () => null,
