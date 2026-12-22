@@ -186,3 +186,48 @@ test(
     }),
   ),
 );
+
+test(
+  "an identical first batch from a longer copy leaves a gap until it finishes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, reader, position } = yield* setup;
+
+      const start = {
+        ...key,
+        position,
+        target: 64,
+        pieces: [header, ...Array.from({ length: 63 }, () => call)],
+      };
+
+      const first = yield* history.append(machineId, start);
+      assert(first._tag === "Position");
+      assert.deepEqual(yield* history.append(machineId, { ...start, target: 65 }), first);
+      const read = { session: key.session, from: 45, window: { ordinal: 45, offset: 0 } };
+      const current = yield* reader.client("Session", read);
+      assert.equal(current.session.incomplete, true);
+      assert.equal(current.events.at(-1)?.ordinal, 63);
+      assert.equal(current.from, null);
+
+      assert.equal(
+        (yield* history.append(machineId, {
+          ...start,
+          position: first.position,
+          target: 65,
+          pieces: [correction],
+        }))._tag,
+        "Position",
+      );
+
+      const page = yield* reader.client("Session", read);
+      assert.equal(page.session.incomplete, false);
+      assert.equal(page.events[0]?.ordinal, 45);
+      assert.match(page.events.at(-1), {
+        ordinal: 64,
+        length: 26,
+        event: { kind: "assistant", body: "Corrected to revision two." },
+      });
+      assert.equal(page.from, null);
+    }),
+  ),
+);

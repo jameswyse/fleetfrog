@@ -1,19 +1,25 @@
-import { Context, Effect, Layer, Schedule, Schema, Semaphore } from "effect";
+import { Cause, Context, Effect, Layer, Schedule, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { lockHistory } from "../history/lockHistory.ts";
+import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
-import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
+import {
+  isStorageError,
+  logStorageFailure,
+  type StorageError,
+} from "../persistence/storageFailure.ts";
+import { isDatabaseUnavailable } from "../persistence/watchDatabase.ts";
 import { modelResponses, type ModelResponse } from "./modelResponses.ts";
 
 const decodeStale = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ owner: UserId, session: SessionId })),
 );
 
-const decodeUsage = Schema.decodeUnknownEffect(
+const decodeUsage = Schema.decodeUnknownResult(
   Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Usage) })),
 );
 
@@ -30,8 +36,8 @@ const sessionsPerRead = 100;
 const bucketMillis = 15 * 60 * 1000;
 
 function heldResponses(session: string, responses: readonly ModelResponse[]) {
-  const times = responses.map(({ at }) => (at === null ? NaN : Date.parse(at)));
-  let latest = times.find((time) => !Number.isNaN(time));
+  const times = responses.map(({ at }) => readTime(at));
+  let latest = times.find((time) => time !== null);
 
   if (latest === undefined) {
     return [];
@@ -40,13 +46,12 @@ function heldResponses(session: string, responses: readonly ModelResponse[]) {
   const held: HeldResponse[] = [];
 
   for (const [index, response] of responses.entries()) {
-    const time = times[index];
-    latest = time === undefined || Number.isNaN(time) ? latest : time;
+    latest = times[index] ?? latest;
 
     held.push({
       ...response,
       key: response.key ?? `${session}/${index}`,
-      at: new Date(latest).toISOString(),
+      at: latest,
     });
   }
 
@@ -89,13 +94,14 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
   yield* lockHistory(owner);
   yield* sql`select 1 from history_sessions where owner=${owner} and session=${session} for update`;
 
-  const reports = yield* sql`select e.details from history_events e
+  const rows = yield* sql`select e.details from history_events e
     join history_sessions s using(owner,session)
     where e.owner=${owner} and e.session=${session} and e.kind='usage' and e.ordinal<s.events
-    order by e.ordinal`.pipe(Effect.flatMap(decodeUsage));
+    order by e.ordinal`;
 
-  const { responses } = modelResponses(reports.map(({ details }) => details));
-  const held = heldResponses(session, responses);
+  const reports = decodeUsage(rows);
+  const events = reports._tag === "Failure" ? [] : reports.success.map(({ details }) => details);
+  const held = heldResponses(session, modelResponses(events).responses);
   const holdings = JSON.stringify(held.map(({ key, at, output }) => ({ key, at, output })));
 
   yield* sql`with current as (
@@ -120,6 +126,15 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
     select ${owner},${session}::uuid,key,at,output from changed join current using(key,at,output)
     on conflict(owner,key,session) do update set at=excluded.at,output=excluded.output`;
 
+  yield* sql`delete from history_usage where owner=${owner} and session=${session}`;
+
+  if (reports._tag === "Failure") {
+    yield* sql`update history_sessions set counted_chain=null
+      where owner=${owner} and session=${session} and counted_chain is not null`;
+
+    return reports.failure;
+  }
+
   const elsewhere = yield* sql`select r.key from history_responses r
     where r.owner=${owner} and r.session=${session} and exists (
       select 1 from history_responses o
@@ -130,7 +145,6 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
   const copies = new Set(elsewhere.map(({ key }) => key));
   const buckets = bucketTotals(held.filter(({ key }) => !copies.has(key)));
 
-  yield* sql`delete from history_usage where owner=${owner} and session=${session}`;
   yield* sql`insert into history_usage
       (owner,session,start,model,speed,prompt_over,
         input,cache_read,cache_write,cache_write_hour,output,reasoning)
@@ -144,6 +158,8 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   yield* sql`update history_sessions set counted_chain=chain
     where owner=${owner} and session=${session}`;
+
+  return null;
 });
 
 export class UsageCounter extends Context.Service<
@@ -156,22 +172,45 @@ export class UsageCounter extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const oneAtATime = yield* Semaphore.make(1);
 
-      const countSome = Effect.gen(function* () {
-        const stale = yield* sql`select owner,session from history_sessions
-          where counted_chain is distinct from chain limit ${sessionsPerRead}`.pipe(
-          Effect.flatMap(decodeStale),
-        );
+      const countStale = Effect.gen(function* () {
+        const failed: StaleSession[] = [];
+        let sqlFailure: StorageError | undefined;
 
-        yield* Effect.forEach(stale, (session) => sql.withTransaction(countSession(session)), {
-          discard: true,
-        });
+        for (;;) {
+          const stale = yield* sql`select owner,session from history_sessions
+            where counted_chain is distinct from chain
+              and (owner,session) not in (
+                select owner,session from jsonb_to_recordset(${JSON.stringify(failed)}::jsonb)
+                  as skipped(owner text,session uuid)
+              )
+            limit ${sessionsPerRead}`.pipe(Effect.flatMap(decodeStale));
 
-        return stale.length;
-      });
+          if (stale.length === 0) {
+            return yield* sqlFailure ?? Effect.void;
+          }
 
-      const countStale = countSome.pipe(
-        Effect.repeat({ until: (counted) => counted === 0 }),
-        Effect.asVoid,
+          for (const item of stale) {
+            const error = yield* sql
+              .withTransaction(countSession(item))
+              .pipe(Effect.catch(Effect.succeed));
+
+            if (!error) {
+              continue;
+            }
+
+            if (error._tag === "SqlError") {
+              if (isDatabaseUnavailable(error)) {
+                return yield* error;
+              }
+
+              sqlFailure = error;
+            }
+
+            failed.push(item);
+            yield* logStorageFailure(error).pipe(Effect.annotateLogs({ session: item.session }));
+          }
+        }
+      }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.withTracerEnabled(false),
         oneAtATime.withPermits(1),
@@ -180,6 +219,13 @@ export class UsageCounter extends Context.Service<
 
       yield* countStale.pipe(
         Effect.catch(logStorageFailure),
+        Effect.catchCauseIf(
+          (cause) =>
+            cause.reasons.every(
+              (reason) => Cause.isDieReason(reason) && isStorageError(reason.defect),
+            ),
+          () => Effect.logError("Usage counting failed during a database transaction."),
+        ),
         Effect.repeat(Schedule.spaced("2 seconds")),
         Effect.forkScoped,
       );

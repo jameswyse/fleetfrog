@@ -5,19 +5,19 @@ import { logStorageFailure, type StorageError } from "./storageFailure.ts";
 
 const unavailable = new Set(["53300", "55000", "57P01", "57P02", "57P03"]);
 
-function canRetry(error: StorageError) {
-  if (!SqlError.isSqlError(error)) {
-    return false;
-  }
-
+export function isDatabaseUnavailable(error: SqlError.SqlError) {
   const { cause } = error.reason;
 
   return (
-    error.isRetryable ||
+    error.reason._tag === "ConnectionError" ||
     (Predicate.hasProperty(cause, "code") &&
       Predicate.isString(cause.code) &&
       unavailable.has(cause.code))
   );
+}
+
+function canRetry(error: StorageError) {
+  return SqlError.isSqlError(error) && (error.isRetryable || isDatabaseUnavailable(error));
 }
 
 export function watchDatabase<A, R>(watch: Effect.Effect<A, StorageError, R>) {
