@@ -5,6 +5,7 @@ import { eventsPerWindow, windowSize } from "@fleetfrog/protocol/domain/history"
 
 import { projectName, visibleSpaces } from "../projects/projectLabels.ts";
 import { Message, part, toolHeading } from "./historyModel.ts";
+import { eventPage } from "./historyPlace.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -41,7 +42,11 @@ export function toolName(tool: typeof HistoryTool.Type) {
   return tool === "claude-code" ? "Claude Code" : "Codex";
 }
 
-export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
+export function searchForm(
+  h: H,
+  { text, project }: { text: Model["text"]; project: string },
+  data: ProjectSnapshot | null,
+) {
   const projects = data?.projects ?? [];
 
   return h.form
@@ -61,7 +66,7 @@ export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
             autocapitalize: "off",
             placeholder: "Result_50%/end.ts",
           })
-          .value(Redacted.value(model.text))
+          .value(Redacted.value(text))
           .on("input", ({ value }) => Message.Typed({ text: Redacted.make(value) })),
       ),
       h.label.class("min-w-0 grow basis-48 font-medium").children(
@@ -69,13 +74,13 @@ export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
         Select(h, {
           className: "mt-1",
           element: h.select
-            .value(model.project)
+            .value(project)
             .on("change", ({ value }) => Message.Filtered({ project: value })),
           children: [
             h.option.attr("value", "").children("All projects"),
-            model.project !== "" &&
-              !projects.some((p) => p.projectId === model.project) &&
-              h.option.attr("value", model.project).children(model.project),
+            project !== "" &&
+              !projects.some((p) => p.projectId === project) &&
+              h.option.attr("value", project).children(project),
             ...projects.map((p) =>
               h.option
                 .key(p.projectId)
@@ -88,7 +93,7 @@ export function searchForm(h: H, model: Model, data: ProjectSnapshot | null) {
       h.button
         .class(primary)
         .attr("type", "submit")
-        .children(Redacted.value(model.text) ? "Search" : "Browse sessions"),
+        .children(Redacted.value(text) ? "Search" : "Browse sessions"),
       h.p
         .class("w-full text-ink-muted")
         .attr("id", "history-search-hint")
@@ -269,10 +274,6 @@ function importedFrom(data: ProjectSnapshot | null, machine: string) {
   const label = data?.machines.find((m) => m.machineId === machine)?.label;
 
   return label ? `${label} · ${machine}` : machine;
-}
-
-export function eventPage(session: Request["session"], from: number) {
-  return { session, from, window: { ordinal: from, offset: 0 } };
 }
 
 function openSession(session: Request["session"], from: number | "latest") {

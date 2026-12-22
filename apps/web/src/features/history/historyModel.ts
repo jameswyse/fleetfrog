@@ -21,6 +21,7 @@ import {
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { HistoryFailure, historyFailure } from "./historyFailure.ts";
+import { HistoryRoute } from "./historyPlace.ts";
 
 import type { RpcClientError } from "effect/rpc";
 
@@ -56,12 +57,12 @@ export type Search = typeof Search.Type;
 
 export const Model = Schema.Struct({
   text: Text,
-  project: Schema.String,
-  search: Schema.NullOr(Search),
-  request: Schema.NullOr(Request),
+  picked: Schema.NullOr(
+    Schema.Struct({ project: Schema.String, listed: Schema.NullOr(Schema.String) }),
+  ),
+  submitted: Schema.NullOr(Search),
   returnTo: Schema.NullOr(ToolOrigin),
   focus: Schema.NullOr(Schema.Union([Schema.Literal("part"), Count])),
-  manage: Schema.Boolean,
   client: Schema.NullOr(Schema.Redacted(ClientTask)),
   change: Schema.NullOr(Schema.Redacted(SessionOrSourceChange)),
   saving: Schema.Boolean,
@@ -75,12 +76,10 @@ export type Model = typeof Model.Type;
 
 export const initial: Model = {
   text: Redacted.make(""),
-  project: "",
-  search: null,
-  request: null,
+  picked: null,
+  submitted: null,
   returnTo: null,
   focus: null,
-  manage: false,
   client: null,
   change: null,
   saving: false,
@@ -93,6 +92,7 @@ export const initial: Model = {
 
 export const Message = UiSchema.TaggedEnum({
   Reset: {},
+  ChangedRoute: { previous: HistoryRoute },
   Denied: {},
   Counted: { purges: Count },
   Refresh: {},

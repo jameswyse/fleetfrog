@@ -1,9 +1,12 @@
 import { Option, Predicate, Schema, SchemaGetter } from "effect";
 import { Route } from "effect/ui";
 
+import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { BodyWindow, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 const activity = {
@@ -11,6 +14,14 @@ const activity = {
   repositories: Schema.optionalKey(Schema.fromJsonString(Schema.Array(RepositoryKey))),
   outcomes: Schema.optionalKey(Schema.fromJsonString(Schema.Array(OutcomeKind))),
   batch: Schema.optionalKey(BatchId),
+};
+
+const sessions = {
+  list: Schema.optionalKey(Schema.Union([Schema.Literal("all"), ProjectId])),
+  session: Schema.optionalKey(SessionId),
+  from: Schema.optionalKey(BodyWindow.fields.ordinal),
+  event: Schema.optionalKey(BodyWindow.fields.ordinal),
+  offset: Schema.optionalKey(BodyWindow.fields.offset),
 };
 
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -46,8 +57,16 @@ export const AppRoute = Route.union({
       tab: Schema.optionalKey(Schema.Literal("about")),
     },
   }),
-  Projects: Route.make("/projects", { search: { project: Schema.optionalKey(Schema.String) } }),
-  History: Route.make("/history"),
+  Projects: Route.make("/projects", {
+    search: {
+      project: Schema.optionalKey(ProjectId),
+      view: Schema.optionalKey(Schema.Literals(["sessions", "sources"])),
+      ...sessions,
+    },
+  }),
+  History: Route.make("/history", {
+    search: { view: Schema.optionalKey(Schema.Literal("sources")), ...sessions },
+  }),
   Account: Route.make("/account"),
   Activity: Route.make("/activity", { search: activity }),
   Running: Route.make("/activity/running", { search: activity }),
@@ -67,7 +86,11 @@ export const AppRoute = Route.union({
   Pair: Route.make("/fleet/pair"),
   Machine: Route.make("/fleet/:machineId", {
     params: { machineId: MachineId },
-    search: { tab: Schema.optionalKey(MachineTab) },
+    search: {
+      tab: Schema.optionalKey(MachineTab),
+      metric: Schema.optionalKey(ReadingMetric),
+      range: Schema.optionalKey(ReadingRange),
+    },
   }),
   NotFound: Route.make("/*"),
 });

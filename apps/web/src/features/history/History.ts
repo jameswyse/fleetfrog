@@ -1,4 +1,4 @@
-import { Option, Redacted, Schema } from "effect";
+import { Equal, Option, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -24,27 +24,56 @@ import {
   ReadReceipts,
   download,
 } from "./historyModel.ts";
-import { confirmation, management, clientAccess, deletionReceipts } from "./management.ts";
 import {
-  action,
   eventPage,
-  resultCount,
-  searchForm,
-  searchResults,
-  timeline,
-  totals,
-} from "./reader.ts";
+  historyPlace,
+  HistoryRoute,
+  showHistory,
+  startingPlace,
+  type HistoryPlace,
+} from "./historyPlace.ts";
+import { confirmation, management, clientAccess, deletionReceipts } from "./management.ts";
+import { action, resultCount, searchForm, searchResults, timeline, totals } from "./reader.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
+import type { SessionOrSourceChange } from "@fleetfrog/protocol/dashboard/history";
 
-function startingModel(project: string | undefined): Model {
-  return project
-    ? { ...initial, project, search: { text: initial.text, project, cursors: [] } }
-    : initial;
+import type { Search } from "./historyModel.ts";
+
+function denied(model: Model): Model {
+  return { ...initial, revision: model.revision + 1, error: "Denied" };
 }
 
-function denied(model: Model, project: string | undefined): Model {
-  return { ...startingModel(project), revision: model.revision + 1, error: "Denied" };
+function chosenProject({ picked }: Model, { listed }: HistoryPlace) {
+  return picked?.listed === listed ? picked.project : (listed ?? "");
+}
+
+function showsChange(change: SessionOrSourceChange, { sources, request }: HistoryPlace) {
+  return "session" in change ? request?.session === change.session : sources;
+}
+
+function currentSearch({ submitted }: Model, { listed }: HistoryPlace): Search | null {
+  if (listed === null) {
+    return null;
+  }
+
+  return submitted?.project === listed
+    ? submitted
+    : { text: initial.text, project: listed, cursors: [] };
+}
+
+function showsAnotherPart(place: HistoryPlace, previous: HistoryPlace) {
+  const { request } = place;
+  const before = previous.request;
+
+  return (
+    request !== null &&
+    before !== null &&
+    "from" in request &&
+    "from" in before &&
+    request.session === before.session &&
+    request.from === before.from
+  );
 }
 
 function checkAccess(result: AsyncResult.AsyncResult<unknown, ClientError>) {
@@ -63,7 +92,7 @@ function value<A>(query: AsyncResult.AsyncResult<A, ClientError>) {
 
 export const HistoryView = Html.component({
   name: "History",
-  props: Schema.Struct({ owner: Schema.String, fromProject: Schema.optionalKey(Schema.String) }),
+  props: Schema.Struct({ owner: Schema.String, route: HistoryRoute }),
   slots: ["back"],
   model: Model,
   message: Message,
@@ -79,51 +108,62 @@ export const HistoryView = Html.component({
     },
     sources: {
       query: Sources,
-      args: (ctx) => (ctx.model.manage ? identity(ctx) : undefined),
+      args: (ctx) => (historyPlace(ctx.props.route).sources ? identity(ctx) : undefined),
       onChange: checkAccess,
     },
     projects: { query: Projects, args: identity, onChange: checkAccess },
     grants: {
       query: ClientGrants,
       args: (ctx) =>
-        ctx.model.manage && !ctx.model.change && !ctx.model.client ? identity(ctx) : undefined,
+        historyPlace(ctx.props.route).sources && !ctx.model.change && !ctx.model.client
+          ? identity(ctx)
+          : undefined,
       onChange: checkAccess,
     },
     usage: {
       query: Usage,
-      args: (ctx) =>
-        ctx.model.manage || ctx.model.request || ctx.model.purges === null
-          ? undefined
-          : identity(ctx),
+      args: (ctx) => {
+        const { sources, request } = historyPlace(ctx.props.route);
+
+        return sources || request || ctx.model.purges === null ? undefined : identity(ctx);
+      },
       dropPrevious: true,
       onChange: checkAccess,
     },
     results: {
       query: Results,
       dropPrevious: true,
-      args: (ctx) =>
-        ctx.model.search && !ctx.model.request && !ctx.model.manage && ctx.model.purges !== null
+      args: ({ model, props }) => {
+        const place = historyPlace(props.route);
+        const search = currentSearch(model, place);
+
+        return search && !place.request && !place.sources && model.purges !== null
           ? {
-              owner: ctx.props.owner,
-              revision: ctx.model.revision,
-              submission: ctx.model.submission,
-              search: ctx.model.search,
+              owner: props.owner,
+              revision: model.revision,
+              submission: model.submission,
+              search,
             }
-          : undefined,
+          : undefined;
+      },
       onChange: checkAccess,
     },
     timeline: {
       query: Timeline,
       dropPrevious: true,
-      args: (ctx) =>
-        ctx.model.request && (!ctx.model.change || Redacted.value(ctx.model.change)._tag === "Move")
+      args: (ctx) => {
+        const { model } = ctx;
+        const { request } = historyPlace(ctx.props.route);
+        const reader = identity(ctx);
+
+        return reader && request && (!model.change || Redacted.value(model.change)._tag === "Move")
           ? {
-              owner: ctx.props.owner,
-              revision: ctx.model.revision,
-              submission: ctx.model.submission,
-              request: ctx.model.request,
+              ...reader,
+              submission: model.submission,
+              request,
             }
-          : undefined,
+          : undefined;
+      },
       onChange: (result) =>
         AsyncResult.isSuccess(result) && !result.waiting
           ? Message.TimelineLoaded()
@@ -131,9 +171,41 @@ export const HistoryView = Html.component({
     },
   },
 }).make({
-  init: ($) => $.set(startingModel($.props.fromProject)).run(focusHeading),
+  init: ($) => $.set(initial).run(focusHeading),
+  onPropsChange: ({ route }, previous) =>
+    Equal.equals(historyPlace(route), historyPlace(previous.route))
+      ? undefined
+      : Message.ChangedRoute({ previous: previous.route }),
   update: {
-    Denied: ($) => $.set(denied($.model, $.props.fromProject)).run(focusHeading),
+    ChangedRoute: ($, { previous }) => {
+      const place = historyPlace($.props.route);
+      const before = historyPlace(previous);
+      const { model } = $;
+      const reopened = !Equal.equals(place.request, before.request);
+
+      const next = $.evolve({
+        ...(!model.saving && { change: null, client: null }),
+        ...(!model.change && { saved: "" }),
+        ...(model.submitted?.project !== place.listed && { submitted: null }),
+        ...(place.sources !== before.sources && { revision: model.revision + 1 }),
+        ...(reopened && { submission: model.submission + 1 }),
+        ...(reopened &&
+          (place.request === null || model.focus === null) && {
+            returnTo: null,
+            focus: place.request && "part",
+          }),
+      });
+
+      return showsAnotherPart(place, before) ? next : next.run(focusHeading);
+    },
+    Denied: ($) => {
+      const { route } = $.props;
+
+      return $.set(denied($.model)).run(
+        focusHeading,
+        ...showHistory(route, startingPlace(route), "replace"),
+      );
+    },
     Counted: ($, { purges }) => {
       const { model } = $;
 
@@ -143,7 +215,8 @@ export const HistoryView = Html.component({
 
       return $.evolve({
         purges,
-        ...(!model.manage && model.purges !== null && { revision: model.revision + 1 }),
+        ...(!historyPlace($.props.route).sources &&
+          model.purges !== null && { revision: model.revision + 1 }),
       });
     },
     Refresh: ($) =>
@@ -151,87 +224,116 @@ export const HistoryView = Html.component({
         revision: $.model.revision + 1,
         error: $.model.change ? $.model.error : null,
       }).run(focusHeading),
-    Reset: ($) =>
-      $.evolve({
-        search: null,
+    Reset: ($) => {
+      const place = historyPlace($.props.route);
+      const search = currentSearch($.model, place);
+
+      return $.evolve({
+        submitted: null,
         saved: "",
-        ...($.model.search &&
-          Redacted.value($.model.search.text) && { text: initial.text, project: "" }),
-      }).run(focusHeading),
-    Manage: ($) =>
-      $.evolve({
-        manage: !$.model.manage,
-        error: null,
-        saved: "",
-        revision: $.model.revision + 1,
-      }).run(focusHeading),
+        ...(search && Redacted.value(search.text) && { text: initial.text, picked: null }),
+      }).run(focusHeading, ...showHistory($.props.route, { ...place, listed: null }, "push"));
+    },
+    Manage: ($) => {
+      const place = historyPlace($.props.route);
+
+      return $.evolve({ error: null }).run(
+        ...showHistory($.props.route, { ...place, sources: !place.sources, request: null }, "push"),
+      );
+    },
     Typed: ($, { text }) => $.evolve({ text }),
-    Filtered: ($, { project }) => $.evolve({ project }),
-    Searched: ($) =>
-      $.evolve({
-        submission: $.model.submission + 1,
-        search: { text: $.model.text, project: $.model.project, cursors: [] },
+    Filtered: ($, { project }) =>
+      $.evolve({ picked: { project, listed: historyPlace($.props.route).listed } }),
+    Searched: ($) => {
+      const { owner, route } = $.props;
+      const { text, submission, revision } = $.model;
+      const place = historyPlace(route);
+      const project = chosenProject($.model, place);
+
+      return $.evolve({
+        submission: submission + 1,
+        picked: null,
+        submitted: { text, project, cursors: [] },
         saved: "",
-      })
-        .run(focusHeading)
-        .run(refreshUsage.make({ owner: $.props.owner, revision: $.model.revision })),
-    BrowsedProject: ($, { project }) =>
-      $.evolve({
-        submission: $.model.submission + 1,
-        search: { text: initial.text, project, cursors: [] },
-        saved: "",
-      }).run(focusHeading),
+      }).run(
+        focusHeading,
+        refreshUsage.make({ owner, revision }),
+        ...showHistory(route, { ...place, listed: project }, "push"),
+      );
+    },
+    BrowsedProject: ($, { project }) => {
+      const { route } = $.props;
+
+      return $.evolve({ submission: $.model.submission + 1, submitted: null, saved: "" }).run(
+        focusHeading,
+        ...showHistory(route, { ...historyPlace(route), listed: project }, "push"),
+      );
+    },
     RetriedResults: ($) => $.evolve({ submission: $.model.submission + 1 }).run(focusHeading),
     Older: ($, { before }) => {
-      const { search } = $.model;
+      const search = currentSearch($.model, historyPlace($.props.route));
 
       return search
-        ? $.evolve({ search: { ...search, cursors: [...search.cursors, before] } }).run(
+        ? $.evolve({ submitted: { ...search, cursors: [...search.cursors, before] } }).run(
             focusHeading,
           )
         : $.model;
     },
     Newer: ($) => {
-      const { search } = $.model;
+      const search = currentSearch($.model, historyPlace($.props.route));
 
       return search
-        ? $.evolve({ search: { ...search, cursors: search.cursors.slice(0, -1) } }).run(
+        ? $.evolve({ submitted: { ...search, cursors: search.cursors.slice(0, -1) } }).run(
             focusHeading,
           )
         : $.model;
     },
-    Opened: ($, { request }) =>
-      $.evolve({ request, returnTo: null, focus: "part" }).run(focusHeading),
+    Opened: ($, { request }) => {
+      const { route } = $.props;
+      const place = historyPlace(route);
+
+      return $.evolve({ returnTo: null, focus: "part" }).run(
+        ...showHistory(
+          route,
+          { ...place, request },
+          place.request?.session === request.session ? "replace" : "push",
+        ),
+      );
+    },
     Followed: ($, { origin, ordinal }) => {
-      const { returnTo, submission } = $.model;
+      const { route } = $.props;
+      const { returnTo } = $.model;
+      const place = historyPlace(route);
 
       const request =
         returnTo?.ordinal === ordinal && returnTo.request.session === origin.request.session
           ? returnTo.request
           : eventPage(origin.request.session, ordinal);
 
-      return $.evolve({
-        request,
-        returnTo: origin,
-        focus: ordinal,
-        submission: submission + 1,
-      }).run(focusHeading);
+      return Equal.equals(request, place.request)
+        ? $.evolve({ returnTo: origin }).run(focusTool(ordinal))
+        : $.evolve({ returnTo: origin, focus: ordinal }).run(
+            ...showHistory(route, { ...place, request }, "push"),
+          );
     },
-    PartRequested: ($, { request }) => $.evolve({ request, focus: "part" }),
+    PartRequested: ($, { request }) => {
+      const { route } = $.props;
+
+      return $.evolve({ focus: "part" }).run(
+        ...showHistory(route, { ...historyPlace(route), request }, "replace"),
+      );
+    },
     TimelineLoaded: ($) =>
       $.model.focus !== null
         ? $.evolve({ focus: null }).run(
             $.model.focus === "part" ? focusPart : focusTool($.model.focus),
           )
         : $.model,
-    Returned: ($) =>
-      $.evolve({
-        request: null,
-        returnTo: null,
-        focus: null,
-        saved: "",
-        submission: $.model.submission + 1,
-      }).run(focusHeading),
+    Returned: ($) => {
+      const { route } = $.props;
+
+      return $.run(...showHistory(route, { ...historyPlace(route), request: null }, "push"));
+    },
     OpenedClient: ($, { task }) => $.evolve({ client: task, error: null, saved: "" }),
     ClosedClient: ($, { notice }) =>
       $.model.client
@@ -240,13 +342,19 @@ export const HistoryView = Html.component({
           )
         : $.model,
     Proposed: ($, { change }) => $.evolve({ change, error: null, saved: "" }).run(focusHeading),
-    Cancelled: ($) =>
-      $.evolve({
-        change: null,
+    Cancelled: ($) => {
+      const { route } = $.props;
+      const { error, revision } = $.model;
+      const place = historyPlace(route);
+      const next = error ? { ...place, listed: null, request: null } : place;
+
+      return $.evolve({
+        ...(Equal.equals(next, place) && { change: null }),
+        ...(error && { submitted: null }),
         error: null,
-        revision: $.model.revision + 1,
-        ...($.model.error && { request: null, returnTo: null, search: null }),
-      }).run(focusHeading),
+        revision: revision + 1,
+      }).run(focusHeading, ...showHistory(route, next, "replace"));
+    },
     Confirmed: ($) => {
       const { change, saving } = $.model;
 
@@ -257,65 +365,72 @@ export const HistoryView = Html.component({
           );
     },
     Failed: ($, { reason }) => {
+      const { route } = $.props;
       const { change, revision } = $.model;
 
       if (reason === "Denied") {
-        return $.set(denied($.model, $.props.fromProject)).run(focusHeading);
+        return $.set(denied($.model)).run(
+          focusHeading,
+          ...showHistory(route, startingPlace(route), "replace"),
+        );
       }
 
       if (!change) {
         return $.model;
       }
 
-      const operation = Redacted.value(change)._tag;
+      const refused = Redacted.value(change);
 
-      if (operation === "Move") {
-        return $.evolve({
-          saving: false,
-          change: null,
-          saved:
-            reason === "Conflict"
+      if (refused._tag !== "Move" && showsChange(refused, historyPlace(route))) {
+        return $.evolve({ saving: false, error: reason });
+      }
+
+      return $.evolve({
+        saving: false,
+        change: null,
+        saved:
+          refused._tag !== "Move"
+            ? "The hub didn't confirm your last change. Check the session or source before trying again."
+            : reason === "Conflict"
               ? "The session changed elsewhere. Check its current project before moving it again."
               : "The hub didn't confirm the move. Check the session's current project before trying again.",
-          revision: revision + 1,
-        }).run(focusHeading);
-      }
-
-      return $.evolve({ saving: false, error: reason });
+        revision: revision + 1,
+      }).run(focusHeading);
     },
     Saved: ($) => {
+      const { route } = $.props;
       const { change, revision } = $.model;
+      const place = historyPlace(route);
 
       if (!change) {
         return $.model;
       }
 
-      const operation = Redacted.value(change)._tag;
+      const applied = Redacted.value(change);
 
       const saved = {
         Approve: "Source approved. Preview the import on the paired machine.",
         Stop: "Imports stopped.",
         Move: "Session moved with its token counts.",
         Purge: "Session deleted.",
-      }[operation];
+      }[applied._tag];
+
+      const next =
+        applied._tag === "Purge" && showsChange(applied, place)
+          ? { sources: true, listed: null, request: null }
+          : place;
 
       return $.evolve({
         saving: false,
         saved,
-        change: null,
+        ...(Equal.equals(next, place) && { change: null }),
         revision: revision + 1,
-        ...(operation === "Purge" && {
-          search: null,
-          request: null,
-          returnTo: null,
-          manage: true,
-        }),
-      }).run(focusHeading);
+      }).run(focusHeading, ...showHistory(route, next, "replace"));
     },
     RequestedDownload: ($) =>
       $.evolve({ error: null, saved: "" }).run(ReadReceipts.make({ owner: $.props.owner })),
     ReceivedReceipts: ($, { receipts }) => {
-      if (!$.model.manage || $.model.change || $.model.client) {
+      if (!historyPlace($.props.route).sources || $.model.change || $.model.client) {
         return $.model;
       }
 
@@ -324,14 +439,17 @@ export const HistoryView = Html.component({
         : $.run(download.make({ receipts }));
     },
     DownloadFailed: ($) =>
-      $.model.manage && !$.model.change && !$.model.client
+      historyPlace($.props.route).sources && !$.model.change && !$.model.client
         ? $.evolve({ error: "Unavailable" })
         : $.model,
   },
   view: (h, model) => {
     const { sources, projects, grants, deletions, usage, timeline: page, results } = h.queries;
 
-    const { request, search, change, manage } = model;
+    const place = historyPlace(h.props.route);
+    const { request, sources: manage } = place;
+    const { change } = model;
+    const search = currentSearch(model, place);
     const data = value(projects);
     const list = value(sources);
     const pageResults = value(results);
@@ -420,7 +538,7 @@ export const HistoryView = Html.component({
       }
 
       return h.div.class("space-y-4").children(
-        searchForm(h, model, data),
+        searchForm(h, { text: model.text, project: chosenProject(model, place) }, data),
         search &&
           (pageResults
             ? searchResults(h, data, search, pageResults)
@@ -458,7 +576,7 @@ export const HistoryView = Html.component({
           !change &&
             !model.client &&
             h.div.class("flex flex-wrap gap-1").children(
-              h.props.fromProject && !manage && !request && h.slots.back,
+              h.props.route._tag === "Projects" && !manage && !request && h.slots.back,
               !blocked &&
                 (request
                   ? h.button

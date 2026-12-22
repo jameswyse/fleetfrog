@@ -13,7 +13,7 @@ import {
   primary,
   locked,
   editing as editingProject,
-  type Model,
+  type ShownModel,
   type Snapshot,
 } from "./directoryModel.ts";
 import { GroupList } from "./GroupList.ts";
@@ -78,7 +78,7 @@ function firstProject(h: Html.H<Message>) {
 
 export function projectPanel(
   h: Html.H<Message>,
-  model: Model,
+  model: ShownModel,
   project: Project | undefined,
   snapshot: Snapshot,
   children: Children,

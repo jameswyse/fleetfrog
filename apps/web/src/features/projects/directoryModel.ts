@@ -11,6 +11,7 @@ import {
 } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectSnapshot, ProjectCommand, ProjectReceipt } from "@fleetfrog/protocol/projects";
 
+import { ProjectsRoute } from "./projectSelection.ts";
 import { Draft } from "./referenceDraft.ts";
 
 export const Snapshot = Schema.Struct({ ...ProjectSnapshot.fields, directory: ProjectDirectory });
@@ -96,8 +97,8 @@ export const Submission = UiSchema.TaggedEnum({
 });
 
 export const Model = Schema.Struct({
-  projectId: Schema.NullOr(Schema.String),
-  screen: Schema.Literals(["Projects", "History", "Returning"]),
+  target: Schema.NullOr(Schema.String),
+  returning: Schema.Boolean,
   visit: Schema.Int,
   page: Page,
   edit: Edit,
@@ -110,9 +111,11 @@ export const Model = Schema.Struct({
   ),
 });
 export type Model = typeof Model.Type;
+export type ShownModel = Model & { readonly projectId: string | null };
 
 export const Message = UiSchema.TaggedEnum({
   Received: {},
+  ChangedRoute: { previous: ProjectsRoute },
   OpenedHistory: {},
   ClosedHistory: {},
   ToggledManagement: {},
@@ -136,6 +139,7 @@ export const EditorEvents = UiSchema.TaggedEnum({
 export const editorProps = { snapshot: Schema.NullOr(Snapshot), blocked: Schema.Boolean };
 
 export const closed = {
+  target: null,
   page: Page.Browse(),
   pending: null,
   edit: Edit.Idle(),

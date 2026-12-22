@@ -27,6 +27,21 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] Projects shows the project in the URL after Back, Forward and a reload",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await createProject(screen, "Garden");
+    await browser.back();
+    await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await browser.reload();
+    await expect(screen.getByRole("heading", { name: "Orchard" })).toBeVisible();
+    await browser.forward();
+    await expect(screen.getByRole("heading", { name: "Garden" })).toBeVisible();
+  },
+);
+
+testOwner(
   "[deterministic] Projects saves a rename, group and icon and deletes the project",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/settings/groups`);

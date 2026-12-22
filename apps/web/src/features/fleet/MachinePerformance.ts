@@ -1,9 +1,10 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { TriangleAlert } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -14,19 +15,21 @@ import { Gauge } from "./Gauge.ts";
 import { ReadMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { pointNear, readingMetrics, readingSeries } from "./readingSeries.ts";
+import { pointNear, ReadingMetric, readingMetrics, readingSeries } from "./readingSeries.ts";
 import { describeReadingAmount, formatDiskSize, formatLoad, percent } from "./systemFormat.ts";
 
 import type { MachineHistory } from "./machineHistory.ts";
-import type { ReadingMetric } from "./readingSeries.ts";
 
 const Message = UiSchema.TaggedEnum({
-  ChoseMetric: { metric: Schema.Literals(readingMetrics) },
+  ChoseMetric: { metric: ReadingMetric },
   ChoseRange: { range: ReadingRange },
   Pointed: { position: Schema.NullOr(Schema.Number) },
   Retried: {},
 });
 type Message = typeof Message.Type;
+
+const defaultMetric = "cpu";
+const defaultRange = "hour";
 
 const rangeLabels = [
   ["hour", "1 h", "Last hour"],
@@ -165,10 +168,8 @@ function missingHistory(h: Html.H<Message>, machine: Machine, failed: boolean) {
 
 export const MachinePerformance = Html.component({
   name: "MachinePerformance",
-  props: Schema.Struct({ machine: Machine }),
+  props: Schema.Struct({ route: AppRoute.subset(["Machine"]), machine: Machine }),
   model: Schema.Struct({
-    metric: Schema.Literals(readingMetrics),
-    range: ReadingRange,
     cursor: Schema.NullOr(Schema.Number),
     attempt: Schema.Int,
   }),
@@ -177,27 +178,38 @@ export const MachinePerformance = Html.component({
   queries: {
     history: {
       query: ReadMachineHistory,
-      args: ({ props: { machine }, model: { range, attempt } }) =>
+      args: ({ props: { machine, route }, model: { attempt } }) =>
         machine.usage === null
           ? undefined
           : {
               machineId: machine.id,
-              range,
+              range: route.search.range ?? defaultRange,
               attempt,
             },
     },
   },
 })
   .make({
-    init: () => ({ metric: "cpu", range: "hour", cursor: null, attempt: 0 }),
+    init: () => ({ cursor: null, attempt: 0 }),
     update: {
-      ChoseMetric: ($, { metric }) => $.evolve({ metric }),
-      ChoseRange: ($, { range }) => $.evolve({ range, cursor: null }),
+      ChoseMetric: ($, { metric }) =>
+        $.run(
+          Router.patchSearch(AppRoute, $.props.route, {
+            metric: metric === defaultMetric ? undefined : metric,
+          }).pipe(Command.asNoop),
+        ),
+      ChoseRange: ($, { range }) =>
+        $.evolve({ cursor: null }).run(
+          Router.patchSearch(AppRoute, $.props.route, {
+            range: range === defaultRange ? undefined : range,
+          }).pipe(Command.asNoop),
+        ),
       Pointed: ($, { position }) => $.evolve({ cursor: position }),
       Retried: ($) => $.evolve({ attempt: $.model.attempt + 1 }),
     },
-    view: (h, { metric, range, cursor }) => {
-      const { machine } = h.props;
+    view: (h, { cursor }) => {
+      const { machine, route } = h.props;
+      const { metric = defaultMetric, range = defaultRange } = route.search;
       const result = h.queries.history;
       const history = AsyncResult.isSuccess(result) ? result.value : null;
       const label = readingLabels[metric];
