@@ -93,7 +93,7 @@ export const MachinePage = Html.component({
         );
     }
 
-    const { tab } = route.search;
+    const { tab, ...charted } = route.search;
     const described = describeMachine(fleet, machine);
     const requestRemoval = Message.RequestedRemoval({ machine });
 
@@ -169,7 +169,7 @@ export const MachinePage = Html.component({
                 .attrs({
                   href: AppRoute.Machine.href({
                     params: { machineId },
-                    search: name === undefined ? {} : { tab: name },
+                    search: name === undefined ? charted : { ...charted, tab: name },
                   }),
                   "aria-current": tab === name ? "page" : undefined,
                 })
