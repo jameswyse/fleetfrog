@@ -12,6 +12,7 @@ export function SearchBox<M>(
     label: string;
     placeholder: string;
     value: string;
+    maxLength?: number | undefined;
     className: string;
     onSearch: (query: string) => M;
     onClear: M;
@@ -30,6 +31,7 @@ export function SearchBox<M>(
         "aria-label": options.label,
         "aria-keyshortcuts": "/",
         placeholder: options.placeholder,
+        maxlength: options.maxLength?.toString(),
       })
       .value(options.value)
       .on("input", ({ value }) => options.onSearch(value))

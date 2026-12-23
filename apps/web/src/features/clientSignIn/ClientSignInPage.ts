@@ -348,37 +348,33 @@ export const ClientSignInPage = Html.component({
         });
       };
 
-      return h.main
-        .class(
-          "flex h-dvh flex-col items-center overflow-y-auto px-4 py-10 [scrollbar-gutter:stable] sm:pt-[12dvh]",
-        )
-        .children(
-          h.div.class("w-full max-w-md").children(
-            FrogMark(h, "mx-auto h-auto w-20"),
-            h.h1
-              .ref(heading)
-              .attr("tabindex", "-1")
-              .class("mt-4 text-center text-2xl font-semibold tracking-tight outline-none")
-              .children("Connect a client"),
-            h.div
-              .class(
-                "mt-6 rounded-2xl border border-line bg-surface p-5 text-sm wrap-anywhere sm:p-6",
-              )
-              .children(
-                h.p
-                  .attr("role", "status")
-                  .class(checking ? "text-ink-muted" : "sr-only")
-                  .children(
-                    AsyncResult.match(review, {
-                      onInitial: () => (checking ? "Checking this request…" : ""),
-                      onFailure: () => "The request check failed.",
-                      onSuccess: () => "Request checked.",
-                    }),
-                  ),
-                content(),
-              ),
-          ),
-        );
+      return h.main.class("flex min-h-dvh flex-col items-center px-4 py-10 sm:pt-[12dvh]").children(
+        h.div.class("w-full max-w-md").children(
+          FrogMark(h, "mx-auto h-auto w-20"),
+          h.h1
+            .ref(heading)
+            .attr("tabindex", "-1")
+            .class("mt-4 text-center text-2xl font-semibold tracking-tight outline-none")
+            .children("Connect a client"),
+          h.div
+            .class(
+              "mt-6 rounded-2xl border border-line bg-surface p-5 text-sm wrap-anywhere sm:p-6",
+            )
+            .children(
+              h.p
+                .attr("role", "status")
+                .class(checking ? "text-ink-muted" : "sr-only")
+                .children(
+                  AsyncResult.match(review, {
+                    onInitial: () => (checking ? "Checking this request…" : ""),
+                    onFailure: () => "The request check failed.",
+                    onSuccess: () => "Request checked.",
+                  }),
+                ),
+              content(),
+            ),
+        ),
+      );
     },
   })
   .pipe(Component.provide([ReviewSignIn.layer, ApproveSignIn.layer]));

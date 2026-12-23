@@ -3,6 +3,7 @@ import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
 import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
+import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
@@ -16,6 +17,8 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
+import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 
 const activity = {
   machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
@@ -57,6 +60,9 @@ const orNone = <Value extends string>(value: Schema.Codec<Value, string>) =>
     ),
     value,
   ]);
+
+const shownFile = { file: Schema.optionalKey(FilePath) };
+const { item, version } = LibraryRead.Item.fields;
 
 const failure = Schema.optionalKey(Schema.String);
 
@@ -107,6 +113,21 @@ export const AppRoute = Route.union({
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
     },
+  }),
+  Library: Route.make("/library", {
+    search: {
+      type: Schema.optionalKey(LibraryType),
+      projects: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(ProjectId)))),
+      machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
+      period: Schema.optionalKey(SessionPeriod),
+      from: Schema.optionalKey(CalendarDay),
+      to: Schema.optionalKey(CalendarDay),
+    },
+  }),
+  LibraryItem: Route.make("/library/:item", { params: { item }, search: shownFile }),
+  LibraryVersion: Route.make("/library/:item/versions/:version", {
+    params: { item, version: Schema.requiredKey(version) },
+    search: shownFile,
   }),
   Usage: Route.make("/usage", {
     search: {
@@ -183,6 +204,9 @@ export const titles = {
   History: "Sessions",
   Sessions: "Sessions",
   Session: "Session",
+  Library: "Library",
+  LibraryItem: "Library item",
+  LibraryVersion: "Library item",
   Usage: "Usage",
   Projects: "Projects",
   Project: "Project",

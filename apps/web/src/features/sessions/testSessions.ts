@@ -7,12 +7,17 @@ import {
   ClientRpcs,
   CurrentCaller,
   Denied,
+  HistoryRpcs,
+  LibraryRpcs,
+  ProjectRpcs,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { usageCosting } from "../usage/testUsage.ts";
+
+import type { Rpc, RpcGroup } from "effect/rpc";
 
 import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type {
@@ -152,7 +157,26 @@ function outline(session: ListedSession): SessionOutline {
 
 const unexpected = () => Effect.die("Unexpected request");
 
-export const testSessionHub = Effect.gen(function* () {
+export const noLibrary = {
+  LibraryItems: unexpected,
+  LibraryCounts: unexpected,
+  LibraryItem: unexpected,
+  LibraryNeighbours: unexpected,
+  LibraryStatus: unexpected,
+  StartLibrarySave: unexpected,
+  CancelLibrarySave: unexpected,
+  EditLibraryItem: unexpected,
+  SaveLibraryPreview: unexpected,
+  LibraryTrash: unexpected,
+  TrashFromLibrary: unexpected,
+  RestoreToLibrary: unexpected,
+  EraseFromLibrary: unexpected,
+  MissingLibraryFiles: unexpected,
+};
+
+export const makeTestHub = Effect.fnUntraced(function* (
+  library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
+) {
   const records: ProjectRecord[] = [];
   const grants: ClientGrant[] = [];
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
@@ -216,8 +240,8 @@ export const testSessionHub = Effect.gen(function* () {
     return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
   });
 
-  const handlers = ClientRpcs.toLayer(
-    ClientRpcs.of({
+  const handlers = ProjectRpcs.merge(HistoryRpcs).toLayer(
+    ProjectRpcs.merge(HistoryRpcs).of({
       ReadProjects: () => Effect.succeed(snapshot),
       ReadRecords: () => Effect.succeed(records),
       Record: unexpected,
@@ -250,20 +274,6 @@ export const testSessionHub = Effect.gen(function* () {
           denied ? Effect.fail(new Denied()) : Ref.get(usage),
         ),
       ),
-      LibraryItems: unexpected,
-      LibraryCounts: unexpected,
-      LibraryItem: unexpected,
-      LibraryNeighbours: unexpected,
-      LibraryStatus: unexpected,
-      StartLibrarySave: unexpected,
-      CancelLibrarySave: unexpected,
-      EditLibraryItem: unexpected,
-      SaveLibraryPreview: unexpected,
-      LibraryTrash: unexpected,
-      TrashFromLibrary: unexpected,
-      RestoreToLibrary: unexpected,
-      EraseFromLibrary: unexpected,
-      MissingLibraryFiles: unexpected,
       PlanLimits: unexpected,
       Limits: unexpected,
       Session: unexpected,
@@ -386,7 +396,7 @@ export const testSessionHub = Effect.gen(function* () {
   );
 
   const client = yield* RpcTest.makeClient(ClientRpcs, { flatten: true }).pipe(
-    Effect.provide([handlers, authentication]),
+    Effect.provide([handlers, library, authentication]),
   );
 
   const request: OwnerConnection["request"] = (call) =>
@@ -430,3 +440,5 @@ export const testSessionHub = Effect.gen(function* () {
     ),
   };
 });
+
+export const testSessionHub = makeTestHub(LibraryRpcs.toLayer(noLibrary));

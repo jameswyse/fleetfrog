@@ -1,5 +1,7 @@
 import { Effect, Schema, Struct } from "effect";
 
+import { LibrarySort } from "../library/libraryItem.ts";
+
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
 
@@ -66,6 +68,24 @@ export const defaultSessionsView: SessionsView = {
   hiddenColumns: ["active"],
 };
 
+export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;
+export type LibraryColumn = (typeof libraryColumns)[number];
+
+export const LibraryView = Schema.Struct({
+  layout: Schema.Literals(["list", "grid"]),
+  sort: LibrarySort,
+  compact: Schema.Boolean,
+  hiddenColumns: Schema.Array(Schema.Literals(libraryColumns)),
+});
+export type LibraryView = typeof LibraryView.Type;
+
+export const defaultLibraryView: LibraryView = {
+  layout: "list",
+  sort: { by: "saved", descending: true },
+  compact: false,
+  hiddenColumns: ["size"],
+};
+
 export const usageColumns = [
   "input",
   "cacheRead",
@@ -85,12 +105,14 @@ const preferences = {
   fleet: FleetView,
   projects: ProjectsView,
   sessions: SessionsView,
+  library: LibraryView,
   usage: UsageView,
 };
 
 export const Preferences = Schema.Struct({
   ...preferences,
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
+  library: LibraryView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultLibraryView))),
   usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
 });
 export type Preferences = typeof Preferences.Type;
@@ -106,5 +128,6 @@ export const defaultPreferences: Preferences = {
   fleet: defaultFleetView,
   projects: defaultProjectsView,
   sessions: defaultSessionsView,
+  library: defaultLibraryView,
   usage: defaultUsageView,
 };

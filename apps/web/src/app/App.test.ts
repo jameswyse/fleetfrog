@@ -1,4 +1,5 @@
 import { Context, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -45,6 +46,7 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
   const services = Layer.mergeAll(
     Router.memory({ ...routing, url: AppRoute.print(route) }),
     Layer.mock(OwnerClient, {}),
+    FetchHttpClient.layer,
     Layer.mock(SessionService, {
       current: SubscriptionRef.get(session),
       replaceUser: (user) =>

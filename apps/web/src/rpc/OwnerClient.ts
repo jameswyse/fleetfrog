@@ -19,6 +19,7 @@ import {
   SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import { LibraryItemMissing, LibraryVersionMissing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { runWrite } from "./runWrite.ts";
 
@@ -37,6 +38,8 @@ export const ClientError = Schema.Union([
   Conflict,
   EditRejection,
   InvalidSelection,
+  LibraryItemMissing,
+  LibraryVersionMissing,
   ProjectsUnavailable,
   SearchTimeout,
   StorageUnavailable,

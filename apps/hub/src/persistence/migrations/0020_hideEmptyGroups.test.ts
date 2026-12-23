@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import {
   defaultPreferences,
   defaultProjectsView,
+  defaultLibraryView,
   defaultSessionsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
@@ -59,6 +60,7 @@ test(
         fleet: { ...personal.fleet, hideEmptyGroups: false },
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
+        library: defaultLibraryView,
         usage: defaultUsageView,
       });
       assert.deepEqual<unknown>(yield* get(null), {
@@ -66,6 +68,7 @@ test(
         fleet: { ...shared.fleet, hideEmptyGroups: false },
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
+        library: defaultLibraryView,
         usage: defaultUsageView,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
