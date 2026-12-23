@@ -129,7 +129,7 @@ export function libraryRow<M>(
         versionLabel(item.version),
         item.result !== null &&
           !compact &&
-          h.span.class("@max-machines:hidden").children(resultNote(h, item.result)),
+          h.span.class("@max-machines:hidden").children(resultNote(h, item.result, item.version)),
       ),
     machine: () => cell("machine", "text-ink-muted").children(makerName(places, item)),
     files: () => cell("files", "text-ink-muted tabular-nums").children(filesLabel(item.files)),

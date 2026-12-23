@@ -6,6 +6,7 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { whyUnavailable } from "./installedLibrary.ts";
+import { startDownload } from "./libraryDownloads.ts";
 import { findMissingFiles, LibraryUpkeep } from "./libraryUpkeep.ts";
 import {
   editItem,
@@ -18,6 +19,7 @@ import {
 } from "./manageLibrary.ts";
 import { readCounts, readItem, readItems, readNeighbours } from "./readLibrary.ts";
 import { cancelSave, startSave } from "./saveToLibrary.ts";
+import { readContent } from "./versionFiles.ts";
 
 export const readStatus = Effect.gen(function* () {
   const { settings } = yield* LibrarySettingsStore;
@@ -34,6 +36,8 @@ export const LibraryHandlers = LibraryRpcs.toLayer({
   LibraryItems: readItems,
   LibraryCounts: readCounts,
   LibraryItem: readItem,
+  ReadLibraryFile: (input) => readContent(input).pipe(rpcStorage),
+  DownloadFromLibrary: startDownload,
   LibraryNeighbours: readNeighbours,
   LibraryStatus: () => readStatus.pipe(rpcStorage),
   StartLibrarySave: (input) => startSave(input).pipe(rpcStorage),

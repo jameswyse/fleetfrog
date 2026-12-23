@@ -27,6 +27,7 @@ test(
         recordedAt: "2026-01-01T00:00:00Z",
         confirmedAt: null,
         replacedBy: null,
+        library: null,
       } as const;
 
       hub.records.push(

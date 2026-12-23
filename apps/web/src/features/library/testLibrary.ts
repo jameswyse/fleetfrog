@@ -49,7 +49,7 @@ export function savedItem(
     Partial<Pick<TestItem, "project" | "excerpt">> & {
       readonly versions?: number;
       readonly byHand?: boolean;
-      readonly result?: Version["results"][number];
+      readonly result?: NonNullable<LibraryListing["result"]>;
     },
 ): TestItem {
   const { title, kind, files, project = orchard, excerpt = null, byHand = false, result } = changes;
@@ -74,7 +74,7 @@ export function savedItem(
     size,
     files: files.length,
     filesMissing: files.some(({ missing }) => missing),
-    results: result !== undefined && version === count ? [result] : [],
+    results: result?.version === version ? [result] : [],
   });
 
   return {
@@ -92,7 +92,11 @@ export function savedItem(
 }
 
 function listing({ versions, files, ...item }: TestItem): LibraryListing {
-  const [{ results, ...latest }] = versions;
+  const [latest] = versions;
+
+  const [newestResult = null] = versions.flatMap(({ version, results }) =>
+    results.map((result) => ({ ...result, version })),
+  );
 
   return {
     item: item.item,
@@ -102,7 +106,7 @@ function listing({ versions, files, ...item }: TestItem): LibraryListing {
     lead: leadOf(item.kind, files),
     excerpt: item.excerpt,
     preview: false,
-    result: results[0] ?? null,
+    result: newestResult,
   };
 }
 
@@ -112,7 +116,7 @@ export const orchardItems: ReadonlyArray<TestItem> = [
     kind: "model",
     files: [savedFile("lid.stl", 412_000), savedFile("lid.step", 98_000)],
     versions: 7,
-    result: { record: itemId(901), title: "Fits the connector", confirmed: true },
+    result: { record: itemId(901), title: "Fits the connector", confirmed: true, version: 6 },
   }),
   savedItem(2, {
     title: "Pump report",
