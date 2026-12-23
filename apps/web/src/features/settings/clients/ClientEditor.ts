@@ -185,8 +185,8 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
       client?.access === "edit"
         ? h.p.children(
             client.signedIn
-              ? "This client can edit all current and future projects. To limit it, revoke its access and connect it again."
-              : "This client can edit all current and future projects. To limit it, revoke its access and connect a reader.",
+              ? "This client can edit all current and future projects and save to the Library. To limit it, revoke its access and connect it again."
+              : "This client can edit all current and future projects and save to the Library. To limit it, revoke its access and connect a reader.",
           )
         : h.fieldset.class("min-w-0").children(
             h.legend.class("font-semibold").children("Projects this reader can see"),
@@ -523,8 +523,8 @@ export const ClientEditor = Html.component({
           .children(
             revoke
               ? client?.signedIn
-                ? "Every agent using this client will lose access. To use it again, you'll need to connect it again. Projects and collected sessions will stay on the hub."
-                : "Every agent using this token will lose access. You can't restore the token. Projects and collected sessions will stay on the hub."
+                ? "Every agent using this client will lose access. To use it again, you'll need to connect it again. Projects, Library items and collected sessions will stay on the hub."
+                : "Every agent using this token will lose access. You can't restore the token. Projects, Library items and collected sessions will stay on the hub."
               : model.historyRead
                 ? "Every agent using this client can search and read conversations, tool results and usage in these projects."
                 : "No sessions or token counts will be shared.",

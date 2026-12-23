@@ -21,15 +21,15 @@ export function accessSummary(
 ) {
   const projects =
     grant.projects === "all"
-      ? "All current and future projects. Includes every machine’s hostname, operating system, hardware, online status and latest reading, plus active repository keys and labels across the fleet."
-      : `${new Intl.ListFormat().format(grant.projects.map((id) => projectName(data, id)))}. Includes the hostname, operating system, hardware, online status and latest reading of each machine they’re on.`;
+      ? "All current and future projects, and everything in the Library. Includes every machine’s hostname, operating system, hardware, online status and latest reading, plus active repository keys and labels across the fleet."
+      : `${new Intl.ListFormat().format(grant.projects.map((id) => projectName(data, id)))}. Includes their Library items, and the hostname, operating system, hardware, online status and latest reading of each machine they’re on.`;
 
   const history =
     grant.projects === "all" ? "Can read sessions and plan limits" : "Can read sessions";
 
   return {
     projects,
-    role: grant.access === "edit" ? "Can edit projects" : "Read only",
+    role: grant.access === "edit" ? "Can edit projects and save to the Library" : "Read only",
     history: grant.historyRead ? history : "Can’t read sessions",
   };
 }

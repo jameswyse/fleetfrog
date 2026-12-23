@@ -5,7 +5,7 @@ import { HistoryTool, SessionId } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import { Id } from "../projects/projectFields.ts";
-import { FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
+import { FilePath, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
 
 const text = (limit: number) =>
   Schema.Trim.check(
@@ -14,7 +14,8 @@ const text = (limit: number) =>
     Schema.makeFilter((value) => value.isWellFormed() && !value.includes("\0")),
   );
 
-const Version = Schema.Int.check(Schema.isGreaterThan(0));
+const largestVersion = 2 ** 31 - 1;
+const Version = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: largestVersion }));
 export const longestTitle = 240;
 const Title = text(longestTitle);
 const Project = Schema.NullOr(Id);
@@ -53,14 +54,25 @@ const continuesSort = Schema.makeFilter(
     after === undefined || Predicate.isString(after.key) === (sort.by === "title"),
 );
 
+export const itemsPerPage = 60;
+
 export const LibraryRead = {
   Items: Schema.Struct({
     ...LibraryFilter.fields,
     sort: LibrarySort,
     after: Schema.optionalKey(LibraryCursor),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: itemsPerPage })),
+    ),
   }).check(continuesSort),
   Counts: Schema.Struct(found),
   Item: Schema.Struct({ item: Id, version: Schema.optionalKey(Version) }),
+  File: Schema.Struct({
+    item: Id,
+    version: Version,
+    path: FilePath,
+    offset: Schema.optionalKey(Count),
+  }),
   Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, item: Id }),
 };
 export type LibraryRead = {
@@ -97,7 +109,7 @@ export const LibraryListing = Schema.Struct({
   lead: LibraryFile,
   excerpt: Schema.NullOr(Schema.String),
   preview: Schema.Boolean,
-  result: Schema.NullOr(Result),
+  result: Schema.NullOr(Schema.Struct({ ...Result.fields, version: Version })),
 });
 export type LibraryListing = typeof LibraryListing.Type;
 
@@ -170,17 +182,30 @@ export const LibrarySaveReceipt = Schema.Struct({
   status: Schema.Literal("SavingToLibrary"),
 });
 
+export const LibraryFileContent = Schema.TaggedUnion({
+  Text: { text: Schema.String, next: Schema.NullOr(Count) },
+  Image: UploadedImage.fields,
+});
+
+export const LibraryDownload = Schema.Struct({
+  address: Schema.String,
+  expiresAt: Schema.String,
+});
+
 export const LibraryEdit = Schema.Struct({
   item: Id,
   title: Schema.optionalKey(Title),
   project: Schema.optionalKey(Project),
 });
 
+export const LibraryVersion = Schema.Struct({ item: Id, version: Version });
+export type LibraryVersion = typeof LibraryVersion.Type;
+
 export const LibraryTarget = Schema.Struct({ item: Id, version: Schema.NullOr(Version) });
 export type LibraryTarget = typeof LibraryTarget.Type;
 
 export const maximumPreviewBytes = 128 * 1024;
-export const LibraryPreview = Schema.Struct({ item: Id, version: Version, image: UploadedImage });
+export const LibraryPreview = Schema.Struct({ ...LibraryVersion.fields, image: UploadedImage });
 
 export const LibraryTrash = Schema.Array(
   Schema.Struct({
@@ -250,6 +275,11 @@ export class LibraryVersionMissing extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("LibraryVersionMissing", {}) {}
 
+export class LibraryFileMissing extends Schema.TaggedError<
+  LibraryFileMissing,
+  { readonly brand: unique symbol }
+>()("LibraryFileMissing", {}) {}
+
 export class LibraryVersionOutOfDate extends Schema.TaggedError<
   LibraryVersionOutOfDate,
   { readonly brand: unique symbol }
@@ -313,10 +343,14 @@ export type LibraryUploadError = typeof LibraryUploadError.Type;
 
 export const libraryFilesPath = "/library-files";
 export const libraryUploadsPath = "/library-uploads";
+export const libraryDownloadsPath = "/library-downloads";
 export const libraryPreviewsPath = "/library-previews";
 
+export const addressUnder = (folder: string, path: string) =>
+  `${folder}/${path.split("/").map(encodeURIComponent).join("/")}`;
+
 export const libraryFileAddress = (item: string, version: number, path: string) =>
-  `${libraryFilesPath}/${item}/${version}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  addressUnder(`${libraryFilesPath}/${item}/${version}`, path);
 
 export const libraryPreviewAddress = (item: string, version: number) =>
   `${libraryPreviewsPath}/${item}/${version}`;

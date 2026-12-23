@@ -22,7 +22,10 @@ import { UsageRead, UsageReport } from "../domain/usage.ts";
 import {
   LibraryChecksumNeeded,
   LibraryCounts,
+  LibraryDownload,
   LibraryEdit,
+  LibraryFileContent,
+  LibraryFileMissing,
   LibraryFileTooLarge,
   LibraryFull,
   LibraryItem,
@@ -39,6 +42,7 @@ import {
   LibraryTarget,
   LibraryTrash,
   LibraryUnavailable,
+  LibraryVersion,
   LibraryVersionMissing,
   LibraryVersionOutOfDate,
   MissingLibraryFiles,
@@ -135,7 +139,11 @@ export const LiveProjects = Schema.Struct({
 const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
 
 export const ProjectRpcs = RpcGroup.make(
-  Rpc.make("Record", { payload: RecordInput.fields, success: RecordReceipt, error: changeError }),
+  Rpc.make("Record", {
+    payload: RecordInput.fields,
+    success: RecordReceipt,
+    error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
+  }),
   Rpc.make("ReadRecords", {
     payload: {
       projectId: RecordTarget.fields.projectId,
@@ -355,6 +363,16 @@ export const LibraryRpcs = RpcGroup.make(
     error: SearchTimeout,
   }),
   Rpc.make("LibraryItem", { payload: LibraryRead.Item, success: LibraryItem, error: missing }),
+  Rpc.make("ReadLibraryFile", {
+    payload: LibraryRead.File,
+    success: Schema.NullOr(LibraryFileContent),
+    error: Schema.Union([LibraryFileMissing, LibraryUnavailable]),
+  }),
+  Rpc.make("DownloadFromLibrary", {
+    payload: LibraryVersion,
+    success: LibraryDownload,
+    error: LibraryVersionMissing,
+  }),
   Rpc.make("LibraryNeighbours", {
     payload: LibraryRead.Neighbours,
     success: LibraryNeighbours,

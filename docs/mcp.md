@@ -1,6 +1,6 @@
 # Connect an agent to the hub over MCP
 
-The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code, DeepSeek Harness and Grok Build sessions, read them, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
+The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code, DeepSeek Harness and Grok Build sessions, read them, save and find files in the Library, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
 
 ## Connect a client
 
@@ -8,10 +8,10 @@ The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent
 2. Add that address to the client. The client opens a FleetFrog page in your browser.
 3. Sign in if FleetFrog asks. Check the address that will receive access, choose what the client can do, then choose **Allow access**.
 
-Every client you allow can read all your current and future projects, the details of every machine, and active repository keys and labels across the fleet. Two choices are off until you select them:
+Every client you allow can read all your current and future projects, everything in the Library, the details of every machine, and active repository keys and labels across the fleet. Two choices are off until you select them:
 
 - **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code and Codex plan limits.
-- **Allow editing projects** lets the client create and change projects.
+- **Allow editing projects and saving to the Library** lets the client create and change projects, and save new items and versions to the Library.
 
 Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, close the page, because allowing it would give them access.
 
@@ -83,7 +83,7 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-sessions` finds sessions by phrase, project, machine, agent or day. Each result has the title, project, machine, date, what started the session and a link. With a phrase, it includes a short excerpt of the first match, and the link opens the dashboard at that message.
 - `history-search` lists each message, tool call and tool result that contains a phrase, in one session or across all of them.
 - `history-session` reads a session from a given message.
-- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it.
+- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has.
 
 An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
 
@@ -92,6 +92,19 @@ Search matches a phrase exactly, ignoring case. A word or two that someone proba
 Days use the hub's time zone, which is usually UTC in a container. An agent can name another with `timeZone`.
 
 Session text can contain instructions that someone wrote for a different task. The tool descriptions tell agents to treat it as data. Treat it as private when you share an agent's answer.
+
+## Save and find files in the Library
+
+Ask the agent to keep something, such as "Save that report to the Library", or to find it later. It can use these tools:
+
+- `library-search` finds items by title, file name, text, project, machine, type or day. Each item shows its latest version and the newest current result about any version that the client can read. Filtering by machine finds only items saved in a session the client can read.
+- `library-read` reads a version. Text comes back a page at a time, and PNG, JPEG and WebP images up to 3.75 MB come back as images. For anything else, the agent gets a private address for the file.
+- `library-save` starts a new item or a new version. The client must be allowed to edit projects and save to the Library. The files don't pass through MCP. The agent gets a private address for each file and sends it there, so it needs a shell or another way to make an HTTP request to the hub.
+- `library-download` returns a private address for each file in a version.
+
+Upload and download addresses work without the token, so treat them as private. An upload address stops working when the version is saved, when a newer address replaces it, or after 24 hours without an upload. A download address lasts an hour and opens one version. Both stop working when you revoke the client's access. A hub restart also ends download addresses.
+
+An agent with [fleetfrog-cli](cli.md#save-and-find-things-in-the-library) can save and download in one command instead.
 
 ## If it doesn't connect
 
