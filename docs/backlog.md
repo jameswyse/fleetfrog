@@ -42,6 +42,9 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Sandboxes.** List cloud sandboxes, such as boat.dev instances, in a condensed section of their own with their cost.
 - **Recent activity on a machine.** Show a machine's latest actions and agent sessions on its page, linked to the audit log filtered by machine.
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
+- **Processor name on ARM Linux.** A Raspberry Pi's `/proc/cpuinfo` has no processor name, so its page says Unknown. `lscpu` works the name out from the implementer and part numbers.
+- **Disk use on ZFS.** The agent reads the filesystem that holds its home folder. On ZFS that's one dataset, so a 30 TB server can show as a small, nearly empty disk. Report the pool instead.
+- **An agent that macOS keeps off the local network.** Until someone allows it on the Mac's screen, the agent logs `No route to host` and the machine stays offline. `fleetfrog pair` and `fleetfrog status` could recognise that and say what to do.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 
 ## Shared dashboard parts
@@ -97,6 +100,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Security
 
 - **Provider access after reactivation.** If one admin changes the OpenID Connect provider or its groups and reactivates it, another admin's old provider link still counts as a way to sign in. That admin can turn off passwords and lose access. The admin who reactivated the provider can restore password sign-in. Check that the acting admin has signed in through the provider since the change before relying on that link.
+- **Linking a provider to an existing account.** Someone whose address at the OpenID Connect provider differs from the one on their account gets a second, empty account when they first sign in through it. Let them link the provider from their existing account.
 - **DNS rebinding.** With `FLEETFROG_AUTH_MODE=none`, the dashboard socket's `Origin` check doesn't stop DNS rebinding. A `Host` allowlist would.
 - **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and audit log attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
@@ -170,6 +174,7 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 ## Checks
 
+- **A test that can deadlock.** `historyTracing.integration.test.ts` once failed with a PostgreSQL deadlock while other work kept the computer busy, then passed. Find which two transactions met, because the hub could do the same.
 - **Reuse the Rust build between runs.** `Swatinem/rust-cache` saves an empty cache, so each job that builds the agent compiles every crate again. pnpm keeps the crates in `apps/agent/.pnpm`, inside the Cargo workspace, and the action leaves out anything it finds there. Try `cache-workspace-crates: "true"`. A pull request can only read caches saved by its own branch, its base branch or the default branch, so this helps most once CI runs on the branch that pull requests target.
 
 ## Demo mode
