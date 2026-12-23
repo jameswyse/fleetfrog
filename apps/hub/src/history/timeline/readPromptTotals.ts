@@ -2,6 +2,7 @@ import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
+import { promptEvents } from "../usageFormats.ts";
 import { eventTime, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { runsWithWork } from "./placeRuns.ts";
@@ -27,7 +28,7 @@ const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly 
       select max(e.details::json->>'at')
           filter (where e.details::json->>'at' like '____-__-__T__:__:__%Z') as at,
         coalesce(bool_or(e.kind in ('assistant','call')),false) as worked
-      from history_events e where e.owner=${owner} and e.session=(r.span->>'session')::uuid
+      from ${promptEvents(sql)} where e.owner=${owner} and e.session=(r.span->>'session')::uuid
         and e.ordinal>=(r.span->>'from')::integer and e.ordinal<(r.span->>'to')::integer
         and e.kind in ('assistant','call','result','usage')
     ) a order by r.position`.pipe(Effect.flatMap(decodeActivity));

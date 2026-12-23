@@ -25,6 +25,7 @@ const longGpt5 = { ...longGpt, standardOnly: true } as const;
 export const fireworksFlash = "accounts/fireworks/models/deepseek-v4p1-flash-1214";
 
 const modelPrices = {
+  "grok-4.7": { input: 2, cacheRead: 0.5, output: 6, unpricedCacheWrites: true },
   [fireworksFlash]: { input: 0.15, cacheRead: 0.003, output: 0.6, unpricedCacheWrites: true },
   "claude-fable-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
   "claude-mythos-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },

@@ -23,7 +23,7 @@ fn session_id(value: &Value) -> Option<String> {
         .map(str::to_ascii_lowercase)
 }
 
-fn folder(value: &Value) -> Option<String> {
+pub(super) fn folder(value: &Value) -> Option<String> {
     value
         .as_str()
         .filter(|path| path.starts_with('/') && path.len() <= FOLDER_BYTES && !path.contains('\0'))
@@ -60,6 +60,18 @@ fn claude(message: &Value, file: &SessionFile) -> HistoryOrigin {
 }
 
 pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
+    if let Some(session) = &file.grok {
+        let recording = &file.key.recording;
+        return Ok(HistoryOrigin {
+            folder: session.folder.clone(),
+            repository: None,
+            parent: recording
+                .subagent
+                .as_ref()
+                .map(|_| recording.session.clone()),
+            forked_from: None,
+        });
+    }
     let mut input = open(&file.path, 0)?;
     let mut buffer = Vec::new();
 

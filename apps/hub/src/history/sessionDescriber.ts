@@ -60,7 +60,11 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
       where owner=${owner} and read_events<events
       order by active_at desc nulls last,session limit ${sessionsPerPass}
     )
-    select s.session,s.read_events as read,s.events,s.parent is not null as subagent,s.title,
+    select s.session,s.read_events as read,s.events,s.parent is not null as subagent,
+      case when s.read_events>0 then s.title else (
+        select e.details::json->>'sourceTitle' from history_events e
+        where e.owner=s.owner and e.session=s.session and e.ordinal=0 and e.kind='session'
+      ) end as title,
       array(select ${promptBody(sql)} from history_events e
         where e.owner=s.owner and e.session=s.session and e.prompt and e.ordinal<s.events
         order by e.ordinal limit ${openingPrompts}) as prompts,
@@ -132,22 +136,20 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const unread = yield* readUnread(owner);
   const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
 
-  const described = unread.map(
-    ({ session, read, events, subagent, title, prompts, respondedAt }) => {
-      const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
-      const opening = readOpening(prompts);
-      const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
+  const described = unread.map(({ session, events, subagent, title, prompts, respondedAt }) => {
+    const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
+    const opening = readOpening(prompts);
+    const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
 
-      return {
-        session,
-        events,
-        title: given ?? (read > 0 ? title : null) ?? opening.title,
-        sender: subagent ? null : opening.sender,
-        responded: readTime(respondedAt),
-        threads: facts.flatMap(({ thread }) => thread ?? []),
-      };
-    },
-  );
+    return {
+      session,
+      events,
+      title: given ?? givenTitle(title) ?? opening.title,
+      sender: subagent ? null : opening.sender,
+      responded: readTime(respondedAt),
+      threads: facts.flatMap(({ thread }) => thread ?? []),
+    };
+  });
 
   const sessions = unread.map(({ session }) => session);
   const reread = unread.flatMap(({ session, read }) => (read === 0 ? [session] : []));
