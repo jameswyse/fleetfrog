@@ -95,7 +95,7 @@ export const StartedTimeline = Html.component({
           .key("note")
           .class("max-w-prose text-xs text-pretty text-ink-muted")
           .children(
-            "Each group has its own scale, and a new one starts after 5 minutes with no started session running. A started session’s time includes any wait between its prompts. This session’s row leaves out its work between groups, and its cost is at the top of the page.",
+            "Each group has its own scale, and a new one starts after 5 minutes with no started session running. A started session’s time includes any wait between its prompts. This session’s row leaves out its work between groups. Its cost, if known, is at the top of the page.",
           ),
         isOutdated([h.queries.started]) &&
           h.p
