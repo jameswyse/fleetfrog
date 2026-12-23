@@ -2,7 +2,7 @@ import { formatShortDuration } from "#/ui/formatDuration.ts";
 
 import { compactNumber, describeCost, money } from "../../usage/usageLabels.ts";
 
-import type { PromptTotals, ReplyStep, SessionCost } from "@fleetfrog/protocol/domain/history";
+import type { PromptTotals, ReplyStep } from "@fleetfrog/protocol/domain/history";
 
 import type { TimelineRow } from "./timelineRows.ts";
 import type { SplitPart } from "./timeSplit.ts";
@@ -74,22 +74,22 @@ export function describeStart({ start }: Pick<TimelineRow, "start">) {
   return start === null ? "Start time unknown" : `Starts ${formatShortDuration(start)} in`;
 }
 
-function replyCost({ cost }: ReplyStep) {
-  return cost === null ? "Unknown" : cost === "elsewhere" ? "Elsewhere" : money(cost);
-}
+function briefCost(cost: ReplyStep["cost"]) {
+  if (cost === null) {
+    return "Unknown";
+  }
 
-function runCost(cost: SessionCost | null) {
-  return cost === null ? "Unknown" : money(cost.known) + (cost.complete ? "" : "+");
+  return cost === "elsewhere" ? "Elsewhere" : money(cost.known) + (cost.complete ? "" : "+");
 }
 
 export function shortCost({ item }: TimelineRow) {
   switch (item.kind) {
     case "reply":
-      return replyCost(item);
+      return briefCost(item.cost);
     case "tool":
       return null;
     case "subagent":
-      return runCost(item.run.cost);
+      return briefCost(item.run.cost);
 
     default: {
       const _exhaustive: never = item;
@@ -99,14 +99,14 @@ export function shortCost({ item }: TimelineRow) {
   }
 }
 
-function describeReplyCost({ cost }: ReplyStep) {
+function describeStepCost(cost: ReplyStep["cost"]) {
   if (cost === null) {
     return "Cost unknown";
   }
 
   return cost === "elsewhere"
     ? "Cost counted in another session"
-    : describeCost({ known: cost, complete: true }, { withSubagents: false });
+    : describeCost(cost, { withSubagents: false });
 }
 
 function describeTokens({ tokens }: ReplyStep) {
@@ -127,21 +127,17 @@ export function describeRow(row: TimelineRow) {
   return [
     describeStart(row),
     duration === null ? "Time taken unknown" : `Took ${formatShortDuration(duration)}`,
-    ...(item.kind === "reply" ? [describeReplyCost(item), item.model, describeTokens(item)] : []),
-    ...(item.kind === "subagent"
-      ? [
-          item.run.cost === null
-            ? "Cost unknown"
-            : describeCost(item.run.cost, { withSubagents: false }),
-        ]
+    ...(item.kind === "reply"
+      ? [describeStepCost(item.cost), item.model, describeTokens(item)]
       : []),
+    ...(item.kind === "subagent" ? [describeStepCost(item.run.cost)] : []),
   ].filter((fact) => fact !== null);
 }
 
 export function describePromptTotal({ duration, cost }: PromptTotals[number]) {
   return [
     duration === null ? "Time unknown" : formatShortDuration(duration),
-    ...(cost === null ? [] : [runCost(cost)]),
+    ...(cost === null ? [] : [briefCost(cost)]),
   ].join(" · ");
 }
 

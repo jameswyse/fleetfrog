@@ -109,6 +109,7 @@ function outline(session: ListedSession): SessionOutline {
       { ordinal: 500, text: "Order the spare valves" },
     ],
     subagents: [],
+    eventsWithSubagents: session.events,
   };
 }
 
@@ -126,7 +127,7 @@ const replied = (
   excerpt,
   model: "claude-opus-5-6",
   tokens: { input: 1000, cached: 800, output: 50 },
-  cost: 0.25,
+  cost: { known: 0.25, complete: true },
 });
 
 export const ran = (
@@ -181,6 +182,7 @@ export const testSessionHub = Effect.gen(function* () {
   const interrupted = yield* Ref.make<(tag: string, payload: unknown) => boolean>(() => false);
   const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
+  const addedBySubagent = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const steps = yield* Ref.make(orderedValves);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
@@ -322,9 +324,15 @@ export const testSessionHub = Effect.gen(function* () {
         ),
       ),
       Outline: answer("Outline", ({ session }) =>
-        Effect.zipWith(open(session), Ref.get(added), (found, more) =>
-          outline({ ...found, events: found.events + more }),
-        ),
+        Effect.gen(function* () {
+          const found = yield* open(session);
+          const events = found.events + (yield* Ref.get(added));
+
+          return {
+            ...outline({ ...found, events }),
+            eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
+          };
+        }),
       ),
       Conversation: answer("Conversation", ({ session, from }) =>
         Effect.zipWith(open(session), Ref.get(added), (_session, count) => {
@@ -408,6 +416,7 @@ export const testSessionHub = Effect.gen(function* () {
     recover: Ref.set(interrupted, () => false),
     keepOlder: Ref.set(older, true),
     addEvent: Ref.update(added, (count) => count + 1),
+    addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(
       OwnerClient,

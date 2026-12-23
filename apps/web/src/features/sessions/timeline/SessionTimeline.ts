@@ -14,6 +14,7 @@ import { timeOf } from "../conversation.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { noText } from "../sessionList.ts";
 import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
+import { revealSelected } from "./revealSelected.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
 import { isWithin, openedRows, rowKey, RowPlace, type TimelineRow } from "./timelineRows.ts";
@@ -27,13 +28,18 @@ type TimelineRoute = typeof TimelineRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   Selected: { place: RowPlace },
-  ChangedSelection: {},
   Pressed: { key: Schema.String, name: RowKeyName },
   Settled: { key: Schema.String },
   Toggled: { key: Schema.String },
   RequestedMore: {},
   Closed: {},
   Retried: {},
+});
+
+const Model = Schema.Struct({
+  opened: Schema.Array(Schema.String),
+  limit: Count,
+  focused: Schema.NullOr(Schema.String),
 });
 
 const rowsPerPage = 200;
@@ -66,7 +72,7 @@ function select(route: TimelineRoute, place: RowPlace | null, history: "push" | 
 
 function shownSteps(
   steps: PromptSteps | null,
-  { opened, limit }: { readonly opened: ReadonlyArray<string>; readonly limit: number },
+  { opened, limit, focused }: typeof Model.Type,
   route: TimelineRoute,
 ) {
   if (steps === null) {
@@ -76,10 +82,11 @@ function shownSteps(
   const selection = selectionOf(route);
   const { rows, open } = openedRows(steps, opened, selection);
   const chosen = selection ? rows.findIndex(({ key }) => key === rowKey(selection)) : -1;
+  const reached = rows.findIndex(({ key }) => key === focused);
 
   return {
     rows,
-    shown: rows.slice(0, Math.max(limit, chosen + 1)),
+    shown: rows.slice(0, Math.max(limit, chosen + 1, reached + 1)),
     open,
     selected: rows[chosen],
   };
@@ -151,11 +158,7 @@ export const SessionTimeline = Html.component({
     at: Count,
     position: Schema.NullOr(Schema.String),
   }),
-  model: Schema.Struct({
-    opened: Schema.Array(Schema.String),
-    limit: Count,
-    focused: Schema.NullOr(Schema.String),
-  }),
+  model: Model,
   message: Message,
   queries: {
     steps: {
@@ -171,12 +174,6 @@ export const SessionTimeline = Html.component({
 })
   .make({
     init: () => ({ opened: [], limit: rowsPerPage, focused: null }),
-    onPropsChange: ({ route }, previous) =>
-      route.search.step === undefined ||
-      (route.search.step === previous.route.search.step &&
-        route.search.subagent === previous.route.search.subagent)
-        ? undefined
-        : Message.ChangedSelection(),
     update: ($, message) => {
       const { route } = $.props;
 
@@ -231,14 +228,6 @@ export const SessionTimeline = Html.component({
 
           return key === selected?.key ? next : next.run(select(route, place, "push"));
         },
-        ChangedSelection: () =>
-          selected === undefined
-            ? $.model
-            : $.run(
-                HtmlCommand.scrollIntoView(rowButton.at(selected.key), () => Component.noop, {
-                  block: "nearest",
-                }),
-              ),
         Pressed: ({ key, name }) => {
           const index = shown.findIndex((row) => row.key === key);
           const row = shown[index];
@@ -296,12 +285,12 @@ export const SessionTimeline = Html.component({
         Retried: () => $.run(refreshReader.make({})),
       });
     },
-    view: (h, { focused, ...model }) => {
+    view: (h, model) => {
       const { owner, purges, route, position } = h.props;
       const result = keepLoaded(h.queries.steps);
       const steps = AsyncResult.isSuccess(result) ? result.value : null;
       const { rows, shown, open, selected } = shownSteps(steps, model, route);
-      const tabStop = shown.find(({ key }) => key === focused) ?? selected ?? shown[0];
+      const tabStop = shown.find(({ key }) => key === model.focused) ?? selected ?? shown[0];
       const length = steps && promptLength(steps.runs);
       const cost = steps && steps.runs[0].cost;
       const withSubagents = steps !== null && steps.runs.length > 1;
@@ -320,9 +309,10 @@ export const SessionTimeline = Html.component({
             .children(
               position !== null && h.span.key("position").children(position),
               steps !== null &&
-                steps.startedAt !== null &&
-                h.span.key("start").children(timeOf(h, steps.startedAt)),
-              length !== null && h.span.key("time").children(formatShortDuration(length)),
+                steps.startedAt !== null && [
+                  h.span.key("start").children(timeOf(h, steps.startedAt)),
+                  length !== null && h.span.key("time").children(formatShortDuration(length)),
+                ],
               cost !== null && h.span.key("cost").children(describeCost(cost, { withSubagents })),
             ),
           AsyncResult.isFailure(result) &&
@@ -354,6 +344,7 @@ export const SessionTimeline = Html.component({
             h.div
               .key("steps")
               .class("rounded-lg border border-line bg-surface")
+              .onMount(revealSelected({ selected: selected?.key ?? null }))
               .children(
                 table(h, {
                   steps,

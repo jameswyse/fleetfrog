@@ -51,7 +51,7 @@ function recorded<M>(h: Html.H<M>, { item }: TimelineRow, event: EventProps) {
       return [
         recordedText(h, event, { ordinal: item.ordinal, label: "Input", kind: "tool" }),
         item.result === null
-          ? missing(h, "No output recorded for this call.")
+          ? missing(h, "No output recorded during this prompt.")
           : recordedText(h, event, { ordinal: item.result, label: "Output", kind: "tool" }),
       ];
     case "subagent":

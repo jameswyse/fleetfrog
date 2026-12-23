@@ -49,6 +49,12 @@ const block = (at: string, message: string, output: number) => ({
   total: null,
 });
 
+const unpricedAdvice = (at: string, message: string) => {
+  const { claude, ...report } = block(at, message, 5);
+
+  return { ...report, model: "heron", claude: { ...claude, advisor: 0 } };
+};
+
 const unnamedBlock = (at: string) => ({
   ...block(at, "", 5),
   request: null,
@@ -135,6 +141,7 @@ test(
         ask("10:05:00", "And the valve?"),
         say("10:05:04", "The red one."),
         block("10:05:04", "three", 900),
+        unpricedAdvice("10:05:04", "three"),
         unnamedBlock("10:05:05"),
       ]);
 
@@ -162,11 +169,40 @@ test(
         { ordinal: 1, cost: { complete: true } },
         { ordinal: 13, cost: { complete: false } },
       ]);
-      assert.match(valve.runs[0].cost, { complete: false });
+      assert.match(valve.runs[0], {
+        cost: { complete: false },
+        steps: [{ cost: { complete: false } }],
+      });
 
       for (const [index, { runs: steps }] of [first, valve].entries()) {
         assert.close(steps[0].cost?.known ?? 0, totals[index]?.cost?.known ?? 1, 1e-9);
       }
+    }),
+  ),
+);
+
+test(
+  "without token reports, a reply still ends where its tool starts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording([
+        ask("10:00:00", "Which pump?"),
+        say("10:00:02", "I'll look."),
+        call("10:00:03", "look", "ls pond"),
+        result("10:00:10", "look"),
+        say("10:00:14", "The blue one."),
+      ]);
+
+      const { runs } = yield* client("PromptSteps", { session, at: 1 });
+
+      assert.match(
+        runs[0].steps.map((step) => [step.kind, step.start, step.end]),
+        [
+          ["reply", 0, 3000],
+          ["tool", 3000, 10_000],
+          ["reply", 10_000, 14_000],
+        ],
+      );
     }),
   ),
 );
@@ -183,6 +219,7 @@ test(
         call("10:00:21", "never", "sleep 1"),
         call("10:00:05", "early", "pwd"),
         result("10:00:22", "early"),
+        say("10:00:30", "Done."),
       ]);
 
       const { runs } = yield* client("PromptSteps", { session, at: 1 });
@@ -190,10 +227,12 @@ test(
       assert.match(
         runs[0].steps.map(({ kind, start, end }) => [kind, start, end]),
         [
-          ["reply", 0, 11_000],
+          ["reply", 0, 10_000],
           ["tool", 10_000, null],
+          ["reply", null, 11_000],
           ["tool", 11_000, null],
           ["tool", null, 12_000],
+          ["reply", 12_000, 20_000],
         ],
       );
     }),
@@ -360,6 +399,43 @@ test(
       assert.match(
         alone.runs[0].steps.map((step) => step.kind === "reply" && step.cost === "elsewhere"),
         [true, false],
+      );
+    }),
+  ),
+);
+
+test(
+  "a subagent prompted right after its copied history is one row",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const opening = [
+        ask("10:00:00", "Fix the pump"),
+        say("10:00:09", "Looking."),
+        tokenMeter()("10:00:09", "first", 1000, 100),
+      ];
+
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events: opening }]);
+
+      const [fork] = yield* hub.record([
+        {
+          at: time("10:00:10"),
+          parent,
+          events: [...opening, ask("10:00:10", "Check the seal"), say("10:00:40", "Sealed.")],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const { runs } = yield* hub.reader.client("PromptSteps", { session: parent, at: 1 });
+
+      assert.match(
+        runs.map((run) => [run.session, run.ordinal, run.start, run.end]),
+        [
+          [parent, 1, 0, 40_000],
+          [fork, 4, 10_000, 40_000],
+        ],
       );
     }),
   ),

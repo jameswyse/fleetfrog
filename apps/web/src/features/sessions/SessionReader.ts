@@ -50,7 +50,11 @@ import type { ConversationPage, PromptTotals } from "@fleetfrog/protocol/domain/
 export const SessionRoute = AppRoute.subset(["Session"]);
 export type SessionRoute = typeof SessionRoute.Type;
 
-const KnownOutline = Schema.Struct({ events: Count, cost: Schema.NullOr(Schema.Finite) });
+const KnownOutline = Schema.Struct({
+  events: Count,
+  eventsWithSubagents: Count,
+  cost: Schema.NullOr(Schema.Finite),
+});
 
 const Message = UiSchema.TaggedEnum({
   Outlined: KnownOutline.fields,
@@ -170,6 +174,7 @@ export const SessionReader = Html.component({
         AsyncResult.isSuccess(result) && !result.waiting
           ? Message.Outlined({
               events: result.value.session.events,
+              eventsWithSubagents: result.value.eventsWithSubagents,
               cost: result.value.cost?.known ?? null,
             })
           : undefined,
@@ -217,13 +222,13 @@ export const SessionReader = Html.component({
         ? undefined
         : Message.ChangedPlace({ view: route.search.view !== previous.route.search.view }),
     update: {
-      Outlined: ($, { events, cost }) => {
+      Outlined: ($, { events, eventsWithSubagents, cost }) => {
         const outline = loadedValue($.queries.outline);
         const { at } = $.props.route.search;
         const { start, known } = $.model;
 
         const next = $.evolve({
-          known: { events, cost },
+          known: { events, eventsWithSubagents, cost },
           ...(start === null && outline !== null && { start: startFor(outline.prompts, at ?? 0) }),
         });
 
@@ -239,8 +244,9 @@ export const SessionReader = Html.component({
 
         const failed = missedPage || failureOf(conversation, found, totals) !== undefined;
 
-        const changed =
-          known.events !== events || (showsTimeline($.props.route) && known.cost !== cost);
+        const changed = showsTimeline($.props.route)
+          ? known.eventsWithSubagents !== eventsWithSubagents || known.cost !== cost
+          : known.events !== events;
 
         return !changed && !failed
           ? next

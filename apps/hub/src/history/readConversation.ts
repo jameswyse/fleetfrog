@@ -12,7 +12,7 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
-import { sessionCost } from "../usage/sessionCost.ts";
+import { sessionTotals } from "../usage/sessionTotals.ts";
 import { callSummary } from "./callSummary.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { isoTime, sessionHeader } from "./sessionHeader.ts";
@@ -103,7 +103,7 @@ export const readOutline = Effect.fnUntraced(function* (
 
   const usage = yield* sessionUsage(owner, session);
   const counted = usage.unresolved === 0;
-  const cost = yield* sessionCost(reader, session);
+  const { events, cost } = yield* sessionTotals(reader, session);
 
   return {
     session: { ...header, ...about },
@@ -115,6 +115,7 @@ export const readOutline = Effect.fnUntraced(function* (
       return text === null ? [] : [{ ordinal, text }];
     }),
     subagents,
+    eventsWithSubagents: events,
   };
 });
 

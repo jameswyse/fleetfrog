@@ -31,12 +31,15 @@ function ownRuns(
   prompts: readonly PromptEvent[],
   copied: PromptEvent | undefined,
 ) {
-  const opening = copied
-    ? { ordinal: copied.ordinal + 1, at: copied.at }
-    : { ordinal: 0, at: startedAt };
+  const from = copied ? copied.ordinal + 1 : 0;
+
+  const opening = (copied && prompts.find(({ ordinal }) => ordinal === from)) ?? {
+    ordinal: from,
+    at: copied ? copied.at : startedAt,
+  };
 
   const starts = Array.prepend(
-    prompts.filter(({ ordinal }) => ordinal >= opening.ordinal),
+    prompts.filter(({ ordinal }) => ordinal > from),
     opening,
   );
 

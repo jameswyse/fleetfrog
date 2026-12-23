@@ -5,10 +5,10 @@ import { responseCosts } from "../../usage/responseCosts.ts";
 import { callSummary } from "../callSummary.ts";
 import { excerptLength } from "../sessionSummary.ts";
 import { buildSteps } from "./buildSteps.ts";
-import { eventTime, later, offsetFrom } from "./eventTime.ts";
+import { eventTime, later, offsetFrom, runsBackwards } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
-import { costOf, responsesCountedHere, sumCosts, totalsWithSubagents } from "./runTotals.ts";
+import { addCosts, costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
 import { failureSample } from "./toolFailure.ts";
 
 import type { HistoryRead, PromptSteps, TimelineRun } from "@fleetfrog/protocol/domain/history";
@@ -56,6 +56,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
 );
 
 const messages = new Set(["user", "developer", "system"]);
+const unpriced = { known: null, complete: false };
 
 const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Run[]) {
   const sql = yield* SqlClient.SqlClient;
@@ -93,7 +94,7 @@ const priceResponses = Effect.fnUntraced(function* (
 
   return responses.map((response) => {
     const index = position.get(response);
-    const cost = index === undefined ? ("elsewhere" as const) : (costs.get(index) ?? null);
+    const cost = index === undefined ? ("elsewhere" as const) : (costs.get(index) ?? unpriced);
 
     return { response, cost };
   });
@@ -109,7 +110,7 @@ function reportedResponse({ response, cost }: PricedResponse): ReportedResponse 
     reply,
     model: name,
     tokens: { input: input + cached + cacheWrite, cached, output },
-    cost: cost === null || cost === "elsewhere" ? cost : cost.complete ? cost.known : null,
+    cost,
   };
 }
 
@@ -162,14 +163,16 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       messages.has(kind) || end === null ? [] : [end],
     );
 
-    const costs = (responses.get(run) ?? []).flatMap(({ cost }) =>
-      cost === "elsewhere" || cost === null ? [] : [cost],
+    const cost = addCosts(
+      (responses.get(run) ?? []).flatMap((response) =>
+        response.cost === "elsewhere" ? [] : [response.cost],
+      ),
     );
 
     return {
       end: ends.reduce<number | null>(later, null),
-      known: costs.reduce<number | null>((sum, { known }) => sumCosts(sum, known), null),
-      complete: family.isSettled(run) && costs.every(({ complete }) => complete),
+      known: cost.known,
+      complete: cost.complete && family.isSettled(run),
     };
   });
 
@@ -177,6 +180,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
 
   const timelineRun = (run: Run): TimelineRun => {
     const total = totals.get(run);
+    const end = total?.end ?? null;
 
     return {
       session: run.session,
@@ -184,7 +188,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       parent: (run.host && position.get(run.host)) ?? null,
       title: family.titles.get(run.session) ?? null,
       start: offsetFrom(origin, run.at),
-      end: offsetFrom(origin, total?.end ?? null),
+      end: runsBackwards({ start: run.at, end }) ? null : offsetFrom(origin, end),
       cost: costOf(total),
       steps: steps.get(run) ?? [],
     };

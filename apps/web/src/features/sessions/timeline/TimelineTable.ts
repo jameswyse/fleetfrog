@@ -152,6 +152,7 @@ export function timelineTable<M>({
                 type: "button",
                 tabindex: tabStop ? "0" : "-1",
                 "aria-current": current ? "true" : undefined,
+                "aria-expanded": item.kind === "subagent" ? (open ? "true" : "false") : undefined,
               })
               .on("click", onSelect(row.place))
               .on(

@@ -8,8 +8,7 @@ const exitCodes = [
   /^Script completed\n(?:Wall time .*\n)?Output:\n+\{"chunk_id":"[^"]*","wall_time_seconds":[\d.]+,"exit_code":(-?\d+)/,
 ];
 
-const failedOpening =
-  /^(?:Script failed|apply_patch verification failed|<tool_use_error>|error: )/i;
+const failedOpening = /^(?:Script failed|apply_patch verification failed|<tool_use_error>)/;
 
 export function toolFailure(output: string): ToolStep["failure"] {
   for (const pattern of exitCodes) {

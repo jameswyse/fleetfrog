@@ -1,8 +1,11 @@
 import { replyExcerpt } from "../sessionSummary.ts";
-import { later, offsetFrom } from "./eventTime.ts";
+import { later, offsetFrom, runsBackwards } from "./eventTime.ts";
+import { addCosts, costOf } from "./runTotals.ts";
 import { toolFailure } from "./toolFailure.ts";
 
 import type { ReplyStep, TimelineRun, ToolStep } from "@fleetfrog/protocol/domain/history";
+
+import type { PartialCost } from "./runTotals.ts";
 
 interface EventTime {
   readonly ordinal: number;
@@ -27,8 +30,9 @@ interface OutputEvent extends EventTime {
   readonly model: string | null;
 }
 
-export interface ReportedResponse extends Pick<ReplyStep, "model" | "cost"> {
+export interface ReportedResponse extends Pick<ReplyStep, "model"> {
   readonly reply: string;
+  readonly cost: PartialCost | "elsewhere";
   readonly tokens: NonNullable<ReplyStep["tokens"]>;
 }
 
@@ -54,21 +58,9 @@ function replyTokens(responses: readonly ReportedResponse[]) {
 }
 
 function replyCost(responses: readonly ReportedResponse[]): ReplyStep["cost"] {
-  let sum = 0;
+  const here = responses.flatMap(({ cost }) => (cost === "elsewhere" ? [] : [cost]));
 
-  for (const { cost } of responses) {
-    if (cost === null || cost === "elsewhere") {
-      return cost;
-    }
-
-    sum += cost;
-  }
-
-  return responses.length === 0 ? null : sum;
-}
-
-function runsBackwards({ start, end }: { start: number | null; end: number | null }) {
-  return start !== null && end !== null && end < start;
+  return here.length === 0 && responses.length > 0 ? "elsewhere" : costOf(addCosts(here));
 }
 
 export function buildSteps(
@@ -80,6 +72,7 @@ export function buildSteps(
   const replies = new Map<string, ReplyDraft>();
   const tools = new Map<string, Draft<ToolStep>>();
   let writing: ReplyDraft | null = null;
+  let answered = false;
   let ready = startedAt;
 
   const startReply = (ordinal: number) => {
@@ -100,8 +93,9 @@ export function buildSteps(
     return reply;
   };
 
-  const continueReply = (reply: ReplyDraft | null, output: OutputEvent) => {
-    const continued = reply ?? startReply(output.ordinal);
+  const continueReply = (output: OutputEvent) => {
+    const continued = writing && !answered ? writing : startReply(output.ordinal);
+    answered = false;
     continued.end = later(continued.end, output.at);
     continued.model ??= output.model;
     continued.outputs++;
@@ -120,13 +114,13 @@ export function buildSteps(
   for (const event of events) {
     switch (event.kind) {
       case "assistant":
-        writing = continueReply(writing, event);
+        writing = continueReply(event);
         writing.excerpt ??= replyExcerpt(event.text);
         writing.texts.push(event.ordinal);
         break;
 
       case "call": {
-        writing = continueReply(writing, event);
+        writing = continueReply(event);
 
         const tool: Draft<ToolStep> = {
           kind: "tool",
@@ -146,14 +140,16 @@ export function buildSteps(
 
       case "result": {
         const tool = tools.get(event.call);
+        const end = runsBackwards({ start: tool?.start ?? null, end: event.at }) ? null : event.at;
 
         if (tool?.result === null) {
-          tool.end = event.at;
+          tool.end = end;
           tool.result = event.ordinal;
           tool.failure = toolFailure(event.text);
         }
 
-        ready = later(ready, event.at);
+        answered = true;
+        ready = end === null ? null : later(ready, end);
         break;
       }
 
@@ -185,6 +181,7 @@ export function buildSteps(
 
         ready = later(ready, writing?.end ?? null);
         writing = null;
+        answered = false;
       }
     }
   }
@@ -194,7 +191,7 @@ export function buildSteps(
     const end = offsetFrom(origin, step.end);
 
     if (step.kind === "tool") {
-      return { ...step, start, end: runsBackwards(step) ? null : end };
+      return { ...step, start, end };
     }
 
     const { responses: reported, outputs: _, ...reply } = step;

@@ -293,6 +293,7 @@ export const SessionOutline = Schema.Struct({
       prompts: Count,
     }),
   ),
+  eventsWithSubagents: Count,
 });
 export type SessionOutline = typeof SessionOutline.Type;
 
@@ -351,7 +352,7 @@ export const ReplyStep = Schema.Struct({
   excerpt: Schema.NullOr(Schema.String),
   model: common.model,
   tokens: Schema.NullOr(Schema.Struct({ input: Count, cached: Count, output: Count })),
-  cost: Schema.NullOr(Schema.Union([Amount, Schema.Literal("elsewhere")])),
+  cost: Schema.NullOr(Schema.Union([SessionCost, Schema.Literal("elsewhere")])),
 });
 export type ReplyStep = typeof ReplyStep.Type;
 

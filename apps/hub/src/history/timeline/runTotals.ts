@@ -9,10 +9,13 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { PlacedResponse } from "./placeFamily.ts";
 import type { Run } from "./placeRuns.ts";
 
-interface RunTotal {
-  readonly end: number | null;
+export interface PartialCost {
   readonly known: number | null;
   readonly complete: boolean;
+}
+
+interface RunTotal extends PartialCost {
+  readonly end: number | null;
 }
 
 export const responsesCountedHere = Effect.fnUntraced(function* (
@@ -27,8 +30,14 @@ export const responsesCountedHere = Effect.fnUntraced(function* (
   return new Set(responses.filter(({ session, key }) => !elsewhere.has(session + key)));
 });
 
-export function sumCosts(left: number | null, right: number | null) {
-  return left === null || right === null ? (left ?? right) : left + right;
+export function addCosts(costs: readonly PartialCost[]) {
+  return costs.reduce(
+    (sum, { known, complete }): PartialCost => ({
+      known: sum.known === null || known === null ? (sum.known ?? known) : sum.known + known,
+      complete: sum.complete && complete,
+    }),
+    { known: null, complete: true },
+  );
 }
 
 export function totalsWithSubagents(runs: readonly Run[], ownTotal: (run: Run) => RunTotal) {
@@ -39,19 +48,15 @@ export function totalsWithSubagents(runs: readonly Run[], ownTotal: (run: Run) =
     const host = run.host && totals.get(run.host);
 
     if (run.host && own && host) {
-      totals.set(run.host, {
-        end: later(host.end, own.end),
-        known: sumCosts(host.known, own.known),
-        complete: host.complete && own.complete,
-      });
+      totals.set(run.host, { ...addCosts([host, own]), end: later(host.end, own.end) });
     }
   }
 
   return totals;
 }
 
-export function costOf(total: RunTotal | undefined): SessionCost | null {
-  return total === undefined || total.known === null
+export function costOf(cost: PartialCost | undefined): SessionCost | null {
+  return cost === undefined || cost.known === null
     ? null
-    : { known: total.known, complete: total.complete };
+    : { known: cost.known, complete: cost.complete };
 }

@@ -76,7 +76,9 @@ test(
       yield* play.keydown(first, "ArrowDown");
       yield* play.expect(orders).toBeFocused();
       yield* play.keydown(orders, "ArrowDown");
+      yield* play.expect(supplier).toHaveAttribute("aria-expanded", "false");
       yield* play.keydown(supplier, "ArrowRight");
+      yield* play.expect(supplier).toHaveAttribute("aria-expanded", "true");
       yield* play.keydown(supplier, "ArrowRight");
       yield* play.expect(comparing).toBeFocused();
       yield* play.expect(details).toBeAbsent();
@@ -177,6 +179,12 @@ test(
       yield* play.expect(button(/check 199\./)).toBeFocused();
       yield* play.expect(button(/check 220\./)).toExist();
       assert.equal(play.root.query(button(/check 449\./)), undefined);
+
+      yield* go(AppRoute.print(timelineOf(0)));
+      yield* go(AppRoute.print(timelineOf(500, { step: "tool-1300" })));
+      yield* play.click(button("Close details"));
+      yield* play.expect(details).toBeAbsent();
+      yield* play.expect(button(/check 300\./)).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -191,7 +199,7 @@ test(
       yield* Ref.set(hub.steps, { ...orderedValves, runs: [{ ...prompt, steps }, ...subagents] });
       yield* pass("30 seconds");
       yield* play.expect(button(/track order/)).toBeAbsent();
-      yield* hub.addEvent;
+      yield* hub.addSubagentEvent;
       yield* pass("30 seconds");
       yield* play.expect(button(/track order/)).toExist();
 

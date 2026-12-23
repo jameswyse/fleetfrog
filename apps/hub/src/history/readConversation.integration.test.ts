@@ -126,15 +126,24 @@ test(
     Effect.gen(function* () {
       const { client, parent, late, early, hidden, limitReader, project } = yield* family;
 
-      const ids = () =>
-        client("Outline", { session: parent }).pipe(
-          Effect.map(({ subagents }) => subagents.map(({ session }) => session)),
-        );
+      const all = yield* client("Outline", { session: parent });
 
-      assert.deepEqual(yield* ids(), [hidden, early, late]);
+      assert.deepEqual(
+        all.subagents.map(({ session }) => session),
+        [hidden, early, late],
+      );
+
+      const { session: excluded } = yield* client("Outline", { session: hidden });
       yield* limitReader([project]);
-      assert.deepEqual(yield* ids(), [early, late]);
-      assert.match((yield* client("Outline", { session: parent })).subagents[1], {
+      const limited = yield* client("Outline", { session: parent });
+
+      assert.deepEqual(
+        limited.subagents.map(({ session }) => session),
+        [early, late],
+      );
+      assert.greaterThan(excluded.events, 0);
+      assert.equal(limited.eventsWithSubagents, all.eventsWithSubagents - excluded.events);
+      assert.match(limited.subagents[1], {
         title: "Test the pump",
         startedAt: "2026-09-03T00:00:00.000Z",
         prompts: 1,
