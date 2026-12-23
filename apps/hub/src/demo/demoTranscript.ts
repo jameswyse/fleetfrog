@@ -34,7 +34,7 @@ function between(low: number, high: number, ...seed: ReadonlyArray<string>) {
   return Math.round(low + share * (high - low));
 }
 
-function modelResponses({ id, minutes, turns }: Recording) {
+function modelResponses({ id, minutes, turns }: Pick<Recording, "id" | "minutes" | "turns">) {
   const needed = turns.reduce((sum, { steps = [] }) => sum + steps.length + 1, 0);
   const count = Math.max(needed, Math.round(minutes * 0.7));
   let context = openingContext;
@@ -128,19 +128,21 @@ function threadLookup(thread: string): DemoStep {
     name: "mcp__t3-code__orchestrator_capabilities",
     input: {},
     output: JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "claudeAgent" }),
+    weight: 0.1,
   };
 }
 
 export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   const { id, agent, folder, startedAt, minutes, thread = null } = recording;
   const { tool, model } = demoAgents[agent];
-  const responses = modelResponses(recording);
 
   const turns = recording.turns.map((turn, index) =>
     index === 0 && thread !== null
       ? { ...turn, steps: [threadLookup(thread), ...(turn.steps ?? [])] }
       : turn,
   );
+
+  const responses = modelResponses({ id, minutes, turns });
 
   const report = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool];
 
