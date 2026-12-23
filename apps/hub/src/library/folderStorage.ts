@@ -104,19 +104,18 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       return size === file.size ? handle : null;
     });
 
-    const removeFolder = (folder: string): Effect.Effect<void, FileCallError> =>
-      attempt(() => fs.readdir(folder, { withFileTypes: true })).pipe(
-        Effect.flatMap(
-          Effect.forEach(
-            (entry) => {
-              const name = path.join(folder, entry.name);
-
-              return entry.isDirectory() ? removeFolder(name) : attempt(() => fs.unlink(name));
-            },
-            { discard: true },
-          ),
+    const remove = (target: string): Effect.Effect<void, FileCallError> =>
+      attempt(() => fs.lstat(target)).pipe(
+        Effect.flatMap((found) =>
+          found.isDirectory()
+            ? attempt(() => fs.readdir(target)).pipe(
+                Effect.flatMap(
+                  Effect.forEach((name) => remove(path.join(target, name)), { discard: true }),
+                ),
+                Effect.andThen(attempt(() => fs.rmdir(target))),
+              )
+            : attempt(() => fs.unlink(target)),
         ),
-        Effect.andThen(attempt(() => fs.rmdir(folder))),
         Effect.catchTag("FileMissing", () => Effect.void),
       );
 
@@ -255,7 +254,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       ),
 
       remove: Effect.fn("LibraryStorage.remove")((version) =>
-        removeFolder(folderOf(version)).pipe(
+        remove(folderOf(version)).pipe(
           Effect.andThen(attemptUnless("ENOTEMPTY", () => fs.rmdir(itemFolder(version)))),
           Effect.catchTag("FileMissing", () => Effect.void),
           unavailable,

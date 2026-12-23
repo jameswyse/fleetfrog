@@ -531,7 +531,7 @@ test(
 );
 
 test(
-  "deleted items wait in the trash, and erasing them removes their files",
+  "deleted items wait in the trash, and erasing them removes their files and nothing a link points to",
   liveEffect(() =>
     Effect.gen(function* () {
       const { editor, reader, dashboard, save, download, libraryDirectory, libraryUpkeep, sql } =
@@ -588,9 +588,18 @@ test(
       const items = path.join(libraryDirectory, "items");
       assert.deepEqual(yield* Effect.promise(() => fs.readdir(items)), [kept.item]);
 
+      const elsewhere = path.join(libraryDirectory, "elsewhere");
+      const folder = path.join(items, kept.item);
+      const [version] = yield* Effect.promise(() => fs.readdir(folder));
+      assert(version);
+      yield* Effect.promise(() => fs.rename(path.join(folder, version), elsewhere));
+      yield* Effect.promise(() => fs.symlink(elsewhere, path.join(folder, version)));
+      const linked = yield* filesIn(elsewhere);
+
       yield* dashboard("EraseFromLibrary", { item: kept.item, version: null });
       yield* libraryUpkeep.sweep;
       assert.deepEqual(yield* Effect.promise(() => fs.readdir(items)), []);
+      assert.deepEqual(yield* filesIn(elsewhere), linked);
     }),
   ),
 );
