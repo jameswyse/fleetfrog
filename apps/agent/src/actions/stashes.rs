@@ -72,12 +72,12 @@ pub async fn say_where_changes_went(
     location: &CheckoutLocation,
     action: impl Future<Output = Result<ActionOutcome, GitError>>,
 ) -> Result<ActionOutcome, GitError> {
-    let before = saved_changes(location).await?;
+    let before = saved_changes(location).await;
     let outcome = action.await;
     let (Ok(ActionOutcome::Failed { message }) | Err(GitError::Failed(message))) = &outcome else {
         return outcome;
     };
-    let Ok(mut saved) = saved_changes(location).await else {
+    let (Ok(before), Ok(mut saved)) = (before, saved_changes(location).await) else {
         return outcome;
     };
 
