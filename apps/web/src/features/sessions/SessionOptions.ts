@@ -458,9 +458,8 @@ export const SessionOptions = Html.component({
               .class("text-ink-muted")
               .children(
                 otherCopies === 0
-                  ? "The original stays on the machine. Backups may still contain it."
-                  : "The originals stay on the machine. Backups may still contain them.",
-                " After deletion, download receipts from Settings › Sessions and keep them outside your backups so the hub can reapply the deletion when you restore.",
+                  ? "The original stays on the machine. Restoring an older backup brings the session back."
+                  : "The originals stay on the machine. Restoring an older backup brings the sessions back.",
               ),
           ),
       );

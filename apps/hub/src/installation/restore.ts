@@ -21,7 +21,7 @@ const libraryFolders = Effect.map(HubConfig, ({ libraryDirectory }) => {
   return {
     library,
     items: path.join(library, itemsFolder),
-    restoring: path.join(library, "restoring"),
+    restoring: path.join(library, ".fleetfrog-restoring"),
     marker: path.join(library, markerFile),
   };
 });

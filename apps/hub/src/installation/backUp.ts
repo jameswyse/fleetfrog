@@ -52,7 +52,6 @@ export const backUp = Effect.gen(function* () {
 
   const fs = yield* FileSystem.FileSystem;
   const { dataDirectory, libraryDirectory } = yield* HubConfig;
-  const hasFiles = yield* requireFiles;
   const hasCertificate = yield* fs.exists(path.join(dataDirectory, certificateFolder));
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fleetfrog-backup-" });
 
@@ -62,6 +61,7 @@ export const backUp = Effect.gen(function* () {
 
   yield* Console.error("Saving the database…");
   yield* saveDatabase(directory, migration);
+  const hasFiles = yield* requireFiles;
   yield* Console.error(hasFiles ? "Saving the Library's files…" : "The Library has no files.");
 
   const archived = yield* runTool(

@@ -172,7 +172,7 @@ Restore into a new installation. Put `compose.yaml` and `.env` in a new folder w
 
    A large database takes a while, because PostgreSQL rebuilds the search index and shows no progress while it does. A 6 GB one takes about half an hour. If the restore fails or is interrupted, run it again. Add `--replace` if it then says that the installation already has people.
 
-2. The restore ends with a list of the people, machines and clients that can connect again, including any you've removed since the backup. Old passwords also work again. If you've removed anyone or changed a password since, keep the hub private until you've corrected that. In `compose.yaml`, change the ports to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, which a proxy doesn't forward to either. If people sign in only through an OpenID Connect provider, add the redirect URI `http://127.0.0.1:17420/auth/oidc/callback` there until you've finished.
+2. The restore ends with a list of the people, machines and clients that can connect again, including any you've removed since the backup. A client you've restricted since has its old access back, and old passwords also work again. If any of that applies, keep the hub private until you've corrected it. In `compose.yaml`, change the ports to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, which a proxy doesn't forward to either. If people sign in only through an OpenID Connect provider, add the redirect URI `http://127.0.0.1:17420/auth/oidc/callback` there until you've finished.
 
 3. Start the hub.
 
@@ -180,7 +180,7 @@ Restore into a new installation. Put `compose.yaml` and `.env` in a new folder w
    docker compose up -d --wait
    ```
 
-4. If you changed the ports, open `http://127.0.0.1:17420` on that machine. To open it from another one, run `ssh -L 17420:127.0.0.1:17420 <hub machine>` there first. Remove the people and change the passwords under **Settings › Authentication › Users**, and remove the machines in **Fleet**. Each person removes their own clients in **Settings › Clients**. Then put the ports back and run the command again.
+4. If you changed the ports, open `http://127.0.0.1:17420` on that machine. To open it from another one, run `ssh -L 17420:127.0.0.1:17420 <hub machine>` there first. Remove the people and change the passwords under **Settings › Authentication › Users**, and remove the machines in **Fleet**. Each person removes or restricts their own clients in **Settings › Clients**. Then put the ports back and run the command again.
 
 Everyone has to sign in again. Paired machines reconnect on their own if agents still use the same address. If they don't, [pair them again](#move-to-another-machine-or-address). Sessions deleted since the backup can return, including from your machines, so delete them again. Library items in the trash stay there for another 30 days.
 

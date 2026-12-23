@@ -68,8 +68,11 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     from machines order by name`.pipe(Effect.flatMap(decodeList));
 
   const clients = yield* sql`select coalesce(g.label, 'Unnamed client') as name,
-      concat_ws(', ', u.email, case g.access when 'edit' then 'can edit' else 'can read' end)
-        as detail
+      concat_ws(', ', u.email,
+        case g.access when 'edit' then 'can edit ' else 'can read ' end
+          || case cardinality(g.project_ids) when 1 then '1 project'
+            else coalesce(cardinality(g.project_ids)::text, 'all') || ' projects' end,
+        case when g.history_read then 'can read sessions' end) as detail
     from project_grants g left join users u on u.id=g.owner order by name`.pipe(
     Effect.flatMap(decodeList),
   );
@@ -79,7 +82,7 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     list("People (Settings › Authentication › Users)", people),
     list("Machines (Fleet)", machines),
     list("Clients (each person removes their own in Settings › Clients)", clients),
-    "If the original hub kept running after that, compare these lists with what you've removed since. If someone or something is back that shouldn't be, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/hosting.md#restore says how. Sessions deleted since then can also return, including from your machines, so delete them again.",
+    "If the original hub kept running after that, compare these lists with what you've removed or restricted since. If someone or something has access again that shouldn't, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/hosting.md#restore says how. Sessions deleted since then can also return, including from your machines, so delete them again.",
     "Start the hub with docker compose up -d --wait. Everyone has to sign in again.",
   ).join("\n\n");
 });
