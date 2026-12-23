@@ -488,7 +488,7 @@ test(
       yield* play.click(button("Delete session"));
       yield* pass("300 millis");
       assert.equal(address(), `/sessions/${pumpSession}`);
-      yield* play.expect(Locator.text("deletes the session and its other copy")).toExist();
+      yield* play.expect(Locator.text("deletes this session and its other copy")).toExist();
 
       yield* play.click(button("Delete session"));
       yield* pass("300 millis");
