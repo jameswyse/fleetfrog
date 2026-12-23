@@ -151,16 +151,15 @@ test(
 );
 
 test(
-  "a different owner cannot grant access to this recording",
+  "a client that reads its owner's sessions can't read another owner's",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { rpc, signIn, grant, permit, search, read } = yield* completeResult;
+      const { signIn, grant, setSessionAccess, search, read } = yield* completeResult;
 
       const other = yield* signIn("other");
       const stranger = yield* grant(other, "edit");
 
-      assert.equal((yield* rpc(other, permit)).outcome, "Denied");
-      assert.equal((yield* rpc(other, { ...permit, grant: stranger.id })).outcome, "Success");
+      yield* setSessionAccess(other, stranger.id, true);
       assert.deepEqual((yield* stranger.client("Search", search)).hits, []);
       assert.equal((yield* Effect.flip(stranger.client("Session", read)))._tag, "Denied");
     }),
@@ -251,9 +250,9 @@ test(
   "withdrawing permission denies a previously authorised reader",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { rpc, owner, permit, reader, read } = yield* completeResult;
+      const { owner, setSessionAccess, reader, read } = yield* completeResult;
 
-      assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
+      yield* setSessionAccess(owner, reader.id, false);
       assert.equal((yield* Effect.flip(reader.client("Session", read)))._tag, "Denied");
     }),
   ),

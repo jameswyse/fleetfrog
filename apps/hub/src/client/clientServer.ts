@@ -5,7 +5,7 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
-import { RpcSerialization, RpcServer } from "effect/rpc";
+import { Rpc, RpcSerialization, RpcServer } from "effect/rpc";
 
 import { clientPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -22,11 +22,13 @@ import { ProjectHandlers } from "./projectHandlers.ts";
 
 const maximumBodySize = ByteSize.mebibytes(2);
 
+const StrictClientRpcs = ClientRpcs.annotateRpcs(Rpc.ParseOptions, { onExcessProperty: "error" });
+
 const ClientApi = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
 
-    const serve = yield* RpcServer.toHttpEffect(ClientRpcs, {
+    const serve = yield* RpcServer.toHttpEffect(StrictClientRpcs, {
       disableFatalDefects: true,
       streamBufferSize: 1,
       onInvalidRequest: () =>
