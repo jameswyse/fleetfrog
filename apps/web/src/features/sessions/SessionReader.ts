@@ -520,7 +520,7 @@ export const SessionReader = Html.component({
           : {
               ordinal: at,
               offset:
-                hits?.find(({ ordinal }) => ordinal === at)?.offset ?? route.search.offset ?? 0,
+                hits?.find(({ ordinal }) => ordinal === at)?.offset ?? route.search.offset ?? null,
             };
 
       const event = { owner, purges, session: id, text, target };

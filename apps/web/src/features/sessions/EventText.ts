@@ -25,7 +25,7 @@ const TextKind = Schema.Literals(["user", "assistant", "setup", "input", "output
 
 const Opening = Schema.Struct({ body: Schema.String, length: Count });
 
-const Target = Schema.Struct({ ordinal: Count, offset: Count });
+const Target = Schema.Struct({ ordinal: Count, offset: Schema.NullOr(Count) });
 
 export const eventProps = {
   owner: Schema.String,
@@ -219,8 +219,10 @@ export function EventText<M>(
     readonly opening?: typeof Opening.Type | null;
   },
 ) {
-  const match = target?.ordinal === options.ordinal ? target.offset : null;
-  const from = match === null ? null : match > windowSize / 2 ? match - matchLeadIn : 0;
+  const wanted = target?.ordinal === options.ordinal;
+  const match = wanted ? target.offset : null;
+  const reached = match !== null && match > windowSize / 2 ? match - matchLeadIn : 0;
+  const from = wanted ? reached : null;
 
   return EventWindows(h, {
     key: String(options.ordinal),
