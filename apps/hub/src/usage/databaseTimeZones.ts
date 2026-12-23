@@ -1,5 +1,7 @@
-import { Cache, DateTime, Duration, Effect, Exit, Option, Schema } from "effect";
+import { Cache, Duration, Effect, Exit, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+
+import { resolvedTimeZone } from "@fleetfrog/protocol/domain/usage";
 
 const decodeNames = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ name: Schema.String })),
@@ -10,12 +12,12 @@ export const databaseTimeZones = Effect.gen(function* () {
 
   return yield* Cache.makeWith(
     Effect.fnUntraced(function* (requested: string) {
-      const zone = DateTime.zoneMakeNamedUnsafe(requested);
+      const zone = resolvedTimeZone(requested);
 
       const names = yield* sql`select name from pg_timezone_names
         order by name=${requested} desc`.pipe(Effect.flatMap(decodeNames));
 
-      const known = names.find(({ name }) => Option.contains(DateTime.zoneMakeNamed(name), zone));
+      const known = names.find(({ name }) => resolvedTimeZone(name) === zone);
 
       return known?.name ?? requested;
     }),
