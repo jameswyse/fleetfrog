@@ -3,7 +3,7 @@ import { Component, Mount } from "effect/ui";
 
 import type { ColouredRange } from "./codeTokens.ts";
 
-const mostColoured = 60_000;
+const mostColoured = 12_000;
 const longestLine = 1000;
 const nearby = "600px";
 
