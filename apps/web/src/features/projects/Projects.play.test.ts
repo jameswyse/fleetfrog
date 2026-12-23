@@ -7,14 +7,16 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
-import { LiveFleet } from "#/rpc/Hub.ts";
+import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
+import { CurrentLayout, RepositoryLayoutService } from "../repositories/RepositoryLayoutService.ts";
 import {
   orchard as orchardId,
   testSessionHub,
@@ -76,6 +78,11 @@ function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = pro
         services,
         preferences.layer,
         LiveFleet.toLayer(() => Stream.never),
+        LiveRuns.toLayer(() => Stream.never),
+        CurrentSession.toLayer(() => Stream.never),
+        CurrentLayout.toLayer(() => Stream.never),
+        Layer.mock(Hub, {}),
+        Layer.mock(RepositoryLayoutService, {}),
         Router.memory({ ...routing, history }),
       ),
     );

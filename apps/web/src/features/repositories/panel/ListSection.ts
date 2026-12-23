@@ -15,7 +15,7 @@ export function ListCard<M, R = never>(
   h: Html.H<M>,
   { children }: { readonly children: View.Children<M, R> },
 ) {
-  return h.div.class("rounded-xl border border-line p-1").children(children);
+  return h.div.class("rounded-xl border border-line bg-surface p-1").children(children);
 }
 
 export function ListSection<M, R = never>(

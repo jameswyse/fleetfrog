@@ -3,8 +3,8 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { ProjectOverview } from "./overview/ProjectOverview.ts";
 import { ProjectProblems } from "./ProjectProblems.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
+import { ProjectRepositories } from "./repositories/ProjectRepositories.ts";
 import { ProjectLibrary } from "./tabs/ProjectLibrary.ts";
-import { ProjectRepositories } from "./tabs/ProjectRepositories.ts";
 import { ProjectSessions } from "./tabs/ProjectSessions.ts";
 import { ProjectUsage } from "./tabs/ProjectUsage.ts";
 
@@ -43,7 +43,7 @@ export function projectTabContent(
       ProjectRecords(h, { key: projectId, props: { owner, projectId, machines, route } }),
     problems: () =>
       ProjectProblems(h, { key: projectId, props: { owner, projectId, machines, route } }),
-    repositories: () => ProjectRepositories(h, { key: projectId, props: { project } }),
+    repositories: () => ProjectRepositories(h, { key: projectId, props: { project, route } }),
     sessions: () => ProjectSessions(h, { key: projectId, props: { owner, project: historyId } }),
     library: () => ProjectLibrary(h, { key: projectId, props: { owner, project: historyId } }),
     usage: () => ProjectUsage(h, { key: projectId, props: { owner, route, snapshot } }),
