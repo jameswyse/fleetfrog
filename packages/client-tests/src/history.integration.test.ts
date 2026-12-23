@@ -279,6 +279,7 @@ test(
       const totals = query("history-usage", range);
       const elsewhere = query("history-usage", { ...range, project: randomUUID() });
       assert.match((yield* elsewhere).structuredContent, {
+        total: null,
         groups: [],
         claudeUsageMayBeIncompleteBefore: null,
       });
@@ -438,6 +439,7 @@ test(
       assert.deepEqual((yield* query("plan-limits", { agent: "codex" })).structuredContent, {
         accounts: [],
       });
+      assert((yield* query("plan-limits", { agent: "deepseek" })).isError);
 
       assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
       const denied = yield* plans;

@@ -14,8 +14,7 @@ export const DemoWork = Layer.effectDiscard(
     const { world, machineIds } = yield* DemoFleet;
 
     yield* seedRecords;
-    yield* seedLibrary;
-    yield* seedSessions({ world, machineIds });
+    yield* Effect.all([seedLibrary, seedSessions({ world, machineIds })], { concurrency: 2 });
     yield* UsageCounter.use(({ countStale }) => countStale);
 
     yield* Effect.logInfo(

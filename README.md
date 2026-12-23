@@ -3,7 +3,7 @@
   <img alt="FleetFrog" src="docs/images/logo-light.svg" width="304" height="64">
 </picture>
 
-FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex and Claude Code sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
+FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code and DeepSeek Harness sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
 FleetFrog v1 runs on a private Linux host. The hub, dashboard and agents use the same release. Start with a new database and pair each machine afresh.
 
@@ -29,7 +29,7 @@ A project brings together its repositories, links and sessions, whichever machin
 
 ### Sessions
 
-Browse and search Codex and Claude Code sessions from all your machines, then read the conversation with its tool calls. You can also let your agents read them from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+Browse and search Codex, Claude Code and DeepSeek Harness sessions from all your machines, then read the conversation with its tool calls. You can also let your agents read them from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">
@@ -102,13 +102,13 @@ The hub never sends commands. It asks for a named action on a checkout the agent
 - Clone accepts only HTTPS and SSH URLs without credentials, into a new folder inside one of the machine's discovery folders and outside hidden folders.
 - Git runs without a terminal, so it fails rather than prompting, and with hooks disabled, so a pull or clone never runs scripts from the repository.
 
-Each machine's owner decides what the hub may ask for, in four tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting, `update` for updating the agent to the hub's version and `sessions` for collecting Codex and Claude Code sessions and plan limits. Every tier is allowed by default:
+Each machine's owner decides what the hub may ask for, in four tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting, `update` for updating the agent to the hub's version and `sessions` for collecting sessions and available plan limits. Every tier is allowed by default:
 
 ```sh
 fleetfrog deny git       # refuse Git actions on this machine
 fleetfrog allow git      # allow them again
 fleetfrog deny update    # update this agent only with fleetfrog update
-fleetfrog deny sessions  # keep Codex and Claude Code sessions on this machine
+fleetfrog deny sessions  # keep sessions on this machine
 fleetfrog status         # show the policy and where the audit log is
 ```
 

@@ -45,6 +45,7 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
     };
     let reading = async {
         match home.tool {
+            HistoryTool::Deepseek => Ok(None),
             HistoryTool::ClaudeCode => claude::read(&selected).await,
             HistoryTool::Codex => codex::read(&selected).await,
         }
@@ -105,7 +106,8 @@ pub async fn report(client: Arc<HubClient>, mut configured: watch::Receiver<Vec<
     }
 
     loop {
-        let tools = permitted_tools(&configured);
+        let mut tools = permitted_tools(&configured);
+        tools.retain(|tool| matches!(tool, HistoryTool::Codex | HistoryTool::ClaudeCode));
         let since = Utc::from_millis(Utc::now().millis() - HOME_USED_WITHIN_MILLIS);
         let homes = in_background(move || homes_used_since(&tools, since)).await;
 

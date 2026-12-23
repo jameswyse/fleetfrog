@@ -666,7 +666,7 @@ test(
 );
 
 test(
-  "after an older database is restored, no newer file is erased and missing files are listed",
+  "after an older database is restored, only files it had already erased go and missing files are listed",
   liveEffect(() =>
     Effect.gen(function* () {
       const {
@@ -684,15 +684,14 @@ test(
 
       const restored = yield* save(report);
       const lost = yield* save({ "a.txt": "a", "b.txt": "b" });
-      yield* libraryUpkeep.sweep;
+      const erased = yield* save(report);
+      yield* sql`delete from library_items where id=${erased.item}`;
 
       const finishedLater = yield* start(editor.client, newItem(report));
       yield* put(finishedLater.address, "report.md", report["report.md"]);
       yield* sql`update library_versions set number=null,saved_at=null,token_hash='x',expires_at=now()-interval '2 days' where item_id=${finishedLater.item}`;
       yield* sql`update library_items set last_version=0 where id=${finishedLater.item}`;
       yield* sql`update library_items set trashed_at=now()-interval '40 days' where id=${restored.item}`;
-      yield* sql`insert into library_removals(folder,item_id)
-        select folder,item_id from library_versions where item_id=${lost.item}`;
       yield* runScript("restored-library.sql");
       yield* libraryUpkeep.sweep;
 

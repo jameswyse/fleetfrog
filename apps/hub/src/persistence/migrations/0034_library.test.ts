@@ -23,7 +23,7 @@ const project = {
 };
 
 const upgrade = upgradedTestDatabase(
-  "0032_library",
+  "0034_library",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
