@@ -374,7 +374,7 @@ export const SessionsOverview = Html.component({
         failure === undefined &&
           list === null &&
           !nothing &&
-          (refined ? PanelLoading(h, "Loading sessions…") : pageLoadingMark(h)),
+          (refined ? !searching && PanelLoading(h, "Loading sessions…") : pageLoadingMark(h)),
         list !== null &&
           day !== null &&
           filter !== null &&

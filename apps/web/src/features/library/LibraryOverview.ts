@@ -327,7 +327,7 @@ export const LibraryOverview = Html.component({
         failed,
         failure === undefined &&
           list === null &&
-          (refined ? PanelLoading(h, "Loading the Library…") : pageLoadingMark(h)),
+          (refined ? !searching && PanelLoading(h, "Loading the Library…") : pageLoadingMark(h)),
         list !== null &&
           list.items.length > 0 &&
           (view.layout === "grid"

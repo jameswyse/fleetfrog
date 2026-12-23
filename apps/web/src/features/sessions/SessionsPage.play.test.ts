@@ -522,7 +522,9 @@ test(
       yield* play.type(searchBox, "pump");
       yield* pass("300 millis");
       yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
-      yield* play.expect(Locator.text("Loading sessions…")).toExist();
+      yield* play
+        .expect(Locator.text("Searching…").pipe(Locator.inside(HtmlLocator.role("status"))))
+        .toExist();
       assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
       yield* answers.release;
       yield* play.expect(link(/Which pump/)).toExist();
