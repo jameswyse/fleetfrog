@@ -396,7 +396,11 @@ test(
         {
           events: [
             prompt("Explain the tools"),
-            ...toolCall("exec", `grep -r 't3_thread_update({ title: "Wrong" })' src`, "none"),
+            ...toolCall(
+              "exec",
+              "text(await tools.apply_patch(`+ tools.mcp__t3_code__t3_thread_update({ title: 'Wrong' })`))",
+              "Done",
+            ),
           ],
         },
       ]);
@@ -421,26 +425,31 @@ test(
       const { reader, record } = yield* sessionLibrary;
       const updated = (thread: string) => JSON.stringify({ threadId: thread, action: "updated" });
 
-      const update = (input: string) =>
-        `text(await tools.mcp__t3_code__t3_thread_update(${input}))`;
-
+      const update = (input: string) => `await tools.mcp__t3_code__t3_thread_update(${input});`;
+      const list = "tools.mcp__t3_code__t3_thread_list({ limit: 5 })";
       const listed = (thread: string) => JSON.stringify({ threads: [], currentThreadId: thread });
 
       const scripts = [
-        [
-          "listed",
-          "text(await tools.mcp__t3_code__t3_thread_list({ limit: 5 }))",
-          listed("listed"),
-        ],
-        ["nested", update('{ title: "Plan" }'), JSON.stringify({ text: updated("nested") })],
+        ["listed", `text(await ${list})`, listed("listed")],
+        ["nested", update('{ title: "Plan {A}" }'), JSON.stringify({ text: updated("nested") })],
         ["named", update('{ threadId: "named", title: "Plan" }'), updated("named")],
         [
           "several",
           update('{ threadId: "other", title: "Else" }') + update('{ title: "Plan" }'),
           updated("several") + updated("other"),
         ],
+        [
+          "hidden",
+          update('{ title: "Plan" }') + update('{ threadId: "hidden", title: "Else" }'),
+          updated("hidden"),
+        ],
         ["searched", "rg t3_thread_update src", updated("searched")],
-        ["read", "rg -o 't3_thread_list.*' logs", listed("read")],
+        [
+          "quoted",
+          `text(await tools.exec_command({ cmd: "rg '${list}' logs" }))`,
+          listed("quoted"),
+        ],
+        ["comment", `// Don't call ${list}\ntext(read("log"))`, listed("comment")],
       ] as const;
 
       const starters = yield* record(
@@ -459,7 +468,7 @@ test(
 
       assert.deepEqual(
         placed.map((starter) => starter?.session),
-        [starters[0], starters[1], null, null, null, null],
+        [starters[0], starters[1], null, null, null, null, null, null],
       );
     }),
   ),

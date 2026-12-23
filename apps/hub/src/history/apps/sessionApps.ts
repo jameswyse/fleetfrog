@@ -39,6 +39,9 @@ export const appToolNames = offeredTools.map(({ name }) => name);
 export const scriptTool = "exec";
 export const scriptedAppCall = `(${offeredTools.map(({ scriptedName }) => scriptedName).join("|")})\\s*\\(`;
 
+const stringOrComment =
+  /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?|\/\/.*|\/\*(?:[^]*?\*\/|[^]*)/g;
+
 interface RecordedCall {
   readonly name: string;
   readonly input: string;
@@ -56,11 +59,15 @@ function callsOf({ name, input, result }: RecordedCall, offered: (typeof offered
     return [];
   }
 
-  return Array.from(input.matchAll(scripted), ([, given = null]) => ({
-    tool,
-    input: given,
-    result: result.replaceAll('\\"', '"'),
-  }));
+  const code = input.replace(stringOrComment, (text) => " ".repeat(text.length));
+  const calls = Array.from(code.matchAll(scripted));
+  const answer = calls.length === 1 ? result.replaceAll('\\"', '"') : "";
+
+  return calls.map(({ index, 0: call, 1: argument = "" }) => {
+    const end = index + call.length;
+
+    return { tool, input: input.slice(end - argument.length, end) || null, result: answer };
+  });
 }
 
 export function readAppCalls(call: RecordedCall): readonly AppFacts[] {

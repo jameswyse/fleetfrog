@@ -93,7 +93,7 @@ read -r -p 'Session ID: ' session
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 ```
 
-`startedBy` names the session that started it, either as its subagent or through an app such as T3 Code. A `startedBy` with a null `session` means FleetFrog doesn't know which one it was, or your token can't read it. `started` counts the sessions it started that fit the same filters. To list them, pass its ID.
+`startedBy` names the session that started it, either as its subagent or through an app such as T3 Code. A `startedBy` with a null `session` means FleetFrog doesn't know which one it was, or your token can't read it. `started` counts the sessions it started that fit the project, machine, agent and day filters. Searching for text doesn't change that count. To list them, pass its ID.
 
 ```bash
 fleetfrog-cli history-sessions --started-by "$session"
