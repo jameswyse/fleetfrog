@@ -161,6 +161,7 @@ export const FilePreview = Html.component({
                 Pictured: ({ image }) => Message.Pictured({ image }),
                 Failed: () => undefined,
                 Retried: () => Message.Retried(),
+                Measured: () => undefined,
               },
             })
           : h.div

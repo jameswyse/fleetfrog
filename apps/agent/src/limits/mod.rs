@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::history::sources::{ToolHome, homes_used_since};
 use crate::history::{in_background, permitted_tools};
@@ -166,6 +166,7 @@ async fn send(client: &HubClient, homes: Vec<HomeLimits>) -> Result<LimitsTurn, 
 pub async fn report(
     client: Arc<HubClient>,
     mut configured: watch::Receiver<Vec<HistoryTool>>,
+    refresh: Arc<Notify>,
     failing: FailingHomes,
 ) {
     let mut checked: Option<(ToolHome, HomeLimits)> = None;
@@ -216,6 +217,7 @@ pub async fn report(
 
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
+            () = refresh.notified() => {}
             changed = configured.changed() => if changed.is_err() { return },
         }
     }

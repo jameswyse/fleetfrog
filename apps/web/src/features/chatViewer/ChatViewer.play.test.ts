@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { measureHeight } from "../library/preview/measureHeight.ts";
 import { ChatHost, HostRefused, HostUpdate } from "./ChatHost.ts";
 import { ChatViewer } from "./ChatViewer.ts";
 
@@ -50,6 +51,7 @@ const openChat = Effect.fnUntraced(function* ({
 }) {
   const updates = yield* Queue.unbounded<HostUpdate>();
   const calls = yield* Ref.make<ReadonlyArray<unknown>>([]);
+  const heights = yield* Ref.make<ReadonlyArray<number>>([]);
   const answering = yield* Latch.make(true);
 
   const host = ChatHost.of({
@@ -64,6 +66,8 @@ const openChat = Effect.fnUntraced(function* ({
       yield* Ref.update(calls, (made) => [...made, { filled }]);
       yield* Queue.offer(updates, HostUpdate.ChangedHost({ tool: null, filled, canFill: true }));
     }),
+    setHeight: (height) => Ref.update(heights, (sent) => [...sent, height]),
+    growTo: () => Effect.void,
   });
 
   const files = HttpClient.make((request, url) => {
@@ -90,7 +94,7 @@ const openChat = Effect.fnUntraced(function* ({
     yield* TestHost.settle;
   });
 
-  return { play, send, answering, calls: Ref.get(calls) };
+  return { play, send, answering, calls: Ref.get(calls), heights: Ref.get(heights) };
 });
 
 const gave = (result: unknown) => HostUpdate.GaveResult({ result });
@@ -275,6 +279,34 @@ test(
       yield* play.click(button("Leave full screen"));
       yield* play.expect(button("Fill the screen")).toExist();
       assert.deepEqual(yield* calls, [{ filled: true }, { filled: false }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const oneFile = {
+  ...directResult,
+  _meta: {
+    "fleetfrog.dev/library-files": {
+      ...filesAt(first),
+      files: [textFile("costs.txt")],
+      fileCount: 1,
+    },
+  },
+};
+
+test(
+  "a document gets the height it needs, up to 480 pixels",
+  testEffect(() =>
+    Effect.gen(function* () {
+      for (const [content, height] of [
+        [100, 144],
+        [900, 480],
+      ] as const) {
+        const { play, send, heights } = yield* openChat({});
+        yield* send(inline("library-show"), gave(oneFile));
+        yield* play.mounted(measureHeight, content);
+        assert.deepEqual(yield* heights, [height]);
+      }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

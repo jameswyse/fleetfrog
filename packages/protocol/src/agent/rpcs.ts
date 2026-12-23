@@ -46,6 +46,7 @@ export const HubCommand = Schema.TaggedUnion({
     limitTools: Schema.Array(LimitTool),
   },
   Refresh: {},
+  RefreshLimits: {},
   RunAction: { runId: RunId, request: ActionRequest },
   CancelAction: { runId: RunId },
   CreateFolder: { requestId: Schema.String, path: Schema.String },

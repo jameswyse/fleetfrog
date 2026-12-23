@@ -63,6 +63,12 @@ export const HeldLimits = Schema.Struct({
   ...home,
   triedAt: Schema.DateTimeUtc,
   failures: Count,
+  pending: Schema.optionalKey(
+    Schema.Struct({
+      step: Schema.Literals(["asked", "reading"]),
+      since: Schema.DateTimeUtc,
+    }),
+  ),
   reading: Schema.NullOr(
     Schema.Struct({
       account: Schema.NullOr(Schema.String),
@@ -73,10 +79,20 @@ export const HeldLimits = Schema.Struct({
 });
 export type HeldLimits = typeof HeldLimits.Type;
 
+export const LimitsCheck = Schema.Literals([
+  "ready",
+  "reading",
+  "failed",
+  "machine-offline",
+  "agent-outdated",
+]);
+export type LimitsCheck = typeof LimitsCheck.Type;
+
 export const AccountLimits = Schema.Struct({
   tool: LimitTool,
   ...reading,
   readAt: Schema.DateTimeUtc,
+  check: LimitsCheck,
   homes: Schema.NonEmptyArray(Schema.Struct({ machine: MachineId, home: Schema.String })),
 });
 export type AccountLimits = typeof AccountLimits.Type;
