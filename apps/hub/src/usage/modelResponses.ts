@@ -17,31 +17,36 @@ export interface ModelResponse {
   readonly reports: readonly number[];
 }
 
-type ClaudeCounts = NonNullable<Usage["claude"]>;
+type ResponseCounts = NonNullable<Usage["response"]>;
 
 function highest(left: number | null, right: number | null) {
   return left === null || right === null ? (left ?? right) : Math.max(left, right);
 }
 
-function claudeResponses(reports: readonly Usage[]) {
+function messageResponses(reports: readonly Usage[]) {
   const merged = new Map<
     string,
     {
       report: Pick<ModelResponse, "at" | "model" | "speed">;
-      counts: ClaudeCounts;
+      counts: ResponseCounts;
       reports: readonly number[];
     }
   >();
 
   const unusable: number[] = [];
 
-  for (const [index, { at, model, speed = null, request, claude }] of reports.entries()) {
-    if (!claude || (claude.message === null && request === null)) {
+  for (const [index, { at, model, speed = null, request, claude, response }] of reports.entries()) {
+    const counts = response ?? claude;
+
+    if (!counts || (counts.message === null && request === null)) {
       unusable.push(index);
       continue;
     }
 
-    const key = JSON.stringify([claude.message, request, claude.advisor ?? null]);
+    const key = JSON.stringify(
+      response ? ["response", counts.message] : [counts.message, request, counts.advisor ?? null],
+    );
+
     const prior = merged.get(key);
 
     merged.set(key, {
@@ -54,18 +59,18 @@ function claudeResponses(reports: readonly Usage[]) {
         : { at, model, speed },
       counts: prior
         ? {
-            ...claude,
-            uncached: highest(claude.uncached, prior.counts.uncached),
-            cached: highest(claude.cached, prior.counts.cached),
-            cacheWrite: highest(claude.cacheWrite, prior.counts.cacheWrite),
+            ...counts,
+            uncached: highest(counts.uncached, prior.counts.uncached),
+            cached: highest(counts.cached, prior.counts.cached),
+            cacheWrite: highest(counts.cacheWrite, prior.counts.cacheWrite),
             cacheWriteHour: highest(
-              claude.cacheWriteHour ?? null,
+              counts.cacheWriteHour ?? null,
               prior.counts.cacheWriteHour ?? null,
             ),
-            output: highest(claude.output, prior.counts.output),
-            reasoning: highest(claude.reasoning, prior.counts.reasoning),
+            output: highest(counts.output, prior.counts.output),
+            reasoning: highest(counts.reasoning, prior.counts.reasoning),
           }
-        : claude,
+        : counts,
       reports: [...(prior?.reports ?? []), index],
     });
   }
@@ -174,11 +179,18 @@ function codexResponses(reports: readonly Usage[]) {
 }
 
 export function modelResponses(reports: readonly Usage[]) {
-  return reports[0]?.claude ? claudeResponses(reports) : codexResponses(reports);
+  return reports[0]?.claude || reports[0]?.response
+    ? messageResponses(reports)
+    : codexResponses(reports);
 }
 
 export function sessionTokens(reports: readonly Usage[]) {
   const { responses, unusable } = modelResponses(reports);
+
+  if (responses.length === 0) {
+    return { reported: false, unresolved: unusable.length } as const;
+  }
+
   let input = 0;
   let cacheRead = 0;
   let cacheWrite = 0;
@@ -202,7 +214,7 @@ export function sessionTokens(reports: readonly Usage[]) {
     cacheWrite,
     output,
     reasoning,
-    reported: responses.length > 0,
+    reported: true,
     unresolved: unusable.length,
-  };
+  } as const;
 }

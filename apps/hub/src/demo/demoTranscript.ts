@@ -65,6 +65,15 @@ function claudeUsage(responses: ReadonlyArray<Response>) {
   }));
 }
 
+function deepseekUsage(responses: ReadonlyArray<Response>) {
+  return responses.map(({ id, cached, added, output }) => ({
+    request: null,
+    response: { message: id, uncached: added, cached, cacheWrite: null, output, reasoning: null },
+    last: null,
+    total: null,
+  }));
+}
+
 function codexUsage(responses: ReadonlyArray<Response>) {
   let total = { input: 0, cached: 0, output: 0, reasoning: 0 };
 
@@ -118,8 +127,10 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   const { tool, model } = demoAgents[agent];
   const responses = modelResponses(recording);
 
-  const usages = shareOut<Pick<Usage, "request" | "claude" | "last" | "total">>(
-    tool === "codex" ? codexUsage(responses) : claudeUsage(responses),
+  const report = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool];
+
+  const usages = shareOut<Pick<Usage, "request" | "claude" | "response" | "last" | "total">>(
+    report(responses),
     turns.map(({ steps = [] }) => steps.length + 1),
   );
 
@@ -141,10 +152,15 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
       const writing = (part: number) =>
         between(20, 60, id, String(index), String(step), String(part), "writing") / 10;
 
+      const earlier = reported.slice(0, -1);
+      const last = reported.slice(-1);
+      const said = output.filter(({ kind }) => kind === "assistant");
+      const asked = output.filter(({ kind }) => kind !== "assistant");
+      const written = tool === "deepseek" ? [...said, ...last, ...asked] : [...output, ...last];
+
       return [
-        ...reported.slice(0, -1).map((event, part) => ({ event, after: writing(part + 1) })),
-        ...output.map((event, part) => ({ event, after: part === 0 ? writing(0) : 0 })),
-        ...reported.slice(-1).map((event) => ({ event, after: 0 })),
+        ...earlier.map((event, part) => ({ event, after: writing(part + 1) })),
+        ...written.map((event, part) => ({ event, after: part === 0 ? writing(0) : 0 })),
       ];
     };
 

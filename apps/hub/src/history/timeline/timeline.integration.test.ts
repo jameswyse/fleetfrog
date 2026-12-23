@@ -1,6 +1,7 @@
 import { Array, Effect } from "effect";
 import { assert, test } from "ubqtest";
 
+import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { sessionLibrary } from "../testSessions.ts";
@@ -59,6 +60,23 @@ const unnamedBlock = (at: string) => ({
   ...block(at, "", 5),
   request: null,
   claude: { ...block(at, "", 5).claude, message: null },
+});
+
+const message = (at: string, id: string, output: number) => ({
+  kind: "usage",
+  at: time(at),
+  model: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+  request: null,
+  response: {
+    message: id,
+    uncached: 100,
+    cached: 50,
+    cacheWrite: null,
+    output,
+    reasoning: null,
+  },
+  last: null,
+  total: null,
 });
 
 const openRecording = Effect.fnUntraced(function* (events: readonly Schema.JsonObject[]) {
@@ -177,6 +195,70 @@ test(
       for (const [index, { runs: steps }] of [first, valve].entries()) {
         assert.close(steps[0].cost?.known ?? 0, totals[index]?.cost?.known ?? 1, 1e-9);
       }
+    }),
+  ),
+);
+
+test(
+  "a report that comes with a whole message belongs to that message, and the calls after it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording([
+        ask("10:00:00", "Which pump?"),
+        message("10:00:04", "one", 20),
+        call("10:00:05", "a", "ls"),
+        result("10:00:06", "a"),
+        call("10:00:07", "b", "pwd"),
+        result("10:00:09", "b"),
+        message("10:00:14", "two", 25),
+        message("10:00:15", "two", 30),
+        call("10:00:15", "c", "pnpm test"),
+        result("10:00:17", "c", `${"drip\n".repeat(400)}[exit code: 1]`),
+        say("10:00:21", "The blue one."),
+        message("10:00:21", "three", 40),
+      ]);
+
+      const { runs } = yield* client("PromptSteps", { session, at: 1 });
+
+      assert.deepEqual(
+        runs[0].steps.map((step) => [
+          step.start,
+          step.end,
+          step.kind === "reply" ? step.tokens?.output : step.summary,
+        ]),
+        [
+          [0, 4000, 20],
+          [5000, 6000, "ls"],
+          [7000, 9000, "pwd"],
+          [9000, 15_000, 30],
+          [15_000, 17_000, "pnpm test"],
+          [17_000, 21_000, 40],
+        ],
+      );
+      assert.match(runs[0].steps[4], { failure: { exitCode: 1 } });
+    }),
+  ),
+);
+
+test(
+  "a recorded DeepSeek session times its replies and agrees with its header's cost",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.deepseek.slice(1));
+      const { runs } = yield* client("PromptSteps", { session, at: 1 });
+
+      assert.match(runs[0].steps, [
+        { kind: "reply", start: 0, end: 100, tokens: { input: 500, cached: 400, output: 20 } },
+        { kind: "tool", name: "read", start: 200, end: 300, failure: null },
+        { kind: "reply", start: 300, end: 400, excerpt: "There are 42 mangoes.", tokens: null },
+      ]);
+
+      const { cost } = yield* client("Outline", { session });
+      const [total] = yield* client("PromptTotals", { session });
+
+      assert.match(cost, { complete: false });
+      assert.deepEqual(total?.cost, cost);
+      assert.deepEqual(runs[0].cost, cost);
     }),
   ),
 );

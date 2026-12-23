@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { HeldLimits, HomeLimits, LimitsTurn } from "@fleetfrog/protocol/domain/limits";
+import { HeldLimits, HomeLimits, LimitsTurn, LimitTool } from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
@@ -116,7 +116,7 @@ export const recordLimits = Effect.fnUntraced(
 
     const now = yield* DateTime.now;
 
-    const permitted = yield* Effect.filter(HistoryTool.literals, (tool) =>
+    const permitted = yield* Effect.filter(LimitTool.literals, (tool) =>
       lockCollectionOwner(machine, tool).pipe(Effect.map((owner) => owner !== null)),
     );
 
@@ -199,7 +199,7 @@ export const readLimits = Effect.fnUntraced(function* (owner: UserId) {
     ),
   );
 
-  return HistoryTool.literals.flatMap((tool) =>
+  return LimitTool.literals.flatMap((tool) =>
     Object.values(
       Array.groupBy(
         readings.filter((reading) => reading.tool === tool),

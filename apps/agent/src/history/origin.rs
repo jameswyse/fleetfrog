@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use super::content::clean;
 use super::sources::SessionFile;
 use super::transcript::{open, read_line};
 use crate::config::is_uuid;
@@ -66,6 +67,17 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
         let row = line.row.unwrap_or_default();
 
         match (file.key.tool, row["type"].as_str()) {
+            (HistoryTool::Deepseek, Some("session")) => {
+                let parent = super::deepseek::session_key(&row["parentSession"])
+                    .filter(|id| *id != file.key.recording.session);
+                let child = row["origin"] == "subagent";
+                return Ok(HistoryOrigin {
+                    folder: folder(&row["cwd"]).filter(|path| clean(path) == *path),
+                    repository: None,
+                    parent: parent.clone().filter(|_| child),
+                    forked_from: parent.filter(|_| !child),
+                });
+            }
             (HistoryTool::Codex, Some("session_meta")) => return Ok(codex(&row["payload"])),
             (HistoryTool::ClaudeCode, Some("user" | "assistant")) => return Ok(claude(&row, file)),
             _ => (),

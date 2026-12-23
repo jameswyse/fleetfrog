@@ -98,8 +98,8 @@ const readPrompts = Effect.fnUntraced(function* (owner: UserId, family: readonly
   return prompts.map((prompt): PromptEvent => ({ ...prompt, at: eventTime(prompt.at) }));
 });
 
-function replyName({ claude, request }: Usage, ordinal: number) {
-  return claude ? JSON.stringify([claude.message, request]) : String(ordinal);
+function replyName({ claude, response = claude, request }: Usage, ordinal: number) {
+  return response ? JSON.stringify([response.message, request]) : String(ordinal);
 }
 
 const readResponses = Effect.fnUntraced(function* (
@@ -108,12 +108,13 @@ const readResponses = Effect.fnUntraced(function* (
   within: ReturnType<typeof runDuring> | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const message = sql`coalesce(e.details::json->'claude'->>'message',e.details::json->>'request')`;
+  const counts = sql`coalesce(e.details::json->'response',e.details::json->'claude')`;
+  const message = sql`coalesce(${counts}->>'message',e.details::json->>'request')`;
 
   const inside = within && sql`e.ordinal>=${within.from} and e.ordinal<${within.to}`;
 
   const needed = within
-    ? sql`and (e.session<>${within.session} or e.details::json->'claude' is null or ${inside}
+    ? sql`and (e.session<>${within.session} or ${counts} is null or ${inside}
         or ${message} in (
           select ${message} from history_events e
           where e.owner=${owner} and e.session=${within.session} and e.kind='usage' and ${inside}
@@ -130,10 +131,11 @@ const readResponses = Effect.fnUntraced(function* (
   const unusable: RecordedAt[] = [];
 
   for (const [session, recorded] of Map.groupBy(reports, (report) => report.session)) {
-    const reported = modelResponses(recorded.map(({ details }) => details));
+    const reported = heldResponses(session, modelResponses(recorded.map(({ details }) => details)));
+
     const at = (indexes: readonly number[]) => indexes.flatMap((index) => recorded[index] ?? []);
 
-    for (const response of heldResponses(session, reported.responses)) {
+    for (const response of reported.held) {
       const [first, ...rest] = at(response.reports);
 
       if (first) {

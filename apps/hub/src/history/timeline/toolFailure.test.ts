@@ -20,6 +20,8 @@ for (const [name, output, failure] of [
     `${script}{"chunk_id":"a1","wall_time_seconds":0.5,"exit_code":3,"output":""}`,
     { exitCode: 3 },
   ],
+  ["a DeepSeek command's exit code", "no such pump\n[exit code: 4]", { exitCode: 4 }],
+  ["a DeepSeek command with long output", `${"drip\n".repeat(400)}[exit code: 1]`, { exitCode: 1 }],
 ] as const) {
   test(`${name} shows it failed`, () => {
     assert.deepEqual(toolFailure(output), { exitCode: null, ...failure });
@@ -38,6 +40,7 @@ for (const [name, output] of [
   ],
   ["a file that mentions an exit code", "The pump stops with:\nExit code 1\nError: offline"],
   ["a Claude Code command that prints an error and exits with 0", "error: the pump is offline"],
+  ["a file that mentions a DeepSeek exit code", "It prints:\n[exit code: 1]\nthen stops."],
   ["an empty result", ""],
 ] as const) {
   test(`${name} hasn't failed`, () => {

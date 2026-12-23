@@ -38,12 +38,15 @@ export interface HeldResponse extends ModelResponse {
 const sessionsPerRead = 100;
 export const bucketMillis = 15 * 60 * 1000;
 
-export function heldResponses(session: string, responses: readonly ModelResponse[]) {
+export function heldResponses(
+  session: string,
+  { responses, unusable }: ReturnType<typeof modelResponses>,
+) {
   const times = responses.map(({ at }) => readTime(at));
   let latest = times.find((time) => time !== null);
 
   if (latest === undefined) {
-    return [];
+    return { held: [], unusable: [...unusable, ...responses.flatMap(({ reports }) => reports)] };
   }
 
   const held: HeldResponse[] = [];
@@ -58,7 +61,7 @@ export function heldResponses(session: string, responses: readonly ModelResponse
     });
   }
 
-  return held;
+  return { held, unusable };
 }
 
 function bucketStart({ at }: HeldResponse) {
@@ -93,7 +96,7 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   const reports = decodeUsage(rows);
   const events = reports._tag === "Failure" ? [] : reports.success.map(({ details }) => details);
-  const held = heldResponses(session, modelResponses(events).responses);
+  const { held, unusable } = heldResponses(session, modelResponses(events));
   const holdings = JSON.stringify(held.map(({ key, at, output }) => ({ key, at, output })));
 
   yield* sql`with current as (
@@ -141,7 +144,7 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
         input,cache_read,cache_write,cache_write_hour,output,reasoning)
     select ${owner},${session}::uuid,b.* from (${usageRows(sql, buckets, sql`timestamptz`)}) b`;
 
-  yield* sql`update history_sessions set counted_chain=chain
+  yield* sql`update history_sessions set counted_chain=chain,usage_unresolved=${unusable.length > 0}
     where owner=${owner} and session=${session}`;
 
   return null;

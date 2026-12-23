@@ -1,10 +1,9 @@
 import { DateTime } from "effect";
 
-import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
+import { HomeLimits, LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { demoAgents, demoSessions } from "./demoSessionData.ts";
 
-import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { LimitWindow } from "@fleetfrog/protocol/domain/limits";
 
 import type { DemoMachine } from "./demoFleetData.ts";
@@ -17,7 +16,7 @@ const plans = {
   "claude-code": { plan: "Max 20x", folder: ".claude", usedByReset: { [session]: 62, [week]: 71 } },
   codex: { plan: "Pro", folder: ".codex", usedByReset: { [session]: 38, [week]: 54 } },
 } satisfies Record<
-  HistoryTool,
+  typeof LimitTool.Type,
   { readonly plan: string; readonly folder: string; readonly usedByReset: Record<number, number> }
 >;
 
@@ -38,17 +37,19 @@ export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
     demoSessions.flatMap(({ machine, agent }) => (machine === key ? [demoAgents[agent].tool] : [])),
   );
 
-  return Array.from(tools, (tool) => {
-    const { plan, folder, usedByReset } = plans[tool];
+  return LimitTool.literals
+    .filter((tool) => tools.has(tool))
+    .map((tool) => {
+      const { plan, folder, usedByReset } = plans[tool];
 
-    return HomeLimits.cases.Read.make({
-      tool,
-      home: `${home}/${folder}`,
-      account: `demo-${tool}`,
-      plan,
-      windows: Object.entries(usedByReset).map(([minutes, used]) =>
-        limitWindow(Number(minutes), used, now),
-      ),
+      return HomeLimits.cases.Read.make({
+        tool,
+        home: `${home}/${folder}`,
+        account: `demo-${tool}`,
+        plan,
+        windows: Object.entries(usedByReset).map(([minutes, used]) =>
+          limitWindow(Number(minutes), used, now),
+        ),
+      });
     });
-  });
 }

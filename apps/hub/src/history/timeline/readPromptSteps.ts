@@ -9,7 +9,7 @@ import { eventTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
 import { addCosts, costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
-import { failureSample } from "./toolFailure.ts";
+import { failureEnding, failureOpening } from "./toolFailure.ts";
 
 import type { HistoryRead, PromptSteps, TimelineRun } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -29,7 +29,13 @@ const decodeEvents = Schema.decodeUnknownEffect(
     Schema.Union([
       Schema.Struct({
         ...event,
-        kind: Schema.Literals(["user", "developer", "system", "usage"]),
+        kind: Schema.Literals(["user", "developer", "system"]),
+      }),
+      Schema.Struct({
+        ...event,
+        kind: Schema.Literal("usage"),
+        model,
+        wholeMessage: Schema.Boolean,
       }),
       Schema.Struct({
         ...event,
@@ -67,9 +73,10 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
 
   const events = yield* sql`select r.run,e.ordinal,e.kind,e.details::json->>'at' as at,
       e.details::json->>'model' as model,e.details::json->>'name' as name,
-      e.details::json->>'call' as call,
+      e.details::json->>'call' as call,e.details::json->'response' is not null as "wholeMessage",
       case e.kind when 'assistant' then left(e.body,${replySample}::integer)
-        when 'result' then left(e.body,${failureSample}::integer) end as text,
+        when 'result' then left(e.body,${failureOpening}::integer)
+          || E'\\n' || right(e.body,${failureEnding}::integer) end as text,
       case when e.kind='call' then ${callSummary(sql)} end as summary
     from jsonb_to_recordset(${spans}::jsonb) as r(run integer,session uuid,"from" integer,"to" integer)
     join history_events e on e.owner=${owner} and e.session=r.session

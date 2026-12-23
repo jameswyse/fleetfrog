@@ -14,7 +14,8 @@ interface EventTime {
 
 export type StepEvent = EventTime &
   (
-    | { readonly kind: "user" | "developer" | "system" | "usage" }
+    | { readonly kind: "user" | "developer" | "system" }
+    | { readonly kind: "usage"; readonly model: string | null; readonly wholeMessage: boolean }
     | { readonly kind: "assistant"; readonly model: string | null; readonly text: string }
     | {
         readonly kind: "call";
@@ -73,6 +74,7 @@ export function buildSteps(
   const tools = new Map<string, Draft<ToolStep>>();
   let writing: ReplyDraft | null = null;
   let answered = false;
+  let callsFollowReports = false;
   let ready = startedAt;
 
   const startReply = (ordinal: number) => {
@@ -121,7 +123,11 @@ export function buildSteps(
         break;
 
       case "call": {
-        writing = continueReply(event);
+        if (callsFollowReports) {
+          ready = later(ready, event.at);
+        } else {
+          writing = continueReply(event);
+        }
 
         const tool: Draft<ToolStep> = {
           kind: "tool",
@@ -161,6 +167,11 @@ export function buildSteps(
         break;
 
       case "usage": {
+        if (event.wholeMessage) {
+          writing = continueReply(event);
+          callsFollowReports = true;
+        }
+
         const response = responses.get(event.ordinal);
 
         if (response) {

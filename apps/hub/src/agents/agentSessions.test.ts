@@ -216,3 +216,33 @@ for (const returned of ["/requested", "/different"]) {
     ),
   );
 }
+
+test(
+  "the hub selects only enabled readers advertised by a newer agent",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* pairStudio;
+      const sessions = yield* AgentSessions;
+
+      const commands = yield* sessions.connect({
+        machineId: studio,
+        capabilities: {
+          allowedTiers: [],
+          policyReadable: true,
+          updatesItself: false,
+          historyTools: ["deepseek", "future"],
+        },
+      });
+
+      const machines = yield* MachineStore;
+      yield* machines.setSessionCollection({ machineId: studio, tool: "deepseek", enabled: false });
+      yield* sessions.reconfigure(studio);
+      yield* sessions.disconnect(studio);
+      const sent = yield* Stream.runCollect(commands);
+      assert.deepEqual(
+        sent.map((command) => command._tag === "Configure" && command.collectSessions),
+        [["deepseek"], []],
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+  ),
+);
