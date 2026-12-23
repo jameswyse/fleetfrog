@@ -1,4 +1,4 @@
-import { Effect, Function, Queue, Schedule, Schema, Stream } from "effect";
+import { Effect, Function, Predicate, Queue, Schedule, Schema, Stream } from "effect";
 import { Command, Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -46,7 +46,7 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
 
       return tabVisible.pipe(
         Stream.switchMap((visible) =>
-          visible ? updates : Stream.takeUntil(updates, (snapshot) => snapshot !== null),
+          visible ? updates : Stream.takeUntil(updates, Predicate.isNotNull),
         ),
         Stream.map(
           (snapshot) =>
