@@ -135,6 +135,8 @@ const stream = [
   tag("Update", { version }),
 ];
 
+const weekly = { minutes: 10_080, name: null, usedPercent: 0.5, resetsAt: at };
+
 const Pair = rpc(
   machines.map((info) => ({ code: "fixture", info, suggestedRoots: ["/fixture"] })),
   [{ machineId: id, token: "synthetic" }],
@@ -547,12 +549,19 @@ export const wireMessages = {
             ],
           }),
           tag("Read", {
+            tool: "codex",
+            home: "/fixture/.codex-work",
+            account: null,
+            plan: null,
+            windows: [weekly],
+            credits: { balance: null, unlimited: true, paying: false },
+          }),
+          tag("Read", {
             tool: "claude-code",
             home: "/fixture/.claude",
             account: null,
             plan: null,
-            windows: [],
-            credits: { balance: null, unlimited: true, paying: false },
+            windows: [weekly],
             payAsYouGo: { used: 12.5, limit: 50.5, currency: "AUD" },
           }),
           tag("Read", {
@@ -560,7 +569,7 @@ export const wireMessages = {
             home: "/fixture/.grok",
             account: "fixture",
             plan: "Fixture",
-            windows: [{ minutes: 10_080, name: null, usedPercent: 0.5, resetsAt: at }],
+            windows: [weekly],
             payAsYouGo: { used: 0.5, limit: null, currency: "USD" },
           }),
           ...(["claude-code", "codex", "grok-build"] as const).flatMap((tool) =>

@@ -212,7 +212,10 @@ test("the hub reads session events from agents already installed", () => {
   });
 
   const events = batches
-    .flatMap(({ payload }) => decodeBatch(payload).pieces.join("").trimEnd().split("\n"))
+    .flatMap(({ payload }) => decodeBatch(payload).pieces)
+    .join("")
+    .trimEnd()
+    .split("\n")
     .map((line) => decodeEvent(line));
 
   checkVariants("session event", Event, events);
