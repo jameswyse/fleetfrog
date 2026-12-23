@@ -10,7 +10,6 @@ const decodeInstalled = Schema.decodeUnknownEffect(
     Schema.Struct({
       installation: Schema.String,
       claimed: Schema.Boolean,
-      sweeps: Schema.Int,
     }),
   ]),
 );
@@ -18,10 +17,9 @@ const decodeInstalled = Schema.decodeUnknownEffect(
 export const readInstalled = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const [installed] =
-    yield* sql`select installation,claimed,sweeps from library_storage where id=1`.pipe(
-      Effect.flatMap(decodeInstalled),
-    );
+  const [installed] = yield* sql`select installation,claimed from library_storage where id=1`.pipe(
+    Effect.flatMap(decodeInstalled),
+  );
 
   return installed;
 });
@@ -29,17 +27,17 @@ export const readInstalled = Effect.gen(function* () {
 const checkOwnership = Effect.gen(function* () {
   const storage = yield* LibraryStorage;
   const { installation, claimed } = yield* readInstalled;
-  const note = yield* storage.readNote("library");
+  const holds = yield* storage.installation;
 
-  if (note === null && claimed) {
+  if (holds === null && claimed) {
     return yield* new LibraryUnavailable({ reason: "NotFound" });
   }
 
-  if (note !== null && note !== installation) {
+  if (holds !== null && holds !== installation) {
     return yield* new LibraryUnavailable({ reason: "AnotherLibrary" });
   }
 
-  return { installation, claimed: claimed && note !== null };
+  return { installation, claimed: claimed && holds !== null };
 });
 
 export const requireLibrary = checkOwnership.pipe(
@@ -64,7 +62,6 @@ export const claimLibrary = Effect.gen(function* () {
 
   const storage = yield* LibraryStorage;
   const sql = yield* SqlClient.SqlClient;
-  yield* storage.prepare;
-  yield* storage.writeNote("library", installation);
+  yield* storage.claim(installation);
   yield* sql`update library_storage set claimed=true where id=1`;
 });

@@ -28,18 +28,6 @@ const decodeFiles = Schema.decodeUnknownEffect(
   ),
 );
 
-const startAgainAfterRestore = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`update library_items set trashed_at=clock_timestamp() where trashed_at is not null`;
-  yield* sql`update library_versions set trashed_at=clock_timestamp() where trashed_at is not null`;
-  yield* sql`delete from library_versions where number is null`;
-  yield* sql`delete from library_items where last_version=0`;
-  yield* sql`delete from library_removals`;
-  yield* Effect.logWarning(
-    "The Library's files are newer than the database, so nothing in the trash will be erased for another 30 days.",
-  );
-});
-
 const eraseExpired = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const expired = sql`trashed_at<clock_timestamp()-${keptInTrash}::interval`;
@@ -70,32 +58,13 @@ const removeErased = Effect.gen(function* () {
 });
 
 const sweep = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const storage = yield* LibraryStorage;
-  const installed = yield* readInstalled;
-
-  if (!installed.claimed) {
+  if (!(yield* readInstalled).claimed) {
     return;
   }
 
   yield* requireLibrary;
-  const noted = Number(yield* storage.readNote("sweep"));
-  const restored = noted > installed.sweeps;
-  const next = Math.max(noted, installed.sweeps) + 1;
-
-  yield* sql.withTransaction(
-    Effect.gen(function* () {
-      if (restored) {
-        yield* startAgainAfterRestore;
-      }
-
-      yield* eraseExpired;
-      yield* sql`update library_storage set sweeps=${next} where id=1`;
-    }),
-  );
-
+  yield* SqlClient.SqlClient.use((sql) => sql.withTransaction(eraseExpired));
   yield* removeErased;
-  yield* storage.writeNote("sweep", String(next));
 });
 
 type FileToCheck = Effect.Success<ReturnType<typeof decodeFiles>>[number];

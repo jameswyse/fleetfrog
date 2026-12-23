@@ -70,15 +70,7 @@ export const boundedFileCalls = Effect.gen(function* () {
             orElse: () => Effect.sync(() => stalled.add(call)).pipe(Effect.andThen(giveUp)),
           }),
           restore,
-          Effect.onError(() =>
-            discard
-              ? Effect.tryPromise({ try: () => call.then(discard), catch: failure }).pipe(
-                  Effect.ignore,
-                  Effect.forkDetach,
-                  Effect.asVoid,
-                )
-              : Effect.void,
-          ),
+          Effect.onError(() => (discard ? finish(() => call.then(discard)) : Effect.void)),
         );
       });
 

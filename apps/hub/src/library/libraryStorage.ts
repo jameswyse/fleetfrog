@@ -38,17 +38,11 @@ export interface ReceivedFile {
   readonly place: (version: VersionFolder) => Effect.Effect<void, LibraryFull | LibraryUnavailable>;
 }
 
-export type StorageNote = "library" | "sweep";
-
 export class LibraryStorage extends Context.Service<
   LibraryStorage,
   {
-    readonly prepare: Effect.Effect<void, LibraryUnavailable>;
-    readonly readNote: (note: StorageNote) => Effect.Effect<string | null, LibraryUnavailable>;
-    readonly writeNote: (
-      note: StorageNote,
-      text: string,
-    ) => Effect.Effect<void, LibraryUnavailable>;
+    readonly installation: Effect.Effect<string | null, LibraryUnavailable>;
+    readonly claim: (installation: string) => Effect.Effect<void, LibraryUnavailable>;
     readonly space: Effect.Effect<StorageSpace, LibraryUnavailable>;
     readonly receive: <E, R>(
       expected: ExpectedContent,

@@ -15,7 +15,6 @@ import { boundedFileCalls, type FileCallError } from "./boundedFileCalls.ts";
 import {
   LibraryStorage,
   type ExpectedContent,
-  type StorageNote,
   type StoredFile,
   type VersionFolder,
 } from "./libraryStorage.ts";
@@ -47,8 +46,8 @@ export const folderStorage = Layer.effect(LibraryStorage)(
     const root = path.resolve(libraryDirectory);
     const incoming = path.join(root, "incoming");
     const items = path.join(root, "items");
+    const marker = path.join(root, ".fleetfrog-library");
 
-    const noteFile = (note: StorageNote) => path.join(root, `.fleetfrog-${note}`);
     const itemFolder = ({ item }: VersionFolder) => path.join(items, item);
     const folderOf = (version: VersionFolder) => path.join(itemFolder(version), version.folder);
     const locate = (file: StoredFile) => path.join(folderOf(file), ...file.path.split("/"));
@@ -104,29 +103,21 @@ export const folderStorage = Layer.effect(LibraryStorage)(
     );
 
     return LibraryStorage.of({
-      prepare: attempt(() => fs.mkdir(items, { recursive: true })).pipe(
-        Effect.andThen(attempt(() => fs.mkdir(incoming, { recursive: true }))),
-        Effect.asVoid,
+      installation: attempt(() => fs.readFile(marker, "utf8")).pipe(
+        Effect.map((text) => text.trim()),
+        Effect.catchTag("FileMissing", () => Effect.succeed(null)),
         unavailable,
+        Effect.withSpan("LibraryStorage.installation"),
       ),
 
-      readNote: Effect.fn("LibraryStorage.readNote")((note) =>
-        attempt(() => fs.readFile(noteFile(note), "utf8")).pipe(
-          Effect.map((text) => text.trim()),
-          Effect.catchTag("FileMissing", () => Effect.succeed(null)),
-          unavailable,
-        ),
-      ),
-
-      writeNote: Effect.fn("LibraryStorage.writeNote")((note, text) => {
+      claim: Effect.fn("LibraryStorage.claim")(function* (installation) {
         const draft = path.join(incoming, randomUUID());
-
-        return attempt(() => fs.writeFile(draft, `${text}\n`, { flag: "wx", flush: true })).pipe(
-          Effect.andThen(attempt(() => fs.rename(draft, noteFile(note)))),
-          Effect.andThen(flushFolder(root)),
-          unavailable,
-        );
-      }),
+        yield* attempt(() => fs.mkdir(items, { recursive: true }));
+        yield* attempt(() => fs.mkdir(incoming, { recursive: true }));
+        yield* attempt(() => fs.writeFile(draft, `${installation}\n`, { flag: "wx", flush: true }));
+        yield* attempt(() => fs.rename(draft, marker));
+        yield* flushFolder(root);
+      }, unavailable),
 
       space: attempt(() => fs.statfs(root)).pipe(
         Effect.map(({ bavail, blocks, bsize }) => ({
