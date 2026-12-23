@@ -4,6 +4,7 @@ import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { LoginPage } from "#/features/account/LoginPage.ts";
+import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell, Reload } from "#/features/shell/AppShell.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
@@ -113,6 +114,12 @@ export const App = Html.component({
       return route._tag === "Login"
         ? LoginPage(h, { props: { route, methods: state.methods } })
         : h.div();
+    }
+
+    if (route._tag === "ClientSignIn" && state._tag !== "Unreachable") {
+      const user = state._tag === "SignedIn" ? state.user : null;
+
+      return ClientSignInPage(h, { key: user?.id ?? "open", props: { route, user } });
     }
 
     return AppShell(h, {

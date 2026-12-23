@@ -187,7 +187,15 @@ test(
       );
       const response = yield* rpc(cookie, { _tag: "ListGrants" });
       assert.deepEqual(response.value, [
-        { id, access: "read", historyRead: false, label: null, revision: 1, projects: "all" },
+        {
+          id,
+          access: "read",
+          historyRead: false,
+          label: null,
+          revision: 1,
+          projects: "all",
+          signedIn: null,
+        },
       ]);
     }),
   ),

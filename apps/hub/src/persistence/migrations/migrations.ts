@@ -32,6 +32,7 @@ import { projectRecords } from "./0031_projectRecords.ts";
 import { sessionTools } from "./0032_sessionTools.ts";
 import { sessionLineage } from "./0033_sessionLineage.ts";
 import { library } from "./0034_library.ts";
+import { clientSignIns } from "./0035_clientSignIns.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -68,4 +69,5 @@ export const migrations = {
   "0032_sessionTools": sessionTools,
   "0033_sessionLineage": sessionLineage,
   "0034_library": library,
+  "0035_clientSignIns": clientSignIns,
 };

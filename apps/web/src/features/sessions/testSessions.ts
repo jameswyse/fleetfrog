@@ -19,6 +19,7 @@ import { usageCosting } from "../usage/testUsage.ts";
 
 import type { Rpc, RpcGroup } from "effect/rpc";
 
+import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type {
   ConversationEntry,
   ListedSession,
@@ -177,6 +178,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
 ) {
   const records: ProjectRecord[] = [];
+  const grants: ClientGrant[] = [];
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
@@ -240,7 +242,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
   const handlers = ProjectRpcs.merge(HistoryRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs).of({
-      ReadProjects: unexpected,
+      ReadProjects: () => Effect.succeed(snapshot),
       ReadRecords: () => Effect.succeed(records),
       Record: unexpected,
       ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
@@ -260,7 +262,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ArrangeGroups: unexpected,
       DeleteGroup: unexpected,
       SetAppearance: unexpected,
-      ListGrants: unexpected,
+      ListGrants: answer("ListGrants", () => Effect.sync(() => [...grants])),
+      ReviewSignIn: unexpected,
+      ApproveSignIn: unexpected,
       IssueGrant: unexpected,
       IssueReader: unexpected,
       Update: unexpected,
@@ -401,6 +405,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   return {
     requests,
     records,
+    grants,
     request,
     usage,
     matches,
