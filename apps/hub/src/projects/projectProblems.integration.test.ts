@@ -106,8 +106,10 @@ test(
 
       yield* editor.client("ReportProblem", again(project, problem));
       assert.match(yield* read, [{ status: "open", cameBack: true, reports: 2, closing: null }]);
+      const staleUndo = dashboard("DeleteRecord", { projectId: project, recordId: fixed.recordId });
+      assert.equal((yield* Effect.flip(staleUndo))._tag, "Conflict");
       assert.equal((yield* editor.client("CloseProblem", fix)).status, "Unchanged");
-      assert.match(yield* read, [{ status: "open" }]);
+      assert.match(yield* read, [{ status: "open", cameBack: true }]);
 
       const { recordId } = yield* dashboard("CloseProblem", close("dismissed"));
       yield* editor.client("ReportProblem", again(project, problem));

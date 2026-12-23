@@ -40,7 +40,7 @@ Each report is a record of its own, in the same series as the first. FleetFrog c
 | Fixed            | You, or a client that can edit | It reopens                     |
 | Not worth fixing | You                            | It stays closed, but it counts |
 
-Only an open problem can be closed, so an agent can't overturn your decision that something isn't worth fixing. Undo removes the closing record and brings back what was there before. A problem that came back after a fix says so.
+Only an open problem can be closed, so an agent can't overturn your decision that something isn't worth fixing. Undo removes the closing record and brings back what was there before, but a fix can't be undone once the problem has been reported again. A problem that came back after a fix says so.
 
 Once the agent tools ship, an agent that looks up a project will get the problems it would still hit, with their workarounds. That includes the ones not worth fixing, after the open ones, because those will happen again. It will also be able to read the rest, including fixed ones, to check whether a problem is already known.
 

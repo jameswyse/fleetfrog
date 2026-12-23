@@ -189,7 +189,8 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
     ${
       action === "confirm"
         ? sql`and record_id=${recordId} and title is not null and kind='result' and ${current(sql)}`
-        : sql`and (record_id=${recordId} or series=(select series from project_records
+        : sql`and (record_id=${recordId} and (title is null or kind<>'fixed' or ${current(sql)})
+            or series=(select series from project_records
             where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind='problem'))`
     }
     returning record_id`;
