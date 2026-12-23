@@ -395,7 +395,9 @@ export const LibraryOverview = Html.component({
               owner: h.props.owner,
               largest: status?.maximumFileBytes ?? null,
               project: chosenProject,
-              projects: [...places.projects].map(([id, { name }]) => ({ id, name })),
+              projects:
+                loadedValue(projects) &&
+                [...places.projects].map(([id, { name }]) => ({ id, name })),
             },
             onEmit: {
               Closed: () => Message.ClosedAdd(),

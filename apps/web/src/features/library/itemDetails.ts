@@ -19,6 +19,7 @@ import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
 
+export type ItemSearch = Pick<Extract<AppRoute, { _tag: "LibraryItem" }>["search"], "project">;
 export type ItemVersion = LibraryItem["versions"][number];
 
 const card = "overflow-hidden rounded-xl border border-line bg-surface";
@@ -204,7 +205,7 @@ export function itemFiles<M>(
   );
 }
 
-export function itemVersions<M>(h: Html.H<M>, item: LibraryItem) {
+export function itemVersions<M>(h: Html.H<M>, item: LibraryItem, search: ItemSearch) {
   const versions = item.versions.toSorted((left, right) => right.version - left.version);
 
   return h.section
@@ -232,8 +233,8 @@ export function itemVersions<M>(h: Html.H<M>, item: LibraryItem) {
                 .attrs({
                   href:
                     index === 0
-                      ? AppRoute.LibraryItem.href({ params: { item: item.item } })
-                      : AppRoute.LibraryVersion.href({ params }),
+                      ? AppRoute.LibraryItem.href({ params: { item: item.item }, search })
+                      : AppRoute.LibraryVersion.href({ params, search }),
                   "aria-current": version === item.shown.version ? "page" : undefined,
                 })
                 .class(

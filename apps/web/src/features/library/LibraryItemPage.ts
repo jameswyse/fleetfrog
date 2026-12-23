@@ -31,6 +31,7 @@ import {
   itemVersions,
   privateNote,
   type ItemVersion,
+  type ItemSearch,
 } from "./itemDetails.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { listArgs } from "./libraryListing.ts";
@@ -79,10 +80,13 @@ function describeMissing(error: ClientError | null) {
     : describeFailure(error, "load this item");
 }
 
+const listSearch = ({ search: { project } }: ItemRoute): ItemSearch =>
+  project === undefined ? {} : { project };
+
 function versionLine(
   h: Html.H<Message>,
   { item, versions }: LibraryItem,
-  shown: ItemVersion,
+  { shown, search }: { readonly shown: ItemVersion; readonly search: ItemSearch },
 ): View.Children<Message, never> {
   const saved = instant(shown.savedAt);
   const latest = Math.max(...versions.map(({ version }) => version));
@@ -103,7 +107,7 @@ function versionLine(
         .children(
           " · ",
           h.a
-            .attr("href", AppRoute.LibraryItem.href({ params: { item } }))
+            .attr("href", AppRoute.LibraryItem.href({ params: { item }, search }))
             .class("font-medium text-accent-text hover:underline")
             .children("Open the latest"),
         ),
@@ -112,14 +116,19 @@ function versionLine(
 
 function step(
   h: Html.H<Message>,
-  options: { readonly label: string; readonly item: string | null; readonly forward: boolean },
+  options: {
+    readonly label: string;
+    readonly item: string | null;
+    readonly search: ItemSearch;
+    readonly forward: boolean;
+  },
 ) {
-  const { label, item, forward } = options;
+  const { label, item, search, forward } = options;
 
   return h.a
     .key(label)
     .attrs({
-      href: item === null ? undefined : AppRoute.LibraryItem.href({ params: { item } }),
+      href: item === null ? undefined : AppRoute.LibraryItem.href({ params: { item }, search }),
       role: "link",
       tabindex: "0",
       "aria-disabled": item === null ? "true" : undefined,
@@ -211,7 +220,7 @@ export const LibraryItemPage = Html.component({
           ? change.run(
               Router.replace(
                 AppRoute,
-                AppRoute.LibraryItem({ params: { item: target.item } }),
+                AppRoute.LibraryItem({ params: { item: target.item }, search: listSearch(route) }),
               ).pipe(Command.asNoop),
             )
           : change;
@@ -236,6 +245,7 @@ export const LibraryItemPage = Html.component({
     },
     view: (h, { deleted, problem }) => {
       const { owner, route, overview } = h.props;
+      const search = listSearch(route);
       const loaded = keepLoaded(h.queries.item);
       const around = loadedValue(h.queries.neighbours);
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
@@ -287,7 +297,9 @@ export const LibraryItemPage = Html.component({
                   h.p
                     .class("flex text-[0.8125rem] text-ink-muted tabular-nums")
                     .children(
-                      item === null || shown === undefined ? "\u00a0" : versionLine(h, item, shown),
+                      item === null || shown === undefined
+                        ? "\u00a0"
+                        : versionLine(h, item, { shown, search }),
                     ),
                 ),
               ),
@@ -299,6 +311,7 @@ export const LibraryItemPage = Html.component({
                     step(h, {
                       label: "Previous item",
                       item: around?.previous ?? null,
+                      search,
                       forward: false,
                     }),
                     h.span
@@ -306,7 +319,12 @@ export const LibraryItemPage = Html.component({
                         "w-24 text-center text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
                       )
                       .children(position),
-                    step(h, { label: "Next item", item: around?.next ?? null, forward: true }),
+                    step(h, {
+                      label: "Next item",
+                      item: around?.next ?? null,
+                      search,
+                      forward: true,
+                    }),
                   ),
                 failure === undefined && [
                   CopyLink(h, {
@@ -363,7 +381,7 @@ export const LibraryItemPage = Html.component({
                 ? h.a
                     .attr(
                       "href",
-                      AppRoute.LibraryItem.href({ params: { item: route.params.item } }),
+                      AppRoute.LibraryItem.href({ params: { item: route.params.item }, search }),
                     )
                     .class("font-medium text-accent-text hover:underline")
                     .children("Open the latest version")
@@ -458,7 +476,7 @@ export const LibraryItemPage = Html.component({
                   available,
                   onChoose: (chosen) => Message.ChoseFile({ path: chosen }),
                 }),
-                itemVersions(h, item),
+                itemVersions(h, item, search),
                 privateNote(h),
                 item.trashedAt === null &&
                   DeleteItem(h, {

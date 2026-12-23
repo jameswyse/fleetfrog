@@ -48,8 +48,8 @@ function describeProgress(upload: { sent: number; size: number; interrupted: boo
   return sent >= size ? "Saving…" : `${formatBytes(sent)} of ${formatBytes(size)} uploaded`;
 }
 
-const offered = (project: string | null, projects: ReadonlyArray<{ readonly id: string }>) =>
-  projects.some(({ id }) => id === project) ? project : null;
+const offered = (project: string | null, projects: ReadonlyArray<{ readonly id: string }> | null) =>
+  projects === null || projects.some(({ id }) => id === project) ? project : null;
 
 export const AddItem = Html.component({
   name: "AddItem",
@@ -57,7 +57,7 @@ export const AddItem = Html.component({
     owner: Schema.String,
     largest: Schema.NullOr(Schema.Int),
     project: Schema.NullOr(Id),
-    projects: Schema.Array(Schema.Struct({ id: Id, name: Schema.String })),
+    projects: Schema.NullOr(Schema.Array(Schema.Struct({ id: Id, name: Schema.String }))),
   }),
   model: Schema.Struct({
     files: Files,
@@ -127,6 +127,8 @@ export const AddItem = Html.component({
     },
     view: (h, { files, over, title, project, sent, interrupted, problem }) => {
       const { largest, projects } = h.props;
+      const loading = project === null ? [] : [{ id: project, name: "Loading projects…" }];
+      const choices = projects ?? loading;
       const uploading = sent !== null;
       const size = totalSize(files);
       const refusals = describeProblems(files, largest);
@@ -240,9 +242,7 @@ export const AddItem = Html.component({
                 .on("change", ({ value }) => Message.ChoseProject({ project: value || null })),
               children: [
                 h.option.key("none").attr("value", "").children("No project"),
-                ...projects.map(({ id, name }) =>
-                  h.option.key(id).attr("value", id).children(name),
-                ),
+                ...choices.map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
               ],
             }),
           ),

@@ -62,7 +62,11 @@ const orNone = <Value extends string>(value: Schema.Codec<Value, string>) =>
     value,
   ]);
 
-const shownFile = { file: Schema.optionalKey(FilePath) };
+const shownItem = {
+  file: Schema.optionalKey(FilePath),
+  project: Schema.optionalKey(ProjectId),
+};
+
 const { item, version } = LibraryRead.Item.fields;
 
 const failure = Schema.optionalKey(Schema.String);
@@ -131,11 +135,11 @@ export const AppRoute = Route.union({
   LibraryTrash: Route.make("/library/trash"),
   LibraryItem: Route.make("/library/:item", {
     params: { item },
-    search: { ...shownFile, project: Schema.optionalKey(ProjectId) },
+    search: shownItem,
   }),
   LibraryVersion: Route.make("/library/:item/versions/:version", {
     params: { item, version: Schema.requiredKey(version) },
-    search: shownFile,
+    search: shownItem,
   }),
   Usage: Route.make("/usage", {
     search: {

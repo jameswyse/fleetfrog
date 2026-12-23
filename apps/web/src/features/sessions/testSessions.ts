@@ -315,7 +315,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
       DeleteRecord: answer("DeleteRecord", Effect.succeed),
       ReadMachines: unexpected,
-      WatchProjects: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+      WatchProjects: () =>
+        Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
+          Stream.concat(Stream.never),
+        ),
       Create: unexpected,
       Rename: unexpected,
       Delete: unexpected,
