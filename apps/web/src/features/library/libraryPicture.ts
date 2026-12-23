@@ -133,3 +133,16 @@ export function libraryPicture<M>(
 
   return Icon(h, kinds[kind].icon, options.iconClass);
 }
+
+export function rowPicture<M>(
+  h: Html.H<M>,
+  item: LibraryListing,
+  { available, compact }: { readonly available: boolean; readonly compact: boolean },
+) {
+  return h.span
+    .class(
+      "grid shrink-0 place-items-center overflow-hidden border border-line bg-canvas text-ink-muted " +
+        (compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md"),
+    )
+    .children(libraryPicture(h, item, { available, iconClass: compact ? "size-4" : "size-5" }));
+}
