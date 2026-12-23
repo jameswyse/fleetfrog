@@ -131,8 +131,6 @@ export const MachinePage = Html.component({
             }),
             SettingsRow(h, {
               title: "Remove machine",
-              description:
-                "Disconnects its agent and revokes its token. Its repositories leave the Repos page until it is paired again.",
               control: Button(h, { tone: "danger", onPress: requestRemoval }).children(
                 "Remove machine…",
               ),

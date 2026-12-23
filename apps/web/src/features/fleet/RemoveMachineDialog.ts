@@ -71,7 +71,7 @@ export const RemoveMachineDialog = Html.component({
             .on("submit", Message.Confirmed())
             .children(
               h.p(
-                "Its agent will be disconnected and its token will stop working. Its repositories disappear from the Repos page. To add it back, pair it again.",
+                "This disconnects the agent, revokes its token and removes this machine's checkouts from Repos. Pair the machine again to add it back.",
               ),
               error !== "" && h.p.attr("role", "alert").class("text-danger").children(error),
               h.div

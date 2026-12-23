@@ -104,16 +104,22 @@ test(
       );
 
       yield* play.expect(Locator.text("1,240")).toExist();
-      yield* play.expect(Locator.text("Paying, included use ran out")).toExist();
+      yield* play
+        .expect(Locator.text("Using credits because you've reached your plan limit."))
+        .toExist();
       yield* play.expect(Locator.text("1 available")).toExist();
       yield* play.expect(Locator.text("Full reset, expires ")).toExist();
 
       yield* TestClock.adjust("61 minutes");
       yield* play.expect(Locator.text("1 available")).toBeAbsent();
-      yield* play.expect(Locator.text("Paying, included use ran out")).toExist();
+      yield* play
+        .expect(Locator.text("Using credits because you've reached your plan limit."))
+        .toExist();
 
       yield* TestClock.adjust("1 hour");
-      yield* play.expect(Locator.text("Paying, included use ran out")).toBeAbsent();
+      yield* play
+        .expect(Locator.text("Using credits because you've reached your plan limit."))
+        .toBeAbsent();
       assert(play.root.query(Locator.text("1,240")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
