@@ -153,6 +153,7 @@ export const SetUpPage = Html.component({
             .class("space-y-4")
             .on("submit", submit)
             .children(
+              h.p.attr("role", "alert").class("text-sm text-danger empty:hidden").children(failure),
               field("code", "Set-up code", {
                 autocomplete: "off",
                 autocapitalize: "characters",
@@ -180,7 +181,6 @@ export const SetUpPage = Html.component({
                 type: "password",
                 autocomplete: "new-password",
               }),
-              h.p.attr("role", "alert").class("text-sm text-danger empty:hidden").children(failure),
               Button(h, {
                 type: "submit",
                 tone: "primary",
