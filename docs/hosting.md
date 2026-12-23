@@ -160,7 +160,7 @@ Keep the file on another machine with a copy of `compose.yaml` and `.env`. It ho
 
 The commands on this page use PostgreSQL 18's tools. If you use a database server of your own instead of the one in `compose.yaml`, run the same major version.
 
-PostgreSQL won't start on a volume from another major version, and leaves its data alone. To change versions, back up with the `compose.yaml` you have now, then [restore](#restore) into a new installation that uses the new one. If you've already replaced the file, first put all of the old one back and run `docker compose up -d --wait`. The database's image and the path of its volume belong together.
+PostgreSQL won't start on a volume from another major version, and leaves its data alone. To change versions, stop the hub and back it up with the `compose.yaml` you have now, as step 3 of [a move](#move-to-another-machine-or-address) does, so nothing saved after the backup is left behind. Then [restore](#restore) into a new installation that uses the new one. If you've already replaced the file, first put all of the old one back and run `docker compose up -d --wait`. The database's image and the path of its volume belong together.
 
 ## Restore
 
