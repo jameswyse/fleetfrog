@@ -35,7 +35,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
         ...event,
         kind: Schema.Literal("usage"),
         model,
-        wholeMessage: Schema.Boolean,
+        claimsLaterCalls: Schema.Boolean,
       }),
       Schema.Struct({
         ...event,
@@ -73,7 +73,7 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
 
   const events = yield* sql`select r.run,e.ordinal,e.kind,e.details::json->>'at' as at,
       e.details::json->>'model' as model,e.details::json->>'name' as name,
-      e.details::json->>'call' as call,e.details::json->'response' is not null as "wholeMessage",
+      e.details::json->>'call' as call,e.details::json->'response' is not null as "claimsLaterCalls",
       case e.kind when 'assistant' then left(e.body,${replySample}::integer)
         when 'result' then left(e.body,${failureOpening}::integer)
           || E'\\n' || right(e.body,${failureEnding}::integer) end as text,
@@ -150,15 +150,12 @@ export const readPromptSteps = Effect.fnUntraced(function* (
     ({ response }) => response.run,
   );
 
-  const firstAt = [...events.values()].flat().find((recorded) => recorded.at !== null)?.at ?? null;
-  const origin = prompt.at ?? firstAt;
-
   const steps = new Map(
     during.map((run) => [
       run,
       buildSteps(events.get(run) ?? [], responsesByEvent(responses.get(run) ?? []), {
         startedAt: run.at,
-        origin,
+        origin: prompt.at,
       }),
     ]),
   );
@@ -193,8 +190,8 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       ordinal: run.from,
       parent: (run.host && position.get(run.host)) ?? null,
       title: family.titles.get(run.session) ?? null,
-      start: offsetFrom(origin, run.at),
-      end: offsetFrom(origin, total?.end ?? null),
+      start: offsetFrom(prompt.at, run.at),
+      end: offsetFrom(prompt.at, total?.end ?? null),
       cost: costOf(total),
       steps: steps.get(run) ?? [],
     };

@@ -15,7 +15,7 @@ interface EventTime {
 export type StepEvent = EventTime &
   (
     | { readonly kind: "user" | "developer" | "system" }
-    | { readonly kind: "usage"; readonly model: string | null; readonly wholeMessage: boolean }
+    | { readonly kind: "usage"; readonly model: string | null; readonly claimsLaterCalls: boolean }
     | { readonly kind: "assistant"; readonly model: string | null; readonly text: string }
     | {
         readonly kind: "call";
@@ -167,7 +167,7 @@ export function buildSteps(
         break;
 
       case "usage": {
-        if (event.wholeMessage) {
+        if (event.claimsLaterCalls) {
           writing = continueReply(event);
           callsFollowReports = true;
         }

@@ -527,6 +527,79 @@ test(
 );
 
 test(
+  "a report that covers a whole run belongs to all the model did since the prompt, with unknown times",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+      const undated = <Timed>(event: Timed) => ({ ...event, at: null });
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            undated(ask("10:00:00", "Fix the pump")),
+            undated(say("10:00:00", "Looking.")),
+            undated(call("10:00:00", "look", "ls")),
+            undated(call("10:00:00", "seal", "seal")),
+            undated(say("10:00:00", "Sealed.")),
+            message("10:05:00", "run-1", 40),
+            undated(ask("10:00:00", "And the valve")),
+            undated(call("10:00:00", "valve", "turn")),
+            undated(say("10:00:00", "Turned.")),
+            message("11:05:00", "run-2", 70),
+          ],
+        },
+      ]);
+
+      const [helper] = yield* hub.record([
+        { at: null, parent, events: [undated(say("10:00:00", "Measured."))] },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const { cost } = yield* client("Outline", { session: parent });
+      const totals = yield* client("PromptTotals", { session: parent });
+
+      assert(cost);
+      assert.deepEqual(
+        totals.map(({ ordinal, duration }) => [ordinal, duration]),
+        [
+          [1, null],
+          [7, null],
+        ],
+      );
+      assert.close(
+        totals.reduce((sum, { cost: part }) => sum + (part?.known ?? 0), 0),
+        cost.known,
+        1e-9,
+      );
+
+      const [first, second] = yield* Effect.all([
+        client("PromptSteps", { session: parent, at: 1 }),
+        client("PromptSteps", { session: parent, at: 7 }),
+      ]);
+
+      const unknown = { start: null, end: null };
+
+      assert.deepEqual(
+        [first, second].map(({ runs }) => runs.map(({ session }) => session)),
+        [[parent, helper], [parent]],
+      );
+      assert.match(first.runs[0].steps, [
+        { kind: "reply", ...unknown, texts: [2, 5], tokens: { input: 150, output: 40 } },
+        { kind: "tool", ordinal: 3, ...unknown, result: null, failure: null },
+        { kind: "tool", ordinal: 4, ...unknown, result: null, failure: null },
+      ]);
+      assert.match(second.runs[0].steps, [
+        { kind: "reply", ...unknown, texts: [9], tokens: { input: 150, output: 70 } },
+        { kind: "tool", ordinal: 8, ...unknown, result: null, failure: null },
+      ]);
+    }),
+  ),
+);
+
+test(
   "a session without prompts is one stretch of work",
   liveEffect(() =>
     Effect.gen(function* () {
