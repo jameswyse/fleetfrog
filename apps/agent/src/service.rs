@@ -253,6 +253,29 @@ pub fn is_installed() -> bool {
     std::path::Path::new(&definition).exists()
 }
 
+pub async fn is_running() -> bool {
+    if cfg!(target_os = "macos") {
+        let service = format!("{}/{}", launchd_domain(), launchd_label());
+
+        return run("launchctl", &["print", &service])
+            .await
+            .is_ok_and(|details| details.contains("state = running"));
+    }
+
+    run("systemctl", &["--user", "is-active", &systemd_unit_name()])
+        .await
+        .is_ok()
+}
+
+/// Where to read what the service's agent has logged.
+pub fn log() -> String {
+    if cfg!(target_os = "macos") {
+        launchd_log_path()
+    } else {
+        format!("journalctl --user -u {}", systemd_unit_name())
+    }
+}
+
 /// Installs and starts the agent as a per-user background service. Returns where it was written.
 pub async fn install() -> Result<String, ServiceError> {
     let command = agent_command()?;

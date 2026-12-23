@@ -67,7 +67,7 @@ Commands:
       --insecure          Allow an unencrypted connection to a hub on another machine
       --allow <tier>      Allow a tier of actions from the start, as `fleetfrog allow` does. Repeatable.
   run                     Connect to the hub and report this machine's repositories
-  status                  Show how this agent is paired
+  status                  Show how this agent is paired and whether its service is running
   service install         Run the agent in the background whenever you are logged in
   service uninstall       Stop the background agent and remove its service
   allow <tier>            Let the hub run a tier of actions here
@@ -99,8 +99,9 @@ fn report_failure(message: &str) -> ExitCode {
 }
 
 fn usage_error(message: &str) -> ExitCode {
-    eprintln!("{message}\n\n{USAGE}");
-    ExitCode::FAILURE
+    report_failure(&format!(
+        "{message}\nRun `fleetfrog --help` to see every command."
+    ))
 }
 
 fn runtime() -> tokio::runtime::Runtime {
@@ -122,6 +123,8 @@ fn parse_tier(value: Option<&String>) -> Result<Tier, ExitCode> {
         }),
     }
 }
+
+const WRONG_ADDRESS: &str = "If agents should use another address, set FLEETFROG_AGENT_URL on the hub, then create a new pairing code.";
 
 fn pair(arguments: &[String]) -> ExitCode {
     let mut pairing_string = None;
@@ -156,7 +159,14 @@ fn pair(arguments: &[String]) -> ExitCode {
         );
     };
 
-    match runtime().block_on(pairing::pair_with_hub(&pairing_string, insecure)) {
+    let Some(invite) = pairing::decode_pairing_string(&pairing_string) else {
+        return report_failure(
+            "That is not a FleetFrog pairing string. Copy the command again from the dashboard.",
+        );
+    };
+    let agent_url = invite.agent_url.clone();
+
+    match runtime().block_on(pairing::pair_with_hub(invite, insecure)) {
         Ok(machine_id) => {
             if let Err(error) = config::change_policy(&allow, &[]) {
                 return report_failure(&format!(
@@ -176,18 +186,18 @@ fn pair(arguments: &[String]) -> ExitCode {
             "The hub couldn't access its data. Get a new pairing code and try again.",
         ),
         Err(pairing::PairError::InvalidPairingCode) => report_failure(
-            "The hub rejected the pairing code. Codes work once and expire after 10 minutes.",
+            "The hub rejected the pairing code. Codes work once and expire after 10 minutes. Create a new code in the dashboard and run its command.",
         ),
-        Err(pairing::PairError::CertificateMismatch) => report_failure(
-            "The hub's certificate does not match the pairing string. Nothing was sent. Check that you are pairing with the right hub.",
-        ),
+        Err(pairing::PairError::CertificateMismatch) => report_failure(&format!(
+            "The certificate at {agent_url} does not match the pairing string, so nothing was sent.\n{WRONG_ADDRESS}"
+        )),
         Err(pairing::PairError::ConfigUnavailable(error)) => report_failure(&format!(
             "Could not save the pairing to {}: {}",
             error.path, error.message
         )),
-        Err(pairing::PairError::HubUnreachable(message)) => {
-            report_failure(&format!("Could not reach the hub: {message}"))
-        }
+        Err(pairing::PairError::HubUnreachable(message)) => report_failure(&format!(
+            "Could not reach the hub at {agent_url}: {message}\n{WRONG_ADDRESS}"
+        )),
     }
 }
 
@@ -265,6 +275,11 @@ fn restart(executable: &Path) -> ExitCode {
 }
 
 fn status() -> ExitCode {
+    let service = if runtime().block_on(service::is_running()) {
+        "running"
+    } else {
+        "not running. Start it with `fleetfrog service install`."
+    };
     let (config, policy) = match (config::load_agent_config(), config::load_policy()) {
         (Err(error), _) | (_, Err(error)) => {
             return report_failure(&format!("Could not read {}: {}", error.path, error.message));
@@ -274,7 +289,7 @@ fn status() -> ExitCode {
 
     match config {
         None => println!(
-            "FleetFrog agent {} (Rust)\nNot paired. Run `fleetfrog pair <pairing-string>`.",
+            "FleetFrog agent {} (Rust)\nNot paired. Create a pairing code in the dashboard, under Fleet › Add machine, and run its command.",
             machine::AGENT_VERSION
         ),
         Some(config) => {
@@ -285,8 +300,9 @@ fn status() -> ExitCode {
                 .collect();
 
             println!(
-                "FleetFrog agent {} (Rust)\nHub: {}\nMachine: {}\nHub certificate: {}\nCredentials: {}\nAllowed actions: {} ({})\nAudit log: {}",
+                "FleetFrog agent {} (Rust)\nService: {service}\nService log: {}\nHub: {}\nMachine: {}\nHub certificate: {}\nCredentials: {}\nAllowed actions: {} ({})\nAudit log: {}",
                 machine::AGENT_VERSION,
+                service::log(),
                 config.agent_url,
                 config.machine_id,
                 if config.certificate_pem.is_none() {
