@@ -21,6 +21,7 @@ import { addRecord, manageRecord, readRecords } from "../projects/projectRecords
 import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { visibleMachines } from "../projects/visibleMachines.ts";
+import { agentGuide } from "./agentGuide.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
 import { approveSignIn } from "./oauth/clientSignIns.ts";
@@ -109,6 +110,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       );
 
     return ProjectRpcs.of({
+      Guide: () => Effect.succeed(agentGuide),
       Record: (input) => addRecord(input),
       ReadRecords: (input) => readRecords(input),
       ConfirmRecord: (input) => manageRecord("confirm", input),
