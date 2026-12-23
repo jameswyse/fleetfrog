@@ -8,7 +8,7 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"(?x)
         (?P<before>
             ^|[^A-Za-z0-9]|\\[bfnrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|
-            \x1b(?:\[[0-9;?]*[A-Za-z]|\([A-Z0-9])
+            (?:\x1b|\\(?:u001[bB]|x1[bB]|033|e))(?:\[[0-9;?]*[A-Za-z]|\([A-Z0-9])
         )
         (?:
             sk-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|
@@ -27,13 +27,8 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
 const PASSWORD: &str = "password|passwd|passphrase|\
     (?:db|database|sql|smtp|mail|ftp|ldap|admin|root|user)_(?:pwd|pass)";
 
-/// A character a value can hold after its first.
 const VALUE: &str = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b]"#;
 
-/// The first character of a value that isn't a path or another option.
-const VALUE_START: &str = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b/.~|-]"#;
-
-/// A password in quotes, which can hold spaces and needs no digit.
 static QUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r#"(?x)
@@ -44,37 +39,34 @@ static QUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
             )
             [\ \t]*\\*["']
         )
-        {VALUE_START}(?:{VALUE}|\ ){{5,}}
+        [{VALUE}--[/.~|\-]](?:{VALUE}|\ ){{5,}}
         (?P<after>\\*["'])"#
     ))
     .unwrap()
 });
 
-/// The value of `PASSWORD=value` or `--password value`, which a shell takes as it's written, so it
-/// needs no digit. A call such as `PASSWORD=read()` isn't one.
-static PLAIN_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
+static UNQUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
     let environment = PASSWORD.to_uppercase();
 
     Regex::new(&format!(
         r#"(?x)
         (?P<before>(?:{environment})=|--(?:password|passphrase)[\ \t=]+)
-        {VALUE_START}{VALUE}{{5,}}
+        [{VALUE}--[/.~|\-]]{VALUE}{{5,}}
         (?P<after>[\s"'`\\;&|)]|$)"#
     ))
     .unwrap()
 });
 
-/// A word with a letter and a digit that follows `before` and doesn't start as a path does.
-fn credential_after(before: &str) -> String {
-    let first = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b/.~]"#;
+fn word_with_letter_and_digit_after(before: &str) -> String {
     format!(
         "(?x)(?P<before>{before})
-        (?:{first}{VALUE}*)?(?:[A-Za-z]{VALUE}*[0-9]|[0-9]{VALUE}*[A-Za-z]){VALUE}*"
+        (?:[{VALUE}--[/.~]]{VALUE}*)?
+        (?:[A-Za-z]{VALUE}*[0-9]|[0-9]{VALUE}*[A-Za-z]){VALUE}*"
     )
 }
 
 static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&credential_after(&format!(
+    Regex::new(&word_with_letter_and_digit_after(&format!(
         r#"(?i:
             (?:
                 (?:api|auth|access|private|encryption)[_-]?key|client-key-data|
@@ -83,9 +75,7 @@ static NAMED: LazyLock<Regex> = LazyLock::new(|| {
             )
             \\*["'`]?[\ \t]*(?:=>|:?=|:)[\ \t]*|
             --(?:[a-z-]+[_-])?(?:password|passphrase|token|(?:api|auth)[_-]?key|secret)[\ \t]+|
-            aws_secret_access_key[\ \t]+|
-            authorization[^a-z0-9]{{1,8}}basic[\ \t]+|
-            bearer[\ \t]+|
+            (?:aws_secret_access_key|authorization[^a-z0-9]{{1,8}}basic|bearer)[\ \t]+|
             (?-i:-u|--user)[\ \t]+["']?[^\s:]+:
         )(?:\\*["'`])?"#
     )))
@@ -93,7 +83,7 @@ static NAMED: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static PASSWORD_FLAG: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&credential_after(
+    Regex::new(&word_with_letter_and_digit_after(
         r#"(?:
             docker[\ \t]+login[^\n\\|&;]{0,200}?[\ \t]-p[\ \t]+|
             mysql[^\n\\|&;]{0,200}?[\ \t]["']?-p
@@ -103,14 +93,20 @@ static PASSWORD_FLAG: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static URL_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"(?P<before>://[^\s/?#:@"'`\\(){}<>,;&]*:)[^\s/?#"'`\\(){}<>,;$&\x1b]+(?P<after>@)"#,
-    )
+    Regex::new(&format!(
+        r#"(?x)
+        (?P<before>://[^\s/?\#:@"'`\\(){{}}<>,;&]*:)
+        (?:
+            [{VALUE}--[/?\#|]]+|
+            [0-9]*[{VALUE}--[/?\#|@0-9]][^\s/?\#@"'`\\<>\x1b]*
+        )
+        (?P<after>@)"#
+    ))
     .unwrap()
 });
 
 static COOKIES: LazyLock<Regex> = LazyLock::new(|| {
-    let first = credential_after(
+    let first = word_with_letter_and_digit_after(
         r#"(?i:cookie)\\*["']?[\ \t]*:[\ \t]*(?:\\*["'])?
         (?:[^\s"'\\;]+;[\ \t]*)*?[^\s"'\\=;]+="#,
     );
@@ -126,7 +122,7 @@ pub(super) fn clean(text: &str) -> String {
     for credential in [
         &KNOWN_TOKEN,
         &QUOTED_PASSWORD,
-        &PLAIN_PASSWORD,
+        &UNQUOTED_PASSWORD,
         &NAMED,
         &PASSWORD_FLAG,
         &URL_PASSWORD,
@@ -245,6 +241,8 @@ mod tests {
             r#"{"site":"https://orchard.test","owner":"robin@orchard.test"}"#,
             "<a href='https://orchard.test:8080'>robin@example.test</a>",
             "https://orchard.test:8080,robin@example.test",
+            "| http://localhost:3000|robin@example.test|",
+            "[ask-gpt4-anything]",
             "https://orchard.test/?next=https://app.test:8080&login=robin@example.test",
             "http://localhost:3000/users/@robin2",
             "https://x-access-token:${GH_TOKEN}@github.com/orchard/api",
@@ -291,6 +289,16 @@ mod tests {
             ("identity: ", "AGE-SECRET-KEY-1QPZRY9X8GF2TVDW0S3JN54", ""),
             (r"\b", "sk-proj-AbCdEf0123456789", r"\f"),
             ("\u{1b}(B", "sk-proj-AbCdEf0123456789", ""),
+            (
+                r#"{"output":"\u001b[32m"#,
+                "sk-proj-AbCdEf0123456789",
+                r#"\u001b[0m"}"#,
+            ),
+            (
+                r"echo -e '\033[32m",
+                "ghp_AbCdEf0123456789AbCdEf0123456789abcd",
+                r"\e[0m'",
+            ),
             ("\u{1b}[32mTOKEN=", "hunter2", "\u{1b}[0m done"),
             (
                 "https://example.test/cb?access_token=",
@@ -367,6 +375,11 @@ mod tests {
                 "\nAccept: */*",
             ),
             ("postgres://robin:", "p@ss+word", "@db.test:5432/orchard"),
+            (
+                "postgres://robin:",
+                "p$ss&w0rd,(x)",
+                "@db.test:5432/orchard",
+            ),
             ("redis://:", "hunter2", "@localhost:6379/0"),
             ("cloning https://robin:", "orchard", "@example.test/api.git"),
         ] {
@@ -388,9 +401,9 @@ mod tests {
     #[test]
     fn cleans_a_long_line_of_credentials_quickly() {
         for repeated in [
-            "mysql token=a1 ",
+            "docker login mysql -pa1 ",
             "login:token=a1,",
-            "docker login --token a1 ",
+            "mysql docker login -p a1 ",
             "cookie: a; token=a1 ",
             r#"{"login":"robin","email":"robin@example.test","api_key":"k3y4abc9"},"#,
             r#"password: "correct horse "#,
