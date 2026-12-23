@@ -56,7 +56,7 @@ export function savedItem(
     Partial<Pick<TestItem, "project" | "excerpt">> & {
       readonly versions?: number;
       readonly byHand?: boolean;
-      readonly result?: NonNullable<LibraryListing["result"]>;
+      readonly result?: Omit<LibraryListing["results"][number], "filesMissing">;
     },
 ): TestItem {
   const { title, kind, files, project = orchard, excerpt = null, byHand = false, result } = changes;
@@ -101,8 +101,8 @@ export function savedItem(
 function listing({ versions, files, ...item }: TestItem): LibraryListing {
   const [latest] = versions;
 
-  const [newestResult = null] = versions.flatMap(({ version, results }) =>
-    results.map((result) => ({ ...result, version })),
+  const results = versions.flatMap(({ version, filesMissing, results: about }) =>
+    about.map((result) => ({ ...result, version, filesMissing })),
   );
 
   return {
@@ -113,7 +113,7 @@ function listing({ versions, files, ...item }: TestItem): LibraryListing {
     lead: leadOf(item.kind, files),
     excerpt: item.excerpt,
     preview: false,
-    result: newestResult,
+    results,
   };
 }
 
