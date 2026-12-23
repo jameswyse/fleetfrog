@@ -69,6 +69,7 @@ test(
       ]);
 
       yield* play.click(button("Show closed"));
+      yield* play.expect(button("Hide closed")).toBeFocused();
       assert(play.root.query(button("Reopen: The seed script fails")));
       yield* play.click(button("Hide closed"));
       assert.equal(play.root.all(rows).length, 1);

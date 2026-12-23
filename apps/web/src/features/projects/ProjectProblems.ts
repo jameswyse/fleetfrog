@@ -20,6 +20,7 @@ import { action, subtle } from "./directoryModel.ts";
 import { recorderName, recordOrigin } from "./recordOrigin.ts";
 
 const heading = Html.ref("Problems", "h3");
+const toggle = Html.ref("Closed problems toggle", "button");
 const firstAction = Html.ref("First problem action", "button");
 const previewSize = 5;
 const refused = "The hub refused this request. Check which account you're using.";
@@ -53,7 +54,8 @@ type Change = typeof Change.Type;
 const change = { problemId: ProjectProblem.fields.problemId, change: Change };
 
 const Message = UiSchema.TaggedEnum({
-  ToggledClosed: { removesToggle: Schema.Boolean },
+  ToggledClosed: {},
+  LostToggle: {},
   RequestedDeletion: { problemId: ProjectProblem.fields.problemId },
   Cancelled: {},
   Submitted: change,
@@ -264,13 +266,11 @@ export const ProjectProblems = Html.component({
       error: null,
     }),
     update: {
-      ToggledClosed: ($, { removesToggle }) => {
-        const toggled = $.evolve({ closed: !$.model.closed, placed: [] });
-
-        return removesToggle
-          ? toggled.run(HtmlCommand.focus(heading, () => Component.noop))
-          : toggled;
-      },
+      ToggledClosed: ($) =>
+        $.evolve({ closed: !$.model.closed, placed: [] }).run(
+          HtmlCommand.focus(toggle, ({ found }) => (found ? Component.noop : Message.LostToggle())),
+        ),
+      LostToggle: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
       RequestedDeletion: ($, { problemId }) => $.evolve({ deleting: problemId, error: null }),
       Cancelled: ($) => $.evolve({ deleting: null, error: null }),
       Submitted: ($, { problemId, change: next }) => {
@@ -349,16 +349,10 @@ export const ProjectProblems = Html.component({
                 closed.length > 0 ||
                 listed.some(({ status }) => status !== "open")) &&
                 h.button
+                  .ref(toggle)
                   .class(action)
                   .attr("aria-expanded", model.closed ? "true" : "false")
-                  .on(
-                    "click",
-                    Message.ToggledClosed({
-                      removesToggle:
-                        problems.length <= previewSize &&
-                        problems.every(({ status }) => status === "open"),
-                    }),
-                  )
+                  .on("click", Message.ToggledClosed())
                   .children(
                     listed.length > previewSize
                       ? model.closed
