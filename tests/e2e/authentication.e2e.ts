@@ -404,7 +404,11 @@ test("[deterministic] the hub refuses requests that another site makes with an a
       headers: { ...headers, Origin: "https://attacker.example" },
     });
 
-    const own = await fetch(url + route, { ...init, headers: { ...headers, Origin: url } });
+    const own = await fetch(url + route, {
+      ...init,
+      headers: { ...headers, Origin: url },
+      redirect: "manual",
+    });
 
     expect([route, own.status === 403, foreign.status]).toEqual([route, false, 403]);
   }

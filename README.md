@@ -74,7 +74,7 @@ Admins can use everything. Users can see everything and fetch, pull, clone, swit
 
 A session lasts 30 days from the last visit.
 
-Once the hub holds a private project, client grant, Library item or session, you can't turn sign-in off, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. While sign-in is off, the hub collects no sessions.
+Once the hub has held a private project, client grant, Library item, session or plan limit, sign-in stays on for good, even after you delete them. You can't turn it off, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. While sign-in is off, the hub collects no sessions or plan limits.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 

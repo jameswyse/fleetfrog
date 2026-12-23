@@ -53,17 +53,17 @@ export class AuthSettingsStore extends Context.Service<
 
       const settings = yield* SubscriptionRef.make(yield* current);
 
-      const installations = sql`select storage from project_installation`.pipe(
+      const [installation] = yield* sql`select storage from project_installation`.pipe(
         Effect.flatMap(
           Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ storage: Schema.String }))),
         ),
       );
 
-      const [installation] = yield* installations;
       const enabled = isSignInOn(yield* SubscriptionRef.get(settings));
 
       const requiresSignIn = sql`select exists (select from project_installation)
-          or exists (select from history_sessions) as private`.pipe(
+          or exists (select from history_sessions)
+          or exists (select from machines where limits_json is not null) as private`.pipe(
         Effect.flatMap(decodePrivate),
         Effect.map(([row]) => row.private),
       );
@@ -71,7 +71,7 @@ export class AuthSettingsStore extends Context.Service<
       if ((authModeOverride !== null || !enabled) && (yield* requiresSignIn)) {
         return yield* new InvalidHubSetup({
           message:
-            "This hub holds private projects or sessions, so it can't run with sign-in off. Remove FLEETFROG_AUTH_MODE.",
+            "This hub has held private projects or sessions, so it can't run with sign-in off. If FLEETFROG_AUTH_MODE is set, remove it.",
         });
       }
 

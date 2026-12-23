@@ -10,6 +10,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { setup } from "../history/testHistory.ts";
@@ -39,7 +40,7 @@ const wait = (minutes: number) => LimitsTurn.cases.Wait.make({ seconds: minutes 
 
 const twoMachines = Effect.gen(function* () {
   const hub = yield* setup;
-  const { machines, machineId: first, now, database } = hub;
+  const { machines, machineId: first, now, auth, database } = hub;
   const [spec] = demoMachines;
   assert(spec);
   const second = MachineId.make(randomUUID());
@@ -66,6 +67,7 @@ const twoMachines = Effect.gen(function* () {
   ) =>
     recordLimits({ machine, homes, online: new Set(online) }).pipe(
       Effect.provideService(Clock.Clock, clock),
+      Effect.provideService(AuthSettingsStore, auth),
       Effect.provide(database),
     );
 
@@ -271,10 +273,10 @@ test(
 );
 
 test(
-  "the hub refuses limits for an agent that is turned off, and from a machine without an owner",
+  "the hub refuses limits for an agent that is turned off, from a machine without an owner, and while sign-in is off",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { first, second, report, rpc, owner, machines, database } = yield* twoMachines;
+      const { first, second, report, rpc, owner, machines, auth, database } = yield* twoMachines;
 
       const reports = Effect.all([
         report(first, [unchanged]),
@@ -289,6 +291,10 @@ test(
         yield* rpc(owner, { _tag: "Limits" }).pipe(Effect.map(({ value }) => value)),
         [],
       );
+
+      yield* auth.update((settings) => ({ ...settings, passwords: false }));
+      assert.deepEqual(yield* report(first, [unchanged]), wait(10));
+      yield* auth.update((settings) => ({ ...settings, passwords: true }));
 
       yield* SqlClient.SqlClient.use(
         (sql) => sql`update machines set owner=null where id=${second}`,
