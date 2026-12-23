@@ -309,6 +309,52 @@
     reveal 1ms linear var(--loading-delay) both;
 }
 
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fade-ends {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 4rem;
+  }
+
+  15% {
+    --fade-start: 4rem;
+  }
+
+  85% {
+    --fade-end: 4rem;
+  }
+
+  100% {
+    --fade-start: 4rem;
+    --fade-end: 0px;
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .fades-at-ends {
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-start) calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: fade-ends linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
 .page-loader {
   position: fixed;
   inset: 0;

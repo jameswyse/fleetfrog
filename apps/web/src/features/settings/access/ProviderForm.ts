@@ -14,20 +14,18 @@ const requiredFields = [
   ["providerName", "Enter a name for the sign-in button."],
   ["issuerUrl", "Enter the issuer URL, starting with https://."],
   ["clientId", "Enter the client ID."],
-  ["dashboardUrl", "Enter the dashboard's URL, starting with https://."],
 ] as const;
 
 const refs = {
   providerName: Html.ref("ProviderName", "input"),
   issuerUrl: Html.ref("IssuerUrl", "input"),
   clientId: Html.ref("ClientId", "input"),
-  dashboardUrl: Html.ref("DashboardUrl", "input"),
 };
 
 const activate = Html.ref("Activate", "form");
 
 const ErrorField = Schema.Struct({
-  field: Schema.Literals(["providerName", "issuerUrl", "clientId", "dashboardUrl"]),
+  field: Schema.Literals(["providerName", "issuerUrl", "clientId"]),
   message: Schema.String,
 });
 
@@ -53,8 +51,7 @@ function submit({ fields }: Html.SubmitPayload) {
   const errors = requiredFields.flatMap(([field, message]) => {
     const value = fields[field]?.trim() ?? "";
 
-    return value === "" ||
-      ((field === "issuerUrl" || field === "dashboardUrl") && !URL.canParse(value))
+    return value === "" || (field === "issuerUrl" && !URL.canParse(value))
       ? [{ field, message }]
       : [];
   });
@@ -74,7 +71,8 @@ function submit({ fields }: Html.SubmitPayload) {
 
   if (Option.isNone(input)) {
     return Message.Failed({
-      message: "Start URLs with http:// or https:// and use up to 80 characters for the name.",
+      message:
+        "Start the issuer URL with http:// or https:// and use up to 80 characters for the name.",
     });
   }
 
@@ -177,7 +175,7 @@ export const ProviderForm = Html.component({
         $.evolve({
           pending: false,
           result: turnedOff
-            ? "Saved. OpenID Connect is off. All other sessions ended. If the dashboard moved, sign in another way at the new URL. Then turn OpenID Connect back on under Authentication."
+            ? "Saved. OpenID Connect is off and all other sessions ended. Turn it back on under Authentication."
             : "Saved. Connected to the provider.",
           ok: true,
           ...savedFields($.model.revision),
@@ -198,7 +196,7 @@ export const ProviderForm = Html.component({
 
       const field = (key: typeof Field.Type) => ({
         name: key,
-        value: model.draft[key] ?? saved?.[key] ?? (key === "dashboardUrl" ? h.props.origin : ""),
+        value: model.draft[key] ?? saved?.[key] ?? "",
         onUpdate: (value: string) => Message.EditedField({ field: key, value }),
       });
 
@@ -206,7 +204,6 @@ export const ProviderForm = Html.component({
 
       const label = turningOn ? "Save and sign in with " + name : "Save";
 
-      const callback = URL.parse("/auth/oidc/callback", field("dashboardUrl").value);
       const error = (key: keyof typeof refs) => model.errors.find((e) => e.field === key)?.message;
 
       const input = h.input.attrs({
@@ -233,7 +230,7 @@ export const ProviderForm = Html.component({
               h.p
                 .class("text-sm")
                 .children(
-                  "Check that you can sign in another way first. Changing the issuer URL, client ID, client secret, either group or the redirect URI generated from the dashboard URL turns off OpenID Connect and signs out all other sessions.",
+                  "Check that you can sign in another way first. Changing the issuer URL, client ID, client secret or either group turns off OpenID Connect and signs out all other sessions.",
                 ),
             SettingsSection(h, {
               title: "Provider",
@@ -287,21 +284,6 @@ export const ProviderForm = Html.component({
                           : "Leave blank to keep the saved secret unless you change the issuer URL or client ID.",
                     }),
                   ),
-                ),
-              ],
-            }),
-            ButtonSection(h, { key: "button", props: { name, icon: settings.icon } }),
-            SettingsSection(h, {
-              title: "Redirect",
-              children: [
-                h.div.class("grid gap-4 px-5 py-4 sm:grid-cols-2").children(
-                  TextField(h, {
-                    label: "Dashboard URL",
-                    ...field("dashboardUrl"),
-                    element: input.ref(refs.dashboardUrl).attr("type", "url"),
-                    hint: "Before changing the hostname, check that your provider will keep the same user IDs.",
-                    error: error("dashboardUrl"),
-                  }),
                   h.div
                     .class("space-y-1.5 text-sm")
                     .children(
@@ -310,12 +292,17 @@ export const ProviderForm = Html.component({
                         .class(
                           "min-h-9 rounded-md border border-line bg-surface-raised px-2.5 py-2 font-mono text-[13px] break-all select-all",
                         )
-                        .children(callback?.href ?? "Enter the dashboard URL first."),
-                      h.p.class("text-ink-muted").children("Register this URI with your provider."),
+                        .children(new URL("/auth/oidc/callback", h.props.origin).href),
+                      h.p
+                        .class("text-ink-muted")
+                        .children(
+                          "Register this URI with your provider. If you also open the dashboard at another address, register that address with the same path.",
+                        ),
                     ),
                 ),
               ],
             }),
+            ButtonSection(h, { key: "button", props: { name, icon: settings.icon } }),
             SettingsSection(h, {
               title: "Groups",
               children: [

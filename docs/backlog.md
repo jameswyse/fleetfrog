@@ -21,6 +21,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Repository list view.** An alternative to the grid: one row per repository with a status dot for each machine, beside a detail pane. It was prototyped against the grid on 26/09/2026 and set aside while fleets are small.
 - **Working tree outline, next steps.** The repository panel's outline leaves these for later: selecting several working trees or branches with a sticky bar of bulk actions, keyboard shortcuts for moving through rows and acting on them, the most common actions on each row on hover, undo toasts instead of confirmations for actions the Trash can reverse, pulling every working tree of a repository on a machine (it needs a new action scope), a full-width view for repositories with many worktrees, and one section heading style across the side panels, since the repository and fleet panels still use the older card headings.
 
+## Projects
+
+- **Choosing which services show first.** A project's overview shows up to five services, or the first four and a link to the rest, in the order they were added. If the four aren't the ones people open, let them reorder services in **Links**.
+
 ## Git actions
 
 - **Worktree refs.** Before removing a worktree, preserve commits reachable only through its `refs/worktree/*` refs so the owner can recover them from Trash.

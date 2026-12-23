@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
-import { Effect, Option, Schema, Stream, SubscriptionRef } from "effect";
+import { Effect, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
 
 import {
   AuthenticationRpcs,
@@ -10,22 +10,19 @@ import {
   ProviderRejected,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import { OidcField } from "@fleetfrog/protocol/domain/hubEvent";
-import { AuthSettings } from "@fleetfrog/protocol/domain/user";
+import { AuthSettings, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { fetchProviderIcon } from "../auth/fetchProviderIcon.ts";
 import { lockoutReason } from "../auth/lockoutReason.ts";
-import { callbackUrl, OidcSignIn } from "../auth/oidcSignIn.ts";
+import { OidcSignIn } from "../auth/oidcSignIn.ts";
 import { iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { logStorageFailure, rpcStorage } from "../persistence/storageFailure.ts";
 import { dashboardActor } from "./dashboardActor.ts";
-
-import type { OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
 
@@ -37,7 +34,7 @@ function sameSecret(previous: string, next: string) {
 }
 
 function changedFields(previous: OidcSettings | null, next: OidcSettings) {
-  return OidcField.literals.filter((field) =>
+  return Struct.keys(OidcSettings.fields).filter((field) =>
     previous === null
       ? next[field] !== null
       : field === "clientSecret"
@@ -129,7 +126,6 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
                 (previous?.issuerUrl !== settings.issuerUrl ||
                   previous.clientId !== settings.clientId ||
                   !sameSecret(previous.clientSecret, settings.clientSecret) ||
-                  callbackUrl(previous).href !== callbackUrl(settings).href ||
                   previous.requiredGroup !== settings.requiredGroup ||
                   previous.adminGroup !== settings.adminGroup);
 

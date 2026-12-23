@@ -1,6 +1,6 @@
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -9,39 +9,27 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { listing, savedFile, savedItem } from "../library/testLibrary.ts";
 import { orchard, sessionHubWithLibrary, snapshot } from "../sessions/testSessions.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
+import { testRecord } from "./testProjects.ts";
+import { openProjectTab } from "./testProjectTab.ts";
 
 import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import type { ProjectRecord } from "@fleetfrog/protocol/projects";
 
-const record = (title: string, changes: Partial<ProjectRecord> = {}): ProjectRecord => ({
-  projectId: orchard,
-  recordId: crypto.randomUUID(),
-  kind: "decision",
-  title,
-  explanation: null,
-  source: null,
-  recordedBy: null,
-  recordedAt: "2026-01-01T00:00:00Z",
-  confirmedAt: null,
-  replacedBy: null,
-  library: null,
-  ...changes,
-});
+import type { ProjectRoute } from "./projectSelection.ts";
 
 const open = Effect.fnUntraced(function* (
   records: ReadonlyArray<ProjectRecord>,
   items: ReadonlyArray<LibraryListing> = [],
+  search: ProjectRoute["search"] = {},
 ) {
   const hub = yield* sessionHubWithLibrary(items);
   hub.records.push(...records);
 
-  const play = yield* HtmlPlay.make(ProjectRecords, {
-    owner: "tester",
-    projectId: orchard,
-    machines: snapshot.machines,
-  }).pipe(Effect.provide(yield* Layer.build(hub.layer)));
-
-  yield* TestHost.settle;
+  const { play } = yield* openProjectTab(hub.layer, { tab: "records", ...search }, (h, route) =>
+    ProjectRecords(h, {
+      props: { owner: "tester", projectId: orchard, machines: snapshot.machines, route },
+    }),
+  );
 
   return { hub, play };
 });
@@ -53,25 +41,25 @@ const button = (name: string) => HtmlLocator.role("button", { name });
 const field = (name: string) => HtmlLocator.role("textbox", { name });
 const rows = HtmlLocator.role("listitem");
 const dialog = HtmlLocator.role("dialog");
+const chosen = Locator.and(rows, Locator.attr("aria-current", "true"));
 
 test(
-  "the preview limits current records, confirms only current results and names the result a deletion restores",
+  "only current results can be confirmed, and a deletion names the result it restores",
   testEffect(() =>
     Effect.gen(function* () {
-      const result = record("Revision seven fits", { kind: "result" });
+      const result = testRecord("Revision seven fits", { kind: "result" });
       const { recordId } = result;
 
       const { hub, play } = yield* open([
         result,
-        ...Array.from({ length: 5 }, (_, index) => record(`Decision ${index}`)),
-        record("Revision six fits", { kind: "result", replacedBy: recordId }),
+        testRecord("Print it in PETG"),
+        testRecord("Revision six fits", { kind: "result", replacedBy: recordId }),
       ]);
 
-      assert.equal(play.root.all(rows).length, 5);
-      yield* play.click(button("Show all"));
-      assert.equal(play.root.all(rows).length, 6);
+      assert.equal(play.root.all(rows).length, 2);
+      assert(!play.root.query(button("Confirm Print it in PETG")));
       yield* play.click(HtmlLocator.role("button", { name: /^1 earlier version of/u }));
-      assert.equal(play.root.all(rows).length, 7);
+      assert.equal(play.root.all(rows).length, 3);
       assert(!play.root.query(button("Confirm Revision six fits")));
       assert(!play.root.query(button("Edit Revision six fits")));
       yield* play.click(button("Confirm Revision seven fits"));
@@ -139,7 +127,7 @@ test(
   "an edit replaces the record, keeps the earlier version and saves nothing when nothing changed",
   testEffect(() =>
     Effect.gen(function* () {
-      const kept = record("Keep the clearance", { explanation: "The plug jammed." });
+      const kept = testRecord("Keep the clearance", { explanation: "The plug jammed." });
       const { hub, play } = yield* open([kept]);
 
       yield* play.click(button("Edit Keep the clearance"));
@@ -173,7 +161,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const library = { item: crypto.randomUUID(), version: 2, title: "Lid" };
-      const claim = record("The lid fits", { kind: "result", library });
+      const claim = testRecord("The lid fits", { kind: "result", library });
       const { hub, play } = yield* open([claim]);
       yield* play.click(button("Edit The lid fits"));
       yield* play.click(button("Save and confirm"));
@@ -203,12 +191,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const lid = (version: number) => ({ item: crypto.randomUUID(), version, title: "Lid" });
-      const kept = record("Keep the clearance", { library: lid(2) });
+      const kept = testRecord("Keep the clearance", { library: lid(2) });
       const { hub, play } = yield* open([kept]);
 
       yield* play.click(button("Edit Keep the clearance"));
       yield* play.type(field("Title"), "Keep 0.4 mm of clearance");
-      const other = record("Drop the clearance", { library: lid(3) });
+      const other = testRecord("Drop the clearance", { library: lid(3) });
       hub.records.splice(0, 1, other, { ...kept, replacedBy: other.recordId });
       yield* play.click(button("Save"));
       yield* TestHost.settle;
@@ -237,7 +225,7 @@ test(
   "text typed for a record that was deleted meanwhile can be saved as a new one",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, play } = yield* open([record("Keep the clearance")]);
+      const { hub, play } = yield* open([testRecord("Keep the clearance")]);
       yield* play.click(button("Edit Keep the clearance"));
       yield* play.type(field("Title"), "Keep 0.4 mm of clearance");
       hub.records.splice(0, 1);
@@ -279,12 +267,12 @@ test(
   "trying an edit again after a lost reply replaces what someone else saved meanwhile",
   testEffect(() =>
     Effect.gen(function* () {
-      const kept = record("Keep the clearance");
+      const kept = testRecord("Keep the clearance");
       const { hub, play } = yield* open([kept]);
       yield* play.click(button("Edit Keep the clearance"));
       yield* play.type(field("Title"), "Keep 0.4 mm of clearance");
       yield* hub.interruptOnly("Record");
-      const other = record("Drop the clearance");
+      const other = testRecord("Drop the clearance");
       hub.records.splice(0, 1, other, { ...kept, replacedBy: other.recordId });
       yield* play.click(button("Save"));
       yield* TestHost.settle;
@@ -319,6 +307,24 @@ test(
       assert(play.root.query(Locator.text("Lid (v4)")));
       assert(play.root.query(Locator.text("Lid (v3)")));
       yield* play.expect(picker).toHaveValue(`${lid(3).item}/3`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link to an earlier version opens it below the record that replaced it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const current = testRecord("Revision seven fits", { kind: "result" });
+
+      const earlier = testRecord("Revision six fits", {
+        kind: "result",
+        replacedBy: current.recordId,
+      });
+
+      const { play } = yield* open([current, earlier], [], { record: earlier.recordId });
+      yield* play.expect(chosen).toHaveText(/Revision seven fits.*Revision six fits/su);
+      assert.equal(play.root.all(rows).length, 2);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
