@@ -1,16 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { freePort } from "../../tools/e2e/environment.ts";
 
 export type Installation = ReturnType<typeof installation>;
 
-export async function unusedPorts() {
-  return { dashboard: await freePort(), agents: await freePort() };
-}
-
-export function installation({
+function installation({
   name,
   image,
   composeFile,
@@ -22,7 +21,7 @@ export function installation({
   readonly image: string;
   readonly composeFile: string;
   readonly directory: string;
-  readonly ports: Awaited<ReturnType<typeof unusedPorts>>;
+  readonly ports: { readonly dashboard: number; readonly agents: number };
   readonly databasePassword: string;
 }) {
   const override = path.join(directory, `${name}.yaml`);
@@ -67,4 +66,50 @@ export function installation({
     start,
     remove: () => compose(["down", "--volumes", "--timeout", "5"]),
   };
+}
+
+export async function temporaryInstallations() {
+  const prefix = `fleetfrog-test-${process.pid}`;
+  const directory = mkdtempSync(path.join(tmpdir(), `${prefix}-`));
+
+  const settings = {
+    directory,
+    ports: { dashboard: await freePort(), agents: await freePort() },
+    databasePassword: `${randomBytes(16).toString("hex")} #$'/@:%`,
+  };
+
+  const installed: Installation[] = [];
+
+  process.once("exit", () => {
+    for (const { remove } of installed) {
+      remove();
+    }
+
+    rmSync(directory, { recursive: true });
+  });
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => process.exit(1));
+  }
+
+  function install(
+    name: string,
+    image: string,
+    composeFile = fileURLToPath(new URL("../../compose.yaml", import.meta.url)),
+  ) {
+    const created = installation({ ...settings, name: `${prefix}-${name}`, image, composeFile });
+    installed.push(created);
+
+    return created;
+  }
+
+  return { directory, install };
+}
+
+export async function step<A>(description: string, run: () => A | Promise<A>) {
+  const started = performance.now();
+  const result = await run();
+  process.stdout.write(`${description} (${Math.round(performance.now() - started)} ms)\n`);
+
+  return result;
 }
