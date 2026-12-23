@@ -4,4 +4,4 @@ Report a vulnerability privately through [GitHub's vulnerability reporting](http
 
 Only the latest release receives fixes while FleetFrog is below 1.0.
 
-Sign-in is off on a new hub, so until an admin turns it on under **Settings › Authentication**, anyone who can reach the hub's dashboard port can see every repository and ask agents to run actions. That is the intended default for a private network, not a vulnerability. Agents still run only the named actions they support, never commands from the hub, and refuse any action their owner's policy denies.
+A new hub needs a set-up code from its log before anyone can use it. With `FLEETFROG_AUTH_MODE=none`, a hub has no sign-in, so anyone who can reach its dashboard port can see every repository and ask agents to run actions. That is what the setting is for, not a vulnerability. Agents still run only the named actions they support, never commands from the hub, and refuse any action their owner's policy denies.

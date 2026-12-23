@@ -2,6 +2,7 @@ import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect"
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
+import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Email, isHttpUrl, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -313,8 +314,8 @@ export class OidcSignIn extends Context.Service<
                   const session = Option.getOrNull(yield* viewer);
 
                   if (
-                    session?._tag !== "SignedIn" ||
-                    session.role !== "admin" ||
+                    session === null ||
+                    !isSignedInAdmin(session) ||
                     session.sessionHash !== started.sessionHash
                   ) {
                     return yield* failure("Expired", "Your session changed. Try again.");

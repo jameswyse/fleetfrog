@@ -149,7 +149,7 @@ Without `_meta`, items still show, but only while the client is connected.
 ## If it doesn't connect
 
 - **The client never opens a sign-in page**, or says the addresses don't match. Open `https://hub.example.com/.well-known/oauth-protected-resource/mcp`, with your hub's address. `resource` should be exactly the address you gave the client. If it starts with `http://`, the proxy leaves out `X-Forwarded-Proto`. If you see a sign-in page or an error, the proxy isn't forwarding that path. See [Hosting](hosting.md#serve-it-over-https).
-- **"Turn on sign-in to connect a client"** means the hub runs without sign-in. Remove `FLEETFROG_AUTH_MODE` from its environment, restart it and sign in, then connect again.
+- **"Turn on sign-in to connect a client"** means the hub runs without sign-in. Remove `FLEETFROG_AUTH_MODE` from its environment, run `docker compose up -d --wait` and sign in, then connect again.
 - **"This sign-in link doesn't work"** means the client's request was incomplete, or asked to return somewhere it didn't register. Connect again from the client.
 - **"This request is for another address"** means the client asked for a different address from the one that opened the page. Give the client the address shown.
 - **An OpenID Connect sign-in fails** when the hub has more than one address, because the provider returns only to the **Dashboard URL** in its settings. Connect the client with that address.

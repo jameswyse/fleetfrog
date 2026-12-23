@@ -13,7 +13,6 @@ import {
   DisplayName,
   Email,
   minimumPasswordLength,
-  Password,
   Role,
   User,
   UserId,
@@ -141,15 +140,10 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
   }
 
   const invalid = Message.Failed({
-    message: "Use up to 80 characters for the name and 256 for the password.",
+    message: "Use up to 80 characters for the name.",
   });
 
   const raw = fields.password ?? "";
-
-  if (raw !== "" && !Schema.is(Password)(raw)) {
-    return invalid;
-  }
-
   const password = Redacted.make(raw);
 
   if (action._tag === "Password") {

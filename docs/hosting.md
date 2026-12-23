@@ -38,7 +38,7 @@ docker compose logs hub
 
 In Portainer, Dockge or Arcane, open the `hub` container's log instead.
 
-Enter the code, your name, your email address and a password. The code works once, for an hour. To get another, run `docker compose restart hub` and read the log again. You can [add people or an OpenID Connect provider](../README.md#sign-in) under **Settings › Authentication** afterwards.
+Enter the code, your name, your email address and a password. The code works once, for an hour. To get another, run `docker compose restart hub` and use the last code in the log. You can [add people or an OpenID Connect provider](../README.md#sign-in) under **Settings › Authentication** afterwards.
 
 ### If nobody can sign in
 
@@ -48,7 +48,9 @@ When you've lost a password, or your OpenID Connect provider isn't working, get 
 docker compose exec hub fleetfrog-hub set-up-code
 ```
 
-Then open `http://<hub machine>:7420/set-up` and enter it with your email address and a new password. The account with that address becomes an admin and signs out everywhere else, and password sign-in turns on.
+In Portainer, Dockge or Arcane, open a console in the `hub` container and run `fleetfrog-hub set-up-code`.
+
+Then open `http://<hub machine>:7420/set-up` and enter it with your email address and a new password. The account with that address becomes an admin and signs out of every other browser, and password sign-in turns on. Clients you've connected keep their access.
 
 ## Add a machine
 

@@ -2,6 +2,7 @@ import { Array, Effect, Option, Redacted, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { AppRoute } from "#/app/routes.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { TextField } from "#/ui/TextField.ts";
@@ -31,7 +32,6 @@ const request = {
 const Message = UiSchema.TaggedEnum({
   Submitted: request,
   InvalidFields: { errors: Schema.NonEmptyArray(FieldError) },
-  Failed: { message: Schema.String },
   SignedIn: {},
 });
 
@@ -43,7 +43,10 @@ class SetUp extends Command.Service<SetUp>()("web/SetUp", { args: request, succe
         session.setUp(input).pipe(
           Effect.match({
             onSuccess: () => Message.SignedIn(),
-            onFailure: (error) => Message.Failed({ message: sessionFailure(error, "login") }),
+            onFailure: (error) =>
+              Message.InvalidFields({
+                errors: [{ field: "code", message: sessionFailure(error, "login") }],
+              }),
           }),
         ),
     ),
@@ -76,19 +79,10 @@ function submit({ entries, fields }: Html.SubmitPayload) {
     return Message.InvalidFields({ errors });
   }
 
-  const displayName = (fields.displayName ?? "").trim();
-  const email = decodeEmail(fields.email);
-
-  if (Option.isNone(email) || !Schema.is(DisplayName)(displayName)) {
-    return Message.InvalidFields({
-      errors: [{ field: "displayName", message: "Use up to 80 characters." }],
-    });
-  }
-
   return Message.Submitted({
     code: fields.code ?? "",
-    displayName,
-    email: email.value,
+    displayName: (fields.displayName ?? "").trim(),
+    email: Option.getOrThrow(decodeEmail(fields.email)),
     password: Redacted.make(fields.password ?? ""),
   });
 }
@@ -98,24 +92,20 @@ export const SetUpPage = Html.component({
   props: Schema.Struct({ newHub: Schema.Boolean }),
   model: Schema.Struct({
     errors: Schema.Array(FieldError),
-    failure: Schema.String,
     pending: Schema.Boolean,
   }),
   message: Message,
 })
   .make({
-    init: () => ({ errors: [], failure: "", pending: false }),
+    init: () => ({ errors: [], pending: false }),
     update: {
       Submitted: ($, input) =>
-        $.model.pending
-          ? $.model
-          : $.evolve({ pending: true, errors: [], failure: "" }).run(SetUp.make(input)),
+        $.model.pending ? $.model : $.evolve({ pending: true, errors: [] }).run(SetUp.make(input)),
       InvalidFields: ($, { errors }) =>
-        $.evolve({ errors, failure: "" }).run(focus(errors[0].field)),
-      Failed: ($, { message }) => $.evolve({ pending: false, failure: message }).run(focus("code")),
+        $.evolve({ pending: false, errors }).run(focus(errors[0].field)),
       SignedIn: ($) => $.model,
     },
-    view: (h, { errors, failure, pending }) => {
+    view: (h, { errors, pending }) => {
       const command = h.code.class("font-mono text-ink").children("fleetfrog-hub set-up-code");
 
       const field = (
@@ -148,12 +138,18 @@ export const SetUpPage = Html.component({
                     " in the hub's container to get a code. It makes you an admin and sets your password.",
                   ]),
             ),
+          !h.props.newHub &&
+            h.a
+              .attr("href", AppRoute.Login.href())
+              .class(
+                "inline-flex min-h-10 items-center text-sm font-medium text-accent-text underline-offset-4 hover:underline",
+              )
+              .children("Sign in instead"),
           h.form
             .attrs({ novalidate: "", method: "post" })
             .class("space-y-4")
             .on("submit", submit)
             .children(
-              h.p.attr("role", "alert").class("text-sm text-danger empty:hidden").children(failure),
               field("code", "Set-up code", {
                 autocomplete: "off",
                 autocapitalize: "characters",

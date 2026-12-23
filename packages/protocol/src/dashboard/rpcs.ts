@@ -58,6 +58,12 @@ export function viewerRole(viewer: Viewer): Role {
   return viewer._tag === "Anyone" ? "admin" : viewer.role;
 }
 
+export function isSignedInAdmin(
+  viewer: Viewer,
+): viewer is Extract<Viewer, { readonly _tag: "SignedIn" }> {
+  return viewer._tag === "SignedIn" && viewer.role === "admin";
+}
+
 export class CurrentViewer extends Context.Service<CurrentViewer, Viewer>()(
   "fleetfrog/CurrentViewer",
 ) {}

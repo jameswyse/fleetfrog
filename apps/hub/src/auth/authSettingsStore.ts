@@ -68,7 +68,7 @@ export class AuthSettingsStore extends Context.Service<
       if (authModeOverride !== null && (yield* holdsPrivateData)) {
         return yield* new InvalidHubSetup({
           message:
-            "This hub has held private projects or sessions, so it can't run with sign-in off. Remove FLEETFROG_AUTH_MODE and start it again. If you can't sign in after that, run fleetfrog-hub set-up-code in the hub's container to get a code that sets a new password.",
+            "This hub has held private projects or sessions, so it can't run with sign-in off. Remove FLEETFROG_AUTH_MODE from its environment and deploy it again. If you can't sign in after that, run fleetfrog-hub set-up-code in the hub's container to get a code that sets a new password.",
         });
       }
 

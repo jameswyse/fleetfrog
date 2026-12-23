@@ -7,6 +7,7 @@ import {
   Forbidden,
   InvalidIcon,
   ProviderRejected,
+  isSignedInAdmin,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { OidcField } from "@fleetfrog/protocol/domain/hubEvent";
 import { AuthSettings } from "@fleetfrog/protocol/domain/user";
@@ -107,7 +108,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
             Effect.gen(function* () {
               const viewer = yield* sessions.viewer(headers, "write");
 
-              if (viewer._tag !== "SignedIn" || viewer.role !== "admin") {
+              if (!isSignedInAdmin(viewer)) {
                 return yield* new Forbidden();
               }
 

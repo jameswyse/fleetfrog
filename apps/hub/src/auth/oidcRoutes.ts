@@ -2,6 +2,7 @@ import { Duration, Effect, Layer, Option, Result } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
+import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
@@ -73,12 +74,7 @@ const activate = HttpRouter.add(
       sessions.optionalViewer(request.headers),
     );
 
-    if (
-      isCrossOrigin(request) ||
-      Option.isNone(viewer) ||
-      viewer.value._tag !== "SignedIn" ||
-      viewer.value.role !== "admin"
-    ) {
+    if (isCrossOrigin(request) || Option.isNone(viewer) || !isSignedInAdmin(viewer.value)) {
       return forbidden;
     }
 

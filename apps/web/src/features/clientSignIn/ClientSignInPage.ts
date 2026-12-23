@@ -293,7 +293,7 @@ export const ClientSignInPage = Html.component({
             .children(
               title(h, "Turn on sign-in to connect a client"),
               h.p.children(
-                "Sign-in is off, so anyone who can open this dashboard could approve a client. Remove FLEETFROG_AUTH_MODE and restart the hub, then connect again from the client.",
+                "Sign-in is off, so anyone who can open this dashboard could approve a client. Remove FLEETFROG_AUTH_MODE from the hub's environment and deploy it again, then connect again from the client.",
               ),
             );
         }

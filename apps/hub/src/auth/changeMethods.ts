@@ -2,6 +2,7 @@ import { Effect, Option, Result } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
+import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
@@ -50,11 +51,7 @@ export const changeMethods = HttpRouter.add(
 
     const viewer = yield* sessions.optionalViewer(request.headers);
 
-    if (
-      Option.isNone(viewer) ||
-      viewer.value._tag !== "SignedIn" ||
-      viewer.value.role !== "admin"
-    ) {
+    if (Option.isNone(viewer) || !isSignedInAdmin(viewer.value)) {
       return forbidden;
     }
 
@@ -69,7 +66,7 @@ export const changeMethods = HttpRouter.add(
     const change = body.value;
 
     const stillAuthorised = sessions.viewer(request.headers).pipe(
-      Effect.map((current) => current._tag === "SignedIn" && current.role === "admin"),
+      Effect.map(isSignedInAdmin),
       Effect.catchTag("NotSignedIn", () => Effect.succeed(false)),
     );
 

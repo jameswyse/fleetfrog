@@ -44,10 +44,6 @@ const Redirect = Html.component({
   })
   .pipe(Component.provide(ReplaceLocation.layer));
 
-function shellKey(route: AppRoute, owner: ReturnType<typeof viewer>) {
-  return route._tag === "Authentication" ? "authentication" : (owner ?? "open");
-}
-
 const location = Schema.Struct({ route: AppRoute, hash: Schema.String });
 const Message = UiSchema.TaggedEnum({ ChangedRoute: location.fields, RequestedReload: {} });
 
@@ -116,7 +112,7 @@ export const App = Html.component({
       return Redirect(h, { key: href, props: { href, route } });
     }
 
-    if (state._tag === "NotSetUp" || route._tag === "SetUp") {
+    if (state._tag === "NotSetUp" || (state._tag === "SignedOut" && route._tag === "SetUp")) {
       return SetUpPage(h, { props: { newHub: state._tag === "NotSetUp" } });
     }
 
@@ -133,7 +129,7 @@ export const App = Html.component({
     }
 
     return AppShell(h, {
-      key: shellKey(route, viewer(state)),
+      key: viewer(state) ?? "open",
       props: { route, account: state._tag === "SignedIn" ? state.user : state._tag },
     });
   },

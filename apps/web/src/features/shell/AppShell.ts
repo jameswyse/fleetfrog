@@ -194,7 +194,7 @@ export const AppShell = Html.component({
                 "border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
               )
               .children(
-                "Sign-in is off, so anyone who can open this page can use all of it. To turn it on, remove FLEETFROG_AUTH_MODE and restart the hub.",
+                "Sign-in is off, so anyone who can open this page can use it as an admin. To turn it on, remove FLEETFROG_AUTH_MODE from the hub's environment and deploy it again.",
               ),
           withSidebar
             ? SidebarLayout(

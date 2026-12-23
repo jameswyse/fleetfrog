@@ -85,7 +85,7 @@ A session lasts 30 days from the last visit.
 
 If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. If nobody can sign in, [get a new set-up code](docs/hosting.md#if-nobody-can-sign-in) from the hub's container.
 
-To run a hub without sign-in, such as on a network only you use, add `FLEETFROG_AUTH_MODE: none` to its `environment` in `compose.yaml`. Anyone who can open the dashboard can then use it as an admin, but can't manage accounts or sign-in. Projects, sessions, the Library and plan limits need an account, so they stay off. Once the hub has held any of them, it won't start this way.
+To run a hub without sign-in, such as on a network only you use, add `FLEETFROG_AUTH_MODE: none` to its `environment` in `compose.yaml`. Anyone who can open the dashboard can then use it as an admin, but can't manage accounts or sign-in. Projects, sessions, the Library and plan limits need an account, so they stay off. The hub won't start this way once it has held a project, session or Library item, or while it holds plan limits.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
@@ -166,7 +166,7 @@ pnpm dev
 
 `pnpm install` downloads the Node version pinned in `package.json`. Use `pnpm exec node` for scripts so they use that version. If `pnpm exec node --version` still shows an older version after an upgrade, run `pnpm install --force` once.
 
-Open the dashboard URL printed by Vite, normally `http://localhost:5173`. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its agent TLS certificate in `./data/v1` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
+Open the dashboard URL printed by Vite, normally `http://localhost:5173`. It asks for the set-up code from the hub's output. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its agent TLS certificate in `./data/v1` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
 
 To populate the dashboard, build the native agent in another terminal:
 

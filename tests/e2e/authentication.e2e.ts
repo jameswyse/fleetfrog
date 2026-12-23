@@ -220,7 +220,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] a set-up code from the server replaces a lost password",
+  "[deterministic] an owner who can't sign in gets back in with a set-up code from the server",
   async ({ fleet, app, browser, screen }) => {
     await app.clearState();
     await browser.goto(`${fleet.url}/set-up`);

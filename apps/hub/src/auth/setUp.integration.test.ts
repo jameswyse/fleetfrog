@@ -17,7 +17,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { AuthRoutes } from "./authRoutes.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
-import { PasswordCost } from "./passwords.ts";
+import { hashPassword, PasswordCost } from "./passwords.ts";
 import { createSetUpCode } from "./setUpCode.ts";
 import { UserStore } from "./userStore.ts";
 
@@ -96,14 +96,31 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { post, auth, users, sessions } = yield* hub;
-      const { id } = yield* users.create({ ...ada, role: "user", passwordHash: null });
-      yield* auth.update((settings) => ({ ...settings, provider: true }));
+      const forgotten = randomUUID();
+      const passwordHash = yield* hashPassword(forgotten);
+      const { id } = yield* users.create({ ...ada, role: "user", passwordHash });
+
+      yield* auth.update((settings) => ({
+        ...settings,
+        provider: true,
+        oidc: {
+          providerName: "SSO",
+          issuerUrl: "https://issuer.example.test",
+          clientId: "dashboard",
+          clientSecret: "secret",
+          dashboardUrl: "https://dashboard.example.test",
+          adminGroup: "operators",
+          requiredGroup: null,
+        },
+      }));
+
       const cookie = `${sessions.cookie}=${yield* sessions.start(id)}`;
       const password = randomUUID();
       const code = yield* createSetUpCode();
 
       assert.equal(yield* post("set-up", { ...ada, password, code }), 200);
       assert.equal((yield* users.find(id)).role, "admin");
+      assert.equal(yield* post("login", { email: ada.email, password: forgotten }), 401);
       assert.equal(yield* post("login", { email: ada.email, password }), 200);
       assert((yield* auth.methods).provider);
       assert(Option.isNone(yield* sessions.optionalViewer(Headers.fromInput({ cookie }))));
@@ -166,6 +183,7 @@ test(
         Effect.flip(dashboard.UpdateUser({ ...visitor, userId })),
         Effect.flip(dashboard.CreateUser({ ...visitor, password })),
         Effect.flip(dashboard.DeleteUser({ userId })),
+        Effect.flip(dashboard.SetGravatar({ enabled: false })),
       ]);
 
       assert.deepEqual(

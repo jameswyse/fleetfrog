@@ -1,7 +1,12 @@
 import { Option, Schema } from "effect";
 
 import { formText } from "#/ui/formText.ts";
-import { Email, minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
+import {
+  DisplayName,
+  Email,
+  maximumPasswordLength,
+  minimumPasswordLength,
+} from "@fleetfrog/protocol/domain/user";
 
 export const decodeEmail = Schema.decodeUnknownOption(Email);
 
@@ -12,14 +17,25 @@ export const FieldError = Schema.Struct({ field: Field, message: Schema.String }
 export type FieldError = typeof FieldError.Type;
 
 const problems = {
-  displayName: (values: FormData) =>
-    formText(values, "displayName").trim() === "" ? "Enter a name." : null,
+  displayName: (values: FormData) => {
+    const name = formText(values, "displayName").trim();
+
+    if (name === "") {
+      return "Enter a name.";
+    }
+
+    return Schema.is(DisplayName)(name) ? null : "Use up to 80 characters.";
+  },
   email: (values: FormData) =>
     Option.isNone(decodeEmail(formText(values, "email")))
       ? "Enter an email address, such as ada@example.com."
       : null,
   password: (values: FormData, passwordOptional: boolean) => {
     const password = formText(values, "password");
+
+    if (password.length > maximumPasswordLength) {
+      return `Use up to ${maximumPasswordLength} characters.`;
+    }
 
     return (passwordOptional && password === "") || password.length >= minimumPasswordLength
       ? null

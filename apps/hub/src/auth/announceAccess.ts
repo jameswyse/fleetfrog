@@ -10,7 +10,7 @@ export const announceAccess = Effect.gen(function* () {
 
   if (auth.overridden) {
     yield* Effect.logWarning(
-      "Sign-in is off because FLEETFROG_AUTH_MODE is none. Anyone who can open the dashboard can use all of it.",
+      "Sign-in is off because FLEETFROG_AUTH_MODE is none. Anyone who can open the dashboard can use it as an admin.",
     );
   } else if (!isSignInOn(yield* auth.current)) {
     yield* Effect.log(

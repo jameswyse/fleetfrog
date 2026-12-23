@@ -5,6 +5,7 @@ import {
   CurrentViewer,
   DashboardAuthentication,
   Forbidden,
+  isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
@@ -18,7 +19,8 @@ import type { Role } from "@fleetfrog/protocol/domain/user";
 function mayUse(viewer: Viewer, access: Role | "signedInAdmin") {
   return (
     access === "user" ||
-    (viewerRole(viewer) === "admin" && (access === "admin" || viewer._tag === "SignedIn"))
+    isSignedInAdmin(viewer) ||
+    (access === "admin" && viewerRole(viewer) === "admin")
   );
 }
 
