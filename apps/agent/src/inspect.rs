@@ -100,10 +100,8 @@ async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
     Ok(IgnoredEntries { caches, other })
 }
 
-/// What a worktree holds beyond its commit, apart from caches. Ignored files keep their own paths, so
-/// a stash that empties the folder around one doesn't change how it's listed.
 pub struct UncommittedFiles {
-    pub changed: Vec<String>,
+    pub has_changes: bool,
     pub ignored: Vec<String>,
 }
 
@@ -119,17 +117,16 @@ pub async fn read_uncommitted_files(path: &str) -> Result<UncommittedFiles, Comm
         ],
     )
     .await?;
-    let (ignored, changed): (Vec<&str>, Vec<&str>) = status
-        .split_terminator('\0')
-        .partition(|entry| entry.starts_with("!! "));
+    let mut entries = status.split_terminator('\0');
 
     Ok(UncommittedFiles {
-        changed: changed.into_iter().map(String::from).collect(),
-        ignored: ignored
-            .into_iter()
+        ignored: entries
+            .clone()
+            .filter_map(|entry| entry.strip_prefix("!! "))
             .filter(|entry| !is_cache(entry))
             .map(String::from)
             .collect(),
+        has_changes: entries.any(|entry| !entry.starts_with("!! ")),
     })
 }
 
@@ -137,7 +134,6 @@ async fn tracked_files_hidden_from_status(path: &str) -> Result<Vec<String>, Com
     tracked_files_tagged(path, |tag| tag == "S" || is_assumed_unchanged(tag)).await
 }
 
-/// Tracked files whose edits `git stash` would reset without saving them.
 pub async fn tracked_files_a_stash_loses(path: &str) -> Result<Vec<String>, CommandFailed> {
     tracked_files_tagged(path, |tag| tag != "s" && is_assumed_unchanged(tag)).await
 }

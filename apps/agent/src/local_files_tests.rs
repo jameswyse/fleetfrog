@@ -477,7 +477,6 @@ async fn removing_a_worktree_needs_a_fresh_look_after_a_hidden_edit() {
     );
 }
 
-/// Makes Git run `script` in the checkout whenever it reads the tracked file.
 async fn run_on_read(checkout: &str, tracked: &str, script: &str) {
     let attributes = git(
         checkout,
@@ -507,12 +506,10 @@ async fn run_on_read(checkout: &str, tracked: &str, script: &str) {
         .unwrap();
 }
 
-#[tokio::test]
-async fn an_ignored_file_saved_while_a_worktree_is_removed_stops_it() {
-    let home = Sandbox::new();
-    let (main, linked) = worktree_pair(&home).await;
+async fn remove_while_saving(home: &Sandbox, save: &str) -> ActionOutcome {
+    let (main, linked) = worktree_pair(home).await;
 
-    commit_file(&linked.path, ".gitignore", ".env\n").await;
+    commit_file(&linked.path, ".gitignore", ".env\nnode_modules/\n").await;
     commit_file(&linked.path, "tracked", "committed").await;
     fs::write(home.path("linked/tracked"), "changed").unwrap();
 
@@ -521,11 +518,17 @@ async fn an_ignored_file_saved_while_a_worktree_is_removed_stops_it() {
     run_on_read(
         &linked.path,
         "tracked",
-        "if ps -o args= -p $PPID | grep -q update-index; then echo secret > .env; fi",
+        &format!("if ps -o args= -p $PPID | grep -q update-index; then {save}; fi"),
     )
     .await;
 
-    let outcome = remove(&home, &main, &linked, &inspection).await;
+    remove(home, &main, &linked, &inspection).await
+}
+
+#[tokio::test]
+async fn an_ignored_file_saved_while_a_worktree_is_removed_stops_it() {
+    let home = Sandbox::new();
+    let outcome = remove_while_saving(&home, "echo secret > .env").await;
 
     assert!(
         matches!(outcome, ActionOutcome::Failed { .. }),
@@ -535,6 +538,38 @@ async fn an_ignored_file_saved_while_a_worktree_is_removed_stops_it() {
         fs::read_to_string(home.path("linked/.env")).unwrap(),
         "secret\n"
     );
+}
+
+#[tokio::test]
+async fn a_cache_written_while_a_worktree_is_removed_does_not_stop_it() {
+    let home = Sandbox::new();
+    let outcome = remove_while_saving(&home, "mkdir node_modules; touch node_modules/new").await;
+
+    assert!(
+        matches!(outcome, ActionOutcome::Succeeded { .. }),
+        "{outcome:?}"
+    );
+}
+
+#[tokio::test]
+async fn removing_a_worktree_runs_nothing_in_another_repository() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let inspection = inspect(&main, &linked).await;
+    let other = clone(&home, &main).await;
+
+    commit_file(&other.path, "tracked", "committed").await;
+    run_on_read(&other.path, "tracked", "touch ../ran").await;
+
+    let outcome = remove(&home, &main, &other, &inspection).await;
+
+    assert!(matches!(
+        outcome,
+        ActionOutcome::Skipped {
+            reason: SkipReason::NoSuchWorktree
+        }
+    ));
+    assert!(!Path::new(&home.path("ran")).exists());
 }
 
 #[tokio::test]

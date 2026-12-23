@@ -1,6 +1,7 @@
 use super::archive::Folders;
 use super::git_actions::delete_branches;
 use crate::discovery::recovery_checkout;
+use crate::git::list_worktrees;
 use crate::inspect::{inspect_worktree, read_uncommitted_files};
 use crate::process::{GitAction, GitError, run_git_action};
 use crate::protocol::{
@@ -41,6 +42,15 @@ pub async fn remove_worktree(
     )
     .await?;
     let path = &survivor.path;
+
+    if !list_worktrees(path)
+        .await?
+        .iter()
+        .any(|record| record.path == worktree)
+    {
+        return Ok(skipped(SkipReason::NoSuchWorktree));
+    }
+
     let uncommitted_before = read_uncommitted_files(worktree).await.ok();
     let Some(inspection) =
         inspect_worktree(path, &repository.common_directory, worktree, context.cancel).await?
@@ -90,16 +100,13 @@ pub async fn remove_worktree(
         (None, Some(sha)) => keep_detached_commits(path, sha, context).await?,
         _ => 0,
     };
-    let unchanged = crate::git::list_worktrees(path)
-        .await?
-        .into_iter()
-        .any(|record| {
-            record.path == worktree
-                && record.sha == inspection.sha
-                && record.branch == inspection.branch
-                && record.locked == inspection.locked
-                && record.prunable == inspection.missing.is_some()
-        });
+    let unchanged = list_worktrees(path).await?.into_iter().any(|record| {
+        record.path == worktree
+            && record.sha == inspection.sha
+            && record.branch == inspection.branch
+            && record.locked == inspection.locked
+            && record.prunable == inspection.missing.is_some()
+    });
     let changed = || {
         if changed_files == 0 {
             skipped(SkipReason::ChangedSinceInspection)
@@ -126,7 +133,7 @@ pub async fn remove_worktree(
         }
 
         let now = read_uncommitted_files(worktree).await?;
-        let nothing_saved_since = now.changed.is_empty()
+        let nothing_saved_since = !now.has_changes
             && uncommitted_before.is_some_and(|before| before.ignored == now.ignored);
 
         if !nothing_saved_since {

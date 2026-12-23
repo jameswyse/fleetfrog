@@ -30,8 +30,6 @@ pub async fn stash_including_untracked(
     .await
 }
 
-/// Stops an action before it stashes edits Git was told to ignore. A stash resets those files
-/// without saving them.
 pub async fn check_stash_saves_every_edit(path: &str) -> Result<(), GitError> {
     let lost = crate::inspect::tracked_files_a_stash_loses(path).await?;
 
