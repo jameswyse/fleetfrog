@@ -12,7 +12,7 @@ export function MinimumFigure<M>(h: Html.H<M>, figure: string) {
       figure,
       h.span
         .attr("aria-hidden", "true")
-        .class("inline-block w-0 text-[max(0.65em,0.8125rem)] font-normal")
+        .class("inline-block w-0 text-[0.8125rem] font-normal")
         .children("+"),
     );
 }
