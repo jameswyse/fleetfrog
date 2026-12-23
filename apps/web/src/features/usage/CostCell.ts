@@ -61,7 +61,12 @@ export function CostCell<M>(
     return h.span
       .key("cost")
       .class(overviewCell + "col-span-6 text-ink-muted")
-      .children(label, "Unavailable");
+      .children(
+        label,
+        h.span
+          .class("@machines:inline-block @machines:first-letter:uppercase")
+          .children("unavailable"),
+      );
   }
 
   const cost = costs?.groups.get(id);

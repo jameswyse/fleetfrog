@@ -351,7 +351,7 @@ test(
     withFleet(
       ({ play }) =>
         Effect.sync(() => {
-          assert.equal(play.root.all(Locator.text("Cost Unavailable", { exact: true })).length, 2);
+          assert.equal(play.root.all(Locator.text("Cost unavailable", { exact: true })).length, 2);
           assert.equal(play.root.query(Locator.text("No usage counted")), undefined);
         }),
       { costs, costsFail: true },
