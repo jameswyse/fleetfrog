@@ -99,7 +99,7 @@ Session text can contain instructions that someone wrote for a different task. T
 
 Ask the agent to keep something, such as "Save that report to the Library", or to find it later. It can use these tools:
 
-- `library-search` finds items by title, file name, text, project, machine, type or day. Each item shows its latest version and the newest current result about any version that the client can read. Filtering by machine finds only items saved in a session the client can read.
+- `library-search` finds items by title, file name, text, project, machine, type or day. Each item shows its latest version, with the newest current result about any version and every one you confirmed, each with a link to its exact version. Ask for "the lid that fitted" and the agent can search only items with a confirmed result, so it opens the version you tested instead of the newest one. The client sees only the results it can read, and a search for confirmed results leaves out an item when it can't read any of the confirmed ones. Filtering by machine finds only items saved in a session the client can read.
 - `library-read` reads a version. Text comes back a page at a time, and PNG, JPEG and WebP images up to 3.75 MB come back as images. For anything else, the agent gets a private address for the file.
 - `library-save` starts a new item or a new version. The client must be allowed to edit projects and save to the Library. The files don't pass through MCP. The agent gets a private address for each file and sends it there, so it needs a shell or another way to make an HTTP request to the hub.
 - `library-download` returns a private address for each file in a version.

@@ -240,7 +240,7 @@ test(
         versions: [{ version: 2, results: [] }, { results: [claimed] }],
       });
       assert.match(yield* client("LibraryItems", items), {
-        items: [{ version: 2, result: { ...claimed, version: 1 } }],
+        items: [{ version: 2, results: [{ ...claimed, version: 1 }] }],
       });
 
       yield* dashboard("ConfirmRecord", { projectId: project, recordId });
@@ -250,11 +250,25 @@ test(
         versions: [{ version: 2 }, { results: [{ ...claimed, confirmed: true }] }],
       });
       assert.match(yield* client("LibraryItems", items), {
-        items: [{ result: { record: newer.recordId, title: "The new lid jams", version: 2 } }],
+        items: [
+          {
+            results: [
+              { record: newer.recordId, title: "The new lid jams", version: 2 },
+              { ...claimed, confirmed: true, version: 1 },
+            ],
+          },
+        ],
       });
       yield* client("Record", { ...result("The new lid fits"), replaces: newer.recordId });
       assert.match(yield* client("LibraryItems", items), {
-        items: [{ result: { title: "The new lid fits", confirmed: false, version: 1 } }],
+        items: [
+          {
+            results: [
+              { title: "The new lid fits", confirmed: false, version: 1 },
+              { title: "The lid fits", confirmed: true, version: 1 },
+            ],
+          },
+        ],
       });
 
       const other = randomUUID();
@@ -295,6 +309,131 @@ test(
       assert.match(yield* client("Record", fits), { recordId, status: "Unchanged" });
       const changed = { ...fits, library: { item, version: 76 } };
       assert.equal((yield* Effect.flip(client("Record", changed)))._tag, "Conflict");
+    }),
+  ),
+);
+
+test(
+  "a search for confirmed results finds the version the owner confirmed, not the newest one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, grant, owner, create, project, save, sql } = yield* librarySetup;
+      const { client } = editor;
+
+      const { item } = yield* save(
+        { "lid.stl": "solid", "notes.md": "0.4 mm of clearance" },
+        { to: { _tag: "New", title: "Pond case", project } },
+      );
+
+      const addVersion = (expectedVersion: number) =>
+        save(
+          { "cover.pdf": "cover" },
+          { kind: "document", to: { _tag: "Version", item, expectedVersion } },
+        );
+
+      yield* addVersion(1);
+      yield* addVersion(2);
+      yield* save({ "lid.stl": "solid" }, { to: { _tag: "New", title: "Spare lid", project } });
+
+      const record = (title: string, version: number, about = {}) =>
+        client("Record", {
+          projectId: project,
+          commandId: randomUUID(),
+          kind: "result",
+          title,
+          library: { item, version },
+          ...about,
+        });
+
+      const confirm = (recordId: string, projectId = project) =>
+        dashboard("ConfirmRecord", { projectId, recordId });
+
+      const find = (filter: Omit<Reads, "sort"> = {}, reader = client) =>
+        reader("LibraryItems", { sort: newest, confirmed: true, ...filter }).pipe(
+          Effect.map(({ items }) =>
+            items.map((found) => ({
+              item: found.item,
+              latest: found.version,
+              results: found.results.map(({ title, version }) => [title, version]),
+            })),
+          ),
+        );
+
+      const found = (...results: Array<[string, number]>) => [{ item, latest: 3, results }];
+
+      const fits = yield* record("The plug fits", 1);
+      assert.deepEqual(yield* find(), []);
+      yield* confirm(fits.recordId);
+      assert.deepEqual(yield* find(), found(["The plug fits", 1]));
+
+      yield* record("Fits even better", 3);
+      const both = found(["Fits even better", 3], ["The plug fits", 1]);
+      assert.deepEqual(yield* find(), both);
+
+      for (const filter of [
+        { text: "plug" },
+        { text: "lid.stl" },
+        { text: "mm of clearance" },
+        { text: "pond" },
+        { kinds: ["model"] },
+      ] as const) {
+        assert.deepEqual(yield* find(filter), both);
+      }
+
+      assert.deepEqual(yield* find({ text: "cover.pdf" }), []);
+      assert.deepEqual(yield* find({ text: "even better" }), []);
+      assert.deepEqual(yield* find({ kinds: ["document"] }), []);
+
+      const jams = yield* record("The plug jams", 2);
+      yield* confirm(jams.recordId);
+      assert.deepEqual(yield* find(), found(["The plug jams", 2], ["The plug fits", 1]));
+
+      yield* record("Measured it wrongly", 2, { replaces: jams.recordId });
+      assert.deepEqual(yield* find(), found(["Measured it wrongly", 2], ["The plug fits", 1]));
+
+      const elsewhere = randomUUID();
+      yield* create(elsewhere, client, "remote:example.test/elsewhere");
+
+      const limited = yield* grant(owner, {
+        _tag: "IssueReader",
+        id: randomUUID(),
+        label: "Selected",
+        projects: [project],
+      });
+
+      const hidden = yield* record("Hidden heron", 3, { projectId: elsewhere });
+      yield* confirm(hidden.recordId, elsewhere);
+      assert.deepEqual(
+        yield* find({ text: "heron" }),
+        found(["Hidden heron", 3], ["The plug fits", 1]),
+      );
+      assert.deepEqual(yield* find({ text: "heron" }, limited.client), []);
+      assert.deepEqual(
+        yield* find({}, limited.client),
+        found(["Measured it wrongly", 2], ["The plug fits", 1]),
+      );
+
+      yield* dashboard("EditLibraryItem", { item, project: elsewhere });
+      assert.deepEqual(yield* find({}, limited.client), []);
+      yield* dashboard("EditLibraryItem", { item, project });
+
+      yield* sql`update library_files f set missing=true from library_versions v
+        where v.save_id=f.save_id and v.item_id=${item} and v.number=1 and f.path='lid.stl'`;
+      assert.match(yield* client("LibraryItems", { sort: newest, confirmed: true }), {
+        items: [
+          {
+            filesMissing: false,
+            results: [
+              { version: 3, filesMissing: false },
+              { version: 1, filesMissing: true },
+            ],
+          },
+        ],
+      });
+
+      yield* dashboard("TrashFromLibrary", { item, version: 1 });
+      assert.deepEqual(yield* find({}, limited.client), []);
+      assert.deepEqual(yield* find(), found(["Hidden heron", 3]));
     }),
   ),
 );

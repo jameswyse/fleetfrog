@@ -56,9 +56,11 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         : id.pipe(Flag.withDescription("Required."));
     }
 
-    const flag: Flag.Flag<unknown> = SchemaAST.isNumber(type)
-      ? Flag.Int(flagName)
-      : Flag.String(flagName);
+    const flag: Flag.Flag<unknown> = SchemaAST.isBoolean(type)
+      ? Flag.Boolean(flagName)
+      : SchemaAST.isNumber(type)
+        ? Flag.Int(flagName)
+        : Flag.String(flagName);
 
     return SchemaAST.isOptional(type)
       ? Flag.withDefault(flag, undefined)
