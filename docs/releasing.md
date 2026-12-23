@@ -26,7 +26,7 @@ Merging it releases the version. The workflow then:
 2. Bundles the [CLI and MCP server](cli.md) as one Node 26 executable and checks its version. Builds the hub image for `linux/amd64` and `linux/arm64`.
 3. Once every build passes, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
 4. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its version tag, such as `v1.0.0`, with the three agent binaries, `fleetfrog-cli.mjs`, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
-5. Tags the same image digest with the minor version, such as `1.0`, and `latest`.
+5. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
 6. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
 The workflow marks the GitHub release as Latest. The [website](../apps/site/README.md) links to its binaries. [Hosting](hosting.md) pins the hub image to the checkout tag and the dashboard pins the installer and agent to the hub version. Check that the first Version packages pull request sets every package to `1.0.0` before merging it.

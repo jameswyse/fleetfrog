@@ -8,7 +8,7 @@ This walkthrough sets `FLEETFROG_PROJECTS=memory` for the hub's first start. `FL
 
 ## Start a private test hub
 
-Create an empty Postgres 17 database and hub role as the [README](../../README.md#develop) describes, and set `FLEETFROG_DATABASE_URL` to its URL. Use a database you can discard.
+Create an empty Postgres 17 database and hub role as the [README](../../README.md#develop) describes, and set `FLEETFROG_DATABASE_URL` and `FLEETFROG_DATABASE_PASSWORD` as it shows. Use a database you can discard.
 
 From the checkout root on Linux with pnpm, Rust, Git, curl and jq installed, run the following in Bash. Use free ports for both listeners.
 
