@@ -8,7 +8,7 @@ import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { GroupColorPicker } from "#/ui/GroupColorPicker.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { PanelLoading } from "#/ui/Loading.ts";
+import { LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
 import { plural } from "#/ui/plural.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -38,10 +38,6 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const nameRef = Html.ref("Group name", "input");
-
-const LazyIconPicker = Component.lazy("IconPicker", () =>
-  import("#/ui/IconPicker.ts").then((module) => module.IconPicker),
-);
 
 const finished = (state: SaveState) => Message.Finished({ state });
 
@@ -311,13 +307,7 @@ export const GroupEditor = Html.component({
                 disabled: pending || reading,
               },
               onEmit: (event) => event,
-              fallback: ({ _tag }) =>
-                _tag === "Failure"
-                  ? h.p
-                      .attr("role", "alert")
-                      .class("py-6 text-center text-ink-muted")
-                      .children("Unable to load the icons. Close this and try again.")
-                  : PanelLoading(h, "Loading icons…", "py-6"),
+              fallback: (result) => openingIconPicker(h, result),
             }),
             status,
             h.div.class("flex flex-wrap items-center justify-end gap-3").children(

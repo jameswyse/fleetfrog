@@ -26,6 +26,12 @@ export function waitingForHub<M>(
     case "Connecting":
     case "Live":
       return place === "page" ? pageLoadingMark(h) : settingsLoadingMark(h);
+    case "Restarting":
+      return hubNotice(
+        h,
+        "Waiting for the hub to restart",
+        "This page will open by itself when the hub starts again.",
+      );
     case "Reconnecting":
       return hubNotice(
         h,

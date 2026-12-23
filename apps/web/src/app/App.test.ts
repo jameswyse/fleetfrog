@@ -2,7 +2,7 @@ import { Context, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "ef
 import { FetchHttpClient } from "effect/http";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { fleet, machine } from "#/features/actions/testActionTargets.ts";
@@ -16,7 +16,8 @@ import {
   RepositoryLayoutService,
 } from "#/features/repositories/RepositoryLayoutService.ts";
 import { CurrentPolling, SavePolling } from "#/features/settings/scanning/Polling.ts";
-import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
+import { Hub, LiveFleet, LiveRuns, type HubState } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
@@ -46,6 +47,11 @@ const dashboard = Effect.fnUntraced(function* (
   const session = yield* SubscriptionRef.make(viewer);
   const { requests, hub, write } = yield* testDashboard;
 
+  const hubState = yield* SubscriptionRef.make<HubState>({
+    status: "Live",
+    snapshot: { fleet, receivedAt: machine.pairedAt },
+  });
+
   const services = Layer.mergeAll(
     Router.memory({ ...routing, url: AppRoute.print(route) }),
     Layer.mock(OwnerClient, {}),
@@ -62,13 +68,9 @@ const dashboard = Effect.fnUntraced(function* (
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
     CurrentPolling.toLayer(() => Stream.never),
     SavePolling.toLayer(() => Effect.void),
-    LiveFleet.toLayer(() =>
-      Stream.make({
-        status: "Live" as const,
-        snapshot: { fleet, receivedAt: machine.pairedAt },
-      }).pipe(Stream.concat(Stream.never)),
-    ),
+    LiveFleet.toLayer(() => SubscriptionRef.changes(hubState)),
     LiveRuns.toLayer(() => Stream.never),
+    DashboardVersion.toLayer(() => Stream.never),
     FileUpload.layer,
     CurrentLayout.toLayer(() =>
       Stream.make(unsavedRepositoryLayout.layout).pipe(Stream.concat(Stream.never)),
@@ -88,7 +90,7 @@ const dashboard = Effect.fnUntraced(function* (
     });
   }
 
-  return { play, session, requests, write, router: Context.get(context, Router.Router) };
+  return { play, session, hubState, requests, write, router: Context.get(context, Router.Router) };
 });
 
 const passwords = HtmlLocator.role("switch", { name: "Email and password" });
@@ -187,3 +189,52 @@ test(
     }),
   ),
 );
+
+test(
+  "an open form stays open when the hub is updated",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hubState } = yield* dashboard(AppRoute.Users());
+      yield* play.click(HtmlLocator.role("button", { name: "Add user" }));
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveCount(1);
+      yield* SubscriptionRef.update(hubState, (hub) => ({ ...hub, status: "Outdated" as const }));
+      yield* play.expect(HtmlLocator.role("button", { name: "Reload" })).toExist();
+      assert(play.root.query(HtmlLocator.role("dialog")));
+    }),
+  ),
+);
+
+const usage = { route: AppRoute.Usage({}), hash: "" };
+const story = () => Story.start(App, usage).loaded("session", signedIn("admin"));
+
+test("opening another page loads the version the hub now serves", () => {
+  const opened = story()
+    .loaded("version", "Replaced")
+    .send({ _tag: "ChangedRoute", route: AppRoute.Library({}), hash: "" });
+
+  assert.deepEqual(
+    opened.pending.map(({ command }) => command.name),
+    ["web/Reload"],
+  );
+});
+
+test("a new version doesn't reload the page someone is using", () => {
+  const filtered = story()
+    .loaded("version", "Replaced")
+    .send({
+      _tag: "ChangedRoute",
+      route: AppRoute.Usage({ search: { measure: "tokens" } }),
+      hash: "",
+    });
+
+  assert.equal(filtered.pending.length, 0);
+});
+
+test("a page the hub can no longer talk to reloads by itself", () => {
+  const replaced = story().loaded("version", "Incompatible");
+
+  assert.deepEqual(
+    replaced.pending.map(({ command }) => command.name),
+    ["web/ReloadUnlessEditing"],
+  );
+});

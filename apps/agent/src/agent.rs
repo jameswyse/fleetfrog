@@ -35,7 +35,7 @@ use crate::update;
 /// Sent every `heartbeatSeconds`. The hub ends a connection that goes quiet.
 const HEARTBEAT: Duration = Duration::from_secs(15);
 const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
-const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(60);
+const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(15);
 /// Disk space and load change slowly, and a minute keeps the dashboard current enough.
 const USAGE_INTERVAL: Duration = Duration::from_secs(60);
 /// How long an ending session waits for an inspection to finish once its fetch has stopped.

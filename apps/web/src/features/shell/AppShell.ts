@@ -59,6 +59,7 @@ export const AppShell = Html.component({
     const upgradeNotice =
       state?.status === "Outdated" &&
       h.div
+        .key("upgrade-notice")
         .class(
           "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
         )
@@ -154,7 +155,7 @@ export const AppShell = Html.component({
                   props: {
                     status: state?.status ?? "Connecting",
                     stale:
-                      state?.status === "Reconnecting"
+                      state?.status === "Reconnecting" || state?.status === "Restarting"
                         ? (state.snapshot?.receivedAt ?? null)
                         : null,
                   },

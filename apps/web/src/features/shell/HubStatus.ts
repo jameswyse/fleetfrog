@@ -12,6 +12,7 @@ const Message = UiSchema.TaggedEnum({
 const labels = {
   Connecting: ["Connecting…", "bg-ink-muted"],
   Live: ["Connected", "bg-clean"],
+  Restarting: ["Waiting for the hub to restart", "bg-changes"],
   Reconnecting: ["Hub unreachable, retrying", "bg-danger"],
   Outdated: ["Out of date", "bg-changes"],
 } as const;
@@ -78,7 +79,9 @@ export const HubStatus = Html.component({
               .class(
                 "absolute -top-[5px] start-[11px] size-2 rotate-45 border-s border-t border-line bg-surface",
               ),
-            "This page may be out of date. Last updated ",
+            status === "Restarting"
+              ? "The hub was stopped. This page will reconnect by itself when it starts again. Last updated "
+              : "This page may be out of date. Last updated ",
             RelativeTime(h, { props: { at: stale } }),
             ".",
           ),
