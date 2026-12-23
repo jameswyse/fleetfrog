@@ -163,6 +163,29 @@ test(
 );
 
 test(
+  "an item opened from a project keeps that page's order, whatever order the Library is in",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, preferences, follow } = yield* openPage(
+        AppRoute.LibraryItem({ params: { item: itemId(1) }, search: { project } }),
+      );
+
+      yield* SubscriptionRef.update(preferences.state, (current) => ({
+        ...current,
+        library: { ...current.library, sort: { by: "saved" as const, descending: false } },
+      }));
+
+      yield* TestHost.settle;
+      assert(play.root.all(Locator.text("1 of 2")).length > 0);
+      yield* follow(link("Next item"));
+      assert(play.root.all(Locator.text("2 of 2")).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "going back to an item opened from a project steps through that project again",
   testEffect(() =>
     Effect.gen(function* () {

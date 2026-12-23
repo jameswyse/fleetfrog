@@ -7,8 +7,11 @@ import { libraryFilter } from "./libraryView.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
+import type { LibrarySort } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { Day, SearchText } from "../sessions/sessionQueries.ts";
+
+export const newestFirst = { by: "saved", descending: true } as const;
 
 export interface LibraryListingProps {
   readonly owner: string;
@@ -30,7 +33,7 @@ export const settled = (
 ) => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
 
 export function listArgs(
-  { owner, overview, text }: LibraryListingProps,
+  { owner, overview, text, sort }: LibraryListingProps & { readonly sort?: LibrarySort | null },
   { day, preferences }: Loaded,
 ) {
   return AsyncResult.isSuccess(day) && AsyncResult.isSuccess(preferences)
@@ -38,7 +41,7 @@ export function listArgs(
         owner,
         text,
         filter: libraryFilter(overview.search, day.value),
-        sort: preferences.value.library.sort,
+        sort: sort ?? preferences.value.library.sort,
       }
     : undefined;
 }

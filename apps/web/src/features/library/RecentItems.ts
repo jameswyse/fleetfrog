@@ -16,6 +16,7 @@ import { noText } from "../sessions/sessionList.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { missingNote, versionLabel } from "./libraryLabels.ts";
+import { newestFirst } from "./libraryListing.ts";
 import { rowPicture } from "./libraryPicture.ts";
 import { ListItems, ReadStatus } from "./libraryQueries.ts";
 import { kinds } from "./libraryTypes.ts";
@@ -23,7 +24,6 @@ import { kinds } from "./libraryTypes.ts";
 import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 const mostShown = 5;
-const newestFirst = { by: "saved", descending: true } as const;
 
 function recentRow(
   h: Html.H<never>,

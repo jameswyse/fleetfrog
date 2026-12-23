@@ -12,6 +12,7 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
   LibraryPreview,
+  LibrarySort,
   LibraryTarget,
   type LibraryItem,
 } from "@fleetfrog/protocol/library/libraryItem";
@@ -166,6 +167,7 @@ export const LibraryItemPage = Html.component({
     route: ItemRoute,
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
+    sort: Schema.NullOr(LibrarySort),
   }),
   model: Schema.Struct({
     deleted: Schema.NullOr(LibraryTarget),

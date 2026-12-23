@@ -109,7 +109,7 @@ export const AddItem = Html.component({
         const save = SecureRandom.uuidV4Unsafe();
         const title = ($.model.title ?? titleFrom(files)).trim();
 
-        return $.evolve({ sent: 0, problem: null }).run(
+        return $.evolve({ sent: 0, project, problem: null }).run(
           Command.map(
             UploadItem.make({ owner, save, title, project, files: [first, ...others] }),
             (upload) => Message.Uploaded({ upload }),
