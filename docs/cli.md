@@ -173,11 +173,11 @@ fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 
 `startedBy` names the session that started it, either as its subagent or through an app such as T3 Code. A `startedBy` with a null `session` means FleetFrog doesn't know which one it was, or your token can't read it. `started` counts the sessions it started that fit the project, machine, agent and day filters. Searching for text doesn't change that count. To list them, pass its ID.
 
-An app such as T3 Code can carry a conversation on in a copy. The list shows the copies as one session, with the latest in front. `latest` is null, except when text you searched for is only in an earlier copy. Then it names the latest copy.
-
 ```bash
 fleetfrog-cli history-sessions --started-by "$session"
 ```
+
+An app such as T3 Code can carry a conversation on in a copy. The list shows the copies as one session, with the latest in front. `latest` is null, except when text you searched for is only in an earlier copy. Then it names the latest copy.
 
 Only the first page of `history-session` includes `usage` for the whole session. Leave out `--from` and `--offset` to get it. Add `input`, `cacheRead`, `cacheWrite` and `output` for the total. Input excludes cache reads and writes. Output includes reasoning. Use `history-usage` for totals across sessions so a response copied into a fork counts once.
 

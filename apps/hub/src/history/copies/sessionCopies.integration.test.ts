@@ -105,7 +105,7 @@ const recordings = Effect.gen(function* () {
 const bySession = <Row extends { readonly session: string }>(rows: ReadonlyArray<Row>) =>
   rows.toSorted((a, b) => (a.session < b.session ? -1 : 1));
 
-const listed = (client: Client, search: { readonly text?: string } = {}) =>
+const listed = (client: Client, search: { readonly text?: string; readonly limit?: number } = {}) =>
   client("Sessions", { ...search, startedBy: null }).pipe(
     Effect.map(({ sessions }) =>
       bySession(sessions.map(Struct.pick(["session", "conversation", "latest"]))),
@@ -397,26 +397,31 @@ test(
       const { client } = reader;
       const older = yield* record([...turns(1), prompt("Count the reeds")]);
       const latest = yield* record(turns(2), { from: older });
-      const other = yield* record([start, reply(30, "Reeds everywhere")]);
+
+      const crowded = yield* record([
+        line({ ...common, at: time(-60), kind: "session", body: folder }),
+        reply(-50, "Reeds everywhere"),
+      ]);
+
+      yield* record([
+        line({ ...common, at: time(-90), kind: "session", body: folder }),
+        reply(-80, "Reeds by the gate"),
+      ]);
 
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.andThen(
           sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
             select owner,session,n,kind,body,prompt,details
             from history_events cross join generate_series(2,1101) n
-            where session=${other.id} and ordinal=1`,
+            where session=${crowded.id} and ordinal=1`,
           sql`update history_sessions set events=1102,target=1102,compared_events=1102
-            where session=${other.id}`,
+            where session=${crowded.id}`,
         ),
       ).pipe(Effect.provide(database));
 
-      assert.deepEqual(
-        yield* listed(client, { text: "reeds" }),
-        bySession([
-          { session: older.id, conversation: older.id, latest: latest.id },
-          alone(other.id),
-        ]),
-      );
+      assert.deepEqual(yield* listed(client, { text: "reeds", limit: 1 }), [
+        { session: older.id, conversation: older.id, latest: latest.id },
+      ]);
     }),
   ),
 );
@@ -700,7 +705,9 @@ test(
       const { reader, record, usageCounter, project } = yield* recordings;
       const { client } = reader;
 
-      const spent = (message: string, minute: number) => claudeResponse(message, time(minute), 20);
+      const spent = (message: string, minute: number) =>
+        claudeResponse(message, time(minute), 20).replace("heron", "claude-sonnet-4-5");
+
       const first = yield* record([...turns(1), spent("one", 3)]);
       yield* record([start, spent("helper", 4)], { parent: first, native: "helper" });
       const second = yield* record([...turns(2), spent("two", 5)], { from: first });

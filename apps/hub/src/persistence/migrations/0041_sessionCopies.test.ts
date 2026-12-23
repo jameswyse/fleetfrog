@@ -21,7 +21,7 @@ const unfinished = newId();
 const minute = (count: number) => new Date(Date.UTC(2026, 8, 1, 0, count)).toISOString();
 
 const upgrade = upgradedTestDatabase(
-  "0040_sessionCopies",
+  "0041_sessionCopies",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
