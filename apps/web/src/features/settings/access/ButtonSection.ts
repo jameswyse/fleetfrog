@@ -5,11 +5,11 @@ import { Html, HtmlFiles } from "effect/ui/html";
 import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { FileButton } from "#/ui/FileButton.ts";
+import { saveFailure, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { ProviderIcon } from "@fleetfrog/protocol/domain/user";
 
 import { providerClass, ProviderButtonContent } from "../../account/ProviderButton.ts";
-import { saveFailure, SaveState, SaveStatus } from "../SaveState.ts";
-import { SettingsSection } from "../SettingsSection.ts";
 
 const maximumIconBytes = 256 * 1024;
 const IconFile = Schema.NullOr(Schema.instanceOf(File));

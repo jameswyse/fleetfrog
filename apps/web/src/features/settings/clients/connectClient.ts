@@ -1,8 +1,8 @@
 import { Redacted } from "effect";
 
 import { Button } from "#/ui/Button.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 
-import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { agentInstructions } from "./agentInstructions.ts";
 import { CopyButton } from "./CopyButton.ts";
 import { guideLink } from "./guideLink.ts";

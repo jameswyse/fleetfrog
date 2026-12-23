@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
+import { isAdmin } from "#/rpc/viewerRole.ts";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import { RepositorySelection, selectionKey } from "../RepositorySelection.ts";
@@ -9,7 +10,7 @@ import { CellPanel, CellTab, PanelEvents } from "./CellPanel.ts";
 import { FleetOverview } from "./FleetOverview.ts";
 import { missingRepository } from "./missingRepository.ts";
 import { headingId, PanelHeader } from "./PanelHeader.ts";
-import { panelQueries, isAdmin, runsOf } from "./panelQueries.ts";
+import { panelQueries, runsOf } from "./panelQueries.ts";
 
 export const repositoryPanelId = "repository-panel";
 

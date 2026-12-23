@@ -7,13 +7,13 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { CleanupChange, updateIgnoredBranches } from "@fleetfrog/protocol/domain/cleanup";
 
 import { listEntry } from "../listEntry.ts";
-import { save, SaveState, SaveStatus } from "../SaveState.ts";
-import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 
 const whitespace = /\s/;
 

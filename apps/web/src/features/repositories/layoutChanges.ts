@@ -20,7 +20,7 @@ export function setPinned(
   return { ...layout, pinned: pinned ? [...others, repository] : others };
 }
 
-export interface GroupEdit {
+interface GroupEdit {
   readonly id: RepositoryGroupId;
   readonly name: string;
   readonly members: ReadonlyArray<RepositoryKey>;

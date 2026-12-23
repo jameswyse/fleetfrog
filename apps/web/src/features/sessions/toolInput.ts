@@ -1,6 +1,6 @@
 import { Option, Predicate, Schema } from "effect";
 
-export interface InputField {
+interface InputField {
   readonly name: string;
   readonly value: string;
   readonly short: boolean;

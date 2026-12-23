@@ -9,6 +9,7 @@ import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/k
 import { agentNames } from "#/ui/agentNames.ts";
 import { backToList } from "#/ui/backToList.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
@@ -82,7 +83,6 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 
 const whole = new Intl.NumberFormat();
-const started = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 const heading = Html.ref("Session title", "h1");
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
@@ -171,7 +171,7 @@ function earlierCopiesList<M>(
               .children(
                 activeAt === null
                   ? "Undated copy"
-                  : `Copy up to ${started.format(new Date(activeAt))}`,
+                  : `Copy up to ${dateAndTime.format(new Date(activeAt))}`,
               ),
             h.span.class("ps-2 text-ink-muted tabular-nums").children(plural(prompts, "prompt")),
             onlyHere.length > 0 &&
@@ -612,7 +612,7 @@ export const SessionReader = Html.component({
 
       const facts = [
         `${agent} on ${machineName(places, session.machine)}`,
-        from === null ? null : started.format(DateTime.toEpochMillis(from)),
+        from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
         duration === null || duration < 1000 ? null : formatDuration(duration),
         plural(prompts.length, "prompt"),
         otherCopies === 0 ? null : describeCopies(otherCopies),

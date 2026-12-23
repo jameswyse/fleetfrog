@@ -2,9 +2,9 @@ import { Redacted } from "effect";
 
 import { Button } from "#/ui/Button.ts";
 import { plural } from "#/ui/plural.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 
 import { projectTitleById } from "../../projects/projectLabels.ts";
-import { SettingsSection } from "../SettingsSection.ts";
 
 import type { Html } from "effect/ui/html";
 

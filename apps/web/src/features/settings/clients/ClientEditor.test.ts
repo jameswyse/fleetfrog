@@ -107,7 +107,7 @@ test("a new token needs a name and an explicit selection, and only shows on requ
 test("missing projects stay selected until removed and enabling history uses the displayed revision", () => {
   const task = { _tag: "Edit", grant } as const;
 
-  const unavailable = HtmlLocator.role("checkbox", { name: missing });
+  const unavailable = HtmlLocator.role("checkbox", { name: `Unknown project · ${missing}` });
 
   const scene = HtmlScene.start(ClientEditor, { owner, origin, task, data }).resolve(focusEditor, {
     found: true,
@@ -176,13 +176,15 @@ test("the owner can undo a removal and narrow a reader while project names are u
     data: null,
   }).resolve(focusEditor, { found: true });
 
-  const retained = HtmlLocator.role("checkbox", { name: project });
+  const retained = HtmlLocator.role("checkbox", { name: `Unknown project · ${project}` });
   assert(scene.query(Locator.text("Project names are unavailable")));
   scene.change(retained, { checked: false });
   assert.equal(HtmlLocator.checked(scene.get(retained)), false);
   scene
     .change(retained, { checked: true })
-    .change(HtmlLocator.role("checkbox", { name: missing }), { checked: false })
+    .change(HtmlLocator.role("checkbox", { name: `Unknown project · ${missing}` }), {
+      checked: false,
+    })
     .click(button("Save access"))
     .expectExact(
       SaveAccess.make({

@@ -10,11 +10,11 @@ import { GroupColorPicker } from "#/ui/GroupColorPicker.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
 import { plural } from "#/ui/plural.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { GroupColor, maximumGroupNameLength } from "@fleetfrog/protocol/domain/group";
 
-import { SaveState } from "../settings/SaveState.ts";
 import { DeleteGroup, Group, SaveGroup } from "./groupCommands.ts";
 import { GroupMember, memberArt, MemberKind, memberWords } from "./groupMembers.ts";
 

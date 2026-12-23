@@ -8,7 +8,7 @@ const tones = {
   neutral: { header: "bg-canvas", icon: "bg-ink-muted text-surface" },
 } as const;
 
-export type SectionTone = keyof typeof tones;
+type SectionTone = keyof typeof tones;
 
 export function PanelSection<M, R = never>(
   h: Html.H<M>,

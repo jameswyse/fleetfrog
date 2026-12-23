@@ -4,10 +4,10 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { AuthSettingsView, OidcSummary } from "@fleetfrog/protocol/domain/user";
 
-import { SettingsSection } from "../SettingsSection.ts";
 import { ButtonSection } from "./ButtonSection.ts";
 
 const requiredFields = [

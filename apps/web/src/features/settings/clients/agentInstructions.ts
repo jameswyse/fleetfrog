@@ -1,8 +1,8 @@
 import { Redacted } from "effect";
 
 import { canCopy } from "#/ui/copyText.ts";
+import { SettingsRow } from "#/ui/SettingsSection.ts";
 
-import { SettingsRow } from "../SettingsSection.ts";
 import { CopyButton } from "./CopyButton.ts";
 
 import type { Html } from "effect/ui/html";

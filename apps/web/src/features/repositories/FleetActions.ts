@@ -13,6 +13,7 @@ import {
 import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { isAdmin } from "#/rpc/viewerRole.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
@@ -24,7 +25,6 @@ import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { focusRing } from "./gridMessages.ts";
-import { isAdmin } from "./panel/panelQueries.ts";
 
 const trigger = Html.ref("Fleet actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);

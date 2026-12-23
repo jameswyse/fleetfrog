@@ -133,7 +133,7 @@ export const longReply = {
   text: "# Fitting the pump\n\n" + "- Tighten the clamp.\n".repeat(600),
 };
 
-export const longResult = {
+const longResult = {
   ordinal: 502,
   text: "Sent. Order 81 from event 502\n".padEnd(48_000, "-") + "Spare valves are out of stock.",
 };

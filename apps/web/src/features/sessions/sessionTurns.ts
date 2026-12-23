@@ -83,7 +83,7 @@ export function anchorOf(turns: ReadonlyArray<Turn>, ordinal: number) {
   )?.anchor;
 }
 
-export function promptAt(prompts: SessionOutline["prompts"], ordinal: number) {
+function promptAt(prompts: SessionOutline["prompts"], ordinal: number) {
   return prompts.findLastIndex((prompt) => prompt.ordinal <= ordinal);
 }
 

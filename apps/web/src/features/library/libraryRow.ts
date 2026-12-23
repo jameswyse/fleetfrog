@@ -1,5 +1,6 @@
 import { AppRoute } from "#/app/routes.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { libraryColumns } from "@fleetfrog/protocol/domain/preferences";
 
@@ -12,7 +13,7 @@ import {
 } from "../overview/OverviewTable.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { filesLabel, makerName, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
+import { makerName, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
 import { rowPicture } from "./libraryPicture.ts";
 import { kinds } from "./libraryTypes.ts";
 
@@ -107,7 +108,7 @@ export function libraryHeader<M>(
   );
 }
 
-export interface ItemRowOptions {
+interface ItemRowOptions {
   readonly places: SessionPlaces;
   readonly view: LibraryView;
   readonly available: boolean;
@@ -136,7 +137,7 @@ export function libraryRow<M>(
           h.span.class("@max-machines:hidden").children(resultNote(h, newestResult, item.version)),
       ),
     machine: () => cell("machine", "text-ink-muted").children(makerName(places, item)),
-    files: () => cell("files", "text-ink-muted tabular-nums").children(filesLabel(item.files)),
+    files: () => cell("files", "text-ink-muted tabular-nums").children(plural(item.files, "file")),
     size: () => cell("size", "text-ink-muted tabular-nums").children(formatBytes(item.size)),
     saved: () =>
       cell("saved", "text-ink-muted tabular-nums").children(

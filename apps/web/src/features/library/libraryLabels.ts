@@ -12,10 +12,6 @@ import type { SessionPlaces } from "../sessions/sessionsView.ts";
 
 export const versionLabel = (version: number) => `v${version}`;
 
-export function filesLabel(files: number) {
-  return `${files.toLocaleString()} ${files === 1 ? "file" : "files"}`;
-}
-
 export function makerName(
   places: SessionPlaces,
   { source, savedBy }: Pick<LibraryListing, "source" | "savedBy">,

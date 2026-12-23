@@ -4,9 +4,8 @@ import { Html, HtmlFiles } from "effect/ui/html";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { PurgeReceipt } from "@fleetfrog/protocol/dashboard/history";
-
-import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 
 const Receipts = Schema.Array(PurgeReceipt);
 
@@ -44,7 +43,7 @@ class ReadReceipts extends Command.Service<ReadReceipts>()("SessionSettings/rece
   );
 }
 
-export const downloadReceipts = Command.make(
+const downloadReceipts = Command.make(
   "SessionSettings/download",
   { args: { receipts: Schema.Redacted(Receipts) } },
   ({ receipts }) =>

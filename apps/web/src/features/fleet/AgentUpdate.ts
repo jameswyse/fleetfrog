@@ -7,11 +7,10 @@ import { Hub, requestError } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { SettingsRow } from "#/ui/SettingsSection.ts";
 import { agentBehindHub, canUpdateAgent } from "@fleetfrog/protocol/domain/agentUpdate";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-
-import { SettingsRow } from "../settings/SettingsSection.ts";
 
 const AgentUpdateMessage = UiSchema.TaggedEnum({
   RequestedUpdate: {},

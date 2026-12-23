@@ -1,13 +1,12 @@
 import { Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { TriangleAlert } from "lucide";
 
+import { canRun } from "#/rpc/viewerRole.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { actionTiers } from "@fleetfrog/protocol/domain/action";
-import { mayRun } from "@fleetfrog/protocol/domain/user";
 
 import { machineBlocker } from "./actionAvailability.ts";
 
+import type { AsyncResult } from "effect/reactivity";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
@@ -18,11 +17,7 @@ export const ChangesHandling = Schema.Literals(["Stash", "Discard"]);
 export type ChangesHandling = typeof ChangesHandling.Type;
 
 export function discardOption(result: AsyncResult.AsyncResult<SessionState>, machine: Machine) {
-  const offered =
-    AsyncResult.isSuccess(result) &&
-    (result.value._tag === "Open" ||
-      (result.value._tag === "SignedIn" && mayRun(result.value.user.role, actionTiers.Discard)));
-
+  const offered = canRun(result, "Discard");
   const blocked = machineBlocker(machine, "Discard");
 
   return { offered, blocked, allowed: offered && blocked === null };

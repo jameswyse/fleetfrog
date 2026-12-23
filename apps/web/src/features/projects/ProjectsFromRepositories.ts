@@ -89,7 +89,7 @@ const create = Effect.fnUntraced(function* (
   });
 });
 
-export class CreateProjects extends Command.Service<CreateProjects>()("Projects/createSeveral", {
+class CreateProjects extends Command.Service<CreateProjects>()("Projects/createSeveral", {
   args: { owner: Schema.String, ...Batch.fields },
   success: Message,
 }) {

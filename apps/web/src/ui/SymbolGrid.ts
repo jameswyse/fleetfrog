@@ -8,7 +8,7 @@ import { iconNames, namedIcon } from "./iconLibrary.ts";
 
 const shown = 48;
 
-export const SymbolEvents = UiSchema.TaggedEnum({ ChoseSymbol: { name: Schema.String } });
+const SymbolEvents = UiSchema.TaggedEnum({ ChoseSymbol: { name: Schema.String } });
 
 const Message = UiSchema.TaggedEnum({
   ChoseSymbol: { name: Schema.String },

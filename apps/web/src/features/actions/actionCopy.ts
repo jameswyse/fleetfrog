@@ -64,7 +64,7 @@ export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope
   });
 }
 
-export const tierNames = {
+const tierNames = {
   git: "Git",
   cleanup: "cleanup",
   update: "update",
@@ -199,7 +199,7 @@ function describeResult(result: ActionResult) {
   });
 }
 
-export interface OutcomeText {
+interface OutcomeText {
   readonly summary: string;
   readonly detail: string | null;
 }

@@ -1,9 +1,10 @@
 import { AppRoute } from "#/app/routes.ts";
+import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { filesLabel, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
+import { missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
 import { libraryPicture } from "./libraryPicture.ts";
 import { kinds } from "./libraryTypes.ts";
 
@@ -47,7 +48,7 @@ export function libraryCard<M>(
                 "absolute end-2.5 bottom-2.5 rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink tabular-nums",
               )
               .children(
-                item.kind === "gallery" ? filesLabel(item.files) : versionLabel(item.version),
+                item.kind === "gallery" ? plural(item.files, "file") : versionLabel(item.version),
               ),
           ),
         h.span.class("min-w-0 space-y-1 px-3.5 py-3").children(
@@ -64,7 +65,7 @@ export function libraryCard<M>(
               h.span
                 .class("sr-only")
                 .children(
-                  `${kinds[item.kind].name}, version ${item.version}, ${filesLabel(item.files)}`,
+                  `${kinds[item.kind].name}, version ${item.version}, ${plural(item.files, "file")}`,
                 ),
               h.span
                 .class("flex items-center justify-between gap-3 text-ink-muted")

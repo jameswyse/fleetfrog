@@ -1,9 +1,8 @@
 import { Schema } from "effect";
 import { Command } from "effect/ui";
 
+import { SaveState } from "#/ui/SaveState.ts";
 import { DirectoryGroup } from "@fleetfrog/protocol/dashboard/projectDirectory";
-
-import { SaveState } from "../settings/SaveState.ts";
 
 export const Group = DirectoryGroup;
 export type Group = typeof Group.Type;
