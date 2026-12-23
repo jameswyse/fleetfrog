@@ -42,13 +42,12 @@ export const readPromptTotals = Effect.fnUntraced(function* (
   { session }: HistoryRead["PromptTotals"],
 ) {
   const { owner } = reader;
-  const { prompts, runs, responses, isSettled } = yield* placeFamily(reader, session);
+  const { prompts, runs, responses, reported, isSettled } = yield* placeFamily(reader, session);
   const activity = yield* readActivity(owner, runs);
-  const replied = new Set(responses.map(({ run }) => run));
 
   const working = runsWithWork(
     runs,
-    (run) => replied.has(run) || activity.get(run)?.worked === true,
+    (run) => reported.has(run) || activity.get(run)?.worked === true,
   );
 
   const position = new Map(runs.map((run, index) => [run, index]));

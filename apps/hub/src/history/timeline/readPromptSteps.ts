@@ -160,7 +160,10 @@ export const readPromptSteps = Effect.fnUntraced(function* (
     ]),
   );
 
-  const working = runsWithWork(during, (run) => responses.has(run) || steps.get(run)?.length !== 0);
+  const working = runsWithWork(
+    during,
+    (run) => family.reported.has(run) || steps.get(run)?.length !== 0,
+  );
 
   const totals = totalsWithSubagents(working, (run) => {
     const ends = (events.get(run) ?? []).flatMap(({ kind, at: end }) =>

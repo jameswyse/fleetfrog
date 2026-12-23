@@ -79,6 +79,12 @@ const message = (at: string, id: string, output: number) => ({
   total: null,
 });
 
+const uncountedAttempt = (at: string, id: string) => {
+  const { response, ...report } = message(at, id, 0);
+
+  return { ...report, response: { ...response, uncached: null, cached: null, output: null } };
+};
+
 const openRecording = Effect.fnUntraced(function* (events: readonly Schema.JsonObject[]) {
   const hub = yield* sessionLibrary;
   const [session] = yield* hub.record([{ at: time("10:00:00"), events }]);
@@ -264,6 +270,88 @@ test(
 );
 
 test(
+  "every step of a recorded DeepSeek session leads to something its conversation shows",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.deepseek.slice(1));
+      const { runs } = yield* client("PromptSteps", { session, at: 1 });
+      const { entries } = yield* client("Conversation", { session, from: 0 });
+      const shown = new Set(entries.map(({ ordinal }) => ordinal));
+
+      assert.deepEqual(
+        runs[0].steps.map(({ ordinal }) => shown.has(ordinal)),
+        [true, true, true],
+      );
+    }),
+  ),
+);
+
+test(
+  "a prompt whose report has no time costs the same opened as it does in the list",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording([
+        ask("10:00:00", "Which pump?"),
+        say("10:00:04", "The blue one."),
+        message("10:00:04", "one", 20),
+        ask("10:05:00", "And the valve?"),
+        say("10:05:04", "The red one."),
+        { ...message("10:05:04", "two", 40), at: null },
+      ]);
+
+      const [, valve] = yield* client("PromptTotals", { session });
+      const { runs } = yield* client("PromptSteps", { session, at: 4 });
+
+      assert(valve);
+      assert.match(valve, { ordinal: 4, cost: { complete: true } });
+      assert.deepEqual(runs[0].cost, valve.cost);
+    }),
+  ),
+);
+
+test(
+  "a subagent with only a report that can't be counted leaves its prompt's cost incomplete everywhere",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+
+      const costs = yield* Effect.forEach(
+        [uncountedAttempt("10:00:09", "failed"), unnamedBlock("10:00:09")],
+        Effect.fnUntraced(function* (report, index) {
+          const [parent] = yield* hub.record([
+            {
+              at: time("10:00:00"),
+              events: [
+                ask("10:00:00", "Fix the pump"),
+                say("10:00:04", "Looking."),
+                message("10:00:04", `looked-${index}`, 20),
+              ],
+            },
+          ]);
+
+          yield* hub.record([{ at: time("10:00:05"), parent, events: [report] }]);
+          yield* hub.usageCounter.countStale;
+
+          const { cost } = yield* client("Outline", { session: parent });
+          const [total] = yield* client("PromptTotals", { session: parent });
+          const { runs } = yield* client("PromptSteps", { session: parent, at: 1 });
+
+          return {
+            complete: [cost, total?.cost, runs[0].cost].map((part) => part?.complete),
+            ends: [total?.duration, runs[0].end],
+          };
+        }),
+      );
+
+      const everywhere = { complete: [false, false, false], ends: [9000, 9000] };
+
+      assert.deepEqual(costs, [everywhere, everywhere]);
+    }),
+  ),
+);
+
+test(
   "without token reports, a reply still ends where its tool starts",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -305,6 +393,9 @@ test(
         call("10:00:05", "early", "pwd"),
         result("10:00:22", "early"),
         say("10:00:30", "Done."),
+        call("10:00:31", "lost", "sleep 2"),
+        spent("10:00:31", "second", 1000, 100),
+        say("10:00:40", "Still done."),
       ]);
 
       const { runs } = yield* client("PromptSteps", { session, at: 1 });
@@ -317,7 +408,9 @@ test(
           ["reply", null, 11_000],
           ["tool", 11_000, null],
           ["tool", null, 12_000],
-          ["reply", 12_000, 20_000],
+          ["reply", 12_000, 21_000],
+          ["tool", 21_000, null],
+          ["reply", null, 30_000],
         ],
       );
     }),

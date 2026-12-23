@@ -109,13 +109,12 @@ const readResponses = Effect.fnUntraced(function* (
   within: ReturnType<typeof runDuring> | null,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const counts = sql`coalesce(e.details::json->'response',e.details::json->'claude')`;
-  const message = sql`coalesce(${counts}->>'message',e.details::json->>'request')`;
-
+  const claude = sql`e.details::json->'claude'`;
+  const message = sql`coalesce(${claude}->>'message',e.details::json->>'request')`;
   const inside = within && sql`e.ordinal>=${within.from} and e.ordinal<${within.to}`;
 
   const needed = within
-    ? sql`and (e.session<>${within.session} or ${counts} is null or ${inside}
+    ? sql`and (e.session<>${within.session} or ${claude} is null or ${inside}
         or ${message} in (
           select ${message} from history_events e
           where e.owner=${owner} and e.session=${within.session} and e.kind='usage' and ${inside}
@@ -212,13 +211,15 @@ export const placeFamily = Effect.fnUntraced(function* (
     return run ? [{ ...recorded, run }] : [];
   };
 
+  const placedResponses = responses.flatMap(placed);
   const uncounted = new Set(family.flatMap((member) => (member.counted ? [] : [member.session])));
   const unreadable = new Set(unusable.flatMap(placed).map(({ run }) => run));
 
   return {
     prompts: promptRuns,
     runs,
-    responses: responses.flatMap(placed),
+    responses: placedResponses,
+    reported: new Set([...placedResponses.map(({ run }) => run), ...unreadable]),
     titles: new Map(family.map((member) => [member.session, member.title])),
     isSettled: (run: Run) => !uncounted.has(run.session) && !unreadable.has(run),
   };

@@ -42,7 +42,7 @@ type Draft<Step> = { -readonly [Field in keyof Step]: Step[Field] };
 interface ReplyDraft extends Draft<Omit<ReplyStep, "texts" | "tokens" | "cost">> {
   readonly texts: number[];
   readonly responses: Set<ReportedResponse>;
-  outputs: number;
+  firstOutput: number | null;
 }
 
 function replyTokens(responses: readonly ReportedResponse[]) {
@@ -74,7 +74,7 @@ export function buildSteps(
   const tools = new Map<string, Draft<ToolStep>>();
   let writing: ReplyDraft | null = null;
   let answered = false;
-  let callsFollowReports = false;
+  let reported: ReplyDraft | null = null;
   let ready = startedAt;
 
   const startReply = (ordinal: number) => {
@@ -87,7 +87,7 @@ export function buildSteps(
       excerpt: null,
       model: null,
       responses: new Set(),
-      outputs: 0,
+      firstOutput: null,
     };
 
     steps.add(reply);
@@ -100,7 +100,6 @@ export function buildSteps(
     answered = false;
     continued.end = later(continued.end, output.at);
     continued.model ??= output.model;
-    continued.outputs++;
     ready = later(ready, output.at);
 
     return continued;
@@ -110,7 +109,7 @@ export function buildSteps(
     steps.delete(more);
     reply.end = later(reply.end, more.end);
     reply.excerpt ??= more.excerpt;
-    reply.outputs += more.outputs;
+    reply.firstOutput ??= more.firstOutput;
     reply.texts.push(...more.texts);
   };
 
@@ -118,16 +117,20 @@ export function buildSteps(
     switch (event.kind) {
       case "assistant":
         writing = continueReply(event);
+        writing.firstOutput ??= event.ordinal;
         writing.excerpt ??= replyExcerpt(event.text);
         writing.texts.push(event.ordinal);
         break;
 
       case "call": {
-        if (callsFollowReports) {
-          ready = later(ready, event.at);
+        if (reported) {
+          reported.firstOutput ??= event.ordinal;
         } else {
           writing = continueReply(event);
+          writing.firstOutput ??= event.ordinal;
         }
+
+        ready = null;
 
         const tool: Draft<ToolStep> = {
           kind: "tool",
@@ -169,7 +172,7 @@ export function buildSteps(
       case "usage": {
         if (event.claimsLaterCalls) {
           writing = continueReply(event);
-          callsFollowReports = true;
+          reported = writing;
         }
 
         const response = responses.get(event.ordinal);
@@ -179,9 +182,10 @@ export function buildSteps(
 
           if (writing && writing !== reply) {
             joinReply(reply, writing);
+            reported &&= reply;
           }
 
-          if (reply.outputs === 0) {
+          if (reply.firstOutput === null) {
             reply.end = later(reply.end, event.at);
             ready = later(ready, event.at);
           }
@@ -204,15 +208,16 @@ export function buildSteps(
       return { ...step, start, end };
     }
 
-    const { responses: reported, outputs: _, ...reply } = step;
-    const parts = [...reported];
+    const { responses: parts, firstOutput, ...reply } = step;
+    const reports = [...parts];
 
     return {
       ...reply,
+      ordinal: firstOutput ?? reply.ordinal,
       start: runsBackwards(step) ? null : start,
       end,
-      tokens: replyTokens(parts),
-      cost: replyCost(parts),
+      tokens: replyTokens(reports),
+      cost: replyCost(reports),
     };
   });
 }
