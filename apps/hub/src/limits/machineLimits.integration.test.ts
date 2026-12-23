@@ -330,7 +330,7 @@ test(
       );
 
       assert.deepEqual(account?.credits, credits);
-      assert.deepEqual(account?.resets?.length, 3);
+      assert.deepEqual(account?.resets?.slice(-2), [kept, undetailed]);
 
       const [plan] = yield* reader.client("PlanLimits", {});
 

@@ -51,12 +51,8 @@ export function describeWindow({ minutes, name }: LimitWindow) {
   return [length, name].filter((part) => part !== null).join(", ") || "Limit";
 }
 
-function describeMoment(at: DateTime.Utc, now: number) {
+function describeDay(at: DateTime.Utc, now: number) {
   const left = DateTime.toEpochMillis(at) - now;
-
-  if (left < dayMillis) {
-    return `in ${formatDuration(left)}`;
-  }
 
   return (left < 6 * dayMillis ? weekdayFormat : dateFormat).format(DateTime.toDate(at));
 }
@@ -66,9 +62,15 @@ export function describeReset({ resetsAt }: LimitWindow, now: number) {
     return { over: false, text: null };
   }
 
-  return DateTime.toEpochMillis(resetsAt) <= now
-    ? { over: true, text: "Has reset" }
-    : { over: false, text: `Resets ${describeMoment(resetsAt, now)}` };
+  const left = DateTime.toEpochMillis(resetsAt) - now;
+
+  if (left <= 0) {
+    return { over: true, text: "Has reset" };
+  }
+
+  const when = left < dayMillis ? `in ${formatDuration(left)}` : describeDay(resetsAt, now);
+
+  return { over: false, text: `Resets ${when}` };
 }
 
 const wholeCredits = new Intl.NumberFormat(undefined, {
@@ -92,27 +94,21 @@ const soonestFirst = Order.mapInput(Order.Number, ({ expiresAt }: LimitReset) =>
   expiresAt === null ? Infinity : DateTime.toEpochMillis(expiresAt),
 );
 
-export function describeResets(resets: readonly LimitReset[], now: number) {
+const countResets = (resets: readonly LimitReset[]) =>
+  resets.reduce((total, { count }) => total + count, 0);
+
+export function describeAvailableResets(resets: readonly LimitReset[], now: number) {
   const detailed = resets.filter(({ name, expiresAt }) => name !== null || expiresAt !== null);
 
-  const kinds = Object.entries(
-    Array.groupBy(Array.sort(detailed, soonestFirst), ({ name }) => name ?? "Reset"),
-  );
-
   return {
-    available: resets.reduce((total, { count }) => total + count, 0),
-    kinds: kinds.map(([name, ofKind]) => ({
-      name,
-      expiries: ofKind.flatMap(({ expiresAt }) =>
-        expiresAt === null
-          ? []
-          : [
-              {
-                soon: DateTime.toEpochMillis(expiresAt) - now < expiresSoonMillis,
-                text: describeMoment(expiresAt, now),
-              },
-            ],
-      ),
+    available: countResets(resets),
+    undetailed: countResets(resets) - countResets(detailed),
+    detailed: Array.sort(detailed, soonestFirst).map(({ name, expiresAt }) => ({
+      name: name ?? "Reset",
+      expiry: expiresAt && {
+        soon: DateTime.toEpochMillis(expiresAt) - now < expiresSoonMillis,
+        text: describeDay(expiresAt, now),
+      },
     })),
   };
 }

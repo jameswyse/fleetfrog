@@ -85,6 +85,12 @@ test(
                 usedPercent: 100,
                 resetsAt: DateTime.makeUnsafe(7_200_000),
               },
+              {
+                minutes: 43_200,
+                name: null,
+                usedPercent: 60,
+                resetsAt: DateTime.makeUnsafe(86_400_000),
+              },
             ],
             credits: { balance: 1240, unlimited: false, paying: true },
             resets: [{ count: 1, name: "Full reset", expiresAt: DateTime.makeUnsafe(3_600_000) }],
@@ -97,16 +103,16 @@ test(
       );
 
       yield* play.expect(Locator.text("1,240")).toExist();
-      yield* play.expect(Locator.text("Paying now, included use has run out")).toExist();
+      yield* play.expect(Locator.text("Paying, included use ran out")).toExist();
       yield* play.expect(Locator.text("1 available")).toExist();
-      yield* play.expect(Locator.text("in 1 hr")).toExist();
+      yield* play.expect(Locator.text("Full reset, expires ")).toExist();
 
       yield* TestClock.adjust("61 minutes");
-      yield* play.expect(Locator.text("Limit resets")).toBeAbsent();
-      yield* play.expect(Locator.text("Paying now, included use has run out")).toExist();
+      yield* play.expect(Locator.text("1 available")).toBeAbsent();
+      yield* play.expect(Locator.text("Paying, included use ran out")).toExist();
 
       yield* TestClock.adjust("1 hour");
-      yield* play.expect(Locator.text("Not in use")).toExist();
+      yield* play.expect(Locator.text("Paying, included use ran out")).toBeAbsent();
       assert(play.root.query(Locator.text("1,240")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -124,7 +130,7 @@ test(
 
       yield* play.expect(Locator.text("42% used")).toExist();
       assert(!play.root.query(Locator.text("Credits")));
-      assert(!play.root.query(Locator.text("Limit resets")));
+      assert(!play.root.query(Locator.text("available")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

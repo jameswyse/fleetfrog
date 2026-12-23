@@ -26,7 +26,7 @@ To try an unreleased hub from a checkout, run `pnpm install --frozen-lockfile` a
 1. Sign in to the dashboard and open **Settings › Clients**. Choose **Connect reader**.
 2. Name the client, choose **Selected projects only** and select the projects to share. The reader can see folder paths and repository copies, and the hostname, operating system, hardware, online status and latest reading of the machines they're on. The default selection shares all current and future projects.
 3. Choose **Review access**, check the selection, then choose **Create token** and **Show token**. Save the token in your secret manager before choosing **Done**. You can only reveal it once.
-4. To let the reader search and read collected conversations, choose **Edit access**, select **Allow reading sessions**, review the projects and choose **Save access**. This can expose prompts and tool results. A reader with session access to all current and future projects can also read your Claude Code and Codex plan limits.
+4. To let the reader search and read collected conversations, choose **Edit access**, select **Allow reading sessions**, review the projects and choose **Save access**. This can expose prompts and tool results. A reader with session access to all current and future projects can also read your Claude Code and Codex plan limits, credit balance and available limit resets.
 
 Use a separate grant per client so you can revoke each one independently. To remove a client's access, choose **Revoke access**. The hub checks the grant on each call.
 

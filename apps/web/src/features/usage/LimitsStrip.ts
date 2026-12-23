@@ -13,14 +13,14 @@ import { creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
 import { Gauge } from "../fleet/Gauge.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import {
+  describeAvailableResets,
   describeBalance,
   describeReset,
-  describeResets,
   describeWindow,
   tellApart,
 } from "./limitsView.ts";
 import { ReadLimits } from "./readLimits.ts";
-import { agentName, groupName } from "./usageLabels.ts";
+import { agentName, groupName, wholeNumber } from "./usageLabels.ts";
 
 import type { LimitCredits, LimitReset, LimitWindow } from "@fleetfrog/protocol/domain/limits";
 
@@ -31,42 +31,33 @@ const wholePercent = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 0,
 });
 
-const wholeNumber = new Intl.NumberFormat();
-
-function FactHeading<M>(
-  h: Html.H<M>,
-  {
-    label,
-    detail,
-    value,
-  }: { readonly label: string; readonly detail?: string | null; readonly value: string | null },
-) {
+function FactHeading<M>(h: Html.H<M>, label: string, value: string | null) {
   return h.div
-    .class("flex flex-wrap items-baseline gap-x-2")
+    .class("flex items-baseline justify-between gap-x-2")
     .children(
-      h.span.class("font-medium").children(label),
-      h.span.class("grow text-[0.8125rem] text-ink-muted").children(detail),
+      h.span.class("min-w-0 font-medium wrap-anywhere").children(label),
       value !== null &&
-        h.span.class("ms-auto font-semibold whitespace-nowrap tabular-nums").children(value),
+        h.span.class("shrink-0 font-semibold whitespace-nowrap tabular-nums").children(value),
     );
 }
 
-const factNote = "text-[0.8125rem] wrap-anywhere text-ink-muted";
+const factNote = "text-[0.8125rem] text-ink-muted";
 
 function WindowFact<M>(h: Html.H<M>, window: LimitWindow, now: number) {
   const { over, text } = describeReset(window, now);
 
-  return h.li.class("min-w-0 space-y-1.5").children(
-    FactHeading(h, {
-      label: describeWindow(window),
-      detail: text,
-      value: over ? null : `${wholePercent.format(window.usedPercent / 100)} used`,
-    }),
+  return h.li.class("min-w-0 space-y-1").children(
+    FactHeading(
+      h,
+      describeWindow(window),
+      over ? null : `${wholePercent.format(window.usedPercent / 100)} used`,
+    ),
     Gauge(h, {
       share: over ? 0 : Math.min(1, window.usedPercent / 100),
       problem: window.usedPercent >= nearlyUsed,
       ticks: false,
     }),
+    h.p.class(factNote).children(text),
   );
 }
 
@@ -74,37 +65,30 @@ function CreditsFact<M>(h: Html.H<M>, credits: LimitCredits) {
   return h.li
     .class("min-w-0")
     .children(
-      FactHeading(h, { label: "Credits", value: describeBalance(credits) }),
-      h.p
-        .class(factNote)
-        .children(
-          credits.paying
-            ? h.span.class("text-ink").children("Paying now, included use has run out")
-            : "Not in use",
-        ),
+      FactHeading(h, "Credits", describeBalance(credits)),
+      credits.paying && h.p.class("text-[0.8125rem]").children("Paying, included use ran out"),
     );
 }
 
 function ResetsFact<M>(h: Html.H<M>, resets: readonly LimitReset[], now: number) {
-  const { available, kinds } = describeResets(resets, now);
+  const { available, detailed, undetailed } = describeAvailableResets(resets, now);
 
   return h.li.class("min-w-0").children(
-    FactHeading(h, {
-      label: "Limit resets",
-      value: `${wholeNumber.format(available)} available`,
-    }),
-    h.p.class(factNote).children(
-      kinds.map(({ name, expiries }, index) =>
-        h.span.key(name).children(
-          index > 0 && " · ",
-          name,
-          expiries.length > 0 && ", expires ",
-          expiries.flatMap(({ soon, text }, position) => [
-            position > 0 && ", ",
-            h.span.class(soon ? "font-semibold text-ink" : "").children(text),
-          ]),
-        ),
+    FactHeading(h, "Resets", `${wholeNumber.format(available)} available`),
+    h.ul.class(factNote + " wrap-anywhere").children(
+      detailed.map(({ name, expiry }, index) =>
+        h.li
+          .key(String(index))
+          .children(
+            name,
+            expiry && ", expires ",
+            expiry &&
+              h.span.class(expiry.soon ? "font-semibold text-ink" : "").children(expiry.text),
+          ),
       ),
+      detailed.length > 0 &&
+        undetailed > 0 &&
+        h.li.key("undetailed").children(`${wholeNumber.format(undetailed)} more without details`),
     ),
   );
 }
@@ -180,7 +164,7 @@ export const LimitsStrip = Html.component({
                     ),
                   h.ul
                     .class(
-                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 sm:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] lg:col-span-1 lg:col-start-2 lg:row-start-1",
+                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 min-[24rem]:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4",
                     )
                     .children(
                       windows.map((window, index) =>

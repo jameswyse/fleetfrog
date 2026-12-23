@@ -3,7 +3,12 @@ import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { describeBalance, describeResets, describeWindow, tellApart } from "./limitsView.ts";
+import {
+  describeAvailableResets,
+  describeBalance,
+  describeWindow,
+  tellApart,
+} from "./limitsView.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 
@@ -25,29 +30,28 @@ test("a window is named by its length, and by its model when it covers only one"
   );
 });
 
-test("resets are counted together and listed by kind, soonest first", () => {
-  const now = 0;
+test("each reset is listed soonest first, and any without details are counted apart", () => {
   const hours = (count: number) => DateTime.makeUnsafe(count * 3_600_000);
 
-  const { available, kinds } = describeResets(
+  const { available, detailed, undetailed } = describeAvailableResets(
     [
+      { count: 1, name: "Lasting reset", expiresAt: null },
       { count: 1, name: "Full reset", expiresAt: hours(49) },
-      { count: 1, name: "Heron reset", expiresAt: hours(72) },
-      { count: 1, name: "Full reset", expiresAt: hours(5) },
+      { count: 1, name: "Heron reset", expiresAt: hours(47) },
       { count: 2, name: null, expiresAt: null },
     ],
-    now,
+    0,
   );
 
-  assert.equal(available, 5);
+  assert.deepEqual([available, undetailed], [5, 2]);
   assert.deepEqual(
-    kinds.map(({ name, expiries }) => [name, expiries.map(({ soon }) => soon)]),
+    detailed.map(({ name, expiry }) => [name, expiry?.soon]),
     [
-      ["Full reset", [true, false]],
-      ["Heron reset", [false]],
+      ["Heron reset", true],
+      ["Full reset", false],
+      ["Lasting reset", undefined],
     ],
   );
-  assert.equal(kinds[0]?.expiries[0]?.text, "in 5 hrs");
 });
 
 test("a balance is never rounded up or shown as nothing while some is left", () => {
