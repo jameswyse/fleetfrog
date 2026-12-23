@@ -3,11 +3,11 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { SaveStatus, SaveState } from "#/ui/SaveState.ts";
+import { SettingsSection, SettingsRow } from "#/ui/SettingsSection.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 
-import { SaveStatus, SaveState } from "../settings/SaveState.ts";
-import { SettingsSection, SettingsRow } from "../settings/SettingsSection.ts";
 import { CurrentPreferences } from "./PreferencesService.ts";
 import { SavePreference } from "./SavePreference.ts";
 import { ThemePicker } from "./ThemePicker.ts";

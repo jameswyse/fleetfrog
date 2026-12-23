@@ -36,7 +36,7 @@ function frame({ width, height }: ImageBitmap, fit: "cover" | "contain") {
   };
 }
 
-export class UnreadableImage extends Schema.TaggedError<
+class UnreadableImage extends Schema.TaggedError<
   UnreadableImage,
   { readonly brand: unique symbol }
 >()("UnreadableImage", {}) {}

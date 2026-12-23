@@ -3,16 +3,16 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
+import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { save, SaveState, SaveStatus } from "../settings/SaveState.ts";
-import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
-import { afterReport, latest } from "../settings/submittedValues.ts";
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
 import { MachineGroupField } from "./MachineGroupField.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
+import { afterReport, latest } from "./submittedValues.ts";
 
 const Field = Schema.Literals(["name", "icon", "group", "roots", "archive"]);
 

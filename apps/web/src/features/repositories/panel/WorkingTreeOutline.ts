@@ -180,7 +180,7 @@ function TreeRow<M>(
     );
 }
 
-export type GroupKind = "Finished" | "RemoteGone";
+type GroupKind = "Finished" | "RemoteGone";
 
 const groupWords = {
   Finished: { title: "Finished", note: "Merged and clean" },

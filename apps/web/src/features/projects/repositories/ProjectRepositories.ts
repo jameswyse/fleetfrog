@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery, currentSnapshot } from "#/rpc/fleetQuery.ts";
+import { isAdmin } from "#/rpc/viewerRole.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -14,7 +15,7 @@ import { repositoryMatches } from "../../repositories/checkoutSummary.ts";
 import { filterChoices } from "../../repositories/filterChoices.ts";
 import { Filter } from "../../repositories/gridLayout.ts";
 import { missingRepository } from "../../repositories/panel/missingRepository.ts";
-import { isAdmin, panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
+import { panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
 import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
 import { repositoryTitle } from "../projectLabels.ts";
 import { attentionFirst, projectRepositories } from "../projectRepositories.ts";

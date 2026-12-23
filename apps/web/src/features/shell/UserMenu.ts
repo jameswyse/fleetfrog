@@ -8,12 +8,12 @@ import { SessionService } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
+import { saveFailure } from "#/ui/SaveState.ts";
 import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 import { User } from "@fleetfrog/protocol/domain/user";
 
 import { PreferencesService } from "../preferences/PreferencesService.ts";
 import { ThemePicker } from "../preferences/ThemePicker.ts";
-import { saveFailure } from "../settings/SaveState.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },

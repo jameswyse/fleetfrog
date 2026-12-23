@@ -4,7 +4,7 @@ import { Query } from "effect/ui";
 
 export const shownTextBytes = 512 * 1024;
 
-export class FileUnread extends Schema.TaggedError<FileUnread, { readonly brand: unique symbol }>()(
+class FileUnread extends Schema.TaggedError<FileUnread, { readonly brand: unique symbol }>()(
   "FileUnread",
   { cause: Schema.Defect() },
 ) {}

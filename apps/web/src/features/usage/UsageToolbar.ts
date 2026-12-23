@@ -25,7 +25,7 @@ const rangeLabels = {
   quarter: "Last 90 days",
 } satisfies Record<UsageRange, string>;
 
-export type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
+type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
 
 const everyLabel = {
   project: "All projects",

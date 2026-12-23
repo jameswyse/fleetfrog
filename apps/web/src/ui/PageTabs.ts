@@ -26,7 +26,7 @@ export const centreCurrent = Mount.make(
     ),
 );
 
-export interface PageTab {
+interface PageTab {
   readonly label: string;
   readonly href: string;
   readonly current: boolean;

@@ -21,14 +21,14 @@ export interface ArrangedSection {
   readonly collapsed: boolean;
 }
 
-export interface Arrangement {
+interface Arrangement {
   readonly headed: boolean;
   readonly sections: ReadonlyArray<ArrangedSection>;
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-export function latestCommitAt(repository: Repository): number | null {
+function latestCommitAt(repository: Repository) {
   const times = repository.checkouts.flatMap(({ checkout }) => {
     if (checkout.status._tag !== "Read") {
       return [];
@@ -44,7 +44,7 @@ export function latestCommitAt(repository: Repository): number | null {
   return times.length === 0 ? null : Math.max(...times);
 }
 
-export function attentionRank(repository: Repository): number {
+function attentionRank(repository: Repository) {
   const summaries = repository.checkouts.map(({ checkout }) => summariseCheckout(checkout));
 
   if (
@@ -83,7 +83,7 @@ export function sortRepositories(
   );
 }
 
-export function ownerOf(identity: RepositoryIdentity): string | null {
+function ownerOf(identity: RepositoryIdentity) {
   if (identity._tag !== "Remote") {
     return null;
   }
@@ -105,7 +105,7 @@ export function groupSectionId(group: Pick<RepositoryGroup, "id">): string {
   return `group:${group.id}`;
 }
 
-export const pinnedSectionId = "pinned";
+const pinnedSectionId = "pinned";
 
 export function groupOf(
   layout: RepositoryLayout,
@@ -114,12 +114,9 @@ export function groupOf(
   return layout.groups.find(({ repositories }) => repositories.includes(repository.key)) ?? null;
 }
 
-export const restSectionId = "rest";
+const restSectionId = "rest";
 
-export function homeSectionId(
-  layout: RepositoryLayout,
-  repository: Pick<Repository, "identity">,
-): string {
+function homeSectionId(layout: RepositoryLayout, repository: Pick<Repository, "identity">) {
   return layout.groupByOwner ? ownerSectionId(repository.identity) : restSectionId;
 }
 

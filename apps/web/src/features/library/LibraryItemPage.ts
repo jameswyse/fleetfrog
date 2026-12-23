@@ -49,8 +49,8 @@ import type { View } from "effect/ui";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
-export const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
-export type ItemRoute = typeof ItemRoute.Type;
+const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
+type ItemRoute = typeof ItemRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   Opened: {},

@@ -225,7 +225,10 @@ function projectChoices(
                 .attrs({ type: "checkbox", name: "project", value: id })
                 .checked(model.selected.includes(id))
                 .on("change", ({ checked }) => ClientMessage.CheckedProject({ id, checked })),
-              h.span.children(projectTitleById(data, id)),
+              h.span.children(
+                projectTitleById(data, id),
+                !data?.projects.some(({ projectId }) => projectId === id) && ` · ${id}`,
+              ),
             ),
         ),
       ),

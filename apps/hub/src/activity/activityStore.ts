@@ -1,4 +1,4 @@
-import { Array as Arr, Context, DateTime, Effect, Layer, Schema } from "effect";
+import { Array as Arr, Context, DateTime, Effect, Layer, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { BatchNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -51,11 +51,15 @@ const RunRow = Schema.Struct({
   status: StatusColumn,
   progress: Schema.NullOr(Schema.String),
   outcome_json: Schema.NullOr(JsonColumn(ActionOutcome)),
-  output_json: JsonColumn(Schema.Array(Schema.String)),
   started_at: Schema.NullOr(Timestamp),
   finished_at: Schema.NullOr(Timestamp),
 });
 type RunRow = typeof RunRow.Type;
+
+const RunWithOutputRow = Schema.Struct({
+  ...RunRow.fields,
+  output_json: JsonColumn(Schema.Array(Schema.String)),
+});
 
 const BatchRow = Schema.Struct({
   id: BatchId,
@@ -80,6 +84,7 @@ const EventRow = Schema.Struct({
 const RunTargetRow = Schema.Struct({ id: RunId, machine_id: MachineId });
 
 const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow));
+const decodeRunsWithOutput = Schema.decodeUnknownEffect(Schema.Array(RunWithOutputRow));
 const decodeBatches = Schema.decodeUnknownEffect(Schema.Array(BatchRow));
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow));
 const decodeMachineNames = Schema.decodeUnknownEffect(Schema.Array(MachineNameRow));
@@ -200,6 +205,7 @@ export class ActivityStore extends Context.Service<
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const runColumns = sql.csv(Struct.keys(RunRow.fields));
 
       const summarise = Effect.fnUntraced(function* (rows: ReadonlyArray<BatchRow>) {
         const ids = rows.map(({ id }) => id);
@@ -336,14 +342,14 @@ export class ActivityStore extends Context.Service<
             Effect.flatMap(summarise),
           ),
         activeRuns:
-          sql`select * from action_runs where ${sql.in("status", activeStatuses)} order by sequence`.pipe(
+          sql`select ${runColumns} from action_runs where ${sql.in("status", activeStatuses)} order by sequence`.pipe(
             Effect.flatMap(decodeRuns),
             Effect.map((rows) => rows.map(toRun)),
           ),
         latestRuns: DateTime.now.pipe(
           Effect.map(DateTime.subtract({ days: latestRunDays })),
           Effect.flatMap(
-            (since) => sql`select distinct on (machine_id, path) * from action_runs
+            (since) => sql`select distinct on (machine_id, path) ${runColumns} from action_runs
               where finished_at >= ${DateTime.formatIso(since)} and status != 'MachineOffline'
               order by machine_id, path, finished_at desc, sequence desc`,
           ),
@@ -446,7 +452,7 @@ export class ActivityStore extends Context.Service<
 
           const runs = yield* sql`select * from action_runs where batch_id = ${batchId}
               order by lower(repository_name), lower(machine_name), path`.pipe(
-            Effect.flatMap(decodeRuns),
+            Effect.flatMap(decodeRunsWithOutput),
           );
 
           return {

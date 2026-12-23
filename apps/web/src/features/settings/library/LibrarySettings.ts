@@ -9,6 +9,8 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { settingsLoadingMark } from "#/ui/Loading.ts";
+import { saveFailure, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import {
   LibrarySettings as Settings,
@@ -18,8 +20,6 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { unavailableNotice } from "../../library/unavailableNotice.ts";
-import { saveFailure, SaveState, SaveStatus } from "../SaveState.ts";
-import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 
 const gigabyte = 1_000_000_000;
 

@@ -121,10 +121,14 @@ describe("ActivityStore", () => {
         yield* store.markFinished({ ...run, outcome: fetched, output: ["done"], at: at(2) });
 
         assert.deepEqual(yield* store.activeBatches, []);
-        assert.match((yield* store.batch(batchId)).batch, {
+        const { batch, runs } = yield* store.batch(batchId);
+        assert.match(batch, {
           finishedAt: at(3),
           counts: { MachineOffline: 1, Succeeded: 2, Queued: 0, Running: 0 },
         });
+        assert.deepEqual(runs.find(({ run: { id: found } }) => found === sent.id)?.output, [
+          "done",
+        ]);
       }).pipe(Effect.provide(TestStore)),
     ),
   );

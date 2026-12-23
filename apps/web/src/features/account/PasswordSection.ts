@@ -4,9 +4,8 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { minimumPasswordLength, maximumPasswordLength } from "@fleetfrog/protocol/domain/user";
-
-import { SettingsSection } from "../settings/SettingsSection.ts";
 
 const secret = Schema.Redacted(Schema.String);
 const credentials = { current: secret, next: secret };

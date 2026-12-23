@@ -15,7 +15,7 @@ const Message = UiSchema.TaggedEnum({
   FailedRemoval: { message: Schema.String },
 });
 
-export const RemovalEvent = UiSchema.TaggedEnum({ CancelledRemoval: {}, RemovedMachine: {} });
+const RemovalEvent = UiSchema.TaggedEnum({ CancelledRemoval: {}, RemovedMachine: {} });
 
 class RemoveMachine extends Command.Service<RemoveMachine>()("web/RemoveMachine", {
   args: { machineId: MachineId },

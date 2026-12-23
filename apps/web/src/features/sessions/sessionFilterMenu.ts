@@ -22,7 +22,7 @@ import type { Html } from "effect/ui/html";
 import type { ActiveFacet } from "../overview/overviewFeedback.ts";
 import type { SessionCounted, SessionPlaces, SessionSearch } from "./sessionsView.ts";
 
-export type SessionFacets = Omit<SessionSearch, "group">;
+type SessionFacets = Omit<SessionSearch, "group">;
 
 export const noFacets = {
   projects: undefined,

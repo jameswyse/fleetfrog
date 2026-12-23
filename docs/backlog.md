@@ -47,6 +47,8 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Shared dashboard parts
 
 - **One searchable checklist.** `GroupEditor`, the repository `GroupDialog`, `RepositoryPicker` and `ProjectsFromRepositories` each have their own search box, Enter handling, scrolling list and "nothing matches" text. Move them to one view in `ui/`. Keep the two group editors' saves apart, because repository groups merge into a layout with a revision.
+- **Overview pages that repeat each other.** Sessions and the Library each handle search, filters, menus and showing more with the same messages, and so do Fleet and Projects. Move what each pair shares to `features/overview/`, which already holds their toolbar and sections. Leave a pair alone if the shared version needs more types than the code it saves.
+- **A saved value before the fleet reports it.** The archive folder, repository folders, a machine's group and icon, cleanup and polling each keep a copy of a saved value and work out from later updates whether the hub has caught up. Effect UI's `optimistic` does the same for project problems. Start with `Polling.ts`, and leave `RepositoryFolders` until last, because its test for a delayed update covers the hardest case.
 
 ## Dashboard writes
 
@@ -131,6 +133,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Pace for Grok's monthly limit.** Usage shows no pace for it, because the agent sends no length for a month. Send when the period started if `grok usage` reports it.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 - **Cost by repository in Usage.** Usage breaks cost down by project, model, agent, machine and day. Add repositories, so someone can see what each one cost, including work outside a project.
+- **A move in the audit log.** Moving a session to another project can let a client limited to that project read it, but the audit log doesn't record the move. Record it, as deleting a session is.
 
 ## Library
 
@@ -138,6 +141,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Try again after half a load in Safari.** The page a chat keeps can load the viewer again, but Safari remembers a failed file that the viewer imports. If the connection drops partway through the first load, Try again does nothing until the conversation is opened again. Building the chat viewer separately from the dashboard, so its start-up code is one file, would fix it, including in chats that already exist.
 - **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
 - **Link a result to an older version.** When someone adds a result on a project's page, the form lists each item's latest version only. Let them choose an earlier one, for a result checked before a newer version was saved. Agents can already link any version.
+- **Automatic erasing in the audit log.** Erasing an item from the trash records who did it. The hub also erases items after 30 days in the trash and records nothing, so an item's last entry says only that it was moved to the trash.
 
 ## Integrations
 

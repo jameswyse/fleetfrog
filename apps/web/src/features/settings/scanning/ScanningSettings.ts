@@ -5,12 +5,12 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
+import { SaveStatus } from "#/ui/SaveState.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
-import { SaveStatus } from "../SaveState.ts";
-import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { Name, CurrentPolling, IntervalsState, SavePolling } from "./Polling.ts";
 
 type Field = {

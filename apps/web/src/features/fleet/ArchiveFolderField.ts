@@ -3,12 +3,11 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { SaveState } from "../settings/SaveState.ts";
-import { afterReport, latest } from "../settings/submittedValues.ts";
 import {
   canCreate,
   saveFolder,
@@ -17,6 +16,7 @@ import {
   FolderCreation,
   Creation,
 } from "./CreateFolder.ts";
+import { afterReport, latest } from "./submittedValues.ts";
 
 function folderProblem(folder: string, machine: Machine) {
   const check = checkArchiveFolder({

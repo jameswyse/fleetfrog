@@ -9,13 +9,13 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { CollectedSessions, collectedText } from "./collectedText.ts";
 import { CollectionSwitch, collectionSwitchId } from "./CollectionSwitch.ts";
 

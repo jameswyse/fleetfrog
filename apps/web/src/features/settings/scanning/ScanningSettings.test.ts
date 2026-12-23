@@ -5,12 +5,12 @@ import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { defaultPollingSettings as polling } from "@fleetfrog/protocol/domain/polling";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, live, controlledHub, unconfirmed } from "../../fleet/testFleet.ts";
-import { SaveState } from "../SaveState.ts";
 import { pollingLayer, SavePolling } from "./Polling.ts";
 import { IntervalMessage, Intervals, ScanningSettings } from "./ScanningSettings.ts";
 

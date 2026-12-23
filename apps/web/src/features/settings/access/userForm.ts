@@ -59,24 +59,6 @@ export function validateFields(
   });
 }
 
-export function checkFields(
-  form: HTMLFormElement,
-  fields: ReadonlyArray<Field>,
-  options: { readonly passwordOptional: boolean } = { passwordOptional: false },
-): ReadonlyArray<FieldError> {
-  const values = new FormData(form);
-
-  const errors = validateFields(values, fields, options);
-
-  const input = errors[0] === undefined ? null : form.elements.namedItem(errors[0].field);
-
-  if (input instanceof HTMLInputElement) {
-    input.focus();
-  }
-
-  return errors;
-}
-
 export function messageFor<Name extends string>(
   errors: ReadonlyArray<{ readonly field: Name; readonly message: string }>,
   field: NoInfer<Name>,

@@ -201,7 +201,8 @@ function roleField<M>(h: Html.H<M>, role: Role, reason: string | null) {
       .attr("id", "user-role-note")
       .class("text-sm text-ink-muted")
       .children(
-        reason ?? "Users can't use the repos trash, the archive, cleanup actions or Settings.",
+        reason ??
+          "Only admins can open Fleet, manage users and hub settings, see every audit log entry, use the archive or repos trash, and discard or delete work in repos.",
       ),
   );
 }

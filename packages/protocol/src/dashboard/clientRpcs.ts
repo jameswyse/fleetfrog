@@ -338,10 +338,6 @@ export const HistoryRpcs = RpcGroup.make(
     success: PurgeReceipt,
     error: Conflict,
   }),
-  Rpc.make("Receipts", {
-    payload: {},
-    success: Schema.Array(PurgeReceipt),
-  }),
   Rpc.make("PurgeCount", {
     payload: {},
     success: Count,

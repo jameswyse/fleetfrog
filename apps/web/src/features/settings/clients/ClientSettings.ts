@@ -26,7 +26,7 @@ const Message = UiSchema.TaggedEnum({
 const args = { owner: Schema.String, revision: Schema.Int };
 const options = { staleTime: "Infinity", idleTimeToLive: 0, error: ClientError } as const;
 
-export class ClientProjects extends Query.Service<ClientProjects>()("Clients/projects", {
+class ClientProjects extends Query.Service<ClientProjects>()("Clients/projects", {
   ...options,
   args,
   success: ProjectSnapshot,
@@ -36,7 +36,7 @@ export class ClientProjects extends Query.Service<ClientProjects>()("Clients/pro
   );
 }
 
-export class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
+class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
   ...options,
   staleTime: 0,
   args,
