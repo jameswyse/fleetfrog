@@ -13,6 +13,7 @@ import { RpcClient } from "effect/rpc";
 
 import { HubCommand, heartbeatSeconds, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 import { ActionOutcome, ActionUpdate } from "@fleetfrog/protocol/domain/action";
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { createFolder, inspect, planAction } from "./demoActions.ts";
 import { sampleLimits } from "./demoLimits.ts";
@@ -31,6 +32,7 @@ type AgentClient = RpcClient.RpcClient<RpcGroup.Rpcs<typeof AgentRpcs>>;
 const isHubCommand = Schema.is(HubCommand);
 
 const capabilities: AgentCapabilities = {
+  historyTools: HistoryTool.literals,
   allowedTiers: ["git", "cleanup", "sessions"],
   policyReadable: true,
   updatesItself: false,

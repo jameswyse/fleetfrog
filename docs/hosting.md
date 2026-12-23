@@ -132,7 +132,7 @@ Stop client writes first. Use the same checkout and lockfile as the installation
 pnpm exec bash tools/hosting/host.sh backup "$PRIVATE/backup"
 ```
 
-Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex and Claude Code history. Older backups can still contain conversations you purge later.
+Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex, Claude Code and DeepSeek Harness history. Older backups can still contain conversations you purge later.
 
 The backup leaves out the Library's files. Back up `fleetfrog-library`, or the folder you chose, while the applications are stopped. Copy the whole folder, including the hidden files at the top. Take both backups together, so the files match the database.
 
@@ -166,7 +166,7 @@ Expect three services at `1/1` with no published ports. Verify the project and a
 
 If you are recovering a backup, leave both ports blocked and return to the recovery procedure after the private checks. For a normal upgrade, [publish on the private network](#publish-only-on-the-private-network), reload the dashboard and update clients.
 
-An updated agent collects every Codex and Claude Code session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. It also asks the `claude` and `codex` programs on the machine how much of their plan limits are used. Before you update any agent:
+An updated agent collects every Codex, Claude Code and DeepSeek Harness session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. It also asks the `claude` and `codex` programs on the machine how much of their plan limits are used. Before you update any agent:
 
 - Check who can read your history. Existing clients keep their project and history permissions. Review them in **Settings › Clients**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
 - Choose the machines whose sessions should stay off the hub. The next section explains how to turn collection off before their agents connect.
@@ -183,7 +183,7 @@ Keep the existing pairing. In the original account, check `fleetfrog status` wit
 
 For a release, use the install command from **Fleet › Add machine**. The installer replaces the binary without restarting services. If another hub uses the same binary, set a separate destination first, such as `export FLEETFROG_INSTALL_DIR="$HOME/.local/share/fleetfrog/work/bin"`. For a source build, build the agent from the same checkout as the hub. Use the new executable's full path for the following commands.
 
-To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected. To turn off only Codex or Claude Code on a machine, an admin can untick it in **Settings › Sessions** before you update the agent.
+To keep a machine's sessions off the hub, run `fleetfrog deny sessions` with the new executable before you restart its service, in the same account and with the same `FLEETFROG_INSTANCE` and `FLEETFROG_CONFIG_DIR`. Denying it later keeps the sessions already collected. To turn off one tool on a machine, an admin can untick it in **Settings › Sessions** before you update the agent.
 
 - For a custom configuration directory, preserve the service definition and environment. Point the original supervisor at the new binary and restart it, or use `fleetfrog run` in the original environment.
 - For a standard service, run `fleetfrog service install` with the instance name set for a named service or unset for the default service.

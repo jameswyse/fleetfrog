@@ -60,6 +60,7 @@ fn read_capabilities() -> AgentCapabilities {
     let policy = load_policy();
 
     AgentCapabilities {
+        history_tools: HistoryTool::ALL.to_vec(),
         policy_readable: policy.is_ok(),
         allowed_tiers: policy
             .map(|policy| policy.allowed_tiers)

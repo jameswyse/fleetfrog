@@ -469,9 +469,9 @@ test(
 
       yield* sql`insert into users(id,email,display_name,role,created_at)
         values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
-      yield* sql`insert into history_sessions(owner,session,machine,project,events,target,chain,claude_session)
-        values (${owner},${randomUUID()},${machine},${project},1,1,'one',${randomUUID()}),
-          (${owner},${randomUUID()},${randomUUID()},null,1,1,'two',${randomUUID()})`;
+      yield* sql`insert into history_sessions(owner,session,machine,project,events,target,chain,source_tool,source_session)
+        values (${owner},${randomUUID()},${machine},${project},1,1,'one','claude-code',${randomUUID()}),
+          (${owner},${randomUUID()},${randomUUID()},null,1,1,'two','claude-code',${randomUUID()})`;
 
       const waiting = (filters: UsageFilters) =>
         readUsage({ owner, projects: "all" }, { ...usageRead, ...filters }).pipe(
@@ -773,7 +773,7 @@ test(
 
         const change = ({ session }: typeof original) =>
           sql`update history_sessions set machine=machine
-            where owner=${owner} and claude_session=${session} returning session`;
+            where owner=${owner} and source_session=${session} returning session`;
 
         yield* overlapWrites(
           Effect.andThen(lockHistory(owner), change(original)),
@@ -882,6 +882,98 @@ test(
       const logger = Logger.layer([Logger.map(Logger.formatJson, (entry) => logs.push(entry))]);
       yield* usageCounter.countStale.pipe(Effect.provide(logger));
       assert(logs.some((entry) => entry.includes(key.session) && entry.includes("SchemaError")));
+    }),
+  ),
+);
+
+test(
+  "DeepSeek counts each message once and prices cached input separately at the Fireworks rate",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const model = "accounts/fireworks/models/deepseek-v4p1-flash-1214";
+
+      const report = line({
+        ...common,
+        at: "2026-06-03T10:00:00Z",
+        kind: "usage",
+        model,
+        request: null,
+        last: null,
+        total: null,
+        response: {
+          message: "one",
+          uncached: 1_000_000,
+          cached: 2_000_000,
+          cacheWrite: 250_000,
+          output: 100_000,
+          reasoning: null,
+        },
+      });
+
+      const { groups } = yield* costs([report, report], "deepseek");
+      assert.match(groups, [
+        {
+          id: model,
+          input: 1_000_000,
+          cacheRead: 2_000_000,
+          cacheWrite: 250_000,
+          unpriced: 250_000,
+          output: 100_000,
+          reasoning: null,
+        },
+      ]);
+      assert.equal(cents(groups[0]?.cost), 0.216);
+    }),
+  ),
+);
+
+test(
+  "a priced DeepSeek session with unreported subagent usage has only a partial cost",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { key, position, machineId, history, reader, usageCounter } = yield* setup;
+      const parent = NativeSessionId.make(randomUUID());
+
+      for (const session of [parent, NativeSessionId.make(randomUUID())]) {
+        const own = session === parent;
+
+        const report = line({
+          ...common,
+          kind: "usage",
+          model: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+          at: "2026-06-03T10:00:00Z",
+          request: null,
+          last: null,
+          total: null,
+          response: {
+            message: session,
+            uncached: own ? 1_000_000 : null,
+            output: own ? 0 : null,
+            cached: null,
+            cacheWrite: null,
+            reasoning: null,
+          },
+        });
+
+        const saved = yield* history.append(machineId, {
+          ...key,
+          tool: "deepseek",
+          session,
+          origin: { ...origin, parent: own ? null : parent },
+          position,
+          target: 2,
+          pieces: [header, report],
+        });
+
+        assert.equal(saved._tag, "Position");
+      }
+
+      yield* usageCounter.countStale;
+      const session = hubSessionId("deepseek", { session: parent, subagent: null });
+      assert.match(yield* reader.client("Outline", { session }), {
+        tokens: { known: 1_000_000, complete: true },
+        cost: { known: 0.15, complete: false },
+      });
     }),
   ),
 );

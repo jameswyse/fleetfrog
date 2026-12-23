@@ -1,6 +1,7 @@
 mod claude;
 mod codex;
 mod content;
+mod deepseek;
 #[cfg(test)]
 mod event_examples;
 mod origin;

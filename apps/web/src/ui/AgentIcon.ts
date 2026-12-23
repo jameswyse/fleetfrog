@@ -4,6 +4,37 @@ import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 const spokes = ["0", "30", "60", "90", "120", "150"];
 
+function mark<M>(h: Html.H<M>, agent: HistoryTool) {
+  switch (agent) {
+    case "claude-code":
+      return spokes.map((angle) =>
+        h.path.key(angle).attrs({ d: "M12 2v20", transform: `rotate(${angle} 12 12)` }),
+      );
+    case "codex":
+      return [
+        h.path.key("frame").attr("d", "m12 2 9 5v10l-9 5-9-5V7z"),
+        h.path.key("prompt").attr("d", "m7 10 3 2-3 2m6 0h4"),
+      ];
+    case "deepseek":
+      return [
+        h.path
+          .key("whale")
+          .attr(
+            "d",
+            "M2 13c0-3 2-5 5-5 4 0 5 5 9 5 2 0 3-2 3-4-2 0-4-2-4-5 2 0 4 1 5 3l3-2c0 3-1 4-2 5 0 6-4 10-10 10-5 0-9-3-9-7Z",
+          ),
+        h.path.key("eye").attr("d", "M6.5 12.5h.1"),
+        h.path.key("fin").attr("d", "m10 15 3 2"),
+      ];
+
+    default: {
+      const _exhaustive: never = agent;
+
+      return _exhaustive;
+    }
+  }
+}
+
 export function AgentIcon<M>(h: Html.H<M>, agent: HistoryTool, className = "") {
   return h.svg
     .class("size-4 shrink-0 " + className)
@@ -16,14 +47,5 @@ export function AgentIcon<M>(h: Html.H<M>, agent: HistoryTool, className = "") {
       "stroke-linejoin": "round",
       "aria-hidden": "true",
     })
-    .children(
-      agent === "claude-code"
-        ? spokes.map((angle) =>
-            h.path.key(angle).attrs({ d: "M12 2v20", transform: `rotate(${angle} 12 12)` }),
-          )
-        : [
-            h.path.key("frame").attr("d", "m12 2 9 5v10l-9 5-9-5V7z"),
-            h.path.key("prompt").attr("d", "m7 10 3 2-3 2m6 0h4"),
-          ],
-    );
+    .children(mark(h, agent));
 }

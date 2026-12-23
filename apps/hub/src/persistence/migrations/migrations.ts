@@ -29,7 +29,8 @@ import { sessionIndexes } from "./0028_sessionIndexes.ts";
 import { sessionExcerpts } from "./0029_sessionExcerpts.ts";
 import { claudeCollection } from "./0030_claudeCollection.ts";
 import { projectRecords } from "./0031_projectRecords.ts";
-import { library } from "./0032_library.ts";
+import { sessionTools } from "./0032_sessionTools.ts";
+import { library } from "./0034_library.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -63,5 +64,6 @@ export const migrations = {
   "0029_sessionExcerpts": sessionExcerpts,
   "0030_claudeCollection": claudeCollection,
   "0031_projectRecords": projectRecords,
-  "0032_library": library,
+  "0032_sessionTools": sessionTools,
+  "0034_library": library,
 };

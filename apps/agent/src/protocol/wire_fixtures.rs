@@ -197,6 +197,8 @@ fn rust_variants_have_examples() {
         assert!(strings_at(payload, "info.platform").contains(platform()));
     }
     let connect = &MESSAGES["Connect"].payload;
+    covered::<HistoryTool>(&[json!({"tools":HistoryTool::ALL})], "tools");
+    covered::<HistoryTool>(connect, "capabilities.historyTools");
     covered::<Tier>(connect, "capabilities.allowedTiers");
 
     let reports = &MESSAGES["Report"].payload;

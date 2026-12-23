@@ -99,6 +99,7 @@ test(
       assert.match((yield* machines.find(machineId)).sessionCollection, [
         { tool: "codex", enabled: false },
         { tool: "claude-code", enabled: true },
+        { tool: "deepseek", enabled: true },
       ]);
 
       yield* machines.setSessionCollection({ ...codex, enabled: true });
