@@ -11,14 +11,19 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { defaultUsageView, usageColumns } from "@fleetfrog/protocol/domain/preferences";
+import {
+  defaultUsageColumns,
+  defaultUsageView,
+  usageColumns,
+} from "@fleetfrog/protocol/domain/preferences";
 import { totalTokens, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { formatDate } from "../sessions/sessionDates.ts";
 import { SaveState } from "../settings/SaveState.ts";
+import { AmountFigure } from "./AmountFigure.ts";
+import { FigureNotes } from "./FigureNotes.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
@@ -29,8 +34,8 @@ import {
   UsageAgentIcon,
   amountText,
   countingText,
+  describeCoverage,
   describeDays,
-  describeUnpriced,
   shortMoney,
   percent,
   shareText,
@@ -43,6 +48,7 @@ import {
   defaultGrouping,
   defaultMeasure,
   defaultRange,
+  filterNames,
   groupingAfter,
   isSameScope,
   UsageMeasure,
@@ -57,8 +63,8 @@ import type { UsageScope } from "./usageView.ts";
 
 const UsageRoute = AppRoute.subset(["Usage"]);
 type UsageRoute = typeof UsageRoute.Type;
-const OpenMenu = Schema.Literals(["filter", "view"]);
-const FilterName = Schema.Literals(["project", "machine", "model", "agent"]);
+const OpenMenu = Schema.Literals(["filter", "view", "figures"]);
+const FilterName = Schema.Literals(filterNames);
 const GroupId = Schema.NullOr(Schema.String);
 
 const Message = UiSchema.TaggedEnum({
@@ -265,7 +271,7 @@ export const UsageView = Html.component({
     const snapshot = AsyncResult.isSuccess(projects) ? projects.value : null;
     const names = { snapshot, fleet: currentFleet(h.queries.fleet) };
 
-    const { columns } = AsyncResult.isSuccess(preferences)
+    const { columns = defaultUsageColumns } = AsyncResult.isSuccess(preferences)
       ? preferences.value.usage
       : defaultUsageView;
 
@@ -350,17 +356,9 @@ export const UsageView = Html.component({
       period.by === "day" ? period.from !== period.to : filters[period.by] === undefined;
 
     const coverage =
-      claudeUsageMayBeIncompleteBefore !== null &&
-      h.p
-        .class("text-[0.8125rem] text-ink-muted")
-        .children(
-          `Claude Code usage before ${formatDate(claudeUsageMayBeIncompleteBefore)} may be incomplete. By default, Claude Code deletes sessions after 30 days of inactivity. FleetFrog keeps what it collects.`,
-        );
+      claudeUsageMayBeIncompleteBefore && describeCoverage(claudeUsageMayBeIncompleteBefore);
 
-    const counting = h.p
-      .attr("role", "status")
-      .class("text-[0.8125rem] text-ink-muted empty:hidden")
-      .children(uncounted > 0 && countingText(uncounted));
+    const counting = uncounted > 0 ? countingText(uncounted) : null;
 
     const report = h.div
       .attr("aria-busy", replacing ? "true" : undefined)
@@ -376,17 +374,20 @@ export const UsageView = Html.component({
               h.h2
                 .class("text-lg font-semibold")
                 .children(filtering ? "No usage matches these filters" : "No usage in this period"),
-              coverage ||
-                h.p
-                  .class("text-ink-muted")
-                  .children(
-                    filtering
+              h.p
+                .class("text-ink-muted")
+                .children(
+                  coverage ??
+                    (filtering
                       ? `Nothing was recorded for ${describeDays(period)}.`
-                      : "Tokens appear here once FleetFrog collects a session that reports usage.",
-                  ),
+                      : "Tokens appear here once FleetFrog collects a session that reports usage."),
+                ),
               filtering &&
                 Button(h, { onPress: Message.ClearedFilters() }).children("Clear filters"),
-              counting,
+              h.p
+                .attr("role", "status")
+                .class("text-[0.8125rem] text-ink-muted empty:hidden")
+                .children(counting),
             ),
         ),
       );
@@ -414,7 +415,7 @@ export const UsageView = Html.component({
                           .attrs({
                             type: "button",
                             "aria-pressed": option === measure ? "true" : "false",
-                            title: amountText(option, amountOf(option, total), "whole"),
+                            title: amountText(option, amountOf(option, total)),
                           })
                           .disabled(option === "cost" && total.cost === null)
                           .on("click", Message.Measured({ measure: option }))
@@ -427,18 +428,22 @@ export const UsageView = Html.component({
                               .children(option === "cost" ? "Estimated cost" : "Tokens"),
                             h.span
                               .class("text-2xl font-semibold tracking-tight tabular-nums")
-                              .children(amountText(option, amountOf(option, total), "compact")),
+                              .children(
+                                AmountFigure(h, {
+                                  measure: option,
+                                  amount: amountOf(option, total),
+                                }),
+                              ),
                           ),
                       ),
                     ),
-                  h.p
-                    .class("text-[0.8125rem] text-ink-muted")
-                    .children(
-                      "Cost is in US dollars at API list prices.",
-                      total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
-                    ),
-                  coverage,
-                  counting,
+                  FigureNotes(h, {
+                    unpriced: total.unpriced,
+                    coverage,
+                    counting,
+                    open: menu === "figures",
+                    onOpenChange: toggle("figures"),
+                  }),
                 ),
                 h.ul.class("grid gap-1").children(
                   agents.map((agent) =>
@@ -459,7 +464,7 @@ export const UsageView = Html.component({
                           ),
                         h.span
                           .class("font-semibold tabular-nums")
-                          .children(amountText(measure, amountOf(measure, agent), "compact")),
+                          .children(AmountFigure(h, { measure, amount: amountOf(measure, agent) })),
                         h.span
                           .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
                           .children(shareText(amountOf(measure, agent), all)),

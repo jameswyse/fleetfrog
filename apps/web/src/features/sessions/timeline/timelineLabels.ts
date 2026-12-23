@@ -1,6 +1,6 @@
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 
-import { compactNumber, describeCost, money } from "../../usage/usageLabels.ts";
+import { compactNumber, describeCost, minimumMoney, money } from "../../usage/usageLabels.ts";
 
 import type { PromptTotals, ReplyStep } from "@fleetfrog/protocol/domain/history";
 
@@ -75,11 +75,13 @@ export function describeStart({ start }: Pick<TimelineRow, "start">) {
 }
 
 function briefCost(cost: ReplyStep["cost"]) {
-  if (cost === null) {
-    return "Unknown";
+  if (cost === null || cost === "elsewhere") {
+    return { figure: cost === null ? "Unknown" : "Elsewhere", minimum: false };
   }
 
-  return cost === "elsewhere" ? "Elsewhere" : money(cost.known) + (cost.complete ? "" : "+");
+  const { known, complete } = cost;
+
+  return { figure: (complete ? money : minimumMoney)(known), minimum: !complete };
 }
 
 export function shortCost({ item }: TimelineRow) {
@@ -135,10 +137,15 @@ export function describeRow(row: TimelineRow) {
 }
 
 export function describePromptTotal({ duration, cost }: PromptTotals[number]) {
-  return [
-    duration === null ? "Time unknown" : formatShortDuration(duration),
-    ...(cost === null ? [] : [briefCost(cost)]),
-  ].join(" · ");
+  const time = duration === null ? "Time unknown" : formatShortDuration(duration);
+
+  if (cost === null) {
+    return time;
+  }
+
+  const { figure, minimum } = briefCost(cost);
+
+  return `${time} · ${figure}${minimum ? "+" : ""}`;
 }
 
 export function describeFailedTool(exitCode: number | null) {

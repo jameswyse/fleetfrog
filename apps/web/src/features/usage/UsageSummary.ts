@@ -10,10 +10,11 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
+import { AmountFigure } from "./AmountFigure.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { recentUsage } from "./recentCosts.ts";
 import { UsageChart } from "./UsageChart.ts";
-import { amountText, countingText, describeUnpriced, wholeNumber } from "./usageLabels.ts";
+import { countingText, describeUnpriced, plusMeaning, wholeNumber } from "./usageLabels.ts";
 import { amountOf, assignColors, UsagePeriod } from "./usageView.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -89,8 +90,8 @@ export const UsageSummary = Html.component({
       const measure = chartedMeasure(period);
 
       const figures = [
-        ["Estimated cost", amountText("cost", amountOf("cost", total), "compact")],
-        ["Tokens", amountText("tokens", amountOf("tokens", total), "compact")],
+        ["Estimated cost", AmountFigure(h, { measure: "cost", amount: amountOf("cost", total) })],
+        ["Tokens", AmountFigure(h, { measure: "tokens", amount: amountOf("tokens", total) })],
         ["Sessions", wholeNumber.format(total.sessions)],
       ] as const;
 
@@ -122,7 +123,7 @@ export const UsageSummary = Html.component({
                       .class("text-[0.8125rem] text-ink-muted")
                       .children(
                         "Cost is in US dollars at API list prices.",
-                        total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)}`,
+                        total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)} ${plusMeaning}`,
                         " ",
                         h.span.attr("role", "status").children(status ?? ""),
                       ),

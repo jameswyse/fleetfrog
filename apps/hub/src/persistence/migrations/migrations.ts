@@ -34,6 +34,7 @@ import { sessionLineage } from "./0033_sessionLineage.ts";
 import { library } from "./0034_library.ts";
 import { clientSignIns } from "./0035_clientSignIns.ts";
 import { recordedVersions } from "./0036_recordedVersions.ts";
+import { unchosenUsageColumns } from "./0038_unchosenUsageColumns.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -72,4 +73,5 @@ export const migrations = {
   "0034_library": library,
   "0035_clientSignIns": clientSignIns,
   "0036_recordedVersions": recordedVersions,
+  "0038_unchosenUsageColumns": unchosenUsageColumns,
 };

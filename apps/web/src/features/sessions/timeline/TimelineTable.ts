@@ -5,6 +5,7 @@ import { ChevronRight, CircleX } from "lucide";
 import { formatDuration, formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 
+import { MinimumFigure } from "../../usage/AmountFigure.ts";
 import { axisTicks } from "./axisTicks.ts";
 import { revealSelected } from "./revealSelected.ts";
 import {
@@ -212,7 +213,7 @@ export function timelineTable<M>({
         h.td
           .attr("role", "cell")
           .class("text-end whitespace-nowrap text-ink-muted tabular-nums")
-          .children(cost),
+          .children(cost?.minimum ? MinimumFigure(h, cost.figure) : cost?.figure),
       );
   };
 

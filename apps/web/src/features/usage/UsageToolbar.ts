@@ -4,18 +4,18 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
-import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { describeDays, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
-import { groupKey, UsageRange } from "./usageView.ts";
+import { filterNames, groupings, groupKey, UsageRange } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
-import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
+import type { UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
+import type { FilterName } from "./usageView.ts";
 
 const rangeLabels = {
   today: "Today",
@@ -24,21 +24,13 @@ const rangeLabels = {
   quarter: "Last 90 days",
 } satisfies Record<UsageRange, string>;
 
-export type FilterName = keyof UsageFilters;
 export type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
-
-const filterNames = [
-  "project",
-  "machine",
-  "model",
-  "agent",
-] as const satisfies ReadonlyArray<FilterName>;
 
 const everyLabel = {
   project: "All projects",
   machine: "All machines",
   model: "All models",
-  agent: "All agents",
+  agent: "All providers",
 } satisfies Record<FilterName, string>;
 
 const everything = "";
@@ -161,7 +153,7 @@ export function UsageToolbar<M>(
         .attrs({ role: "group", "aria-label": "Group by" })
         .class("flex gap-0.5 max-lg:hidden")
         .children(
-          UsageGrouping.literals.map((grouping) =>
+          groupings.map((grouping) =>
             h.button
               .key(grouping)
               .attrs({ type: "button", "aria-pressed": grouping === by ? "true" : "false" })
@@ -179,9 +171,9 @@ export function UsageToolbar<M>(
           .attr("aria-label", "Group by")
           .value(by)
           .on("change", ({ value }) =>
-            onGroup(UsageGrouping.literals.find((literal) => literal === value) ?? by),
+            onGroup(groupings.find((literal) => literal === value) ?? by),
           ),
-        children: UsageGrouping.literals.map((grouping) =>
+        children: groupings.map((grouping) =>
           h.option.key(grouping).attr("value", grouping).children(groupingLabels[grouping].label),
         ),
       }),
@@ -230,15 +222,19 @@ export function UsageToolbar<M>(
         .children(
           chips.map((name) => {
             const label = groupName(name, filters[name] ?? null, names);
+            const { label: kind, icon } = groupingLabels[name];
 
             return h.li.key(name).children(
               h.button
-                .attrs({ type: "button", "aria-label": `Remove ${name} filter, ${label}` })
+                .attrs({
+                  type: "button",
+                  "aria-label": `Remove ${kind.toLowerCase()} filter, ${label}`,
+                })
                 .on("click", onFilter(name, undefined))
                 .class(
                   "inline-flex min-h-8 items-center gap-2 rounded-md border border-accent/50 bg-accent-soft px-2.5 text-[0.8125rem] font-medium text-accent-text",
                 )
-                .children(Icon(h, groupingLabels[name].icon), label, Icon(h, X, "size-3.5")),
+                .children(Icon(h, icon), label, Icon(h, X, "size-3.5")),
             );
           }),
         ),
