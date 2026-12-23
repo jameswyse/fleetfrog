@@ -358,6 +358,18 @@ test(
         return JSON.stringify(result.content);
       });
 
+      const reference = yield* refusal("add-reference", {
+        projectId: randomUUID(),
+        linkId: randomUUID(),
+        commandId: randomUUID(),
+        label: "Board",
+        purpose: "",
+        target: { _tag: "JiraProject", site: "https://private.example.test", key: "SHOP" },
+      });
+
+      assert.match(reference, /target\.site: .*hostname/);
+      assert.notContains(reference, "private");
+
       const session = key.session.toUpperCase();
       const uppercase = yield* refusal("history-session", { session });
       assert.match(uppercase, /session: .*lowercase/);

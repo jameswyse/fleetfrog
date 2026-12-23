@@ -1,23 +1,42 @@
-import { Invalid } from "@fleetfrog/client-tools/clientFailure";
+import { invalid } from "@fleetfrog/client-tools/clientFailure";
 
 import type { CliError } from "effect/cli";
 
-function describe(error: CliError.CliError): readonly string[] {
+import type { Problem } from "@fleetfrog/client-tools/clientFailure";
+
+const general = (message: string): Problem => ({ argument: null, message });
+
+function expectation(expected: string) {
+  const plain = expected.replace(/^Schema validation failed: /u, "");
+
+  return plain.startsWith("Expected") ? plain : `Expected ${plain}`;
+}
+
+function problemsIn(error: CliError.CliError): readonly Problem[] {
   switch (error._tag) {
     case "ShowHelp":
-      return error.errors.flatMap(describe);
+      return error.errors.flatMap(problemsIn);
     case "InvalidValue":
-      return [`--${error.option}: ${error.expected.replace(/^Schema validation failed: /u, "")}`];
+      return [
+        {
+          argument: error.option,
+          message: error.value === "" ? "Needs a value" : expectation(error.expected),
+        },
+      ];
     case "MissingOption":
-      return [`--${error.option}: Required`];
-    case "UnrecognizedOption":
-      return [`${error.option}: Not a flag here`];
+      return [{ argument: error.option, message: "Required" }];
     case "MissingArgument":
-      return [`${error.argument}: Required`];
+      return [{ argument: error.argument, message: "Required" }];
+    case "UnrecognizedOption":
+      return [
+        general(
+          "This command doesn't have one of those flags. Run it with --help to list them. Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
+        ),
+      ];
     case "UnexpectedArgument":
-      return ["Give each value with a flag"];
+      return [general("Give each value with a flag")];
     case "UnknownSubcommand":
-      return ["That command doesn't exist. Run fleetfrog-cli --help to list them"];
+      return [general("That command doesn't exist. Run fleetfrog-cli --help to list them")];
     case "DuplicateOption":
     case "UserError":
     case "ValidationError":
@@ -31,8 +50,4 @@ function describe(error: CliError.CliError): readonly string[] {
   }
 }
 
-export function wrongFlags(error: CliError.CliError) {
-  const problems = describe(error);
-
-  return new Invalid(problems.length > 0 ? { problem: `${problems.join(". ")}.` } : {});
-}
+export const wrongFlags = (error: CliError.CliError) => invalid(problemsIn(error));

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
+import { isStorableText } from "./storableText.ts";
 
 export const HistoryTool = Schema.Literals(["codex", "claude-code", "deepseek", "grok-build"]);
 export type HistoryTool = typeof HistoryTool.Type;
@@ -27,7 +28,7 @@ export const SubagentId = identifier.pipe(Schema.brand("SubagentId"));
 export const Speed = Schema.Literals(["standard", "fast", "ultrafast"]);
 export type Speed = typeof Speed.Type;
 
-const text = Schema.String.check(Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")));
+const text = Schema.String.check(isStorableText);
 
 const Counts = Schema.Struct({
   input: Count,
@@ -125,10 +126,7 @@ const longEnough = Schema.String.check(
 
 export const isLongEnoughToSearch = Schema.is(longEnough);
 
-const phrase = longEnough.check(
-  Schema.isMaxLength(4096),
-  Schema.makeFilter((s) => s.isWellFormed() && !s.includes("\0")),
-);
+const phrase = longEnough.check(Schema.isMaxLength(4096), isStorableText);
 
 const instant = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),

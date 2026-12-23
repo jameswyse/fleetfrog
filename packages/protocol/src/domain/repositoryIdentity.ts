@@ -56,19 +56,24 @@ export function remoteKey(remote: string) {
   );
 }
 
-const hostAndPath = /^(?:remote:)?(?<address>[a-z0-9-]+(?:\.[a-z0-9-]+)+\/.+)$/iu;
+const listedKey = /^(?:remote|root):./u;
+const hostAndPath = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/./iu;
 
-function keyFromAddress(remote: string) {
-  const { address } = hostAndPath.exec(remote.trim())?.groups ?? {};
+function keyFromClue(clue: string) {
+  const remote = clue.trim();
 
-  return remoteKey(address === undefined ? remote : `https://${address}`);
+  if (listedKey.test(remote)) {
+    return Option.some(RepositoryKey.make(remote));
+  }
+
+  return remoteKey(hostAndPath.test(remote) ? `https://${remote}` : remote);
 }
 
 export const RepositoryKeyFromRemote = Schema.String.pipe(
   Schema.decodeTo(RepositoryKey, {
     decode: SchemaGetter.transformEffect((remote, options) =>
       Effect.fromOption(
-        keyFromAddress(remote),
+        keyFromClue(remote),
         () => new SchemaIssue.InvalidValue({ expected: remoteForms }, "[remote]", options),
       ),
     ),

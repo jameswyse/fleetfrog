@@ -1,4 +1,4 @@
-import { Schema, SchemaIssue } from "effect";
+import { Array, Schema, SchemaIssue } from "effect";
 
 import {
   Conflict,
@@ -19,9 +19,15 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
+const Problem = Schema.Struct({
+  argument: Schema.NullOr(Schema.String),
+  message: Schema.String,
+});
+export type Problem = typeof Problem.Type;
+
 export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: unique symbol }>()(
   "Invalid",
-  { problem: Schema.optionalKey(Schema.String) },
+  { problems: Schema.Array(Problem) },
 ) {}
 export class PlanLimitsDenied extends Schema.TaggedError<
   PlanLimitsDenied,
@@ -168,16 +174,21 @@ const problemsIn = SchemaIssue.makeFormatterStandardSchemaV1({
   },
 });
 
-export const invalidArguments = ({ issue }: Schema.SchemaError) =>
+export const invalid = (problems: readonly Problem[]) =>
   new Invalid({
-    problem: problemsIn(issue)
-      .issues.slice(0, mostProblems)
-      .map(({ path = [], message }) =>
-        path.length === 0 ? message : `${path.map(String).join(".")}: ${message}`,
-      )
-      .join(". ")
-      .concat("."),
+    problems: Array.dedupeWith(problems, (one, other) => one.argument === other.argument).slice(
+      0,
+      mostProblems,
+    ),
   });
+
+export const invalidArguments = ({ issue }: Schema.SchemaError) =>
+  invalid(
+    problemsIn(issue).issues.map(({ path = [], message }) => ({
+      argument: path.length === 0 ? null : path.map(String).join("."),
+      message,
+    })),
+  );
 
 export const internalError = {
   reason: "InternalError",
@@ -185,8 +196,18 @@ export const internalError = {
     "An internal error stopped the request. Check the hub and confirm any edit before retrying with the same IDs.",
 };
 
-function describe(error: Exclude<ClientFailure, Unconfirmed>) {
+type SpellArgument = (name: string) => string;
+
+function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgument) {
   const reason = error._tag === "Rejected" ? error.rejection : error;
+
+  if (reason._tag === "Invalid" && reason.problems.length > 0) {
+    const problems = reason.problems.map(({ argument, message }) =>
+      argument === null ? message : `${argument.replace(/^[^.]+/u, spell)}: ${message}`,
+    );
+
+    return { reason: reason._tag, message: `${problems.join(". ")}.` };
+  }
 
   if (reason._tag === "RevisionConflict") {
     const { expected, actual } = reason;
@@ -213,19 +234,19 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>) {
     reason: reason._tag,
     ...("path" in reason && { path: reason.path }),
     ...("limit" in reason && { limit: reason.limit }),
-    message: ("problem" in reason && reason.problem) || messages[reason._tag],
+    message: messages[reason._tag],
   };
 }
 
-export function clientFailure(error: ClientFailure) {
+export function clientFailure(error: ClientFailure, spell: SpellArgument = (name) => name) {
   if (error._tag !== "Unconfirmed") {
-    return describe(error);
+    return describe(error, spell);
   }
 
   const { retry, projectId, commandId, linkId } = error;
 
   return {
-    ...describe(retry),
+    ...describe(retry, spell),
     outcome: "Unknown",
     projectId,
     commandId,

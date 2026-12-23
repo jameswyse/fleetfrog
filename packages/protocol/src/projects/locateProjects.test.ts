@@ -131,6 +131,18 @@ test("a remote finds every project that links its repository, with all copies", 
   }
 });
 
+test("a repository key from list finds its project, whatever its host and path look like", () => {
+  const [project] = snapshot.projects;
+  assert(project);
+
+  for (const key of ["remote:nas/garden/tools", "remote:example.test/a#b", "root:4b825dc6"]) {
+    const linked = { ...project, links: [{ ...link, key }] };
+    assert.match(locate({ remote: key }, { ...snapshot, projects: [linked] }), [
+      { projectId: orchard, links: [{ key }] },
+    ]);
+  }
+});
+
 test("a Jira issue finds the projects that reference its Jira project", () => {
   for (const jira of ["SHOP-123", "shop-7", "SHOP"]) {
     assert.deepEqual(locate({ jira }), [

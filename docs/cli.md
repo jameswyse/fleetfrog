@@ -126,7 +126,7 @@ Narrow `history-sessions` by machine, agent, day or text to find an earlier sess
 fleetfrog-cli history-sessions --agent claude-code --from 2026-12-01 --to 2026-12-07 --text 'connector clearance'
 ```
 
-Each session has a `title` that says what it was asked to do, with its project, machine, folder and when it was last active. `link` opens it in the dashboard. When you search for text, `match` names the first event that contains it, and `link` opens the session there. Pass the match's `ordinal` to `history-session` as `--from` to read from it in the terminal. Add `--limit 1` to read only that event. A later event may correct it. To find every match in that session, search inside it.
+Each session has a `title` that says what it was asked to do, with its project, machine, folder and when it was last active. `link` opens it in the dashboard. When you search for text, `match` names the first event that contains it, and `link` opens the session there. Pass the match's `ordinal` to `history-session` as `--from` to read from it in the terminal. Add `--limit 1` to read only that event. The most it takes is 20. A later event may correct it. To find every match in that session, search inside it.
 
 ```bash
 read -r -p 'Session ID: ' session

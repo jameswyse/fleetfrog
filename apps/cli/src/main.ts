@@ -97,7 +97,9 @@ Command.make("fleetfrog-cli").pipe(
   Command.run({ version: packageJson.version, renderErrors: false }),
   Effect.tapError((error) =>
     Console.error(
-      JSON.stringify(clientFailure(CliError.isCliError(error) ? wrongFlags(error) : error)),
+      JSON.stringify(
+        clientFailure(CliError.isCliError(error) ? wrongFlags(error) : error, String.kebabCase),
+      ),
     ),
   ),
   Effect.tapDefect(() => Console.error(JSON.stringify(internalError))),
