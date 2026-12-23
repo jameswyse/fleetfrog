@@ -137,7 +137,7 @@ export function UsageTable<M>(
   const table = h.div
     .attrs({ tabindex: "0", role: "region", "aria-label": `Usage by ${label.toLowerCase()}` })
     .class(
-      "overflow-x-auto max-sm:scroll-ps-48 sm:max-lg:scroll-ps-64 rounded-xl border border-line bg-surface",
+      "overflow-x-auto max-sm:scroll-ps-48 sm:max-lg:scroll-ps-64 max-lg:scroll-pe-20 rounded-xl border border-line bg-surface",
     )
     .children(
       h.table.class("w-full text-sm").children(
