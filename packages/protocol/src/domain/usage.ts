@@ -12,17 +12,19 @@ export const UsageDay = CalendarDay.check(
   Schema.isPattern(/^2/u, { expected: "a day in the year 2000 or later" }),
 );
 
+export function resolvedTimeZone(name: string): string | undefined {
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: name }).resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
 const expectedTimeZone = { expected: "a time zone name such as Australia/Brisbane" };
 
 export const TimeZoneName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/, expectedTimeZone),
-  Schema.makeFilter((name) => {
-    try {
-      return Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
-    } catch {
-      return false;
-    }
-  }, expectedTimeZone),
+  Schema.makeFilter((name) => resolvedTimeZone(name) !== undefined, expectedTimeZone),
 );
 
 export const UsageFilters = Schema.Struct({
