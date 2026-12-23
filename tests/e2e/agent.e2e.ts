@@ -80,7 +80,7 @@ test("[agent] find a machine's configuration without changing it", async ({
 test("[agent] navigate to running activity", async ({ app, agent, screen }) => {
   await app.open("/repos");
   await agent.act(
-    "Open Activity and show the Running page to see whether any actions are still in progress.",
+    "Open the audit log in Settings and show its Running page to see whether any actions are still in progress.",
   );
   await expect(screen.getByRole("heading", { name: "Running", exact: true })).toBeVisible();
   await expect(screen.getByText("Nothing is running", { exact: true })).toBeVisible();

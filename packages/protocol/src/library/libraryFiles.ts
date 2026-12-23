@@ -19,10 +19,13 @@ export const FilePath = Schema.String.check(
   Schema.makeFilter(
     (path) =>
       path.isWellFormed() && bytes(path) <= maximumPathBytes && path.split("/").every(isFileName),
+    { expected: "a relative file path without . or .. segments" },
   ),
 );
 
-const Checksum = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u));
+const Checksum = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "a lowercase SHA-256 checksum" }),
+);
 
 export const FileToSave = Schema.Struct({
   path: FilePath,
@@ -47,7 +50,9 @@ function fitInOneFolder(files: readonly FileToSave[]) {
 
 export const FilesToSave = Schema.NonEmptyArray(FileToSave).check(
   Schema.isMaxLength(maximumFiles),
-  Schema.makeFilter(fitInOneFolder),
+  Schema.makeFilter(fitInOneFolder, {
+    expected: "different paths that can sit in one folder, ignoring upper and lower case",
+  }),
 );
 
 export const LibraryFile = Schema.Struct({

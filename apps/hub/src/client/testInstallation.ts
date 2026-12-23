@@ -2,20 +2,36 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
-import { Context, DateTime, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
+import { RpcTest } from "effect/rpc";
+import { SqlClient } from "effect/sql";
 import { assert } from "ubqtest";
 
 import { makeClient, clientPath, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import { activityPageSize, DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
@@ -31,6 +47,8 @@ import { UsageCounter } from "../usage/usageCounter.ts";
 import { ClientServer } from "./clientServer.ts";
 
 import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { ActivityFilter } from "@fleetfrog/protocol/domain/activity";
+import type { Role } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 export function execute(client: Client, { _tag, ...payload }: ProjectCommand) {
@@ -71,8 +89,8 @@ function* serveInstallation(store: typeof configuredStore) {
     HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(StoredServices.pipe(Layer.provideMerge(store))),
-      Layer.provide(database),
-      Layer.provide(testHubConfig({ dataDirectory, libraryDirectory, projects: "memory" })),
+      Layer.provideMerge(database),
+      Layer.provideMerge(testHubConfig({ dataDirectory, libraryDirectory, projects: "memory" })),
     ),
   );
 
@@ -80,16 +98,39 @@ function* serveInstallation(store: typeof configuredStore) {
   const users = Context.get(context, UserStore);
   const sessions = Context.get(context, DashboardSessions);
 
-  const signIn = Effect.fnUntraced(function* (name: string) {
+  const signIn = Effect.fnUntraced(function* (name: string, role: Role = "admin") {
     const user = yield* users.create({
       email: Email.make(`${name}@example.test`),
       displayName: name,
       passwordHash: null,
-      role: "admin",
+      role,
     });
 
     return `${sessions.cookie}=${yield* sessions.start(user.id)}`;
   });
+
+  const dashboards = yield* Layer.build(
+    Layer.merge(DashboardHandlers, DashboardAuthenticationLive),
+  ).pipe(Effect.provideContext(context));
+
+  const dashboard = yield* RpcTest.makeClient(DashboardRpcs).pipe(
+    Effect.provideContext(dashboards),
+  );
+
+  const readActivity = (
+    cookie: string,
+    {
+      filter,
+      limit = activityPageSize,
+      before,
+    }: { filter?: Partial<ActivityFilter>; limit?: number; before?: DateTime.Utc } = {},
+  ) =>
+    dashboard
+      .WatchActivity(
+        { filter: { ...everyActivity, ...filter }, limit, ...(before && { before }) },
+        { headers: { cookie } },
+      )
+      .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
   const post = (route: string, cookie: string, body: unknown, owner?: string) =>
     Effect.promise((signal) =>
@@ -172,9 +213,12 @@ function* serveInstallation(store: typeof configuredStore) {
   return {
     url,
     database,
+    sql: Context.get(context, SqlClient.SqlClient),
     grant,
     rpc,
     post,
+    dashboard,
+    readActivity,
     feed: Context.get(context, FleetFeed),
     signIn,
     users,

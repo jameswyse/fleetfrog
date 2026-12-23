@@ -11,6 +11,7 @@ import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { projectTitle } from "../projects/projectLabels.ts";
+import { formatDate } from "../sessions/sessionDates.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -25,7 +26,7 @@ export const groupingLabels = {
   project: { label: "Project", others: "Other projects", icon: FolderKanban },
   machine: { label: "Machine", others: "Other machines", icon: Monitor },
   model: { label: "Model", others: "Other models", icon: Box },
-  agent: { label: "Agent", others: "Other agents", icon: Bot },
+  agent: { label: "Provider", others: "Other providers", icon: Bot },
   day: { label: "Day", others: "Other days", icon: CalendarDays },
 } satisfies Record<UsageGrouping, { label: string; others: string; icon: IconNode }>;
 
@@ -56,8 +57,10 @@ const currency = {
   currencyDisplay: "narrowSymbol",
 } as const;
 
+const roundedDown = { ...currency, roundingMode: "floor" } as const;
+
 const dollars = new Intl.NumberFormat(undefined, currency);
-const fullDollars = new Intl.NumberFormat(undefined, { ...currency, roundingMode: "floor" });
+const fullDollars = new Intl.NumberFormat(undefined, roundedDown);
 
 const compactDollars = new Intl.NumberFormat(undefined, {
   ...currency,
@@ -68,16 +71,27 @@ const compactDollars = new Intl.NumberFormat(undefined, {
 
 const wholeDollars = new Intl.NumberFormat(undefined, { ...currency, maximumFractionDigits: 0 });
 
+const fullWholeDollars = new Intl.NumberFormat(undefined, {
+  ...roundedDown,
+  maximumFractionDigits: 0,
+});
+
+const shortensFrom = 1000;
+
 export function money(cost: number) {
   return cost > 0 && cost < 0.01 ? `<${dollars.format(0.01)}` : dollars.format(cost);
 }
 
 export function shortMoney(cost: number) {
-  return Math.abs(cost) >= 1000 ? wholeDollars.format(cost) : money(cost);
+  return Math.abs(cost) >= shortensFrom ? wholeDollars.format(cost) : money(cost);
 }
 
 export function leastMoney(cost: number) {
   return fullDollars.format(cost);
+}
+
+function shortLeastMoney(cost: number) {
+  return cost >= shortensFrom ? fullWholeDollars.format(cost) : leastMoney(cost);
 }
 
 export function describeCost(
@@ -90,18 +104,32 @@ export function describeCost(
 }
 
 export function describeUnpriced(tokens: number) {
-  return `Leaves out ${compactNumber.format(tokens)} tokens with no known price.`;
+  return `Cost leaves out ${compactNumber.format(tokens)} tokens with no known price.`;
+}
+
+export const plusMeaning = "Costs with a + are at least that much.";
+
+export function describeCoverage(before: string) {
+  return `Claude Code usage before ${formatDate(before)} may be incomplete. By default, Claude Code deletes sessions after 30 days of inactivity. FleetFrog keeps what it collects.`;
 }
 
 export function countingText(sessions: number) {
   return `Usage for ${plural(sessions, "session")} may be incomplete.`;
 }
 
-export function amountText(
-  measure: UsageMeasure,
-  { value, unpriced }: Amount,
-  size: "compact" | "whole",
-) {
+export function isMinimum({ value, unpriced }: Amount) {
+  return value > 0 && unpriced > 0;
+}
+
+export function explainUnpriced(cost: Amount) {
+  const leftOut = describeUnpriced(cost.unpriced);
+
+  return isMinimum(cost) ? `${leftOut} ${plusMeaning}` : leftOut;
+}
+
+export function amountFigure(measure: UsageMeasure, amount: Amount, size: "compact" | "whole") {
+  const { value, unpriced } = amount;
+
   if (measure === "tokens") {
     return (size === "compact" ? compactNumber : wholeNumber).format(value);
   }
@@ -110,7 +138,17 @@ export function amountText(
     return "Unpriced";
   }
 
-  return (size === "compact" ? shortMoney : money)(value) + (unpriced > 0 ? "+" : "");
+  if (isMinimum(amount)) {
+    return (size === "compact" ? shortLeastMoney : leastMoney)(value);
+  }
+
+  return (size === "compact" ? shortMoney : money)(value);
+}
+
+export function amountText(measure: UsageMeasure, amount: Amount) {
+  const figure = amountFigure(measure, amount, "whole");
+
+  return isMinimum(amount) ? `At least ${figure}` : figure;
 }
 
 export function axisText(measure: UsageMeasure, value: number) {
@@ -166,7 +204,7 @@ export interface UsageNames {
 const isAgent = Schema.is(HistoryTool);
 
 export function agentName(agent: string | null) {
-  return isAgent(agent) ? agentNames[agent] : (agent ?? "Unknown agent");
+  return isAgent(agent) ? agentNames[agent] : (agent ?? "Unknown provider");
 }
 
 export function UsageAgentIcon<M>(h: Html.H<M>, agent: string | null, size: string) {

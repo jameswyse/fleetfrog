@@ -1,25 +1,33 @@
-import { Context, DateTime, Duration, Effect, Layer, PubSub, Schedule, Stream } from "effect";
-import { SqlClient } from "effect/sql";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  PubSub,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 
-import { activityRetentionDays } from "@fleetfrog/protocol/domain/activity";
+import { ActivityPage, activityRetentionDays } from "@fleetfrog/protocol/domain/activity";
 
-import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { ActivityStore } from "./activityStore.ts";
+import { AuditLog } from "./auditLog.ts";
 
 import type { BatchNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type {
   ActivityFilter,
-  Actor,
-  ActivityPage,
   BatchDetail,
   BatchId,
-  HubEvent,
   RunsSnapshot,
 } from "@fleetfrog/protocol/domain/activity";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
+import type { ActivityReader } from "./activityStore.ts";
 
+const samePage = Schema.toEquivalence(ActivityPage);
 const settleTime = Duration.millis(150);
 const pruneInterval = Duration.hours(6);
 
@@ -27,11 +35,12 @@ export class ActivityFeed extends Context.Service<
   ActivityFeed,
   {
     readonly invalidate: Effect.Effect<void>;
-    readonly recordEvent: (event: HubEvent, by: Actor) => Effect.Effect<void, StorageError>;
     readonly watchRuns: Stream.Stream<RunsSnapshot, StorageError>;
     readonly watchActivity: (query: {
+      readonly reader: ActivityReader;
       readonly filter: ActivityFilter;
       readonly limit: number;
+      readonly before?: DateTime.Utc;
     }) => Stream.Stream<ActivityPage, StorageError>;
     readonly watchBatch: (
       batchId: BatchId,
@@ -40,13 +49,16 @@ export class ActivityFeed extends Context.Service<
 >()("fleetfrog/ActivityFeed") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
       const store = yield* ActivityStore;
+      const audit = yield* AuditLog;
       const invalidations = yield* PubSub.sliding<void>(1);
       const invalidate = PubSub.publish(invalidations, undefined).pipe(Effect.asVoid);
 
-      const onChange = <A, E>(read: Effect.Effect<A, E>) =>
-        Stream.merge(Stream.succeed(undefined), Stream.fromPubSub(invalidations)).pipe(
+      const runsChanged = Stream.fromPubSub(invalidations);
+      const activityChanged = Stream.merge(runsChanged, Stream.fromPubSub(audit.changes));
+
+      const onChange = <A, E>(changes: Stream.Stream<void>, read: Effect.Effect<A, E>) =>
+        Stream.merge(Stream.succeed(undefined), changes).pipe(
           Stream.debounce(settleTime),
           Stream.mapEffect(() => read),
         );
@@ -65,13 +77,8 @@ export class ActivityFeed extends Context.Service<
 
       return {
         invalidate,
-        recordEvent: Effect.fn(
-          "ActivityFeed.recordEvent",
-          diagnostic("renameStep"),
-        )((event, by) =>
-          store.recordEvent(event, by).pipe(Effect.andThen(sql.afterCommit(invalidate))),
-        ),
         watchRuns: onChange(
+          runsChanged,
           Effect.all({
             activeBatches: store.activeBatches,
             active: store.activeRuns,
@@ -79,9 +86,14 @@ export class ActivityFeed extends Context.Service<
           }),
         ),
         watchActivity: (query) =>
-          onChange(store.activity(query)).pipe(Stream.withSpan("ActivityFeed.watchActivity")),
+          onChange(activityChanged, store.activity(query)).pipe(
+            Stream.changesWith(samePage),
+            Stream.withSpan("ActivityFeed.watchActivity"),
+          ),
         watchBatch: (batchId) =>
-          onChange(store.batch(batchId)).pipe(Stream.withSpan("ActivityFeed.watchBatch")),
+          onChange(runsChanged, store.batch(batchId)).pipe(
+            Stream.withSpan("ActivityFeed.watchBatch"),
+          ),
       };
     }),
   );

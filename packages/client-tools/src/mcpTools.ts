@@ -1,4 +1,4 @@
-import { Cause, Effect, Layer, Predicate, Schema } from "effect";
+import { Cause, Effect, Layer, Predicate } from "effect";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { shownFilesKey } from "@fleetfrog/protocol/library/shownItem";
@@ -7,6 +7,7 @@ import { clientFailure, internalError, type ClientFailure } from "./clientFailur
 import { fileOperations } from "./libraryOperations.ts";
 import { operations } from "./operations.ts";
 import { itemPage, showOperations } from "./showLibraryItem.ts";
+import { inputJsonSchema, outputJsonSchema } from "./toolJsonSchemas.ts";
 
 import type { Connection } from "./operation.ts";
 
@@ -35,19 +36,11 @@ const tools = everyOperation.map((operation) => {
     help.push("Use a hostname for a Jira site and a slug for a Sentry organization.");
   }
 
-  if (name === "history-session") {
-    help.push(
-      "Pass from for the next page. For a long event, use its zero-based ordinal as from and a character offset. Length is the full character count.",
-    );
-  }
-
   return new McpSchema.Tool({
     name,
     description: [description, ...help].join(" "),
-    inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)({
-      ...Schema.toJsonSchemaDocument(schema).schema,
-      additionalProperties: false,
-    }),
+    inputSchema: inputJsonSchema(schema),
+    ...("output" in operation && { outputSchema: outputJsonSchema(operation.output) }),
     annotations: McpSchema.ToolAnnotations.make({
       readOnlyHint,
       destructiveHint: !readOnlyHint && !additions.has(name),

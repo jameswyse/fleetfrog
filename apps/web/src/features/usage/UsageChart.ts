@@ -2,6 +2,7 @@ import { Mount } from "effect/ui";
 
 import { followPointer } from "#/ui/followPointer.ts";
 
+import { AmountFigure } from "./AmountFigure.ts";
 import {
   amountText,
   axisText,
@@ -151,7 +152,7 @@ export function UsageChart<M>(
 
   return h.figure
     .attr("aria-label", label)
-    .class("flex min-w-0 flex-col gap-3")
+    .class("flex min-h-84 min-w-0 flex-col gap-3")
     .children(
       h.figcaption
         .class("flex min-h-6 flex-wrap items-baseline gap-x-2.5 text-[0.9375rem]")
@@ -161,13 +162,16 @@ export function UsageChart<M>(
             .class("text-[0.8125rem] text-ink-muted tabular-nums")
             .children(
               slot
-                ? `${describeStart(slot.start)} · ${amountText(measure, slot.total, "whole")}`
+                ? [
+                    `${describeStart(slot.start)} · `,
+                    AmountFigure(h, { measure, amount: slot.total, size: "whole" }),
+                  ]
                 : describeDays(period),
             ),
         ),
       h.div
         .class(
-          "grid grid-cols-[max-content_minmax(0,1fr)] gap-x-2.5 gap-y-2 text-xs text-ink-muted tabular-nums",
+          "grid flex-1 grid-cols-[max-content_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] gap-x-2.5 gap-y-2 text-xs text-ink-muted tabular-nums",
         )
         .children(
           h.div
@@ -180,7 +184,7 @@ export function UsageChart<M>(
             ),
           h.div
             .class(
-              "relative h-40 touch-pan-y rounded-sm outline-offset-4 outline-accent has-[:focus-visible]:outline-2 sm:h-48",
+              "relative min-h-40 touch-pan-y rounded-sm outline-offset-4 outline-accent has-[:focus-visible]:outline-2",
             )
             .onMount(followPointer().pipe(Mount.map(onPoint)))
             .children(
@@ -216,7 +220,7 @@ export function UsageChart<M>(
                   "aria-valuetext":
                     described &&
                     [
-                      `${describeStart(described.start)}, ${amountText(measure, described.total, "whole")}${measure === "tokens" ? " tokens" : ""}`,
+                      `${describeStart(described.start)}, ${amountText(measure, described.total)}${measure === "tokens" ? " tokens" : ""}`,
                       ...(by === "day"
                         ? []
                         : series.flatMap((item, index) => {
@@ -224,7 +228,7 @@ export function UsageChart<M>(
 
                             return amount && amount.value + amount.unpriced > 0
                               ? [
-                                  `${seriesName(item, { by, names })} ${amountText(measure, amount, "whole")}`,
+                                  `${seriesName(item, { by, names })} ${amountText(measure, amount)}`,
                                 ]
                               : [];
                           })),
@@ -238,32 +242,32 @@ export function UsageChart<M>(
             ),
           timeAxis(h, slots),
         ),
-      h.div.class("min-h-23 md:min-h-17 lg:min-h-23 xl:min-h-11").children(
-        by !== "day" &&
-          h.ul
-            .attr(
-              "aria-label",
-              `${measureLabels[measure]}, ${slot ? describeStart(slot.start) : describeDays(period)}`,
-            )
-            .class(
-              "grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8125rem] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] sm:gap-x-6",
-            )
-            .children(
-              series.map((item, index) =>
-                h.li
-                  .key(item.color === null ? "rest" : String(item.color))
-                  .class("flex min-w-0 items-center gap-2")
-                  .children(
-                    h.span
-                      .attr("aria-hidden", "true")
-                      .class("size-2.5 shrink-0 rounded-xs " + seriesSwatch(item.color)),
-                    h.span.class("truncate").children(seriesName(item, { by, names })),
-                    h.span
-                      .class("ms-auto shrink-0 text-ink-muted tabular-nums")
-                      .children(amounts[index] && amountText(measure, amounts[index], "compact")),
-                  ),
-              ),
+      by !== "day" &&
+        h.ul
+          .attr(
+            "aria-label",
+            `${measureLabels[measure]}, ${slot ? describeStart(slot.start) : describeDays(period)}`,
+          )
+          .class(
+            "grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8125rem] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] sm:gap-x-6",
+          )
+          .children(
+            series.map((item, index) =>
+              h.li
+                .key(item.color === null ? "rest" : String(item.color))
+                .class("flex min-w-0 items-center gap-2")
+                .children(
+                  h.span
+                    .attr("aria-hidden", "true")
+                    .class("size-2.5 shrink-0 rounded-xs " + seriesSwatch(item.color)),
+                  h.span.class("truncate").children(seriesName(item, { by, names })),
+                  h.span
+                    .class("ms-auto shrink-0 text-ink-muted tabular-nums")
+                    .children(
+                      amounts[index] && AmountFigure(h, { measure, amount: amounts[index] }),
+                    ),
+                ),
             ),
-      ),
+          ),
     );
 }

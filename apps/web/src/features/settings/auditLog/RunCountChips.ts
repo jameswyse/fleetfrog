@@ -1,6 +1,6 @@
 import { Chip } from "#/ui/Chip.ts";
 
-import { countParts } from "../actions/actionCopy.ts";
+import { countParts } from "../../actions/actionCopy.ts";
 
 import type { Html } from "effect/ui/html";
 

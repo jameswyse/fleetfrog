@@ -15,7 +15,9 @@ export function linkedFolders(project: Project) {
 }
 
 const JiraKeyFromIssue = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*(?:-[0-9]+)?$/u),
+  Schema.isPattern(/^[A-Za-z][A-Za-z0-9_]*(?:-[0-9]+)?$/u, {
+    expected: "a Jira issue key, such as SHOP-123, or a Jira project key",
+  }),
 ).pipe(
   Schema.decodeTo(ReferenceTarget.cases.JiraProject.fields.key, {
     decode: SchemaGetter.transform((issue) => issue.replace(/-.*/u, "").toUpperCase()),

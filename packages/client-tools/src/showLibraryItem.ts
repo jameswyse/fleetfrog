@@ -8,12 +8,12 @@ import {
   showFilesTool,
   showTool,
   ShownFile,
-  type ShownFiles,
-  type ShownItem,
+  ShownFiles,
+  ShownItem,
 } from "@fleetfrog/protocol/library/shownItem";
 
 import { libraryLink, mostFilesListed } from "./libraryOperations.ts";
-import { answeringOperation, operation, requestResult } from "./operation.ts";
+import { answeringOperation, requestResult, typedOperation } from "./operation.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 
@@ -70,14 +70,16 @@ export const showOperations = [
           })),
         ),
     ),
+    output: ShownItem,
     ui: { resourceUri: page.resourceUri },
   },
   {
-    ...operation(
+    ...typedOperation(
       showFilesTool,
       [],
       "Only the page that library-show opens needs this. It returns a private address for the files the page shows. To get files yourself, call library-download.",
       LibraryRead.Item,
+      ShownFiles,
       (client, input, origin) =>
         openItem(client, input, origin).pipe(Effect.map(({ opened }) => opened)),
     ),

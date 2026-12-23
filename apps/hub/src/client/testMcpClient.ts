@@ -1,4 +1,5 @@
 import { NodeHttpClient } from "@effect/platform-node";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { Effect, Schema } from "effect";
 import { McpClient, McpProtocol, type McpSchema } from "effect/ai";
 import { assert } from "ubqtest";
@@ -6,6 +7,20 @@ import { assert } from "ubqtest";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 
 export const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+const validator = new AjvJsonSchemaValidator();
+
+function checkAnswer(tool: McpSchema.Tool, result: McpSchema.CallToolResult) {
+  if (result.isError) {
+    assert.equal(result.structuredContent, undefined);
+  } else if (tool.outputSchema) {
+    const { valid, errorMessage } = validator.getValidator(tool.outputSchema)(
+      result.structuredContent,
+    );
+
+    assert(valid, `${tool.name}: ${errorMessage}`);
+  }
+}
 
 export const connect = Effect.fnUntraced(function* (
   env: { readonly FLEETFROG_HUB_URL: string; readonly FLEETFROG_PROJECTS_TOKEN: string },
@@ -27,7 +42,9 @@ export const connect = Effect.fnUntraced(function* (
     const tool = tools.find((item) => item.name === name);
     assert(tool);
 
-    return client.callTool({ tool, arguments: args });
+    return client
+      .callTool({ tool, arguments: args })
+      .pipe(Effect.tap((result) => Effect.sync(() => checkAnswer(tool, result))));
   };
 
   return { tools, call, readResource: client.readResource };

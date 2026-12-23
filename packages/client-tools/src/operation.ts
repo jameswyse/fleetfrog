@@ -1,12 +1,11 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
-import { isLongEnoughToSearch } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 
 import {
-  Invalid,
+  invalidArguments,
   Rejected,
-  SearchTooShort,
   Unavailable,
   type ClientFailure,
   type LibraryRefusal,
@@ -35,6 +34,8 @@ export const dayFields = {
     UsageRead.fields.timeZone.pipe(Schema.decodeTo(Schema.TimeZoneNamedFromString)),
   ),
 };
+
+export const machineFilter = Schema.optionalKey(MachineId.check(Schema.isLowercased()));
 
 export interface Connection {
   readonly client: Client;
@@ -107,18 +108,11 @@ export const readNames = (client: Client) =>
         readonly project: string | null;
         readonly machine: string | null;
       }) => ({
-        project,
         projectName: (project && projectNames.get(project)) ?? null,
-        machine,
         machineName: (machine && machineNames.get(machine)) ?? null,
       });
     }),
   );
-
-const hasShortSearch = (args: unknown) =>
-  Predicate.hasProperty(args, "text") &&
-  Predicate.isString(args.text) &&
-  !isLongEnoughToSearch(args.text);
 
 export type NewId = "projectId" | "commandId" | "linkId" | "save";
 
@@ -139,13 +133,10 @@ export function answeringOperation<const Name extends string, A>(
     args: unknown,
     connection: Effect.Effect<Connection, E, R>,
   ) {
-    const input = yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
-      args,
-    ).pipe(
-      Effect.mapError(() =>
-        name.startsWith("history-") && hasShortSearch(args) ? new SearchTooShort() : new Invalid(),
-      ),
-    );
+    const input = yield* Schema.decodeUnknownEffect(schema, {
+      errors: "all",
+      onExcessProperty: "error",
+    })(args).pipe(Effect.mapError(invalidArguments));
 
     const { client, origin } = yield* connection;
 
@@ -165,3 +156,16 @@ export const operation = <const Name extends string, A>(
   answeringOperation(name, newIds, description, schema, (client, input, origin) =>
     handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
   );
+
+export const typedOperation = <const Name extends string, A, Answered>(
+  name: Name,
+  newIds: ReadonlyArray<keyof A & NewId>,
+  description: string,
+  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
+  output: Schema.Codec<unknown, Answered> & { readonly fields: Schema.Struct.Fields },
+  handle: (
+    client: Client,
+    input: A,
+    origin: string,
+  ) => Effect.Effect<NoInfer<Answered>, ClientFailure>,
+) => ({ ...operation(name, newIds, description, schema, handle), output });

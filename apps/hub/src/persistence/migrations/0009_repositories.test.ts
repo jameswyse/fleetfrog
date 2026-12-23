@@ -4,6 +4,7 @@ import { DateTime, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
@@ -154,7 +155,8 @@ test(
       const {
         entries: [entry, connection, change],
       } = yield* activity.activity({
-        filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
+        reader: { userId: null, role: "admin" },
+        filter: everyActivity,
         limit: 3,
       });
 
