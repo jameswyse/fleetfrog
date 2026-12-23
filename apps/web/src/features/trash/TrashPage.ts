@@ -1,7 +1,8 @@
 import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Html } from "effect/ui/html";
 
-import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 
@@ -19,19 +20,22 @@ export const TrashPage = Html.component({
   update: () => null,
   view: (h) => {
     const { owner, admin } = h.props;
-    const fleet = currentSnapshot(h.queries.fleet)?.fleet ?? null;
+    const hub = AsyncResult.isSuccess(h.queries.fleet) ? h.queries.fleet.value : null;
+    const fleet = hub?.snapshot?.fleet ?? null;
+    const connecting = fleet === null && (hub === null || hub.status === "Connecting");
 
     return SidebarPage(h, {
       title: "Trash",
       content: [
-        admin && fleet === null
+        admin && connecting
           ? waitingForHub(h)
           : h.div
               .class("mx-auto w-full max-w-4xl space-y-10")
               .children(
                 admin &&
-                  fleet !== null &&
-                  RepositoryTrash(h, { key: "repositories", props: { fleet } }),
+                  (fleet === null
+                    ? waitingForHub(h)
+                    : RepositoryTrash(h, { key: "repositories", props: { fleet } })),
                 owner !== null && LibraryTrash(h, { key: "library", props: { owner } }),
               ),
       ],

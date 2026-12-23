@@ -133,6 +133,8 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
   await expect(dialog).toContainText("1 linked worktree");
   await dialog.getByRole("button", { name: "Archive", exact: true }).click();
   await app.open("/repos");
+  await expect(screen.getByRole("table")).toBeVisible();
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await screen.getByRole("link", { name: /^Archived/ }).click();
   const entry = cleanupEntry(screen, "archive-project");
 

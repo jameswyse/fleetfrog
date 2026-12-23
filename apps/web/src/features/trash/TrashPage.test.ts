@@ -428,12 +428,13 @@ test(
 );
 
 test(
-  "restoring a Library item says so and leaves the repos trash as it was",
+  "emptying the repos trash leaves the Library's alone, and restoring from the Library leaves the repos one alone",
   testEffect(() =>
     Effect.gen(function* () {
       const library = yield* testLibraryHub();
-      yield* Ref.set(library.trashed, [{ item: itemId(1), version: null }]);
-      const { context } = yield* connectedFleet(trash);
+      const items = [{ item: itemId(1), version: null }];
+      yield* Ref.set(library.trashed, items);
+      const { context, next, write } = yield* connectedFleet(trash);
       const owner = yield* Layer.build(library.layer);
 
       const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
@@ -441,11 +442,55 @@ test(
       );
 
       yield* TestHost.settle.pipe(Effect.provide(context));
+      yield* play.click(button("Empty the repos trash"));
+      yield* play.click(Locator.inside(dialog, button("Delete permanently")));
+      const request = yield* next;
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.succeed({ batchId }),
+      });
+
+      yield* play.expect(dialog).toBeAbsent();
+      assert.deepEqual(yield* Ref.get(library.trashed), items);
       yield* play.click(HtmlLocator.role("button", { name: /^Restore .+/ }));
       yield* TestHost.settle.pipe(Effect.provide(context));
       assert.deepEqual(yield* Ref.get(library.trashed), []);
       yield* play.expect(Locator.text("Nothing from your Library is in the trash.")).toHaveCount(1);
       yield* play.expect(Locator.text(trashed.originalPath)).toHaveCount(1);
+    }),
+  ),
+);
+
+test(
+  "an admin who can't reach the fleet still gets their Library's trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      yield* Ref.set(library.trashed, [{ item: itemId(1), version: null }]);
+      const { hub } = yield* testDashboard;
+
+      const context = yield* Layer.build(
+        Layer.mergeAll(
+          Layer.mock(Hub, hub),
+          TestHost.layer(),
+          LiveFleet.toLayer(() => Stream.make({ status: "Reconnecting", snapshot: null })),
+          LiveRuns.toLayer(() => Stream.make(noRuns)),
+          library.layer,
+        ),
+      );
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      yield* play.expect(Locator.text("Waiting for the hub…")).toHaveCount(1);
+      yield* play.click(HtmlLocator.role("button", { name: /^Restore .+/ }));
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      assert.deepEqual(yield* Ref.get(library.trashed), []);
     }),
   ),
 );
