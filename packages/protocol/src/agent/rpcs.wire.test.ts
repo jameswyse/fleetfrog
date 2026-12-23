@@ -53,20 +53,25 @@ function checkVariants(
   path: string,
   schema: Schema.Codec<unknown, unknown>,
   examples: readonly unknown[],
+  excluded: readonly string[] = [],
 ) {
+  const everyFieldHasExamples = schema !== Event;
+
   function visit(field: string, ast: SchemaAST.AST, values: readonly unknown[]) {
     if (SchemaAST.isUnion(ast)) {
       const nullable = ast.types.length === 2 && ast.types.some(SchemaAST.isNull);
 
       for (const member of ast.types) {
-        if (SchemaAST.isNever(member)) {
+        const name = variantName(member);
+
+        if (SchemaAST.isNever(member) || excluded.includes(name)) {
           continue;
         }
 
         const matching = values.filter(Schema.is(Schema.make(member)));
-        const variant = field + " " + variantName(member);
+        const variant = field + " " + name;
 
-        if (!nullable || schema !== Event) {
+        if (!nullable || everyFieldHasExamples) {
           assert.greaterThan(matching.length, 0, "Missing " + variant);
         }
 
@@ -78,7 +83,13 @@ function checkVariants(
           Predicate.hasProperty(value, name) ? [value[name]] : [],
         );
 
-        visit(field + "." + String(name), type, fields);
+        const property = field + "." + String(name);
+
+        if (everyFieldHasExamples && values.length > 0) {
+          assert.greaterThan(fields.length, 0, "Missing " + property);
+        }
+
+        visit(property, type, fields);
       }
     } else if (SchemaAST.isArrays(ast)) {
       const arrays = values.filter((value) => Array.isArray(value));
@@ -160,21 +171,33 @@ test("the messages recorded from agents include every request", () => {
   assert.deepEqual([...sentByAgents.keys()].toSorted(), rpcs.map(([tag]) => tag).toSorted());
 });
 
+const notSentByAgents = [
+  "AgentOutdated",
+  "BranchExists",
+  "DefaultBranch",
+  "IgnoredFiles",
+  "Interrupted",
+  "MachineOffline",
+  "StashesChanged",
+  "UnreachableCommits",
+];
+
 for (const [tag, rpc] of rpcs) {
   test(`the hub reads ${tag} from agents already installed`, () => {
     const messages = sentByAgents.get(tag);
     assert(messages);
-    const strict = payloads.get(tag);
-    const schema = strict ?? rpc.payloadSchema;
+    const historyPayload = payloads.get(tag);
+    const schema = historyPayload ?? rpc.payloadSchema;
 
     const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema), {
-      onExcessProperty: strict ? "error" : "ignore",
+      onExcessProperty: historyPayload ? "error" : "ignore",
     });
 
     checkVariants(
       tag,
       schema,
       messages.map(({ payload }) => decode(payload)),
+      notSentByAgents,
     );
   });
 }
@@ -189,16 +212,23 @@ test("the hub reads session events from agents already installed", () => {
   });
 
   const events = batches
-    .flatMap(({ payload }) => decodeBatch(payload).pieces)
-    .map((piece) => decodeEvent(piece));
+    .flatMap(({ payload }) => decodeBatch(payload).pieces.join("").trimEnd().split("\n"))
+    .map((line) => decodeEvent(line));
 
   checkVariants("session event", Event, events);
 });
 
-test("agents already installed can read the command that updates them", () => {
-  const update = HubCommand.cases.Update.make({ version: "1.2.3" });
+test("agents already installed can read the version to update to", () => {
+  const version = "1.2.3";
+  const target = AgentRpcs.requests.get("TargetVersion");
+  assert(target);
 
-  assert.deepEqual(Schema.encodeSync(HubCommand)(update), { _tag: "Update", version: "1.2.3" });
+  assert.deepEqual(Schema.encodeSync(HubCommand)(HubCommand.cases.Update.make({ version })), {
+    _tag: "Update",
+    version,
+  });
+
+  assert.deepEqual(Schema.encodeUnknownSync(target.successSchema)({ version }), { version });
 });
 
 function requireFields(

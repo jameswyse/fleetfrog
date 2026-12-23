@@ -110,6 +110,8 @@ const capabilities = {
   refreshesLimits: true,
 };
 
+const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
+
 const configuration = {
   discoveryRoots: ["/fixture"],
   schedule: { statusSeconds: 10, discoverySeconds: 600, githubSeconds: 300 },
@@ -140,7 +142,10 @@ const Pair = rpc(
 );
 
 const Connect = {
-  ...rpc(machines.map((info) => ({ info, capabilities }))),
+  ...rpc([
+    ...machines.map((info) => ({ info, capabilities })),
+    { info: machines[0], capabilities: unreadablePolicy },
+  ]),
   stream,
 };
 
@@ -457,7 +462,7 @@ export const wireMessages = {
   Pair,
   Connect,
   Report,
-  Advertise: rpc([{ capabilities }]),
+  Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
   ReportAction,
   ReportFolder: rpc(
     [tag("Created"), tag("AlreadyThere"), tag("Failed", { message })].map((outcome) => ({
