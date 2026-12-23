@@ -3,13 +3,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::actions::archive::Folders;
-use crate::actions::git_actions::{pull_checkout, stash_changes, switch_branch};
+use crate::actions::git_actions::{discard_changes, pull_checkout, stash_changes, switch_branch};
 use crate::actions::{Context, trash, worktree};
 use crate::git::{CheckoutLocation, locate_checkout};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::output::ActionOutput;
 use crate::process::{Cancel, GitError};
-use crate::protocol::{ActionOutcome, ActionResult, SizedPath, SkipReason};
+use crate::protocol::{ActionOutcome, ActionResult, SizedPath, SkipReason, WorktreeInspection};
 use crate::test_support::{Sandbox, context, git, worktree_pair};
 
 fn paths(entries: &[SizedPath]) -> Vec<&str> {
@@ -34,6 +34,40 @@ async fn clone(home: &Sandbox, source: &CheckoutLocation) -> CheckoutLocation {
     locate_checkout(&path).await.unwrap()
 }
 
+async fn inspect(main: &CheckoutLocation, linked: &CheckoutLocation) -> WorktreeInspection {
+    inspect_worktree(
+        &main.path,
+        &main.common_directory,
+        &linked.path,
+        &Cancel::new(),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+}
+
+async fn remove(
+    home: &Sandbox,
+    main: &CheckoutLocation,
+    linked: &CheckoutLocation,
+    inspection: &WorktreeInspection,
+) -> ActionOutcome {
+    worktree::remove_worktree(
+        &Folders {
+            roots: vec![home.path("")],
+            archive_folder: None,
+        },
+        main,
+        &linked.path,
+        &inspection.fingerprint,
+        false,
+        None,
+        &context(),
+    )
+    .await
+    .unwrap()
+}
+
 #[tokio::test]
 async fn edits_hidden_from_git_status_are_listed_before_deletion() {
     let home = Sandbox::new();
@@ -56,15 +90,7 @@ async fn edits_hidden_from_git_status_are_listed_before_deletion() {
     fs::write(home.path("linked/skipped"), "local value").unwrap();
     fs::remove_file(home.path("linked/absent")).unwrap();
 
-    let worktree = inspect_worktree(
-        &main.path,
-        &main.common_directory,
-        &linked.path,
-        &Cancel::new(),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let worktree = inspect(&main, &linked).await;
 
     assert_eq!(paths(&worktree.ignored.items), ["assumed", "skipped"]);
 
@@ -86,29 +112,59 @@ async fn ignored_files_in_a_new_folder_are_listed_before_a_worktree_is_removed()
     fs::write(home.path("linked/service/index"), "new").unwrap();
     fs::write(home.path("linked/service/.env"), "secret").unwrap();
 
-    let inspect = async || {
-        inspect_worktree(
-            &main.path,
-            &main.common_directory,
-            &linked.path,
-            &Cancel::new(),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-    };
-    let inspection = inspect().await;
+    let inspection = inspect(&main, &linked).await;
 
     assert_eq!(paths(&inspection.ignored.items), ["service/.env"]);
 
-    fs::write(home.path("linked/service/.env.local"), "").unwrap();
     fs::rename(
         home.path("linked/service/.env"),
         home.path("linked/service/index"),
     )
     .unwrap();
 
-    assert_ne!(inspect().await.fingerprint, inspection.fingerprint);
+    assert_ne!(
+        inspect(&main, &linked).await.fingerprint,
+        inspection.fingerprint
+    );
+}
+
+#[tokio::test]
+async fn removing_a_worktree_stashes_changes_and_deletes_the_listed_files() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, ".gitignore", ".env\n").await;
+    commit_file(&linked.path, "config", "committed").await;
+    git(
+        &linked.path,
+        &["update-index", "--assume-unchanged", "config"],
+    )
+    .await;
+    fs::write(home.path("linked/config"), "local value").unwrap();
+    fs::create_dir(home.path("linked/service")).unwrap();
+    fs::write(home.path("linked/service/index"), "new").unwrap();
+    fs::write(home.path("linked/service/.env"), "secret").unwrap();
+
+    let inspection = inspect(&main, &linked).await;
+    let outcome = remove(&home, &main, &linked, &inspection).await;
+
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Succeeded {
+                result: ActionResult::WorktreeRemoved {
+                    stashed_files: 1,
+                    deleted_ignored: 2,
+                    ..
+                }
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        git(&main.path, &["show", "stash@{0}^3:service/index"]).await,
+        "new"
+    );
 }
 
 #[tokio::test]
@@ -180,24 +236,12 @@ async fn a_file_saved_while_a_deletion_is_checked_stops_it() {
         .await
         .unwrap();
 
-    fs::write(
-        home.path("clone/.git/info/attributes"),
-        "tracked filter=save\n",
-    )
-    .unwrap();
-    git(
+    run_on_read(
         &checkout.path,
-        &[
-            "config",
-            "filter.save.clean",
-            "if ps -o args= -p $PPID | grep -q -- --ignored; then echo work > saved; fi; cat",
-        ],
+        "tracked",
+        "if ps -o args= -p $PPID | grep -q -- --ignored; then echo work > saved; fi",
     )
     .await;
-    fs::File::open(home.path("clone/tracked"))
-        .unwrap()
-        .set_modified(std::time::UNIX_EPOCH)
-        .unwrap();
 
     let outcome = trash::delete_checkout(
         &checkout,
@@ -262,6 +306,31 @@ async fn pull_and_switch_keep_an_ignored_file_that_git_would_replace() {
     );
 }
 
+async fn pull_stopped_once_written(
+    checkout: &CheckoutLocation,
+    marker: &str,
+) -> Result<ActionOutcome, GitError> {
+    let cancel = Cancel::new();
+    let output = ActionOutput::new();
+    let context = Context {
+        cancel: &cancel,
+        output: &output,
+    };
+    let key = checkout.identity.key();
+    let (outcome, ()) = tokio::time::timeout(Duration::from_secs(60), async {
+        tokio::join!(pull_checkout(checkout, &key, &context), async {
+            while !Path::new(marker).exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            cancel.cancel();
+        })
+    })
+    .await
+    .unwrap();
+
+    outcome
+}
+
 #[tokio::test]
 async fn stopping_a_pull_lets_git_finish_writing_files() {
     let home = Sandbox::new();
@@ -284,19 +353,7 @@ async fn stopping_a_pull_lets_git_finish_writing_files() {
     )
     .await;
 
-    let cancel = Cancel::new();
-    let output = ActionOutput::new();
-    let context = Context {
-        cancel: &cancel,
-        output: &output,
-    };
-    let key = checkout.identity.key();
-    let (outcome, ()) = tokio::join!(pull_checkout(&checkout, &key, &context), async {
-        while !Path::new(&home.path("writing")).exists() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        cancel.cancel();
-    });
+    let outcome = pull_stopped_once_written(&checkout, &home.path("writing")).await;
 
     assert!(matches!(
         outcome,
@@ -401,33 +458,12 @@ async fn removing_a_worktree_needs_a_fresh_look_after_a_hidden_edit() {
 
     commit_file(&linked.path, "config", "committed").await;
 
-    let inspection = inspect_worktree(
-        &main.path,
-        &main.common_directory,
-        &linked.path,
-        &Cancel::new(),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let inspection = inspect(&main, &linked).await;
 
     git(&linked.path, &["update-index", "--skip-worktree", "config"]).await;
     fs::write(home.path("linked/config"), "local value").unwrap();
 
-    let outcome = worktree::remove_worktree(
-        &Folders {
-            roots: vec![home.path("")],
-            archive_folder: None,
-        },
-        &main,
-        &linked.path,
-        &inspection.fingerprint,
-        false,
-        None,
-        &context(),
-    )
-    .await
-    .unwrap();
+    let outcome = remove(&home, &main, &linked, &inspection).await;
 
     assert!(matches!(
         outcome,
@@ -438,5 +474,148 @@ async fn removing_a_worktree_needs_a_fresh_look_after_a_hidden_edit() {
     assert_eq!(
         fs::read_to_string(home.path("linked/config")).unwrap(),
         "local value"
+    );
+}
+
+/// Makes Git run `script` in the checkout whenever it reads the tracked file.
+async fn run_on_read(checkout: &str, tracked: &str, script: &str) {
+    let attributes = git(
+        checkout,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "info/attributes",
+        ],
+    )
+    .await;
+
+    fs::create_dir_all(Path::new(&attributes).parent().unwrap()).unwrap();
+    fs::write(attributes, format!("{tracked} filter=script\n")).unwrap();
+    git(
+        checkout,
+        &[
+            "config",
+            "filter.script.clean",
+            &format!("{script}; exec cat"),
+        ],
+    )
+    .await;
+    fs::File::open(Path::new(checkout).join(tracked))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+}
+
+#[tokio::test]
+async fn an_ignored_file_saved_while_a_worktree_is_removed_stops_it() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, ".gitignore", ".env\n").await;
+    commit_file(&linked.path, "tracked", "committed").await;
+    fs::write(home.path("linked/tracked"), "changed").unwrap();
+
+    let inspection = inspect(&main, &linked).await;
+
+    run_on_read(
+        &linked.path,
+        "tracked",
+        "if ps -o args= -p $PPID | grep -q update-index; then echo secret > .env; fi",
+    )
+    .await;
+
+    let outcome = remove(&home, &main, &linked, &inspection).await;
+
+    assert!(
+        matches!(outcome, ActionOutcome::Failed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(home.path("linked/.env")).unwrap(),
+        "secret\n"
+    );
+}
+
+#[tokio::test]
+async fn an_edit_a_stash_would_lose_stops_it() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+
+    commit_file(&main.path, "config", "committed").await;
+    commit_file(&main.path, "tracked", "committed").await;
+    git(&main.path, &["branch", "next"]).await;
+    git(
+        &main.path,
+        &["update-index", "--assume-unchanged", "config"],
+    )
+    .await;
+    fs::write(home.path("main/config"), "local value").unwrap();
+    fs::write(home.path("main/tracked"), "changed").unwrap();
+
+    for result in [
+        stash_changes(&main, &context()).await,
+        discard_changes(&main, &context()).await,
+        switch_branch(&main, "next", true, false, &context()).await,
+        switch_branch(&main, "next", false, true, &context()).await,
+    ] {
+        let Err(GitError::Failed(message)) = result else {
+            panic!("{result:?}");
+        };
+
+        assert!(message.contains("config"), "{message}");
+        assert_eq!(
+            fs::read_to_string(home.path("main/config")).unwrap(),
+            "local value"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_pull_stopped_before_it_merges_changes_nothing() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    commit_file(&source.path, "tracked", "committed").await;
+
+    let checkout = clone(&home, &source).await;
+
+    commit_file(&source.path, "new", "content").await;
+    run_on_read(
+        &checkout.path,
+        "tracked",
+        "if [ -e .git/FETCH_HEAD ]; then touch ../fetched; sleep 1; fi",
+    )
+    .await;
+
+    let outcome = pull_stopped_once_written(&checkout, &home.path("fetched")).await;
+
+    assert!(matches!(outcome, Err(GitError::Interrupted)), "{outcome:?}");
+    assert!(!Path::new(&home.path("clone/new")).exists());
+}
+
+#[tokio::test]
+async fn an_inspection_fails_when_a_remotes_tags_cannot_be_read() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    git(&checkout.path, &["tag", "local"]).await;
+    git(
+        &checkout.path,
+        &["remote", "add", "gone", &home.path("missing")],
+    )
+    .await;
+    git(
+        &checkout.path,
+        &["config", "remote.gone.skipFetchAll", "true"],
+    )
+    .await;
+
+    let inspection = inspect_checkout(&checkout, Fetch::Allowed, &Cancel::new()).await;
+
+    assert!(
+        matches!(inspection, Err(GitError::Failed(_))),
+        "{inspection:?}"
     );
 }

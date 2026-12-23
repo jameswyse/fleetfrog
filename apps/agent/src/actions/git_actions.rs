@@ -13,7 +13,9 @@ use crate::time::{Utc, stash_date};
 
 use super::Context;
 use super::detached::keep_detached_commits;
-use super::stashes::{stash_including_untracked, stash_tip, trash_new_stash};
+use super::stashes::{
+    check_stash_saves_every_edit, stash_including_untracked, stash_tip, trash_new_stash,
+};
 
 /// Why a pull would skip this checkout, or None when it can go ahead. A pull only fast-forwards,
 /// so the checkout must be on a branch with an upstream, with nothing to push and no changes to
@@ -161,6 +163,10 @@ pub async fn pull_checkout(
         return Ok(succeeded(ActionResult::UpToDate));
     }
 
+    if context.cancel.is_cancelled() {
+        return Err(GitError::Interrupted);
+    }
+
     let never_stopped = Cancel::new();
 
     // Git also refuses if the merge would overwrite an untracked or ignored file, or a change made
@@ -287,6 +293,8 @@ pub async fn switch_branch(
             stash_date(Utc::now())
         );
 
+        check_stash_saves_every_edit(&location.path).await?;
+
         let before = stash_tip(&location.path).await?;
 
         run_git_action(
@@ -344,6 +352,8 @@ pub async fn stash_changes(
         return Ok(skipped(reason));
     }
 
+    check_stash_saves_every_edit(&location.path).await?;
+
     let message = format!("Stashed from FleetFrog on {}", stash_date(Utc::now()));
     let before = stash_tip(&location.path).await?;
 
@@ -367,6 +377,8 @@ pub async fn discard_changes(
     if let Some(reason) = discard_blocker(&status) {
         return Ok(skipped(reason));
     }
+
+    check_stash_saves_every_edit(&location.path).await?;
 
     let message = format!("Discarded from FleetFrog on {}", stash_date(Utc::now()));
     let before = stash_tip(&location.path).await?;

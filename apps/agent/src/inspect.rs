@@ -75,7 +75,7 @@ pub enum Fetch {
 }
 
 /// The ignored files and folders, each folder once rather than everything inside it, split into
-/// caches and anything else.
+/// caches and anything else. The rest also holds tracked files whose edits Git was told to hide.
 async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
     let (status, hidden) = tokio::try_join!(
         run_git(
@@ -100,18 +100,62 @@ async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
     Ok(IgnoredEntries { caches, other })
 }
 
+/// What a worktree holds beyond its commit, apart from caches. Ignored files keep their own paths, so
+/// a stash that empties the folder around one doesn't change how it's listed.
+pub struct UncommittedFiles {
+    pub changed: Vec<String>,
+    pub ignored: Vec<String>,
+}
+
+pub async fn read_uncommitted_files(path: &str) -> Result<UncommittedFiles, CommandFailed> {
+    let status = run_git(
+        path,
+        &[
+            "status",
+            "--porcelain",
+            "--ignored=matching",
+            "--untracked-files=all",
+            "-z",
+        ],
+    )
+    .await?;
+    let (ignored, changed): (Vec<&str>, Vec<&str>) = status
+        .split_terminator('\0')
+        .partition(|entry| entry.starts_with("!! "));
+
+    Ok(UncommittedFiles {
+        changed: changed.into_iter().map(String::from).collect(),
+        ignored: ignored
+            .into_iter()
+            .filter(|entry| !is_cache(entry))
+            .map(String::from)
+            .collect(),
+    })
+}
+
 async fn tracked_files_hidden_from_status(path: &str) -> Result<Vec<String>, CommandFailed> {
+    tracked_files_tagged(path, |tag| tag == "S" || is_assumed_unchanged(tag)).await
+}
+
+/// Tracked files whose edits `git stash` would reset without saving them.
+pub async fn tracked_files_a_stash_loses(path: &str) -> Result<Vec<String>, CommandFailed> {
+    tracked_files_tagged(path, |tag| tag != "s" && is_assumed_unchanged(tag)).await
+}
+
+fn is_assumed_unchanged(tag: &str) -> bool {
+    tag.starts_with(|tag: char| tag.is_lowercase())
+}
+
+async fn tracked_files_tagged(
+    path: &str,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, CommandFailed> {
     let tracked = run_git(path, &["ls-files", "-v", "-z"]).await?;
 
     Ok(tracked
         .split('\0')
         .filter_map(|entry| entry.split_once(' '))
-        .filter(|(tag, _)| {
-            let skip_worktree = *tag == "S";
-            let assume_unchanged = tag.starts_with(|tag: char| tag.is_lowercase());
-
-            skip_worktree || assume_unchanged
-        })
+        .filter(|(tag, _)| wanted(tag))
         .map(|(_, file)| file.to_string())
         .filter(|file| std::fs::symlink_metadata(paths::join(path, file)).is_ok())
         .collect())
