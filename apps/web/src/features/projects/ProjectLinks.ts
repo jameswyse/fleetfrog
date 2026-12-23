@@ -222,7 +222,7 @@ function referenceRow(
 
     const name = unique
       ? machine.label
-      : (machine?.label ?? "Unavailable") + " · " + target.machineId;
+      : (machine?.label ?? "Unknown machine") + " · " + target.machineId;
 
     return li.children(
       h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 lg:gap-x-5").children(

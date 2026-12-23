@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { RunId } from "@fleetfrog/protocol/domain/activity";
+import { Email } from "@fleetfrog/protocol/domain/user";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -16,6 +17,8 @@ import { AgentSessions } from "../agents/agentSessions.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
+import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { UserStore } from "../auth/userStore.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
@@ -25,14 +28,20 @@ import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 
-const services = Layer.mergeAll(
+const handlers = Layer.mergeAll(
   RpcSerialization.layerJson,
   PairingHandlers,
   AgentHandlers,
   AgentAuthenticationLive,
   DashboardHandlers,
   DashboardAuthenticationLive,
-).pipe(Layer.provideMerge(HubServices), Layer.provideMerge(testHubConfig({ demo: true })));
+).pipe(Layer.provideMerge(HubServices));
+
+const signedInHub = handlers.pipe(Layer.provideMerge(testHubConfig({ demo: true })));
+
+const openHub = handlers.pipe(
+  Layer.provideMerge(testHubConfig({ demo: true, authModeOverride: "none" })),
+);
 
 test(
   "database failures are logged without input and are distinct from rejected credentials",
@@ -84,22 +93,39 @@ test(
         ]);
       });
 
+      const owner = yield* UserStore.use((users) =>
+        users.create({
+          email: Email.make("private-owner@example.com"),
+          displayName: "Owner",
+          passwordHash: null,
+          role: "admin",
+        }),
+      );
+
+      yield* AuthSettingsStore.use((auth) =>
+        auth.update((settings) => ({ ...settings, passwords: true })),
+      );
+
+      const cookie = `fleetfrog_session=${yield* DashboardSessions.use((sessions) => sessions.start(owner.id))}`;
+
       yield* sql`alter table users add constraint reject_name check (display_name <> 'private-name')`;
-      yield* checkFailure(dashboard, "CreateUser", {
-        email: "private-owner@example.com",
-        displayName: "private-name",
-        password: null,
-        role: "admin",
-      });
+      yield* checkFailure(
+        dashboard,
+        "CreateUser",
+        {
+          email: "private-user@example.com",
+          displayName: "private-name",
+          password: null,
+          role: "admin",
+        },
+        { cookie },
+      );
       checkLog();
 
       yield* sql`alter table machines rename to private_machines`;
       yield* checkFailure(agent, "Heartbeat", null, { authorization: "Bearer private-agent" });
       checkLog();
 
-      yield* AuthSettingsStore.use((auth) =>
-        auth.update((settings) => ({ ...settings, passwords: true })),
-      );
       yield* sql`alter table users rename to private_users`;
 
       const login = () =>
@@ -132,9 +158,9 @@ test(
       assert.equal((yield* login()).status, 401);
 
       yield* sql`update settings set auth_json = 'private-malformed-row'`;
-      yield* checkFailure(dashboard, "CreatePairingOffer", null);
+      yield* checkFailure(dashboard, "SetGravatar", { enabled: false }, { cookie });
       checkLog("SchemaError");
-    }).pipe(Effect.provide([services, logger]));
+    }).pipe(Effect.provide([signedInHub, logger]));
   }),
 );
 
@@ -160,7 +186,7 @@ test(
       assert.equal(error._tag, "StorageUnavailable");
       assert.deepEqual(yield* MachineStore.use((store) => store.all), []);
       assert.equal((yield* pairing.Pair(input).pipe(Effect.flip))._tag, "InvalidPairingCode");
-    }).pipe(Effect.provide(services)),
+    }).pipe(Effect.provide(openHub)),
   ),
 );
 
@@ -187,7 +213,7 @@ test(
       yield* sql`alter table offline_events rename to hub_events`;
       yield* dashboard.RemoveMachine({ machineId });
       assert.deepEqual(yield* machines.all, []);
-    }).pipe(Effect.provide(services)),
+    }).pipe(Effect.provide(openHub)),
   ),
 );
 
@@ -216,7 +242,7 @@ test(
       );
       assert(logs.some((line) => line.includes("WARN")));
       assert(!logs.join("").includes("private-"));
-    }).pipe(Effect.provide([services, logger]));
+    }).pipe(Effect.provide([openHub, logger]));
   }),
 );
 
@@ -245,7 +271,7 @@ test(
         ...before.ignoredBranches,
         change.branch,
       ]);
-    }).pipe(Effect.provide(services)),
+    }).pipe(Effect.provide(openHub)),
   ),
 );
 
@@ -295,6 +321,6 @@ test(
       assert.equal(outcome._tag, "Created");
       assert(logs.some((line) => line.includes("SqlError")));
       assert(!logs.join("").includes(path));
-    }).pipe(Effect.scoped, Effect.provide([services, logger]));
+    }).pipe(Effect.scoped, Effect.provide([openHub, logger]));
   }),
 );

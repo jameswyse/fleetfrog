@@ -36,7 +36,7 @@ pnpm test:e2e:serve                  # Explore the test dashboard manually
 
 Each command builds the app and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `--serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
-Tests run with one worker. Most share a sandbox. Each Projects and Sessions test starts its own fleet, enables password sign-in and restarts the hub with an in-memory project store. This keeps private data separate from tests that turn off sign-in. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
+Tests run with one worker. Most share a sandbox. It runs with `FLEETFROG_AUTH_MODE=none`, so those tests don't sign in. Each test that needs an account starts its own fleet, restarts the hub without that setting and sets up an owner with a code from `fleetfrog-hub set-up-code`. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
 

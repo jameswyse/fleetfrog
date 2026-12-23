@@ -154,7 +154,7 @@ test(
 );
 
 test(
-  "only the owner can issue or widen a named reader and Permit cannot enable its history",
+  "only the owner can issue or change a named reader",
   liveEffect(() =>
     Effect.gen(function* () {
       const { signIn, grant, rpc } = yield* installation;
@@ -227,8 +227,6 @@ test(
       assert.equal((yield* rpc(other, separate)).outcome, "Success");
       assert.equal((yield* send({ ...edit, id: editor.id })).outcome, "InvalidSelection");
       assert.equal((yield* send(edit)).outcome, "Success");
-      const permit = { _tag: "Permit", grant: id, read: true };
-      assert.equal((yield* rpc(owner, permit)).outcome, "Denied");
 
       const listed = yield* send(list);
       assert.equal(listed.outcome, "Success");

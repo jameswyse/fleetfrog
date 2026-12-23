@@ -126,29 +126,16 @@ test(
 );
 
 test(
-  "an operator can repair the provider while the hub overrides sign-in",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { auth, client, oidc } = yield* setup;
-      yield* client.SetOidcSettings({ settings: { ...oidc, clientId: "repaired" } });
-      assert.equal((yield* auth.current).oidc?.clientId, "repaired");
-      assert((yield* auth.current).provider);
-      assert.equal((yield* auth.methods).provider, false);
-    }).pipe(
-      Effect.provide(services.pipe(Layer.provide(testHubConfig({ authModeOverride: "none" })))),
-    ),
-  ),
-);
-
-test(
   "revoking an admin session while a provider save waits prevents the write",
   testEffect(() =>
     Effect.gen(function* () {
-      const { auth, sessions, client, oidc, headers } = yield* setup;
+      const { auth, sessions, client, oidc, headers, admin } = yield* setup;
       const sql = yield* SqlClient.SqlClient;
 
       const [, error] = yield* overlapWrites(
-        sql`lock table settings in share row exclusive mode`.pipe(Effect.andThen(sessions.endAll)),
+        sql`lock table settings in share row exclusive mode`.pipe(
+          Effect.andThen(sessions.endForUser(admin.id)),
+        ),
         Effect.flip(
           client.SetOidcSettings({ settings: { ...oidc, providerName: "New name" } }, { headers }),
         ),

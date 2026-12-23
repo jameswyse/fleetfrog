@@ -98,14 +98,15 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { oidc } = yield* auth.current;
   const icon = yield* ProviderIconStore.use((icons) => SubscriptionRef.get(icons.current));
-  const { passwords, provider, tailscale } = yield* auth.methods;
 
-  if (!isSignInOn({ passwords, provider, tailscale })) {
+  if (auth.overridden) {
     return Session.cases.Open.make({
       preferences: yield* preferences.get(null),
       repositoryLayout: yield* repositoryLayouts.get(null),
     });
   }
+
+  const { passwords, provider, tailscale } = yield* auth.methods;
 
   const methods: SignInMethods = {
     passwords,
@@ -115,7 +116,9 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   };
 
   if (userId === null) {
-    return Session.cases.SignedOut.make({ methods });
+    return isSignInOn({ passwords, provider, tailscale })
+      ? Session.cases.SignedOut.make({ methods })
+      : Session.cases.NotSetUp.make({});
   }
 
   const user = yield* users.find(userId).pipe(Effect.flatMap(users.describe));

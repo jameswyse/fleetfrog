@@ -80,21 +80,26 @@ const { item, version } = LibraryRead.Item.fields;
 
 const failure = Schema.optionalKey(Schema.String);
 
+const shownRepository = {
+  filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync"])),
+  repo: Schema.optionalKey(RepositoryKey),
+  machine: Schema.optionalKey(MachineId),
+  path: Schema.optionalKey(Schema.String),
+};
+
 export const MachineTab = Schema.Literals(["repos", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
+  SetUp: Route.make("/set-up"),
   ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
   Home: Route.make("/"),
   Repositories: Route.make("/repos", {
     search: {
+      ...shownRepository,
       mode: retired,
-      filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync"])),
       q: Schema.optionalKey(searchText),
-      repo: Schema.optionalKey(RepositoryKey),
-      machine: Schema.optionalKey(MachineId),
-      path: Schema.optionalKey(Schema.String),
       tab: Schema.optionalKey(Schema.Literal("about")),
     },
   }),
@@ -110,6 +115,7 @@ export const AppRoute = Route.union({
     params: { projectId: ProjectId },
     search: {
       ...retiredHistory,
+      ...shownRepository,
       tab: Schema.optionalKey(ProjectTab),
       record: Schema.optionalKey(RecordTarget.fields.recordId),
       problem: Schema.optionalKey(ProjectProblem.fields.problemId),
@@ -240,6 +246,7 @@ export const titles = {
   Pair: "Add a machine",
 
   Login: "Sign in",
+  SetUp: "Set up your account",
   ClientSignIn: "Connect a client",
   History: "Sessions",
   Sessions: "Sessions",

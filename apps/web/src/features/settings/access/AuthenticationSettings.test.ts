@@ -13,7 +13,7 @@ import { admin, testDashboard } from "#/rpc/testDashboard.ts";
 import { Session } from "@fleetfrog/protocol/dashboard/auth";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
-import { defaultAuthSettings, Email, UserId } from "@fleetfrog/protocol/domain/user";
+import { defaultAuthSettings, UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthenticationSettings } from "./AuthenticationSettings.ts";
@@ -23,18 +23,21 @@ const settings = {
   ...defaultAuthSettings,
   passwords: true,
   tailscaleAvailable: false,
-  overridden: false,
+
   icon: null,
 };
 
-const confirmation = { settings, method: "TurnOff" } as const;
+const confirmation = {
+  settings: { ...settings, tailscale: true },
+  method: "DisablePasswords",
+} as const;
 
 test("cancelling a method change clears the pending confirmation", () => {
   const s = Story.start(AuthenticationSettings, { route: AppRoute.Authentication() })
     .loaded("auth", { _tag: "Ready", value: settings })
     .loaded("session", { _tag: "Loading" })
     .keepPending("fleet")
-    .send({ _tag: "RequestedChange", method: "TurnOff" })
+    .send({ _tag: "RequestedChange", method: "DisablePasswords" })
     .send({ _tag: "ClosedDialog" });
 
   assert.equal(s.model.asking, null);
@@ -98,7 +101,7 @@ test(
       yield* page.click(HtmlLocator.role("switch", { name: "OpenID Connect" }));
       assert(page.root.query(HtmlLocator.role("button", { name: "Sign in with SSO" })));
       const play = yield* HtmlPlay.make(MethodDialog, confirmation);
-      yield* play.click(HtmlLocator.role("button", { name: "Turn off sign-in" }));
+      yield* play.click(HtmlLocator.role("button", { name: "Turn off passwords" }));
       assert(play.root.query(Locator.text("access its data")));
       assert(play.root.query(Locator.text("Reload")));
       assert(play.root.query(HtmlLocator.role("dialog")));
@@ -114,7 +117,7 @@ test(
 );
 
 test(
-  "only disabling the last method asks to open the dashboard to everyone",
+  "the only sign-in method stays on until another is on",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, requests, write } = yield* testDashboard;
@@ -138,21 +141,25 @@ test(
         ["OpenID Connect", "provider", "passwords", "Turn off OpenID Connect?"],
         ["Tailscale", "tailscale", "provider", "Turn off Tailscale sign-in?"],
       ] as const) {
-        for (const another of [false, true]) {
-          yield* write({
+        const toggle = HtmlLocator.role("switch", { name });
+
+        const turnedOn = (methods: Partial<typeof settings>) =>
+          write({
             _tag: "Chunk",
             clientId: 0,
             requestId: auth.id,
-            values: [{ ...settings, passwords: false, [method]: true, [other]: another }],
+            values: [{ ...settings, passwords: false, tailscaleAvailable: true, ...methods }],
           });
-          yield* play.click(HtmlLocator.role("switch", { name }));
-          assert(
-            play.root.query(
-              HtmlLocator.role("dialog", { name: another ? disable : "Turn off sign-in?" }),
-            ),
-          );
-          yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-        }
+
+        yield* turnedOn({ [method]: true });
+        yield* play.expect(toggle).toBeDisabled();
+        yield* play.expect(Locator.text("The only way to sign in, so it stays on")).toHaveCount(1);
+
+        yield* turnedOn({ [method]: true, [other]: true });
+        yield* play.expect(toggle).toBeDisabled(false);
+        yield* play.click(toggle);
+        assert(play.root.query(HtmlLocator.role("dialog", { name: disable })));
+        yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
       }
     }),
   ),
@@ -208,38 +215,28 @@ const controlledTab = Effect.gen(function* () {
 });
 
 test(
-  "a delayed open session cannot undo signing back in with the same account",
+  "a delayed refresh can't undo a confirmed sign-in method change",
   testEffect(() =>
     Effect.gen(function* () {
       const { active, next } = yield* controlledTab;
 
-      const open = Session.cases.Open.make({
-        preferences: defaultPreferences,
-        repositoryLayout: unsavedRepositoryLayout,
+      const withTailscale = Session.cases.SignedIn.make({
+        ...signedIn,
+        methods: { ...signedIn.methods, tailscale: { identity: null } },
       });
 
-      const turnOff = yield* active.changeMethods({ _tag: "TurnOff" }).pipe(Effect.forkChild);
-      const offReply = yield* next;
       const refresh = yield* active.refresh().pipe(Effect.forkChild);
       const delayed = yield* next;
-      yield* Deferred.succeed(offReply, open);
-      yield* Fiber.join(turnOff);
-      assert.equal((yield* active.current)._tag, "Open");
 
-      const turnOn = yield* active
-        .changeMethods({
-          _tag: "EnablePasswords",
-          email: Email.make(admin.email),
-          displayName: admin.displayName,
-          password: Redacted.make(crypto.randomUUID()),
-        })
+      const change = yield* active
+        .changeMethods({ _tag: "EnableTailscale" })
         .pipe(Effect.forkChild);
 
-      yield* Deferred.succeed(yield* next, signedIn);
-      yield* Fiber.join(turnOn);
-      yield* Deferred.succeed(delayed, open);
+      yield* Deferred.succeed(yield* next, withTailscale);
+      yield* Fiber.join(change);
+      yield* Deferred.succeed(delayed, signedIn);
       yield* Fiber.join(refresh);
-      assert.deepEqual(yield* active.current, signedIn);
+      assert.deepEqual(yield* active.current, withTailscale);
     }),
   ),
 );
@@ -423,11 +420,7 @@ test(
               Effect.as(
                 HttpClientResponse.fromWeb(
                   request,
-                  Response.json({
-                    _tag: "Open",
-                    preferences: defaultPreferences,
-                    repositoryLayout: unsavedRepositoryLayout,
-                  }),
+                  Response.json(encodeSession({ ...signedIn, methods: tailnet.methods })),
                 ),
               ),
             ),
@@ -439,15 +432,23 @@ test(
           Stream.filter((current) => current._tag === "SignedIn"),
           Stream.runHead,
         );
-        const page = yield* session.changeMethods({ _tag: "TurnOff" }).pipe(Effect.forkChild);
+
+        const page = yield* session
+          .changeMethods({ _tag: "EnableTailscale" })
+          .pipe(Effect.forkChild);
+
         yield* Deferred.await(sent);
         yield* Fiber.interrupt(page);
         yield* Deferred.succeed(confirmed, undefined);
-        yield* session.changes.pipe(
-          Stream.filter((current) => current._tag === "Open"),
+
+        const changed = yield* session.changes.pipe(
+          Stream.filter(
+            (current) => current._tag === "SignedIn" && current.methods.tailscale !== null,
+          ),
           Stream.runHead,
         );
-        assert.equal((yield* session.current)._tag, "Open");
+
+        assert.equal(changed._tag, "Some");
       }).pipe(
         Effect.provide(SessionService.layer),
         Effect.provideService(HttpClient.HttpClient, client),

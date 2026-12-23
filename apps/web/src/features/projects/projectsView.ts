@@ -95,7 +95,7 @@ export function describeProjects(
       machines: [...machineIds]
         .map((id) => ({
           id,
-          label: labels.get(id) ?? "Unavailable machine",
+          label: labels.get(id) ?? "Unknown machine",
           machine: machines.get(id) ?? null,
         }))
         .toSorted((left, right) => left.label.localeCompare(right.label)),

@@ -1,4 +1,4 @@
-import { Cause, Effect, Schema, Stream } from "effect";
+import { Cause, Effect, Predicate, Schema, Stream } from "effect";
 import { HttpServerResponse } from "effect/http";
 import { SqlError } from "effect/sql";
 
@@ -8,6 +8,19 @@ export type StorageError = SqlError.SqlError | Schema.SchemaError;
 
 export const isStorageError = (error: unknown): error is StorageError =>
   SqlError.isSqlError(error) || Schema.isSchemaError(error);
+
+const unavailableCodes = new Set(["25006", "53300", "55000", "57P01", "57P02", "57P03"]);
+
+export function isDatabaseUnavailable({ reason }: SqlError.SqlError) {
+  const { cause } = reason;
+
+  return (
+    reason._tag === "ConnectionError" ||
+    (Predicate.hasProperty(cause, "code") &&
+      Predicate.isString(cause.code) &&
+      unavailableCodes.has(cause.code))
+  );
+}
 
 export const logStorageFailure = (error: StorageError) =>
   Effect.logError("The hub couldn't access its data.").pipe(

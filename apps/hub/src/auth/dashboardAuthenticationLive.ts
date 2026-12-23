@@ -5,12 +5,24 @@ import {
   CurrentViewer,
   DashboardAuthentication,
   Forbidden,
+  isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { traceRequest } from "../hubTracing.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
+
+import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
+import type { Role } from "@fleetfrog/protocol/domain/user";
+
+function mayUse(viewer: Viewer, access: Role | "signedInAdmin") {
+  return (
+    access === "user" ||
+    isSignedInAdmin(viewer) ||
+    (access === "admin" && viewerRole(viewer) === "admin")
+  );
+}
 
 export const DashboardAuthenticationLive = Layer.effect(DashboardAuthentication)(
   Effect.gen(function* () {
@@ -20,7 +32,7 @@ export const DashboardAuthenticationLive = Layer.effect(DashboardAuthentication)
       Effect.gen(function* () {
         const viewer = yield* sessions.viewer(headers);
 
-        if (Context.get(rpc.annotations, Access) === "admin" && viewerRole(viewer) !== "admin") {
+        if (!mayUse(viewer, Context.get(rpc.annotations, Access))) {
           return yield* new Forbidden();
         }
 

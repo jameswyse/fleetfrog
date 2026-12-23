@@ -127,7 +127,7 @@ test(
         "History.Usage",
         "Client.request.Invalid",
         "History.Search.Unavailable",
-        "History.request.Conflict",
+        "History.Move.Conflict",
       ]) {
         assert.contains(names, name);
       }

@@ -181,15 +181,15 @@ test(
   "neither a reader nor an editor with history access can move a session",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, session, project, first, editor, rpc, owner } = yield* moveTargets;
+      const { reader, session, project, first, editor, setSessionAccess, owner } =
+        yield* moveTargets;
 
       assert.equal(
         (yield* Effect.flip(reader.client("Move", { session, from: project, project: first })))
           ._tag,
         "Denied",
       );
-      const permitEditClient = { _tag: "Permit", grant: editor.id, read: true };
-      assert.equal((yield* rpc(owner, permitEditClient)).outcome, "Success");
+      yield* setSessionAccess(owner, editor.id, true);
       assert.match((yield* editor.client("Session", { session })).session, { project });
       assert.equal(
         (yield* Effect.flip(editor.client("Move", { session, from: project, project: first })))

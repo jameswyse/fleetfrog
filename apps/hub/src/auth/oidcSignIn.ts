@@ -2,6 +2,7 @@ import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect"
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
+import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Email, isHttpUrl, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -32,7 +33,7 @@ const maximumPending = 1000;
 
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
-  | { readonly intent: "Activate"; readonly sessionHash: string | null }
+  | { readonly intent: "Activate"; readonly sessionHash: string }
 );
 
 type Pending = OidcStart & {
@@ -312,14 +313,13 @@ export class OidcSignIn extends Context.Service<
 
                   if (
                     session === null ||
-                    (session._tag === "SignedIn"
-                      ? session.role !== "admin" || session.sessionHash !== started.sessionHash
-                      : started.sessionHash !== null)
+                    !isSignedInAdmin(session) ||
+                    session.sessionHash !== started.sessionHash
                   ) {
                     return yield* failure("Expired", "Your session changed. Try again.");
                   }
 
-                  admin = session._tag === "SignedIn" ? session.userId : null;
+                  admin = session.userId;
                 }
 
                 const { user, roleChanged } = yield* users
@@ -348,8 +348,6 @@ export class OidcSignIn extends Context.Service<
                   if (user.id !== admin) {
                     return yield* failure("WrongAdminAccount", "Sign in with your admin account.");
                   }
-                } else if (activating) {
-                  yield* sessions.endAll;
                 } else if (roleChanged) {
                   yield* sessions.endForUser(user.id);
                 }
