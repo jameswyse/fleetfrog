@@ -3,7 +3,12 @@ import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { describeWindow, tellApart } from "./limitsView.ts";
+import {
+  describeAvailableResets,
+  describeBalance,
+  describeWindow,
+  tellApart,
+} from "./limitsView.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 
@@ -22,6 +27,40 @@ test("a window is named by its length, and by its model when it covers only one"
   assert.deepEqual(
     [window(300), window(10_080), window(43_200), window(10_080, "Heron"), window(null)],
     ["5 hours", "Week", "30 days", "Week, Heron", "Limit"],
+  );
+});
+
+test("each reset is listed soonest first, and any without details are counted apart", () => {
+  const hours = (count: number) => DateTime.makeUnsafe(count * 3_600_000);
+
+  const { available, detailed, undetailed } = describeAvailableResets(
+    [
+      { count: 1, name: "Lasting reset", expiresAt: null },
+      { count: 1, name: "Full reset", expiresAt: hours(49) },
+      { count: 1, name: "Heron reset", expiresAt: hours(47) },
+      { count: 2, name: null, expiresAt: null },
+    ],
+    0,
+  );
+
+  assert.deepEqual([available, undetailed], [5, 2]);
+  assert.deepEqual(
+    detailed.map(({ name, expiry }) => [name, expiry?.soon]),
+    [
+      ["Heron reset", true],
+      ["Full reset", false],
+      ["Lasting reset", undefined],
+    ],
+  );
+});
+
+test("a balance is never rounded up or shown as nothing while some is left", () => {
+  const balance = (credits: number | null, unlimited = false) =>
+    describeBalance({ balance: credits, unlimited, paying: false });
+
+  assert.deepEqual(
+    [balance(1240.9), balance(0.4), balance(null), balance(null, true)],
+    ["1,240", "<1", "Available", "Unlimited"],
   );
 });
 

@@ -1131,6 +1131,23 @@ pub struct LimitWindow {
 
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct LimitCredits {
+    pub balance: Option<f64>,
+    pub unlimited: bool,
+    pub paying: bool,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitReset {
+    pub count: u32,
+    pub name: Option<String>,
+    pub expires_at: Option<Utc>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(tag = "_tag")]
 pub enum HomeLimits {
     Unchanged {
@@ -1143,6 +1160,10 @@ pub enum HomeLimits {
         account: Option<String>,
         plan: Option<String>,
         windows: Vec<LimitWindow>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        credits: Option<LimitCredits>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        resets: Vec<LimitReset>,
     },
     NoLimits {
         tool: HistoryTool,

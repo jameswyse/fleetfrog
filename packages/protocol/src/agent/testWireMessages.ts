@@ -494,6 +494,11 @@ export const wireMessages = {
               { minutes: 300, name: null, usedPercent: 12.5, resetsAt: at },
               { minutes: null, name: "Fixture", usedPercent: 0.5, resetsAt: null },
             ],
+            credits: { balance: 12.5, unlimited: false, paying: true },
+            resets: [
+              { count: 1, name: "Fixture", expiresAt: at },
+              { count: 2, name: null, expiresAt: null },
+            ],
           }),
           tag("Read", {
             tool: "claude-code",
