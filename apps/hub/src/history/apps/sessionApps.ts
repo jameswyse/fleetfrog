@@ -1,0 +1,92 @@
+import { t3Code } from "./t3Code.ts";
+
+import type { AppFacts, SessionApp } from "./sessionApp.ts";
+
+const apps: readonly SessionApp[] = [t3Code];
+
+const threadKey = ({ server }: SessionApp, thread: string) => `${server}:${thread}`;
+
+export function readAppPrompt(prompt: string) {
+  for (const app of apps) {
+    const unwrapped = app.unwrap(prompt);
+
+    if (unwrapped !== null) {
+      const { text, sentBy, thread } = unwrapped;
+      const sender = thread === null ? app.server : threadKey(app, thread);
+
+      return { text, sender: sentBy === "agent" ? sender : null };
+    }
+  }
+
+  return { text: prompt, sender: null };
+}
+
+const offeredTools = apps.flatMap((app) =>
+  app.tools.map((tool) => {
+    const scriptedName = `mcp__${app.server.replaceAll("-", "_")}__${tool}`;
+
+    return {
+      app,
+      tool,
+      name: `mcp__${app.server}__${tool}`,
+      scriptedName,
+      scripted: new RegExp(
+        `${RegExp.escape(scriptedName)}\\s*\\((?:\\s*(\\{[^{}]*\\})\\s*(?:,\\s*)?\\))?`,
+      ),
+    };
+  }),
+);
+
+export const appToolNames = offeredTools.map(({ name }) => name);
+export const scriptTool = "exec";
+export const scriptedAppCall = `(${offeredTools.map(({ scriptedName }) => scriptedName).join("|")})\\s*\\(`;
+
+const stringOrComment =
+  /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?|\/\/.*|\/\*(?:[^]*?\*\/|[^]*)/g;
+
+interface RecordedCall {
+  readonly name: string;
+  readonly input: string;
+  readonly result: string;
+}
+
+function callOf({ name, input, result }: RecordedCall, offered: (typeof offeredTools)[number]) {
+  const { tool, scripted, scriptedName } = offered;
+
+  if (name === offered.name) {
+    return { tool, input, result };
+  }
+
+  if (name !== scriptTool || input.split(scriptedName).length !== 2) {
+    return null;
+  }
+
+  const call = scripted.exec(input.replace(stringOrComment, (text) => " ".repeat(text.length)));
+
+  if (call === null) {
+    return null;
+  }
+
+  const { index, 0: made, 1: argument = "" } = call;
+  const start = index + made.indexOf("{");
+
+  return {
+    tool,
+    input: input.slice(start, start + argument.length),
+    result: result.replaceAll('\\"', '"'),
+  };
+}
+
+export function readAppCalls(recorded: RecordedCall): readonly AppFacts[] {
+  return offeredTools.flatMap((offered) => {
+    const call = callOf(recorded, offered);
+
+    if (call === null) {
+      return [];
+    }
+
+    const { thread, title } = offered.app.readCall(call);
+
+    return [{ thread: thread === null ? null : threadKey(offered.app, thread), title }];
+  });
+}

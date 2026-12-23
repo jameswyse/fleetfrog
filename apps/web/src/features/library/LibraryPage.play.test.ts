@@ -306,9 +306,13 @@ test(
       const sources = root.all(Locator.tag("img")).map(({ attrs }) => attrs?.src);
       assert(sources.length > 0);
       assert(sources.every((source) => source === `/library-files/${itemId(1)}/2/charts/flow.png`));
-      const addresses = root.all(HtmlLocator.role("link")).map(({ attrs }) => attrs?.href);
-      assert(!addresses.some((href) => String(href).startsWith("javascript:")));
-      assert(!addresses.some((href) => String(href).endsWith("/rpc")));
+
+      const addresses = root
+        .all(HtmlLocator.role("link"))
+        .map(({ attrs }) => new URL(String(attrs?.href), "https://dashboard.example.test"));
+
+      assert(addresses.every(({ protocol }) => protocol === "https:"));
+      assert(!addresses.some(({ pathname }) => pathname.endsWith("/rpc")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -324,6 +328,27 @@ test(
       yield* play
         .expect(Locator.text(`Saved at /library-files/${itemId(1)}/2/order.txt`))
         .toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a long line after a short heading still shows",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(1), {
+        text: "Readings\n" + "7 ".repeat(1000),
+        items: [
+          savedItem(1, {
+            title: "Readings",
+            kind: "document",
+            files: [savedFile("report.md", 600 * 1024)],
+          }),
+        ],
+      });
+
+      yield* play.expect(Locator.text("7 7 7")).toExist();
+      assert.equal(play.root.all(Locator.text("This is the first ")).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -459,26 +484,90 @@ test(
   ),
 );
 
+const startInterruptedUpload = Effect.gen(function* () {
+  const page = yield* openPage(AppRoute.Library());
+  yield* page.play.click(button("Add item"));
+  yield* page.play.change(fileInput, {
+    files: [chosenFile("report.md", 2_000), chosenFile("flow.png", 4_000)],
+  });
+  yield* Ref.set(page.hub.failing, ["flow.png"]);
+  yield* page.play.submit(addForm);
+  yield* TestHost.settle;
+
+  return page;
+});
+
 test(
-  "trying again after a lost connection finishes the same save instead of starting another",
+  "an interrupted upload carries on by itself when the connection returns",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, address } = yield* openPage(AppRoute.Library());
-      yield* play.click(button("Add item"));
-      yield* play.change(fileInput, {
-        files: [chosenFile("report.md", 2_000), chosenFile("flow.png", 4_000)],
-      });
-      yield* Ref.set(hub.failing, ["flow.png"]);
-      yield* play.submit(addForm);
+      const { play, hub, address } = yield* startInterruptedUpload;
+      yield* play.expect(Locator.text("Trying again").pipe(adding)).toExist();
+      assert.equal(address(), "/library");
+
+      yield* Ref.set(hub.failing, []);
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+      assert.equal(address(), `/library/${addedItem}`);
+      assert.equal(new Set(hub.saves.map(({ save }) => save)).size, 1);
+      assert.deepEqual(hub.cancelled, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "cancelling an interrupted upload leaves nothing waiting on the hub",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* startInterruptedUpload;
+      yield* play.click(button("Cancel upload"));
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Add item" })).toHaveCount(0);
+      assert.deepEqual(
+        hub.cancelled,
+        hub.saves.map(({ save }) => save),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an upload that can't reconnect says so, and adding again starts afresh",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address } = yield* startInterruptedUpload;
+      yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       yield* play.expect(HtmlLocator.role("alert").pipe(adding)).toExist();
-      assert.equal(address(), "/library");
+      assert.equal(hub.cancelled.length, 1);
 
       yield* Ref.set(hub.failing, []);
       yield* play.submit(addForm);
       yield* TestHost.settle;
       assert.equal(address(), `/library/${addedItem}`);
-      assert.equal(new Set(hub.saves.map(({ save }) => save)).size, 1);
+      assert.notEqual(hub.saves.at(-1)?.save, hub.cancelled[0]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "two files with the same name both stay in the list until one is removed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Add item"));
+      yield* play.change(fileInput, { files: [chosenFile("survey.pdf", 2_000)] });
+      yield* play.change(fileInput, { files: [chosenFile("SURVEY.pdf", 4_000)] });
+      yield* play.expect(Locator.text("same name").pipe(adding)).toHaveCount(1);
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(hub.saves, []);
+
+      yield* play.click(button("Remove survey.pdf"));
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.equal(address(), `/library/${addedItem}`);
+      assert.deepEqual(hub.saves[0]?.files, [{ path: "SURVEY.pdf", size: 4_000 }]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

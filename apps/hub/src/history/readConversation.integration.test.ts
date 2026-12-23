@@ -59,9 +59,10 @@ test(
           reply: "The blue one.",
           repository: "remote:example.test/pond",
           subagent: null,
-          parent: null,
+          startedBy: null,
+          started: 0,
         },
-        subagents: [],
+        subagents: 0,
         tokens: { known: 60, complete: true },
       });
       assert.deepEqual(outline.prompts, [
@@ -107,7 +108,10 @@ test(
 
 const family = Effect.gen(function* () {
   const hub = yield* sessionLibrary;
-  const [parent] = yield* hub.record([{ at: "2026-09-01T00:00:00Z" }]);
+
+  const [parent] = yield* hub.record([
+    { at: "2026-09-01T00:00:00Z", events: [{ kind: "user", body: "Fill the pond" }] },
+  ]);
 
   const [late, early, hidden] = yield* hub.record([
     { at: "2026-09-03T00:00:00Z", parent, events: [{ kind: "user", body: "Test the pump" }] },
@@ -121,24 +125,22 @@ const family = Effect.gen(function* () {
 });
 
 test(
-  "an outline lists the subagents the reader can see, oldest first",
+  "an outline counts the subagents the reader can see, and the list opens them",
   liveEffect(() =>
     Effect.gen(function* () {
       const { client, parent, late, early, hidden, limitReader, project } = yield* family;
 
-      const ids = () =>
-        client("Outline", { session: parent }).pipe(
-          Effect.map(({ subagents }) => subagents.map(({ session }) => session)),
-        );
+      const outline = client("Outline", { session: parent });
 
-      assert.deepEqual(yield* ids(), [hidden, early, late]);
+      const ids = client("Sessions", { startedBy: parent }).pipe(
+        Effect.map(({ sessions }) => sessions.map(({ session }) => session)),
+      );
+
+      assert.match(yield* outline, { session: { started: 3 }, subagents: 3 });
+      assert.deepEqual(yield* ids, [late, early, hidden]);
       yield* limitReader([project]);
-      assert.deepEqual(yield* ids(), [early, late]);
-      assert.match((yield* client("Outline", { session: parent })).subagents[1], {
-        title: "Test the pump",
-        startedAt: "2026-09-03T00:00:00.000Z",
-        prompts: 1,
-      });
+      assert.match(yield* outline, { session: { started: 2 }, subagents: 2 });
+      assert.deepEqual(yield* ids, [late, early]);
     }),
   ),
 );
@@ -153,17 +155,23 @@ test(
         const { session } = yield* client("Outline", { session: hidden });
         const { sessions } = yield* client("Sessions", { projects: [otherProject] });
 
-        return Array.map([session, ...sessions], Struct.pick(["subagent", "parent"]));
+        return Array.map([session, ...sessions], Struct.pick(["subagent", "startedBy"]));
       });
 
       assert.deepEqual(yield* parents, [
-        { subagent: helper, parent },
-        { subagent: helper, parent },
+        {
+          subagent: helper,
+          startedBy: { kind: "subagent", session: parent, title: "Fill the pond" },
+        },
+        {
+          subagent: helper,
+          startedBy: { kind: "subagent", session: parent, title: "Fill the pond" },
+        },
       ]);
       yield* limitReader([otherProject]);
       assert.deepEqual(yield* parents, [
-        { subagent: helper, parent: null },
-        { subagent: helper, parent: null },
+        { subagent: helper, startedBy: { kind: "subagent", session: null, title: null } },
+        { subagent: helper, startedBy: { kind: "subagent", session: null, title: null } },
       ]);
     }),
   ),

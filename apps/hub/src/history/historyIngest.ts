@@ -54,7 +54,6 @@ const decodeProgress = Schema.decodeUnknownEffect(
       startedAt: Schema.NullOr(Schema.String),
       activeAt: Schema.NullOr(Schema.String),
       prompts: Count,
-      title: Schema.NullOr(Schema.String),
       reply: Schema.NullOr(Schema.String),
     }),
   ),
@@ -225,6 +224,7 @@ const restart = Effect.fnUntraced(function* (
     pieces: 0,
     chain: "",
     events: 0,
+    read_events: 0,
     pending: 0,
     started_at: null,
     active_at: null,
@@ -258,7 +258,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
   }
 
   const [row] = yield* sql`select h.session,h.pieces,h.chain,h.purged,h.events,h.target,h.pending,
-      h.machine is distinct from ${machine} as elsewhere,h.prompts,h.title,h.reply,
+      h.machine is distinct from ${machine} as elsewhere,h.prompts,h.reply,
       ${isoTime(sql, sql`h.started_at`)} as "startedAt",
       ${isoTime(sql, sql`h.active_at`)} as "activeAt"
     from history_sessions h where h.owner=${owner} and h.session=${session} for update`.pipe(
@@ -395,7 +395,6 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     started_at: summary.startedAt,
     active_at: summary.activeAt,
     prompts: summary.prompts,
-    title: summary.title,
     reply: summary.reply,
   })} where owner=${owner} and session=${session}`;
 

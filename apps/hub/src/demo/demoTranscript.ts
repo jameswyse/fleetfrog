@@ -14,6 +14,7 @@ interface Recording {
   readonly startedAt: DateTime.Utc;
   readonly minutes: number;
   readonly turns: ReadonlyArray<DemoTurn>;
+  readonly thread?: string | null;
 }
 
 interface Response {
@@ -95,8 +96,21 @@ function toolCall(tool: HistoryTool, command: string) {
     : { name: "Bash", body: JSON.stringify({ command }) };
 }
 
+function threadLookup(thread: string) {
+  const call = `call_${digest(thread).slice(0, 20)}`;
+
+  return [
+    { kind: "call", call, name: "mcp__t3-code__orchestrator_capabilities", body: "{}" },
+    {
+      kind: "result",
+      call,
+      body: JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "claudeAgent" }),
+    },
+  ] as const;
+}
+
 export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
-  const { id, agent, folder, startedAt, minutes, turns } = recording;
+  const { id, agent, folder, startedAt, minutes, turns, thread = null } = recording;
   const { tool, model } = demoAgents[agent];
   const responses = modelResponses(recording);
 
@@ -124,11 +138,20 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
       ];
     });
 
-    events.push({ ...about, model: null, kind: "user", body: prompt }, ...worked, ...reported, {
-      ...about,
-      kind: "assistant",
-      body: reply,
-    });
+    const lookup = index === 0 && thread !== null ? threadLookup(thread) : [];
+    const looked = lookup.map((event) => ({ ...about, ...event }));
+
+    events.push(
+      { ...about, model: null, kind: "user", body: prompt },
+      ...looked,
+      ...worked,
+      ...reported,
+      {
+        ...about,
+        kind: "assistant",
+        body: reply,
+      },
+    );
   }
 
   const step = (minutes * 60_000) / events.length;

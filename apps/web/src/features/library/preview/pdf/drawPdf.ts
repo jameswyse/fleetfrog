@@ -2,6 +2,7 @@ import {
   getDocument,
   GlobalWorkerOptions,
   type PDFDocumentProxy,
+  type PDFPageProxy,
   type RenderTask,
   version,
 } from "pdfjs-dist";
@@ -13,7 +14,7 @@ const files = `/assets/pdfjs-${version}/`;
 GlobalWorkerOptions.workerSrc = `${files}build/pdf.worker.min.mjs`;
 
 const largestCanvas = 16_000_000;
-const largestImage = 64_000_000;
+const largestImage = 150_000_000;
 const nearby = "150% 0px";
 const paper = { width: 320, top: 19 };
 
@@ -22,13 +23,25 @@ const pageClass =
 
 function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
   const page = box.ownerDocument;
+  let opened: PDFPageProxy | undefined;
+  let text: ReturnType<PDFPageProxy["getTextContent"]> | undefined;
   let task: RenderTask | undefined;
   let wanted = 0;
+
+  const open = async () => {
+    opened = await pdf.getPage(number);
+    const size = opened.getViewport({ scale: 1 });
+    box.style.aspectRatio = `${size.width} / ${size.height}`;
+
+    return { loaded: opened, size };
+  };
 
   const clear = () => {
     wanted += 1;
     task?.cancel();
     task = undefined;
+    text = undefined;
+    opened?.cleanup();
     box.replaceChildren();
   };
 
@@ -36,14 +49,27 @@ function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
     wanted += 1;
     const current = wanted;
     task?.cancel();
-    const loaded = await pdf.getPage(number);
-    const size = loaded.getViewport({ scale: 1 });
+    const { loaded, size } = await open();
 
     if (current !== wanted) {
       return;
     }
 
-    box.style.aspectRatio = `${size.width} / ${size.height}`;
+    text ??= loaded.getTextContent();
+    const { items } = await text;
+
+    if (current !== wanted) {
+      return;
+    }
+
+    const words = page.createElement("p");
+    words.className = "sr-only";
+    words.textContent = items.map((item) => ("str" in item ? item.str : "")).join(" ");
+
+    if (box.childElementCount === 0) {
+      box.append(words);
+    }
+
     const wide = (box.clientWidth / size.width) * globalThis.devicePixelRatio;
     const most = Math.sqrt(largestCanvas / (size.width * size.height));
     const viewport = loaded.getViewport({ scale: Math.min(wide, most) });
@@ -54,16 +80,10 @@ function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
     canvas.setAttribute("aria-hidden", "true");
     task = loaded.render({ canvas, viewport });
     await task.promise;
-    const { items } = await loaded.getTextContent();
 
-    if (current !== wanted) {
-      return;
+    if (current === wanted) {
+      box.replaceChildren(canvas, words);
     }
-
-    const words = page.createElement("p");
-    words.className = "sr-only";
-    words.textContent = items.map((item) => ("str" in item ? item.str : "")).join(" ");
-    box.replaceChildren(canvas, words);
   };
 
   const explain = () => {
@@ -74,6 +94,7 @@ function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
   };
 
   return {
+    open,
     draw: () => {
       const drawing = draw();
       const current = wanted;
@@ -123,6 +144,7 @@ export async function drawPdf(address: string, container: HTMLElement, signal: A
   const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
   signal.throwIfAborted();
   const page = container.ownerDocument;
+  const scroller = container.closest("[role=region]");
 
   const pages = Array.from({ length: pdf.numPages }, (_, index) => {
     const box = page.createElement("section");
@@ -149,7 +171,7 @@ export async function drawPdf(address: string, container: HTMLElement, signal: A
         }
       }
     },
-    { root: container.closest("[role=region]"), rootMargin: nearby },
+    { root: scroller, rootMargin: nearby },
   );
 
   let width = container.clientWidth;
@@ -164,10 +186,6 @@ export async function drawPdf(address: string, container: HTMLElement, signal: A
     }
   });
 
-  container.replaceChildren(...pages.map(({ box }) => box));
-  pages.forEach(({ box }) => near.observe(box));
-  resized.observe(container);
-
   signal.addEventListener(
     "abort",
     () => {
@@ -178,6 +196,30 @@ export async function drawPdf(address: string, container: HTMLElement, signal: A
     },
     { once: true },
   );
+
+  container.replaceChildren(...pages.map(({ box }) => box));
+
+  const sizePages = async (onReady: () => void) => {
+    for (const { box, open } of pages) {
+      if (box.offsetTop > 2 * (scroller?.clientHeight ?? 0)) {
+        onReady();
+      }
+
+      await Promise.allSettled([open()]);
+
+      if (signal.aborted) {
+        break;
+      }
+    }
+
+    onReady();
+  };
+
+  await new Promise<void>((resolve) => void sizePages(resolve));
+  signal.throwIfAborted();
+
+  pages.forEach(({ box }) => near.observe(box));
+  resized.observe(container);
 
   return { picture: () => pictureFirstPage(pdf, page) };
 }

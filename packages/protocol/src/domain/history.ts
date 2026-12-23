@@ -119,7 +119,6 @@ const instant = Schema.String.check(
 );
 
 const listed = {
-  subagents: Schema.optionalKey(Schema.Boolean),
   from: Schema.optionalKey(instant),
   to: Schema.optionalKey(instant),
   text: Schema.optionalKey(phrase),
@@ -148,6 +147,7 @@ export const HistoryRead = {
     projects: chosen(Schema.NullOr(ProjectId), 2000),
     machines: chosen(MachineId, 256),
     tools: chosen(HistoryTool, HistoryTool.literals.length),
+    startedBy: Schema.optionalKey(Schema.NullOr(SessionId)),
     before: Schema.optionalKey(sessionCursor),
     limit: pageSize,
   }),
@@ -174,12 +174,23 @@ export type HistoryRead = {
   [Name in keyof typeof HistoryRead]: (typeof HistoryRead)[Name]["Type"];
 };
 
+const title = Schema.NullOr(Schema.String);
+
+export const StartedBy = Schema.Struct({
+  kind: Schema.Literals(["subagent", "app"]),
+  session: Schema.NullOr(SessionId),
+  title,
+});
+export type StartedBy = typeof StartedBy.Type;
+
+const lineage = { title, startedBy: Schema.NullOr(StartedBy) };
+
 const Hit = Schema.Struct({
+  ...lineage,
   tool: HistoryTool,
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
   session: SessionId,
-  title: Schema.NullOr(Schema.String),
   startedAt: common.at,
   ordinal: Count,
   kind: Schema.String,
@@ -194,16 +205,16 @@ const Session = Schema.Struct({
   machine: Schema.String,
   events: Count,
   incomplete: Schema.Boolean,
+  ...lineage,
+  started: Count,
 });
 
 const about = {
   startedAt: common.at,
   activeAt: common.at,
   folder: Schema.NullOr(Schema.String),
-  title: Schema.NullOr(Schema.String),
   reply: Schema.NullOr(Schema.String),
   subagent: Schema.NullOr(SubagentId),
-  parent: Schema.NullOr(SessionId),
 };
 
 export const SearchResults = Schema.Struct({
@@ -295,14 +306,7 @@ export const SessionOutline = Schema.Struct({
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
   cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
-  subagents: Schema.Array(
-    Schema.Struct({
-      session: SessionId,
-      title: about.title,
-      startedAt: about.startedAt,
-      prompts: Count,
-    }),
-  ),
+  subagents: Count,
 });
 export type SessionOutline = typeof SessionOutline.Type;
 

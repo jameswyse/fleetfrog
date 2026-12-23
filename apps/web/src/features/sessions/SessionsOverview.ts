@@ -12,7 +12,7 @@ import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { minSearchLength } from "@fleetfrog/protocol/domain/history";
+import { minSearchLength, SessionId } from "@fleetfrog/protocol/domain/history";
 import {
   defaultSessionsView,
   SessionsView,
@@ -50,13 +50,9 @@ import {
   TypedText,
   type Day,
 } from "./sessionQueries.ts";
-import {
-  sessionColumnWidths,
-  sessionNameWidth,
-  sessionRow,
-  sessionTableColumns,
-} from "./sessionRow.ts";
+import { sessionColumnWidths, sessionNameWidth, sessionTableColumns } from "./sessionRow.ts";
 import { describeCounts, sessionDays, sessionFilter, shownGroup } from "./sessionsView.ts";
+import { OpenedSessions, sessionBranch, toggleOpened } from "./SessionTree.ts";
 
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
@@ -80,6 +76,7 @@ const Message = UiSchema.TaggedEnum({
   ChangedView: { view: SessionsView },
   FinishedSave: { state: SaveState },
   Folded: { folded: Schema.Boolean },
+  ToggledSession: { session: SessionId },
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
   Retried: {},
@@ -103,12 +100,11 @@ function daySection(
   { date, items }: { readonly date: string | null; readonly items: ReadonlyArray<ListedSession> },
   options: {
     readonly day: Day;
-    readonly view: SessionsView;
     readonly complete: boolean;
-    readonly row: Parameters<typeof sessionRow<Message>>[2];
+    readonly branch: Omit<Parameters<typeof sessionBranch<Message>>[2], "depth" | "date" | "zone">;
   },
 ) {
-  const { day, view, complete, row } = options;
+  const { day, complete, branch } = options;
   const id = "sessions-" + (date ?? "undated");
 
   return h.section
@@ -133,7 +129,7 @@ function daySection(
               ),
           ),
         sessionTableColumns
-          .filter(({ column }) => !view.hiddenColumns.includes(column))
+          .filter(({ column }) => !branch.view.hiddenColumns.includes(column))
           .map(({ column, label }) =>
             h.span
               .key(column)
@@ -147,7 +143,11 @@ function daySection(
       ),
       h.ul
         .class("overflow-hidden rounded-xl border border-line bg-surface")
-        .children(items.map((item) => sessionRow(h, item, row))),
+        .children(
+          items.map((item) =>
+            sessionBranch(h, item, { ...branch, depth: 0, date, zone: day.zone }),
+          ),
+        ),
     );
 }
 
@@ -163,6 +163,7 @@ export const SessionsOverview = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
+    opened: OpenedSessions,
     saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
@@ -189,7 +190,14 @@ export const SessionsOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), find: "", refused: false }),
+    init: () => ({
+      menu: null,
+      folded: false,
+      opened: [],
+      saved: SaveState.Idle(),
+      find: "",
+      refused: false,
+    }),
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -221,6 +229,8 @@ export const SessionsOverview = Html.component({
         ),
       FinishedSave: ($, { state }) => $.evolve({ saved: state }),
       Folded: ($, { folded }) => $.evolve({ folded }),
+      ToggledSession: ($, { session }) =>
+        $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
       Read: ($, { refused }) => $.evolve({ refused }),
       Retried: ($) => $.run(refreshSessions.make({})),
@@ -228,8 +238,8 @@ export const SessionsOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, find, refused }) => {
-      const { route, text } = h.props;
+    view: (h, { menu, folded, opened, saved, find, refused }) => {
+      const { owner, purges, route, text } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
       const { search } = route;
@@ -266,8 +276,8 @@ export const SessionsOverview = Html.component({
       const facets = activeFacets(search, places ?? noPlaces);
       const narrowed = searchable || facets.length > 0;
 
-      const nothing =
-        day !== null && places !== null && sessionFilter(search, places, day) === null;
+      const filter = day !== null && places !== null ? sessionFilter(search, places, day) : null;
+      const nothing = day !== null && places !== null && filter === null;
 
       const list = AsyncResult.isSuccess(sessions) && !nothing ? sessions.value : null;
       const more = list?.more ?? { _tag: "End" as const };
@@ -361,6 +371,8 @@ export const SessionsOverview = Html.component({
             .children("Loading sessions…"),
         list !== null &&
           day !== null &&
+          filter !== null &&
+          purges !== null &&
           h.div
             .key("sessions")
             .attr("aria-busy", sessions.waiting ? "true" : undefined)
@@ -369,9 +381,17 @@ export const SessionsOverview = Html.component({
               sections.map((section, index) =>
                 daySection(h, section, {
                   day,
-                  view,
                   complete: index < sections.length - 1 || more._tag === "End",
-                  row: { places: places ?? noPlaces, text, view },
+                  branch: {
+                    owner,
+                    purges,
+                    filter,
+                    places: places ?? noPlaces,
+                    text,
+                    view,
+                    opened,
+                    onToggle: (session) => Message.ToggledSession({ session }),
+                  },
                 }),
               ),
             ),

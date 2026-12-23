@@ -202,13 +202,19 @@ export const LibraryTrashPage = Html.component({
               title: `Permanently delete ${erasing.name}?`,
               open: true,
               onClose: Message.Cancelled(),
+              dismissible: !busy,
               content: [
                 h.div.class("space-y-4 text-sm").children(
                   h.p.children(
                     "Its files are erased from the Library’s storage. You can’t undo this.",
                   ),
                   h.div.class("flex flex-wrap justify-end gap-2").children(
-                    Button(h, { tone: "quiet", onPress: Message.Cancelled() }).children("Cancel"),
+                    Button(h, {
+                      tone: "quiet",
+                      disabled: busy,
+                      focusableWhenDisabled: true,
+                      onPress: Message.Cancelled(),
+                    }).children("Cancel"),
                     Button(h, {
                       tone: "danger",
                       disabled: busy,
