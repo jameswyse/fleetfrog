@@ -106,7 +106,7 @@ export const HubEvent = Schema.TaggedUnion({
   SessionDeleted: {},
 });
 export type HubEvent = typeof HubEvent.Type;
-export type HubEventTag = HubEvent["_tag"];
+type HubEventTag = HubEvent["_tag"];
 
 export const ProjectChange = Schema.Literals([
   "RepositoryLinked",

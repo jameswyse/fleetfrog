@@ -32,12 +32,12 @@ export interface FileRange {
   readonly length: number;
 }
 
-export interface StorageSpace {
+interface StorageSpace {
   readonly free: number;
   readonly total: number;
 }
 
-export interface ReceivedFile {
+interface ReceivedFile {
   readonly sha256: string;
   readonly place: (version: VersionFolder) => Effect.Effect<void, LibraryFull | LibraryUnavailable>;
 }

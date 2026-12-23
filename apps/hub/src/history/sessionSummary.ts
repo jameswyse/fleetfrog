@@ -7,7 +7,7 @@ import { markdownText } from "./markdownText.ts";
 
 import type { Event } from "@fleetfrog/protocol/domain/history";
 
-export interface SessionSummary {
+interface SessionSummary {
   readonly startedAt: string | null;
   readonly activeAt: string | null;
   readonly prompts: number;

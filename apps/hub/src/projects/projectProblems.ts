@@ -11,8 +11,9 @@ import {
 
 import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "./projectStore.ts";
-import { projectAccess, recordChange, transaction, write } from "./recordAccess.ts";
+import { projectAccess, recordChange, write } from "./recordAccess.ts";
 
 interface Scope {
   readonly owner: string;

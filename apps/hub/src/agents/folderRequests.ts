@@ -33,17 +33,11 @@ export class FolderRequests extends Context.Service<
       });
 
       return {
-        create: Effect.fn("FolderRequests.create")(function* (machineId, path) {
-          const agent = (yield* sessions.online).get(machineId);
-
-          if (agent === undefined) {
-            return failed("The machine is offline.");
-          }
-
-          return yield* queries.ask(machineId, (requestId) =>
+        create: Effect.fn("FolderRequests.create")((machineId, path) =>
+          queries.ask(machineId, (requestId) =>
             sessions.send(machineId, HubCommand.cases.CreateFolder.make({ requestId, path })),
-          );
-        }),
+          ),
+        ),
         answer: Effect.fn("FolderRequests.answer")(({ machineId, requestId, outcome }) =>
           queries.answer({ machineId, requestId, value: outcome }),
         ),
