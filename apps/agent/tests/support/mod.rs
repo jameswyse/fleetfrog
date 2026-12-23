@@ -381,7 +381,12 @@ PATH="${PATH#*:}" exec git "$@"
 
 impl Drop for World {
     fn drop(&mut self) {
-        self.agent = None;
+        if let Some(mut agent) = self.agent.take() {
+            let _ = agent.start_kill();
+            while matches!(agent.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
         if !std::thread::panicking() {
             fs::remove_dir_all(&self.home).unwrap();
         }

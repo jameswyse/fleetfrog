@@ -4,6 +4,7 @@ mod audit;
 mod config;
 mod cpu_usage;
 mod discovery;
+mod files;
 mod folders;
 mod git;
 mod github;

@@ -1,12 +1,12 @@
 use std::collections::{BTreeSet, HashMap};
-use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::DirBuilderExt;
 
 use serde::{Deserialize, Serialize};
 
 use super::sources::SessionFile;
 use super::transcript::Checkpoint;
 use crate::config::AgentConfig;
+use crate::files::replace_private;
 use crate::protocol::{HistoryPosition, Recording};
 use crate::{instance, paths};
 
@@ -95,26 +95,13 @@ impl Record {
 
     pub fn save(encoded: &[u8]) -> std::io::Result<()> {
         let path = record_path();
-        let staged = format!("{path}.{}.tmp", crate::random_suffix());
 
         std::fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(paths::dirname(&path))?;
 
-        let saved = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&staged)
-            .and_then(|mut file| file.write_all(encoded))
-            .and_then(|()| std::fs::rename(&staged, &path));
-
-        if saved.is_err() {
-            let _ = std::fs::remove_file(&staged);
-        }
-
-        saved
+        replace_private(&path, encoded)
     }
 
     pub fn current(&self, file: &SessionFile) -> Option<&Checkpoint> {

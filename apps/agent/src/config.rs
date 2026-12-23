@@ -1,9 +1,9 @@
-use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 use serde::{Deserialize, Serialize};
 
 use crate::audit::{self, AuditEntry};
+use crate::files::replace_private;
 use crate::instance;
 use crate::paths;
 use crate::protocol::Tier;
@@ -133,18 +133,10 @@ pub fn save_agent_config(config: &AgentConfig) -> Result<(), ConfigUnavailable> 
     let json = serde_json::to_string(config).expect("the pairing encodes as JSON");
 
     create_private_directory(&directory).map_err(unavailable)?;
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&file)
-        .and_then(|mut handle| handle.write_all(format!("{json}\n").as_bytes()))
-        .map_err(unavailable)?;
-    // Creation modes do not apply to a directory or file that already exists.
+    // Creation modes do not apply to a directory that already exists.
     std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
         .map_err(unavailable)?;
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).map_err(unavailable)
+    replace_private(&file, format!("{json}\n").as_bytes()).map_err(unavailable)
 }
 
 /// Which tiers of actions the machine's owner allows, with every tier this agent knows decided. It
@@ -305,7 +297,6 @@ fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
         path: file.clone(),
         message: describe_io(&error),
     };
-    let staged = format!("{file}.{}.tmp", crate::random_suffix());
     let names = |allowed: bool| {
         Tier::ALL
             .into_iter()
@@ -319,18 +310,9 @@ fn save_policy(policy: &AgentPolicy) -> Result<(), ConfigUnavailable> {
     })
     .expect("the policy encodes as JSON");
 
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&staged)
-        .and_then(|mut handle| handle.write_all(format!("{json}\n").as_bytes()))
-        .map_err(unavailable)?;
-    // Only the owner may widen what the hub can ask for.
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o600))
-        .map_err(unavailable)?;
-    // The running agent reads the policy at any moment, so it must never see half a file.
-    std::fs::rename(&staged, &file).map_err(unavailable)
+    // Only the owner may widen what the hub can ask for, and the running agent reads the policy at
+    // any moment.
+    replace_private(&file, format!("{json}\n").as_bytes()).map_err(unavailable)
 }
 
 /// Records in the audit log the tiers that took their default in `policy`.

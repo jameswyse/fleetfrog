@@ -1,6 +1,6 @@
 //! Moving checkouts into the Archive folder and back.
 
-use crate::discovery::archive_path;
+use crate::discovery::LocalFolders;
 use crate::git::CheckoutLocation;
 use crate::paths;
 use crate::process::GitError;
@@ -21,6 +21,12 @@ pub struct Folders {
     pub archive_folder: Option<String>,
 }
 
+impl Folders {
+    pub fn resolve(&self) -> LocalFolders {
+        LocalFolders::resolve(&self.roots, self.archive_folder.as_deref())
+    }
+}
+
 fn record(original_path: &str, worktrees: &[MovedFolder], archived_at: Utc) -> ArchiveRecord {
     ArchiveRecord {
         original_path: original_path.to_string(),
@@ -38,10 +44,13 @@ fn record(original_path: &str, worktrees: &[MovedFolder], archived_at: Utc) -> A
 pub async fn archive_checkout(
     location: &CheckoutLocation,
     folders: &Folders,
-    home: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let Some(archive) = archive_path(folders.archive_folder.as_deref(), &folders.roots) else {
+    let LocalFolders {
+        roots,
+        archive: Some(archive),
+    } = folders.resolve()
+    else {
         return Ok(skipped(SkipReason::NoArchiveFolder));
     };
 
@@ -49,7 +58,7 @@ pub async fn archive_checkout(
         return Ok(problem);
     }
 
-    let destination = paths::archive_destination(&location.path, &archive, home, &folders.roots);
+    let destination = paths::archive_destination(&location.path, &archive, &roots);
 
     if paths::is_within(&destination, &location.path) {
         return Ok(failed("The Archive folder is inside this checkout."));
@@ -59,14 +68,7 @@ pub async fn archive_checkout(
         &location.path,
         &location.common_directory,
         &destination,
-        |worktree| {
-            Some(paths::archive_destination(
-                worktree,
-                &archive,
-                home,
-                &folders.roots,
-            ))
-        },
+        |worktree| Some(paths::archive_destination(worktree, &archive, &roots)),
         WhenTaken::Number,
     )
     .await?
@@ -107,31 +109,16 @@ pub async fn archive_checkout(
     }))
 }
 
-/// The recorded path of an archived worktree, when it's a place inside a repository folder. The record
-/// is a file in the checkout, so a worktree's path is checked as the main checkout's is.
-fn returnable_path(original_path: &str, home: &str, roots: &[String]) -> Option<String> {
-    let paths::FolderPathCheck::Valid(path) = paths::check_folder_path(original_path, home) else {
-        return None;
-    };
-
-    roots
-        .iter()
-        .map(|root| {
-            paths::expand_home(root, home)
-                .trim_end_matches('/')
-                .to_string()
-        })
-        .any(|root| paths::is_within(&path, &root) && path != root)
-        .then_some(path)
-}
-
 pub async fn unarchive_checkout(
     location: &CheckoutLocation,
     folders: &Folders,
-    home: &str,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let Some(archive) = archive_path(folders.archive_folder.as_deref(), &folders.roots) else {
+    let LocalFolders {
+        roots,
+        archive: Some(archive),
+    } = folders.resolve()
+    else {
         return Ok(skipped(SkipReason::NoArchiveFolder));
     };
 
@@ -144,13 +131,9 @@ pub async fn unarchive_checkout(
         Placement::Archive { original_path, .. } => original_path.as_deref(),
         Placement::Repositories => None,
     };
-    let Some(destination) = paths::unarchive_destination(
-        &location.path,
-        original_path,
-        &archive,
-        home,
-        &folders.roots,
-    ) else {
+    let Some(destination) =
+        paths::unarchive_destination(&location.path, original_path, &archive, &roots)
+    else {
         return Ok(failed(
             "This machine has no repository folders to move the checkout back into.",
         ));
@@ -167,7 +150,8 @@ pub async fn unarchive_checkout(
             returning
                 .iter()
                 .find(|entry| entry.archived_path == worktree)
-                .and_then(|entry| returnable_path(&entry.original_path, home, &folders.roots))
+                .map(|entry| entry.original_path.clone())
+                .filter(|original| paths::is_place_below(original, &roots))
         },
         WhenTaken::Number,
     )
