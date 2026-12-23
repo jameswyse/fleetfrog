@@ -57,7 +57,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Agents and MCP
 
 - **Client ID metadata documents.** MCP clients introduce themselves to the hub through dynamic client registration, which the 2026-07-28 MCP specification deprecates in favour of these documents. Supporting them means the hub fetches an address that a stranger supplied, so it needs limits on where the hub can connect. Every client checked in December 2026 still supports registration.
-- **Described results for the other MCP tools.** `list`, `locate`, `read` and the three history tools declare what they return. The rest don't, because their results are mostly read by the agent or shown to a person. Add them with `typedOperation` when a program needs to chain them, starting with the edit receipts and `library-search`. Some clients put these descriptions in the agent's context, so measure what each adds.
+- **Described results for the other MCP tools.** `list`, `locate`, `read`, the four history tools and the two that show a Library item declare what they return. The rest don't, because their results are mostly read by the agent or shown to a person. Add them with `typedOperation` when a program needs to chain them, starting with the edit receipts and `library-search`. Some clients put these descriptions in the agent's context, so measure what each adds.
 - **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
 - **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
 - **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.
@@ -92,6 +92,9 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Sessions
 
+- **Problems nobody reported.** Spot commands that fail the same way in several sessions and suggest them as [problems](design/outcomes.md#problems).
+- **Problems across projects.** One list of the most reported problems in every project, and problems that belong to no project, such as a tool that misbehaves everywhere.
+- **Merge two problems.** Two agents can report the same problem in different words. Merging them would keep both counts, where deleting one loses its reports.
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
 - **Long waits in a timeline.** A prompt with an hour-long command, or a subagent that outlives it, leaves every other bar too thin to compare. Shorten long stretches where only one step runs, or let someone zoom in on part of the prompt.
 - **Nesting in the Sessions view.** The view lists the sessions a session started directly, and a count links to the ones each of those started. Open them in place instead, on the same time scale, so someone can see a whole family at once.

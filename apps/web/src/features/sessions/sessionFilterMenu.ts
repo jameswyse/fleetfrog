@@ -79,7 +79,7 @@ export function sessionFilterMenu<M>(
         onChange: (machines) => onChange({ machines }),
       }),
       checkFacet(h, {
-        legend: "Agents",
+        legend: "Providers",
         options: counts.agents,
         active: search.agents,
         onChange: (agents) => onChange({ agents }),

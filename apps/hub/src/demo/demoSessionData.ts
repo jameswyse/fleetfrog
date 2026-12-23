@@ -1,6 +1,6 @@
 import { fireworksFlash } from "../usage/prices.ts";
 import { checkoutStepsSaved, nodeUpgradeSaved, webhooksSaved } from "./demoLibrary.ts";
-import { checkout, retries, resend } from "./demoRecords.ts";
+import { checkout, retries, resend, seedProblem } from "./demoRecords.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
@@ -189,6 +189,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           },
           retries.step,
           resend.step,
+          seedProblem.step,
           webhooksSaved,
         ],
         reply:

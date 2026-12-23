@@ -1,6 +1,6 @@
 # Connect an agent to the hub over MCP
 
-The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code, DeepSeek Harness and Grok Build sessions, read them, save and find files in the Library, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
+The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code, DeepSeek Harness and Grok Build sessions, read them, save, find and show files in the Library, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
 
 ## Connect a client
 
@@ -86,7 +86,7 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-timeline` shows which prompts made a session slow or costly, without their text. Each prompt has its start, duration, tokens, estimated cost and a link to its place in the dashboard, with the sessions it started. Durations include the time spent waiting for approval.
 - `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
 
-`list`, `read` and these five tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
+`list`, `read`, `library-show` and these five tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
 
 An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
 
@@ -104,10 +104,29 @@ Ask the agent to keep something, such as "Save that report to the Library", or t
 - `library-read` reads a version. Text comes back a page at a time, and PNG, JPEG and WebP images up to 3.75 MB come back as images. For anything else, the agent gets a private address for the file.
 - `library-save` starts a new item or a new version. The client must be allowed to edit projects and save to the Library. The files don't pass through MCP. The agent gets a private address for each file and sends it there, so it needs a shell or another way to make an HTTP request to the hub.
 - `library-download` returns a private address for each file in a version.
+- `library-show` shows a version in the chat. The agent gets its title and link, and [you see its files](#see-an-item-in-the-chat).
 
 Upload and download addresses work without the token, so treat them as private. An upload address stops working when the version is saved, when a newer address replaces it, or after 24 hours without an upload. A download address lasts an hour and opens one version. Both stop working when you revoke the client's access. A hub restart also ends download addresses.
 
 An agent with [fleetfrog-cli](cli.md#save-and-find-things-in-the-library) can save and download in one command instead.
+
+### See an item in the chat
+
+Ask for it, such as "Show me the lid that fitted" or "Save that report and show it to me". In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), such as T3 Code, the item appears in the conversation. You can step through its files, turn a 3D model, fill the screen or open the item in FleetFrog. In any other client, the agent gives you the title and a link.
+
+- **The device you read the chat on loads the files from the hub**, so it must be able to reach the hub's address. If the client's own page uses HTTPS, the hub's address must too.
+- **The viewer never runs an item's code.** An HTML file shows as its source.
+- **Files open for an hour after the agent shows the item.** After that, the viewer asks for a new address through the chat, which works only while the client is connected to FleetFrog. T3 Code disconnects when the agent has been idle for a few minutes, so send a message and choose **Try again**, or use the link.
+- **Anyone who can open the conversation can open the files for that hour**, because the client keeps the address with the conversation. The agent doesn't see it.
+
+An Executor app has to pass on more than the tool's reply. The app must:
+
+- list both `library-show` and `library-show-files`, and keep each tool's `_meta.ui`
+- serve the page at `ui://fleetfrog/library-item` with its MIME type and `_meta.ui` unchanged
+- return the hub's `structuredContent` and `_meta` unchanged
+- accept `item` and `version` alone as the input to `library-show-files`, because the page calls it directly
+
+Without `_meta`, items still show, but only while the client is connected.
 
 ## If it doesn't connect
 
@@ -118,6 +137,7 @@ An agent with [fleetfrog-cli](cli.md#save-and-find-things-in-the-library) can sa
 - **An OpenID Connect sign-in fails** when the hub has more than one address, because the provider returns only to the **Dashboard URL** in its settings. Connect the client with that address.
 - **401 Unauthorized** means the token is missing, wrong, revoked or was issued for the hub's other address. The hub gives the same answer for all of them. Connect the client again.
 - **403 Forbidden** means the client sent an `Origin` header.
+- **An item in a chat says "If nothing appears, this device can't reach that address"** when your device can't load the viewer. Open that address in the device's browser. If it opens, check that it starts with `https://`.
 - **404 Not Found** with "Unknown or expired session" can follow a hub restart. Reconnect the client.
 - **Links open the wrong address** when the client uses a different address from yours, or a proxy changes the `Host` header or leaves out `X-Forwarded-Proto`. See [Hosting](hosting.md#publish-only-on-the-private-network).
 - **Access denied** from a tool means the token works but doesn't cover that project, can't make changes or can't read sessions. Check it in **Settings › Clients**.

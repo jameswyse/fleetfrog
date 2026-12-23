@@ -49,6 +49,11 @@ const projectChanges = {
   RecordAdded: (project) => `Added a record to the project ${project}`,
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
+  ProblemReported: (project) => `Reported a problem in the project ${project}`,
+  ProblemFixed: (project) => `Marked a problem as fixed in the project ${project}`,
+  ProblemDismissed: (project) => `Marked a problem as not worth fixing in the project ${project}`,
+  ProblemReopened: (project) => `Reopened a problem in the project ${project}`,
+  ProblemDeleted: (project) => `Deleted a problem from the project ${project}`,
 } satisfies Record<ProjectChange, (project: string) => string>;
 
 const revocations = {

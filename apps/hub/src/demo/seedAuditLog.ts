@@ -5,6 +5,7 @@ import { Actor } from "@fleetfrog/protocol/domain/activity";
 import { HubEvent, OwnerDetail } from "@fleetfrog/protocol/domain/hubEvent";
 
 import { JsonColumn } from "../persistence/database.ts";
+import { demoClientName } from "./demoClient.ts";
 import { demoLibraryItems } from "./demoLibrary.ts";
 import { demoProjectGroups } from "./demoProjectData.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
@@ -23,7 +24,7 @@ interface PastEntry {
   readonly detail: OwnerDetail | null;
 }
 
-const viaClient = "Claude Code";
+const viaClient = demoClientName;
 
 const projects = demoProjectGroups
   .flatMap((group) => group.projects)
