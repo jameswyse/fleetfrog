@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Option, Stream } from "effect";
+import { DateTime, Effect, Option, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { execute, installation, installationWithMachine } from "../client/testInstallation.ts";
+import { demoMachines } from "../demo/demoFleetData.ts";
+import { machineInfo } from "../demo/demoWorld.ts";
 import { recordedEntries } from "./testAuditLog.ts";
 
 import type { ActivityPage } from "@fleetfrog/protocol/domain/activity";
@@ -196,6 +198,24 @@ test(
       assert.equal(yield* found({ filter: { kinds: ["Machines"] } }), 0);
       assert.equal(yield* found({ filter: { userIds: [yield* hub.userId("ada")] } }), 1);
       assert.equal(yield* found({ filter: { userIds: [yield* hub.userId("linus")] } }), 0);
+    }),
+  ),
+);
+
+test(
+  "a paired machine is recorded under the person who created its pairing code",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { admin, as, dashboard, pairing, readActivity } = yield* setup;
+      const [machine] = demoMachines;
+      assert(machine);
+      const { code } = yield* dashboard.CreatePairingOffer(undefined, as(admin));
+      const info = machineInfo(machine, yield* DateTime.now, "1.0.0");
+      yield* pairing.Pair({ code, info, suggestedRoots: [] });
+
+      assert.match(events(yield* readActivity(admin, { filter: { kinds: ["Machines"] } })), [
+        { event: "MachinePaired", by: "grace" },
+      ]);
     }),
   ),
 );

@@ -47,7 +47,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
                   machineId,
                   machineName: machineLabel({ customName: null, info }),
                 },
-                null,
+                owner === null ? null : yield* audit.person(owner),
               );
             }),
           );
