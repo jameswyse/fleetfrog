@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-Say what removing a machine or deleting an account does to machine settings and session collection.
+Say that removing a machine also deletes its settings and performance history, and that machines paired by a deleted account stop collecting sessions.
