@@ -3,20 +3,19 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
-import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { failureOf } from "../sessions/sessionFailure.ts";
-import { instant, machineName, sessionTitle } from "../sessions/sessionsView.ts";
+import { instant } from "../sessions/sessionsView.ts";
 import { icon } from "./directoryIcons.ts";
 import { action, subtle } from "./directoryModel.ts";
+import { recordOrigin } from "./recordOrigin.ts";
 
 const heading = Html.ref("Where it stands", "h3");
 const previewSize = 5;
@@ -187,25 +186,7 @@ export const ProjectRecords = Html.component({
                   "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted",
                 )
                 .children(
-                  source
-                    ? [
-                        h.a
-                          .attr(
-                            "href",
-                            AppRoute.Session.href({ params: { session: source.session } }),
-                          )
-                          .class(
-                            "block min-h-6 max-w-full truncate text-accent-text hover:underline sm:max-w-[32ch]",
-                          )
-                          .children(sessionTitle(source)),
-                        h.span.children(
-                          `${agentNames[source.tool]} on ${machineName({ machines }, source.machine)}`,
-                        ),
-                      ]
-                    : [
-                        h.span.children(recordedBy ? `Client ${recordedBy.slice(0, 8)}` : "You"),
-                        "No session linked",
-                      ],
+                  recordOrigin(h, { source, client: recordedBy, machines }),
                   at && RelativeTime(h, { key: recordId, props: { at } }),
                 ),
             ),

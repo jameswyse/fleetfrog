@@ -1,0 +1,136 @@
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import {
+  ProjectProblem,
+  RecordReceipt,
+  type ProblemClosing,
+  type ProblemReport,
+} from "@fleetfrog/protocol/projects";
+
+import { receiptSource } from "../history/receiptSources.ts";
+import { isoTime } from "../history/sessionHeader.ts";
+import { ProjectStore } from "./projectStore.ts";
+import { projectAccess, transaction, write } from "./recordAccess.ts";
+
+interface Scope {
+  readonly owner: string;
+  readonly projectId: string;
+}
+
+const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope) => sql`
+  entries as (
+    select * from project_records where owner=${owner} and project_id=${projectId}
+      and title is not null and kind in ('problem','fixed','dismissed')
+  ),
+  problems as (
+    select p.series,p.problem,p.reports,p.reported,p.workaround,p.cost,closing.record_id as closing,
+      case when closing.kind='dismissed' or closing.sequence>p.reported then closing.kind else 'open' end as status
+    from (
+      select series,(array_agg(record_id order by sequence))[1] as problem,
+        count(*) filter(where kind='problem')::integer as reports,
+        max(sequence) filter(where kind='problem') as reported,
+        max(sequence) filter(where kind<>'problem') as closed,
+        (array_agg(workaround order by sequence desc) filter(where workaround is not null))[1] as workaround,
+        (array_agg(cost order by sequence desc) filter(where cost is not null))[1] as cost
+      from entries group by series
+    ) p left join entries closing on closing.sequence=p.closed
+  )`;
+
+export const readProblems = Effect.fn("Problems.read")(function* ({
+  projectId,
+}: {
+  projectId: string;
+}) {
+  yield* ProjectStore.use((store) => store.requireReady);
+  const caller = yield* projectAccess(projectId, "read");
+  const { owner } = caller;
+  const sql = yield* SqlClient.SqlClient;
+
+  const source = yield* receiptSource(caller, {
+    owner: sql`r.owner`,
+    key: sql`r.project_id||':'||r.command_id||':'||r.record_id`,
+    at: sql`r.recorded_at`,
+  });
+
+  return yield* sql`with ${problemsIn(sql, { owner, projectId })}
+    select p.problem as "problemId",latest.title,p.workaround,p.cost,p.status,p.reports,
+      ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
+      (select source from (
+        select ${source} as source,r.sequence from entries r where r.series=p.series and r.kind='problem'
+      ) linked where source is not null order by sequence desc limit 1) as source,
+      (select json_build_object('recordId',c.record_id,'as',c.kind,'note',c.explanation,
+        'closedAt',${isoTime(sql, sql`c.recorded_at`)},'closedBy',c.recorded_by)
+        from entries c where c.record_id=p.closing) as closing
+    from problems p join entries latest on latest.sequence=p.reported
+    order by p.reports desc,p.reported desc`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ProjectProblem))),
+  );
+}, transaction);
+
+interface Entry extends Omit<ProblemReport, "problem"> {
+  readonly kind: "problem" | ProblemClosing["as"];
+  readonly problem?: string;
+  readonly note?: string;
+}
+
+const addEntry = Effect.fnUntraced(function* (entry: Entry) {
+  const { projectId, commandId, kind } = entry;
+  const { problem = null, title = null, workaround = null, cost = null, note = null } = entry;
+  const caller = yield* projectAccess(projectId, "write");
+  const { owner } = caller;
+  const grant = caller._tag === "Grant" ? caller.id : null;
+  const sql = yield* SqlClient.SqlClient;
+
+  if (kind === "dismissed" && caller._tag !== "Owner") {
+    return yield* new Denied();
+  }
+
+  const [existing] = yield* sql`select record_id as "recordId",
+    title is not null and kind=${kind} and replaces is not distinct from ${problem}
+    and (${title}::text is null or title=${title}) and explanation is not distinct from ${note}
+    and workaround is not distinct from ${workaround} and cost is not distinct from ${cost}
+    and recorded_by is not distinct from ${grant} as matches
+    from project_records where owner=${owner} and project_id=${projectId} and command_id=${commandId}`;
+
+  if (existing && !existing.matches) {
+    return yield* new Conflict();
+  }
+
+  const mustBeOpen = kind === "problem" ? sql`` : sql`and p.status='open'`;
+
+  const series = problem
+    ? sql`r.title,r.series from entries r join problems p using(series)
+        where r.record_id=${problem} and r.kind='problem' ${mustBeOpen}`
+    : sql`${title},gen_random_uuid()`;
+
+  const [saved] = existing
+    ? [existing]
+    : yield* sql`with ${problemsIn(sql, { owner, projectId })}
+      insert into project_records
+      (owner,project_id,command_id,recorded_by,kind,replaces,explanation,workaround,cost,title,series)
+      select ${owner},${projectId},${commandId},${grant}::uuid,${kind},${problem}::uuid,${note},${workaround},${cost},${series}
+      returning record_id as "recordId"`;
+
+  if (!saved) {
+    return yield* new Conflict();
+  }
+
+  return yield* Schema.decodeUnknownEffect(RecordReceipt)({
+    projectId,
+    commandId,
+    recordId: saved.recordId,
+    status: existing ? "Unchanged" : "Recorded",
+  });
+});
+
+export const reportProblem = Effect.fn("Problems.report")(
+  (report: ProblemReport) => addEntry({ ...report, kind: "problem" }),
+  write,
+);
+
+export const closeProblem = Effect.fn("Problems.close")(
+  ({ as, ...closing }: ProblemClosing) => addEntry({ ...closing, kind: as }),
+  write,
+);

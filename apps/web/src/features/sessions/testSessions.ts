@@ -5,6 +5,7 @@ import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerC
 import {
   ClientAuthentication,
   ClientRpcs,
+  Conflict,
   CurrentCaller,
   Denied,
   HistoryRpcs,
@@ -29,7 +30,12 @@ import type {
   SessionOutline,
   ToolStep,
 } from "@fleetfrog/protocol/domain/history";
-import type { ProjectRecord } from "@fleetfrog/protocol/projects";
+import type {
+  ProblemClosing,
+  ProjectProblem,
+  ProjectRecord,
+  RecordTarget,
+} from "@fleetfrog/protocol/projects";
 
 export const orchard = "f036d74d-b741-4c46-a7ea-cf941322049a";
 export const workshop = "f036d74d-9bad-4101-9980-137910dc4934";
@@ -244,6 +250,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
 ) {
   const records: ProjectRecord[] = [];
+  const problems: ProjectProblem[] = [];
   const grants: ClientGrant[] = [];
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
@@ -314,8 +321,47 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ReadProjects: () => Effect.succeed(snapshot),
       ReadRecords: () => Effect.succeed(records),
       Record: unexpected,
+      ReadProblems: () => Effect.succeed([...problems]),
+      ReportProblem: unexpected,
+      CloseProblem: answer(
+        "CloseProblem",
+        Effect.fnUntraced(function* ({ projectId, commandId, problem, as }: ProblemClosing) {
+          const recordId = crypto.randomUUID();
+          const index = problems.findIndex(({ problemId }) => problemId === problem);
+          const found = problems[index];
+
+          if (found === undefined) {
+            return yield* new Conflict();
+          }
+
+          problems[index] = {
+            ...found,
+            status: as,
+            closing: {
+              recordId,
+              as,
+              note: null,
+              closedAt: "2026-09-02T00:00:00.000Z",
+              closedBy: null,
+            },
+          };
+
+          return { projectId, commandId, recordId, status: "Recorded" as const };
+        }),
+      ),
       ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
-      DeleteRecord: answer("DeleteRecord", Effect.succeed),
+      DeleteRecord: answer("DeleteRecord", (target: typeof RecordTarget.Type) =>
+        Effect.sync(() => {
+          const index = problems.findIndex(({ closing }) => closing?.recordId === target.recordId);
+          const found = problems[index];
+
+          if (found !== undefined) {
+            problems[index] = { ...found, status: "open", closing: null };
+          }
+
+          return target;
+        }),
+      ),
       ReadMachines: unexpected,
       WatchProjects: () =>
         Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
@@ -525,6 +571,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   return {
     requests,
     records,
+    problems,
     grants,
     request,
     usage,

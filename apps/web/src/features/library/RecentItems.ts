@@ -103,7 +103,7 @@ export const RecentItems = Html.component({
       return h.section
         .attr("aria-busy", AsyncResult.isInitial(listed) ? "true" : "false")
         .class(
-          "peer/items space-y-2 text-sm peer-aria-busy/records:hidden aria-busy:invisible [&_a]:scroll-mt-48 lg:[&_a]:scroll-mt-20",
+          "peer/items space-y-2 text-sm peer-aria-busy/problems:hidden peer-aria-busy/records:hidden aria-busy:invisible [&_a]:scroll-mt-48 lg:[&_a]:scroll-mt-20",
         )
         .children(
           h.div

@@ -91,6 +91,9 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Sessions
 
+- **Problems nobody reported.** Spot commands that fail the same way in several sessions and suggest them as [problems](design/outcomes.md#problems).
+- **Problems across projects.** One list of the most reported problems in every project, and problems that belong to no project, such as a tool that misbehaves everywhere.
+- **Merge two problems.** Two agents can report the same problem in different words. Merging them would keep both counts, where deleting one loses its reports.
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
 - **The timeline for clients.** Let the CLI and MCP tools read a prompt's steps with their times and costs, so an agent can find what was slow or expensive in a session.
 - **Long waits in a timeline.** A prompt with an hour-long command, or a subagent that outlives it, leaves every other bar too thin to compare. Shorten long stretches where only one step runs, or let someone zoom in on part of the prompt.

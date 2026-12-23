@@ -54,6 +54,101 @@ export const retries = entry("decision", "Stop retrying webhooks after 24 hours"
 
 export const resend = entry("result", "Failed deliveries can be resent from the dashboard", 1.4);
 
+interface ProblemDetails {
+  readonly title: string;
+  readonly workaround: string;
+  readonly cost?: string;
+  readonly hoursAgo: ReadonlyArray<number>;
+  readonly closing?: { kind: "fixed" | "dismissed"; note: string | null; hoursAgo: number };
+}
+
+function problem({ title, workaround, cost, hoursAgo, closing }: ProblemDetails) {
+  const problemId = uuidFrom("problem", title, "0");
+  const shared = { title, series: problemId };
+
+  const reports = hoursAgo.map((ago, index) => ({
+    ...shared,
+    kind: "problem",
+    record_id: uuidFrom("problem", title, `${index}`),
+    command_id: uuidFrom("problem command", title, `${index}`),
+    replaces: index === 0 ? null : problemId,
+    workaround: index === 0 ? workaround : null,
+    cost: index === 0 ? (cost ?? null) : null,
+    explanation: null,
+    recorded_by: uuidFrom("demo client"),
+    hoursAgo: ago,
+  }));
+
+  const end = closing && {
+    ...shared,
+    kind: closing.kind,
+    record_id: uuidFrom("closing", title),
+    command_id: uuidFrom("closing command", title),
+    replaces: problemId,
+    workaround: null,
+    cost: null,
+    explanation: closing.note,
+    recorded_by: closing.note === null ? null : uuidFrom("demo client"),
+    hoursAgo: closing.hoursAgo,
+  };
+
+  return [...reports, ...(end ? [end] : [])].toSorted((a, b) => b.hoursAgo - a.hoursAgo);
+}
+
+const staleSeed = {
+  title: "pnpm seed fails until the database has finished starting",
+  workaround: "Run pnpm db:wait first, then pnpm seed.",
+  cost: "Two failed runs before the cause was clear",
+};
+
+const staleSeedId = uuidFrom("problem", staleSeed.title, "0");
+const latestSeedReport = 4;
+
+const staleSeedReport = {
+  projectId,
+  commandId: uuidFrom("problem command", staleSeed.title, `${latestSeedReport}`),
+};
+
+export const seedProblem = {
+  step: {
+    command: `fleetfrog-cli report-problem --project-id ${projectId} --problem ${staleSeedId}`,
+    output: [
+      JSON.stringify(staleSeedReport),
+      JSON.stringify(
+        {
+          ...staleSeedReport,
+          recordId: uuidFrom("problem", staleSeed.title, `${latestSeedReport}`),
+          status: "Recorded",
+        },
+        null,
+        2,
+      ),
+    ].join("\n"),
+  },
+};
+
+const problems = [
+  problem({ ...staleSeed, hoursAgo: [190, 121, 73, 26, 1.8] }),
+  problem({
+    title: "The webhook delivery test fails when it runs beside the others",
+    workaround: "Run that file again by itself. It passes alone.",
+    cost: "A full test run repeated",
+    hoursAgo: [142, 50, 5],
+    closing: { kind: "fixed", note: "The test now starts its own queue.", hoursAgo: 48 },
+  }),
+  problem({
+    title: "The API guide still names the old staging address",
+    workaround: "Use the address in config/staging.json.",
+    hoursAgo: [30],
+  }),
+  problem({
+    title: "The first type check after a dependency upgrade reports missing types",
+    workaround: "Run it a second time.",
+    hoursAgo: [160, 98],
+    closing: { kind: "dismissed", note: null, hoursAgo: 90 },
+  }),
+];
+
 export const seedRecords = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const { userId: owner } = yield* DemoVisitor;
@@ -79,6 +174,17 @@ export const seedRecords = Effect.gen(function* () {
       confirmed_at: item === checkout ? at : null,
       replaces: item === retries ? original.recordId : null,
       series: item === retries ? original.recordId : item.recordId,
+    })}`;
+  }
+
+  for (const { hoursAgo, ...row } of problems.flat()) {
+    const at = DateTime.formatIso(DateTime.subtract(now, { minutes: Math.round(hoursAgo * 60) }));
+
+    yield* sql`insert into project_records ${sql.insert({
+      ...row,
+      owner,
+      project_id: projectId,
+      recorded_at: at,
     })}`;
   }
 });

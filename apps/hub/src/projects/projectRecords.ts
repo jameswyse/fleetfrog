@@ -1,12 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import {
-  Conflict,
-  CurrentCaller,
-  Denied,
-  ProjectsUnavailable,
-} from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   LibraryVersionMissing,
   type LibraryVersion,
@@ -22,60 +17,15 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
-import { rpcStorage } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "./projectStore.ts";
+import { projectAccess, transaction, write } from "./recordAccess.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 type Target = typeof RecordTarget.Type;
-
-const projectAccess = Effect.fnUntraced(function* (projectId: string, intent: "read" | "write") {
-  const caller = yield* CurrentCaller;
-  const { owner } = caller;
-  const sql = yield* SqlClient.SqlClient;
-  const store = yield* ProjectStore;
-
-  if (intent === "write") {
-    if (caller._tag === "Owner") {
-      yield* caller.write;
-    } else if (caller.access !== "edit") {
-      return yield* new Denied();
-    }
-  }
-
-  const projects = yield* caller.projects;
-
-  if (projects !== "all" && !projects.includes(projectId)) {
-    return yield* new Denied();
-  }
-
-  const [row] = yield* sql`select pending is not null as blocked from projects
-    where owner=${owner} and project_id=${projectId} and saved is not null
-    ${intent === "write" ? sql`for update` : sql`for share`}`;
-
-  if (!row) {
-    return yield* new Denied();
-  }
-
-  if ((intent === "write" && row.blocked) || store.removing.has(owner)) {
-    return yield* new ProjectsUnavailable();
-  }
-
-  return caller;
-});
-
-function transaction<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return SqlClient.SqlClient.use((sql) => sql.withTransaction(effect)).pipe(
-    Effect.withTracerEnabled(false),
-    rpcStorage,
-  );
-}
-
-function write<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return ProjectStore.use((store) => store.available).pipe(Effect.andThen(transaction(effect)));
-}
 
 export const readRecords = Effect.fn("Records.read")(function* ({
   projectId,
@@ -98,6 +48,7 @@ export const readRecords = Effect.fn("Records.read")(function* ({
   return yield* sql`with records as (
     select *,lag(record_id) over(partition by series order by sequence desc) as successor
     from project_records where owner=${caller.owner} and project_id=${projectId} and title is not null
+      and kind in ('decision','result')
   )
   select project_id as "projectId", record_id as "recordId", kind,title,explanation,
     recorded_by as "recordedBy",${isoTime(sql, sql`recorded_at`)} as "recordedAt",
@@ -203,10 +154,16 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
     ${
       action === "confirm"
         ? sql`confirmed_at=coalesce(confirmed_at,clock_timestamp())`
-        : sql`title=null,explanation=null,recorded_by=null,confirmed_at=null,library_item=null,library_version=null`
+        : sql`title=null,explanation=null,recorded_by=null,confirmed_at=null,library_item=null,library_version=null,
+          workaround=null,cost=null`
     }
-    where owner=${owner} and project_id=${projectId} and record_id=${recordId}
-    ${action === "confirm" ? sql`and title is not null and kind='result' and ${current(sql)}` : sql``}
+    where owner=${owner} and project_id=${projectId}
+    ${
+      action === "confirm"
+        ? sql`and record_id=${recordId} and title is not null and kind='result' and ${current(sql)}`
+        : sql`and (record_id=${recordId} or series=(select series from project_records
+            where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind='problem'))`
+    }
     returning record_id`;
 
   if (!updated) {
