@@ -48,7 +48,7 @@ When you've lost a password, or your OpenID Connect provider isn't working, get 
 
 ## Add a machine
 
-The agent sends the hub the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions. To keep them on the machine, run this there before you add it:
+The agent sends the hub the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions. To keep them on the machine, run this there before you add it, from the account that owns your checkouts:
 
 ```sh
 curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
