@@ -57,6 +57,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Agents and MCP
 
 - **Client ID metadata documents.** MCP clients introduce themselves to the hub through dynamic client registration, which the 2026-07-28 MCP specification deprecates in favour of these documents. Supporting them means the hub fetches an address that a stranger supplied, so it needs limits on where the hub can connect. Every client checked in December 2026 still supports registration.
+- **Described results for the other MCP tools.** `list`, `locate`, `read` and the three history tools declare what they return. The rest don't, because their results are mostly read by the agent or shown to a person. Add them with `typedOperation` when a program needs to chain them, starting with the edit receipts and `library-search`. Some clients put these descriptions in the agent's context, so measure what each adds.
 - **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
 - **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
 - **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.

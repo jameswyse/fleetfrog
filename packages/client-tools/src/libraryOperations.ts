@@ -2,7 +2,6 @@ import { DateTime, Effect, Schema, SchemaIssue, Struct } from "effect";
 
 import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 import { FilesToSave, LibraryKind, maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   addressUnder,
@@ -20,6 +19,7 @@ import {
   answeringOperation,
   dayFields,
   defaultLimit,
+  machineFilter,
   operation,
   readNames,
   requestResult,
@@ -187,7 +187,7 @@ export const libraryOperations = [
     Schema.Struct({
       text: LibraryRead.Items.fields.text,
       project: Schema.optionalKey(ProjectId),
-      machine: UsageFilters.fields.machine,
+      machine: machineFilter,
       kind: Schema.optionalKey(LibraryKind),
       confirmed: LibraryRead.Items.fields.confirmed,
       ...dayFields,
@@ -302,7 +302,7 @@ export const fileOperations = [
   operation(
     "library-save",
     ["save"],
-    `Save files to the Library so people and other agents can open them from anywhere, even after this folder is gone. Save finished work worth keeping, such as a report, drawing, photo, recording, printable part or small website, and files the person asks you to keep. Don't save source code that belongs in a repository, or anything containing secrets. For a new item, give a title that says what it is, and the project ID from locate as project if it belongs to one. To add a version, give item and expectedVersion, the version you started from, and leave out project. A newer version by someone else is refused, never replaced. kind is worked out from the files unless you set it. List every file with its path inside the item, its size in bytes and its lowercase SHA-256 checksum, such as from sha256sum. At most ${maximumFiles} files. The files aren't sent in this call. Send each one's bytes to its address in uploads with an HTTP PUT, such as curl --fail-with-body --upload-file lid.stl '<address>'. The version appears once every file has arrived, and the reply to the last upload says Saved with its version number. Addresses are private, work without a token and stop working at expiresAt. If you lose them or one stops working, repeat this call. It keeps the files that have arrived, and only the newest addresses work. link opens the item in the dashboard. With fleetfrog-cli installed, fleetfrog-cli library-save does all of this from a list of paths.`,
+    `Save files to the Library so people and other agents can open them from anywhere, even after this folder is gone. Save finished work worth keeping, such as a report, drawing, photo, recording, printable part or small website, and files the person asks you to keep. Don't save source code that belongs in a repository, or anything containing secrets. For a new item, give a title that says what it is, and the project ID from locate as project if it belongs to one. To add a version, give item and expectedVersion, the version you started from, and leave out project. If someone has saved a newer version, yours is refused. kind is worked out from the files unless you set it. List up to ${maximumFiles} files, each with its path inside the item, its size in bytes and its lowercase SHA-256 checksum. This call doesn't send them. Send each file's bytes to its address in uploads with an HTTP PUT, such as curl --fail-with-body --upload-file lid.stl '<address>'. The version appears once every file has arrived, and the reply to the last upload says Saved with its version number. Addresses are private, work without a token and stop working at expiresAt. If you lose them or one stops working, repeat this call. It keeps the files that have arrived, and only the newest addresses work. With fleetfrog-cli installed, fleetfrog-cli library-save does all of this from a list of paths.`,
     SaveInput,
     (client, input, origin) =>
       startSave(client, input).pipe(Effect.map((progress) => describeSave(origin, progress))),
