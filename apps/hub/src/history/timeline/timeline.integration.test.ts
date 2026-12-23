@@ -8,7 +8,7 @@ import { sessionLibrary } from "../testSessions.ts";
 
 import type { Schema } from "effect";
 
-import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
 
 const model = "gpt-6.2-sol";
 const time = (clock: string) => `2026-09-01T${clock}.000Z`;
@@ -41,6 +41,14 @@ const tokenMeter = () => {
     return { kind: "usage", at: time(at), model, turn, request: null, last, total };
   };
 };
+
+const tokensOf = (input: number, output: number) => ({
+  input,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output,
+  reasoning: 0,
+});
 
 const block = (at: string, message: string, output: number) => ({
   kind: "usage",
@@ -625,6 +633,53 @@ test(
 );
 
 test(
+  "a timeline counts copied usage once, and still says the figures are complete",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const read = (session: typeof SessionId.Type) =>
+        hub.reader.client("Timeline", { session, order: "time" });
+
+      const opening = [
+        ask("10:00:00", "Fix the pump"),
+        say("10:00:09", "Looking."),
+        tokenMeter()("10:00:09", "first", 1000, 100),
+      ];
+
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events: opening }]);
+      const forkSpent = tokenMeter();
+      forkSpent("10:00:09", "first", 1000, 100);
+
+      const [fork] = yield* hub.record([
+        {
+          at: time("10:00:10"),
+          parent,
+          events: [
+            ...opening,
+            { kind: "developer", at: time("10:00:10"), body: "You are a helper." },
+            ask("10:00:11", "Check the seal"),
+            forkSpent("10:00:40", "own", 500, 50),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const whole = { tokens: tokensOf(1500, 150), complete: true };
+      assert.match(yield* read(parent), { total: whole, prompts: [whole] });
+      assert.match(yield* read(fork), {
+        total: { tokens: tokensOf(500, 50), complete: true },
+        prompts: [
+          { tokens: null, complete: false },
+          { tokens: tokensOf(500, 50), complete: true },
+        ],
+      });
+    }),
+  ),
+);
+
+test(
   "a subagent prompted right after its copied history is one row",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -859,14 +914,6 @@ const threadCall = (at: string, thread: string) => [
   ),
 ];
 
-const tokensOf = (input: number, output: number) => ({
-  input,
-  cacheRead: 0,
-  cacheWrite: 0,
-  output,
-  reasoning: 0,
-});
-
 test(
   "a timeline ranks prompts by cost and lists what each one started without counting it twice",
   liveEffect(() =>
@@ -1065,6 +1112,21 @@ test(
       assert.close(total.cost ?? 0, 0.00036, 1e-10);
       assert(total.tokens && total.complete);
       assert.match(prompts, [{ tokens: null, cost: null, complete: false }]);
+
+      yield* hub.record([
+        {
+          tool: "grok-build",
+          at: time("10:00:05"),
+          parent: session,
+          events: [say("10:00:08", "The valve is fine.")],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const withHelper = yield* hub.reader.client("Timeline", { session, order: "cost" });
+
+      assert.match(withHelper.total, { cost: total.cost, complete: false });
     }),
   ),
 );

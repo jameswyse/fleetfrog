@@ -132,9 +132,11 @@ export const readTimeline = Effect.fnUntraced(function* (
     };
   });
 
-  const everyRunReported =
-    usageFormats[tool].scope === "session" ||
-    [...totals.values()].every(({ reported }) => reported);
+  const reportsPerPrompt = usageFormats[tool].scope === "prompt";
+
+  const everyRunReported = [...totals].every(
+    ([run, { reported }]) => reported || (run.session === session && !reportsPerPrompt),
+  );
 
   const ordered = inOrder(measured, order);
   const from = ordered.findIndex(({ ordinal }) => ordinal === after) + 1;
