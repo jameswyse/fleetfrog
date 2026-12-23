@@ -148,6 +148,8 @@ export function rejection(write: ProjectWrite, error: ClientError) {
     case "InvalidSelection":
       return Edit.Invalid();
     case "ProjectMissing":
+    case "LibraryItemMissing":
+    case "LibraryVersionMissing":
     case "LinkMissing":
     case "DuplicateLink":
     case "RevisionConflict":

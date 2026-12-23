@@ -1,0 +1,277 @@
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
+import path from "node:path";
+
+import { Effect, Schema } from "effect";
+import { assert, test } from "ubqtest";
+
+import { UserId } from "@fleetfrog/protocol/domain/user";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { common, header, line } from "../history/testHistory.ts";
+import { describe, librarySetup, newest } from "./testLibrary.ts";
+
+import type { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+
+type Reads = LibraryRead["Items"];
+
+test(
+  "every sort pages through each item once, and Previous and Next follow the same order",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, sql } = yield* librarySetup;
+      const { item: template } = yield* save({ "a.txt": "a" }, { client: dashboard });
+
+      yield* sql`with items as (
+          insert into library_items(owner,title,last_version)
+          select i.owner,case n%5 when 0 then 'ÉCLAIR' else 'Item '||n%20 end,1
+          from library_items i,generate_series(1,70) n where i.id=${template} returning id
+        ), numbered as (select id,row_number() over (order by id) as n from items), versions as (
+          insert into library_versions(save_id,item_id,number,expected,request,kind,lead,saved_at)
+          select gen_random_uuid(),id,1,0,'',case when n%2=0 then 'image' else 'document' end,0,
+            timestamptz '2026-12-01'+(n%7)*interval '1 second' from numbered returning save_id
+        )
+        insert into library_files(save_id,position,path,size,sha256,received)
+        select save_id,position,position||'.txt',10,'0',true from (
+          select save_id,1+row_number() over (order by save_id)%3 as files from versions
+        ) v,generate_series(0,v.files-1) position`;
+
+      const sorts = (["saved", "title", "size", "files"] as const).flatMap((by) => [
+        { by, descending: true },
+        { by, descending: false },
+      ]);
+
+      const pagesOnce = Effect.fnUntraced(function* (sort: Reads["sort"]) {
+        const read: Reads = { sort, kinds: ["image", "document"] };
+        const first = yield* dashboard("LibraryItems", read);
+        assert(first.next);
+        const rest = yield* dashboard("LibraryItems", { ...read, after: first.next });
+        assert.equal(rest.next, null);
+        const order = [...first.items, ...rest.items].map(({ item }) => item);
+        assert.equal(order.length, 71);
+        assert.equal(new Set(order).size, 71);
+
+        for (const position of [1, 60, 61, 71]) {
+          const item = order[position - 1];
+          assert(item);
+          assert.deepEqual(yield* dashboard("LibraryNeighbours", { ...read, item }), {
+            previous: order[position - 2] ?? null,
+            next: order[position] ?? null,
+            position,
+            total: 71,
+          });
+        }
+      });
+
+      yield* Effect.forEach(sorts, pagesOnce, { concurrency: 4, discard: true });
+
+      const { items } = yield* dashboard("LibraryItems", { sort: newest, kinds: ["image"] });
+
+      const outside = yield* dashboard("LibraryNeighbours", {
+        sort: newest,
+        kinds: ["image"],
+        item: template,
+      });
+
+      assert.deepEqual(outside, {
+        previous: null,
+        next: items[0]?.item ?? null,
+        position: null,
+        total: 35,
+      });
+    }),
+  ),
+);
+
+test(
+  "search finds titles, file names and text, and filters by project and kind",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, project } = yield* librarySetup;
+
+      const saveAs = (title: string, contents: Record<string, string>, to: string | null = null) =>
+        save(contents, { to: { _tag: "New", title, project: to } });
+
+      const plan = yield* saveAs(
+        "Garden plan",
+        { "plan.md": "Plant 50% more heron grass" },
+        project,
+      );
+
+      const tasks = yield* saveAs("Jobs", { "jobs.md": "# Jobs\n\n- [x] Measure\n- [ ] Print\n" });
+      const model = yield* saveAs("Lid", { "heron-lid.stl": "solid", "notes.txt": "Print slowly" });
+
+      const find = (input: Omit<Reads, "sort">) =>
+        dashboard("LibraryItems", { ...input, sort: { by: "title", descending: false } }).pipe(
+          Effect.map(({ items }) => items.map(({ item }) => item)),
+        );
+
+      assert.deepEqual(yield* find({ text: "heron" }), [plan.item, model.item]);
+      assert.deepEqual(yield* find({ text: "50% MORE" }), [plan.item]);
+      assert.deepEqual(yield* find({ text: "50_ more" }), []);
+      assert.deepEqual(yield* find({ text: "jo" }), [tasks.item]);
+      assert.deepEqual(yield* find({ kinds: ["tasks"] }), [tasks.item]);
+      assert.deepEqual(yield* find({ projects: [project] }), [plan.item]);
+      assert.deepEqual(yield* find({ projects: [null] }), [tasks.item, model.item]);
+      assert.deepEqual(yield* find({ projects: [null, project], text: "print" }), [
+        tasks.item,
+        model.item,
+      ]);
+      assert.deepEqual(yield* find({ to: "2020-01-01T00:00:00Z" }), []);
+      assert.deepEqual(yield* dashboard("LibraryCounts", { text: "heron" }), [
+        { kind: "document", project, machine: null, items: 1 },
+        { kind: "model", project: null, machine: null, items: 1 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a version links to the collected session that saved it, and only for readers of that session",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, reader, dashboard, start, put, history, machineId, key, position } =
+        yield* librarySetup;
+
+      const save = randomUUID();
+      const contents = { "report.md": "Report" };
+
+      const { address, item } = yield* start(editor.client, {
+        save,
+        to: { _tag: "New", title: "Report", project: null },
+        files: describe(contents),
+      });
+
+      yield* put(address, "report.md", contents["report.md"]);
+
+      const pieces = [
+        header,
+        line({
+          ...common,
+          kind: "result",
+          call: "one",
+          body: JSON.stringify({ item, save, status: "SavingToLibrary", files: 1 }),
+        }),
+        line({
+          ...common,
+          kind: "result",
+          call: "two",
+          body: JSON.stringify({ item, save, status: "SavingToLibrary" }),
+        }),
+      ];
+
+      const list = { sort: newest };
+      assert.match(yield* dashboard("LibraryItems", list), { items: [{ source: null }] });
+      const batch = { ...key, position, target: 2, pieces: pieces.slice(0, 2) };
+      yield* history.append(machineId, { ...batch, session: randomUUID() });
+      assert.match(yield* dashboard("LibraryItems", list), { items: [{ source: null }] });
+      yield* history.append(machineId, { ...batch, target: 3, pieces });
+
+      const linked = {
+        source: { session: key.session, tool: "codex", machine: machineId },
+      } as const;
+
+      assert.match(yield* reader.client("LibraryItems", { ...list, machines: [machineId] }), {
+        items: [linked],
+      });
+      assert.match(yield* dashboard("LibraryItem", { item }), { versions: [linked] });
+      assert.match(yield* dashboard("LibraryCounts", {}), [{ machine: machineId, items: 1 }]);
+      assert.deepEqual((yield* dashboard("LibraryItems", { ...list, machines: [null] })).items, []);
+      assert.match(yield* editor.client("LibraryItems", list), { items: [{ source: null }] });
+    }),
+  ),
+);
+
+test(
+  "deleting a project keeps its items, and deleting an account erases its items and files",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        dashboard,
+        save,
+        project,
+        rpc,
+        owner,
+        users,
+        sessions,
+        signIn,
+        sql,
+        libraryDirectory,
+        libraryUpkeep,
+      } = yield* librarySetup;
+
+      const { item } = yield* save(
+        { "report.md": "Report" },
+        { to: { _tag: "New", title: "Report", project } },
+      );
+
+      const deletion = { _tag: "Delete", projectId: project, commandId: randomUUID(), revision: 2 };
+      assert.equal((yield* rpc(owner, deletion)).outcome, "Success");
+      assert.match(yield* dashboard("LibraryItem", { item }), { project: null, title: "Report" });
+
+      const [account] = yield* sql`select id from users`.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ id: UserId })]))),
+      );
+
+      yield* signIn("other");
+      yield* users.remove(account.id, sessions.endForUser(account.id));
+      yield* libraryUpkeep.sweep;
+      assert.deepEqual(yield* sql`select 1 from library_files`, []);
+      assert.deepEqual(
+        yield* Effect.promise(() => fs.readdir(path.join(libraryDirectory, "items"))),
+        [],
+      );
+    }),
+  ),
+);
+
+test(
+  "a save is refused before anything is sent when a file is over the limit or storage would fill",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, librarySettings } = yield* librarySetup;
+
+      const start = (size: number, files = 1) =>
+        dashboard("StartLibrarySave", {
+          save: randomUUID(),
+          to: { _tag: "New", title: "Recording", project: null },
+          files: [
+            { path: "0.mp4", size },
+            ...Array.from({ length: files - 1 }, (_, index) => ({
+              path: `${index + 1}.mp4`,
+              size,
+            })),
+          ],
+        });
+
+      assert.match(yield* Effect.flip(start(2_000_000_001)), {
+        _tag: "LibraryFileTooLarge",
+        path: "0.mp4",
+        limit: 2_000_000_000,
+      });
+      const terabyte = 1_000_000_000_000;
+      yield* librarySettings.update({ maximumFileBytes: terabyte });
+      assert.equal((yield* Effect.flip(start(terabyte, 1000)))._tag, "LibraryFull");
+      assert.match(yield* start(1), { _tag: "Uploading" });
+    }),
+  ),
+);
+
+test(
+  "a save can name a thousand files with long paths",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, start } = yield* librarySetup;
+      const folder = `${"f".repeat(240)}/${"g".repeat(240)}/${"h".repeat(240)}`;
+      const file = (index: number) => ({ path: `${folder}/${index}.txt`, size: 1 });
+
+      const { waiting } = yield* start(dashboard, {
+        save: randomUUID(),
+        to: { _tag: "New", title: "Archive", project: null },
+        files: [file(0), ...Array.from({ length: 999 }, (_, index) => file(index + 1))],
+      });
+
+      assert.equal(waiting.length, 1000);
+    }),
+  ),
+);

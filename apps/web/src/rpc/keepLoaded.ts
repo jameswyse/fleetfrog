@@ -1,13 +1,14 @@
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
+import { isFinal } from "./clientFailure.ts";
+
 import type { Query } from "effect/ui";
 
 type Failable = { readonly _tag: string };
 
 function outdatedSuccess<A, E extends Failable>(result: AsyncResult.AsyncResult<A, E>) {
-  return AsyncResult.isFailure(result) &&
-    !Option.exists(AsyncResult.error(result), ({ _tag }) => _tag === "Denied")
+  return AsyncResult.isFailure(result) && !Option.exists(AsyncResult.error(result), isFinal)
     ? result.previousSuccess
     : Option.none();
 }

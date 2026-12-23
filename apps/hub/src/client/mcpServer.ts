@@ -18,6 +18,7 @@ import { ClientRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import packageJson from "../../package.json" with { type: "json" };
 import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
+import { LibraryHandlers } from "../library/libraryHandlers.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { authenticateClient, ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { ProjectHandlers } from "./projectHandlers.ts";
@@ -146,6 +147,12 @@ const McpRoutes = Layer.unwrap(
 );
 
 export const HubMcpServer = Layer.merge(McpRoutes, Unserved).pipe(
-  Layer.provide([BearerOnly, ProjectHandlers, HistoryHandlers, ClientAuthenticationLive]),
+  Layer.provide([
+    BearerOnly,
+    ProjectHandlers,
+    HistoryHandlers,
+    LibraryHandlers,
+    ClientAuthenticationLive,
+  ]),
   Layer.orDie,
 );

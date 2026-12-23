@@ -100,6 +100,10 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 
+## Library
+
+- **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
+
 ## Integrations
 
 Sources beyond the files agents write, to fill in what those files leave out. Look at them together, because each needs an account or a token, and the same answers about where credentials live, who can see the result and how it's matched to a session, project or machine.
