@@ -1,6 +1,6 @@
 # End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e job](../.github/workflows/ci.yml) runs `pnpm test:e2e:deterministic` at 1440 × 1000 and 390 × 844 with a fresh fleet for each width on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) side by side on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
 
 ## Set up
 
@@ -42,7 +42,7 @@ Recorded agent actions can replay without model calls. Use `--no-cache` for fres
 
 ## Inspect results
 
-If the CI job fails, download `deterministic-e2e-<attempt>` from the workflow run. It keeps the Markdown report, failure traces and fleet logs for seven days, provided the run got far enough to write them.
+If a CI job fails, download `deterministic-e2e-<width>-<attempt>` from the workflow run. It keeps the Markdown report, failure traces and fleet logs for seven days, provided the run got far enough to write them.
 
 Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings are in `.e2e/cache/`. Both are ignored by Git.
 

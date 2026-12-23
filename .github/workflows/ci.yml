@@ -44,9 +44,13 @@ jobs:
       - run: pnpm verify --concurrency=1
 
   e2e:
-    name: Deterministic e2e
+    name: Deterministic e2e (${{ matrix.width }})
     timeout-minutes: 20
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [desktop, phone]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,14 +67,15 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - run: pnpm exec playwright install --only-shell chromium
       - run: pnpm test:e2e:deterministic
-      - run: FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic
+        env:
+          FLEETFROG_E2E_NARROW: ${{ matrix.width == 'phone' && '1' || '0' }}
       - name: Save browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: deterministic-e2e-${{ github.run_attempt }}
+          name: deterministic-e2e-${{ matrix.width }}-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           path: |
