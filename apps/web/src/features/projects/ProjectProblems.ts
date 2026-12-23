@@ -15,6 +15,7 @@ import { ProjectProblem, ProjectSnapshot, RecordTarget } from "@fleetfrog/protoc
 
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
+import { clientNames, ReadClients, type ClientNames } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { action, subtle } from "./directoryModel.ts";
 import { recorderName, recordOrigin } from "./recordOrigin.ts";
@@ -125,6 +126,7 @@ const closedAs = { fixed: "Fixed", dismissed: "Not worth fixing" } as const;
 
 interface RowState {
   readonly machines: ReadonlyMap<string, string>;
+  readonly clients: ClientNames;
   readonly saving: boolean;
   readonly amongClosed: boolean;
 }
@@ -146,7 +148,7 @@ function problemActions(
 
   if (status === "open") {
     return [
-      changeButton(closedAs.fixed, Change.Close({ as: "fixed" }))
+      changeButton("Mark fixed", Change.Close({ as: "fixed" }))
         .key("first")
         .ref(firstAction.at(problemId)),
       changeButton(closedAs.dismissed, Change.Close({ as: "dismissed" })).key("dismiss"),
@@ -171,7 +173,11 @@ function problemActions(
   ];
 }
 
-function closingLine(h: Html.H<Message>, { problemId, status, closing }: ProjectProblem) {
+function closingLine(
+  h: Html.H<Message>,
+  { problemId, status, closing }: ProjectProblem,
+  clients: ClientNames,
+) {
   const line = h.p.attr("dir", "auto").class("mt-0.5 max-w-[70ch] text-ink-muted");
 
   if (status === "open" || closing === null) {
@@ -182,7 +188,7 @@ function closingLine(h: Html.H<Message>, { problemId, status, closing }: Project
   const at = instant(closedAt);
 
   return line.children(
-    `${closedAs[status]}, marked by ${closedBy === null ? "you" : recorderName(closedBy)} `,
+    `${closedAs[status]}, marked by ${closedBy === null ? "you" : recorderName(closedBy, clients)} `,
     at && RelativeTime(h, { key: `closed-${problemId}`, props: { at } }),
     note !== null && `: ${note}`,
   );
@@ -190,31 +196,32 @@ function closingLine(h: Html.H<Message>, { problemId, status, closing }: Project
 
 function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState) {
   const { problemId, title, workaround, cost, cameBack, reports, source } = problem;
-  const { machines, saving, amongClosed } = state;
+  const { machines, clients, saving, amongClosed } = state;
   const lastSeen = instant(problem.reportedAt);
 
   return h.li
     .key(problemId)
-    .class("grid gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-5")
+    .class(
+      "grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-5 xl:grid-cols-[5rem_minmax(0,1fr)_17.5rem]",
+    )
     .children(
       h.span
-        .class("text-ink-muted tabular-nums")
+        .class("self-start text-ink-muted tabular-nums")
         .children(reports === 1 ? "Once" : plural(reports, "time")),
-      h.div.class("min-w-0 wrap-anywhere").children(
-        h.p.attr("dir", "auto").class("font-semibold").children(title),
-        h.p
-          .attr("dir", "auto")
-          .class("mt-0.5 max-w-[70ch] whitespace-pre-line text-ink-muted")
-          .children(workaround),
-        amongClosed && closingLine(h, problem),
-        h.div.class("mt-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1").children(
+      h.div
+        .class("min-w-0 wrap-anywhere")
+        .children(
+          h.p.attr("dir", "auto").class("font-semibold").children(title),
+          h.p
+            .attr("dir", "auto")
+            .class("mt-0.5 max-w-[70ch] whitespace-pre-line text-ink-muted")
+            .children(`Workaround: ${workaround}`),
+          amongClosed && closingLine(h, problem, clients),
           h.div
-            .class(
-              "flex min-w-0 flex-1 basis-64 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted",
-            )
+            .class("mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted")
             .children(
               cost !== null && h.span.attr("dir", "auto").children(`Cost: ${cost}`),
-              recordOrigin(h, { source, client: problem.reportedBy, machines }),
+              recordOrigin(h, { source, client: problem.reportedBy, clients, machines }),
               lastSeen &&
                 h.span.children(
                   reports > 1 && "Last seen ",
@@ -222,18 +229,19 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
                 ),
               cameBack && h.span.class("text-changes").children("Came back after a fix"),
             ),
-          h.div.class("ms-auto flex min-h-9 min-w-60 items-center justify-end gap-2").children(
-            problemActions(h, problem, state),
-            h.button
-              .key("delete")
-              .class(subtle + " hover:text-danger")
-              .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
-              .disabled(saving)
-              .on("click", Message.RequestedDeletion({ problemId }))
-              .children(icon(h, "trash")),
-          ),
         ),
-      ),
+      h.div
+        .class("flex min-h-9 items-center justify-end gap-2 sm:col-start-2 xl:col-start-3")
+        .children(
+          problemActions(h, problem, state),
+          h.button
+            .key("delete")
+            .class(subtle + " hover:text-danger")
+            .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
+            .disabled(saving)
+            .on("click", Message.RequestedDeletion({ problemId }))
+            .children(icon(h, "trash")),
+        ),
     );
 }
 
@@ -255,6 +263,7 @@ export const ProjectProblems = Html.component({
       query: ReadProblems,
       args: ({ props: { owner, projectId } }) => ({ owner, projectId }),
     },
+    clients: { query: ReadClients, args: ({ props: { owner } }) => ({ owner }) },
   },
 })
   .make({
@@ -315,6 +324,7 @@ export const ProjectProblems = Html.component({
             ? refused
             : "Unable to load problems. FleetFrog will try again within a minute.");
 
+      const clients = clientNames(h.queries.clients);
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
 
       const isAmongClosed = ({ problemId, status }: ProjectProblem) =>
@@ -332,7 +342,12 @@ export const ProjectProblems = Html.component({
       const shown = model.closed ? [...listed, ...closed] : listed.slice(0, previewSize);
 
       return h.section
-        .attr("aria-busy", AsyncResult.isInitial(query) ? "true" : "false")
+        .attr(
+          "aria-busy",
+          AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients)
+            ? "true"
+            : "false",
+        )
         .class(
           "peer/problems space-y-2 text-sm peer-aria-busy/records:hidden aria-busy:hidden [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20" +
             (present ? "" : " hidden"),
@@ -368,6 +383,7 @@ export const ProjectProblems = Html.component({
                 shown.map((problem) =>
                   problemRow(h, problem, {
                     machines,
+                    clients,
                     saving: h.isRunning(ChangeProblem, { problemId: problem.problemId }),
                     amongClosed: isAmongClosed(problem),
                   }),
@@ -414,4 +430,6 @@ export const ProjectProblems = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.merge(ReadProblems.layer, ChangeProblem.layer)));
+  .pipe(
+    Component.provide(Layer.mergeAll(ReadProblems.layer, ReadClients.layer, ChangeProblem.layer)),
+  );

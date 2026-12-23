@@ -65,7 +65,7 @@ test(
       yield* play.click(button("Delete record"));
       yield* TestHost.settle;
       const payload = { projectId, recordId };
-      assert.deepEqual(hub.requests, [
+      assert.deepEqual(hub.requests.slice(1), [
         { tag: "ConfirmRecord", payload },
         { tag: "DeleteRecord", payload },
       ]);

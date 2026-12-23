@@ -13,6 +13,7 @@ import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protoco
 
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
+import { clientNames, ReadClients } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { action, subtle } from "./directoryModel.ts";
 import { recordOrigin } from "./recordOrigin.ts";
@@ -103,6 +104,7 @@ export const ProjectRecords = Html.component({
       query: ReadRecords,
       args: ({ props: { owner, projectId } }) => ({ owner, projectId }),
     },
+    clients: { query: ReadClients, args: ({ props: { owner } }) => ({ owner }) },
   },
 })
   .make({
@@ -127,7 +129,9 @@ export const ProjectRecords = Html.component({
     },
     view: (h, { earlier, deleting, error, announcement }) => {
       const query = h.queries.records;
-      const records = loadedValue(query) ?? [];
+      const loading = AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients);
+      const records = loading ? [] : (loadedValue(query) ?? []);
+      const clients = clientNames(h.queries.clients);
       const failure = failureOf(query);
 
       const problem =
@@ -186,7 +190,7 @@ export const ProjectRecords = Html.component({
                   "mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted",
                 )
                 .children(
-                  recordOrigin(h, { source, client: recordedBy, machines }),
+                  recordOrigin(h, { source, client: recordedBy, clients, machines }),
                   at && RelativeTime(h, { key: recordId, props: { at } }),
                 ),
             ),
@@ -224,7 +228,7 @@ export const ProjectRecords = Html.component({
       };
 
       return h.section
-        .attr("aria-busy", AsyncResult.isInitial(query) ? "true" : "false")
+        .attr("aria-busy", loading ? "true" : "false")
         .class("peer/records space-y-2 text-sm [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20")
         .children(
           h.div.class("flex min-h-9 items-center justify-between gap-2").children(
@@ -251,7 +255,7 @@ export const ProjectRecords = Html.component({
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
                   .children(
-                    AsyncResult.isInitial(query)
+                    loading
                       ? "Loading records…"
                       : "No records yet. Use record in the CLI or an MCP client to save a decision or result.",
                   ),
@@ -296,4 +300,6 @@ export const ProjectRecords = Html.component({
         );
     },
   })
-  .pipe(Component.provide(Layer.merge(ReadRecords.layer, ChangeRecord.layer)));
+  .pipe(
+    Component.provide(Layer.mergeAll(ReadRecords.layer, ReadClients.layer, ChangeRecord.layer)),
+  );

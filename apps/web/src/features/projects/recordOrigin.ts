@@ -7,16 +7,19 @@ import type { Html } from "effect/ui/html";
 
 import type { RecordSource } from "@fleetfrog/protocol/projects";
 
-export const recorderName = (client: string | null) =>
-  client === null ? "You" : `Client ${client.slice(0, 8)}`;
+import type { ClientNames } from "./clientNames.ts";
+
+export const recorderName = (client: string, clients: ClientNames) =>
+  clients.get(client) ?? `Client ${client.slice(0, 8)}`;
 
 interface Origin {
   readonly source: RecordSource | null;
   readonly client: string | null;
+  readonly clients: ClientNames;
   readonly machines: ReadonlyMap<string, string>;
 }
 
-export function recordOrigin<M>(h: Html.H<M>, { source, client, machines }: Origin) {
+export function recordOrigin<M>(h: Html.H<M>, { source, client, clients, machines }: Origin) {
   return source
     ? [
         h.a
@@ -29,5 +32,8 @@ export function recordOrigin<M>(h: Html.H<M>, { source, client, machines }: Orig
           `${agentNames[source.tool]} on ${machineName({ machines }, source.machine)}`,
         ),
       ]
-    : [h.span.children(recorderName(client)), "No session linked"];
+    : [
+        h.span.children(client === null ? "You" : recorderName(client, clients)),
+        "No session linked",
+      ];
 }

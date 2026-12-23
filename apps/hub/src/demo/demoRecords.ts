@@ -1,6 +1,7 @@
 import { DateTime, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { demoClientId } from "./demoClient.ts";
 import { checkoutStepsPictured } from "./demoLibrary.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { uuidFrom } from "./demoWorld.ts";
@@ -75,7 +76,7 @@ function problem({ title, workaround, cost, hoursAgo, closing }: ProblemDetails)
     workaround: index === 0 ? workaround : null,
     cost: index === 0 ? (cost ?? null) : null,
     explanation: null,
-    recorded_by: uuidFrom("demo client"),
+    recorded_by: demoClientId,
     hoursAgo: ago,
   }));
 
@@ -88,7 +89,7 @@ function problem({ title, workaround, cost, hoursAgo, closing }: ProblemDetails)
     workaround: null,
     cost: null,
     explanation: closing.note,
-    recorded_by: closing.note === null ? null : uuidFrom("demo client"),
+    recorded_by: closing.note === null ? null : demoClientId,
     hoursAgo: closing.hoursAgo,
   };
 
@@ -170,7 +171,7 @@ export const seedRecords = Effect.gen(function* () {
       library_item: item.about?.item ?? null,
       library_version: item.about?.version ?? null,
       recorded_at: at,
-      recorded_by: uuidFrom("demo client"),
+      recorded_by: demoClientId,
       confirmed_at: item === checkout ? at : null,
       replaces: item === retries ? original.recordId : null,
       series: item === retries ? original.recordId : item.recordId,

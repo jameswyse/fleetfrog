@@ -8,6 +8,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { orchard, snapshot, testSessionHub } from "../sessions/testSessions.ts";
 import { ProjectProblems } from "./ProjectProblems.ts";
 
+import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ProjectProblem } from "@fleetfrog/protocol/projects";
 
 const problem = (title: string, changes: Partial<ProjectProblem> = {}): ProjectProblem => ({
@@ -25,9 +26,13 @@ const problem = (title: string, changes: Partial<ProjectProblem> = {}): ProjectP
   ...changes,
 });
 
-const open = Effect.fnUntraced(function* (problems: ReadonlyArray<ProjectProblem>) {
+const open = Effect.fnUntraced(function* (
+  problems: ReadonlyArray<ProjectProblem>,
+  clients: ReadonlyArray<ClientGrant> = [],
+) {
   const hub = yield* testSessionHub;
   hub.problems.push(...problems);
+  hub.grants.push(...clients);
 
   const play = yield* HtmlPlay.make(ProjectProblems, {
     owner: "tester",
@@ -39,6 +44,9 @@ const open = Effect.fnUntraced(function* (problems: ReadonlyArray<ProjectProblem
 
   return { hub, play };
 });
+
+const changes = (requests: ReadonlyArray<{ readonly tag: string }>) =>
+  requests.filter(({ tag }) => tag !== "ListGrants");
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const rows = HtmlLocator.role("listitem");
@@ -53,7 +61,7 @@ test(
       const guide = problem("The guide is out of date");
       const { hub, play } = yield* open([seed, guide]);
 
-      yield* play.click(button("Fixed: The seed script fails"));
+      yield* play.click(button("Mark fixed: The seed script fails"));
       yield* TestHost.settle;
       assert.equal(play.root.all(rows).length, 2);
       yield* play.expect(list).toHaveText(/Came back after a fix/u);
@@ -62,7 +70,7 @@ test(
       yield* play.click(button("Not worth fixing: The seed script fails"));
       yield* TestHost.settle;
 
-      assert.match(hub.requests, [
+      assert.match(changes(hub.requests), [
         { tag: "CloseProblem", payload: { problem: seed.problemId, as: "fixed" } },
         { tag: "DeleteRecord" },
         { tag: "CloseProblem", payload: { problem: seed.problemId, as: "dismissed" } },
@@ -97,7 +105,7 @@ test(
       yield* play.expect(list).toHaveText(/guide.*seed script/su);
       yield* play.click(button("Reopen: The seed script fails"));
       yield* TestHost.settle;
-      assert(play.root.query(button("Fixed: The seed script fails")));
+      assert(play.root.query(button("Mark fixed: The seed script fails")));
       yield* play.expect(list).toHaveText(/guide.*seed script/su);
       yield* play.click(button("Hide closed"));
       yield* play.expect(list).toHaveText(/seed script.*guide/su);
@@ -143,10 +151,43 @@ test(
     Effect.gen(function* () {
       const { hub, play } = yield* open([problem("The seed script fails")]);
       yield* hub.interruptOnly("CloseProblem");
-      yield* play.click(button("Fixed: The seed script fails"));
+      yield* play.click(button("Mark fixed: The seed script fails"));
       yield* TestHost.settle;
-      assert(play.root.query(button("Fixed: The seed script fails")));
+      assert(play.root.query(button("Mark fixed: The seed script fails")));
       yield* play.expect(HtmlLocator.role("status")).toHaveText(/Could not save/u);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a problem names the client that reported it as Settings does, or by its ID once it's gone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const [named, gone] = [
+        "5b0c1a7e-7d0e-4c0e-9d57-3f3c2f8a1b11",
+        "9f2e4d31-0b8b-4f55-8a43-6c1d7e9a2c22",
+      ];
+
+      const { play } = yield* open(
+        [
+          problem("The seed script fails", { reportedBy: named }),
+          problem("The guide is out of date", { reportedBy: gone }),
+        ],
+        [
+          {
+            id: named,
+            revision: 1,
+            label: "Workshop",
+            access: "edit",
+            projects: "all",
+            historyRead: false,
+            signedIn: null,
+          },
+        ],
+      );
+
+      assert.equal(play.root.all(rows).length, 2);
+      yield* play.expect(list).toHaveText(/seed script.*Workshop.*guide.*Client 9f2e4d31/su);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
