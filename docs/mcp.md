@@ -8,16 +8,16 @@ The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent
 2. Add that address to the client. The client opens a FleetFrog page in your browser.
 3. Sign in if FleetFrog asks. Check the address that will receive access, choose what the client can do, then choose **Allow access**.
 
-Every client you allow can read all your current and future projects, and the details of every machine. Two choices are off until you select them:
+Every client you allow can read all your current and future projects, the details of every machine, and active repository keys and labels across the fleet. Two choices are off until you select them:
 
 - **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code and Codex plan limits.
-- **Allow editing projects** lets the client create, change and delete projects.
+- **Allow editing projects** lets the client create and change projects.
 
-Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, choose **Cancel**, because allowing it would give them access.
+Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, close the page, because allowing it would give them access.
 
 The client then appears in **Settings › Clients**. Change what it can read there, or choose **Revoke access** to cut it off at once. Its access doesn't expire, and it continues after you sign out or change your password. It ends if your account is deleted.
 
-Dashboard sign-in must be on. Clients other than those on the hub's own machine usually need the hub to use HTTPS. To limit a client to selected projects, [use a token](#use-a-token-instead).
+Dashboard sign-in must be on. Use the hub's HTTPS address unless the client runs on the hub's own machine. Most clients refuse to sign in over plain HTTP, and one that doesn't sends its token where others on the network can read it. To limit a client to selected projects, [use a token](#use-a-token-instead).
 
 ### Claude Code
 
@@ -46,7 +46,7 @@ These connect from the internet, so they can reach only a hub with a public HTTP
 
 ### Other clients
 
-Any client works if it supports Streamable HTTP and OAuth with dynamic client registration. The hub supports MCP versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26. The client must return to an HTTPS address or to an app on the same device over `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Clients that return to a custom link such as `example-app://` can't sign in, so give them a token.
+Any client works if it supports Streamable HTTP and OAuth with dynamic client registration. It must send the MCP address as the `resource` when it asks for access, which older clients may not do. The hub supports MCP versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26. The client must return to an HTTPS address or to an app on the same device over `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Clients that return to a custom link such as `example-app://` can't sign in. Give a client that can't sign in [a token](#use-a-token-instead).
 
 The hub refuses any MCP request with an `Origin` header, so a web page can't connect even with a valid token.
 

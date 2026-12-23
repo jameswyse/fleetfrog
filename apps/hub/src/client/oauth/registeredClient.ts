@@ -2,7 +2,7 @@ import { Schema, SchemaGetter } from "effect";
 
 import { ClientLabel } from "@fleetfrog/protocol/dashboard/clientGrants";
 
-const hiddenCharacters = /[\p{C}\p{Zl}\p{Zp}]/gu;
+const hiddenCharacters = /[\p{C}\p{DI}\p{Zl}\p{Zp}]/gu;
 const maximumClientIdLength = 4096;
 
 export function isLoopback({ protocol, hostname }: URL) {

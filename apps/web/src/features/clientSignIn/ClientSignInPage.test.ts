@@ -43,7 +43,7 @@ const approval = (access: "read" | "edit", historyRead: boolean) =>
 
 test("a client gets only project reading unless the person ticks more", () => {
   const scene = review(site);
-  assert(scene.query(Locator.text("“Notebook” wants to connect to FleetFrog")));
+  assert(scene.query(Locator.text("Notebook")));
   assert(scene.query(Locator.text("client.example.test")));
   assert(scene.query(Locator.text(admin.email)));
   assert.equal(HtmlLocator.checked(scene.get(history)), false);
@@ -60,16 +60,17 @@ test("a client gets only project reading unless the person ticks more", () => {
 test("approving sends the person back to the client once", () => {
   const redirect = Redacted.make("https://client.example.test/callback?code=a-code");
   const scene = review(site).click(button("Allow access")).keepPending(ApproveSignIn);
+  assert(scene.query(Locator.text("Allowing access…")));
 
   scene
     .click(button("Allow access"))
     .expectIgnored()
-    .click(button("Cancel"))
+    .click(button("Cancel and return to client"))
     .expectIgnored()
     .expectExact(approval("read", false))
     .resolve(ApproveSignIn, ClientSignInMessage.Approved({ redirect }))
     .expectExact(ReturnToClient.make({ href: redirect }));
-  assert(scene.query(Locator.text("Returning to Notebook")));
+  assert(scene.query(Locator.text("Returning to the client")));
 });
 
 test("a failed approval stays on the page so the person can try again", () => {
@@ -83,10 +84,10 @@ test("a failed approval stays on the page so the person can try again", () => {
 
 test("cancelling tells the client it was refused and approves nothing", () => {
   const scene = review(site)
-    .click(button("Cancel"))
+    .click(button("Cancel and return to client"))
     .expectExact(ReturnToClient.make({ href: Redacted.make(refusal) }));
 
-  assert(scene.query(Locator.text("Returning to Notebook")));
+  assert(scene.query(Locator.text("Returning to the client")));
 });
 
 test("the page says when the client is an app on this device", () => {

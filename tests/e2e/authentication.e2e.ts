@@ -351,7 +351,7 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
     await browser.goto(request);
     await screen.getByRole("link", { name: /E2E provider/ }).click();
     await expect(
-      screen.getByRole("heading", { name: "“Orchard notebook” wants to connect to FleetFrog" }),
+      screen.getByRole("heading", { name: "A client wants to connect to FleetFrog" }),
     ).toBeVisible();
   } finally {
     await client?.close();

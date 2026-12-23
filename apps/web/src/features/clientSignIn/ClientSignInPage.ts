@@ -6,7 +6,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
 import { FrogMark } from "#/ui/Logo.ts";
 import {
   ClientSignIn,
@@ -79,15 +79,32 @@ const linkClass =
 
 const notice = "space-y-3";
 
+const statuses = {
+  Choosing: "",
+  Approving: "Allowing access…",
+  Leaving: "Returning to the client. If nothing happens, go back to it yourself.",
+};
+
 const title = (h: H, text: string) =>
   h.h2.class("text-base font-semibold text-balance").children(text);
 
-const place = (h: H, { _tag, host }: SignInDestination) =>
-  h.p.children(
-    _tag === "ThisDevice" ? "Access goes to an app on this device, at " : "Access goes to ",
-    h.strong.attr("dir", "ltr").class("font-semibold").children(host),
-    ".",
-  );
+const requester = (h: H, name: string, { _tag, host }: SignInDestination) =>
+  h.dl
+    .class("space-y-2")
+    .children(
+      h.div.children(
+        h.dt
+          .class("text-ink-muted")
+          .children(
+            _tag === "ThisDevice" ? "Access goes to an app on this device, at" : "Access goes to",
+          ),
+        h.dd.attr("dir", "ltr").class("font-semibold").children(host),
+      ),
+      h.div.children(
+        h.dt.class("text-ink-muted").children("Name it gave"),
+        h.dd.attr("dir", "auto").children(name),
+      ),
+    );
 
 export const ClientSignInPage = Html.component({
   name: "ClientSignInPage",
@@ -158,6 +175,7 @@ export const ClientSignInPage = Html.component({
     view: (h, model) => {
       const { user } = h.props;
       const { review } = h.queries;
+      const checking = user !== null && AsyncResult.isInitial(review);
 
       const approval = (
         { name, destination, refusal }: typeof ClientSignInReview.cases.Ready.Type,
@@ -167,8 +185,8 @@ export const ClientSignInPage = Html.component({
           h.div
             .class(notice)
             .children(
-              title(h, `“${name}” wants to connect to FleetFrog`),
-              place(h, destination),
+              title(h, "A client wants to connect to FleetFrog"),
+              requester(h, name, destination),
               h.p
                 .class("text-ink-muted")
                 .children(
@@ -180,7 +198,7 @@ export const ClientSignInPage = Html.component({
           h.p
             .class("rounded-lg bg-changes-soft p-3 text-changes")
             .children(
-              "Allow access only if you just started connecting this client yourself. If someone sent you this link, cancel. Allowing it would give them access.",
+              "Allow access only if you just started connecting this client yourself. If someone sent you this link, close this page. Allowing it would give them access.",
             ),
           h.fieldset
             .class("min-w-0")
@@ -190,7 +208,7 @@ export const ClientSignInPage = Html.component({
               h.p
                 .class("mt-1 text-ink-muted")
                 .children(
-                  "Read all current and future projects, and the hostname, operating system, hardware, online status and latest reading of every machine.",
+                  "Read all current and future projects, active repository keys and labels across the fleet, and the hostname, operating system, hardware, online status and latest reading of every machine.",
                 ),
               h.label.class(`${choice} mt-2 font-medium`).children(
                 h.input
@@ -223,7 +241,7 @@ export const ClientSignInPage = Html.component({
               h.p
                 .attr("id", "editing-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
-                .children("Create, change and delete projects."),
+                .children("Create and change projects."),
             ),
           h.p
             .class("text-ink-muted")
@@ -233,8 +251,23 @@ export const ClientSignInPage = Html.component({
                 .attr("data-personal", "")
                 .class("font-medium text-ink")
                 .children(account.email),
-              ". You can change or revoke this access in Settings, under Clients.",
+              ". This access doesn’t expire. You can change or revoke it in Settings, under Clients.",
             ),
+          h.div.class("flex flex-col gap-2 sm:flex-row").children(
+            Button(h, {
+              tone: "primary",
+              className: "min-h-11 flex-1",
+              disabled: model.stage !== "Choosing",
+              focusableWhenDisabled: true,
+              onPress: ClientSignInMessage.Allowed(),
+            }).children(h.span.class("whitespace-normal").children("Allow access")),
+            Button(h, {
+              className: "min-h-11 flex-1 sm:flex-initial",
+              disabled: model.stage !== "Choosing",
+              focusableWhenDisabled: true,
+              onPress: ClientSignInMessage.Cancelled({ refusal }),
+            }).children(h.span.class("whitespace-normal").children("Cancel and return to client")),
+          ),
           h.p
             .attr("role", "alert")
             .class("text-danger empty:hidden")
@@ -245,29 +278,10 @@ export const ClientSignInPage = Html.component({
                   ? "The hub refused this connection. Reload the page, then try again."
                   : "Unable to confirm the connection. Check that the hub is running, then try again.",
             ),
-          h.div.class("flex flex-col gap-2 sm:flex-row").children(
-            Button(h, {
-              tone: "primary",
-              className: "min-h-11 flex-1",
-              disabled: model.stage !== "Choosing",
-              focusableWhenDisabled: true,
-              onPress: ClientSignInMessage.Allowed(),
-            }).children(model.stage === "Approving" && Spinner(h), "Allow access"),
-            Button(h, {
-              className: "min-h-11 flex-1",
-              disabled: model.stage !== "Choosing",
-              focusableWhenDisabled: true,
-              onPress: ClientSignInMessage.Cancelled({ refusal }),
-            }).children("Cancel"),
-          ),
           h.p
             .attr("role", "status")
             .class("text-ink-muted empty:sr-only")
-            .children(
-              model.stage === "Leaving"
-                ? `Returning to ${name}. If nothing happens, go back to it yourself.`
-                : "",
-            ),
+            .children(statuses[model.stage]),
         );
 
       const content = () => {
@@ -289,7 +303,7 @@ export const ClientSignInPage = Html.component({
         if (AsyncResult.isFailure(review)) {
           return h.div.class(notice).children(
             title(h, "Unable to check this request"),
-            h.p.attr("role", "alert").children("Check that the hub is running, then try again."),
+            h.p.children("Check that the hub is running, then try again."),
             Button(h, {
               disabled: review.waiting,
               focusableWhenDisabled: true,
@@ -299,10 +313,7 @@ export const ClientSignInPage = Html.component({
         }
 
         if (!AsyncResult.isSuccess(review)) {
-          return h.p
-            .attr("role", "status")
-            .class("text-ink-muted")
-            .children("Checking this request…");
+          return null;
         }
 
         return ClientSignInReview.match(review.value, {
@@ -338,23 +349,35 @@ export const ClientSignInPage = Html.component({
       };
 
       return h.main
-        .class("flex min-h-dvh flex-col items-center justify-center px-4 py-10")
+        .class(
+          "flex h-dvh flex-col items-center overflow-y-auto px-4 py-10 [scrollbar-gutter:stable] sm:pt-[12dvh]",
+        )
         .children(
-          h.div
-            .class("w-full max-w-md")
-            .children(
-              FrogMark(h, "mx-auto h-auto w-20"),
-              h.h1
-                .ref(heading)
-                .attr("tabindex", "-1")
-                .class("mt-4 text-center text-2xl font-semibold tracking-tight outline-none")
-                .children("Connect a client"),
-              h.div
-                .class(
-                  "mt-6 rounded-2xl border border-line bg-surface p-5 text-sm wrap-anywhere sm:p-6",
-                )
-                .children(content()),
-            ),
+          h.div.class("w-full max-w-md").children(
+            FrogMark(h, "mx-auto h-auto w-20"),
+            h.h1
+              .ref(heading)
+              .attr("tabindex", "-1")
+              .class("mt-4 text-center text-2xl font-semibold tracking-tight outline-none")
+              .children("Connect a client"),
+            h.div
+              .class(
+                "mt-6 rounded-2xl border border-line bg-surface p-5 text-sm wrap-anywhere sm:p-6",
+              )
+              .children(
+                h.p
+                  .attr("role", "status")
+                  .class(checking ? "text-ink-muted" : "sr-only")
+                  .children(
+                    AsyncResult.match(review, {
+                      onInitial: () => (checking ? "Checking this request…" : ""),
+                      onFailure: () => "The request check failed.",
+                      onSuccess: () => "Request checked.",
+                    }),
+                  ),
+                content(),
+              ),
+          ),
         );
     },
   })

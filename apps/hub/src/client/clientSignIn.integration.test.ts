@@ -277,7 +277,7 @@ test(
         refusal: refusal.href,
       });
       assert.match(yield* shown("Note\u202Ebook\u200B\n"), { name: "Notebook" });
-      assert.match(yield* shown("\u200B "), { name: "client.example.test" });
+      assert.match(yield* shown("\u200B \u3164\uFE0F"), { name: "client.example.test" });
       assert.match(yield* shown(undefined), { name: "client.example.test" });
       assert.match(yield* shown("a".repeat(500)), { name: "a".repeat(100) });
       assert.match(yield* shown("Notebook", "http://localhost:4000/a"), {

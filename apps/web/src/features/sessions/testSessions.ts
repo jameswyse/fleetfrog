@@ -14,6 +14,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { usageCosting } from "../usage/testUsage.ts";
 
+import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type {
   ConversationEntry,
   ListedSession,
@@ -118,6 +119,7 @@ const unexpected = () => Effect.die("Unexpected request");
 
 export const testSessionHub = Effect.gen(function* () {
   const records: ProjectRecord[] = [];
+  const grants: ClientGrant[] = [];
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
   const signedOut = yield* Ref.make(false);
@@ -174,7 +176,7 @@ export const testSessionHub = Effect.gen(function* () {
 
   const handlers = ClientRpcs.toLayer(
     ClientRpcs.of({
-      ReadProjects: unexpected,
+      ReadProjects: () => Effect.succeed(snapshot),
       ReadRecords: () => Effect.succeed(records),
       Record: unexpected,
       ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
@@ -194,7 +196,7 @@ export const testSessionHub = Effect.gen(function* () {
       ArrangeGroups: unexpected,
       DeleteGroup: unexpected,
       SetAppearance: unexpected,
-      ListGrants: unexpected,
+      ListGrants: answer("ListGrants", () => Effect.sync(() => [...grants])),
       ReviewSignIn: unexpected,
       ApproveSignIn: unexpected,
       IssueGrant: unexpected,
@@ -327,6 +329,7 @@ export const testSessionHub = Effect.gen(function* () {
   return {
     requests,
     records,
+    grants,
     request,
     usage,
     matches,

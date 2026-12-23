@@ -17,10 +17,10 @@ testOwner(
       await screen.getByLabel("Password", { exact: true }).fill(owner.password);
       await button(screen, "Sign in").click();
       await expect(
-        screen.getByRole("heading", { name: "“Orchard notebook” wants to connect to FleetFrog" }),
+        screen.getByRole("heading", { name: "A client wants to connect to FleetFrog" }),
       ).toBeVisible();
       await expect(screen.getByText(/an app on this device/)).toBeVisible();
-      await button(screen, "Cancel").click();
+      await button(screen, "Cancel and return to client").click();
       await expect(screen.getByText("The client got its answer.")).toBeVisible();
       expect(client.refusal()).toBe("access_denied");
 
