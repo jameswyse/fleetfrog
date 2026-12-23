@@ -106,8 +106,7 @@ export const AppShell = Html.component({
 
     const body = page(h, route, user, pageRevision);
 
-    const withSidebar =
-      path.startsWith("/activity") || path.startsWith("/cleanup/") || path.startsWith("/settings/");
+    const withSidebar = path.startsWith("/activity") || path.startsWith("/settings/");
 
     return h.div.class("flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh").children(
       h.a
@@ -147,7 +146,6 @@ export const AppShell = Html.component({
                       user && link(AppRoute.Usage.href(), "Usage"),
                       user && link(AppRoute.Sessions.href(), "Sessions"),
                       link(AppRoute.Repositories.href(), "Repos"),
-                      admin && link(AppRoute.Cleanup.href(), "Cleanup"),
                       link(AppRoute.Activity.href(), "Activity"),
                       link(AppRoute.Settings.href(), "Settings"),
                     ),

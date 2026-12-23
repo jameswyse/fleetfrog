@@ -3,8 +3,7 @@ import { Component } from "effect/ui";
 import { AccountPage } from "#/features/account/AccountPage.ts";
 import { HistoryPage } from "#/features/activity/HistoryPage.ts";
 import { RunningPage } from "#/features/activity/RunningPage.ts";
-import { ArchivePage } from "#/features/cleanup/ArchivePage.ts";
-import { TrashPage } from "#/features/cleanup/TrashPage.ts";
+import { ArchivePage } from "#/features/archive/ArchivePage.ts";
 import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
 import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
 import { SessionsPage, type SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
@@ -16,6 +15,7 @@ import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
 import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts";
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
+import { TrashPage } from "#/features/trash/TrashPage.ts";
 
 import { AppRoute } from "./routes.ts";
 
@@ -96,7 +96,7 @@ export function page<M>(
     Activity: (route) => HistoryPage(h, { key, props: { route } }),
     Running: (route) => RunningPage(h, { key, props: { route } }),
     Archive: (route) => ArchivePage(h, { key, props: { route } }),
-    Trash: (route) => TrashPage(h, { key, props: { route } }),
+    Trash: () => TrashPage(h, { key, props: { owner, admin: user?.role !== "user" } }),
     Scanning: (route) => ScanningSettings(h, { key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { key, props: { route } }),
     SessionSettings: () =>
@@ -116,7 +116,6 @@ export function page<M>(
     Sessions: sessions,
     Session: sessions,
     Library: library,
-    LibraryTrash: library,
     LibraryItem: library,
     LibraryVersion: library,
     History: () => null,
@@ -142,5 +141,8 @@ export function page<M>(
     ClientSignIn: () => null,
     Settings: () => null,
     Cleanup: () => null,
+    CleanupArchive: () => null,
+    CleanupTrash: () => null,
+    LibraryTrash: () => null,
   });
 }

@@ -37,7 +37,7 @@ test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) 
   await app.open("/repos");
   await expect(screen.getByRole("row", { name: /agent-archive-project/ })).toBeVisible();
   await agent.act(
-    "Open agent-archive-project's checkout on E2E machine, choose Archive from its More actions menu and confirm archiving it. Then open Cleanup's Archive page.",
+    "Open agent-archive-project's checkout on E2E machine, choose Archive from its More actions menu and confirm archiving it. Then open the archive from the Archived link on the Repos page.",
   );
   const entry = cleanupEntry(screen, "agent-archive-project");
 
@@ -51,7 +51,7 @@ test("[agent] archive and unarchive a checkout", async ({ app, agent, screen }) 
   await agent.act(
     "Unarchive agent-archive-project so it returns to its original repository folder.",
   );
-  await app.open("/cleanup/archive");
+  await app.open("/repos/archive");
   await expect(screen.getByText(/Checkouts in each machine's Archive folder/)).toBeVisible();
   await expect(entry).toBeHidden();
   await expect.poll(() => git(fixtures.agentArchive, "branch", "--show-current")).toBe("main");

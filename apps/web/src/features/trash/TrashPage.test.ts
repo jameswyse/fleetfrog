@@ -1,10 +1,10 @@
-import { DateTime, Effect, Exit, Layer, Queue, Schema, Stream, SubscriptionRef } from "effect";
+import { Context, DateTime, Effect, Exit, Layer, Queue, Ref, Schema, Stream } from "effect";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
-import { Hub, LiveFleet, LiveRuns, type HubState } from "#/rpc/Hub.ts";
+import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
 import {
   BatchRequest,
@@ -19,42 +19,28 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import {
   checkout,
   checkoutWith,
-  featureCheckout,
   fleet,
   machine,
   mainGit,
   repository,
 } from "../actions/testActionTargets.ts";
-import { ArchivePage } from "./ArchivePage.ts";
+import {
+  batchId,
+  button,
+  connectedFleet,
+  connectedHub,
+  live,
+  noRuns,
+  pressEscape,
+} from "../cleanup/testCleanupDialog.ts";
+import { itemId, testLibraryHub } from "../library/testLibrary.ts";
 import { PurgeDialog, purgeSelection } from "./PurgeDialog.ts";
-import { batchId, button, connectedHub, pressEscape } from "./testCleanupDialog.ts";
 import { trashEntries } from "./trashEntries.ts";
 import { TrashPage } from "./TrashPage.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 const at = DateTime.makeUnsafe(0);
-
-const archived = {
-  ...checkout,
-  path: "/archive/shop",
-  placement: { _tag: "Archive", archivedAt: at, originalPath: "/work/shop" },
-} as const;
-
-const archives: Fleet = {
-  ...fleet,
-  machines: [{ ...machine, archiveFolder: "/archive" }],
-  repositories: [],
-  archive: [
-    {
-      ...repository,
-      checkouts: [
-        { machineId: machine.id, checkout: archived },
-        { machineId: machine.id, checkout: featureCheckout },
-      ],
-    },
-  ],
-};
 
 const trashed: TrashedCheckout = {
   id: TrashId.make("aaaaaaaa-0000-4000-8000-000000000011"),
@@ -104,88 +90,31 @@ const withRefs: Fleet = {
   ],
 };
 
-const live = (value: Fleet): HubState => ({
-  status: "Live",
-  snapshot: { fleet: value, receivedAt: at },
-});
-
-const noRuns = { active: [], activeBatches: [], latest: [] };
-const archiveProps = { route: AppRoute.Archive() };
-const trashProps = { route: AppRoute.Trash() };
+const signInOff = { owner: null, admin: true };
 const dialog = HtmlLocator.role("dialog");
 
-const setup = Effect.fnUntraced(function* (initial: Fleet) {
-  const { layer, next, write } = yield* connectedHub;
-  const hub = yield* SubscriptionRef.make(live(initial));
+const openTrash = Effect.fnUntraced(function* (
+  context: Effect.Success<ReturnType<typeof connectedFleet>>["context"],
+) {
+  const noOwner = yield* Layer.build(Layer.mock(OwnerClient, {}));
 
-  const context = yield* Layer.build(
-    Layer.mergeAll(
-      layer,
-      TestHost.layer(),
-      LiveFleet.toLayer(() => SubscriptionRef.changes(hub)),
-      LiveRuns.toLayer(() => Stream.make(noRuns)),
-    ),
+  return yield* HtmlPlay.make(TrashPage, signInOff).pipe(
+    Effect.provide(Context.merge(context, noOwner)),
   );
-
-  return { context, next, write, update: (value: Fleet) => SubscriptionRef.set(hub, live(value)) };
-});
-
-test("Archive and Trash distinguish a missing snapshot from empty lists", () => {
-  const archive = HtmlScene.start(ArchivePage, archiveProps);
-  const bin = HtmlScene.start(TrashPage, trashProps);
-
-  for (const scene of [archive, bin]) {
-    assert(scene.query(Locator.text("Waiting for the hub…")));
-  }
-
-  archive.loaded("hub", live(fleet)).loaded("runs", noRuns);
-  bin.loaded("hub", live(fleet)).loaded("runs", noRuns);
-  assert(archive.query(Locator.text("Nothing is archived")));
-  assert.equal(
-    archive.get(HtmlLocator.role("link", { name: "Set an Archive folder" })).attrs?.href,
-    "/fleet",
-  );
-  assert(bin.query(Locator.text("The trash is empty")));
-  assert.equal(bin.query(button("Empty the trash")), undefined);
 });
 
 test(
-  "Archive lists a linked worktree with its main checkout and unarchives only the main path",
+  "Trash distinguishes a missing snapshot from an empty trash",
   testEffect(() =>
     Effect.gen(function* () {
-      const { context, next } = yield* setup(archives);
-      const play = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(Effect.provide(context));
-      yield* play.expect(button("Unarchive")).toHaveCount(1);
-      assert(play.root.query(Locator.text("/work/shop")));
-      assert(play.root.query(Locator.text("With 2 linked worktrees")));
-      yield* play.click(button("Unarchive"));
-      assert.match(yield* next, {
-        tag: "StartBatch",
-        payload: {
-          request: {
-            _tag: "Targeted",
-            runs: [{ machineId: machine.id, request: { _tag: "Unarchive", path: archived.path } }],
-          },
-        },
-      });
-    }),
-  ),
-);
+      const waiting = HtmlScene.start(TrashPage, signInOff);
+      assert(waiting.query(Locator.text("Waiting for the hub…")));
 
-test(
-  "Archive inspects the archived path before moving it to the trash and Escape cancels",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { context, next } = yield* setup(archives);
-      const play = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(Effect.provide(context));
-      yield* play.click(button("Move to the trash…"));
-      assert.match(yield* next, {
-        tag: "InspectCheckout",
-        payload: { machineId: machine.id, path: archived.path, worktree: null },
-      });
-      yield* play.expect(dialog).toHaveCount(1);
-      yield* pressEscape.pipe(Effect.provide(context));
-      yield* play.expect(dialog).toBeAbsent();
+      const { context } = yield* connectedFleet(fleet);
+      const play = yield* openTrash(context);
+      yield* play.expect(Locator.text("Nothing from your repos is in the trash.")).toHaveCount(1);
+      assert.equal(play.root.query(Locator.text("Waiting for the hub…")), undefined);
+      assert.equal(play.root.query(button("Empty the repos trash")), undefined);
     }),
   ),
 );
@@ -194,8 +123,8 @@ test(
   "Trash submits the saved checkout id for restore",
   testEffect(() =>
     Effect.gen(function* () {
-      const { context, next } = yield* setup(trash);
-      const play = yield* HtmlPlay.make(TrashPage, trashProps).pipe(Effect.provide(context));
+      const { context, next } = yield* connectedFleet(trash);
+      const play = yield* openTrash(context);
       yield* play.click(button("Restore"));
       assert.match(yield* next, {
         tag: "StartBatch",
@@ -230,7 +159,7 @@ test(
         ),
       );
 
-      const play = yield* HtmlPlay.make(TrashPage, trashProps).pipe(Effect.provide(context));
+      const play = yield* openTrash(context);
       yield* play.click(button("Delete permanently"));
       yield* play
         .expect(HtmlLocator.role("dialog", { name: "Permanently delete shop?" }))
@@ -247,9 +176,9 @@ test(
   "Empty the trash freezes the selected refs and checkout even when another checkout arrives",
   testEffect(() =>
     Effect.gen(function* () {
-      const { context, next, write, update } = yield* setup(withRefs);
-      const play = yield* HtmlPlay.make(TrashPage, trashProps).pipe(Effect.provide(context));
-      yield* play.click(button("Empty the trash"));
+      const { context, next, write, update } = yield* connectedFleet(withRefs);
+      const play = yield* openTrash(context);
+      yield* play.click(button("Empty the repos trash"));
 
       const extra = {
         ...trashed,
@@ -261,7 +190,7 @@ test(
       yield* play.expect(Locator.text(extra.originalPath)).toHaveCount(1);
       assert(play.root.query(Locator.text("3 items will be deleted permanently.")));
       assert(play.root.query(Locator.text("when Git next cleans up")));
-      yield* play.click(Locator.inside(dialog, button("Empty the trash")));
+      yield* play.click(Locator.inside(dialog, button("Empty the repos trash")));
       const request = yield* next;
       assert.match(request, {
         tag: "StartBatch",
@@ -323,7 +252,7 @@ test(
       );
 
       assert(play.root.query(Locator.text("oldest 1,000 of 1,002 items")));
-      assert(play.root.query(Locator.text("Empty the trash again")));
+      assert(play.root.query(Locator.text("empty the repos trash again")));
       yield* play.click(button("Delete 1,000 items"));
       const request = yield* next;
       assert(request.tag === "StartBatch");
@@ -345,24 +274,19 @@ test(
 );
 
 test(
-  "an offline machine offers no checkout actions or purge",
+  "an offline machine offers no restore or purge",
   testEffect(() =>
     Effect.gen(function* () {
-      const offline: Fleet = {
-        ...archives,
+      const { context } = yield* connectedFleet({
+        ...trash,
         machines: [
           { ...machine, trash: [trashed], connection: { _tag: "Offline", lastSeenAt: at } },
         ],
-      };
+      });
 
-      const { context } = yield* setup(offline);
-      const archive = yield* HtmlPlay.make(ArchivePage, archiveProps).pipe(Effect.provide(context));
-      assert(archive.root.query(Locator.text("Machine offline")));
-      assert.equal(archive.root.query(button("Unarchive")), undefined);
-      assert.equal(archive.root.get(button("Move to the trash…")).attrs?.disabled, "");
-      const bin = yield* HtmlPlay.make(TrashPage, trashProps).pipe(Effect.provide(context));
+      const bin = yield* openTrash(context);
       assert(bin.root.query(Locator.text("Machine offline")));
-      assert.equal(bin.root.query(button("Empty the trash")), undefined);
+      assert.equal(bin.root.query(button("Empty the repos trash")), undefined);
       assert.equal(bin.root.query(button("Restore")), undefined);
     }),
   ),
@@ -372,8 +296,8 @@ test(
   "Trash shows an unconfirmed restore and waits for another click before retrying",
   testEffect(() =>
     Effect.gen(function* () {
-      const { context, next, write } = yield* setup(trash);
-      const play = yield* HtmlPlay.make(TrashPage, trashProps).pipe(Effect.provide(context));
+      const { context, next, write } = yield* connectedFleet(trash);
+      const play = yield* openTrash(context);
       yield* play.click(button("Restore"));
       const first = yield* next;
       yield* write({
@@ -443,7 +367,7 @@ test(
         ),
       );
 
-      const play = yield* HtmlPlay.make(TrashPage, trashProps).pipe(Effect.provide(context));
+      const play = yield* openTrash(context);
       yield* play.expect(button("Restore")).toHaveCount(1);
 
       const row = play.root
@@ -452,7 +376,7 @@ test(
 
       assert(row);
       assert.contains(Locator.textOf(row), "Restoring…");
-      yield* play.click(button("Empty the trash"));
+      yield* play.click(button("Empty the repos trash"));
       yield* play.click(Locator.inside(dialog, button("Delete permanently")));
       assert.match(yield* next, {
         tag: "StartBatch",
@@ -468,6 +392,105 @@ test(
           },
         },
       });
+    }),
+  ),
+);
+
+test(
+  "admins see both trashes, other people only their own Library's, and only the repos one with sign-in off",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      yield* Ref.set(library.trashed, [{ item: itemId(1), version: null }]);
+      const { context } = yield* connectedFleet(trash);
+      const owner = yield* Layer.build(library.layer);
+
+      for (const { viewer, repos, items } of [
+        { viewer: { owner: "tester", admin: true }, repos: 1, items: 1 },
+        { viewer: { owner: "tester", admin: false }, repos: 0, items: 1 },
+        { viewer: signInOff, repos: 1, items: 0 },
+      ]) {
+        const play = yield* HtmlPlay.make(TrashPage, viewer).pipe(
+          Effect.provide(Context.merge(context, owner)),
+        );
+
+        yield* TestHost.settle.pipe(Effect.provide(context));
+        assert.equal(play.root.all(button("Empty the repos trash")).length, repos);
+        assert.equal(play.root.all(button("Restore")).length, repos);
+
+        assert.equal(
+          play.root.all(HtmlLocator.role("button", { name: /^Restore .+/ })).length,
+          items,
+        );
+      }
+    }),
+  ),
+);
+
+test(
+  "emptying the repos trash leaves the Library's alone, and restoring from the Library leaves the repos one alone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      const items = [{ item: itemId(1), version: null }];
+      yield* Ref.set(library.trashed, items);
+      const { context, next, write } = yield* connectedFleet(trash);
+      const owner = yield* Layer.build(library.layer);
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(Context.merge(context, owner)),
+      );
+
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      yield* play.click(button("Empty the repos trash"));
+      yield* play.click(Locator.inside(dialog, button("Delete permanently")));
+      const request = yield* next;
+
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.succeed({ batchId }),
+      });
+
+      yield* play.expect(dialog).toBeAbsent();
+      assert.deepEqual(yield* Ref.get(library.trashed), items);
+      yield* play.click(HtmlLocator.role("button", { name: /^Restore .+/ }));
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      assert.deepEqual(yield* Ref.get(library.trashed), []);
+      yield* play.expect(Locator.text("Nothing from your Library is in the trash.")).toHaveCount(1);
+      yield* play.expect(Locator.text(trashed.originalPath)).toHaveCount(1);
+    }),
+  ),
+);
+
+test(
+  "an admin who can't reach the fleet still gets their Library's trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const library = yield* testLibraryHub();
+      yield* Ref.set(library.trashed, [{ item: itemId(1), version: null }]);
+      const { hub } = yield* testDashboard;
+
+      const context = yield* Layer.build(
+        Layer.mergeAll(
+          Layer.mock(Hub, hub),
+          TestHost.layer(),
+          LiveFleet.toLayer(() => Stream.make({ status: "Reconnecting", snapshot: null })),
+          LiveRuns.toLayer(() => Stream.make(noRuns)),
+          library.layer,
+        ),
+      );
+
+      const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      yield* play.expect(Locator.text("Waiting for the hub…")).toHaveCount(1);
+      yield* play.click(HtmlLocator.role("button", { name: /^Restore .+/ }));
+      yield* TestHost.settle.pipe(Effect.provide(context));
+      assert.deepEqual(yield* Ref.get(library.trashed), []);
     }),
   ),
 );
