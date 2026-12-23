@@ -5,7 +5,7 @@ import { Cookies, Headers } from "effect/http";
 import { SqlClient } from "effect/sql";
 
 import { NotSignedIn } from "@fleetfrog/protocol/dashboard/rpcs";
-import { isSignInOn, Role, UserId } from "@fleetfrog/protocol/domain/user";
+import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -57,7 +57,6 @@ export class DashboardSessions extends Context.Service<
       userId: UserId,
       options?: { readonly except: string },
     ) => Effect.Effect<void, StorageError>;
-    readonly endAll: Effect.Effect<void, StorageError>;
     readonly endOthers: (sessionHash: string) => Effect.Effect<void, StorageError>;
     readonly connect: <A, E, R>(
       viewer: Viewer,
@@ -109,7 +108,7 @@ export class DashboardSessions extends Context.Service<
         "DashboardSessions.viewer",
         diagnostic("renameStep"),
       )(function* (headers, intent) {
-        if (!isSignInOn(yield* auth.methods)) {
+        if (auth.overridden) {
           return { _tag: "Anyone" } as const;
         }
 
@@ -196,9 +195,6 @@ export class DashboardSessions extends Context.Service<
               ),
             ),
           ),
-        ),
-        endAll: sql`delete from dashboard_sessions`.pipe(
-          Effect.andThen(sql.afterCommit(close(() => true))),
         ),
         endOthers: Effect.fn("DashboardSessions.endOthers")((sessionHash) =>
           sql`delete from dashboard_sessions where token_hash != ${sessionHash}`.pipe(

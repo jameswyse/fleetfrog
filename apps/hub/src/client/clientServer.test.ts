@@ -99,7 +99,7 @@ test(
     const logger = Logger.layer([Logger.map(Logger.formatJson, (line) => logs.push(line))]);
 
     return Effect.gen(function* () {
-      const { rpc, post: authPost, signIn, database, grant } = yield* installation;
+      const { rpc, signIn, database, grant } = yield* installation;
       const cookie = yield* signIn("owner");
       yield* grant(cookie, "edit");
 
@@ -109,10 +109,9 @@ test(
           const write = yield* rpc(cookie, { _tag: "IssueGrant", access: "edit" });
           assert.equal(write.outcome, "StorageUnavailable");
           assert(logs.join("").includes("SqlError"));
-          assert.equal((yield* authPost("/auth/methods", cookie, { _tag: "TurnOff" })).status, 503);
           assert.equal((yield* rpc(cookie, { _tag: "ReadProjects" })).outcome, "Success");
 
-          yield* sql`update settings set auth_json = 'private-malformed-row'`;
+          yield* sql`update dashboard_sessions set expires_at = 'private-malformed-row'`;
           assert.equal(
             (yield* rpc(cookie, { _tag: "ReadProjects" })).outcome,
             "StorageUnavailable",
@@ -329,10 +328,9 @@ test(
   "a private installation refuses anonymous administration",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { database, rpc, post: authPost, signIn, grant } = yield* installation;
+      const { database, rpc, signIn, grant } = yield* installation;
       const cookie = yield* signIn("owner");
       yield* grant(cookie, "edit");
-      assert.equal((yield* authPost("/auth/methods", cookie, { _tag: "TurnOff" })).status, 409);
       assert.equal((yield* rpc("", { _tag: "ReadProjects" })).outcome, "Denied");
 
       const override = yield* Layer.build(

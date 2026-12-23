@@ -34,12 +34,18 @@ async function post(url: string, route: string, body: unknown) {
   return response;
 }
 
-export async function signIn({ url }: Installation) {
-  const response = await post(url, "/auth/login", { email: owner.email, password: owner.password });
+async function setUpOwner({ url }: Installation, code: string) {
+  const response = await post(url, "/auth/set-up", { ...owner, code });
   const [cookie] = response.headers.getSetCookie();
   assert(cookie);
 
   return cookie.split(";", 1).join("");
+}
+
+export function recoverOwner(hub: Installation) {
+  const command = hub.compose(["exec", "-T", "hub", "fleetfrog-hub", "set-up-code"]);
+
+  return setUpOwner(hub, command.toString().split("\n", 1).join(""));
 }
 
 function asOwner<A, E>(
@@ -57,8 +63,10 @@ function asOwner<A, E>(
 }
 
 export async function plantOrchard(hub: Installation) {
-  await post(hub.url, "/auth/methods", { _tag: "EnablePasswords", ...owner });
-  const cookie = await signIn(hub);
+  const log = hub.compose(["logs", "--no-color", "hub"]).toString();
+  const [code] = /(?:[0-9A-Z]{4}-){3}[0-9A-Z]{4}/u.exec(log) ?? [];
+  assert(code, "The hub's log has no set-up code");
+  const cookie = await setUpOwner(hub, code);
   const creation = { projectId: randomUUID(), commandId: randomUUID(), name: "Orchard" };
 
   const address = await asOwner(hub, cookie, (client) =>

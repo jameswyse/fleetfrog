@@ -6,6 +6,8 @@ import { assert, test } from "ubqtest";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { createSetUpCode } from "../auth/setUpCode.ts";
 import { execute, installation, installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
@@ -305,34 +307,28 @@ test(
 );
 
 test(
-  "turning sign-in off and on again names whoever did it, without their password or email",
+  "setting up a hub names its owner, without their password, email or code",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { sql, signIn, post } = yield* installation;
-      const cookie = yield* signIn("grace");
+      const { sql, auth, post } = yield* installation;
       const password = randomUUID();
+      yield* auth.update((settings) => ({ ...settings, passwords: false }));
 
-      const enable = {
-        _tag: "EnablePasswords",
-        email: "ada@example.test",
-        displayName: "Ada",
-        password,
-      };
+      const code = yield* createSetUpCode().pipe(Effect.provideService(AuthSettingsStore, auth));
 
-      assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 200);
-      assert.equal((yield* post("/auth/methods", "", { _tag: "TurnOff" })).status, 200);
-      assert.equal((yield* post("/auth/methods", "", enable)).status, 200);
+      const account = { email: "ada@example.test", displayName: "Ada", password };
+      assert.equal((yield* post("/auth/set-up", "", { ...account, code })).status, 200);
       const entries = yield* recordedEntries(sql);
       assert.deepEqual(
         entries.map(({ event, by }) => [event._tag, by?.name]),
         [
-          ["SignInTurnedOff", "grace"],
           ["AccountCreated", "Ada"],
           ["SignInMethodChanged", "Ada"],
         ],
       );
       assert.notContains(JSON.stringify(entries), password);
       assert.notContains(JSON.stringify(entries), "@");
+      assert.notContains(JSON.stringify(entries), code);
     }),
   ),
 );

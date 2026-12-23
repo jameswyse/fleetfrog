@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { AuthSettings, defaultAuthSettings, isSignInOn } from "@fleetfrog/protocol/domain/user";
+import { AuthSettings, defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
 
 import { HubConfig } from "../hubConfig.ts";
 import { InvalidHubSetup, JsonColumn } from "../persistence/database.ts";
@@ -28,7 +28,6 @@ export class AuthSettingsStore extends Context.Service<
     readonly current: Effect.Effect<AuthSettings, StorageError>;
     readonly methods: Effect.Effect<SignInSwitches, StorageError>;
     readonly overridden: boolean;
-    readonly requiresSignIn: Effect.Effect<boolean, StorageError>;
     readonly modifyEffect: <A, R, E = never>(
       change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
     ) => Effect.Effect<A, E | StorageError, R>;
@@ -59,19 +58,17 @@ export class AuthSettingsStore extends Context.Service<
         ),
       );
 
-      const enabled = isSignInOn(yield* SubscriptionRef.get(settings));
-
-      const requiresSignIn = sql`select exists (select from project_installation)
+      const holdsPrivateData = sql`select exists (select from project_installation)
           or exists (select from history_sessions)
           or exists (select from machines where limits_json <> '[]') as private`.pipe(
         Effect.flatMap(decodePrivate),
         Effect.map(([row]) => row.private),
       );
 
-      if ((authModeOverride !== null || !enabled) && (yield* requiresSignIn)) {
+      if (authModeOverride !== null && (yield* holdsPrivateData)) {
         return yield* new InvalidHubSetup({
           message:
-            "This hub has held private projects or sessions, so it can't run with sign-in off. If FLEETFROG_AUTH_MODE is set, remove it. If your sign-in provider isn't working, sign in another way, such as with your email and password.",
+            "This hub has held private projects or sessions, so it can't run with sign-in off. Remove FLEETFROG_AUTH_MODE from its environment and deploy it again. If you can't sign in after that, run fleetfrog-hub set-up-code in the hub's container to get a code that sets a new password.",
         });
       }
 
@@ -123,7 +120,6 @@ export class AuthSettingsStore extends Context.Service<
           ),
         ),
         overridden: authModeOverride !== null,
-        requiresSignIn,
         modify,
         update: Effect.fn("AuthSettingsStore.update")((change) =>
           modify((latest) => [undefined, change(latest)]),
@@ -134,7 +130,6 @@ export class AuthSettingsStore extends Context.Service<
             provider,
             tailscale,
             tailscaleAvailable: dashboardSocket !== null,
-            overridden: authModeOverride !== null,
             gravatar,
             oidc: oidc === null ? null : Struct.omit(oidc, ["clientSecret"]),
           })),

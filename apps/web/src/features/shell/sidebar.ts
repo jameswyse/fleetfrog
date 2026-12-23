@@ -75,6 +75,7 @@ export function sidebar<M>(
       link("top", AppRoute.LibrarySettings.href(), "Library", Icon(h, LibraryBig)),
     admin && link("top", AppRoute.CleanupSettings.href(), "Cleanup", Icon(h, BrushCleaning)),
     admin &&
+      account !== "Open" &&
       link(
         "top",
         AppRoute.Authentication.href(),
@@ -117,6 +118,6 @@ export function sidebar<M>(
   return h.div.children(
     settings,
     route._tag === "AuditLog" &&
-      AuditLogFilters(h, { key: account, props: { route, fleet, admin } }),
+      AuditLogFilters(h, { key: account, props: { route, fleet, admin: account === "admin" } }),
   );
 }

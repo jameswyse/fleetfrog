@@ -21,6 +21,7 @@ export type SignInMethods = typeof SignInMethods.Type;
 
 export const Session = Schema.TaggedUnion({
   Open: { preferences: Preferences, repositoryLayout: SavedRepositoryLayout },
+  NotSetUp: {},
   SignedOut: { methods: SignInMethods },
   SignedIn: {
     methods: SignInMethods,
@@ -49,7 +50,6 @@ export const SignInFailure = Schema.Literals([
   "NotSetUp",
   "OtherBrowser",
   "Expired",
-  "SignInOff",
   "ProviderUnreachable",
   "ProviderRefused",
   "Incomplete",
@@ -71,9 +71,18 @@ export const LoginFailure = Schema.TaggedUnion({
 });
 export type LoginFailure = typeof LoginFailure.Type;
 
+export const NewAdmin = Schema.Struct({
+  email: Email,
+  displayName: DisplayName,
+  password: Password,
+});
+export type NewAdmin = typeof NewAdmin.Type;
+
+export const SetUpRequest = Schema.Struct({ ...NewAdmin.fields, code: Schema.String });
+export type SetUpRequest = typeof SetUpRequest.Type;
+
 export const MethodChange = Schema.TaggedUnion({
-  TurnOff: {},
-  EnablePasswords: { email: Email, displayName: DisplayName, password: Password },
+  EnablePasswords: NewAdmin.fields,
   DisablePasswords: {},
   DisableProvider: {},
   EnableTailscale: {},

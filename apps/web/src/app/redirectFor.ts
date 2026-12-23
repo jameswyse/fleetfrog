@@ -4,6 +4,13 @@ import { AppRoute, libraryTrashHref } from "./routes.ts";
 
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
+const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
+  "Authentication",
+  "Users",
+  "Oidc",
+  "LibrarySettings",
+];
+
 const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Projects",
   "Project",
@@ -64,15 +71,19 @@ const movedPages: ReadonlyMap<AppRoute["_tag"], string> = new Map([
 
 export function redirectFor(
   route: AppRoute,
-  access: Role | "SignedOut" | "Open" | "Unreachable",
+  access: Role | "NotSetUp" | "SignedOut" | "Open" | "Unreachable",
   hash = "",
 ) {
   if (access === "Unreachable") {
     return null;
   }
 
+  if (access === "NotSetUp") {
+    return route._tag === "SetUp" ? null : AppRoute.SetUp.href();
+  }
+
   if (access === "SignedOut") {
-    return route._tag === "Login"
+    return route._tag === "Login" || route._tag === "SetUp"
       ? null
       : AppRoute.Login.href({ search: { redirect: AppRoute.print(route) + hash } });
   }
@@ -85,7 +96,7 @@ export function redirectFor(
 
   const start = startPage(access);
 
-  if (route._tag === "Home") {
+  if (route._tag === "Home" || route._tag === "SetUp") {
     return start;
   }
 
@@ -113,7 +124,7 @@ export function redirectFor(
     return access === "admin" || access === "user" ? earlierAddress : start;
   }
 
-  if (route._tag === "LibrarySettings" && access === "Open") {
+  if (access === "Open" && signedInAdminPages.includes(route._tag)) {
     return start;
   }
 

@@ -35,7 +35,10 @@ const services = Layer.mergeAll(
   AgentAuthenticationLive,
   DashboardHandlers,
   DashboardAuthenticationLive,
-).pipe(Layer.provideMerge(HubServices), Layer.provideMerge(testHubConfig({ demo: true })));
+).pipe(
+  Layer.provideMerge(HubServices),
+  Layer.provideMerge(testHubConfig({ demo: true, authModeOverride: "none" })),
+);
 
 test(
   "a run that a hub restart cut off ends as interrupted",

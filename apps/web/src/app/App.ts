@@ -4,6 +4,7 @@ import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { LoginPage } from "#/features/account/LoginPage.ts";
+import { SetUpPage } from "#/features/account/SetUpPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell, Reload } from "#/features/shell/AppShell.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
@@ -52,10 +53,6 @@ const Redirect = Html.component({
     view: (h) => firstLoading(h, h.props.route),
   })
   .pipe(Component.provide(ReplaceLocation.layer));
-
-function shellKey(route: AppRoute, owner: ReturnType<typeof viewer>) {
-  return route._tag === "Authentication" ? "authentication" : (owner ?? "open");
-}
 
 const location = Schema.Struct({ route: AppRoute, hash: Schema.String });
 
@@ -151,6 +148,10 @@ export const App = Html.component({
       return Redirect(h, { key: href, props: { href, route } });
     }
 
+    if (state._tag === "NotSetUp" || (state._tag === "SignedOut" && route._tag === "SetUp")) {
+      return SetUpPage(h, { props: { newHub: state._tag === "NotSetUp" } });
+    }
+
     if (state._tag === "SignedOut") {
       return route._tag === "Login"
         ? LoginPage(h, { props: { route, methods: state.methods } })
@@ -164,7 +165,7 @@ export const App = Html.component({
     }
 
     return AppShell(h, {
-      key: shellKey(route, viewer(state)),
+      key: viewer(state) ?? "open",
       props: { route, account: state._tag === "SignedIn" ? state.user : state._tag },
     });
   },
