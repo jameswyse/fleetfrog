@@ -8,9 +8,11 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
+import { orchard } from "../sessions/testSessions.ts";
 import { LibraryPage, LibraryPageRoute } from "./LibraryPage.ts";
 import {
   addedItem,
@@ -20,6 +22,8 @@ import {
   savedItem,
   testLibraryHub,
 } from "./testLibrary.ts";
+
+import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: LibraryPageRoute } });
 
@@ -43,11 +47,16 @@ const openPage = Effect.fnUntraced(function* (
     readonly items?: Parameters<typeof testLibraryHub>[0];
     readonly pageSize?: number;
     readonly text?: string;
+    readonly held?: string;
   } = {},
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));
   const hub = yield* testLibraryHub(options.items, options.pageSize);
   const preferences = yield* testPreferences;
+
+  if (options.held !== undefined) {
+    yield* hub.hold(options.held);
+  }
 
   const files = HttpClient.make((request, url) => {
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
@@ -67,14 +76,15 @@ const openPage = Effect.fnUntraced(function* (
   );
 
   const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
-  const { navigate } = yield* Router.Router.pipe(Effect.provide(context));
+  const router = yield* Router.Router.pipe(Effect.provide(context));
+  const visit = (href: string) => router.navigate(href).pipe(Effect.andThen(TestHost.settle));
+  const back = router.back.pipe(Effect.andThen(TestHost.settle));
 
-  const follow = (locator: Locator.Locator) =>
-    navigate(String(play.root.get(locator).attrs?.href)).pipe(Effect.andThen(TestHost.settle));
+  const follow = (locator: Locator.Locator) => visit(String(play.root.get(locator).attrs?.href));
 
   yield* TestHost.settle;
 
-  return { play, hub, preferences, follow, address: () => history.entries().at(-1) };
+  return { play, hub, preferences, follow, visit, back, address: () => history.entries().at(-1) };
 });
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
@@ -136,6 +146,75 @@ test(
       yield* follow(link("Previous item"));
       assert.equal(address(), `/library/${itemId(1)}`);
       yield* play.expect(link("Previous item")).toHaveAttribute("aria-disabled", "true");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item opened from a project steps through that project's items",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, follow, address } = yield* openPage(
+        AppRoute.LibraryItem({ params: { item: itemId(1) }, search: { project } }),
+      );
+
+      yield* play.expect(Locator.text("1 of 2")).toExist();
+      yield* follow(link("Next item"));
+      yield* play.expect(Locator.text("2 of 2")).toExist();
+      yield* follow(link("Back to the Library"));
+      assert.equal(address(), AppRoute.Library.href({ search: { projects: [project] } }));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const oldestFirst = (current: Preferences): Preferences => ({
+  ...current,
+  library: { ...current.library, sort: { by: "saved", descending: false } },
+});
+
+test(
+  "an item opened from a project keeps that page's order, whatever order the Library is in",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, preferences, follow } = yield* openPage(
+        AppRoute.LibraryItem({ params: { item: itemId(1) }, search: { project } }),
+      );
+
+      yield* SubscriptionRef.update(preferences.state, oldestFirst);
+
+      yield* TestHost.settle;
+      assert(play.root.all(Locator.text("1 of 2")).length > 0);
+      yield* follow(link("Next item"));
+      assert(play.root.all(Locator.text("2 of 2")).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item reached from a project keeps its place after the Library changes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, preferences, follow, visit, back } = yield* openPage(
+        AppRoute.LibraryItem({ params: { item: itemId(2) }, search: { project } }),
+      );
+
+      yield* SubscriptionRef.update(preferences.state, oldestFirst);
+      yield* follow(link("Previous item"));
+      yield* follow(link(/Version 3/));
+      yield* visit(AppRoute.Library.href());
+      yield* play.type(searchBox, "lid");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* back;
+      assert(play.root.all(Locator.text("1 of 2")).length > 0);
+      yield* back;
+      assert(play.root.all(Locator.text("1 of 2")).length > 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -490,6 +569,52 @@ test(
       yield* TestHost.settle;
       assert.equal(address(), `/library/${addedItem}`);
       yield* play.expect(HtmlLocator.role("heading", { name: "notes" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a deleted project in the address doesn't stop an item being added",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const deleted = ProjectId.make("0196f1de-0000-7000-8000-00000000dead");
+
+      const { play, hub, address } = yield* openPage(
+        AppRoute.Library({ search: { projects: [deleted] } }),
+      );
+
+      yield* play.click(button("Add item"));
+      yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(
+        hub.saves.map(({ to }) => to),
+        [{ _tag: "New", title: "notes", project: null }],
+      );
+      assert.equal(address(), `/library/${addedItem}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item added before the project list loads still goes to the filtered project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, hub } = yield* openPage(AppRoute.Library({ search: { projects: [project] } }), {
+        held: "WatchProjects",
+      });
+
+      yield* play.click(button("Add item"));
+      yield* play.expect(Locator.text("Loading projects…").pipe(adding)).toExist();
+      yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(
+        hub.saves.map(({ to }) => to),
+        [{ _tag: "New", title: "notes", project }],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -60,6 +60,10 @@ function describeRefusal(refusal: Refusal) {
     return `${refusal.path} changed while it uploaded. Remove it, choose it again, then try again.`;
   }
 
+  if (refusal._tag === "ProjectsUnavailable") {
+    return "Projects aren’t available right now. Try again soon, or choose No project.";
+  }
+
   return refusal._tag === "LibraryUploadClosed"
     ? "The upload took too long, so the hub stopped waiting for it. Try again."
     : describeFailure(refusal, "add this item");
