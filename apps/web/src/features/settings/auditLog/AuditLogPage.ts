@@ -12,26 +12,26 @@ import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/r
 import {
   ActivityFilter,
   activityRetentionDays,
-  everyActivity,
   type ActionBatch,
   type ActivityEntry,
 } from "@fleetfrog/protocol/domain/activity";
 
-import { describeBatch } from "../actions/actionCopy.ts";
+import { describeBatch } from "../../actions/actionCopy.ts";
+import { chosenFilters, isFiltered, noFilters } from "./auditLogFilter.ts";
 import { BatchDetailPanel } from "./BatchDetailPanel.ts";
 import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
 import { LiveActivity } from "./liveActivity.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
 const cellClass = "px-4 py-3 align-top max-md:px-3";
-const actionClass = `${cellClass} text-start max-md:wrap-anywhere`;
+const actionClass = `${cellClass} text-start wrap-anywhere`;
 const hiddenOnPhone = "max-md:hidden";
 const timeClass = `${cellClass} text-ink-muted md:whitespace-nowrap`;
 
 function batchRow<M>(
   h: Html.H<M>,
   batch: ActionBatch,
-  route: Extract<AppRoute, { _tag: "Activity" }>,
+  route: Extract<AppRoute, { _tag: "AuditLog" }>,
 ) {
   const open = route.search.batch === batch.id;
 
@@ -47,18 +47,19 @@ function batchRow<M>(
         .class(`${actionClass} font-medium`)
         .children(
           h.a
-            .attr("href", AppRoute.Activity.href({ search: { ...route.search, batch: batch.id } }))
+            .attr("href", AppRoute.AuditLog.href({ search: { ...route.search, batch: batch.id } }))
             .class("underline-offset-2 after:absolute after:inset-0 hover:underline")
             .children(describeBatch(batch)),
           batch.requestedBy !== null &&
             h.span
               .class("block text-sm font-normal text-ink-muted")
               .children(`by ${batch.requestedBy.name}`),
+          h.div.class("mt-1.5 font-normal md:hidden").children(RunCountChips(h, batch.counts)),
         ),
       h.td
         .class(`${cellClass} text-ink-muted ${hiddenOnPhone}`)
         .children(batch.machineNames.join(", ")),
-      h.td.class(cellClass).children(RunCountChips(h, batch.counts)),
+      h.td.class(`${cellClass} ${hiddenOnPhone}`).children(RunCountChips(h, batch.counts)),
       h.td
         .class(
           `${cellClass} text-end whitespace-nowrap text-ink-muted tabular-nums ${hiddenOnPhone}`,
@@ -94,16 +95,39 @@ function eventRow<M>(
         actor !== null && h.span.class("block text-sm text-ink-muted").children(`by ${actor}`),
       ),
     h.td.class(`${cellClass} text-ink-muted ${hiddenOnPhone}`).children(eventMachine(entry.event)),
-    h.td.class(cellClass),
+    h.td.class(`${cellClass} ${hiddenOnPhone}`),
     h.td.class(`${cellClass} ${hiddenOnPhone}`),
   );
 }
 
+const momentFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+const linkClass = "text-sm text-accent-text underline-offset-2 hover:underline";
+
+function olderHref(
+  route: Extract<AppRoute, { _tag: "AuditLog" }>,
+  entries: ReadonlyArray<ActivityEntry>,
+) {
+  const oldest = entries.at(-1);
+
+  return AppRoute.AuditLog.href({
+    search: {
+      ...route.search,
+      ...(oldest && {
+        before: oldest._tag === "Batch" ? oldest.batch.requestedAt : oldest.at,
+      }),
+    },
+  });
+}
+
 const Message = UiSchema.TaggedEnum({ RequestedOlder: {}, ClearedFilters: {} });
 
-export const HistoryPage = Html.component({
-  name: "HistoryPage",
-  props: Schema.Struct({ route: AppRoute.subset(["Activity"]) }),
+export const AuditLogPage = Html.component({
+  name: "AuditLogPage",
+  props: Schema.Struct({ route: AppRoute.subset(["AuditLog"]) }),
   model: Schema.Int,
   message: Message,
   queries: {
@@ -111,16 +135,12 @@ export const HistoryPage = Html.component({
       query: LiveActivity,
       dropPrevious: true,
       args: ({ props, model }) => {
-        const { machines, repositories, outcomes } = props.route.search;
+        const { before } = props.route.search;
+        const filter = chosenFilters(props.route.search);
 
-        const filter = {
-          ...everyActivity,
-          machineIds: machines ?? [],
-          repositoryKeys: repositories ?? [],
-          outcomes: outcomes ?? [],
-        };
-
-        return Schema.is(ActivityFilter)(filter) ? { filter, limit: model } : undefined;
+        return Schema.is(ActivityFilter)(filter)
+          ? { filter, limit: model, ...(before && { before }) }
+          : undefined;
       },
     },
   },
@@ -130,18 +150,12 @@ export const HistoryPage = Html.component({
     update: {
       RequestedOlder: ($) => Math.min($.model + activityPageSize, activityLimit),
       ClearedFilters: ($) =>
-        $.run(
-          Router.patchSearch(AppRoute, $.props.route, {
-            machines: undefined,
-            repositories: undefined,
-            outcomes: undefined,
-          }).pipe(Command.asNoop),
-        ),
+        $.run(Router.patchSearch(AppRoute, $.props.route, noFilters).pipe(Command.asNoop)),
     },
     view: (h, limit) => {
       const { route } = h.props;
-      const { machines = [], repositories = [], outcomes = [] } = route.search;
-      const filtered = machines.length + repositories.length + outcomes.length > 0;
+      const { before, ...newest } = route.search;
+      const filtered = isFiltered(route.search) || before !== undefined;
       const { page } = h.queries;
       const state = AsyncResult.isSuccess(page) ? page.value : null;
       const oversized = AsyncResult.isInitial(page) && !page.waiting;
@@ -158,11 +172,19 @@ export const HistoryPage = Html.component({
           .children(text);
 
       return SidebarPage(h, {
-        title: "History",
+        title: "Audit log",
         action: h.p
           .class("text-sm text-ink-muted")
-          .children(`The last ${activityRetentionDays} days, newest first`),
+          .children(`Kept for ${activityRetentionDays} days, newest first`),
         content: [
+          before !== undefined &&
+            h.p.class("mb-3 text-sm text-ink-muted").children(
+              `Entries up to ${momentFormat.format(DateTime.toEpochMillis(before))}. `,
+              h.a
+                .attr("href", AppRoute.AuditLog.href({ search: newest }))
+                .class(linkClass)
+                .children("Show the newest entries"),
+            ),
           oversized &&
             h.div
               .class("py-12 text-center text-sm")
@@ -188,13 +210,13 @@ export const HistoryPage = Html.component({
               .children(
                 h.p
                   .class("font-medium")
-                  .children(filtered ? "Nothing matches these filters" : "No activity yet"),
+                  .children(filtered ? "Nothing matches these filters" : "Nothing recorded yet"),
                 filtered
                   ? clearFilters
                   : h.p
                       .class("mt-1 text-ink-muted")
                       .children(
-                        "Fetches, pulls, clones and changes to machines or settings appear here.",
+                        "Git actions and changes to machines, projects, the Library and settings appear here.",
                       ),
               ),
           state?._tag === "Ready" &&
@@ -204,22 +226,22 @@ export const HistoryPage = Html.component({
                 .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
                 .children(
                   h.table
-                    .class("w-full text-sm md:min-w-2xl")
+                    .class("w-full text-sm md:min-w-3xl md:table-fixed")
                     .children(
                       h.caption
                         .class("sr-only")
                         .children(
-                          "Activity, newest first. Open an action to see each of its runs.",
+                          "Audit log, newest first. Open a Git action to see each of its runs.",
                         ),
                       h.thead
                         .class("border-b border-line text-xs text-ink-muted")
                         .children(
                           h.tr.children(
-                            heading("When"),
+                            heading("When", "text-start md:w-40"),
                             heading("Action"),
-                            heading("Machines", `text-start ${hiddenOnPhone}`),
-                            heading("Result"),
-                            heading("Duration", `text-end ${hiddenOnPhone}`),
+                            heading("Machines", `w-1/4 text-start ${hiddenOnPhone}`),
+                            heading("Result", `w-36 text-start ${hiddenOnPhone}`),
+                            heading("Duration", `w-28 text-end ${hiddenOnPhone}`),
                           ),
                         ),
                       h.tbody
@@ -234,11 +256,15 @@ export const HistoryPage = Html.component({
                     ),
                 ),
               state.value.hasMore &&
-                limit < activityLimit &&
                 h.div
                   .class("mt-4 flex justify-center")
                   .children(
-                    Button(h, { onPress: Message.RequestedOlder() }).children("Show older"),
+                    limit < activityLimit
+                      ? Button(h, { onPress: Message.RequestedOlder() }).children("Show older")
+                      : h.a
+                          .attr("href", olderHref(route, state.value.entries))
+                          .class(linkClass)
+                          .children("Show older entries"),
                   ),
             ),
           BatchDetailPanel(h, route),

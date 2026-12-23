@@ -1,7 +1,7 @@
 import {
   BrushCleaning,
   CirclePlay,
-  History,
+  ScrollText,
   KeyRound,
   LibraryBig,
   MessagesSquare,
@@ -20,7 +20,7 @@ import {
   sidebarSubmenuItemClass,
 } from "#/ui/SidebarLayout.ts";
 
-import { HistoryFilters } from "../activity/HistoryFilters.ts";
+import { AuditLogFilters } from "../settings/auditLog/AuditLogFilters.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -59,38 +59,12 @@ export function sidebar<M>(
       .class("px-3 py-4")
       .children(h.ul.class("space-y-0.5").children(links));
 
-  if (route._tag === "Activity" || route._tag === "Running") {
-    const { batch: _, ...search } = route.search;
-
-    return h.div.children(
-      nav(
-        "Activity",
-        link(
-          "top",
-          AppRoute.Running.href({ search }),
-          "Running",
-          Icon(h, CirclePlay),
-          batches > 0
-            ? [
-                h.span
-                  .class("flex items-center gap-1.5 text-xs text-sync tabular-nums")
-                  .children(
-                    Spinner(h),
-                    String(batches),
-                    h.span.class("sr-only").children(" in progress"),
-                  ),
-              ]
-            : [],
-        ),
-        link("top", AppRoute.Activity.href({ search }), "History", Icon(h, History)),
-      ),
-      route._tag === "Activity" && HistoryFilters(h, { props: { route, fleet } }),
-    );
-  }
-
   const admin = account !== "user";
 
-  return nav(
+  const logged = route._tag === "AuditLog" || route._tag === "Running" ? route.search : {};
+  const { batch: _, ...search } = logged;
+
+  const settings = nav(
     "Settings",
     admin && link("top", AppRoute.Scanning.href(), "Scanning", Icon(h, RefreshCw)),
     account !== "Open" &&
@@ -112,5 +86,37 @@ export function sidebar<M>(
           link("sub", AppRoute.Oidc.href(), "OpenID Connect", Icon(h, ShieldCheck)),
         ],
       ),
+    link(
+      "top",
+      AppRoute.AuditLog.href({ search }),
+      "Audit log",
+      Icon(h, ScrollText),
+      [],
+      [
+        link(
+          "sub",
+          AppRoute.Running.href({ search }),
+          "Running",
+          Icon(h, CirclePlay),
+          batches > 0
+            ? [
+                h.span
+                  .class("flex items-center gap-1.5 text-xs text-sync tabular-nums")
+                  .children(
+                    Spinner(h),
+                    String(batches),
+                    h.span.class("sr-only").children(" in progress"),
+                  ),
+              ]
+            : [],
+        ),
+      ],
+    ),
+  );
+
+  return h.div.children(
+    settings,
+    route._tag === "AuditLog" &&
+      AuditLogFilters(h, { key: account, props: { route, fleet, admin } }),
   );
 }

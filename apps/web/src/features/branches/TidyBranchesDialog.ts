@@ -247,7 +247,7 @@ export const TidyBranchesDialog = Html.component({
         disabled: selected.length === 0,
         body: [
           h.p(
-            `Deleted branches go to the Trash on ${machineLabel(machine)}, where you can restore them until you empty it. A branch with new commits since the last scan is kept, and the Activity page says which.`,
+            `Deleted branches go to the Trash on ${machineLabel(machine)}, where you can restore them until you empty it. A branch with new commits since the last scan is kept, and the audit log says which.`,
           ),
           h.div.class("max-h-[55vh] space-y-4 overflow-y-auto overscroll-contain").children(
             groups.map((group) => branchGroup(h, group, chosen)),
