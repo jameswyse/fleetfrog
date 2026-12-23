@@ -32,7 +32,6 @@ const offeredTools = apps.flatMap((app) =>
       scriptedName,
       scripted: new RegExp(
         `${RegExp.escape(scriptedName)}\\s*\\((?:\\s*(\\{[^{}]*\\})\\s*(?:,\\s*)?\\))?`,
-        "g",
       ),
     };
   }),
@@ -45,45 +44,49 @@ export const scriptedAppCall = `(${offeredTools.map(({ scriptedName }) => script
 const stringOrComment =
   /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?|\/\/.*|\/\*(?:[^]*?\*\/|[^]*)/g;
 
-const runsCode = /^`[^]*\$\{/;
-
 interface RecordedCall {
   readonly name: string;
   readonly input: string;
   readonly result: string;
 }
 
-function callsOf({ name, input, result }: RecordedCall, offered: (typeof offeredTools)[number]) {
-  const { tool, scripted } = offered;
+function callOf({ name, input, result }: RecordedCall, offered: (typeof offeredTools)[number]) {
+  const { tool, scripted, scriptedName } = offered;
 
   if (name === offered.name) {
-    return [{ tool, input, result }];
+    return { tool, input, result };
   }
 
-  if (name !== scriptTool) {
-    return [];
+  if (name !== scriptTool || input.split(scriptedName).length !== 2) {
+    return null;
   }
 
-  const code = input.replace(stringOrComment, (text) =>
-    runsCode.test(text) ? text : " ".repeat(text.length),
-  );
+  const call = scripted.exec(input.replace(stringOrComment, (text) => " ".repeat(text.length)));
 
-  const calls = Array.from(code.matchAll(scripted));
-  const answer = calls.length === 1 ? result.replaceAll('\\"', '"') : "";
+  if (call === null) {
+    return null;
+  }
 
-  return calls.map(({ index, 0: call, 1: argument = "" }) => {
-    const start = index + call.indexOf("{");
+  const { index, 0: made, 1: argument = "" } = call;
+  const start = index + made.indexOf("{");
 
-    return { tool, input: input.slice(start, start + argument.length), result: answer };
-  });
+  return {
+    tool,
+    input: input.slice(start, start + argument.length),
+    result: result.replaceAll('\\"', '"'),
+  };
 }
 
-export function readAppCalls(call: RecordedCall): readonly AppFacts[] {
-  return offeredTools.flatMap((offered) =>
-    callsOf(call, offered).map((made) => {
-      const { thread, title } = offered.app.readCall(made);
+export function readAppCalls(recorded: RecordedCall): readonly AppFacts[] {
+  return offeredTools.flatMap((offered) => {
+    const call = callOf(recorded, offered);
 
-      return { thread: thread === null ? null : threadKey(offered.app, thread), title };
-    }),
-  );
+    if (call === null) {
+      return [];
+    }
+
+    const { thread, title } = offered.app.readCall(call);
+
+    return [{ thread: thread === null ? null : threadKey(offered.app, thread), title }];
+  });
 }
