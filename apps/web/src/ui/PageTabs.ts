@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html";
 
 const highestShown = 99;
 
-const centreCurrent = Mount.make(
+export const centreCurrent = Mount.make(
   "CentreCurrentTab",
   { args: { current: Schema.String } },
   (list: HTMLElement, _args, changes) =>

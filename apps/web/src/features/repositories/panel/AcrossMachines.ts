@@ -1,4 +1,4 @@
-import { GitPullRequest, Monitor } from "lucide";
+import { Monitor } from "lucide";
 
 import { Icon, HostIcon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
@@ -12,6 +12,7 @@ import { cellFor, latestGithub, openPullRequests } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { Fact, Facts, PanelSection } from "./PanelSection.ts";
+import { pullRequestList } from "./pullRequestList.ts";
 import { RepositoryLink } from "./RepositoryLink.ts";
 
 import type { Html } from "effect/ui/html";
@@ -93,34 +94,7 @@ export function AcrossMachines<M>(
               ],
             }),
             pullRequests.length > 0 &&
-              h.ul.class("mt-3 space-y-1.5").children(
-                pullRequests.map((pull) =>
-                  h.li.key(String(pull.number)).children(
-                    h.a
-                      .attr("href", pull.url)
-                      .attr("target", "_blank")
-                      .attr("rel", "noreferrer")
-                      .class(
-                        "flex items-start gap-2 rounded-lg bg-canvas px-2.5 py-2 text-sm text-accent-text hover:underline",
-                      )
-                      .children(
-                        Icon(h, GitPullRequest, "mt-0.5"),
-                        h.span
-                          .class("min-w-0 flex-1")
-                          .children(
-                            "#",
-                            String(pull.number),
-                            " ",
-                            pull.title,
-                            h.span
-                              .class("block font-mono text-xs text-ink-muted")
-                              .children(pull.branch, pull.draft && " · draft"),
-                          ),
-                        h.span.class("sr-only").children(" (opens in a new tab)"),
-                      ),
-                  ),
-                ),
-              ),
+              h.div.class("mt-3").children(pullRequestList(h, pullRequests)),
           ],
         }),
       PanelSection(h, {

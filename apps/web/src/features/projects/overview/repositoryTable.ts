@@ -3,10 +3,10 @@ import { ChevronRight, CircleDashed } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { CellState } from "../../repositories/CellContent.ts";
 import { attentionFirst } from "../projectRepositories.ts";
+import { repositoryHref } from "../repositories/repositoryHref.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -79,12 +79,7 @@ export function repositoryTable<M>(
                             )
                         : place.class("border-line p-0 @min-[30rem]:border-s").children(
                             h.a
-                              .attr(
-                                "href",
-                                AppRoute.Repositories.href({
-                                  search: { repo: RepositoryKey.make(key), machine: machine.id },
-                                }),
-                              )
+                              .attr("href", repositoryHref(projectId, { key, machine: machine.id }))
                               .class(
                                 "flex min-h-10 flex-wrap items-center gap-x-1.5 rounded-md px-1 text-[13px] leading-tight whitespace-nowrap font-medium tabular-nums hover:bg-surface-raised focus-visible:-outline-offset-2 @max-[30rem]:min-h-8 @max-[30rem]:px-2 @min-[30rem]:content-center @min-[30rem]:justify-center @min-[30rem]:rounded-none",
                               )
