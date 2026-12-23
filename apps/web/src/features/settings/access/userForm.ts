@@ -61,6 +61,9 @@ export function checkFields(
   return errors;
 }
 
-export function messageFor(errors: ReadonlyArray<FieldError>, field: Field): string | undefined {
+export function messageFor<Name extends string>(
+  errors: ReadonlyArray<{ readonly field: Name; readonly message: string }>,
+  field: NoInfer<Name>,
+): string | undefined {
   return errors.find((error) => error.field === field)?.message;
 }

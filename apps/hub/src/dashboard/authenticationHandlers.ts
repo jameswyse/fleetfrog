@@ -4,11 +4,9 @@ import { Effect, Option, Schema, Stream, SubscriptionRef } from "effect";
 
 import {
   AuthenticationRpcs,
-  CurrentViewer,
   Forbidden,
   InvalidIcon,
   ProviderRejected,
-  viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { OidcField } from "@fleetfrog/protocol/domain/hubEvent";
 import { AuthSettings } from "@fleetfrog/protocol/domain/user";
@@ -81,7 +79,6 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
         ),
       SetOidcSettings: ({ settings: input }, { headers }) =>
         Effect.gen(function* () {
-          const actor = yield* CurrentViewer;
           const current = yield* auth.current;
 
           const saved =
@@ -110,7 +107,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
             Effect.gen(function* () {
               const viewer = yield* sessions.viewer(headers, "write");
 
-              if (viewer._tag !== actor._tag || viewerRole(viewer) !== "admin") {
+              if (viewer._tag !== "SignedIn" || viewer.role !== "admin") {
                 return yield* new Forbidden();
               }
 
@@ -124,7 +121,6 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
               }
 
               const disable =
-                viewer._tag === "SignedIn" &&
                 latest.provider &&
                 (previous?.issuerUrl !== settings.issuerUrl ||
                   previous.clientId !== settings.clientId ||

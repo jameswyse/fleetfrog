@@ -32,7 +32,7 @@ const maximumPending = 1000;
 
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
-  | { readonly intent: "Activate"; readonly sessionHash: string | null }
+  | { readonly intent: "Activate"; readonly sessionHash: string }
 );
 
 type Pending = OidcStart & {
@@ -313,15 +313,14 @@ export class OidcSignIn extends Context.Service<
                   const session = Option.getOrNull(yield* viewer);
 
                   if (
-                    session === null ||
-                    (session._tag === "SignedIn"
-                      ? session.role !== "admin" || session.sessionHash !== started.sessionHash
-                      : started.sessionHash !== null)
+                    session?._tag !== "SignedIn" ||
+                    session.role !== "admin" ||
+                    session.sessionHash !== started.sessionHash
                   ) {
                     return yield* failure("Expired", "Your session changed. Try again.");
                   }
 
-                  admin = session._tag === "SignedIn" ? session.userId : null;
+                  admin = session.userId;
                 }
 
                 const { user, roleChanged } = yield* users
@@ -350,8 +349,6 @@ export class OidcSignIn extends Context.Service<
                   if (user.id !== admin) {
                     return yield* failure("WrongAdminAccount", "Sign in with your admin account.");
                   }
-                } else if (activating) {
-                  yield* sessions.endAll;
                 } else if (roleChanged) {
                   yield* sessions.endForUser(user.id);
                 }

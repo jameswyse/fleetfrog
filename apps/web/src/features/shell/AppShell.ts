@@ -188,6 +188,14 @@ export const AppShell = Html.component({
         .class("flex min-h-0 flex-1 flex-col")
         .children(
           upgradeNotice,
+          user === null &&
+            h.p
+              .class(
+                "border-b border-changes/30 bg-changes-soft px-4 py-2 text-sm text-changes sm:px-6",
+              )
+              .children(
+                "Sign-in is off, so anyone who can open this page can use all of it. To turn it on, remove FLEETFROG_AUTH_MODE and restart the hub.",
+              ),
           withSidebar
             ? SidebarLayout(
                 h,

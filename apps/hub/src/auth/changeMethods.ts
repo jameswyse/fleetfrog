@@ -2,15 +2,12 @@ import { Effect, Option, Result } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
-import { viewerRole } from "@fleetfrog/protocol/dashboard/rpcs";
-import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { HubConfig } from "../hubConfig.ts";
 import {
   authResponse,
-  cookieOptions,
   forbidden,
   refuse,
   sessionResponse,
@@ -18,8 +15,9 @@ import {
 } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
-import { lockoutReason, noOtherWayIn } from "./lockoutReason.ts";
+import { lockoutReason } from "./lockoutReason.ts";
 import { hashPassword } from "./passwords.ts";
+import { saveAdmin } from "./saveAdmin.ts";
 import { tailnetAccount } from "./tailnetAccount.ts";
 import { UserStore } from "./userStore.ts";
 
@@ -30,7 +28,7 @@ import type {
   RoleManagedByGroup,
   UserNotFound,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import type { AuthSettings, SignInSwitches, UserId } from "@fleetfrog/protocol/domain/user";
+import type { SignInSwitches, UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { TailscaleRejected } from "./tailnetAccount.ts";
@@ -52,13 +50,15 @@ export const changeMethods = HttpRouter.add(
 
     const viewer = yield* sessions.optionalViewer(request.headers);
 
-    if (Option.isNone(viewer) || viewerRole(viewer.value) !== "admin") {
+    if (
+      Option.isNone(viewer) ||
+      viewer.value._tag !== "SignedIn" ||
+      viewer.value.role !== "admin"
+    ) {
       return forbidden;
     }
 
-    if (auth.overridden) {
-      return refuse("FLEETFROG_AUTH_MODE on the hub keeps sign-in off. Remove it to choose here.");
-    }
+    const signedIn = viewer.value;
 
     const body = yield* HttpServerRequest.schemaBodyJson(MethodChange).pipe(Effect.option);
 
@@ -67,22 +67,17 @@ export const changeMethods = HttpRouter.add(
     }
 
     const change = body.value;
-    const signedIn = viewer.value._tag === "SignedIn" ? viewer.value : null;
 
     const stillAuthorised = sessions.viewer(request.headers).pipe(
-      Effect.map(
-        (current) => current._tag === viewer.value._tag && viewerRole(current) === "admin",
-      ),
+      Effect.map((current) => current._tag === "SignedIn" && current.role === "admin"),
       Effect.catchTag("NotSignedIn", () => Effect.succeed(false)),
     );
 
-    const current = sessionResponse(signedIn?.userId ?? null);
+    const current = sessionResponse(signedIn.userId);
 
     const turnOn = Effect.fnUntraced(function* <R>(
       method: keyof SignInSwitches,
-      prepare: (
-        latest: AuthSettings,
-      ) => Effect.Effect<
+      prepare: Effect.Effect<
         UserId | null,
         | TailscaleRejected
         | StorageError
@@ -101,18 +96,12 @@ export const changeMethods = HttpRouter.add(
               return yield* Effect.fail(forbidden);
             }
 
-            const userId = yield* prepare(latest);
-
-            if (!isSignInOn(latest)) {
-              yield* sessions.endAll;
-            }
+            const userId = yield* prepare;
 
             if (!latest[method]) {
-              const by = signedIn?.userId ?? userId;
-
               yield* audit.record(
                 { _tag: "SignInMethodChanged", method, enabled: true },
-                by === null ? null : yield* audit.person(by),
+                yield* audit.person(signedIn.userId),
               );
             }
 
@@ -135,10 +124,6 @@ export const changeMethods = HttpRouter.add(
 
     const turnOff = (method: keyof SignInSwitches) =>
       Effect.gen(function* () {
-        if (signedIn === null) {
-          return refuse(noOtherWayIn);
-        }
-
         const lockout = yield* auth.modifyEffect((latest) =>
           Effect.gen(function* () {
             if (!(yield* stillAuthorised)) {
@@ -176,105 +161,13 @@ export const changeMethods = HttpRouter.add(
       });
 
     switch (change._tag) {
-      case "TurnOff": {
-        const refusal = yield* auth.modifyEffect((latest) =>
-          Effect.gen(function* () {
-            if (!(yield* stillAuthorised)) {
-              return [forbidden, latest] as const;
-            }
-
-            if (yield* auth.requiresSignIn) {
-              return [
-                refuse("This hub has held private projects or sessions. Keep sign-in on."),
-                latest,
-              ] as const;
-            }
-
-            yield* sessions.endAll;
-
-            if (isSignInOn(latest)) {
-              yield* audit.record(
-                { _tag: "SignInTurnedOff" },
-                signedIn === null ? null : yield* audit.person(signedIn.userId),
-              );
-            }
-
-            return [
-              null,
-              { ...latest, passwords: false, provider: false, tailscale: false },
-            ] as const;
-          }),
-        );
-
-        if (refusal !== null) {
-          return refusal;
-        }
-
-        return yield* HttpServerResponse.expireCookie(
-          yield* sessionResponse(null),
-          sessions.cookie,
-          cookieOptions(request),
-        );
-      }
-
       case "EnablePasswords": {
-        const passwordHash = yield* hashPassword(change.password);
+        const { password, ...account } = change;
+        const passwordHash = yield* hashPassword(password);
 
-        return yield* turnOn("passwords", (latest) =>
-          Effect.gen(function* () {
-            const existing = yield* users.findByEmail(change.email);
-
-            if (Option.isNone(existing)) {
-              const user = yield* users.create({
-                email: change.email,
-                displayName: change.displayName,
-                role: "admin",
-                passwordHash,
-              });
-
-              yield* audit.record(
-                {
-                  _tag: "AccountCreated",
-                  userId: user.id,
-                  name: user.displayName,
-                  role: user.role,
-                },
-                yield* audit.person(signedIn?.userId ?? user.id),
-              );
-
-              return isSignInOn(latest) ? null : user.id;
-            }
-
-            const userId = existing.value.id;
-
-            const fields = yield* users.update({
-              userId,
-              email: change.email,
-              displayName: change.displayName,
-              role: "admin",
-              actorId: signedIn?.userId ?? null,
-            });
-
-            yield* users.setPasswordHash({ userId, passwordHash });
-            yield* audit.record(
-              {
-                _tag: "AccountChanged",
-                userId,
-                name: change.displayName,
-                role: "admin",
-                fields: [...fields, "Password"],
-              },
-              yield* audit.person(signedIn?.userId ?? userId),
-            );
-
-            if (signedIn !== null) {
-              yield* sessions.endForUser(userId, { except: signedIn.sessionHash });
-
-              return null;
-            }
-
-            return userId;
-          }),
+        return yield* turnOn(
+          "passwords",
+          saveAdmin({ ...account, passwordHash }, signedIn).pipe(Effect.as(null)),
         );
       }
 
@@ -291,11 +184,12 @@ export const changeMethods = HttpRouter.add(
           );
         }
 
-        return yield* turnOn("tailscale", (latest) =>
+        return yield* turnOn(
+          "tailscale",
           Effect.gen(function* () {
             const { user, roleChanged } = yield* tailnetAccount({ admin: true });
 
-            if (roleChanged && isSignInOn(latest)) {
+            if (roleChanged) {
               yield* sessions.endForUser(user.id);
             }
 

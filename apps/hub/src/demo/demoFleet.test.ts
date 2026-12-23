@@ -337,7 +337,7 @@ describe("DemoFleet", () => {
           [],
         );
 
-        const turnedOff = yield* post("/auth/methods", { _tag: "TurnOff" });
+        const turnedOff = yield* post("/auth/methods", { _tag: "DisablePasswords" });
 
         assert.equal(turnedOff.status, 409);
 

@@ -80,38 +80,6 @@ const returnFromProvider = Effect.fnUntraced(function* (
 });
 
 test(
-  "rolls back the admin account if enabling password sign-in fails",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
-      const sql = yield* SqlClient.SqlClient;
-      const users = yield* UserStore;
-      const email = Email.make("admin@example.com");
-
-      const setup = () =>
-        handler.pipe(
-          post("methods", {
-            _tag: "EnablePasswords",
-            email,
-            displayName: "Test",
-            password: randomUUID(),
-          }),
-        );
-
-      yield* sql`alter table settings add constraint reject_auth check (auth_json is null)`;
-      assert.equal((yield* setup()).status, 503);
-      assert(Option.isNone(yield* users.findByEmail(email)));
-      yield* sql`alter table settings drop constraint reject_auth`;
-      assert.equal((yield* setup()).status, 200);
-      assert.equal(Option.getOrThrow(yield* users.findByEmail(email)).role, "admin");
-    }).pipe(
-      Effect.provide(services),
-      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
-    ),
-  ),
-);
-
-test(
   "keeps sign-in enabled when revoking sessions fails",
   testEffect(() =>
     Effect.gen(function* () {

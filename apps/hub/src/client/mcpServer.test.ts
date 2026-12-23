@@ -20,7 +20,7 @@ import {
 } from "../history/testHistory.ts";
 import { sessionLibrary } from "../history/testSessions.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
-import { installation } from "./testInstallation.ts";
+import { installation, openInstallation } from "./testInstallation.ts";
 import { bearer, connect, reply } from "./testMcpClient.ts";
 
 const initialize = {
@@ -135,13 +135,11 @@ test(
 );
 
 test(
-  "turning sign-in off leaves MCP closed without a token",
+  "an open hub keeps MCP closed without a token",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { url, signIn, post } = yield* installation;
+      const { url, signIn } = yield* openInstallation;
       const cookie = yield* signIn("owner");
-      const turnedOff = yield* post("/auth/methods", cookie, { _tag: "TurnOff" });
-      assert.equal(turnedOff.status, 200);
 
       for (const headers of [{}, { cookie }, bearer("wrong")]) {
         assert.equal((yield* send(url, headers)).status, 401);

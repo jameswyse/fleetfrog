@@ -39,8 +39,11 @@ function signedIn(role: Role): SessionState {
   };
 }
 
-const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
-  const session = yield* SubscriptionRef.make<SessionState>({ ...open, _tag: "Open" });
+const dashboard = Effect.fnUntraced(function* (
+  route: AppRoute,
+  viewer: SessionState = { ...open, _tag: "Open" },
+) {
+  const session = yield* SubscriptionRef.make(viewer);
   const { requests, hub, write } = yield* testDashboard;
 
   const services = Layer.mergeAll(
@@ -81,9 +84,7 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
       _tag: "Chunk",
       clientId: 0,
       requestId: auth.id,
-      values: [
-        { ...defaultAuthSettings, overridden: false, tailscaleAvailable: false, icon: null },
-      ],
+      values: [{ ...defaultAuthSettings, tailscaleAvailable: false, icon: null }],
     });
   }
 
@@ -94,27 +95,10 @@ const passwords = HtmlLocator.role("switch", { name: "Email and password" });
 const setup = HtmlLocator.role("dialog", { name: "Turn on password sign-in" });
 
 test(
-  "becoming the first admin preserves the Authentication page while setup completes",
+  "switching from a signed-in admin to open access leaves Authentication and its open dialog",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, session } = yield* dashboard(AppRoute.Authentication());
-      yield* play.click(HtmlLocator.role("switch", { name: "OpenID Connect" }));
-      yield* play.click(passwords);
-      yield* play.expect(setup).toHaveCount(1);
-      yield* SubscriptionRef.set(session, signedIn("admin"));
-      yield* Effect.yieldNow;
-      yield* play.expect(setup).toHaveCount(1);
-      yield* play.click(HtmlLocator.role("button", { name: "Cancel" }));
-      assert(play.root.query(HtmlLocator.role("link", { name: "Set up" })));
-    }),
-  ),
-);
-test(
-  "switching from a signed-in admin to open access clears password setup",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, session } = yield* dashboard(AppRoute.Authentication());
-      yield* SubscriptionRef.set(session, signedIn("admin"));
+      const { play, session } = yield* dashboard(AppRoute.Authentication(), signedIn("admin"));
       yield* play.expect(HtmlLocator.role("button", { name: "Account menu for Ada" })).toExist();
       yield* play.click(passwords);
       yield* play.expect(setup).toExist();
@@ -126,24 +110,10 @@ test(
 );
 
 test(
-  "a viewer change on Users discards the previous viewer's open form",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, session } = yield* dashboard(AppRoute.Users());
-      yield* play.click(HtmlLocator.role("button", { name: "Add user" }));
-      yield* play.expect(HtmlLocator.role("dialog")).toHaveCount(1);
-      yield* SubscriptionRef.set(session, signedIn("admin"));
-      yield* Effect.yieldNow;
-      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
-      assert(play.root.query(HtmlLocator.role("button", { name: "Account menu for Ada" })));
-    }),
-  ),
-);
-test(
   "a viewer who cannot administer sign-in leaves Authentication and its open dialog",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, session } = yield* dashboard(AppRoute.Authentication());
+      const { play, session } = yield* dashboard(AppRoute.Authentication(), signedIn("admin"));
       yield* play.click(passwords);
       yield* play.expect(setup).toHaveCount(1);
       yield* SubscriptionRef.set(session, signedIn("user"));

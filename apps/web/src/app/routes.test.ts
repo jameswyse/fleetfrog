@@ -60,6 +60,28 @@ test("FleetFrog opens on Fleet, or on Repos for people who can't see Fleet", () 
   }
 });
 
+test("a hub nobody can sign in to opens only the set-up page, which a signed-out person can also open", () => {
+  for (const path of ["/", "/login", "/projects", "/settings/authentication"]) {
+    assert.equal(redirectFor(parse(path), "NotSetUp"), "/set-up");
+  }
+
+  assert.equal(redirectFor(parse("/set-up"), "NotSetUp"), null);
+  assert.equal(redirectFor(parse("/set-up"), "SignedOut"), null);
+  assert.equal(redirectFor(parse("/set-up"), "admin"), "/fleet");
+  assert.equal(redirectFor(parse("/set-up"), "user"), "/repos");
+});
+
+test("an open hub sends people away from settings that need an admin to sign in", () => {
+  for (const path of [
+    "/settings/authentication",
+    "/settings/authentication/users",
+    "/settings/authentication/oidc",
+  ]) {
+    assert.equal(redirectFor(parse(path), "Open"), "/fleet");
+    assert.equal(redirectFor(parse(path), "admin"), null);
+  }
+});
+
 test("a signed-in owner can open projects, sessions and usage without administration access", () => {
   for (const path of [
     "/sessions",

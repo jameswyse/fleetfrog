@@ -22,7 +22,7 @@ import {
 import { decodeEmail, FieldError, messageFor, validateFields, type Field } from "./userForm.ts";
 
 export const UserAction = Schema.TaggedUnion({
-  Setup: { user: Schema.NullOr(User), signInOn: Schema.Boolean },
+  Setup: { user: User },
   Add: { passwordsOn: Schema.Boolean },
   Edit: { user: User, isMe: Schema.Boolean, roleFromGroup: Schema.NullOr(Schema.String) },
   Password: { user: User },
@@ -267,9 +267,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
       h.p
         .class("text-sm")
         .children(
-          action.signInOn
-            ? "People can also sign in with an email address and password. Set yours now, and add accounts for others under Users."
-            : "People will sign in with an email address and password. Set yours now, so you stay signed in as an admin. Everyone else is signed out, and you can add accounts for them under Users.",
+          "People can also sign in with an email address and password. Set yours now, and add accounts for others under Users.",
         ),
     TextField(h, {
       label: setup ? "Your name" : "Name",

@@ -145,11 +145,10 @@ test(
 );
 
 test(
-  "recovery stays available until an owner claims private storage",
+  "FLEETFROG_AUTH_MODE=none opens a hub that holds nothing private",
   testEffect(() =>
     Effect.gen(function* () {
       const auth = yield* AuthSettingsStore;
-      assert.equal(yield* auth.requiresSignIn, false);
       yield* auth.update((current) => ({ ...current, passwords: true }));
 
       const resumed = yield* Layer.build(Layer.fresh(AuthSettingsStore.layer)).pipe(

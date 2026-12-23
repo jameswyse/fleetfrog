@@ -8,6 +8,7 @@ import { oidcRoutes } from "./oidcRoutes.ts";
 import { passwordSignIn } from "./passwordSignIn.ts";
 import { ProviderIconStore } from "./providerIconStore.ts";
 import { sessionRoutes } from "./sessionRoutes.ts";
+import { setUp } from "./setUp.ts";
 import { tailscaleSignIn } from "./tailscaleSignIn.ts";
 import { UserStore } from "./userStore.ts";
 
@@ -39,6 +40,7 @@ const providerIcon = HttpRouter.add(
 
 export const AuthRoutes = Layer.mergeAll(
   sessionRoutes,
+  setUp,
   passwordSignIn,
   tailscaleSignIn,
   changeMethods,

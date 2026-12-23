@@ -83,6 +83,7 @@ export type MachineTab = typeof MachineTab.Type;
 
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
+  SetUp: Route.make("/set-up"),
   ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
   Home: Route.make("/"),
   Repositories: Route.make("/repos", {
@@ -231,6 +232,7 @@ export const titles = {
   Pair: "Add a machine",
 
   Login: "Sign in",
+  SetUp: "Set up your account",
   ClientSignIn: "Connect a client",
   History: "Sessions",
   Sessions: "Sessions",

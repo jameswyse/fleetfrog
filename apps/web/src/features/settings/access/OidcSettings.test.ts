@@ -16,7 +16,7 @@ import { ClearSecret, ProviderForm, SaveProvider } from "./ProviderForm.ts";
 const origin = "https://dashboard.example.test";
 
 const props = {
-  settings: { ...defaultAuthSettings, overridden: false, tailscaleAvailable: false, icon: null },
+  settings: { ...defaultAuthSettings, tailscaleAvailable: false, icon: null },
   turningOn: true,
   origin,
 };

@@ -4,6 +4,7 @@ import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { LoginPage } from "#/features/account/LoginPage.ts";
+import { SetUpPage } from "#/features/account/SetUpPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell, Reload } from "#/features/shell/AppShell.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
@@ -113,6 +114,10 @@ export const App = Html.component({
 
     if (href !== null) {
       return Redirect(h, { key: href, props: { href, route } });
+    }
+
+    if (state._tag === "NotSetUp" || route._tag === "SetUp") {
+      return SetUpPage(h, { props: { newHub: state._tag === "NotSetUp" } });
     }
 
     if (state._tag === "SignedOut") {
