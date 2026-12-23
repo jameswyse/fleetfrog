@@ -19,6 +19,7 @@ const plans = {
     usedByReset: { [session]: 62, [week]: 71 },
   },
   codex: { plan: "pro", folder: ".codex", usedByReset: { [session]: 38, [week]: 54 } },
+  "grok-build": { plan: "Premium", folder: ".grok", usedByReset: { [week]: 47 } },
 } satisfies Record<
   typeof LimitTool.Type,
   { readonly plan: string; readonly folder: string; readonly usedByReset: Record<number, number> }
@@ -65,6 +66,9 @@ export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
         account: `demo-${tool}`,
         plan,
         ...(tool === "codex" && spareUse(now)),
+        ...(tool === "grok-build" && {
+          payAsYouGo: { used: 3.4, limit: 25, currency: "USD" },
+        }),
         windows: Object.entries(usedByReset).map(([minutes, used]) =>
           limitWindow(Number(minutes), used, now),
         ),

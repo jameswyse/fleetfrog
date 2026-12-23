@@ -119,6 +119,30 @@ test(
 );
 
 test(
+  "an account that pays as it goes shows what it has spent",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const context = yield* showing(
+        Effect.succeed([
+          { ...account, payAsYouGo: { used: 3.4, limit: 25, currency: "USD" } },
+          { ...account, tool: "grok-build", plan: "Heron" },
+        ]),
+      );
+
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.expect(Locator.text("Pay as you go")).toExist();
+      assert(play.root.query(Locator.text("$3.40 used")));
+      assert(play.root.query(Locator.text("$25.00 limit")));
+      assert(play.root.query(Locator.text("Grok Build")));
+      assert(play.root.query(Locator.text("Heron")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an account without credits or resets mentions neither",
   testEffect(() =>
     Effect.gen(function* () {

@@ -7,6 +7,7 @@ import type {
   AccountLimits,
   LimitCredits,
   LimitReset,
+  LimitSpending,
   LimitWindow,
 } from "@fleetfrog/protocol/domain/limits";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -88,6 +89,19 @@ export function describeBalance({ balance, unlimited }: LimitCredits) {
   }
 
   return balance > 0 && balance < 1 ? "<1" : wholeCredits.format(balance);
+}
+
+export function describeSpending({ used, limit, currency }: LimitSpending) {
+  const money = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+  });
+
+  return {
+    used: `${money.format(used)} used`,
+    limit: limit === null ? null : `${money.format(limit)} limit`,
+  };
 }
 
 const soonestFirst = Order.mapInput(Order.Number, ({ expiresAt }: LimitReset) =>

@@ -276,14 +276,14 @@ describe("DemoFleet", () => {
         const limits = yield* visitor("Limits", {}).pipe(
           Effect.repeat({
             schedule: Schedule.spaced("50 millis"),
-            until: (accounts) => accounts.length === 2,
+            until: (accounts) => accounts.length === 3,
           }),
           Effect.timeout("10 seconds"),
         );
 
         assert.deepEqual(
           limits.map(({ tool }) => tool),
-          ["codex", "claude-code"],
+          ["codex", "claude-code", "grok-build"],
         );
 
         const { items } = yield* visitor("LibraryItems", {

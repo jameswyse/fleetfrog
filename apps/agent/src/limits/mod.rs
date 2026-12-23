@@ -1,7 +1,9 @@
 mod claude;
 mod codex;
+mod grok;
 mod program;
 
+use std::collections::{BTreeSet, HashSet};
 use std::io;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,12 +17,14 @@ use crate::history::{in_background, permitted_tools};
 use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::protocol::{
-    AgentRequest, HistoryTool, HomeLimits, LimitCredits, LimitReset, LimitWindow, LimitsTurn,
+    AgentRequest, HistoryTool, HomeLimits, LimitCredits, LimitReset, LimitSpending, LimitWindow,
+    LimitsTurn,
 };
 use crate::sha256_hex;
 use crate::time::Utc;
 use program::Home;
 
+const WEEK: u32 = 7 * 24 * 60;
 const READ_DEADLINE: Duration = Duration::from_secs(30);
 const REPORT_RETRY_DELAY: Duration = Duration::from_secs(10 * 60);
 const HOME_USED_WITHIN_MILLIS: i64 = 7 * 24 * 60 * 60 * 1000;
@@ -31,6 +35,31 @@ pub struct Reading {
     windows: Vec<LimitWindow>,
     credits: Option<LimitCredits>,
     resets: Vec<LimitReset>,
+    pay_as_you_go: Option<LimitSpending>,
+}
+
+struct Money {
+    minor: f64,
+    exponent: i32,
+}
+
+impl Money {
+    fn major(&self) -> Option<f64> {
+        let amount = self.minor / 10_f64.powi(self.exponent);
+
+        (amount.is_finite() && amount >= 0.0).then_some(amount)
+    }
+}
+
+fn spending(used: Money, limit: Option<Money>, currency: String) -> Option<LimitSpending> {
+    let known_currency =
+        currency.len() == 3 && currency.bytes().all(|letter| letter.is_ascii_uppercase());
+
+    Some(LimitSpending {
+        used: used.major().filter(|_| known_currency)?,
+        limit: limit.and_then(|limit| limit.major()),
+        currency,
+    })
 }
 
 fn account_key(workspace: Option<String>, email: Option<String>) -> Option<String> {
@@ -43,7 +72,11 @@ fn decode<T: DeserializeOwned>(reply: Value) -> io::Result<T> {
 }
 
 async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
-    let Some(variable) = home.variable() else {
+    let variable = match home.tool {
+        HistoryTool::GrokBuild => Some(grok::HOME_VARIABLE),
+        _ => home.variable(),
+    };
+    let Some(variable) = variable else {
         return Ok(None);
     };
     let selected = Home {
@@ -52,9 +85,10 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
     };
     let reading = async {
         match home.tool {
-            HistoryTool::Deepseek | HistoryTool::GrokBuild => Ok(None),
+            HistoryTool::Deepseek => Ok(None),
             HistoryTool::ClaudeCode => claude::read(&selected).await,
             HistoryTool::Codex => codex::read(&selected).await,
+            HistoryTool::GrokBuild => grok::read(&selected).await,
         }
     };
 
@@ -65,17 +99,23 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
     }
 }
 
-async fn check(home: &ToolHome) -> HomeLimits {
+async fn check(home: &ToolHome, failing: &mut HashSet<ToolHome>) -> HomeLimits {
     let tool = home.tool;
     let path = home.path.to_string_lossy().into_owned();
+    let result = read(home).await;
 
-    match read(home).await {
+    if result.is_ok() {
+        failing.remove(home);
+    }
+
+    match result {
         Ok(Some(Reading {
             account,
             plan,
             windows,
             credits,
             resets,
+            pay_as_you_go,
         })) => HomeLimits::Read {
             tool,
             home: path,
@@ -84,10 +124,13 @@ async fn check(home: &ToolHome) -> HomeLimits {
             windows,
             credits,
             resets,
+            pay_as_you_go,
         },
         Ok(None) => HomeLimits::NoLimits { tool, home: path },
         Err(error) => {
-            log::warning(&format!("Could not read the plan limits for {path}"), error);
+            if failing.insert(home.clone()) {
+                log::warning(&format!("Could not read the plan limits for {path}"), error);
+            }
             HomeLimits::Failed { tool, home: path }
         }
     }
@@ -97,6 +140,16 @@ fn unchanged(home: &ToolHome) -> HomeLimits {
     HomeLimits::Unchanged {
         tool: home.tool,
         home: home.path.to_string_lossy().into_owned(),
+    }
+}
+
+fn signed_in_home(used: ToolHome) -> ToolHome {
+    match used.tool {
+        HistoryTool::GrokBuild => ToolHome {
+            path: grok::home(),
+            ..used
+        },
+        _ => used,
     }
 }
 
@@ -111,16 +164,20 @@ async fn send(client: &HubClient, homes: Vec<HomeLimits>) -> Result<LimitsTurn, 
 
 pub async fn report(client: Arc<HubClient>, mut configured: watch::Receiver<Vec<HistoryTool>>) {
     let mut checked: Option<(ToolHome, HomeLimits)> = None;
+    let mut failing = HashSet::new();
 
     if configured.changed().await.is_err() {
         return;
     }
 
     loop {
-        let mut tools = permitted_tools(&configured);
-        tools.retain(|tool| matches!(tool, HistoryTool::Codex | HistoryTool::ClaudeCode));
+        let tools = permitted_tools(&configured);
         let since = Utc::from_millis(Utc::now().millis() - HOME_USED_WITHIN_MILLIS);
-        let homes = in_background(move || homes_used_since(&tools, since)).await;
+        let homes: BTreeSet<ToolHome> = in_background(move || homes_used_since(&tools, since))
+            .await
+            .into_iter()
+            .map(signed_in_home)
+            .collect();
 
         let entries = homes
             .iter()
@@ -139,7 +196,7 @@ pub async fn report(client: Arc<HubClient>, mut configured: watch::Receiver<Vec<
                 if let Some(home) =
                     turn.filter(|home| permitted_tools(&configured).contains(&home.tool))
                 {
-                    let limits = check(&home).await;
+                    let limits = check(&home, &mut failing).await;
 
                     checked = Some((home, limits));
                 }

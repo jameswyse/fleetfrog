@@ -137,6 +137,7 @@ struct Session {
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
+    limit_tools: watch::Sender<Vec<HistoryTool>>,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
 }
@@ -299,6 +300,7 @@ impl Session {
                     if collection_changed {
                         self.collected_tools
                             .send_replace(next.collect_sessions.clone());
+                        self.limit_tools.send_replace(next.read_limits());
                     }
 
                     *self.folders.lock().unwrap() = Folders {
@@ -508,6 +510,7 @@ async fn run_session(
         tasks: Mutex::new(Vec::new()),
         inspections: Mutex::new(Vec::new()),
         collected_tools: watch::channel(Vec::new()).0,
+        limit_tools: watch::channel(Vec::new()).0,
         installed: watch::channel(None).0,
     });
     let mut installed = session.installed.subscribe();
@@ -522,7 +525,7 @@ async fn run_session(
     )));
     session.track(tokio::spawn(limits::report(
         client.clone(),
-        session.collected_tools.subscribe(),
+        session.limit_tools.subscribe(),
     )));
 
     let usage = {

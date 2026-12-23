@@ -6,6 +6,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   describeAvailableResets,
   describeBalance,
+  describeSpending,
   describeWindow,
   tellApart,
 } from "./limitsView.ts";
@@ -62,6 +63,17 @@ test("a balance is never rounded up or shown as nothing while some is left", () 
     [balance(1240.9), balance(0.4), balance(null), balance(null, true)],
     ["1,240", "<1", "Available", "Unlimited"],
   );
+});
+
+test("spending is shown in the account's own currency, with its limit when it has one", () => {
+  assert.deepEqual(describeSpending({ used: 12.5, limit: null, currency: "USD" }), {
+    used: "$12.50 used",
+    limit: null,
+  });
+  assert.deepEqual(describeSpending({ used: 0, limit: 50, currency: "EUR" }), {
+    used: "€0.00 used",
+    limit: "€50.00 limit",
+  });
 });
 
 test("accounts of one agent are told apart by computer, then by folder", () => {

@@ -22,6 +22,10 @@ test("plans have their public names, including ones reported by older agents", (
   ]);
 });
 
+test("a Grok plan keeps the name Grok gives it", () => {
+  assert.equal(planName("grok-build", "Pond Premium"), "Pond Premium");
+});
+
 test("a plan we don't know keeps a readable name, and an unreported one has none", () => {
   assert.equal(planName("codex", "pond_keeper"), "ChatGPT Pond keeper");
   assert.equal(planName("claude-code", "Claude Heron"), "Heron");

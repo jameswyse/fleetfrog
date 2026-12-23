@@ -226,6 +226,48 @@ test(
 );
 
 test(
+  "Grok Build is asked once an hour, and its spending reaches the owner and their agents",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, rpc, owner, reader } = yield* twoMachines;
+      const grok = { tool: "grok-build", home: "/pond/.grok" } as const;
+      const payAsYouGo = { used: 3.4, limit: null, currency: "USD" };
+      const unchangedGrok = HomeLimits.cases.Unchanged.make(grok);
+
+      const readGrok = HomeLimits.cases.Read.make({
+        ...read("shared", 40),
+        ...grok,
+        plan: "Heron",
+        payAsYouGo,
+      });
+
+      assert.deepEqual(yield* report(first, [unchangedGrok]), readNow);
+      assert.deepEqual(yield* report(first, [readGrok]), wait(10));
+      yield* at(59);
+      assert.deepEqual(yield* report(first, [unchangedGrok]), wait(1));
+      yield* at(60);
+      assert.deepEqual(yield* report(first, [unchangedGrok]), readNow);
+      assert.deepEqual(yield* report(first, [HomeLimits.cases.Failed.make(grok)]), wait(10));
+      yield* at(119);
+      assert.deepEqual(yield* report(first, [unchangedGrok]), wait(1));
+
+      yield* report(second, [readGrok]);
+      yield* at(120);
+      assert.deepEqual(yield* report(first, [unchangedGrok]), wait(10));
+
+      const expected = [{ tool: grok.tool, plan: "Heron", payAsYouGo }];
+
+      const seen = yield* rpc(owner, { _tag: "Limits" }).pipe(
+        Effect.flatMap(({ value }) => decodeLimits(value)),
+      );
+
+      assert.match(seen, expected);
+      assert.match(yield* reader.client("PlanLimits", {}), expected);
+    }),
+  ),
+);
+
+test(
   "the hub refuses limits for an agent that is turned off, and from a machine without an owner",
   liveEffect(() =>
     Effect.gen(function* () {

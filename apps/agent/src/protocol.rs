@@ -846,6 +846,21 @@ pub struct Configuration {
     #[serde(deserialize_with = "Option::deserialize")]
     pub archive_folder: Option<String>,
     pub collect_sessions: Vec<HistoryTool>,
+    #[serde(default = "first_limit_tools")]
+    pub limit_tools: Vec<HistoryTool>,
+}
+
+fn first_limit_tools() -> Vec<HistoryTool> {
+    vec![HistoryTool::Codex, HistoryTool::ClaudeCode]
+}
+
+impl Configuration {
+    pub fn read_limits(&self) -> Vec<HistoryTool> {
+        let mut tools = self.collect_sessions.clone();
+
+        tools.retain(|tool| self.limit_tools.contains(tool));
+        tools
+    }
 }
 
 #[cfg_attr(test, derive(Serialize))]
@@ -966,7 +981,7 @@ mod tests {
 
         let configure: HubCommand = serde_json::from_value(json!({
             "_tag": "Configure",
-            "discoveryRoots": ["~/Projects"], "archiveFolder":null, "collectSessions":["codex"],
+            "discoveryRoots": ["~/Projects"], "archiveFolder":null, "collectSessions":["codex", "grok-build"],
             "schedule": {"statusSeconds": 30, "discoverySeconds": 1800, "githubSeconds": 900}
         }))
         .unwrap();
@@ -974,7 +989,11 @@ mod tests {
         match configure {
             HubCommand::Configure(configuration) => {
                 assert_eq!(configuration.archive_folder, None);
-                assert_eq!(configuration.collect_sessions, [HistoryTool::Codex]);
+                assert_eq!(
+                    configuration.collect_sessions,
+                    [HistoryTool::Codex, HistoryTool::GrokBuild]
+                );
+                assert_eq!(configuration.read_limits(), [HistoryTool::Codex]);
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -1148,6 +1167,14 @@ pub struct LimitReset {
 
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct LimitSpending {
+    pub used: f64,
+    pub limit: Option<f64>,
+    pub currency: String,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(tag = "_tag")]
 pub enum HomeLimits {
     Unchanged {
@@ -1164,6 +1191,8 @@ pub enum HomeLimits {
         credits: Option<LimitCredits>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         resets: Vec<LimitReset>,
+        #[serde(rename = "payAsYouGo", skip_serializing_if = "Option::is_none")]
+        pay_as_you_go: Option<LimitSpending>,
     },
     NoLimits {
         tool: HistoryTool,
