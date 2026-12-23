@@ -29,6 +29,7 @@ const route = AppRoute.ClientSignIn({ search });
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const history = HtmlLocator.role("checkbox", { name: "Allow reading sessions" });
+
 const editing = HtmlLocator.role("checkbox", {
   name: "Allow editing projects and saving to the Library",
 });
