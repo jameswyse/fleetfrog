@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { Array, Predicate, Schema, SchemaAST } from "effect";
 import { Rpc } from "effect/rpc";
 import { assert, test } from "ubqtest";
@@ -140,6 +142,63 @@ for (const [tag, rpc] of rpcs) {
 
 test("the hub reads every event the agent records", () => {
   checkMessages("session event", Event, Object.values(recorded).flat());
+});
+
+const AgentMessage = Schema.fromJsonString(
+  Schema.Struct({ tag: Schema.String, payload: Schema.Json }),
+);
+
+const sentByAgents = Map.groupBy(
+  readFileSync(new URL("agentMessages.sent.jsonl", import.meta.url), "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line) => Schema.decodeSync(AgentMessage)(line)),
+  ({ tag }) => tag,
+);
+
+test("the messages recorded from agents include every request", () => {
+  assert.deepEqual([...sentByAgents.keys()].toSorted(), rpcs.map(([tag]) => tag).toSorted());
+});
+
+for (const [tag, rpc] of rpcs) {
+  test(`the hub reads ${tag} from agents already installed`, () => {
+    const messages = sentByAgents.get(tag);
+    assert(messages);
+    const strict = payloads.get(tag);
+    const schema = strict ?? rpc.payloadSchema;
+
+    const decode = Schema.decodeUnknownSync(Schema.toCodecJson(schema), {
+      onExcessProperty: strict ? "error" : "ignore",
+    });
+
+    checkVariants(
+      tag,
+      schema,
+      messages.map(({ payload }) => decode(payload)),
+    );
+  });
+}
+
+test("the hub reads session events from agents already installed", () => {
+  const batches = sentByAgents.get("HistoryBatch");
+  assert(batches);
+  const decodeBatch = Schema.decodeUnknownSync(HistoryBatch);
+
+  const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(Event), {
+    onExcessProperty: "error",
+  });
+
+  const events = batches
+    .flatMap(({ payload }) => decodeBatch(payload).pieces)
+    .map((piece) => decodeEvent(piece));
+
+  checkVariants("session event", Event, events);
+});
+
+test("agents already installed can read the command that updates them", () => {
+  const update = HubCommand.cases.Update.make({ version: "1.2.3" });
+
+  assert.deepEqual(Schema.encodeSync(HubCommand)(update), { _tag: "Update", version: "1.2.3" });
 });
 
 function requireFields(
