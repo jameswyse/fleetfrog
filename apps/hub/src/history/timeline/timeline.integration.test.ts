@@ -622,6 +622,17 @@ test(
         ],
       );
 
+      assert.match(yield* client("Timeline", { session: parent, order: "time" }), {
+        total: { tokens: tokensOf(4500, 450), complete: true },
+        prompts: [{ complete: true, started: [{ session: fork, complete: true }] }],
+      });
+
+      const partial = { tokens: tokensOf(1500, 150), complete: false };
+      assert.match(yield* client("Timeline", { session: fork, order: "time" }), {
+        total: partial,
+        prompts: [partial],
+      });
+
       const alone = yield* client("PromptSteps", { session: fork, at: 1 });
 
       assert.match(
