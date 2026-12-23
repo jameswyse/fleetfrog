@@ -120,6 +120,16 @@ test(
       assert.match((yield* located).structuredContent, {
         matches: [{ problems: [{ status: "open", reports: 2 }, {}], moreProblems: 0 }],
       });
+
+      yield* Effect.forEach(["A", "B", "C", "D", "E"], (title) =>
+        client("ReportProblem", { ...change(), title, workaround: "Run it twice" }),
+      );
+      const stillOpen = { status: "open" };
+      assert.match((yield* located).structuredContent, {
+        matches: [
+          { problems: [stillOpen, stillOpen, stillOpen, stillOpen, stillOpen], moreProblems: 2 },
+        ],
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

@@ -38,7 +38,7 @@ export const problemOperations = [
   operation(
     "report-problem",
     ["commandId"],
-    "Report something broken in the project that you had to work around and that the next agent would hit too, such as a failing script, a misleading guide, a flaky test or a missing step. Skip your own mistakes and faults outside the project. Never include secrets or private data. First look for it in the problems from locate, and in problems if moreProblems isn't 0. If it's there, set problem to its problemId and leave out title, so it counts again. Add workaround only if yours is better. For a new one, say what goes wrong in title and how to get past it in workaround. cost says in a few words what it cost you, such as two failed builds, never an amount of time.",
+    "Report something broken in the project that you had to work around and that the next agent would hit too, such as a failing script, a misleading guide, a flaky test or a missing step. Skip your own mistakes and faults outside the project. Never include secrets or private data. First look for it in the problems from locate, and call problems if moreProblems isn't 0. If it's there, set problem to its problemId and leave out title, so it counts again. Add workaround only if yours is better. For a new one, say what goes wrong in title and how to get past it in workaround. cost says in a few words what it cost you, such as two failed builds, never an amount of time.",
     ProblemReport,
     (client, input) =>
       client("ReportProblem", input).pipe(

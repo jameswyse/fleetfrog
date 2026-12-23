@@ -129,7 +129,7 @@ const messages = {
   Conflict:
     "Check current records with locate. Replace only a current record of the same kind and use a fresh command ID for each change.",
   ProblemConflict:
-    "That problem isn't open in this project, or this command ID was used for a different change. Check it with problems, and use a fresh command ID for each change.",
+    "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check it with problems, and use a fresh command ID for each change.",
   PlanLimitsDenied:
     "Access denied. Plan limits require a token that can read sessions in all projects.",
   Denied:

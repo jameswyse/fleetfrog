@@ -1,6 +1,6 @@
 # Decisions, results and problems
 
-Agreed on 23/12/2026. It answers the "Outcomes" question in the [plan](next.md). Decisions and results are built. So is the dashboard side of [problems](#problems), and the CLI and MCP tools that report them come next. The rest waits for a trial.
+Agreed on 23/12/2026. It answers the "Outcomes" question in the [plan](next.md). Decisions, results and [problems](#problems) are built. The rest waits for a trial.
 
 ## What you get
 
