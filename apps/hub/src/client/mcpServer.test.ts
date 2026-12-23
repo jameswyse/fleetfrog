@@ -466,9 +466,10 @@ test(
         };
       });
 
+      const readEverywhere = Effect.forEach(connections, readAll, { concurrency: "unbounded" });
       const startedBy = { kind: "subagent", session: starter, title: "Plan the pond" };
 
-      for (const answers of yield* Effect.forEach(connections, readAll)) {
+      for (const answers of yield* readEverywhere) {
         assert.match(answers.page, {
           session: { startedBy },
           events: [{}, {}, {}, { next: 8192 }, { counterpart: "missing" }, {}, {}],
@@ -480,7 +481,7 @@ test(
       yield* limitReader([project]);
       const unknownStarter = { ...startedBy, session: null, title: null };
 
-      for (const answers of yield* Effect.forEach(connections, readAll)) {
+      for (const answers of yield* readEverywhere) {
         assert.match(answers.page, { session: { startedBy: unknownStarter } });
         assert.match(answers.listed, { sessions: [{ startedBy: unknownStarter }] });
         assert.match(answers.found, { hits: [{ startedBy: unknownStarter }] });
