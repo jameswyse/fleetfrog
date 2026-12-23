@@ -113,7 +113,7 @@ function listing({ versions, files, ...item }: TestItem): LibraryListing {
     lead: leadOf(item.kind, files),
     excerpt: item.excerpt,
     preview: false,
-    results: results.filter(({ confirmed }, index) => confirmed || index === 0),
+    results,
   };
 }
 
