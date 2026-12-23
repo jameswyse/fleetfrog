@@ -84,11 +84,19 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-search` lists each message, tool call and tool result that contains a phrase, in one session or across all of them.
 - `history-session` reads a page of a session from a given message, or only that message with `limit` set to 1.
 - `history-timeline` shows which prompts made a session slow or costly, without their text. Each prompt has its start, duration, tokens, estimated cost and a link to its place in the dashboard, with the sessions it started. Durations include the time spent waiting for approval.
-- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
+- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it, the problems to expect with their workarounds, and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
 
 `list`, `read`, `library-show` and these five tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
 
 An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
+
+Agents often work around something broken in a project without saying so. These tools let them tell the next agent, and you:
+
+- `report-problem` saves what went wrong and the workaround, or counts a known problem again. The client must be allowed to edit projects.
+- `problems` lists a project's problems, open ones first and the most reported at the top. Ask "Fix the top three problems in this project" and the agent can start from there.
+- `fix-problem` marks one as fixed, with a note about how. The client must be allowed to edit projects.
+
+Review them under **Problems** on the project page, where only you can decide that one isn't worth fixing.
 
 Search matches a phrase exactly, ignoring case. A word or two that someone probably used works better than a description. `history-sessions` and `history-search` return 10 results unless the agent sets `limit`, up to 50.
 
