@@ -470,7 +470,7 @@ impl ActionRunner {
                             url: url.clone(),
                             path,
                             root,
-                            archive: folders.archive_folder,
+                            archive: folders.resolve().archive,
                         },
                     },
                     invalid => Plan::Refused(
@@ -511,12 +511,8 @@ impl ActionRunner {
             Work::PurgeBranch(location, name) => purge_branch(location, name, context).await,
             Work::RestoreStash(location, name) => restore_stash(location, name, context).await,
             Work::PurgeStash(location, name) => purge_stash(location, name, context).await,
-            Work::Archive(location) => {
-                archive_checkout(location, &folders(), &shared.home, context).await
-            }
-            Work::Unarchive(location) => {
-                unarchive_checkout(location, &folders(), &shared.home, context).await
-            }
+            Work::Archive(location) => archive_checkout(location, &folders(), context).await,
+            Work::Unarchive(location) => unarchive_checkout(location, &folders(), context).await,
             Work::RemoveWorktree {
                 repository,
                 worktree,

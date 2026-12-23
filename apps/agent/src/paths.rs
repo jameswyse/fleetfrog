@@ -313,21 +313,17 @@ fn last_segment(path: &str) -> &str {
 
 /// Where archiving the checkout at `path` moves it: the same path below the Archive folder as it
 /// has below its repository folder, or its folder name when it's in none of them.
-pub fn archive_destination(path: &str, archive: &str, home: &str, roots: &[String]) -> String {
-    let root = roots
-        .iter()
-        .map(|candidate| {
-            expand_home(candidate, home)
-                .trim_end_matches('/')
-                .to_string()
-        })
-        .find(|candidate| is_within(path, candidate) && path != candidate);
-    let relative = match root {
-        None => last_segment(path),
-        Some(root) => &path[root.len() + 1..],
-    };
+pub fn archive_destination(path: &str, archive: &str, roots: &[String]) -> String {
+    match roots.iter().find(|root| is_below(path, root)) {
+        None => join(archive, last_segment(path)),
+        Some(root) => join(archive, &relative(root, path)),
+    }
+}
 
-    format!("{}/{relative}", archive.trim_end_matches('/'))
+/// Whether a path from an archive record is a place below one of `roots`. The record is a file in the
+/// checkout, so a path that uses `..` to leave them isn't.
+pub fn is_place_below(path: &str, roots: &[String]) -> bool {
+    normalize(path) == path && roots.iter().any(|root| is_below(path, root))
 }
 
 /// Where unarchiving the checkout at `path` moves it: back where it was archived from when that is
@@ -337,31 +333,21 @@ pub fn unarchive_destination(
     path: &str,
     original_path: Option<&str>,
     archive: &str,
-    home: &str,
     roots: &[String],
 ) -> Option<String> {
-    let roots: Vec<String> = roots
-        .iter()
-        .map(|root| expand_home(root, home).trim_end_matches('/').to_string())
-        .collect();
-
     if let Some(original) = original_path
-        && roots
-            .iter()
-            .any(|root| is_within(original, root) && original != root)
+        && is_place_below(original, roots)
     {
         return Some(original.to_string());
     }
 
     let first = roots.first()?;
-    let archive = archive.trim_end_matches('/');
-    let relative = if is_within(path, archive) {
-        &path[(archive.len() + 1).min(path.len())..]
-    } else {
-        last_segment(path)
-    };
 
-    Some(format!("{first}/{relative}"))
+    Some(if is_below(path, archive) {
+        join(first, &relative(archive, path))
+    } else {
+        join(first, last_segment(path))
+    })
 }
 
 #[cfg(test)]
@@ -433,44 +419,32 @@ mod tests {
 
     #[test]
     fn places_archived_checkouts() {
-        let roots = vec!["~/Projects".to_string()];
+        let roots = vec!["/h/Projects".to_string()];
+        let unarchived = |original: Option<&str>, roots: &[String]| {
+            unarchive_destination("/h/Archive/a/b", original, "/h/Archive", roots)
+        };
 
         assert_eq!(
-            archive_destination("/h/Projects/a/b", "/h/Archive", "/h", &roots),
+            archive_destination("/h/Projects/a/b", "/h/Archive", &roots),
             "/h/Archive/a/b"
         );
         assert_eq!(
-            archive_destination("/elsewhere/b", "/h/Archive/", "/h", &roots),
+            archive_destination("/elsewhere/b", "/h/Archive", &roots),
             "/h/Archive/b"
         );
         assert_eq!(
-            unarchive_destination(
-                "/h/Archive/a/b",
-                Some("/h/Projects/x"),
-                "/h/Archive",
-                "/h",
-                &roots
-            )
-            .as_deref(),
+            unarchived(Some("/h/Projects/x"), &roots).as_deref(),
             Some("/h/Projects/x")
         );
+        for outside in ["/gone/x", "/h/Projects/../x"] {
+            assert_eq!(
+                unarchived(Some(outside), &roots).as_deref(),
+                Some("/h/Projects/a/b")
+            );
+        }
+        assert_eq!(unarchived(None, &[]), None);
         assert_eq!(
-            unarchive_destination(
-                "/h/Archive/a/b",
-                Some("/gone/x"),
-                "/h/Archive",
-                "/h",
-                &roots
-            )
-            .as_deref(),
-            Some("/h/Projects/a/b")
-        );
-        assert_eq!(
-            unarchive_destination("/h/Archive/a", None, "/h/Archive", "/h", &[]),
-            None
-        );
-        assert_eq!(
-            check_archive_folder("~", "/h", &roots),
+            check_archive_folder("~", "/h", &["~/Projects".to_string()]),
             ArchiveFolderCheck::ContainsRepositoryFolder
         );
     }
