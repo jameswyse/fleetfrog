@@ -152,12 +152,13 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
   const { groups, search, several } = options;
   const { choices, saved, shown, selection, folded, onFold, onChoose, onManage } = groups;
 
-  return h.div.class("group/toolbar flex flex-wrap items-center gap-2 max-md:gap-1.5").children(
+  return h.div.class("flex flex-wrap items-center gap-2 max-md:gap-1.5").children(
     shown || selection !== null || !saved
       ? h.div
           .key("groups")
           .class(
-            "relative min-w-27 flex-1 max-[24rem]:basis-full max-md:min-[24rem]:group-has-[[type=search]:focus]/toolbar:hidden",
+            "relative flex-1",
+            choices.length > 0 ? "min-w-27 max-sm:basis-full" : "max-md:flex-none",
           )
           .onMount(watchOverflow().pipe(Mount.map(onFold)))
           .children(

@@ -2,4 +2,4 @@
 "@fleetfrog/web": patch
 ---
 
-On phones, keep the group picker in reach after you search on Fleet, Projects and Sessions. It used to stay hidden until you cleared the search.
+On phones, give the group picker its own row on Fleet, Projects and Sessions, so it stays in place while you search.
