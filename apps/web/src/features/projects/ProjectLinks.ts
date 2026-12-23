@@ -2,6 +2,7 @@ import { Schema, Effect } from "effect";
 import { UiSchema, Command } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { copyText } from "#/ui/copyText.ts";
 import { gitHost, logoPaths } from "#/ui/gitHost.ts";
 
@@ -33,7 +34,6 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 type Model = {
   readonly expanded: readonly string[];
-  readonly managing: boolean;
   readonly blocked: boolean;
 };
 
@@ -154,21 +154,20 @@ function repositoryRow(h: Html.H<Message>, model: Model, link: ProjectLink) {
           .attr("title", providerName)
           .children(host?.logo ? mark(h, logoPaths[host.logo], "text-ink") : icon(h, "folder")),
         resource(h, title, remote?.path ?? link.key, remote?.href, providerName),
-        model.managing &&
-          editButton(
-            h,
-            "link for " + link.key,
-            Message.Opened({
-              page: Page.Repository({
-                linkId: link.linkId,
-                revision: link.revision,
-                title: link.title ?? "",
-                key: link.key,
-                purpose: link.purpose,
-              }),
+        editButton(
+          h,
+          "link for " + link.key,
+          Message.Opened({
+            page: Page.Repository({
+              linkId: link.linkId,
+              revision: link.revision,
+              title: link.title ?? "",
+              key: link.key,
+              purpose: link.purpose,
             }),
-            model.blocked,
-          ),
+          }),
+          model.blocked,
+        ),
         h.div.class("max-sm:ml-11 max-sm:w-full").children(
           count === 0
             ? h.span.class("text-xs text-ink-muted").children("No known copies")
@@ -206,7 +205,6 @@ function referenceRow(
   const scope = referenceContext(item);
 
   const edit = (identifier: string) =>
-    model.managing &&
     editButton(
       h,
       [label, identifier, scope].filter(Boolean).join(" · "),
@@ -224,7 +222,7 @@ function referenceRow(
 
     const name = unique
       ? machine.label
-      : (machine?.label ?? "Unavailable") + " · " + target.machineId;
+      : (machine?.label ?? "Unknown machine") + " · " + target.machineId;
 
     return li.children(
       h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 lg:gap-x-5").children(
@@ -268,7 +266,6 @@ function referenceRow(
 function directory(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
   const services = project.references.filter((item) => item.target._tag !== "Folder");
   const folders = project.references.filter((item) => item.target._tag === "Folder");
-  const { managing } = model;
 
   const section = (
     name: string,
@@ -290,12 +287,11 @@ function directory(h: Html.H<Message>, model: Model, project: Project, snapshot:
                   .class("text-xs font-normal text-ink-muted tabular-nums")
                   .children(String(rows.length)),
               ),
-            (managing || !rows.length) &&
-              h.button
-                .class(action)
-                .disabled(model.blocked)
-                .on("click", Message.Opened({ page }))
-                .children(icon(h, "plus"), add),
+            h.button
+              .class(action)
+              .disabled(model.blocked)
+              .on("click", Message.Opened({ page }))
+              .children(icon(h, "plus"), add),
           ),
         rows.length
           ? h.ul
@@ -306,7 +302,7 @@ function directory(h: Html.H<Message>, model: Model, project: Project, snapshot:
               .children("No " + name.toLowerCase() + " linked yet."),
       );
 
-  return h.div.class("space-y-6").children(
+  return h.div.class("space-y-6 text-sm").children(
     section(
       "Repositories",
       project.links.map((link) => repositoryRow(h, model, link)),
@@ -325,6 +321,14 @@ function directory(h: Html.H<Message>, model: Model, project: Project, snapshot:
       "Add folder",
       Page.Reference({ value: draft() }),
     ),
+    h.div.class("flex flex-wrap items-center gap-x-2 text-[13px] text-ink-muted").children(
+      h.span.children("Project ID"),
+      h.code.class("wrap-anywhere").children(project.projectId),
+      CopyIconButton(h, {
+        key: "copy-project-id",
+        props: { label: "Copy project ID", text: project.projectId },
+      }),
+    ),
   );
 }
 
@@ -333,7 +337,6 @@ export const ProjectLinks = Html.component({
   props: Schema.Struct({
     projectId: Schema.String,
     snapshot: Schema.NullOr(Snapshot),
-    managing: Schema.Boolean,
     blocked: Schema.Boolean,
   }),
   model: Schema.Array(Schema.String),
@@ -353,11 +356,9 @@ export const ProjectLinks = Html.component({
       $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success }) })),
   },
   view: (h, expanded) => {
-    const { snapshot, projectId, managing, blocked } = h.props;
+    const { snapshot, projectId, blocked } = h.props;
     const project = snapshot?.projects.find((p) => p.projectId === projectId);
 
-    return snapshot && project
-      ? directory(h, { expanded, managing, blocked }, project, snapshot)
-      : h.div();
+    return snapshot && project ? directory(h, { expanded, blocked }, project, snapshot) : h.div();
   },
 });

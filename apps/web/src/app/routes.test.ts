@@ -60,6 +60,28 @@ test("FleetFrog opens on Fleet, or on Repos for people who can't see Fleet", () 
   }
 });
 
+test("a hub nobody can sign in to opens only the set-up page, which a signed-out person can also open", () => {
+  for (const path of ["/", "/login", "/projects", "/settings/authentication"]) {
+    assert.equal(redirectFor(parse(path), "NotSetUp"), "/set-up");
+  }
+
+  assert.equal(redirectFor(parse("/set-up"), "NotSetUp"), null);
+  assert.equal(redirectFor(parse("/set-up"), "SignedOut"), null);
+  assert.equal(redirectFor(parse("/set-up"), "admin"), "/fleet");
+  assert.equal(redirectFor(parse("/set-up"), "user"), "/repos");
+});
+
+test("an open hub sends people away from settings that need an admin to sign in", () => {
+  for (const path of [
+    "/settings/authentication",
+    "/settings/authentication/users",
+    "/settings/authentication/oidc",
+  ]) {
+    assert.equal(redirectFor(parse(path), "Open"), "/fleet");
+    assert.equal(redirectFor(parse(path), "admin"), null);
+  }
+});
+
 test("a signed-in owner can open projects, sessions and usage without administration access", () => {
   for (const path of [
     "/sessions",
@@ -238,4 +260,13 @@ test("a client's sign-in request survives signing in to the dashboard unchanged"
       assert.equal(redirectFor(returned, role), null);
     }
   }
+});
+
+test("a link to a project's usage by tokens from before the tabs opens its Usage tab", () => {
+  const path = "/projects/f036d74d-b741-4c46-a7ea-cf941322049a";
+  const target = redirectFor(parse(path + "?measure=tokens"), "admin");
+  assert(target !== null);
+  assert.deepEqual(parse(target).search, { measure: "tokens", tab: "usage" });
+  assert.equal(redirectFor(parse(target), "admin"), null);
+  assert.equal(redirectFor(parse(path), "admin"), null);
 });

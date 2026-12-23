@@ -5,7 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { TextField } from "#/ui/TextField.ts";
-import { AuthSettingsView, isSignInOn, OidcSummary } from "@fleetfrog/protocol/domain/user";
+import { AuthSettingsView, OidcSummary } from "@fleetfrog/protocol/domain/user";
 
 import { SettingsSection } from "../SettingsSection.ts";
 import { ButtonSection } from "./ButtonSection.ts";
@@ -192,7 +192,6 @@ export const ProviderForm = Html.component({
     view: (h, model) => {
       const { settings, turningOn } = h.props;
       const saved = settings.oidc;
-      const signInOn = isSignInOn(settings);
 
       const field = (key: typeof Field.Type) => ({
         name: key,
@@ -221,12 +220,9 @@ export const ProviderForm = Html.component({
               h.p
                 .class("rounded-xl border border-line bg-surface px-5 py-4 text-sm")
                 .children(
-                  signInOn
-                    ? "To turn on OpenID Connect, sign in through your provider with this admin account after saving."
-                    : "After saving, sign in with your provider to turn on OpenID Connect. You'll stay an admin.",
+                  "To turn on OpenID Connect, sign in through your provider with this admin account after saving.",
                 ),
-            !settings.overridden &&
-              settings.provider &&
+            settings.provider &&
               h.p
                 .class("text-sm")
                 .children(

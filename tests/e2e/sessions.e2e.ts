@@ -120,7 +120,7 @@ testOwner(
     recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
-    await link(screen, "Sessions").click();
+    await link(screen, "Sessions").first().click();
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
     await waitUntilCollected(browser, session);
     await session.click();
@@ -136,6 +136,7 @@ testOwner(
 
     await link(screen, "Projects").click();
     await link(screen, "Orchard").click();
+    await link(screen, "Links").click();
     await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
   },
 );
@@ -146,11 +147,12 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clean-project");
+    await link(screen, "Links").click();
     await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
     recordCodexSession(fleet.directory);
 
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
-    await link(screen, "Sessions").click();
+    await link(screen, "Sessions").first().click();
     await waitUntilCollected(browser, session);
     await expect(session).toContainText("Fixed by switching to revision two.");
 
@@ -220,7 +222,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written",
+  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written, even while code colours can't load",
   async ({ fleet, browser, screen }) => {
     const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);
     const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
@@ -232,6 +234,9 @@ testOwner(
     });
 
     const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
+    const codeColours = /\/codeTokens-[^/]*\.js$/;
+    const blocked = browser.waitForRequest(codeColours);
+    await browser.route(codeColours, (route) => route.abort());
 
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Find the failing `revision`/ });
@@ -257,6 +262,13 @@ testOwner(
     await expect(session).toContainText("Rule 33");
     await session.click();
     await expect(rule).toBeInViewport();
+
+    await blocked;
+    await browser.unroute(codeColours);
+    await browser.reload();
+    await expect
+      .poll(() => browser.evaluate<string[]>("[...CSS.highlights.keys()]"))
+      .toContain("code-keyword");
   },
 );
 

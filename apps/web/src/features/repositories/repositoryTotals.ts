@@ -20,7 +20,7 @@ export function repositoryTotals(
     cloned: count(() => true),
     problems: count(({ problem }) => problem !== null),
     uncommitted: count(({ changes }) => changes > 0),
-    toPush: count(({ toPush }) => toPush),
-    toPull: count(({ toPull }) => toPull),
+    toPush: count(({ ahead }) => ahead > 0),
+    toPull: count(({ behind, remoteMoved }) => behind > 0 || remoteMoved),
   };
 }

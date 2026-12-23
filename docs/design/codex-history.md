@@ -15,12 +15,18 @@ history_request() {
     jq -e 'if .exit._tag == "Success" then .exit.value else error(.exit.cause[0].error._tag // "RPC failed") end'
 }
 fleetfrog-cli read --project-id "$project" | jq '.links[] | .copies[] | {machine,path}'
-jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
+session_access() {
+  echo '{"_tag":"ListGrants"}' | history_request |
+    jq --arg id "$(jq -er .id "$trial/reader")" --argjson read "$1" '.[] | select(.id == $id) |
+      {_tag:"Update",id,revision,projects,label:(.label // "Trial reader"),historyRead:$read}' |
+    history_request
+}
+session_access true
 ```
 
 Set `folder` to the absolute checkout path from one copy.
 
-The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex, Claude Code, DeepSeek Harness and Grok Build history across all your projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
+The reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), now named Trial reader, can read Codex, Claude Code, DeepSeek Harness and Grok Build history across all its projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. You can make the same change in the dashboard with [Edit](projects-prototype.md#limit-a-reader-to-orchard).
 
 ## Collect a Codex session
 
@@ -86,7 +92,7 @@ If an imported tool result contains Executor call references, the dashboard show
 
 ## Check the dashboard
 
-In Projects, select Orchard. Recent sessions shows the five that were active last. Choose Browse sessions to see them all. Sessions opens with Orchard as a filter. The list groups sessions by the day they started and shows each one's title, latest reply, project, machine and agent. Reload the page or copy its address to keep the filters.
+In Projects, select Orchard. Recent sessions shows the four that were active last. Open the Sessions tab to see them all, then Open in Sessions to go to the full list with Orchard as a filter. The list groups sessions by the day they started and shows each one's title, latest reply, project, machine and agent. Reload the page or copy its address to keep the filters.
 
 Search for `result_50%/end.ts`. Search needs at least three characters. It ignores case and otherwise matches the exact text, including punctuation, in messages, tool calls and tool results. The search text stays out of the address and clears when you reload. Open the session. It opens at the first match with the tool call expanded. Use the arrows beside the match count to step between matches, and choose a prompt from the list to jump to it. Check the failing command, its output and the correction below it. Choose All sessions to return to the same search and filters.
 
@@ -143,7 +149,7 @@ The Claude Code session adds 32 tokens. The `swift` model accounts for 27 of the
 Remove history access from the reader.
 
 ```sh
-jq '{_tag:"Permit",grant:.id,read:false}' "$trial/reader" | history_request
+session_access false
 ```
 
 To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. `otherCopies` is the number of [other copies of the conversation](architecture.md#copies-of-a-conversation) to delete with it, and the hub refuses any other number. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
@@ -158,7 +164,7 @@ After deletion, open **Settings › Sessions** and download `purges.json` under 
 
 A backup doesn't know about sessions, clients and machines removed after it was taken. These two scripts from [`apps/hub/sql`](../../apps/hub/sql) remove them again before anyone can use the restored copy. They only list people, whom you remove in the dashboard at its last step. Run them at step 2 of [Restore](../hosting.md#restore), while only Postgres is running. Run the commands below in the installation's folder, with `checkout` set to a FleetFrog checkout of the same version.
 
-The first script clears dashboard sessions and client grants, and blocks history access and collection.
+The first script clears dashboard sessions, client grants and any unused set-up code, and blocks history access and collection.
 
 ```sh
 docker compose exec -T postgres psql -X -U fleetfrog fleetfrog < "$checkout/apps/hub/sql/quarantine.sql"

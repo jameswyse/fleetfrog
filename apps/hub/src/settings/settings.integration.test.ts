@@ -14,7 +14,7 @@ import { PollingStore } from "./pollingStore.ts";
 
 const dashboard = Layer.merge(DashboardHandlers, DashboardAuthenticationLive).pipe(
   Layer.provideMerge(HubServices),
-  Layer.provide(testHubConfig({ demo: true })),
+  Layer.provide(testHubConfig({ demo: true, authModeOverride: "none" })),
 );
 
 const dashboards = Effect.gen(function* () {

@@ -97,6 +97,9 @@ Command.make("fleetfrog-cli").pipe(
     ),
   ]),
   Command.run({ version: packageJson.version, renderErrors: false }),
+  Effect.catchTag("ShowHelp", (shown) =>
+    shown.errors.length > 0 ? Effect.fail(shown) : Effect.void,
+  ),
   Effect.tapError((error) =>
     Console.error(
       JSON.stringify(

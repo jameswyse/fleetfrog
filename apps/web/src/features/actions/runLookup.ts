@@ -75,3 +75,10 @@ export function activeCloneFor(runs: RunsSnapshot, target: CloneTarget): ActionR
 export function latestCloneFor(runs: RunsSnapshot, target: CloneTarget): ActionRun | undefined {
   return newest(runs.latest.filter((run) => clones(run, target)));
 }
+
+export function unfinishedCloneFor(runs: RunsSnapshot, target: CloneTarget): ActionRun | undefined {
+  const last = latestCloneFor(runs, target);
+  const failed = last?.state._tag === "Finished" && last.state.outcome._tag !== "Succeeded";
+
+  return activeCloneFor(runs, target) ?? (failed ? last : undefined);
+}

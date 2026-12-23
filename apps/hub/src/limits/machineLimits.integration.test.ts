@@ -308,11 +308,11 @@ test(
 );
 
 test(
-  "limits keep sign-in on only once the hub holds some",
+  "a hub won't start with sign-in off once it holds limits",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { auth, machineId, database, signIn, post } = yield* installationWithMachine;
-      const owner = yield* signIn("owner");
+      const { auth, machineId, database, signIn } = yield* installationWithMachine;
+      yield* signIn("owner");
 
       const report = recordLimits({
         machine: machineId,
@@ -320,15 +320,18 @@ test(
         online: new Set([machineId]),
       }).pipe(Effect.provideService(AuthSettingsStore, auth), Effect.provide(database));
 
-      yield* auth.update((settings) => ({ ...settings, passwords: false }));
-      yield* report;
-      yield* Layer.build(
-        AuthSettingsStore.layer.pipe(Layer.provide(Layer.merge(database, testHubConfig()))),
+      const openHub = Layer.build(
+        Layer.fresh(AuthSettingsStore.layer).pipe(
+          Layer.provide(Layer.merge(database, testHubConfig({ authModeOverride: "none" }))),
+        ),
       );
 
+      yield* auth.update((settings) => ({ ...settings, passwords: false }));
+      yield* report;
+      yield* openHub;
       yield* auth.update((settings) => ({ ...settings, passwords: true }));
       yield* report;
-      assert.equal((yield* post("/auth/methods", owner, { _tag: "TurnOff" })).status, 409);
+      assert.equal((yield* Effect.flip(openHub))._tag, "InvalidHubSetup");
     }),
   ),
 );

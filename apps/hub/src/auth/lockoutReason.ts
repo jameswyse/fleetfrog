@@ -2,8 +2,6 @@ import type { AuthSettings, SignInSwitches } from "@fleetfrog/protocol/domain/us
 
 import type { UserRecord } from "./userStore.ts";
 
-export const noOtherWayIn = "Turn on another sign-in method first.";
-
 export function lockoutReason(
   settings: AuthSettings,
   self: UserRecord,
@@ -34,7 +32,7 @@ export function lockoutReason(
   ].filter((other) => other.method !== method && other.on);
 
   if (others.length === 0) {
-    return noOtherWayIn;
+    return "Turn on another sign-in method first.";
   }
 
   if (others.some((other) => other.usable)) {

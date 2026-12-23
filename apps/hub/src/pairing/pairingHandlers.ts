@@ -45,7 +45,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
                       info,
                       discoveryRoots: suggestedRoots,
                       pairedAt,
-                      owner: target.owner,
+                      owner: target.createdBy,
                     });
 
                 yield* audit.record(
@@ -54,7 +54,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
                     machineId,
                     machineName: machineLabel(yield* machines.find(machineId)),
                   },
-                  null,
+                  target.createdBy === null ? null : yield* audit.person(target.createdBy),
                 );
               }),
             )

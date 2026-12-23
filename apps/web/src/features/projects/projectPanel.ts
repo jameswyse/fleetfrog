@@ -2,31 +2,43 @@ import { Component, type View } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { PickedIcon } from "#/ui/PickedIcon.ts";
-import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { groupIcon } from "../groups/groupIcon.ts";
-import { RecentItems } from "../library/RecentItems.ts";
-import { RecentSessions } from "../sessions/RecentSessions.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon as glyph } from "./directoryIcons.ts";
 import {
   Message,
-  Page,
   action,
-  primary,
   locked,
-  opensDialog,
+  isEditorPage,
+  type EditorPage,
   type Model,
   type Snapshot,
 } from "./directoryModel.ts";
-import { projectName } from "./projectLabels.ts";
-import { ProjectProblems } from "./ProjectProblems.ts";
-import { ProjectRecords } from "./ProjectRecords.ts";
+import { ProjectTabBar } from "./ProjectTabBar.ts";
+import { projectTabContent } from "./projectTabContent.ts";
+import { projectTabNames } from "./projectTabs.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
 
+import type { ProjectRoute } from "./projectSelection.ts";
+
 const projectHeading = Html.ref("Selected project", "h2");
+const editorHeading = Html.ref("Project editor", "h3");
+const tabContent = Html.ref("Project tab", "div");
+
 export const focusProject = HtmlCommand.focus(projectHeading, () => Component.noop);
+export const focusEditor = HtmlCommand.focus(editorHeading, () => Component.noop);
+
+export const focusTab = HtmlCommand.focus(tabContent, () => Component.noop, {
+  preventScroll: true,
+});
+
+export const showProject = HtmlCommand.scrollIntoView(projectHeading, () => Component.noop, {
+  block: "nearest",
+});
+
+const headingFocus = "scroll-mt-48 lg:scroll-mt-20";
 
 export function missingProject(h: Html.H<Message>) {
   return h.div
@@ -41,129 +53,151 @@ export function missingProject(h: Html.H<Message>) {
     );
 }
 
-export function projectPanel<UsageServices, EditorServices>(
+function editorTitle(page: EditorPage) {
+  switch (page._tag) {
+    case "Repository":
+      return "Edit repository";
+    case "LinkMany":
+      return "Link repositories";
+    case "Reference":
+      return (
+        (page.value.editing ? "Edit " : "Add ") +
+        (page.value.kind === "Folder" ? "folder" : "service")
+      );
+
+    default: {
+      const _exhaustive: never = page;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function projectHeader(
   h: Html.H<Message>,
-  owner: string,
-  model: Model,
-  project: Project,
-  snapshot: Snapshot,
-  children: {
-    links: View.Content<Message> | null;
-    usage: View.Content<Message, UsageServices> | null;
-    editor: View.Content<Message, EditorServices> | null;
+  {
+    owner,
+    route,
+    project,
+    snapshot,
+    blocked,
+    editing,
+  }: {
+    readonly owner: string;
+    readonly route: ProjectRoute;
+    readonly project: Project;
+    readonly snapshot: Snapshot;
+    readonly blocked: boolean;
+    readonly editing: boolean;
   },
 ) {
-  const { page, managing } = model;
-
-  const blocked = locked(model);
-
-  const name = Page.match(page, {
-    Browse: () => project.name,
-    Details: () => project.name,
-    Create: () => project.name,
-    CreateSeveral: () => project.name,
-    Delete: () => project.name,
-    Repository: () => "Edit repository",
-    LinkMany: () => "Link repositories",
-    Reference: ({ value }) =>
-      (value.editing ? "Edit " : "Add ") + (value.kind === "Folder" ? "folder" : "service"),
-  });
-
-  const appearance = snapshot.directory.appearances.find((a) => a.projectId === project.projectId);
-
+  const { projectId, name, links } = project;
+  const appearance = snapshot.directory.appearances.find((a) => a.projectId === projectId);
   const group = snapshot.directory.groups.find((g) => g.id === appearance?.groupId);
-  const overview = page._tag === "Browse" || opensDialog(page);
+  const edit = Message.Opened({ page: detailsPage(snapshot, project) });
 
-  return h.div.class(overview ? "space-y-6" : "mx-auto w-full max-w-xl space-y-5").children(
-    h.div
-      .class(
-        overview
-          ? "-mx-4 flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line bg-surface px-4 py-5 sm:-mx-8 sm:px-8 sm:py-6"
-          : "flex flex-wrap items-center gap-2",
-      )
-      .children(
-        overview &&
-          h.button
-            .class(
-              "grid size-12 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
-            )
-            .attrs({ title: "Edit project details", "aria-label": "Edit project details" })
-            .disabled(blocked)
-            .on("click", Message.Opened({ page: detailsPage(snapshot, project) }))
-            .children(
-              PickedIcon(h, {
-                icon: appearance?.icon ?? null,
-                fallback: "project",
-                className: "size-7",
-              }),
-            ),
-        h.div.class("min-w-0 flex-1 basis-40").children(
-          overview &&
-            group &&
+  return h.div
+    .class("-mx-4 border-b border-line bg-surface px-4 pt-4 sm:-mx-8 sm:px-8 sm:pt-5")
+    .children(
+      h.div.class("flex min-h-14 items-center gap-x-3 pb-2.5 sm:gap-x-4").children(
+        h.button
+          .class(
+            "grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text hover:ring-1 hover:ring-accent",
+          )
+          .attrs({
+            type: "button",
+            title: "Edit project details",
+            "aria-label": "Edit project details",
+          })
+          .disabled(blocked)
+          .on("click", edit)
+          .children(
+            PickedIcon(h, {
+              key: projectId,
+              icon: appearance?.icon ?? null,
+              fallback: "project",
+              className: "size-6.5",
+            }),
+          ),
+        h.div.class("min-w-0 flex-1").children(
+          group &&
             h.div
               .attr("data-color", group.color ?? "none")
-              .class("mb-0.5 flex items-center gap-1.5 text-xs font-medium text-ink-muted")
+              .class("flex items-center gap-1.5 text-xs font-medium text-ink-muted")
               .children(groupIcon(h, group, "size-3.5"), group.name),
           h.h2
             .class(
-              "min-w-0 scroll-mt-48 text-xl font-semibold tracking-tight lg:scroll-mt-20 " +
-                (overview ? "sm:text-2xl" : ""),
+              headingFocus +
+                " line-clamp-2 min-w-0 text-xl leading-tight font-semibold tracking-tight sm:text-2xl",
             )
             .attrs({ tabindex: "-1" })
             .ref(projectHeading)
             .children(name),
         ),
-        h.div.class("ml-auto flex flex-wrap items-center gap-2").children(
-          overview &&
-            h.button
-              .class(action + " border border-line bg-surface text-ink")
-              .disabled(blocked)
-              .on("click", Message.Opened({ page: detailsPage(snapshot, project) }))
-              .children(glyph(h, "edit"), "Edit project"),
-          overview &&
-            h.button
-              .class(managing ? primary : action + " border border-line bg-surface text-ink")
-              .disabled(blocked)
-              .on("click", Message.ToggledManagement())
-              .children(glyph(h, managing ? "done" : "edit"), managing ? "Done" : "Manage links"),
-        ),
-        !overview &&
-          h.p.class("basis-full text-ink-muted").children(projectName(snapshot, project.projectId)),
-        overview &&
-          managing &&
-          h.code.class("basis-full text-xs text-ink-muted").children(project.projectId),
+        h.button
+          .class(action + " shrink-0 border border-line bg-surface text-ink")
+          .attrs({ type: "button" })
+          .disabled(blocked)
+          .on("click", edit)
+          .children(glyph(h, "edit"), h.span.class("max-sm:sr-only").children("Edit project")),
       ),
-    overview
-      ? [
-          ProjectRecords(h, {
-            key: "records-" + project.projectId,
-            props: { owner, projectId: project.projectId, machines: snapshot.machines },
-          }),
-          ProjectProblems(h, {
-            key: "problems-" + project.projectId,
-            props: { owner, projectId: project.projectId, machines: snapshot.machines },
-          }),
-          RecentItems(h, {
-            key: "items-" + project.projectId,
-            props: { owner, project: ProjectId.make(project.projectId) },
-          }),
-          h.div
-            .class(
-              "space-y-6 peer-aria-busy/items:hidden peer-aria-busy/problems:hidden peer-aria-busy/records:hidden",
-            )
-            .children(
-              RecentSessions(h, {
-                key: "sessions-" + project.projectId,
-                props: {
-                  owner,
-                  project: ProjectId.make(project.projectId),
-                  machines: snapshot.machines,
-                },
-              }),
-              children.links,
-              children.usage,
-            ),
-        ]
-      : children.editor,
+      ProjectTabBar(h, {
+        key: "tabs",
+        props: {
+          owner,
+          projectId,
+          current: route.search.tab ?? null,
+          repositories: links.length,
+          inEditor: editing && !blocked,
+        },
+        onEmit: { LeftEditor: () => Message.Cancelled() },
+      }),
+    );
+}
+
+export function projectPanel<EditorServices>(
+  h: Html.H<Message>,
+  options: {
+    readonly owner: string;
+    readonly route: ProjectRoute;
+    readonly model: Model;
+    readonly project: Project;
+    readonly snapshot: Snapshot;
+    readonly feedback: View.Input<Message>;
+    readonly links: View.Content<Message> | null;
+    readonly editor: View.Content<Message, EditorServices> | null;
+  },
+) {
+  const { owner, route, model, project, snapshot, feedback, links, editor } = options;
+  const { page } = model;
+  const { tab } = route.search;
+  const blocked = locked(model);
+  const editing = isEditorPage(page);
+
+  return h.div.children(
+    projectHeader(h, { owner, route, project, snapshot, blocked, editing }),
+    feedback,
+    !editing
+      ? h.div
+          .key(tab ?? "overview")
+          .ref(tabContent)
+          .attrs({
+            tabindex: "-1",
+            role: "region",
+            "aria-label": tab === undefined ? "Overview" : projectTabNames[tab],
+          })
+          .class("mx-auto max-w-repositories pt-4 focus-visible:outline-none sm:pt-5")
+          .children(projectTabContent(h, { owner, route, project, snapshot, blocked, links }))
+      : h.div
+          .key("editor")
+          .class("mx-auto w-full max-w-xl space-y-5 pt-6")
+          .children(
+            h.h3
+              .class(headingFocus + " text-xl font-semibold tracking-tight")
+              .attr("tabindex", "-1")
+              .ref(editorHeading)
+              .children(editorTitle(page)),
+            editor,
+          ),
   );
 }
