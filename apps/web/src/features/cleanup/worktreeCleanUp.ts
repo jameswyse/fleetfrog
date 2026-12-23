@@ -14,7 +14,7 @@ export interface FinishedWorktree {
   readonly sha: string;
 }
 
-export type CleanUpCheck =
+type CleanUpCheck =
   | { readonly _tag: "Checking" }
   | { readonly _tag: "Removable"; readonly inspection: WorktreeInspection }
   | { readonly _tag: "Kept"; readonly reason: string };

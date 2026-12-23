@@ -13,7 +13,7 @@ import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentit
 
 import type { DestinationDraft } from "../actions/cloneDestinationDraft.ts";
 
-export type CloneRow =
+type CloneRow =
   | {
       readonly _tag: "Clonable";
       readonly repository: Repository;

@@ -3,6 +3,7 @@ import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -55,9 +56,6 @@ export const sessionColumnWidths = {
   active: "@machines:basis-30 @machines:shrink-0 ",
   started: "@machines:basis-20 @machines:shrink-0 ",
 } satisfies Record<SessionColumn, string>;
-
-const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
-const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 export function projectLabel<M>(h: Html.H<M>, key: string, { name, icon, group }: SessionProject) {
   return h.span
@@ -267,11 +265,11 @@ export function sessionLink<M>(
             : h.time
                 .attrs({
                   datetime: DateTime.formatIso(started),
-                  title: full.format(DateTime.toEpochMillis(started)),
+                  title: dateAndTime.format(DateTime.toEpochMillis(started)),
                 })
                 .children(
                   startedOn === null || startedOn === date
-                    ? time.format(DateTime.toEpochMillis(started))
+                    ? timeOfDay.format(DateTime.toEpochMillis(started))
                     : shortDate(startedOn),
                 ),
         ),

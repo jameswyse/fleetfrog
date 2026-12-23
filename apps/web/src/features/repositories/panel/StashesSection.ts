@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { canRun } from "#/rpc/viewerRole.ts";
 import { Button } from "#/ui/Button.ts";
 import { plural } from "#/ui/plural.ts";
 import { Stash } from "@fleetfrog/protocol/domain/checkout";
@@ -12,7 +13,7 @@ import { CheckoutActionProps } from "../../actions/ActionForm.ts";
 import { confirmation } from "../../actions/confirmation.ts";
 import { activeRunFor } from "../../actions/runLookup.ts";
 import { ListSection, shortListInCard } from "./ListSection.ts";
-import { canRun, panelQueries, runsOf } from "./panelQueries.ts";
+import { panelQueries, runsOf } from "./panelQueries.ts";
 import { ShortList } from "./ShortList.ts";
 
 const KnownStash = Schema.Struct({ ...Stash.fields, sha: Schema.String });

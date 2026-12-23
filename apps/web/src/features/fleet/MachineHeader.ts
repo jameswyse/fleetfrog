@@ -10,10 +10,10 @@ import { copyText } from "#/ui/copyText.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
+import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { SaveState, SaveStatus } from "../settings/SaveState.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { describeProcessorCount, formatMemory, shortProcessorName } from "./systemFormat.ts";

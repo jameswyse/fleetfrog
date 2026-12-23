@@ -6,14 +6,13 @@ import { Folder, X } from "lucide";
 import { Hub } from "#/rpc/Hub.ts";
 import { Chip } from "#/ui/Chip.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { listEntry } from "#/ui/listEntry.ts";
 import { plural } from "#/ui/plural.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
 import { Machine, type FolderStatus } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { listEntry } from "../settings/listEntry.ts";
-import { SaveState } from "../settings/SaveState.ts";
-import { afterReport, latest } from "../settings/submittedValues.ts";
 import {
   canCreate,
   saveFolder,
@@ -22,6 +21,7 @@ import {
   FolderCreation,
   Creation,
 } from "./CreateFolder.ts";
+import { afterReport, latest } from "./submittedValues.ts";
 
 interface FolderNote {
   readonly text: string;

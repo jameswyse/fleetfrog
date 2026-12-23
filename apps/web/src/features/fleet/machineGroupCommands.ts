@@ -1,12 +1,12 @@
 import { Effect, Layer, Semaphore } from "effect";
 
 import { Hub } from "#/rpc/Hub.ts";
+import { save } from "#/ui/SaveState.ts";
 import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
-import { save } from "../settings/SaveState.ts";
 
 import type { GroupMember } from "../groups/groupMembers.ts";
 

@@ -11,7 +11,7 @@ import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { Snapshot } from "../projects/directoryModel.ts";
-import { projectTitle } from "../projects/projectLabels.ts";
+import { projectTitleById } from "../projects/projectLabels.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
 
 import type { Html } from "effect/ui/html";
@@ -224,15 +224,8 @@ export function UsageAgentIcon<M>(h: Html.H<M>, agent: string | null, size: stri
 
 export function groupName(by: UsageGrouping, id: string | null, { snapshot, fleet }: UsageNames) {
   switch (by) {
-    case "project": {
-      if (id === null) {
-        return "No project";
-      }
-
-      const project = snapshot?.projects.find(({ projectId }) => projectId === id);
-
-      return snapshot && project ? projectTitle(snapshot, project) : "Unknown project";
-    }
+    case "project":
+      return id === null ? "No project" : projectTitleById(snapshot, id);
 
     case "machine": {
       const machine = fleet?.machines.find((other) => other.id === id);

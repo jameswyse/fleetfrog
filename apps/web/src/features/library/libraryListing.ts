@@ -13,7 +13,7 @@ import type { Day, SearchText } from "../sessions/sessionQueries.ts";
 
 export const newestFirst = { by: "saved", descending: true } as const;
 
-export interface LibraryListingProps {
+interface LibraryListingProps {
   readonly owner: string;
   readonly overview: Extract<AppRoute, { _tag: "Library" }>;
   readonly text: typeof SearchText.Type;

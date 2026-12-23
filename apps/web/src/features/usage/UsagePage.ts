@@ -11,6 +11,7 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import {
   defaultUsageColumns,
@@ -22,7 +23,6 @@ import { totalTokens, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { SaveState } from "../settings/SaveState.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";

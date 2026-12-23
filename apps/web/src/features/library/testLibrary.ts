@@ -30,7 +30,7 @@ const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 type Version = LibraryItem["versions"][number];
 type Files = LibraryItem["shown"]["files"];
 
-export interface TestItem {
+interface TestItem {
   readonly item: string;
   readonly title: string;
   readonly project: string | null;

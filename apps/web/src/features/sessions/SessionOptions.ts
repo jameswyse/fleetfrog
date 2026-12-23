@@ -21,7 +21,7 @@ import { SessionId, SessionOutline } from "@fleetfrog/protocol/domain/history";
 import { linkedFolders, ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
-import { projectTitle } from "../projects/projectLabels.ts";
+import { projectTitleById } from "../projects/projectLabels.ts";
 import { repositoriesWithoutProject } from "../projects/repositoriesWithoutProject.ts";
 
 const Session = SessionOutline.fields.session;
@@ -50,7 +50,7 @@ const Write = Schema.Union([
   ProjectCommand.cases.Link,
 ]);
 
-export class ChangeSession extends Command.Service<ChangeSession>()("Sessions/change", {
+class ChangeSession extends Command.Service<ChangeSession>()("Sessions/change", {
   args: { owner: Schema.String, write: Write },
   success: Message,
 }) {
@@ -262,15 +262,8 @@ export const SessionOptions = Html.component({
       const repository = repositoryToLink(h.props);
       const { folder, matchedProject, requiredProjects, nativeSession, tool } = session;
 
-      const name = (projectId: string | null) => {
-        if (projectId === null) {
-          return "No project";
-        }
-
-        const found = snapshot?.projects.find((item) => item.projectId === projectId);
-
-        return snapshot && found ? projectTitle(snapshot, found) : "Unknown project";
-      };
+      const name = (projectId: string | null) =>
+        projectId === null ? "No project" : projectTitleById(snapshot, projectId);
 
       const destinations = (snapshot?.projects ?? [])
         .filter(({ projectId }) => projectId !== session.project)

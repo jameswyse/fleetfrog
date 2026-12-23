@@ -6,6 +6,7 @@ import { Archive, Ellipsis, Trash2, Undo2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
+import { canRun } from "#/rpc/viewerRole.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
@@ -32,7 +33,7 @@ import { ArchiveDialog } from "../../archive/ArchiveDialog.ts";
 import { SwitchBranchMenu } from "../../branches/SwitchBranchMenu.ts";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.ts";
-import { canRun, panelQueries, runsOf } from "./panelQueries.ts";
+import { panelQueries, runsOf } from "./panelQueries.ts";
 
 const trigger = Html.ref("More actions for this checkout", "button");
 

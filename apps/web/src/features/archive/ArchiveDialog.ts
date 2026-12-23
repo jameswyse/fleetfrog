@@ -3,6 +3,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { plural } from "#/ui/plural.ts";
+import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -15,7 +16,6 @@ import {
 } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { ArchiveFolderField } from "../fleet/ArchiveFolderField.ts";
-import { SaveState, SaveStatus } from "../settings/SaveState.ts";
 import { planArchive, type ArchivePlan } from "./archiveAvailability.ts";
 
 const Message = UiSchema.TaggedEnum({ ...formMessages, ChangedSave: { state: SaveState } });

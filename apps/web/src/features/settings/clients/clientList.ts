@@ -1,10 +1,11 @@
 import { Redacted } from "effect";
 
 import { Button } from "#/ui/Button.ts";
+import { dateOnly } from "#/ui/dateFormats.ts";
 import { plural } from "#/ui/plural.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 
 import { projectTitleById } from "../../projects/projectLabels.ts";
-import { SettingsSection } from "../SettingsSection.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -13,7 +14,6 @@ import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import type { ClientTask } from "./ClientEditor.ts";
 
-const signedInOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 const listFormat = new Intl.ListFormat();
 const mostNamed = 3;
 
@@ -22,7 +22,7 @@ function describeProjects(projects: ClientGrant["projects"], data: ProjectSnapsh
     return "all projects";
   }
 
-  if (projects.length > mostNamed) {
+  if (data === null || projects.length > mostNamed) {
     return plural(projects.length, "project");
   }
 
@@ -71,7 +71,7 @@ export function clientList<M>(
                     .class("mt-0.5 text-sm text-ink-muted")
                     .children(
                       signedIn
-                        ? `Signed in through ${signedIn.through} on ${signedInOn.format(new Date(signedIn.at))}`
+                        ? `Signed in through ${signedIn.through} on ${dateOnly.format(new Date(signedIn.at))}`
                         : "Uses a token",
                     ),
                   showsId &&

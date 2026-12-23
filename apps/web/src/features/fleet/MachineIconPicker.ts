@@ -9,18 +9,17 @@ import { devices, isDeviceName } from "#/ui/machineIcons/devices.ts";
 import { isLogoName, logos } from "#/ui/machineIcons/logos.ts";
 import { IconArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { detectedIcon, shownIcon, type ShownIcon } from "#/ui/machineIcons/shownIcon.ts";
+import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SymbolGrid } from "#/ui/SymbolGrid.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineIcon, NamedMachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 
-import { SaveState, SaveStatus } from "../settings/SaveState.ts";
-
 const Source = Schema.Literals(["Devices", "Symbols", "Logos", "Upload"]);
 
 const SourceTabs = makeTabs(Source);
 
-export const MachineIconPickerEvents = UiSchema.TaggedEnum({
+const MachineIconPickerEvents = UiSchema.TaggedEnum({
   Chose: { icon: Schema.NullOr(NamedMachineIcon) },
   ChoseImage: { file: Schema.instanceOf(File) },
   Closed: {},

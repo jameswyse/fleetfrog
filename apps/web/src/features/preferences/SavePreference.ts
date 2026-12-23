@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import { Command } from "effect/ui";
 
+import { save, SaveState } from "#/ui/SaveState.ts";
 import { PreferencesPatch } from "@fleetfrog/protocol/domain/preferences";
 
-import { save, SaveState } from "../settings/SaveState.ts";
 import { PreferencesService } from "./PreferencesService.ts";
 
 export class SavePreference extends Command.Service<SavePreference>()("web/SavePreference", {

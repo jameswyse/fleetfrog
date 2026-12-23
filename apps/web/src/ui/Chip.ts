@@ -15,7 +15,3 @@ export function Chip<M>(h: Html.H<M>, tone: ChipTone) {
     `inline-flex items-center rounded border px-1.5 py-px text-xs leading-5 font-medium whitespace-nowrap ${tones[tone]}`,
   );
 }
-
-export function PathText<M>(h: Html.H<M>, path: string) {
-  return path.split("/").flatMap((part, i) => (i === 0 ? part : ["/", h.wbr, part]));
-}

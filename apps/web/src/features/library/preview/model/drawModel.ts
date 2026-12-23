@@ -22,7 +22,7 @@ export const modelViews = {
   side: { name: "Side", from: [1, 0, 0] },
   top: { name: "Top", from: [0, -0.001, 1] },
 } as const;
-export type ModelView = keyof typeof modelViews;
+type ModelView = keyof typeof modelViews;
 
 const fieldOfView = 35;
 const margin = 1.15;

@@ -121,7 +121,7 @@ export function switchSkipReason(
   return checkoutSkipReason(machine, checkout, "Switch", (git) => switchBlocker(git, branch));
 }
 
-export type PullScope = Exclude<ActionScope, { _tag: "Checkout" }>;
+type PullScope = Exclude<ActionScope, { _tag: "Checkout" }>;
 
 function inScope(repository: Repository, scope: PullScope) {
   if (scope._tag === "Repository") {

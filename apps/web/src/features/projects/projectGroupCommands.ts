@@ -2,9 +2,9 @@ import { Effect, Layer, Semaphore } from "effect";
 
 import { HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { OwnerClient, type ClientError } from "#/rpc/OwnerClient.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 
 import { ArrangeGroups, DeleteGroup, SaveGroup } from "../groups/groupCommands.ts";
-import { SaveState } from "../settings/SaveState.ts";
 import { projectTitle } from "./projectLabels.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";

@@ -2,9 +2,8 @@ import { Effect, Schema, Ref, Result, Queue, Stream } from "effect";
 import { Command, UiSchema } from "effect/ui";
 
 import { Hub } from "#/rpc/Hub.ts";
+import { save, saveFailure, SaveState } from "#/ui/SaveState.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-
-import { save, saveFailure, SaveState } from "../settings/SaveState.ts";
 
 import type { DashboardClient, DashboardError } from "#/rpc/dashboardClient.ts";
 import type { HubRequestError } from "#/rpc/Hub.ts";

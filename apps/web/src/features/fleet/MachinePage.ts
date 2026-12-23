@@ -6,10 +6,10 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
 import { OverviewRoute } from "./FleetOverview.ts";
