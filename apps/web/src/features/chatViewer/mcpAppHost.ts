@@ -66,7 +66,7 @@ export const mcpAppHost = Layer.effect(
     let context: HostContext = {};
     let opensLinks = false;
     let sent = 0;
-    let height: number | null = null;
+    let height = 0;
 
     const post = (message: Posted) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
 
@@ -81,9 +81,14 @@ export const mcpAppHost = Layer.effect(
       });
 
     const sendHeight = () => {
-      if (height !== null && context.displayMode !== "fullscreen") {
+      if (height > 0 && context.displayMode !== "fullscreen") {
         post({ method: "ui/notifications/size-changed", params: { height } });
       }
+    };
+
+    const changeHeight = (wanted: number) => {
+      height = wanted;
+      sendHeight();
     };
 
     const follow = (changed: HostContext) => {
@@ -179,8 +184,7 @@ export const mcpAppHost = Layer.effect(
       opensLinks = host?.hostCapabilities?.openLinks !== undefined;
       follow(host?.hostContext ?? {});
       post({ method: "ui/notifications/initialized", params: {} });
-      height = Math.max(smallestHeight, view.innerHeight);
-      sendHeight();
+      changeHeight(Math.max(smallestHeight, view.innerHeight));
     });
 
     yield* start.pipe(Effect.ignore, Effect.forkScoped);
@@ -205,10 +209,10 @@ export const mcpAppHost = Layer.effect(
         }
       }),
       setHeight: Effect.fnUntraced(function* (wanted) {
-        yield* Effect.sync(() => {
-          height = wanted;
-          sendHeight();
-        });
+        yield* Effect.sync(() => changeHeight(wanted));
+      }),
+      growTo: Effect.fnUntraced(function* (wanted) {
+        yield* Effect.sync(() => changeHeight(Math.max(height, wanted)));
       }),
     });
   }),

@@ -30,7 +30,7 @@ const Message = UiSchema.TaggedEnum({
   Failed: {},
   Retried: {},
   OpenedFile: { path: Schema.String },
-  Measured: { height: Schema.NullOr(Schema.Finite) },
+  Measured: { height: Schema.Finite },
 });
 type Message = typeof Message.Type;
 

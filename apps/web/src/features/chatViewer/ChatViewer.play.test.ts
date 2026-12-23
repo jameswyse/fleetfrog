@@ -67,6 +67,7 @@ const openChat = Effect.fnUntraced(function* ({
       yield* Queue.offer(updates, HostUpdate.ChangedHost({ tool: null, filled, canFill: true }));
     }),
     setHeight: (height) => Ref.update(heights, (sent) => [...sent, height]),
+    growTo: () => Effect.void,
   });
 
   const files = HttpClient.make((request, url) => {
@@ -300,30 +301,12 @@ test(
       for (const [content, height] of [
         [100, 144],
         [900, 480],
-        [null, 480],
       ] as const) {
         const { play, send, heights } = yield* openChat({});
         yield* send(inline("library-show"), gave(oneFile));
         yield* play.mounted(measureHeight, content);
         assert.deepEqual(yield* heights, [height]);
       }
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
-  "stepping through several files can make the page taller but never shorter",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, send, heights } = yield* openChat({});
-      yield* send(inline("library-show"), gave(directResult));
-
-      for (const content of [100, 900, 100]) {
-        yield* play.mounted(measureHeight, content);
-        yield* play.click(button("Next file"));
-      }
-
-      assert.deepEqual(yield* heights, [320, 480, 480]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

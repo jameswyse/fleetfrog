@@ -29,7 +29,7 @@ const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
   Failed: {},
   Retried: {},
-  Measured: { height: Schema.NullOr(Schema.Finite) },
+  Measured: { height: Schema.Finite },
 });
 
 const readingKinds = new Set<PreviewKind>(["markdown", "text", "pdf"]);

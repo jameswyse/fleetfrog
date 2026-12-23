@@ -98,7 +98,7 @@ async function connectReader({
   return { address, token };
 }
 
-async function openItem(browser: Browser) {
+async function itemIdFromAddress(browser: Browser) {
   return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
 }
 
@@ -117,7 +117,7 @@ testOwner(
       "e-lid.stl": stl,
     });
 
-    const item = await openItem(browser);
+    const item = await itemIdFromAddress(browser);
 
     for (const route of ["direct", "executor"] as const) {
       const chat = await startChatHost({ ...reader, item, route });
@@ -190,13 +190,20 @@ testOwner(
     await addItem({ fleet, browser, screen }, "Pump report", {
       "report.md": `# Which pump?\n\n${"The spare pump is in the shed.\n\n".repeat(40)}`,
     });
-    const report = await openItem(browser);
+    const report = await itemIdFromAddress(browser);
 
     await addItem({ fleet, browser, screen }, "Pump note", { "note.md": "The spare pump." });
-    const note = await openItem(browser);
+    const note = await itemIdFromAddress(browser);
+
+    await addItem({ fleet, browser, screen }, "Pump notes", {
+      "a-note.md": "The spare pump.",
+      "b-report.md": `# Which pump?\n\n${"The spare pump is in the shed.\n\n".repeat(40)}`,
+    });
+    const notes = await itemIdFromAddress(browser);
 
     const chat = await startChatHost({ ...reader, item: report, route: "direct" });
     const shortChat = await startChatHost({ ...reader, item: note, route: "direct" });
+    const severalChat = await startChatHost({ ...reader, item: notes, route: "direct" });
 
     try {
       await browser.route(viewer, (route) => route.abort());
@@ -208,12 +215,30 @@ testOwner(
       ).toBeVisible();
       await again.click();
       await expect(again).toBeVisible();
-      assert.equal(await chatHeight(), 320);
+      assert.equal(await chatHeight(), 420);
 
       await browser.unroute(viewer);
       await again.click();
       await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
       await expect.poll(chatHeight).toBe(480);
+
+      await browser.route(viewer, (route) => route.abort());
+      await browser.goto(chat.url);
+      await expect(again).toBeVisible();
+      await browser.setNetwork("offline");
+      await browser.unroute(viewer);
+      await browser.setNetwork("online");
+      await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
+
+      await browser.goto(severalChat.url);
+      const nextFile = shown.getByRole("button", { name: "Next file" });
+      await expect(shown.getByText("The spare pump.")).toBeVisible();
+      assert.equal(await chatHeight(), 420);
+      await nextFile.click();
+      await expect.poll(chatHeight).toBe(480);
+      await nextFile.click();
+      await expect(shown.getByText("The spare pump.")).toBeVisible();
+      assert.equal(await chatHeight(), 480);
 
       await browser.goto(shortChat.url);
       await expect(shown.getByText("The spare pump.")).toBeVisible();
@@ -221,6 +246,7 @@ testOwner(
     } finally {
       await chat.close();
       await shortChat.close();
+      await severalChat.close();
     }
   },
 );

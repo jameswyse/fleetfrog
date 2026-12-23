@@ -31,5 +31,6 @@ export class ChatHost extends Context.Service<
     ) => Effect.Effect<unknown, HostRefused>;
     readonly fillScreen: (filled: boolean) => Effect.Effect<void>;
     readonly setHeight: (height: number) => Effect.Effect<void>;
+    readonly growTo: (height: number) => Effect.Effect<void>;
   }
 >()("web/ChatHost") {}

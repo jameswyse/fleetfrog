@@ -344,6 +344,10 @@
     animation-range: calc(100% - 4rem) 100%;
   }
 
+  :has(> .more-below) {
+    scroll-padding-bottom: 4rem;
+  }
+
   :focus-visible > .more-below {
     bottom: 2px;
     margin-inline: 2px;
