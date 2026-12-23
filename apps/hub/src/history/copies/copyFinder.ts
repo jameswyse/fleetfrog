@@ -264,9 +264,10 @@ const putInFront = Effect.fnUntraced(function* (
   yield* sql`update history_sessions
     set copy_of=null,unshared='{}',compared_events=${events}
     where owner=${owner} and session=${session}`;
-});
+}, withoutNestedLoops);
 
 const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Recording) {
+  const sql = yield* SqlClient.SqlClient;
   const isResent = recording.compared === 0;
   const sameStart = yield* readSameStart(owner, recording);
   const front = yield* findFront(owner, recording, sameStart);
@@ -294,7 +295,7 @@ const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Reco
 
     yield* joinCopies(owner, front ?? recording, joining);
     yield* settleForks(owner);
-  }).pipe(withoutNestedLoops);
+  }).pipe(sql.withTransaction);
 });
 
 export class CopyFinder extends Context.Service<
