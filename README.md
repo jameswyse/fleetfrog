@@ -79,7 +79,7 @@ To use an OpenID Connect provider such as Authentik, create a confidential clien
 
 The sign-in button shows the icon from the provider's website, such as your Authentik branding, or one you upload. People who sign in through the provider get an account on their first sign-in, or take over the account with their email. While the provider is on, their name and picture come from it. An admin group, if you set one, makes its members admins and everyone else users at each sign-in, and a required group lets only its members sign in. Both read the `groups` claim.
 
-Everyone can see every machine's repos, and fetch, pull, clone, switch and stash. Only admins can open Fleet, manage users and hub settings, use the archive or repos trash, and discard or delete work in repos. The audit log in Settings shows who started each action and made each change. Admins see every entry. Users see repo actions, their own changes, and most changes to machines and settings. Only you see the names of your own projects, Library items and clients there.
+Everyone can see every machine's repos, and fetch, pull, clone, switch and stash. Only admins can open Fleet, manage users and hub settings, use the archive or repos trash, and discard or delete work in repos. The audit log in Settings shows who started each action and made each change. Admins see every entry. Users see repo actions, changes to their own projects, Library items, clients and sessions, and most changes to machines and settings. Only you see the names of your own projects, Library items and clients there.
 
 A session lasts 30 days from the last visit.
 

@@ -288,7 +288,7 @@ export class OidcSignIn extends Context.Service<
             if (started.intent === "Activate" && groupRole === "user") {
               return yield* failure(
                 "NotInAdminGroup",
-                `You aren't in the ${settings.adminGroup} group, which makes people admins, so turning this on would make you a user, not an admin.`,
+                `You aren't in the ${settings.adminGroup} group, which makes people admins. Join it, or clear the admin group, then try again.`,
               );
             }
 
