@@ -14,7 +14,9 @@ use crate::history::sources::{ToolHome, homes_used_since};
 use crate::history::{in_background, permitted_tools};
 use crate::hub::rpc::HubClient;
 use crate::log;
-use crate::protocol::{AgentRequest, HistoryTool, HomeLimits, LimitWindow, LimitsTurn};
+use crate::protocol::{
+    AgentRequest, HistoryTool, HomeLimits, LimitCredits, LimitReset, LimitWindow, LimitsTurn,
+};
 use crate::sha256_hex;
 use crate::time::Utc;
 use program::Home;
@@ -27,6 +29,8 @@ pub struct Reading {
     account: Option<String>,
     plan: Option<String>,
     windows: Vec<LimitWindow>,
+    credits: Option<LimitCredits>,
+    resets: Vec<LimitReset>,
 }
 
 fn account_key(workspace: Option<String>, email: Option<String>) -> Option<String> {
@@ -70,12 +74,16 @@ async fn check(home: &ToolHome) -> HomeLimits {
             account,
             plan,
             windows,
+            credits,
+            resets,
         })) => HomeLimits::Read {
             tool,
             home: path,
             account,
             plan,
             windows,
+            credits,
+            resets,
         },
         Ok(None) => HomeLimits::NoLimits { tool, home: path },
         Err(error) => {

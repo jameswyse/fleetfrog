@@ -1,6 +1,6 @@
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 
-import { Count } from "./count.ts";
+import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
 
@@ -12,6 +12,20 @@ export const LimitWindow = Schema.Struct({
 });
 export type LimitWindow = typeof LimitWindow.Type;
 
+const LimitCredits = Schema.Struct({
+  balance: Schema.NullOr(Amount),
+  unlimited: Schema.Boolean,
+  paying: Schema.Boolean,
+});
+export type LimitCredits = typeof LimitCredits.Type;
+
+const LimitReset = Schema.Struct({
+  count: Count,
+  name: Schema.NullOr(ReportedText),
+  expiresAt: Schema.NullOr(Schema.DateTimeUtc),
+});
+export type LimitReset = typeof LimitReset.Type;
+
 export const LimitTool = Schema.Literals(["codex", "claude-code"]);
 
 const home = { tool: LimitTool, home: Schema.String };
@@ -19,6 +33,8 @@ const home = { tool: LimitTool, home: Schema.String };
 const reading = {
   plan: Schema.NullOr(ReportedText),
   windows: ReportedList(LimitWindow),
+  credits: Schema.optionalKey(LimitCredits),
+  resets: Schema.optionalKey(ReportedList(LimitReset)),
 };
 
 export const HomeLimits = Schema.TaggedUnion({
@@ -64,3 +80,22 @@ export const PlanLimits = Schema.Struct({
   ageSeconds: Count,
   accountNumber: Count,
 });
+
+const isPast = (at: DateTime.Utc | null, now: number) =>
+  at !== null && DateTime.toEpochMillis(at) <= now;
+
+export function creditsAndResetsAt(
+  { windows, credits, resets }: Pick<AccountLimits, "windows" | "credits" | "resets">,
+  now: number,
+): Pick<AccountLimits, "credits" | "resets"> {
+  const mostUsed = Math.max(...windows.map(({ usedPercent }) => usedPercent));
+
+  const stillUsedUp = windows.some(
+    ({ usedPercent, resetsAt }) => usedPercent === mostUsed && !isPast(resetsAt, now),
+  );
+
+  return {
+    ...(credits && { credits: { ...credits, paying: credits.paying && stillUsedUp } }),
+    ...(resets && { resets: resets.filter(({ expiresAt }) => !isPast(expiresAt, now)) }),
+  };
+}
