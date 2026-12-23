@@ -334,7 +334,7 @@ test(
 );
 
 test(
-  "days start at midnight in the reader's time zone and one day splits into hours",
+  "days start at midnight in the reader's time zone, by its current or older name, and one day splits into hours",
   liveEffect(() =>
     Effect.gen(function* () {
       const { reader, history, machineId, position, usageCounter, ...hub } = yield* setup;
@@ -353,21 +353,27 @@ test(
       });
       yield* usageCounter.countStale;
 
-      const read = { ...usageRead, timeZone: "Asia/Kolkata", by: "model" } as const;
-      const days = yield* reader.client("Usage", read);
+      for (const timeZone of ["Asia/Kolkata", "Asia/Calcutta"]) {
+        const read = { ...usageRead, timeZone, by: "model" } as const;
+        const days = yield* reader.client("Usage", read);
 
-      assert.deepEqual(days.series, [
-        { start: "2026-06-02", id: "heron", tokens: 116, cost: null, unpriced: 116 },
-        { start: "2026-06-03", id: "heron", tokens: 236, cost: null, unpriced: 236 },
-      ]);
+        assert.deepEqual(days.series, [
+          { start: "2026-06-02", id: "heron", tokens: 116, cost: null, unpriced: 116 },
+          { start: "2026-06-03", id: "heron", tokens: 236, cost: null, unpriced: 236 },
+        ]);
 
-      const day = yield* reader.client("Usage", { ...read, from: "2026-06-03", to: "2026-06-03" });
+        const day = yield* reader.client("Usage", {
+          ...read,
+          from: "2026-06-03",
+          to: "2026-06-03",
+        });
 
-      assert.deepEqual(day.series, [
-        { start: "2026-06-03T00:00", id: "heron", tokens: 117, cost: null, unpriced: 117 },
-        { start: "2026-06-03T12:00", id: "heron", tokens: 119, cost: null, unpriced: 119 },
-      ]);
-      assert.match(day, { total: { sessions: 1, output: 6 }, uncounted: 0 });
+        assert.deepEqual(day.series, [
+          { start: "2026-06-03T00:00", id: "heron", tokens: 117, cost: null, unpriced: 117 },
+          { start: "2026-06-03T12:00", id: "heron", tokens: 119, cost: null, unpriced: 119 },
+        ]);
+        assert.match(day, { total: { sessions: 1, output: 6 }, uncounted: 0 });
+      }
     }),
   ),
 );

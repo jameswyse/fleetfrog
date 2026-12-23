@@ -56,6 +56,7 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clone-project");
+    await link(screen, "Links").click();
     const copies = button(screen, "2 copies of clone-project");
     await expect(copies).toBeVisible();
     await browser.reload();
@@ -71,6 +72,12 @@ testOwner(
         machine,
       );
     }
+
+    await browser.setViewport({ width: 390, height: 500 });
+    await link(screen, "Overview").click();
+    await link(screen, "Links").click();
+    await expect(screen.getByRole("region", { name: "Links" })).toBeFocused();
+    await expect(link(screen, "Links")).toBeInViewport();
   },
 );
 

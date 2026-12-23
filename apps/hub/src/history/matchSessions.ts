@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { RepositorySessions } from "@fleetfrog/protocol/dashboard/history";
 import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
-import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { SessionId, type ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
 import { shareProjectWithSubagents } from "./conversationProject.ts";
@@ -115,6 +115,17 @@ export const matchSession = Effect.fn("History.matchSession")(function* (
   session: typeof SessionId.Type,
 ) {
   yield* match(owner, session);
+});
+
+export const undoMovesInto = Effect.fn("History.undoMovesInto")(function* (
+  owner: UserId,
+  project: typeof ProjectId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_sessions
+    set assigned_project=null,previous_projects=array_append(previous_projects,assigned_project)
+    where owner=${owner} and assigned_project=${project}`;
 });
 
 export const matchSessions = Effect.fn("History.matchSessions")(function* (owner: UserId) {

@@ -12,6 +12,17 @@ export type SaveFailure = typeof SaveFailure.Type;
 
 export const refused = "The hub refused this request. Check which account you're using.";
 
+export function describeLoadFailure(
+  failure: { readonly _tag: string } | null | undefined,
+  what: string,
+) {
+  return failure === undefined
+    ? null
+    : failure?._tag === "Denied"
+      ? refused
+      : `Unable to load ${what}. FleetFrog will try again within a minute.`;
+}
+
 const saveFailures: Record<SaveFailure, string> = {
   Denied: refused,
   Changed: "This changed while you were saving. Try again.",

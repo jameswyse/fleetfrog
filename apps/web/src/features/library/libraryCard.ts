@@ -69,7 +69,7 @@ export function libraryCard<M>(
               h.span
                 .class("flex items-center justify-between gap-3 text-ink-muted")
                 .children(
-                  projectLabel(h, projectOf(places, item.project)),
+                  projectLabel(h, item.item, projectOf(places, item.project)),
                   saved !== null &&
                     h.span
                       .class("shrink-0 tabular-nums")
