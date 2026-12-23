@@ -21,15 +21,15 @@ import {
   UsagePeriod,
 } from "./usageView.ts";
 
-const SummarisedRoute = AppRoute.subset(["Project", "Machine"]);
-type SummarisedRoute = typeof SummarisedRoute.Type;
+const SummarizedRoute = AppRoute.subset(["Project", "Machine"]);
+type SummarizedRoute = typeof SummarizedRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   Measured: { measure: UsageMeasure },
   Received: { period: UsagePeriod },
 });
 
-function subjectOf(route: SummarisedRoute) {
+function subjectOf(route: SummarizedRoute) {
   return route._tag === "Project"
     ? { project: route.params.projectId }
     : { machine: route.params.machineId };
@@ -39,7 +39,7 @@ export const UsageSummary = Html.component({
   name: "UsageSummary",
   props: Schema.Struct({
     owner: Schema.String,
-    route: SummarisedRoute,
+    route: SummarizedRoute,
     titleClass: Schema.String,
   }),
   model: Schema.Struct({ colors: Schema.Array(Schema.String) }),

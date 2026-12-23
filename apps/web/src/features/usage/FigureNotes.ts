@@ -32,7 +32,7 @@ function describeDoubt({
     return "Usage may be incomplete";
   }
 
-  return unpriced ? "Some tokens have no price" : "How cost is estimated";
+  return unpriced ? "Some tokens have no price" : null;
 }
 
 export function FigureNotes<M>(
@@ -50,9 +50,9 @@ export function FigureNotes<M>(
   const coverage = before === null ? null : describeCoverage(before);
   const counting = uncounted > 0 ? countingText(uncounted) : null;
   const incomplete = coverage !== null || counting !== null;
-  const doubtful = outdated || incomplete || cost.unpriced > 0;
 
-  const label = describeDoubt({ outdated, incomplete, unpriced: cost.unpriced > 0 });
+  const doubt = describeDoubt({ outdated, incomplete, unpriced: cost.unpriced > 0 });
+  const label = doubt ?? "How cost is estimated";
 
   const notes = [
     outdated ? refreshFailureText : null,
@@ -72,7 +72,9 @@ export function FigureNotes<M>(
       triggerClass:
         "inline-flex min-h-8 items-center gap-1.5 rounded text-[0.8125rem] font-medium text-ink-muted hover:text-accent-text",
       trigger: [
-        Icon(h, doubtful ? TriangleAlert : Info, doubtful ? "size-3.75 text-changes" : "size-3.75"),
+        doubt === null
+          ? Icon(h, Info, "size-3.75")
+          : Icon(h, TriangleAlert, "size-3.75 text-changes"),
         label,
       ],
       content: [
