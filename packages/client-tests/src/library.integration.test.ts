@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath, connect, connectToHub } from "./testCli.ts";
@@ -23,6 +24,20 @@ const decodeSaved = Schema.decodeEffect(
       }),
       version: Schema.Int,
       link: Schema.String,
+    }),
+  ),
+);
+
+const decodeFound = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          version: Schema.Int,
+          link: Schema.String,
+          results: Schema.Array(Schema.Struct({ version: Schema.Int, link: Schema.String })),
+        }),
+      ),
     }),
   ),
 );
@@ -53,8 +68,10 @@ const decodeDownloads = Schema.decodeUnknownEffect(
 );
 
 const clients = Effect.gen(function* () {
-  const { signIn, grant, libraryDirectory } = yield* installation;
-  const { env, client } = yield* grant(yield* signIn("owner"), "edit");
+  const { signIn, grant, libraryDirectory, url } = yield* installation;
+  const cookie = yield* signIn("owner");
+  const owner = yield* makeClient({ url, headers: { cookie } });
+  const { env, client } = yield* grant(cookie, "edit");
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   const folder = yield* fs.makeTempDirectoryScoped();
@@ -72,7 +89,7 @@ const clients = Effect.gen(function* () {
       { includeStderr: true },
     );
 
-  return { env, client, cli, refusal, fs, folder, libraryDirectory };
+  return { env, client, owner, cli, refusal, fs, folder, libraryDirectory };
 });
 
 const lidFolder = Effect.gen(function* () {
@@ -128,6 +145,38 @@ test(
       assert.deepEqual((yield* decodeSaved(repeated)).receipt, receipt);
       assert.contains(found, item);
       assert.contains(read, "Print the heron lid slowly.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI finds the version the owner confirmed, with links to it and to the item",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, owner, cli, lid, saved } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      yield* cli("library-save", lid, "--item", item, "--expected-version", "1");
+      const search = cli("library-search", "--confirmed").pipe(Effect.flatMap(decodeFound));
+
+      const projectId = crypto.randomUUID();
+      yield* client("Create", { projectId, commandId: crypto.randomUUID(), name: "Lid" });
+
+      const { recordId } = yield* client("Record", {
+        projectId,
+        commandId: crypto.randomUUID(),
+        kind: "result",
+        title: "The lid fits",
+        library: { item, version: 1 },
+      });
+
+      assert.deepEqual((yield* search).items, []);
+      yield* owner("ConfirmRecord", { projectId, recordId });
+
+      const [found] = (yield* search).items;
+      assert(found);
+      assert.match(found, { version: 2, results: [{ version: 1 }] });
+      assert(found.link.endsWith(`/library/${item}`));
+      assert(found.results[0]?.link.endsWith(`/library/${item}/versions/1`));
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
