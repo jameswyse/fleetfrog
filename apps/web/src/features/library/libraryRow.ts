@@ -13,7 +13,7 @@ import {
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { filesLabel, makerName, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
-import { libraryPicture } from "./libraryPicture.ts";
+import { rowPicture } from "./libraryPicture.ts";
 import { kinds } from "./libraryTypes.ts";
 
 import type { View } from "effect/ui";
@@ -129,7 +129,7 @@ export function libraryRow<M>(
         versionLabel(item.version),
         item.result !== null &&
           !compact &&
-          h.span.class("@max-machines:hidden").children(resultNote(h, item.result)),
+          h.span.class("@max-machines:hidden").children(resultNote(h, item.result, item.version)),
       ),
     machine: () => cell("machine", "text-ink-muted").children(makerName(places, item)),
     files: () => cell("files", "text-ink-muted tabular-nums").children(filesLabel(item.files)),
@@ -154,14 +154,7 @@ export function libraryRow<M>(
     identity: h.span
       .class(overviewCell + nameWidth + "col-span-6 flex items-center gap-3.5")
       .children(
-        h.span
-          .class(
-            "grid shrink-0 place-items-center overflow-hidden border border-line bg-canvas text-ink-muted " +
-              (compact ? "h-7 w-11.5 rounded" : "h-11.5 w-19 rounded-md"),
-          )
-          .children(
-            libraryPicture(h, item, { available, iconClass: compact ? "size-4" : "size-5" }),
-          ),
+        rowPicture(h, item, { available, compact }),
         h.span
           .class(
             "min-w-0 " +

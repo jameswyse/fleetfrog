@@ -11,6 +11,8 @@ const signatures = {
     new TextDecoder().decode(data.subarray(8, 12)) === "WEBP",
 } satisfies Record<ImageMediaType, (data: Uint8Array) => boolean>;
 
-export function isSupportedImage({ mediaType, data }: UploadedImage): boolean {
-  return data.byteLength <= maximumImageBytes && signatures[mediaType](data);
-}
+export const hasImageSignature = ({ mediaType, data }: UploadedImage) =>
+  signatures[mediaType](data);
+
+export const isSupportedImage = (image: UploadedImage) =>
+  image.data.byteLength <= maximumImageBytes && hasImageSignature(image);

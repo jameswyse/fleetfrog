@@ -24,9 +24,9 @@ A project's page shows its latest items below its results. The Library link ther
 
 An agent saves with the command line or MCP. Saving to an existing item adds a version. A save that names an out-of-date version is refused, so two agents can't silently replace each other's work.
 
-A file's contents never pass through an MCP message, because the agent would have to write them out as text. MCP returns a one-time upload address instead, and the agent sends the files there. The command line does the same without the agent seeing the address.
+When an agent saves, the files' contents don't pass through MCP, because the agent would have to write them out as text. MCP returns a private upload address for each file instead, and the agent sends the files there. The command line does the same without the agent seeing the address.
 
-Each save has an ID that appears in the agent's own call, and that call is part of the session FleetFrog collects. This links an item to its session in the same way as a decision or result. An item from a machine that isn't collected has no session link and says so.
+The reply to each save holds a receipt with the item's ID and the save's ID, and that reply is part of the session FleetFrog collects. This links an item to its session in the same way as a decision or result. An item from a machine that isn't collected has no session link and says so.
 
 FleetFrog doesn't collect files by itself. A document that Claude Code wrote in one step is usually in the collected session already, so a "Save to Library" button there can come later.
 
@@ -34,8 +34,8 @@ FleetFrog doesn't collect files by itself. A document that Claude Code wrote in 
 
 Agents get three tools, on the command line and MCP, with the same access rules as the dashboard.
 
-- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version and any result that points to it. Text inside PDFs can follow. A search shorter than three characters looks only at titles, and text files over 1 MiB are found by title and file name.
-- **Read** a version. Text comes back a page at a time and an image comes back as an image. Anything else returns its details and a download address.
+- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version and the newest result that points to any version. Text inside PDFs can follow. A search shorter than three characters looks only at titles, and text files over 1 MiB are found by title and file name.
+- **Read** a version. Text comes back a page at a time and a PNG, JPEG or WebP image up to 3.75 MB comes back as an image over MCP. The command line describes an image, because it can only print text. Anything else returns its details and a download address.
 - **Download** a version to a folder with the command line, with every file under its original name. This is how an agent picks up a model to edit it. MCP returns a short-lived address for the same files.
 
 An agent that finds a project with `locate` also learns how many items it has, so it knows to look.

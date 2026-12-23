@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     "./clientFailure": "./src/clientFailure.ts",
+    "./libraryOperations": "./src/libraryOperations.ts",
     "./mcpTools": "./src/mcpTools.ts",
+    "./operation": "./src/operation.ts",
     "./operations": "./src/operations.ts"
   },
   "scripts": {

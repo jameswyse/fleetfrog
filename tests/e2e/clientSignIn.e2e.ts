@@ -25,7 +25,9 @@ testOwner(
       expect(client.refusal()).toBe("access_denied");
 
       await browser.goto(await client.requestSignIn());
-      await screen.getByRole("checkbox", { name: "Allow editing projects" }).check();
+      await screen
+        .getByRole("checkbox", { name: "Allow editing projects and saving to the Library" })
+        .check();
       await button(screen, "Allow access").click();
       await expect(screen.getByText("The client got its answer.")).toBeVisible();
       await client.finishSignIn();
@@ -37,7 +39,9 @@ testOwner(
         .getByRole("listitem")
         .filter({ has: screen.getByRole("heading", { name: "Orchard notebook" }) });
 
-      await expect(connected).toContainText("Can edit projects · Can’t read sessions");
+      await expect(connected).toContainText(
+        "Can edit projects and save to the Library · Can’t read sessions",
+      );
       await expect(connected).toContainText("Signed in through 127.0.0.1");
       await connected.getByRole("button", { name: /Revoke access/ }).click();
       await button(screen, "Revoke access").click();

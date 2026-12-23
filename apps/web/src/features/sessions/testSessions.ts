@@ -227,6 +227,8 @@ export const noLibrary = {
   LibraryItem: unexpected,
   LibraryNeighbours: unexpected,
   LibraryStatus: unexpected,
+  ReadLibraryFile: unexpected,
+  DownloadFromLibrary: unexpected,
   StartLibrarySave: unexpected,
   CancelLibrarySave: unexpected,
   EditLibraryItem: unexpected,
@@ -315,7 +317,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
       DeleteRecord: answer("DeleteRecord", Effect.succeed),
       ReadMachines: unexpected,
-      WatchProjects: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+      WatchProjects: () =>
+        Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
+          Stream.concat(Stream.never),
+        ),
       Create: unexpected,
       Rename: unexpected,
       Delete: unexpected,
@@ -448,9 +453,40 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       PromptTotals: answer("PromptTotals", ({ session }) =>
         Effect.as(open(session), [
-          { ordinal: 0, duration: 42_000, cost: { known: 0.5, complete: true } },
-          { ordinal: 500, duration: 100_000, cost: { known: 1.5, complete: true } },
+          {
+            ordinal: 0,
+            startedAt: "2026-09-01T02:00:00.000Z",
+            duration: 42_000,
+            ownDuration: 42_000,
+            cost: { known: 0.5, complete: true },
+          },
+          {
+            ordinal: 500,
+            startedAt: orderedValves.startedAt,
+            duration: 100_000,
+            ownDuration: 100_000,
+            cost: { known: 1.5, complete: true },
+          },
         ]),
+      ),
+      StartedTotals: answer("StartedTotals", ({ session }) =>
+        Effect.zipWith(open(session), visible, (_session, items) =>
+          items
+            .filter(({ startedBy }) => startedBy?.session === session)
+            .map(
+              ({ session: id, startedBy, title, tool, machine, startedAt, activeAt, started }) => ({
+                session: id,
+                kind: startedBy?.kind ?? "app",
+                title,
+                tool,
+                machine,
+                startedAt,
+                activeAt,
+                started,
+                cost: null,
+              }),
+            ),
+        ),
       ),
       PromptSteps: answer("PromptSteps", ({ session }) =>
         Effect.andThen(open(session), Ref.get(steps)),
@@ -528,4 +564,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
   };
 });
 
-export const testSessionHub = makeTestHub(LibraryRpcs.toLayer(noLibrary));
+export const testSessionHub = makeTestHub(
+  LibraryRpcs.toLayer({
+    ...noLibrary,
+    LibraryItems: () => Effect.succeed({ items: [], next: null }),
+    LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
+  }),
+);

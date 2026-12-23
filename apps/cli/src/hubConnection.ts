@@ -15,11 +15,8 @@ export const hubConnection = Effect.gen(function* () {
     return yield* new Configuration();
   }
 
-  const client = yield* makeClient({
-    url: url.origin,
-    response: "complete",
-    headers: { authorization: "Bearer " + Redacted.value(token) },
-  });
+  const headers = { authorization: "Bearer " + Redacted.value(token) };
+  const client = yield* makeClient({ url: url.origin, response: "complete", headers });
 
-  return { client, origin: url.origin };
+  return { client, origin: url.origin, headers };
 }).pipe(Effect.catchTag("ConfigError", () => new Configuration()));
