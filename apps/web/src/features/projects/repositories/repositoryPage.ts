@@ -69,7 +69,7 @@ function machineChoice<M>(
     .attrs({ href, "aria-current": current ? "page" : undefined })
     .on("click", (event) => (isPlainClick(event) ? onChoose : undefined), { preventDefault: true })
     .class(
-      "min-h-20 w-52 shrink-0 grow rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 aria-[current]:border-accent aria-[current]:bg-accent-soft aria-[current]:ring-1 aria-[current]:ring-accent aria-[current]:ring-inset @machines:max-w-80",
+      "min-h-20 w-52 max-w-80 shrink-0 grow rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 aria-[current]:border-accent aria-[current]:bg-accent-soft aria-[current]:ring-1 aria-[current]:ring-accent aria-[current]:ring-inset",
     )
     .children(
       h.span
@@ -123,35 +123,35 @@ export function repositoryPage<M>(
     const cell = cellFor(repository, chosen.id);
     const key = selectionKey({ repository: repository.key, machine: chosen.id });
 
-    if (cell === null) {
-      return [
-        CloneSections(h, { key, props: { fleet, repository, machine: chosen } }),
-        h.div.class("min-w-0 space-y-5").children(pulls),
-      ];
-    }
-
     const { ignoredBranches } = fleet.cleanup;
-    const shown = cell.entries.find(({ checkout }) => checkout.path === path) ?? cell.primary;
+
+    const shown =
+      cell && (cell.entries.find(({ checkout }) => checkout.path === path) ?? cell.primary);
 
     return [
-      WorkingTreesTab(h, {
-        key,
-        props: {
-          repository,
-          machine: chosen,
-          receivedAt,
-          ignoredBranches,
-          selectedPath: shown.checkout.path,
-        },
-        onEmit: { ChosePath: (event) => options.onChoosePath(event.path) },
-      }),
-      h.div.class("min-w-0 space-y-5").children(
+      h.div.class("min-w-0 grow-999 basis-136").children(
+        shown
+          ? WorkingTreesTab(h, {
+              key,
+              props: {
+                repository,
+                machine: chosen,
+                receivedAt,
+                ignoredBranches,
+                selectedPath: shown.checkout.path,
+              },
+              onEmit: { ChosePath: (event) => options.onChoosePath(event.path) },
+            })
+          : CloneSections(h, { key, props: { fleet, repository, machine: chosen } }),
+      ),
+      h.div.class("min-w-0 grow basis-80 space-y-5").children(
         pulls,
-        AboutTab(h, {
-          repository,
-          machine: chosen,
-          clones: outlineCell({ entries: cell.entries, ignoredBranches }),
-        }),
+        cell &&
+          AboutTab(h, {
+            repository,
+            machine: chosen,
+            clones: outlineCell({ entries: cell.entries, ignoredBranches }),
+          }),
       ),
     ];
   };
@@ -192,9 +192,7 @@ export function repositoryPage<M>(
     machine &&
       h.section
         .attr("aria-label", `${title} on ${machineLabel(machine)}`)
-        .class(
-          "grid grid-cols-[minmax(0,1fr)] items-start gap-5 @min-[56rem]:grid-cols-[minmax(0,1fr)_20rem]",
-        )
+        .class("flex flex-wrap items-start gap-5")
         .children(copy(machine)),
   ];
 }

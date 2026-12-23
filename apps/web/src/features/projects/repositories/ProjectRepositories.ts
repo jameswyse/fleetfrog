@@ -122,7 +122,7 @@ export const ProjectRepositories = Html.component({
 
       const page = h.section
         .key(repo)
-        .class("@container space-y-3")
+        .class("space-y-3")
         .children(
           backToRepositories(
             h,
