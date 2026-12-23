@@ -20,7 +20,7 @@ const stlTriangleBytes = 50;
 const textStart = "solid";
 const lastTextStart = 4;
 const largestUnpacked = 400_000_000;
-const objectId = /<(?:\w+:)?object\s[^<>]*?\bid=["']([^"']+)/gu;
+const objectId = /<(?:\w+:)?object\s[^<>]*?\bid\s*=\s*["']([^"']+)/gu;
 
 const emptyPicture = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const withoutTextures = new LoadingManager().setURLModifier(() => emptyPicture);

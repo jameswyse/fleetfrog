@@ -48,15 +48,13 @@ test("a 3MF that would unpack to more than the page can hold is refused before i
 });
 
 test("a 3MF whose parts share an object ID is refused, because one part would show in place of another", () => {
-  const part = (id: number) =>
-    new TextEncoder().encode(
-      `<model><resources><object id="${id}" type="model"/></resources></model>`,
-    );
+  const part = (id: string) =>
+    new TextEncoder().encode(`<model><resources><object ${id} type="model"/></resources></model>`);
 
   const file = zipSync({
-    "3D/3dmodel.model": part(2),
-    "3D/Objects/lid.model": part(1),
-    "3D/Objects/base.model": part(1),
+    "3D/3dmodel.model": part('id="2"'),
+    "3D/Objects/lid.model": part('id="1"'),
+    "3D/Objects/base.model": part('id = "1"'),
   });
 
   assert.throws(() => readModel(file.buffer, "3mf"), /share an object ID/);
