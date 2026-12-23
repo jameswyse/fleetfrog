@@ -2,7 +2,7 @@ import { Array, Effect, Struct } from "effect";
 import { assert, test } from "ubqtest";
 
 import { ExecutorCallId } from "@fleetfrog/protocol/domain/history";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { counts } from "./testHistory.ts";
 import { helper, sessionLibrary } from "./testSessions.ts";
@@ -75,7 +75,7 @@ test(
 
 test(
   "an outline says when some token usage couldn't be counted",
-  liveEffect(() =>
+  testEffect(() =>
     Effect.gen(function* () {
       const priced = { ...usage, model: "gpt-6.2-sol", at: "2026-09-01T00:01:00Z" };
       const unknown = { ...priced, request: null, total: null };
