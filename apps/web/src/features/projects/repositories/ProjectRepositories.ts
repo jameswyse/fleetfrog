@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -31,6 +31,8 @@ const Message = UiSchema.TaggedEnum({
   ChoseMachine: { machine: MachineId },
   ChosePath: { path: Schema.String },
   LeftRepository: { left: RepositorySelection },
+  ReturnedToCopy: { copy: RepositorySelection },
+  ReturnedToList: { repository: Schema.String },
 });
 
 const tabHeading = Html.ref("Repositories tab heading", "h3");
@@ -88,9 +90,19 @@ export const ProjectRepositories = Html.component({
         ),
       ),
     LeftRepository: ($, { left }) =>
-      $.run(HtmlCommand.focus(tabHeading, () => Component.noop, { preventScroll: true }))
-        .run(HtmlCommand.focus(repositoryLink.at(left.repository), () => Component.noop))
-        .run(HtmlCommand.focus(copyLink.at(selectionKey(left)), () => Component.noop)),
+      $.run(
+        HtmlCommand.measure(copyLink.at(selectionKey(left)), (box) =>
+          Option.exists(box, ({ width }) => width > 0)
+            ? Message.ReturnedToCopy({ copy: left })
+            : Message.ReturnedToList({ repository: left.repository }),
+        ),
+      ),
+    ReturnedToCopy: ($, { copy }) =>
+      $.run(HtmlCommand.focus(copyLink.at(selectionKey(copy)), () => Component.noop)),
+    ReturnedToList: ($, { repository }) =>
+      $.run(HtmlCommand.focus(tabHeading, () => Component.noop, { preventScroll: true })).run(
+        HtmlCommand.focus(repositoryLink.at(repository), () => Component.noop),
+      ),
   },
   view: (h) => {
     const { project, route } = h.props;
