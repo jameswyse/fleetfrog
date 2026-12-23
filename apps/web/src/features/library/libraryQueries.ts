@@ -38,8 +38,6 @@ const read = <A>(
   call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
 ) => OwnerClient.use((api) => api.request(owner, call));
 
-export const longestSearch = 200;
-
 export const typedText = (text: typeof SearchText.Type) => Redacted.value(text).trim();
 
 const phrase = (text: typeof SearchText.Type) => {

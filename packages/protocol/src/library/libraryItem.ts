@@ -15,7 +15,8 @@ const text = (limit: number) =>
   );
 
 const Version = Schema.Int.check(Schema.isGreaterThan(0));
-const Title = text(240);
+export const longestTitle = 240;
+const Title = text(longestTitle);
 const Project = Schema.NullOr(Id);
 const Instant = Schema.String.check(Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))));
 
@@ -23,7 +24,7 @@ const chosen = <Item extends Schema.Top>(item: Item, most: number) =>
   Schema.optionalKey(Schema.NonEmptyArray(item).check(Schema.isMaxLength(most)));
 
 const found = {
-  text: Schema.optionalKey(text(200)),
+  text: Schema.optionalKey(text(longestTitle)),
   from: Schema.optionalKey(Instant),
   to: Schema.optionalKey(Instant),
 };
@@ -43,7 +44,7 @@ export const LibrarySort = Schema.Struct({
 export type LibrarySort = typeof LibrarySort.Type;
 
 export const LibraryCursor = Schema.Struct({
-  key: Schema.Union([Schema.String.check(Schema.isMaxLength(240)), Count]),
+  key: Schema.Union([Schema.String.check(Schema.isMaxLength(longestTitle)), Count]),
   item: Id,
 });
 

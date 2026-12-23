@@ -27,8 +27,8 @@ export function nearMatch(snippet: string, phrase: string) {
   return "…" + snippet.slice(cut + space + 1);
 }
 
-export function highlighted<M>(h: Html.H<M>, body: string, phrase: string) {
-  return split(body, phrase).map((text, index) =>
+const marked = <M>(h: Html.H<M>, parts: ReadonlyArray<string>) =>
+  parts.map((text, index) =>
     index % 2 === 1
       ? h.mark
           .key(String(index))
@@ -38,4 +38,15 @@ export function highlighted<M>(h: Html.H<M>, body: string, phrase: string) {
           .children(text)
       : text,
   );
+
+export const highlighted = <M>(h: Html.H<M>, body: string, phrase: string) =>
+  marked(h, split(body, phrase));
+
+export function markedAt<M>(h: Html.H<M>, body: string, offset: number) {
+  const before = Array.from(body).slice(0, offset).join("");
+  const word = body.slice(before.length).match(/^\S{1,80}/u)?.[0];
+
+  return word === undefined
+    ? [body]
+    : marked(h, [before, word, body.slice(before.length + word.length)]);
 }

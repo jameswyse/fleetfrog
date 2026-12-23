@@ -7,10 +7,10 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { boundedFileCalls } from "./boundedFileCalls.ts";
 
 test(
-  "a disk that stops answering fails quickly, and works again once it answers",
+  "a disk that stops answering fails quickly, still closes open files, and works again once it answers",
   testEffect(() =>
     Effect.gen(function* () {
-      const attempt = yield* boundedFileCalls;
+      const { attempt, finish } = yield* boundedFileCalls;
       const answer = yield* Deferred.make<string>();
       const closed: string[] = [];
       const run = Effect.runPromiseWith(yield* Effect.context());
@@ -28,9 +28,12 @@ test(
         "FileCallStalled",
       );
 
+      yield* finish(async () => {
+        closed.push("already open");
+      });
       yield* Deferred.succeed(answer, "handle");
-      yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => closed.length > 0 }));
-      assert.deepEqual(closed, ["handle"]);
+      yield* Effect.yieldNow.pipe(Effect.repeat({ until: () => closed.length > 1 }));
+      assert.deepEqual(closed.toSorted(), ["already open", "handle"]);
       assert.equal(yield* attempt(() => Promise.resolve("ready")), "ready");
     }),
   ),

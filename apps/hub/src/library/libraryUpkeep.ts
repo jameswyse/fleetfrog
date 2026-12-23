@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { Context, Effect, Layer, Queue, Schedule, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -81,8 +79,9 @@ const sweep = Effect.gen(function* () {
   }
 
   yield* requireLibrary;
-  const restored = (yield* storage.readNote("sweep")) !== installed.sweep;
-  const next = randomUUID();
+  const noted = Number(yield* storage.readNote("sweep"));
+  const restored = noted > installed.sweeps;
+  const next = Math.max(noted, installed.sweeps) + 1;
 
   yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -91,12 +90,12 @@ const sweep = Effect.gen(function* () {
       }
 
       yield* eraseExpired;
-      yield* sql`update library_storage set sweep=${next} where id=1`;
+      yield* sql`update library_storage set sweeps=${next} where id=1`;
     }),
   );
 
-  yield* storage.writeNote("sweep", next);
   yield* removeErased;
+  yield* storage.writeNote("sweep", String(next));
 });
 
 type FileToCheck = Effect.Success<ReturnType<typeof decodeFiles>>[number];
@@ -153,6 +152,27 @@ export const findMissingFiles = Effect.fn("Library.findMissingFiles")(function* 
   }
 });
 
+const decodeTotals = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ files: Schema.Int, missing: Schema.Int })]),
+);
+
+const checkEveryFile = Effect.gen(function* () {
+  yield* findMissingFiles(null);
+  const sql = yield* SqlClient.SqlClient;
+
+  const [{ files, missing }] = yield* sql`select count(*)::integer as files,
+      (count(*) filter (where f.missing))::integer as missing
+    from library_files f join library_versions v using(save_id) where v.number is not null`.pipe(
+    Effect.flatMap(decodeTotals),
+  );
+
+  if (missing > 0) {
+    yield* Effect.logWarning(`${missing} of the Library's ${files} files are missing.`);
+  } else if (files > 0) {
+    yield* Effect.logInfo(`None of the Library's ${files} files are missing.`);
+  }
+});
+
 export class LibraryUpkeep extends Context.Service<
   LibraryUpkeep,
   {
@@ -174,7 +194,7 @@ export class LibraryUpkeep extends Context.Service<
         oneAtATime.withPermits(1),
       );
 
-      const checkAll = findMissingFiles(null).pipe(
+      const checkAll = checkEveryFile.pipe(
         Effect.provideContext(context),
         Effect.withTracerEnabled(false),
       );

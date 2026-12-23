@@ -10,6 +10,7 @@ export default defineConfig({
     proxy: {
       "/rpc": { target: hubUrl, ws: true },
       "/client": { target: hubUrl },
+      "/mcp": { target: hubUrl },
       "/auth": { target: hubUrl },
       "/avatars": { target: hubUrl },
       "/machine-icons": { target: hubUrl },

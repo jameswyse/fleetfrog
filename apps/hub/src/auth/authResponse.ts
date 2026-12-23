@@ -1,9 +1,10 @@
 import { Effect, Option, Schema, SubscriptionRef } from "effect";
-import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { Session } from "@fleetfrog/protocol/dashboard/auth";
 import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
+import { isHttps } from "../http/requestOrigin.ts";
 import { tailscaleIdentity } from "../http/serveSocket.ts";
 import { httpStorage, type StorageError } from "../persistence/storageFailure.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
@@ -34,9 +35,7 @@ export function cookieOptions(request: HttpServerRequest.HttpServerRequest) {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    secure: Headers.get(request.headers, "x-forwarded-proto").pipe(
-      Option.exists((protocol) => protocol === "https"),
-    ),
+    secure: isHttps(request),
   } as const;
 }
 

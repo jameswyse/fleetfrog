@@ -10,7 +10,7 @@ const decodeInstalled = Schema.decodeUnknownEffect(
     Schema.Struct({
       installation: Schema.String,
       claimed: Schema.Boolean,
-      sweep: Schema.NullOr(Schema.String),
+      sweeps: Schema.Int,
     }),
   ]),
 );
@@ -19,7 +19,7 @@ export const readInstalled = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const [installed] =
-    yield* sql`select installation,claimed,sweep from library_storage where id=1`.pipe(
+    yield* sql`select installation,claimed,sweeps from library_storage where id=1`.pipe(
       Effect.flatMap(decodeInstalled),
     );
 

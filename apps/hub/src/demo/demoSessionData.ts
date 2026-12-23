@@ -1,3 +1,4 @@
+import { checkoutStepsSaved, nodeUpgradeSaved, webhooksSaved } from "./demoLibrary.ts";
 import { checkout, retries, resend } from "./demoRecords.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -81,6 +82,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           },
           retries.step,
           resend.step,
+          webhooksSaved,
         ],
         reply:
           "I added tests for one second before the limit, exactly at it and one second after. The pull request is open as #1284, **Cap webhook retries at 24 hours**.",
@@ -128,6 +130,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
             output: " ✓ src/checkout/CheckoutPage.test.tsx (9)",
           },
           checkout.step,
+          checkoutStepsSaved,
         ],
         reply:
           "Each field is checked when you leave it, and again when you continue. An empty field you haven't touched doesn't show an error until you try to continue.",
@@ -173,6 +176,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
             command: "terraform plan -target=module.eks",
             output: "Plan: 2 to add, 1 to change, 2 to destroy.",
           },
+          nodeUpgradeSaved,
         ],
         reply:
           "The module is on 1.34 and both node groups use `m8g.large`.\n\nThe plan **replaces** the node groups instead of changing them. Add the new groups first, drain the old ones, then remove them. I haven't applied anything.",

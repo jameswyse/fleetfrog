@@ -12,6 +12,7 @@ import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
+import { longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts";
@@ -27,14 +28,7 @@ import { cardGrid, libraryCard } from "./libraryCard.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { libraryFilterMenu } from "./libraryFilterMenu.ts";
 import { countArgs, listArgs, settled, typedArgs } from "./libraryListing.ts";
-import {
-  CountItems,
-  ListItems,
-  longestSearch,
-  ReadStatus,
-  refreshLibrary,
-  typedText,
-} from "./libraryQueries.ts";
+import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
 import { libraryHeader, libraryRow, libraryTableColumns, sortable } from "./libraryRow.ts";
 import { LibraryType, typeNames } from "./libraryTypes.ts";
 import { activeFacets, describeCounts, FacetPatch, noFacets } from "./libraryView.ts";
@@ -222,7 +216,7 @@ export const LibraryOverview = Html.component({
             inputRef: searchRef,
             label: "Search the Library",
             value: Redacted.value(text),
-            maxLength: longestSearch,
+            maxLength: longestTitle,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
             onClear: Message.ClearedSearch(),
           },

@@ -54,6 +54,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Branch triage.** Sort branches whose commits exist only on one machine, recognising names like `wip-test` or `scratch`, so likely throwaway branches are easier to review.
 - **Automatic permission mode.** Decide whether to allow an action without asking, like the automatic modes in AI coding agents. It matters once FleetFrog runs actions nobody clicked, such as automatic pulls or scheduled tidying.
 
+## Agents and MCP
+
+- **MCP clients that need OAuth.** The hub's MCP address accepts only a FleetFrog token sent as a bearer token. In December 2026, ChatGPT's custom connectors list OAuth, no authentication or a mix of both, so they can't connect. claude.ai's connectors have a beta setting for request headers, which hasn't been tried with the hub. Both would also need the hub to be reachable from the internet. Executor or another gateway can send the token for them.
+
 ## Archive and trash
 
 - **Hiding repositories.** A hub-side flag that hides a repository from the Repos page without touching any machine.
@@ -91,6 +95,10 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
+
+## Library
+
+- **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
 
 ## Integrations
 

@@ -4,6 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
@@ -286,6 +287,7 @@ export const ClientEditor = Html.component({
   name: "ClientEditor",
   props: Schema.Struct({
     owner: Schema.String,
+    origin: Schema.String,
     task: ClientTask,
     data: Schema.NullOr(ProjectSnapshot),
   }),
@@ -411,7 +413,7 @@ export const ClientEditor = Html.component({
         ),
     },
     view: (h, model) => {
-      const { task, data } = h.props;
+      const { task, data, origin } = h.props;
       const { stage } = model;
       const client = task._tag === "Connect" ? null : task.grant;
 
@@ -426,12 +428,37 @@ export const ClientEditor = Html.component({
         return box.children(
           title.children("Save your reader token"),
           h.p.children(
-            `Use this token for ${model.label}. You won't be able to see it again after you leave this page.`,
+            `Use this token for ${model.label}. You won't be able to see it again after you leave this page. Keep it out of prompts and source files.`,
+          ),
+          h.div.children(
+            h.label.class("font-medium").children(
+              "MCP address",
+              h.input
+                .class(field + " font-mono")
+                .attrs({
+                  type: "text",
+                  autocomplete: "off",
+                  readonly: "",
+                  spellcheck: "false",
+                  translate: "no",
+                  "aria-describedby": "mcp-address-help",
+                })
+                .value(origin + mcpPath),
+            ),
+            h.p
+              .attr("id", "mcp-address-help")
+              .class("mt-1 text-ink-muted")
+              .children(
+                "Add this address to an MCP client as a remote HTTP server, with the token as its bearer token.",
+              ),
           ),
           h.p.children(
-            "Set ",
+            "To use fleetfrog-cli instead, set ",
             h.code.attr("translate", "no").children("FLEETFROG_PROJECTS_TOKEN"),
-            " in the client's private environment. Keep the token out of prompts and source files.",
+            " in its private environment.",
+          ),
+          h.p.children(
+            "This client can't read sessions yet. To let it search earlier work, choose Done, then Edit access, and select Allow reading sessions.",
           ),
           h.code.class("block text-xs text-ink-muted").children("Client ID ", stage.id),
           stage.visible &&

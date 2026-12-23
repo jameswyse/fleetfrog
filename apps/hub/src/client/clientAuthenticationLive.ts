@@ -81,43 +81,48 @@ const signedIn = Effect.fn("Projects.session")(function* (
   );
 });
 
-export const authenticate = Effect.fn(
+const authenticateBrowser = Effect.fn(
   "Projects.authorize",
   diagnostic("step"),
 )(function* (headers: Headers.Headers) {
-  const header = headers.authorization;
+  const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+  const owner = yield* signedIn(headers);
 
-  if (header === undefined) {
-    const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
-    const owner = yield* signedIn(headers);
+  const check = (intent?: "write") =>
+    signedIn(headers, intent).pipe(
+      Effect.provideContext(context),
+      Effect.filterOrFail(
+        (id) => id === owner,
+        () => denied,
+      ),
+      rpcStorage,
+    );
 
-    const check = (intent?: "write") =>
-      signedIn(headers, intent).pipe(
-        Effect.provideContext(context),
-        Effect.filterOrFail(
-          (id) => id === owner,
-          () => denied,
-        ),
-        rpcStorage,
-      );
+  const projects = check().pipe(Effect.as("all" as const));
 
-    const projects = check().pipe(Effect.as("all" as const));
+  return CurrentCaller.of({
+    _tag: "Owner",
+    owner,
+    projects,
+    history: projects,
+    write: check("write").pipe(Effect.asVoid),
+  });
+});
 
-    return CurrentCaller.of({
-      _tag: "Owner",
-      owner,
-      projects,
-      history: projects,
-      write: check("write").pipe(Effect.asVoid),
-    });
-  }
+const bearerCredentials = /^Bearer +(\S+)$/i;
 
-  if (!header.startsWith("Bearer ")) {
+export const authenticateClient = Effect.fn(
+  "Projects.authorize",
+  diagnostic("step"),
+)(function* (authorization: string) {
+  const token = bearerCredentials.exec(authorization)?.[1];
+
+  if (token === undefined) {
     return yield* denied;
   }
 
   const sql = yield* SqlClient.SqlClient;
-  const digest = hashGrant(header.slice(7));
+  const digest = hashGrant(token);
 
   const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
     const permission = operation === "history" ? sql`and history_read ` : sql``;
@@ -161,6 +166,11 @@ export const authenticate = Effect.fn(
   });
 });
 
+export const authenticate = (headers: Headers.Headers) =>
+  headers.authorization === undefined
+    ? authenticateBrowser(headers)
+    : authenticateClient(headers.authorization);
+
 export const ClientAuthenticationLive = Layer.effect(ClientAuthentication)(
   Effect.gen(function* () {
     const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
@@ -179,7 +189,9 @@ export const ClientAuthenticationLive = Layer.effect(ClientAuthentication)(
           return yield* denied;
         }
 
-        const caller = yield* authenticate(request.value.headers).pipe(
+        const { headers } = request.value;
+
+        const caller = yield* authenticate(headers).pipe(
           Effect.provideContext(context),
           rpcStorage,
         );

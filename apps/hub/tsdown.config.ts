@@ -5,5 +5,6 @@ export default defineConfig({
   platform: "node",
   target: "node26",
   format: "esm",
+  copy: "src/demo/library",
   deps: { alwaysBundle: [/^@fleetfrog\//] },
 });

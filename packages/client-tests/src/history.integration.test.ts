@@ -23,7 +23,7 @@ import { SessionPage } from "@fleetfrog/protocol/domain/history";
 import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { cliPath, connect } from "./testCli.ts";
+import { cliPath, connect, connectToHub } from "./testCli.ts";
 
 test(
   "the CLI returns a complete History event larger than a default RPC frame",
@@ -129,6 +129,29 @@ test(
         ],
         before: null,
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the installed MCP server and the hub's address offer the same tools and answers",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, key, text } = yield* recordedSession;
+
+      const ask = Effect.fnUntraced(function* (client: Effect.Success<ReturnType<typeof connect>>) {
+        const tools = yield* client.listTools();
+        const tool = tools.find(({ name }) => name === "history-sessions");
+        assert(tool);
+
+        return { tools, found: yield* client.callTool({ tool, arguments: { text } }) };
+      });
+
+      const installed = yield* ask(yield* connect(reader.env));
+      const hosted = yield* ask(yield* connectToHub(reader.env));
+      const link = `${reader.env.FLEETFROG_HUB_URL}/sessions/${key.session}?at=2&offset=8192`;
+      assert.match(installed.found.structuredContent, { sessions: [{ link }] });
+      assert.deepEqual(hosted, installed);
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

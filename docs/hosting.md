@@ -65,6 +65,8 @@ Reserve TCP ports 17420 and 17421 on the node. Swarm host publishing binds all i
 
 - Serve the dashboard through a trusted HTTPS reverse proxy. Allow only the proxy to reach HTTP port 17420. Preserve the browser's `Host` header including any nonstandard port, set `X-Forwarded-Proto: https` for secure cookies and forward WebSocket upgrades. A rewritten host can cause HTTP 403 when signing in.
 - Forward streaming responses on `/client` immediately. Disable response buffering and allow idle connections to stay open between project changes. A timeout forces the dashboard to reconnect.
+- Allow large request bodies on `/library-uploads` and don't buffer them. A saved file can be up to 2 GB unless an admin changes the limit, and many proxies refuse anything over a few megabytes.
+- To let agents [connect over MCP](mcp.md), forward `/mcp` to the same port and keep its `Authorization` header. If the proxy signs people in, exempt `/mcp`, because agents send a FleetFrog token instead of a browser session.
 - Route TCP 17421 on the same dashboard hostname directly to the hub. The pairing command uses that hostname. If the proxy runs elsewhere, forward this port without terminating TLS. Agents pin the hub certificate at pairing. Keep the hostname and port stable across recovery.
 
 ```sh
@@ -75,6 +77,29 @@ pnpm exec bash tools/hosting/host.sh check
 Only the hub should list ports. It joins a second overlay to reach the host. Postgres and the runner stay on the internal network. Use `stop` to stop both applications, leaving Postgres running. Use `start` to run them privately. Check service names, replica counts and ports with `check`. Never post raw Docker inspection output, Alchemy state or application logs.
 
 Alchemy has a ten-minute limit per deployment including the runner build. Swarm has two minutes to scale the applications. If either times out, check service counts and ports before retrying. Use `stop` even if Postgres is down. Confirm both applications show `0/0` with `pnpm exec docker service ls` before starting another copy.
+
+## Choose where Library files go
+
+The [Library](design/library.md) keeps its details in Postgres and its files in a separate Docker volume called `fleetfrog-library`. Installing or upgrading creates the volume if it doesn't exist and never replaces or removes it. You can use a folder on the host instead, such as a mounted NAS.
+
+Mount a NAS on the host, not through Docker. Docker refuses to start the hub if it can't reach a share it mounts itself, but with a host mount only the Library's files become unavailable. In `/etc/fstab`, use `soft` so a lost NAS returns an error instead of hanging, and `nofail` so the machine still starts without it.
+
+To move the Library to a folder, stop the applications and copy everything, including the hidden files at the top. The hub runs as user 1000, which must be able to write there.
+
+```sh
+pnpm exec bash tools/hosting/host.sh stop
+folder=/mnt/nas/fleetfrog
+pnpm exec docker run --rm --network none --user 1000:1000 --entrypoint cp \
+  --mount type=volume,source=fleetfrog-library,target=/library,readonly \
+  --mount "type=bind,source=$folder,target=/to" \
+  "$(cat "$FLEETFROG_STATE/image")" -R /library/. /to
+pnpm exec bash tools/hosting/host.sh library "$folder"
+pnpm exec bash tools/hosting/host.sh start
+```
+
+The `library` command changes nothing unless user 1000 can write to the folder and it holds every file at its full size, along with the hidden file that identifies this Library. Keep the original files until you have opened a few items from the new folder.
+
+If the NAS is mounted after the hub starts, restart the hub with `stop` and `start`. Until then the container sees the empty folder underneath, and the Library says its files are unavailable.
 
 ## Add a machine
 
@@ -108,6 +133,8 @@ pnpm exec bash tools/hosting/host.sh backup "$PRIVATE/backup"
 ```
 
 Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex and Claude Code history. Older backups can still contain conversations you purge later.
+
+The backup leaves out the Library's files. Back up `fleetfrog-library`, or the folder you chose, while the applications are stopped. Copy the whole folder, including the hidden files at the top. Take both backups together, so the files match the database.
 
 Keep a trusted record of account, access and pairing changes outside the backup. Save the owner and FleetFrog session IDs from each [purge receipt](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions). For each session move, record the same IDs and both project IDs in move order, including any moves back. Keep these records private.
 
@@ -203,6 +230,23 @@ If the hostname changed, keep the old endpoint offline. Verify the new dashboard
 Create a code in **Fleet › Add machine** and run the pairing command with the installed binary in that shell. This replaces that instance's pairing and assigns it a new machine ID, which starts with every agent turned on. In **Settings › Sessions**, turn off the ones that should stay off. Then resume the original service or run `fleetfrog run` in that shell. The generated service does not carry a custom `FLEETFROG_CONFIG_DIR`.
 
 Confirm a retained machine reports and a removed machine stays blocked. With a fresh owner sign-in, read Projects, search for a retained session and confirm purged sessions stay absent.
+
+### Restore the Library's files
+
+A restored installation starts with an empty `fleetfrog-library` volume, even if the original used a folder. This stops a recovery copy from changing files that the original still uses. The Library shows its titles and details and says its files are unavailable.
+
+With the applications stopped, copy your backup of the files into the volume, or into a folder that you then [select](#choose-where-library-files-go). Include the hidden files. Set `files` to the folder that holds the backup.
+
+```sh
+pnpm exec docker run --rm --network none --user 1000:1000 --entrypoint cp \
+  --mount "type=bind,source=$files,target=/from,readonly" \
+  --mount type=volume,source=fleetfrog-library,target=/library \
+  "$(cat "$FLEETFROG_STATE/image")" -R /from/. /library
+```
+
+After the hub starts, it checks every file and marks the versions with missing files. Its log says how many files are missing, or that none are. If the files are newer than the database, the hub starts the 30 days again for everything in the trash and erases none of the newer files.
+
+If you have no copy of the files, run `pnpm exec bash tools/hosting/host.sh library empty` while the applications are stopped. The next save sets up the empty storage. Earlier items keep their details without their files, and unfinished saves must start again.
 
 ### Check session moves before sharing history
 

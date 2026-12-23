@@ -16,11 +16,12 @@ import { diagnostic } from "../hubTracing.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
 import { LibraryRoutes } from "../library/libraryRoutes.ts";
 import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
+import { HubMcpServer } from "./mcpServer.ts";
 import { ProjectHandlers } from "./projectHandlers.ts";
 
 const maximumBodySize = ByteSize.mebibytes(2);
 
-export const ClientServer = Layer.effectDiscard(
+const ClientApi = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
 
@@ -63,3 +64,5 @@ export const ClientServer = Layer.effectDiscard(
     RpcSerialization.layerNdjson,
   ]),
 );
+
+export const ClientServer = Layer.merge(ClientApi, HubMcpServer);
