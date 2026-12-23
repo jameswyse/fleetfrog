@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { UiSchema, Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { IconPicker } from "#/ui/IconPicker.ts";
+import { LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { Select } from "#/ui/Select.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -76,7 +76,7 @@ export const ProjectEditor = Html.component({
     ChangedFeedback: { edit: EditorFeedback },
   }),
   children: ({ model, props }) => ({
-    icons: Component.child(IconPicker, {
+    icons: Component.child(LazyIconPicker, {
       props: { icon: model.icon, disabled: props.blocked, fallback: "project", uploads: true },
       onEmit: {
         ChangedIcon: ({ icon }): Message => Message.ChangedIcon({ icon }),
@@ -182,7 +182,7 @@ export const ProjectEditor = Html.component({
           model.picking &&
             h.div
               .class("max-h-[42dvh] overflow-y-auto overscroll-contain border-t border-line p-3")
-              .children(h.children.icons()),
+              .children(h.children.icons({ fallback: (result) => openingIconPicker(h, result) })),
         ),
         h.div.class("flex flex-wrap items-center justify-end gap-2 pt-1").children(
           page._tag === "Details" &&
