@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::sources::SessionFile;
-use super::{claude, codex};
+use super::{claude, codex, deepseek};
 use crate::protocol::{HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
@@ -108,6 +108,7 @@ pub(super) fn read_line(
 enum Transcript {
     Codex(codex::Transcript),
     ClaudeCode(claude::Transcript),
+    Deepseek(deepseek::Transcript),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,6 +127,7 @@ impl Checkpoint {
             events: 0,
             position: HistoryPosition::default(),
             transcript: match tool {
+                HistoryTool::Deepseek => Transcript::Deepseek(Default::default()),
                 HistoryTool::Codex => Transcript::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
@@ -232,6 +234,9 @@ pub fn read(
         };
 
         match &mut end.transcript {
+            Transcript::Deepseek(transcript) => {
+                transcript.visit(line.row, &file.key.recording.session, &file.path, emit)?
+            }
             Transcript::Codex(transcript) => transcript.visit(line.row, emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(line.row, main, emit)?,
         }

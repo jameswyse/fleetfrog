@@ -63,6 +63,12 @@ const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), {
   onExcessProperty: "error",
 });
 
+const usageFormats = {
+  codex: "cumulative",
+  "claude-code": "claude",
+  deepseek: "response",
+} as const satisfies Record<HistoryTool, "cumulative" | "claude" | "response">;
+
 const maxEventBytes = 64 * 1024 * 1024;
 const maxBatchBytes = 256 * 1024;
 const maxPieceBytes = 4096;
@@ -161,7 +167,8 @@ const restart = Effect.fnUntraced(function* (
   const forkedFrom =
     origin.forkedFrom && hubSessionId(tool, { session: origin.forkedFrom, subagent: null });
 
-  const claudeSession = tool === "claude-code" ? native : null;
+  const sourceTool = tool === "codex" ? null : tool;
+  const sourceSession = sourceTool === null ? null : native;
 
   yield* lockHistory(owner);
 
@@ -180,7 +187,8 @@ const restart = Effect.fnUntraced(function* (
   const [refused] = yield* sql`select 1 from history_sessions h
     where h.owner=${owner} and h.session=${session} and (
       h.purged or h.machine<>${machine}
-      or h.claude_session is distinct from ${claudeSession} or h.subagent is distinct from ${subagent}
+      or h.source_tool is distinct from ${sourceTool}
+      or h.source_session is distinct from ${sourceSession} or h.subagent is distinct from ${subagent}
       or ${target}<=(select max(e.ordinal) from history_events e
         where e.owner=h.owner and e.session=h.session)
     )`;
@@ -206,9 +214,10 @@ const restart = Effect.fnUntraced(function* (
   yield* sql`insert into history_sessions ${sql.insert({
     owner,
     session,
-    claude_session: claudeSession,
     claude_collector: tool === "claude-code" ? machine : null,
     fork_seen_at: forkedFrom ? "now" : null,
+    source_tool: sourceTool,
+    source_session: sourceSession,
     ...place,
   })} on conflict(owner,session) do update set ${sql.update({
     ...place,
@@ -235,6 +244,7 @@ const restart = Effect.fnUntraced(function* (
 const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBatch) {
   const sql = yield* SqlClient.SqlClient;
   const { tool } = batch;
+  const format = usageFormats[tool];
   const owner = yield* lockCollectionOwner(machine, tool);
 
   if (owner === null) {
@@ -325,8 +335,9 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
 
     if (
       event.kind === "usage" &&
-      ((event.claude !== undefined) !== (tool === "claude-code") ||
-        (event.claude && (event.total !== null || event.last !== null)))
+      ((event.claude !== undefined) !== (format === "claude") ||
+        (event.response !== undefined) !== (format === "response") ||
+        (format !== "cumulative" && (event.total !== null || event.last !== null)))
     ) {
       return yield* hold;
     }

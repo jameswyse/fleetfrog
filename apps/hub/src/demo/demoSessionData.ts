@@ -1,3 +1,4 @@
+import { fireworksFlash } from "../usage/prices.ts";
 import { checkout, retries, resend } from "./demoRecords.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
@@ -5,6 +6,7 @@ import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { DemoMachineKey } from "./demoFleetData.ts";
 
 export const demoAgents = {
+  flash: { tool: "deepseek", model: fireworksFlash },
   opus: { tool: "claude-code", model: "claude-opus-5-6" },
   sonnet: { tool: "claude-code", model: "claude-sonnet-5-6" },
   haiku: { tool: "claude-code", model: "claude-haiku-5-5" },
@@ -210,7 +212,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   {
     repository: "terraform-modules",
     machine: "devbox",
-    agent: "sol",
+    agent: "flash",
     hoursAgo: 6,
     minutes: 52,
     turns: [

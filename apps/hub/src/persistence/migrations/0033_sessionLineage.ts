@@ -43,7 +43,9 @@ export const sessionLineage = Effect.gen(function* () {
   begin
     new.assigned_project := null;
     new.previous_projects := '{}';
-    new.claude_session := null;
+    new.usage_unresolved := false;
+    new.source_tool := null;
+    new.source_session := null;
     new.claude_collector := null;
     new.subagent := null;
     new.parent := null;
@@ -86,11 +88,11 @@ export const sessionLineage = Effect.gen(function* () {
   yield* sql`create or replace view retained_history_sessions as
     select owner,session,coalesce(assigned_project,project) as project,project as matched_project,
       machine,events,target,counted_chain is not distinct from chain as counted,
-      case when claude_session is null then 'codex' else 'claude-code' end as tool,
-      coalesce(claude_session,session) as native_session,
+      coalesce(source_tool,'codex') as tool,
+      coalesce(source_session,session) as native_session,
       case when coalesce(assigned_project,project) is not null
         then array_remove(array[project,assigned_project] || previous_projects,null) end as required_projects,
       subagent,parent,folder,repository,started_at,active_at,prompts,title,reply,claude_collector,
-      sender,starter
+      usage_unresolved,sender,starter
     from history_sessions where not purged`;
 });

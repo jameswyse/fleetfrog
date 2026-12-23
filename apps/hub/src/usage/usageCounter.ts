@@ -98,7 +98,8 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   const reports = decodeUsage(rows);
   const events = reports._tag === "Failure" ? [] : reports.success.map(({ details }) => details);
-  const held = heldResponses(session, modelResponses(events).responses);
+  const { responses, unusable } = modelResponses(events);
+  const held = heldResponses(session, responses);
   const holdings = JSON.stringify(held.map(({ key, at, output }) => ({ key, at, output })));
 
   yield* sql`with current as (
@@ -153,7 +154,7 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
       output bigint,reasoning bigint
     )`;
 
-  yield* sql`update history_sessions set counted_chain=chain
+  yield* sql`update history_sessions set counted_chain=chain,usage_unresolved=${unusable > 0 || held.length < responses.length}
     where owner=${owner} and session=${session}`;
 
   return null;

@@ -28,7 +28,7 @@ const instructions =
 const environment = "<environment_context>\n<cwd>/pond</cwd>\n</environment_context>";
 
 const upgrade = upgradedTestDatabase(
-  "0032_sessionLineage",
+  "0033_sessionLineage",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 

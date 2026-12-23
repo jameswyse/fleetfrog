@@ -74,7 +74,7 @@ export function inheritedEnvironment(
   const environment: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(FLEETFROG|GIT|GH|GITHUB|CODEX|CLAUDE)_/.test(key)) {
+    if (!/^(FLEETFROG|GIT|GH|GITHUB|CODEX|CLAUDE|DSH)_/.test(key)) {
       environment[key] = value;
     }
   }

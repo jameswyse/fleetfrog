@@ -4,11 +4,13 @@ import { Array, Effect, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { common, header, line, setup } from "./testHistory.ts";
+import { hubSessionId } from "./historyIngest.ts";
+import { common, header, line, origin, setup } from "./testHistory.ts";
 import { sessionLibrary } from "./testSessions.ts";
 
 import type { Schema } from "effect";
@@ -530,6 +532,90 @@ test(
       assert.deepEqual(yield* starters, [
         ["Drain the pond", 0],
         ["Paint the shed", 0],
+      ]);
+    }),
+  ),
+);
+
+test(
+  "DeepSeek sessions nest beneath what started them, and a fork stays at the top level",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, describer } = yield* setup;
+      const { client } = reader;
+      const native = NativeSessionId.make(randomUUID());
+
+      const attempt = (minute: number) => ({
+        kind: "usage",
+        at: time(minute),
+        request: null,
+        last: null,
+        total: null,
+        response: {
+          message: `attempt-${minute}`,
+          uncached: null,
+          cached: null,
+          cacheWrite: null,
+          output: null,
+          reasoning: null,
+        },
+      });
+
+      const upload = Effect.fnUntraced(function* (
+        events: readonly Schema.JsonObject[],
+        link: { readonly parent?: string; readonly forkedFrom?: string } = {},
+        session: string = randomUUID(),
+      ) {
+        const reply = yield* history.append(machineId, {
+          ...key,
+          tool: "deepseek",
+          session,
+          origin: { ...origin, ...link },
+          position,
+          target: events.length + 1,
+          pieces: [header, ...events.map((event) => line(Struct.assign(common, event)))],
+        });
+
+        assert.equal(reply._tag, "Position");
+      });
+
+      yield* upload(
+        [
+          { ...prompt("Plan the orchard"), at: time(0) },
+          attempt(1),
+          ...threadCall("orchard"),
+          { kind: "assistant", body: "Planned.", at: time(30) },
+        ],
+        {},
+        native,
+      );
+      yield* upload([{ ...prompt("Count the fish"), at: time(5) }], { parent: native });
+      yield* upload([
+        {
+          ...prompt(
+            '[T3 Code: the agent in T3 thread "orchard" sent this message, not the user.]\n\nDrain the pond',
+          ),
+          at: time(10),
+        },
+        attempt(11),
+      ]);
+      yield* upload([{ ...prompt("Try a smaller pump"), at: time(40) }], { forkedFrom: native });
+      yield* describer.describeUnread;
+
+      const list = (starter: typeof SessionId.Type | null) =>
+        client("Sessions", { startedBy: starter }).pipe(
+          Effect.map(({ sessions }) =>
+            sessions.map((item) => [item.title, item.started, item.startedBy?.kind]),
+          ),
+        );
+
+      assert.deepEqual(yield* list(null), [
+        ["Try a smaller pump", 0, undefined],
+        ["Plan the orchard", 2, undefined],
+      ]);
+      assert.deepEqual(yield* list(hubSessionId("deepseek", { session: native, subagent: null })), [
+        ["Drain the pond", 0, "app"],
+        ["Count the fish", 0, "subagent"],
       ]);
     }),
   ),

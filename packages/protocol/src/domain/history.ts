@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 
-export const HistoryTool = Schema.Literals(["codex", "claude-code"]);
+export const HistoryTool = Schema.Literals(["codex", "claude-code", "deepseek"]);
 export type HistoryTool = typeof HistoryTool.Type;
 
 export const CollectionCounts = Schema.Struct({
@@ -44,23 +44,24 @@ const common = {
   turn: Schema.NullOr(identifier),
 };
 
+const ResponseCounts = Schema.Struct({
+  message: Schema.NullOr(identifier),
+  uncached: Schema.NullOr(Count),
+  cached: Schema.NullOr(Count),
+  cacheWrite: Schema.NullOr(Count),
+  cacheWriteHour: Schema.optionalKey(Schema.NullOr(Count)),
+  output: Schema.NullOr(Count),
+  reasoning: Schema.NullOr(Count),
+  advisor: Schema.optionalKey(Count),
+});
+
 export const Usage = Schema.Struct({
   ...common,
   kind: Schema.Literal("usage"),
   request: Schema.NullOr(identifier),
   speed: Schema.optionalKey(Schema.NullOr(Speed)),
-  claude: Schema.optionalKey(
-    Schema.Struct({
-      message: Schema.NullOr(identifier),
-      uncached: Schema.NullOr(Count),
-      cached: Schema.NullOr(Count),
-      cacheWrite: Schema.NullOr(Count),
-      cacheWriteHour: Schema.optionalKey(Schema.NullOr(Count)),
-      output: Schema.NullOr(Count),
-      reasoning: Schema.NullOr(Count),
-      advisor: Schema.optionalKey(Count),
-    }),
-  ),
+  claude: Schema.optionalKey(ResponseCounts),
+  response: Schema.optionalKey(ResponseCounts),
   last: Schema.NullOr(Counts),
   total: Schema.NullOr(Counts),
 });
@@ -285,7 +286,10 @@ export const SessionPage = Schema.Struct({
     }),
   ),
   usage: Schema.optionalKey(
-    Schema.Struct({ ...TokenCounts.fields, reported: Schema.Boolean, unresolved: Count }),
+    Schema.Union([
+      Schema.Struct({ ...TokenCounts.fields, reported: Schema.Literal(true), unresolved: Count }),
+      Schema.Struct({ reported: Schema.Literal(false), unresolved: Count }),
+    ]),
   ),
   from: Schema.NullOr(ordinal),
 });

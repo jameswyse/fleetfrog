@@ -243,6 +243,7 @@ describe("DemoFleet", () => {
         const starters = new Set(sessions.map(({ startedBy }) => startedBy?.kind));
 
         assert.deepEqual(starters, new Set([undefined, "subagent", "app"]));
+        assert(sessions.some(({ tool }) => tool === "deepseek"));
 
         const now = yield* DateTime.now;
 

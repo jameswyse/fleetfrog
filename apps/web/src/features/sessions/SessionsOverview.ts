@@ -433,7 +433,7 @@ export const SessionsOverview = Html.component({
                   h.p
                     .class("max-w-md")
                     .children(
-                      "Codex and Claude Code sessions appear here once a machine collects them. An admin chooses what each machine collects in Settings › Sessions.",
+                      "Sessions appear here once a machine collects them. An admin chooses what each machine collects in Settings › Sessions.",
                     ),
                 )),
         more._tag !== "End" &&

@@ -6,6 +6,7 @@ import { Ellipsis, FolderInput, Trash2 } from "lucide";
 
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient, type ClientError } from "#/rpc/OwnerClient.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -266,8 +267,16 @@ export const SessionOptions = Html.component({
       const facts = [
         ...(folder === null ? [] : [{ label: "Folder", value: folder }]),
         { label: "FleetFrog session ID", value: id },
-        ...(tool === "claude-code"
-          ? [{ label: "Claude Code session ID", value: nativeSession }]
+        ...(nativeSession !== String(id)
+          ? [
+              {
+                label:
+                  tool === "deepseek"
+                    ? `${agentNames[tool]} recording key`
+                    : `${agentNames[tool]} session ID`,
+                value: nativeSession,
+              },
+            ]
           : []),
       ];
 

@@ -477,7 +477,7 @@ export const SessionReader = Html.component({
         duration === null || duration < 1000 ? null : formatDuration(duration),
         plural(prompts.length, "prompt"),
         tokens === null
-          ? null
+          ? "Token count unknown"
           : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
         cost === null ? null : describeCost(cost, { withSubagents: subagents > 0 }),
         matchedProject === null || matchedProject === session.project

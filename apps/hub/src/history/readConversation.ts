@@ -113,13 +113,12 @@ export const readOutline = Effect.fnUntraced(function* (
   );
 
   const usage = yield* sessionUsage(owner, session);
-  const counted = usage.unresolved === 0;
   const cost = yield* sessionCost(reader, session);
 
   return {
     session: { ...header, ...about },
-    tokens: usage.reported ? { known: totalTokens(usage), complete: counted } : null,
-    cost: cost && { ...cost, complete: cost.complete && counted },
+    tokens: usage.reported ? { known: totalTokens(usage), complete: usage.unresolved === 0 } : null,
+    cost,
     prompts: prompts.flatMap(({ ordinal, body }) => {
       const text = promptExcerpt(body);
 

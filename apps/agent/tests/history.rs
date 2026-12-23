@@ -942,3 +942,162 @@ async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
     );
     assert!(events[8]["last"].get("cacheWrite").is_none());
 }
+
+#[tokio::test]
+async fn deepseek_uploads_only_the_childs_own_work_across_compressed_frames() {
+    use ruzstd::encoding::{CompressionLevel, compress};
+
+    let mut world = World::new().await;
+    world.collect(&["deepseek"]);
+    let folder = format!(".dsh/sessions/--orchard--/{ONE}");
+    let header = json!({"type":"session","version":4,"id":ONE,"parentSession":TWO,"origin":"subagent","isSeeded":true,"cwd":"/orchard"});
+    let mut frames = Vec::new();
+    let seed = format!(
+        "{header}\n{}\n{}\n",
+        json!({"type":"assistant/message","seq":0,"data":{"message":{"id":"old"},"usage":{"inputTokens":3,"outputTokens":5}}}),
+        json!({"type":"session/end-seed","seq":1,"data":{"inherited":true}})
+    );
+    compress(seed.as_bytes(), &mut frames, CompressionLevel::Fastest);
+    let added = format!(
+        "{}\n",
+        json!({"type":"user/message","seq":2,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Count pears"}]}})
+    );
+    compress(added.as_bytes(), &mut frames, CompressionLevel::Fastest);
+    world.write(&format!("{folder}/session.v4.jsonl.zstd"), frames, 10);
+    let parent = format!(".dsh/sessions/--orchard--/{TWO}/session.v4.jsonl");
+    world.write(
+        &parent,
+        format!(
+            "{}\n",
+            json!({"type":"session","version":4,"id":TWO,"isSeeded":false})
+        ),
+        30,
+    );
+    world.start();
+    let id = key("deepseek", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let stored = world.stored(&id);
+    assert_eq!(stored.origin["parent"], TWO);
+    let events = stored.events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(bodies(&events), ["/orchard", "Count pears"]);
+    world
+        .until("only the child has content", |state| {
+            state.counts == json!([{"tool":"deepseek","found":1,"collected":1}])
+        })
+        .await;
+
+    let parent_id = key("deepseek", TWO, None);
+    assert!(!world.state().stored.contains_key(&parent_id));
+    append(&world, &parent, &added);
+    world.check_again();
+    world
+        .until_collected(std::slice::from_ref(&parent_id))
+        .await;
+    assert_eq!(world.stored(&parent_id).events()[1]["body"], "Count pears");
+}
+
+#[tokio::test]
+async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results() {
+    let mut world = World::new().await;
+    world.collect(&["deepseek"]);
+    let lines = [
+        json!({"type":"session","version":4,"id":ONE}),
+        json!({"type":"user/message","data":{"source":{"kind":"runtime-context"},"content":"Setup"}}),
+        json!({"type":"user/message","data":{"source":{"kind":"user"},"content":"Read the file"}}),
+        json!({"type":"assistant/message","data":{"message":{"id":"a","content":[
+            {"type":"text","text":"password:"},{"type":"text","text":"invented-marker"}
+        ]}}}),
+        json!({"type":"assistant/message","data":{"message":{"id":"b","content":[
+            {"type":"text","text":"Authorization: Bearer "},{"type":"text","text":"invented-marker"}
+        ]}}}),
+        json!({"type":"tool/call","data":{"name":"read","callId":"call_ab|fc_cd","arguments":"fruit.txt"}}),
+        json!({"type":"tool/result","data":{"message":{"toolCallId":"call_ab|fc_cd","content":[
+            {"type":"text","text":"First\nAuthorization: Bearer "},{"type":"text","text":"invented-marker"}
+        ]}}}),
+        json!({"type":"tool/result","surfaceOp":{"op":"replace","startSeq":3,"endSeq":3},"data":{"message":{"toolCallId":"call_ab|fc_cd","content":"Shorter"}}}),
+    ];
+    world.write(
+        &format!(".dsh/sessions/orchard/{ONE}/session.v4.jsonl"),
+        lines.map(|row| format!("{row}\n")).concat(),
+        10,
+    );
+    world.start();
+    let id = key("deepseek", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let stored = world.stored(&id);
+    let events = stored.events();
+    assert_eq!(
+        bodies(&events),
+        [
+            "",
+            "Read the file",
+            "[redacted]",
+            "[redacted]",
+            "fruit.txt",
+            "First\n[redacted]"
+        ]
+    );
+    let call = events.iter().find(|event| event["kind"] == "call").unwrap();
+    let result = events
+        .iter()
+        .find(|event| event["kind"] == "result")
+        .unwrap();
+    let id = call["call"].as_str().unwrap();
+    assert!(!id.contains('|'));
+    assert_eq!(result["call"], id);
+}
+
+#[tokio::test]
+async fn deepseek_distinguishes_headless_ids_and_links_an_sdk_fork_without_replaying_its_seed() {
+    let mut world = World::new().await;
+    world.collect(&["deepseek"]);
+    let parent = format!("session-{ONE}");
+    let prompt = json!({"type":"user/message","seq":0,"data":{"source":{"kind":"user"},"content":"Select fruit"}});
+    let upper = FIXTURE_ID.to_ascii_uppercase();
+    for (project, id) in [
+        ("orchard", ONE),
+        ("orchard", &parent),
+        ("orchard", FIXTURE_ID),
+        ("mill", &upper),
+    ] {
+        let header = json!({"type":"session","version":4,"id":id});
+        world.write(
+            &format!(".dsh/sessions/{project}/{id}/session.v4.jsonl"),
+            format!("{header}\n{prompt}\n"),
+            10,
+        );
+    }
+    let fork = [
+        json!({"type":"session","version":4,"id":"Orchard/🥭","parentSession":parent,"origin":"side","isSeeded":true}),
+        prompt,
+        json!({"type":"assistant/message","seq":1,"data":{"message":{"id":"inherited"},"usage":{"inputTokens":10,"outputTokens":5}}}),
+        json!({"type":"session/end-seed","seq":2,"data":{"inherited":true}}),
+        json!({"type":"user/message","seq":3,"data":{"source":{"kind":"user"},"content":"Select pears"}}),
+        json!({"type":"assistant/attempt","seq":4,"data":{"stream":[{"type":"chunk","chunk":{"type":"usage","usage":{"inputTokens":3,"outputTokens":2}}}]}}),
+    ];
+    world.write(
+        ".dsh/sessions/orchard/Orchard~002F~D83E~DD6D/session.v4.jsonl",
+        fork.map(|row| format!("{row}\n")).concat(),
+        10,
+    );
+    world.start();
+    let prefixed = "3ad25757-db64-83a4-993b-3e4230516aef";
+    let child = key("deepseek", "abc86d59-c2c9-878a-bd32-db2f5fea5e80", None);
+    world
+        .until_collected(&[
+            key("deepseek", ONE, None),
+            key("deepseek", prefixed, None),
+            key("deepseek", FIXTURE_ID, None),
+            key("deepseek", "1bdb3a4b-857b-8d78-8e63-f30caf06be2a", None),
+            child.clone(),
+        ])
+        .await;
+    let saved = world.stored(&child);
+    assert_eq!(saved.origin["forkedFrom"], prefixed);
+    assert!(saved.origin["parent"].is_null());
+    let events = saved.events();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[1]["body"], "Select pears");
+    assert_eq!(events[2]["response"]["uncached"], 3);
+}

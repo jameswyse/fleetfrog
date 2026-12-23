@@ -20,6 +20,7 @@ import {
   heartbeatSeconds,
   heartbeatTimeoutSeconds,
 } from "@fleetfrog/protocol/agent/rpcs";
+import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -48,7 +49,14 @@ interface Session extends OnlineAgent {
   configuration: Configuration | null;
 }
 
-function sendConfiguration(session: Session, next: Configuration) {
+function sendConfiguration(session: Session, configuration: Configuration) {
+  const supported = supportedHistoryTools(session.capabilities);
+
+  const next = {
+    ...configuration,
+    collectSessions: configuration.collectSessions.filter((tool) => supported.includes(tool)),
+  };
+
   if (session.configuration !== null && sameConfiguration(session.configuration, next)) {
     return;
   }
