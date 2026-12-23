@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -46,7 +46,7 @@ const open = Effect.fnUntraced(function* (
   return { hub, play };
 });
 
-const changes = (requests: ReadonlyArray<{ readonly tag: string }>) =>
+const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payload: unknown }>) =>
   requests.filter(({ tag }) => tag !== "ListGrants");
 
 const button = (name: string) => HtmlLocator.role("button", { name });
@@ -199,11 +199,103 @@ test(
 );
 
 test(
-  "a project without problems shows nothing",
+  "a project without problems says so",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* open([]);
-      assert(!play.root.query(heading));
+      assert(play.root.query(heading));
+      assert(play.root.query(Locator.text("No open problems.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the first problem can be added, and needs a workaround",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, play } = yield* open([]);
+      const workaround = HtmlLocator.role("textbox", { name: "Workaround" });
+      yield* play.click(button("Add problem"));
+      yield* play.type(HtmlLocator.role("textbox", { name: "What goes wrong" }), "The seed fails");
+      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
+      yield* play.expect(workaround).toBeFocused();
+      assert.deepEqual(changes(hub.requests), []);
+      yield* play.type(workaround, "Start the database first");
+      yield* play.keydown(workaround, "Enter", { ctrl: true });
+      yield* TestHost.settle;
+      assert.match(changes(hub.requests), [
+        { payload: { title: "The seed fails", workaround: "Start the database first" } },
+      ]);
+      yield* play.expect(rows).toHaveText(/The seed fails.*You/su);
+      yield* play.expect(button("Add problem")).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a problem changed meanwhile isn't overwritten until you've seen it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const seed = problem("The seed script fails");
+      const { hub, play } = yield* open([seed]);
+      const workaround = HtmlLocator.role("textbox", { name: "Workaround" });
+      yield* play.click(button("Edit The seed script fails"));
+      yield* play.type(
+        HtmlLocator.role("textbox", { name: "What goes wrong" }),
+        "The seed script needs a database",
+      );
+      yield* play.type(workaround, "Start the database first");
+      hub.problems.splice(0, 1, { ...seed, workaround: "Wait a minute" });
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.deepEqual(changes(hub.requests), []);
+      yield* play.expect(workaround).toHaveValue("Start the database first");
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/Wait a minute/u);
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.match(changes(hub.requests), [
+        {
+          payload: {
+            problem: seed.problemId,
+            title: "The seed script needs a database",
+            workaround: "Start the database first",
+          },
+        },
+      ]);
+      yield* play.expect(list).toHaveText(/needs a database.*Start the database first/su);
+      yield* play.expect(button("Edit The seed script needs a database")).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a problem you add stays below the five reported most, whatever you edit next",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* open(
+        Array.from({ length: 6 }, (_, index) => problem(`Known problem ${index}`, { reports: 2 })),
+      );
+
+      assert.equal(play.root.all(rows).length, 5);
+      yield* play.click(button("Add problem"));
+      yield* play.type(HtmlLocator.role("textbox", { name: "What goes wrong" }), "The seed fails");
+      yield* play.type(HtmlLocator.role("textbox", { name: "Workaround" }), "Run it twice");
+      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
+      yield* TestHost.settle;
+      assert.equal(play.root.all(rows).length, 6);
+      yield* play.expect(list).toHaveText(/Known problem 4.*The seed fails/su);
+      yield* play.click(button("Show all"));
+      assert.equal(play.root.all(rows).length, 7);
+      yield* play.click(button("Show fewer"));
+
+      for (const title of ["The seed fails", "Known problem 0"]) {
+        yield* play.click(button(`Edit ${title}`));
+        yield* play.type(HtmlLocator.role("textbox", { name: "Workaround" }), "Start it first");
+        yield* play.click(button("Save"));
+        yield* TestHost.settle;
+        yield* play.expect(button(`Edit ${title}`)).toBeFocused();
+        yield* play.expect(list).toHaveText(/The seed fails/u);
+      }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

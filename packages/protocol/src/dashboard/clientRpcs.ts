@@ -365,6 +365,7 @@ export const HistoryRpcs = RpcGroup.make(
   }),
   Rpc.make("PlanLimits", { payload: {}, success: Schema.Array(PlanLimits) }),
   Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),
+  Rpc.make("RefreshLimits", { payload: {} }),
 )
   .annotateRpcs(RequestTrace, "history")
   .middleware(ClientAuthentication);

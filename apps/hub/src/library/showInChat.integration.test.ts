@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { DateTime, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -85,8 +87,16 @@ test(
       assert.deepEqual(page._meta, {
         ui: { csp: { resourceDomains: [url], connectDomains: [url] }, prefersBorder: true },
       });
-      assert.contains(page.text, `script-src ${url}/chat/ ${url}/assets/"`);
-      assert.contains(page.text, `src="${url}/chat/viewer.js"`);
+      const [, policy] = /Content-Security-Policy"\s+content="([^"]+)"/u.exec(page.text) ?? [];
+      const scripts = [...page.text.matchAll(/<script\b[^>]*>([^]*?)<\/script\b[^>]*>/giu)];
+      assert.equal(scripts.length, 1);
+
+      const hash = createHash("sha256")
+        .update(scripts[0]?.[1] ?? "")
+        .digest("base64");
+
+      assert.equal(policy, `script-src 'sha256-${hash}' ${url}/chat/ ${url}/assets/`);
+      assert.contains(page.text, `data-viewer="${url}/chat/viewer.js"`);
       assert.notContains(page.text, item);
     }),
   ),

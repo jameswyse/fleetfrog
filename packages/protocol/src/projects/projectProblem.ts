@@ -4,8 +4,10 @@ import { Count } from "../domain/count.ts";
 import { Id } from "./projectFields.ts";
 import { RecordSource, recordText } from "./projectRecord.ts";
 
-const title = recordText(240);
-const workaround = recordText(1000);
+export const problemLimits = { title: 240, workaround: 1000 } as const;
+
+const title = recordText(problemLimits.title);
+const workaround = recordText(problemLimits.workaround);
 const cost = recordText(160);
 const note = recordText(500);
 const ClosedAs = Schema.Literals(["fixed", "dismissed"]);
@@ -20,12 +22,9 @@ export const ProblemReport = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (report) =>
-      report.problem === undefined
-        ? report.title !== undefined && report.workaround !== undefined
-        : report.title === undefined,
-    {
-      expected: "title and workaround for a new problem, or problem without title for a known one",
-    },
+      report.problem !== undefined ||
+      (report.title !== undefined && report.workaround !== undefined),
+    { expected: "title and workaround for a new problem, or problem for a known one" },
   ),
 );
 export type ProblemReport = typeof ProblemReport.Type;

@@ -19,19 +19,30 @@ A record belongs to one project and is one of four kinds.
 | Problem  | The print script fails unless the spool is loaded | It's fixed or not worth fixing  |
 | Question | Does the seal survive a day at 60 °C?             | A decision or result answers it |
 
-Each has a title, an optional explanation, the time, and who recorded it. Records are never edited. A new one names the record it replaces or answers, and the old one stays in the project's history with its reason.
+Each has a title, an optional explanation, the time, and who recorded it. Records are never edited in place. A new one names the record it replaces or answers, and the old one stays in the project's history with its reason.
 
 A result also shows the strongest evidence behind it, and the three levels never blur together:
 
 - **Claimed.** An agent said so.
 - **Checked.** The record points to a command in a collected session, and FleetFrog shows that command and its output.
-- **Confirmed.** You pressed Confirm in the dashboard. No client can do this, whatever its access.
+- **Confirmed.** You pressed Confirm in the dashboard, or wrote the result there yourself. No client can do this, whatever its access.
+
+## Adding and changing records yourself
+
+You can also add decisions, results and problems on the project page, and change what any of them says. Each one you write is marked as yours, and agents' records still name their client or session.
+
+- **Changing a decision or result** saves a new record that replaces the old one. The page calls the old ones earlier versions and opens them under the record they led to.
+- **A result you save is confirmed**, because you wrote it. When you change one an agent claimed, the button says "Save and confirm". If you change nothing, that button confirms the agent's own record.
+- **A link to a Library version in the trash** stays with the result when you change it, although the page can't show it until you restore the version.
+- **If someone else changes the same record first**, the form keeps what you typed, shows what the record says now and lets you save again to replace it.
 
 ## Problems
 
 Agents often hit something broken in a project, work around it and move on without saying so. The next agent then loses the same time. A problem is something in the project itself that the next agent would hit too, such as a broken script, a misleading guide, a flaky test or a missing step. It isn't the agent's own mistake, and it never holds secrets or private data.
 
 A report says what went wrong, how the agent got around it and, in a few words, what it cost. An agent that hits a known problem adds a report to it instead of making another, and can give a better workaround, which replaces the last one shown. The project page lists the most reported problems first.
+
+You can reword a problem or its workaround in the dashboard. That isn't a report, so the count, who reported it last and whether it's closed all stay the same, and agents read the new wording. If an agent sends a better workaround later, it replaces yours. Agents can't change what a problem is called.
 
 Each report is a record of its own, in the same series as the first. FleetFrog counts the reports instead of keeping a total, so two agents reporting at once both count and a retry adds nothing. Each report can also link to its own session. Closing a problem adds a record to the series too.
 
@@ -62,6 +73,7 @@ A fork can upload its parent's replies before the parent catches up. FleetFrog o
 | Record or replace                    | Yes                  | Yes                  | No                        |
 | Confirm a result                     | Yes                  | No                   | No                        |
 | Report a problem or mark it as fixed | Yes                  | Yes                  | No                        |
+| Reword a problem                     | Yes                  | No                   | No                        |
 | Mark a problem as not worth fixing   | Yes                  | No                   | No                        |
 | Delete a record, or undo a closing   | Yes                  | No                   | No                        |
 
@@ -76,7 +88,7 @@ A client limited to some projects sees only their records. A link to a session f
 ## First step
 
 1. Add `record` to the command line and MCP tools, for decisions and results. Return the ones in force from `locate`, which agents already call first.
-2. Show them at the top of the project page, with Confirm, and the replaced ones behind "Show earlier".
+2. Show them at the top of the project page, with Confirm, and the replaced ones as earlier versions of the record that replaced them.
 3. Link each record to its session once the session is collected.
 
 Questions, the check evidence and marks in the session reader come after a trial shows that agents record useful things.
@@ -84,6 +96,6 @@ Questions, the check evidence and marks in the session reader come after a trial
 ## Decided
 
 1. **Agents record without asking you**, for any client that can edit the project. Asking each time defeats the purpose, and you can delete a bad record.
-2. **You confirm only results.** A decision is in force until another replaces it, so confirming it adds nothing.
+2. **You confirm only results.** One you write yourself is confirmed when you save it. A decision is in force until another replaces it, so confirming it adds nothing.
 3. **Agents can mark a problem as fixed** with a short note, because a repeat reopens it and the history stays. Only you can say it isn't worth fixing.
-4. **"Where it stands" is the heading on the project page.** It holds decisions and results now, and questions later. Problems have their own list below it, and a project without any shows nothing.
+4. **"Where it stands" is the heading on the project page.** It holds decisions and results now, and questions later. Problems have their own list below it. Both always show, so you can add the first one.
