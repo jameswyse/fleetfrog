@@ -47,7 +47,15 @@ test(
       });
 
       yield* scan("personal");
-      const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [project] };
+
+      const issue = {
+        _tag: "IssueGrant",
+        id: randomUUID(),
+        label: "Work",
+        access: "read",
+        projects: [project],
+      };
+
       const result = yield* rpc(owner, issue);
       assert.equal(result.outcome, "Success");
       assert.equal(result.headers.get("cache-control"), "no-store");
@@ -173,9 +181,10 @@ test(
       yield* execute(editor.client, create);
 
       const issue = {
-        _tag: "IssueReader",
+        _tag: "IssueGrant",
         id: randomUUID(),
         label: "Gardener",
+        access: "read",
         projects: [projectId],
       };
 
@@ -190,13 +199,13 @@ test(
         { ...issue, projects: [projectId, projectId] },
         { ...issue, projects: [projectId.toUpperCase()] },
         { ...issue, label: "   " },
-        { ...issue, access: "edit" },
+        { ...issue, access: undefined },
         { ...issue, historyRead: true },
-        { _tag: "IssueGrant", access: "read", projects: [] },
       ]) {
         assert.equal((yield* send(invalid)).outcome, "Defect");
       }
 
+      assert.equal((yield* send({ ...issue, access: "edit" })).outcome, "InvalidSelection");
       assert.equal((yield* rpc(other, issue)).outcome, "Denied");
       assert.equal((yield* rpc(owner, issue, randomUUID())).outcome, "Denied");
 
@@ -235,7 +244,7 @@ test(
         {
           id: editor.id,
           access: "edit",
-          label: null,
+          label: "Test client",
           projects: "all",
           historyRead: false,
           revision: 1,
@@ -318,6 +327,41 @@ test(
 );
 
 test(
+  "a client an earlier version stored without a name can be named or revoked",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant, rpc, sql } = yield* installation;
+      const owner = yield* signIn("owner");
+      const named = yield* grant(owner, "edit");
+      const revoked = yield* grant(owner, "read");
+      yield* sql`update project_grants set label=null`;
+
+      const update = {
+        _tag: "Update",
+        id: named.id,
+        revision: 1,
+        label: "Laptop",
+        projects: "all",
+        historyRead: false,
+      };
+
+      assert.equal((yield* rpc(owner, update)).outcome, "Success");
+      const revoke = { _tag: "Revoke", id: revoked.id, revision: 1 };
+      assert.equal((yield* rpc(owner, revoke)).outcome, "Success");
+
+      const entries = yield* recordedEntries(sql, ["Clients"]);
+      assert.deepEqual(
+        entries.slice(-2).map(({ event, detail }) => [event._tag, detail]),
+        [
+          ["ClientChanged", { name: "Laptop" }],
+          ["ClientRevoked", {}],
+        ],
+      );
+    }),
+  ),
+);
+
+test(
   "a reader can retain a deleted project's history but cannot add it back",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -339,8 +383,9 @@ test(
       }
 
       const issue = {
-        _tag: "IssueReader",
+        _tag: "IssueGrant",
         id: randomUUID(),
+        access: "read",
         projects: [current, deleted],
         label: "Client",
       };
@@ -357,9 +402,10 @@ test(
       );
 
       const update = {
-        ...issue,
         _tag: "Update",
+        id: issue.id,
         label: "Renamed",
+        projects: issue.projects,
         revision: 1,
         historyRead: false,
       };

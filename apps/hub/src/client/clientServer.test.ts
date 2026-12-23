@@ -38,6 +38,14 @@ import {
   machineInstallation,
 } from "./testInstallation.ts";
 
+const issueEditor = {
+  _tag: "IssueGrant",
+  id: randomUUID(),
+  label: "Editor",
+  access: "edit",
+  projects: "all",
+};
+
 test(
   "a stale browser cannot read or save using another owner's cookie",
   liveEffect(() =>
@@ -57,10 +65,7 @@ test(
         assert.equal((yield* rpc(cookie, body, expected)).outcome, "Denied");
       }
 
-      assert.equal(
-        (yield* rpc(cookie, { _tag: "IssueGrant", access: "edit" }, expected)).outcome,
-        "Denied",
-      );
+      assert.equal((yield* rpc(cookie, issueEditor, expected)).outcome, "Denied");
 
       for (const read of [
         { _tag: "Sessions" },
@@ -106,7 +111,7 @@ test(
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
           yield* sql`alter table project_installation rename to offline_installation`;
-          const write = yield* rpc(cookie, { _tag: "IssueGrant", access: "edit" });
+          const write = yield* rpc(cookie, issueEditor);
           assert.equal(write.outcome, "StorageUnavailable");
           assert(logs.join("").includes("SqlError"));
           assert.equal((yield* rpc(cookie, { _tag: "ReadProjects" })).outcome, "Success");
@@ -136,10 +141,7 @@ test(
       const cookie = yield* signIn("owner");
 
       const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
-        overlapWrites(
-          sql`delete from dashboard_sessions`,
-          rpc(cookie, { _tag: "IssueGrant", access: "edit" }),
-        ),
+        overlapWrites(sql`delete from dashboard_sessions`, rpc(cookie, issueEditor)),
       ).pipe(Effect.provide(database));
 
       assert.equal(reply.outcome, "Denied");
@@ -157,7 +159,7 @@ test(
       const [, reply] = yield* SqlClient.SqlClient.use((sql) =>
         overlapWrites(
           sql`lock table settings, users in share row exclusive mode`,
-          rpc(cookie, { _tag: "IssueGrant", access: "edit" }),
+          rpc(cookie, issueEditor),
           sql`delete from dashboard_sessions`,
         ),
       ).pipe(Effect.provide(database));
@@ -176,10 +178,7 @@ test(
       const cookie = yield* signIn("owner");
       const { id } = yield* grant(cookie, "read");
       yield* grant(yield* signIn("other"), "edit");
-      assert.equal(
-        (yield* rpc(cookie, { _tag: "IssueGrant", access: "edit", revoke: id })).outcome,
-        "Defect",
-      );
+      assert.equal((yield* rpc(cookie, { ...issueEditor, revoke: id })).outcome, "Defect");
       assert.equal(
         (yield* rpc(cookie, { _tag: "Revoke", revision: 1, id: id.toUpperCase() })).outcome,
         "Defect",
@@ -190,7 +189,7 @@ test(
           id,
           access: "read",
           historyRead: false,
-          label: null,
+          label: "Test client",
           revision: 1,
           projects: "all",
           signedIn: null,
@@ -640,7 +639,15 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { rpc, signIn, first, create, projectId, duringDelete } = yield* projectRace;
-      const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [projectId] };
+
+      const issue = {
+        _tag: "IssueGrant",
+        id: randomUUID(),
+        label: "Work",
+        access: "read",
+        projects: [projectId],
+      };
+
       const other = yield* signIn("other");
       assert.equal(
         (yield* rpc(first, { ...issue, projects: [projectId, randomUUID()] })).outcome,
@@ -709,15 +716,24 @@ test(
       const projectId = randomUUID();
       const create = { _tag: "Create", name: "Orchard", projectId, commandId: randomUUID() };
       assert.equal((yield* rpc(owner, create)).outcome, "Success");
-      const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [projectId] };
+
+      const issue = {
+        _tag: "IssueGrant",
+        id: randomUUID(),
+        label: "Work",
+        access: "read",
+        projects: [projectId],
+      };
+
       const retained = { ...issue, id: randomUUID() };
       assert.equal((yield* rpc(owner, retained)).outcome, "Success");
       offline = true;
       assert.equal(
         (yield* rpc(owner, {
-          ...retained,
           _tag: "Update",
+          id: retained.id,
           label: "Renamed",
+          projects: retained.projects,
           historyRead: false,
           revision: 1,
         })).outcome,
@@ -776,7 +792,8 @@ test(
       });
       assert.equal(
         (yield* rpc(cookie, {
-          _tag: "IssueReader",
+          _tag: "IssueGrant",
+          access: "read",
           id: randomUUID(),
           label: "Work",
           projects: [projectId],

@@ -82,9 +82,10 @@ test("a new token needs a name and an explicit selection, and only shows on requ
       SaveAccess.make({
         owner,
         change: Redacted.make({
-          _tag: "IssueReader",
+          _tag: "IssueGrant",
           id: grant.id,
           label: "Workshop",
+          access: "read",
           projects: [project],
         }),
       }),
@@ -223,9 +224,10 @@ test("a second click while creating cannot issue another token and a lost reply 
       SaveAccess.make({
         owner,
         change: Redacted.make({
-          _tag: "IssueReader",
+          _tag: "IssueGrant",
           id: grant.id,
           label: "Office",
+          access: "read",
           projects: "all",
         }),
       }),

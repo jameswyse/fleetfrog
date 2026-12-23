@@ -207,12 +207,7 @@ test(
       const other = randomUUID();
       yield* create(other);
 
-      const { client } = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: randomUUID(),
-        label: "Selected",
-        projects: [project],
-      });
+      const { client } = yield* grant(owner, "read", [project]);
 
       const saved = yield* editor.client("Record", result(project));
       yield* editor.client("Record", result(other));

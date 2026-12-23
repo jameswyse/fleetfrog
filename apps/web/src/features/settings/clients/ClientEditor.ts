@@ -75,7 +75,7 @@ export class SaveAccess extends Command.Service<SaveAccess>()("ClientEditor/save
 
           return api
             .write(owner, ({ request }): Effect.Effect<typeof ClientMessage.Type, ClientError> => {
-              if (input._tag === "IssueReader") {
+              if (input._tag === "IssueGrant") {
                 const { _tag, ...payload } = input;
 
                 return request((client) => client(_tag, payload)).pipe(
@@ -385,7 +385,7 @@ export const ClientEditor = Html.component({
 
         const change: GrantChange =
           task._tag === "Connect"
-            ? { _tag: "IssueReader", id: task.id, label, projects }
+            ? { _tag: "IssueGrant", id: task.id, label, access: "read", projects }
             : {
                 _tag: "Update",
                 label,

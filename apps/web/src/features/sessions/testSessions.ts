@@ -483,8 +483,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ListGrants: answer("ListGrants", () => Effect.sync(() => [...grants])),
       ReviewSignIn: unexpected,
       ApproveSignIn: unexpected,
-      IssueGrant: unexpected,
-      IssueReader: answer("IssueReader", unexpected),
+      IssueGrant: answer("IssueGrant", unexpected),
       Update: unexpected,
       Revoke: unexpected,
       Usage: answer("Usage", () =>

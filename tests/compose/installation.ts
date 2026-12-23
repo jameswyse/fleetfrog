@@ -86,6 +86,8 @@ ${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}`,
   };
 }
 
+export const publishedComposeFile = fileURLToPath(new URL("../../compose.yaml", import.meta.url));
+
 export async function temporaryInstallations() {
   const prefix = `fleetfrog-test-${process.pid}`;
   const directory = mkdtempSync(path.join(tmpdir(), `${prefix}-`));
@@ -114,7 +116,7 @@ export async function temporaryInstallations() {
     name: string,
     image: string,
     {
-      composeFile = fileURLToPath(new URL("../../compose.yaml", import.meta.url)),
+      composeFile = publishedComposeFile,
       bundle,
     }: { readonly composeFile?: string; readonly bundle?: BundleFile } = {},
   ) {

@@ -84,6 +84,8 @@ set local tcp_keepalives_idle = 10;
 set local tcp_keepalives_interval = 10;
 set local tcp_user_timeout = '30s';
 set local client_min_messages = warning;
+set local maintenance_work_mem = '256MB';
+set local max_parallel_maintenance_workers = 4;
 drop schema if exists hub, runner cascade;
 create extension if not exists pg_trgm with schema public;`;
 
