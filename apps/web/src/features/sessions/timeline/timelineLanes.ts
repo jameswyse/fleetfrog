@@ -29,24 +29,6 @@ export function timeAxis<M>(h: Html.H<M>, ticks: ReadonlyArray<AxisTick>, length
     );
 }
 
-function bar<M>(h: Html.H<M>, { start, end }: Span, length: number, color: string) {
-  if (start === null) {
-    return null;
-  }
-
-  const width = Math.max(narrowestBar, ((end ?? start) - start) / length);
-
-  return h.rect
-    .key(String(start))
-    .attrs({
-      x: percentage(Math.min(start / length, 1 - width)),
-      y: "5",
-      width: percentage(width),
-      height: "10",
-    })
-    .class("stroke-2 [stroke-linejoin:round] " + color);
-}
-
 export function lane<M>(
   h: Html.H<M>,
   spans: ReadonlyArray<Span>,
@@ -60,6 +42,23 @@ export function lane<M>(
         .key("line")
         .attrs({ x1: "0", x2: "100%", y1: "10", y2: "10" })
         .class("stroke-line stroke-1"),
-      length !== null && spans.map((span) => bar(h, span, length, color)),
+      length !== null &&
+        spans.map(({ start, end }, index) => {
+          if (start === null) {
+            return null;
+          }
+
+          const width = Math.max(narrowestBar, ((end ?? start) - start) / length);
+
+          return h.rect
+            .key(String(index))
+            .attrs({
+              x: percentage(Math.min(start / length, 1 - width)),
+              y: "5",
+              width: percentage(width),
+              height: "10",
+            })
+            .class("stroke-2 [stroke-linejoin:round] " + color);
+        }),
     );
 }

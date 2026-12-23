@@ -1,6 +1,6 @@
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 
-import { compactNumber, describeCost, money } from "../../usage/usageLabels.ts";
+import { compactNumber, describeCost, leastMoney, money } from "../../usage/usageLabels.ts";
 
 import type { PromptTotals, ReplyStep } from "@fleetfrog/protocol/domain/history";
 
@@ -79,7 +79,11 @@ export function briefCost(cost: ReplyStep["cost"]) {
     return "Unknown";
   }
 
-  return cost === "elsewhere" ? "Elsewhere" : money(cost.known) + (cost.complete ? "" : "+");
+  if (cost === "elsewhere") {
+    return "Elsewhere";
+  }
+
+  return cost.complete ? money(cost.known) : `${leastMoney(cost.known)}+`;
 }
 
 export function shortCost({ item }: TimelineRow) {

@@ -26,10 +26,11 @@ const session = (
   cost: null,
 });
 
-const prompt = (from: number | null, length: number | null): PromptTotals[number] => ({
-  ordinal: from ?? 0,
-  startedAt: from === null ? null : time(from),
-  duration: length === null ? null : length * 60_000,
+const prompt = (from: number, length: number | null): PromptTotals[number] => ({
+  ordinal: from,
+  startedAt: time(from),
+  duration: 60 * 60_000,
+  ownDuration: length === null ? null : length * 60_000,
   cost: null,
 });
 
@@ -71,7 +72,7 @@ describe("sessions beneath the one that started them", () => {
 
   test("show the starting session's work only while they ran", () => {
     const started = [session(1, 10, 30), session(2, 60, 70)];
-    const prompts = [prompt(0, 15), prompt(20, 5), prompt(28, 20)];
+    const prompts = [prompt(0, 15), prompt(20, 5), prompt(26, 0), prompt(28, 20)];
 
     const work = (known: PromptTotals) =>
       sessionGroups(started, known).map((group) =>
@@ -83,17 +84,20 @@ describe("sessions beneath the one that started them", () => {
           : [],
       );
 
-    const first = [
-      [
-        [minutes(10), minutes(15)],
-        [minutes(20), minutes(25)],
-        [minutes(28), minutes(30)],
-      ],
-      12,
+    const bars = [
+      [minutes(10), minutes(15)],
+      [minutes(20), minutes(25)],
+      [minutes(28), minutes(30)],
     ];
 
-    assert.deepEqual(work(prompts), [first, [[], 0]]);
-    assert.deepEqual(work([...prompts, prompt(50, null)]), [first, [[], null]]);
+    assert.deepEqual(work(prompts), [
+      [bars, 12],
+      [[], 0],
+    ]);
+    assert.deepEqual(work([...prompts, prompt(50, null)]), [
+      [bars, null],
+      [[], null],
+    ]);
   });
 
   test("recorded at a single moment keep their place without a length", () => {

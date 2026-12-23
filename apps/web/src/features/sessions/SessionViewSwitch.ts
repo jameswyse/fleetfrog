@@ -1,3 +1,5 @@
+import { Schema } from "effect";
+
 import { AppRoute } from "#/app/routes.ts";
 
 import { ordinalOf } from "./timeline/timelineRows.ts";
@@ -7,7 +9,9 @@ import type { Html } from "effect/ui/html";
 type SessionRoute = Extract<AppRoute, { _tag: "Session" }>;
 type SessionPlace = SessionRoute["search"];
 
-export function viewOf({ search }: SessionRoute) {
+export const SessionView = Schema.Literals(["conversation", "timeline", "sessions"]);
+
+export function viewOf({ search }: SessionRoute): typeof SessionView.Type {
   return search.view ?? "conversation";
 }
 

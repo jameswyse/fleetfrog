@@ -132,8 +132,8 @@ The Sessions view of a session's page has a row for each session it started dire
 - A row's time runs from its start to its last activity, so it includes any wait between its prompts.
 - Some Codex subagents recorded the same time for every event. Their rows mark when they started and show their time as unknown, and so does the timeline of the session itself.
 - A subagent can begin with a copy of its parent's conversation, and the copied events keep their original times. Its row starts at the last response it shares with its parent, because its own work follows that one.
-- Rows share a scale until none of them has run for five minutes, then a new group starts. A session can start others over several days, and one scale for all of them would leave most bars too short to see.
-- The session's own row uses the start and duration of its prompts from `PromptTotals`, so it shows when the session was working.
+- Rows share a scale until no started session has run for five minutes, then a new group starts. A session can start others over several days, and one scale for all of them would leave most bars too short to see. The session's own work doesn't hold a group open, because a long prompt that starts many short sessions would have the same effect.
+- The session's own row shows when it was working, within each group. It uses `ownDuration` from `PromptTotals`, which ends at the prompt's last event in the session itself. `duration` also covers subagents that keep running after the session has replied.
 
 ### Estimating cost
 

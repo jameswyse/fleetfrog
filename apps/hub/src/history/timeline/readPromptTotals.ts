@@ -37,6 +37,10 @@ const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly 
   );
 });
 
+function timeTaken(from: number | null, until: number | null) {
+  return from === until ? null : offsetFrom(from, until);
+}
+
 export const readPromptTotals = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session }: HistoryRead["PromptTotals"],
@@ -45,10 +49,8 @@ export const readPromptTotals = Effect.fnUntraced(function* (
   const { prompts, runs, responses, reported, isSettled } = yield* placeFamily(reader, session);
   const activity = yield* readActivity(owner, runs);
 
-  const working = runsWithWork(
-    runs,
-    (run) => reported.has(run) || activity.get(run)?.worked === true,
-  );
+  const workedItself = (run: Run) => reported.has(run) || activity.get(run)?.worked === true;
+  const working = runsWithWork(runs, workedItself);
 
   const position = new Map(runs.map((run, index) => [run, index]));
   const counted = yield* responsesCountedHere(owner, responses);
@@ -69,12 +71,14 @@ export const readPromptTotals = Effect.fnUntraced(function* (
 
   return listed.map((prompt): PromptTotals[number] => {
     const total = totals.get(prompt);
-    const duration = offsetFrom(prompt.at, total?.end ?? null);
 
     return {
       ordinal: prompt.from,
       startedAt: formatTime(prompt.at),
-      duration: duration === 0 ? null : duration,
+      duration: timeTaken(prompt.at, total?.end ?? null),
+      ownDuration: workedItself(prompt)
+        ? timeTaken(prompt.at, activity.get(prompt)?.at ?? null)
+        : 0,
       cost: costOf(total),
     };
   });

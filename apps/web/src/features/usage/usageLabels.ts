@@ -76,13 +76,15 @@ export function shortMoney(cost: number) {
   return Math.abs(cost) >= 1000 ? wholeDollars.format(cost) : money(cost);
 }
 
+export function leastMoney(cost: number) {
+  return fullDollars.format(cost);
+}
+
 export function describeCost(
   { known, complete }: SessionCost,
   { withSubagents }: { readonly withSubagents: boolean },
 ) {
-  const cost = complete
-    ? `About ${dollars.format(known)}`
-    : `At least ${fullDollars.format(known)}`;
+  const cost = complete ? `About ${dollars.format(known)}` : `At least ${leastMoney(known)}`;
 
   return withSubagents ? `${cost} with subagents` : cost;
 }

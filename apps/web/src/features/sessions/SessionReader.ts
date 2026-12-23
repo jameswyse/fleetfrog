@@ -41,7 +41,7 @@ import {
 import { incompleteNote, projectLabel } from "./sessionRow.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
-import { SessionViewSwitch, viewOf } from "./SessionViewSwitch.ts";
+import { SessionView, SessionViewSwitch, viewOf } from "./SessionViewSwitch.ts";
 import { SessionTimeline } from "./timeline/SessionTimeline.ts";
 import { StartedTimeline } from "./timeline/StartedTimeline.ts";
 import { describePromptTotal } from "./timeline/timelineLabels.ts";
@@ -64,7 +64,7 @@ const Message = UiSchema.TaggedEnum({
   ReadOn: {},
   Loaded: { refused: Schema.Boolean },
   Opened: { at: Count, keepFocus: Schema.Boolean },
-  ChangedPlace: { view: Schema.Boolean },
+  ChangedPlace: { from: SessionView },
   RequestedMore: {},
   ToggledPrompts: {},
   Retried: {},
@@ -248,7 +248,7 @@ export const SessionReader = Html.component({
       route.search.at === previous.route.search.at &&
       route.search.view === previous.route.search.view
         ? undefined
-        : Message.ChangedPlace({ view: route.search.view !== previous.route.search.view }),
+        : Message.ChangedPlace({ from: viewOf(previous.route) }),
     update: {
       Outlined: ($, { _tag: _, ...latest }) => {
         const outline = loadedValue($.queries.outline);
@@ -307,24 +307,26 @@ export const SessionReader = Html.component({
           ? next.loadMore("conversation")
           : next.evolve({ locating: false });
       },
-      ChangedPlace: ($, { view }) => {
+      ChangedPlace: ($, { from }) => {
         const { route } = $.props;
         const { at } = route.search;
+        const view = viewOf(route);
+        const changedView = view !== from;
 
-        if (viewOf(route) !== "conversation") {
+        if (view !== "conversation") {
           const next = $.evolve({ locating: false });
-          const choseTab = view && !$.model.locating;
+          const chosePrompt = !changedView || (from === "sessions" && $.model.locating);
 
-          return choseTab || viewOf(route) === "sessions" ? next : next.run(focusPrompt);
+          return chosePrompt && view === "timeline" ? next.run(focusPrompt) : next;
         }
 
         if (at === undefined) {
           const shown = $.evolve({ start: 0, locating: false });
 
-          return view ? shown : shown.run(focusHeading);
+          return changedView ? shown : shown.run(focusHeading);
         }
 
-        const keepFocus = $.model.keepFocus && !view;
+        const keepFocus = $.model.keepFocus && !changedView;
 
         const conversation = settledValue($.queries.conversation);
         const place = loadedPlace(conversation, $.model.start, at);
@@ -687,6 +689,7 @@ export const SessionReader = Html.component({
             .attr("role", "status")
             .class("text-ink-muted empty:sr-only")
             .children(notice),
+          SessionViewSwitch(h, route, { started: session.started }),
           h.div
             .key("floating")
             .class(
@@ -710,7 +713,7 @@ export const SessionReader = Html.component({
                   .key("found")
                   .attrs({ role: "group", "aria-label": "Matches in this session" })
                   .class(
-                    "flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:pointer-events-auto max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:z-[1] md:-mx-8 md:-mt-5 md:mb-5 md:border-b lg:top-(--app-header-height)",
+                    "flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:pointer-events-auto max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:z-[1] md:-mx-8 md:mb-5 md:border-y lg:top-(--app-header-height)",
                   )
                   .children(
                     h.p
@@ -732,7 +735,6 @@ export const SessionReader = Html.component({
                     hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
                   ),
             ),
-          SessionViewSwitch(h, route, { started: session.started }),
           shown === "timeline" &&
             h.section
               .key("timeline")

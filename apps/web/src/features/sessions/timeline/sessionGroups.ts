@@ -47,10 +47,10 @@ function sessionPeriod({ startedAt, activeAt }: StartedSession): Period | null {
   return start === null || end === null ? null : { start, end: Math.max(start, end) };
 }
 
-function promptPeriod({ startedAt, duration }: PromptTotals[number]): Period | null {
+function promptPeriod({ startedAt, ownDuration }: PromptTotals[number]): Period | null {
   const start = timeOf(startedAt);
 
-  return start === null || duration === null ? null : { start, end: start + duration };
+  return start === null || ownDuration === null ? null : { start, end: start + ownDuration };
 }
 
 export function lengthOf({ start, end }: Period) {
@@ -97,7 +97,7 @@ export function sessionGroups(
   started: StartedTotals,
   prompts: PromptTotals,
 ): ReadonlyArray<SessionGroup> {
-  const periods = prompts.map(promptPeriod);
+  const periods = prompts.filter(({ ownDuration }) => ownDuration !== 0).map(promptPeriod);
   const everyPeriodKnown = periods.every((period) => period !== null);
 
   const sessions = started.map((session) => ({ session, period: sessionPeriod(session) }));
@@ -122,10 +122,7 @@ export function sessionGroups(
       sessions: gathered,
       mostAtOnce: countMostAtOnce(gathered),
       working,
-      worked:
-        lengthOf({ start, end }) !== null && (working.length > 0 || everyPeriodKnown)
-          ? covered(working)
-          : null,
+      worked: everyPeriodKnown && lengthOf({ start, end }) !== null ? covered(working) : null,
     };
   });
 

@@ -19,6 +19,16 @@ export const sessionName = Html.ref("Started session", "a");
 
 const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+const exactTimes = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+const listed = new Intl.ListFormat(undefined, { type: "conjunction" });
+
 const sessionRow = "relative min-h-9 border-b border-line py-1.5 last:border-b-0 ";
 const nameCell = "min-w-0 text-start font-normal @max-timeline:col-span-full";
 const numberCell = "text-end whitespace-nowrap tabular-nums ";
@@ -81,14 +91,12 @@ function laneCell<M>(
   periods: ReadonlyArray<Period>,
   color: string,
 ) {
-  const [first] = periods;
-  const last = periods.at(-1);
-  const when = first && last && dates.formatRange(first.start, last.end);
+  const when = listed.format(periods.map(({ start, end }) => exactTimes.formatRange(start, end)));
   const origin = group.kind === "dated" ? group.start : 0;
   const length = group.kind === "dated" ? lengthOf(group) : null;
 
-  return h.td.attrs({ role: "cell", title: when }).children(
-    when !== undefined && h.span.class("sr-only").children(when),
+  return h.td.attrs({ role: "cell", title: when || undefined }).children(
+    h.span.class("sr-only").children(when),
     lane(
       h,
       periods.map(({ start, end }) => ({ start: start - origin, end: end - origin })),

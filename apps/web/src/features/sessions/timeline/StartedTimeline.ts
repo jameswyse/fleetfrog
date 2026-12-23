@@ -6,6 +6,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 
@@ -94,7 +95,7 @@ export const StartedTimeline = Html.component({
           .key("note")
           .class("max-w-prose text-xs text-pretty text-ink-muted")
           .children(
-            "Each group has its own scale. A new one starts after 5 minutes with none of these sessions running. A session’s time includes any wait between its prompts, and this session’s bar shows only when it was working on one.",
+            "Each group has its own scale, and a new one starts after 5 minutes with no started session running. A started session’s time includes any wait between its prompts. This session’s row leaves out its work between groups, and its cost is at the top of the page.",
           ),
         isOutdated([h.queries.started]) &&
           h.p
@@ -110,7 +111,7 @@ export const StartedTimeline = Html.component({
         left > 0 &&
           Button(h, { onPress: Message.RequestedMore() })
             .key("more")
-            .children(`Show more, ${left.toLocaleString()} sessions left`),
+            .children(`Show more, ${plural(left, "session")} left`),
       );
     },
   })

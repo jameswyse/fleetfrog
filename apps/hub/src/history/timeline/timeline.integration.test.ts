@@ -475,12 +475,12 @@ test(
 
       assert(cost);
       assert.deepEqual(
-        totals.map(({ ordinal, startedAt, duration }) => [ordinal, startedAt, duration]),
+        totals.map(({ cost: _, ...total }) => total),
         [
-          [0, time("10:00:00"), 2000],
-          [3, time("10:01:00"), 390_000],
-          [7, time("10:05:00"), 60_000],
-          [10, time("10:09:00"), null],
+          { ordinal: 0, startedAt: time("10:00:00"), duration: 2000, ownDuration: 2000 },
+          { ordinal: 3, startedAt: time("10:01:00"), duration: 390_000, ownDuration: 6000 },
+          { ordinal: 7, startedAt: time("10:05:00"), duration: 60_000, ownDuration: 10_000 },
+          { ordinal: 10, startedAt: time("10:09:00"), duration: null, ownDuration: 0 },
         ],
       );
       assert(totals.every(({ cost: part }) => part?.complete !== false));
@@ -712,7 +712,7 @@ test(
       ]);
 
       assert.match(yield* client("PromptTotals", { session }), [
-        { ordinal: 1, startedAt: time("10:00:09"), duration: null },
+        { ordinal: 1, startedAt: time("10:00:09"), duration: null, ownDuration: null },
       ]);
     }),
   ),
@@ -763,6 +763,43 @@ test(
         (yield* Effect.flip(client("PromptTotals", { session: hidden })))._tag,
         "Denied",
       );
+    }),
+  ),
+);
+
+test(
+  "a started session's count and cost leave out sessions the reader can't open",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+      const at = time("10:00:00");
+
+      const [parent] = yield* hub.record([{ at, events: [ask("10:00:00", "Fix the pump")] }]);
+
+      const [helper] = yield* hub.record([
+        { at, parent, events: [tokenMeter()("10:00:05", "helper", 1000, 100)] },
+      ]);
+
+      yield* hub.record([
+        {
+          at,
+          parent: helper,
+          project: hub.otherProject,
+          events: [tokenMeter()("10:00:09", "hidden", 1000, 100)],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const read = client("StartedTotals", { session: parent });
+      const [everything] = yield* read;
+      yield* hub.limitReader([hub.project]);
+      const [limited] = yield* read;
+
+      assert(everything?.cost && limited?.cost);
+      assert.deepEqual([everything.started, limited.started], [1, 0]);
+      assert.close(limited.cost.known, everything.cost.known / 2, 1e-9);
     }),
   ),
 );

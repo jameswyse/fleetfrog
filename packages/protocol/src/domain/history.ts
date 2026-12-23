@@ -353,6 +353,7 @@ export const PromptTotals = Schema.Array(
     ordinal,
     startedAt: common.at,
     duration: Schema.NullOr(Count),
+    ownDuration: Schema.NullOr(Count),
     cost: Schema.NullOr(SessionCost),
   }),
 );
