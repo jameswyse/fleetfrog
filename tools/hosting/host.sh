@@ -40,6 +40,7 @@ move_library() {
         done
         [ -z "$(LC_ALL=C comm -23 /tmp/library /tmp/to)" ]
       fi
+      [ -z "$installation" ] || mkdir -p /to/incoming
     ' sh "$installation" >/dev/null 2>&1 ||
     fail "User 1000 must be able to write to $folder, and it must hold a complete copy of the current Library, including its hidden files. Nothing was changed."
   printf '%s\n' "$folder" > "$state/library.tmp"

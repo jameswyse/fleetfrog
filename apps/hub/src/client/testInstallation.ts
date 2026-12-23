@@ -19,6 +19,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
+import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { StoredServices } from "../hubServices.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -182,6 +183,7 @@ function* serveInstallation(store: typeof configuredStore) {
     librarySettings: Context.get(context, LibrarySettingsStore),
     libraryUpkeep: Context.get(context, LibraryUpkeep),
     history: Context.get(context, HistoryIngest),
+    describer: Context.get(context, SessionDescriber),
     usageCounter: Context.get(context, UsageCounter),
     machines: Context.get(context, MachineStore),
     checkouts: Context.get(context, CheckoutStore),

@@ -76,8 +76,12 @@ const decodeSave = Schema.decodeUnknownEffect(
   ),
 );
 
-const decodeBodies = Schema.decodeUnknownEffect(
-  Schema.NonEmptyArray(Schema.Struct({ path: Schema.String, body: Schema.NullOr(Schema.String) })),
+const decodePaths = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ paths: Schema.NonEmptyArray(Schema.String) })]),
+);
+
+const decodeBody = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ body: Schema.NullOr(Schema.String) })]),
 );
 
 const latestVersion = (sql: SqlClient.SqlClient) => sql`coalesce((
@@ -351,10 +355,15 @@ const agreeOnContents = Effect.fnUntraced(function* (
 const publish = Effect.fnUntraced(function* ({ save, item }: Upload, chosen: LibraryKind | null) {
   const sql = yield* SqlClient.SqlClient;
 
-  const files = yield* sql`select path,body from library_files where save_id=${save}
-    order by position`.pipe(Effect.flatMap(decodeBodies));
+  const [{ paths }] = yield* sql`select array_agg(path order by position) as paths
+    from library_files where save_id=${save}`.pipe(Effect.flatMap(decodePaths));
 
-  const { kind, lead } = describeFiles(files, chosen);
+  const { kind, lead } = yield* describeFiles(paths, chosen, (position) =>
+    sql`select body from library_files where save_id=${save} and position=${position}`.pipe(
+      Effect.flatMap(decodeBody),
+      Effect.map(([{ body }]) => body),
+    ),
+  );
 
   yield* sql`with item as (
       update library_items i set last_version=last_version+1,title=coalesce(v.new_title,i.title)
@@ -381,7 +390,7 @@ const finishFile = Effect.fnUntraced(function* (
     from library_versions v where v.save_id=f.save_id and v.folder=${folder} and path=${path}`;
 
   const [found] =
-    yield* sql`select v.number is not null as published,${stillAllowed(sql)} as allowed,v.expected,v.kind,${latestVersion(sql)} as latest,
+    yield* sql`select v.number is not null as published,(${stillAllowed(sql)} and i.trashed_at is null) as allowed,v.expected,v.kind,${latestVersion(sql)} as latest,
       exists (select 1 from library_files f where f.save_id=v.save_id and not received) as waiting
     from library_versions v join library_items i on i.id=v.item_id
     where v.folder=${folder}`.pipe(Effect.flatMap(decodeSave));

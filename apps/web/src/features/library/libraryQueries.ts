@@ -173,7 +173,7 @@ export class ReadText extends Query.Service<ReadText>()("Library/text", {
           const response = yield* client.execute(request);
           const text = yield* response.text;
 
-          return size > shownTextBytes ? text.slice(0, text.lastIndexOf("\n") + 1) || text : text;
+          return size > shownTextBytes ? text.replace(/\uFFFD$/u, "") : text;
         },
         Effect.timeout("30 seconds"),
         Effect.mapError((cause) => new FileUnread({ cause })),

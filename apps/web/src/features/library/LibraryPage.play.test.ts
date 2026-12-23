@@ -306,9 +306,13 @@ test(
       const sources = root.all(Locator.tag("img")).map(({ attrs }) => attrs?.src);
       assert(sources.length > 0);
       assert(sources.every((source) => source === `/library-files/${itemId(1)}/2/charts/flow.png`));
-      const addresses = root.all(HtmlLocator.role("link")).map(({ attrs }) => attrs?.href);
-      assert(!addresses.some((href) => String(href).startsWith("javascript:")));
-      assert(!addresses.some((href) => String(href).endsWith("/rpc")));
+
+      const addresses = root
+        .all(HtmlLocator.role("link"))
+        .map(({ attrs }) => new URL(String(attrs?.href), "https://dashboard.example.test"));
+
+      assert(addresses.every(({ protocol }) => protocol === "https:"));
+      assert(!addresses.some(({ pathname }) => pathname.endsWith("/rpc")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -324,6 +328,27 @@ test(
       yield* play
         .expect(Locator.text(`Saved at /library-files/${itemId(1)}/2/order.txt`))
         .toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a long line after a short heading still shows",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(1), {
+        text: "Readings\n" + "7 ".repeat(1000),
+        items: [
+          savedItem(1, {
+            title: "Readings",
+            kind: "document",
+            files: [savedFile("report.md", 600 * 1024)],
+          }),
+        ],
+      });
+
+      yield* play.expect(Locator.text("7 7 7")).toExist();
+      assert.equal(play.root.all(Locator.text("This is the first ")).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

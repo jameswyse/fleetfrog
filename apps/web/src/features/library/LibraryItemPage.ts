@@ -87,15 +87,25 @@ function versionLine(
   const latest = Math.max(...versions.map(({ version }) => version));
 
   return [
-    `${kinds[shown.kind].name} · Version ${shown.version}`,
-    saved !== null && " · saved ",
-    saved !== null && RelativeTime(h, { key: "saved", props: { at: saved } }),
-    shown.version < latest && " · ",
+    h.span
+      .key("version")
+      .class("truncate")
+      .children(
+        `${kinds[shown.kind].name} · Version ${shown.version}`,
+        saved !== null && " · saved ",
+        saved !== null && RelativeTime(h, { key: "saved", props: { at: saved } }),
+      ),
     shown.version < latest &&
-      h.a
-        .attr("href", AppRoute.LibraryItem.href({ params: { item } }))
-        .class("font-medium text-accent-text hover:underline")
-        .children("Open the latest"),
+      h.span
+        .key("latest")
+        .class("shrink-0 whitespace-pre")
+        .children(
+          " · ",
+          h.a
+            .attr("href", AppRoute.LibraryItem.href({ params: { item } }))
+            .class("font-medium text-accent-text hover:underline")
+            .children("Open the latest"),
+        ),
   ];
 }
 
@@ -273,7 +283,7 @@ export const LibraryItemPage = Html.component({
                       item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
                     ),
                   h.p
-                    .class("truncate text-[0.8125rem] text-ink-muted tabular-nums")
+                    .class("flex text-[0.8125rem] text-ink-muted tabular-nums")
                     .children(
                       item === null || shown === undefined ? "\u00a0" : versionLine(h, item, shown),
                     ),
@@ -299,7 +309,11 @@ export const LibraryItemPage = Html.component({
                 failure === undefined && [
                   CopyLink(h, {
                     key: AppRoute.printPath(route),
-                    props: { item: route.params.item, version: item?.shown.version ?? null },
+                    props: {
+                      item: route.params.item,
+                      version: item?.shown.version ?? null,
+                      file: path === item?.shown.lead.path ? null : (file?.path ?? null),
+                    },
                   }),
                   h.a
                     .key("download")

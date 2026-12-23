@@ -157,7 +157,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
       ? h.div
           .key("groups")
           .class(
-            "relative min-w-27 flex-1 max-md:group-has-[[type=search]:is(:focus,:not(:placeholder-shown))]/toolbar:hidden",
+            "relative min-w-27 flex-1 max-md:group-has-[[type=search]:placeholder-shown:focus]/toolbar:hidden max-md:group-has-[[type=search]:not(:placeholder-shown)]/toolbar:order-last max-md:group-has-[[type=search]:not(:placeholder-shown)]/toolbar:basis-full",
           )
           .onMount(watchOverflow().pipe(Mount.map(onFold)))
           .children(

@@ -1,5 +1,6 @@
 import { Array, DateTime, Option, String } from "effect";
 
+import { readAppPrompt } from "./apps/sessionApps.ts";
 import { markdownText } from "./markdownText.ts";
 
 import type { Event } from "@fleetfrog/protocol/domain/history";
@@ -8,7 +9,6 @@ export interface SessionSummary {
   readonly startedAt: string | null;
   readonly activeAt: string | null;
   readonly prompts: number;
-  readonly title: string | null;
   readonly reply: string | null;
 }
 
@@ -16,6 +16,8 @@ export const excerptLength = 180;
 
 const setupTags = [
   "environment_context",
+  "recommended_plugins",
+  "fork-boilerplate",
   "user_instructions",
   "permissions instructions",
   "skills_instructions",
@@ -73,12 +75,12 @@ export function promptText(event: Event) {
 
 const sampleLength = 16_384;
 
-function sample(body: string) {
+export function sample(body: string) {
   return body.slice(0, sampleLength).toWellFormed();
 }
 
-function excerpt(text: string) {
-  const start = text.replace(/\s+/g, " ").trim();
+export function excerpt(text: string) {
+  const start = text.replace(/[\s\p{Cc}]+/gu, " ").trim();
 
   if (String.isEmpty(start)) {
     return null;
@@ -94,8 +96,16 @@ function excerpt(text: string) {
         .replace(/ \S*$|.$/u, "…");
 }
 
+const editorContext = /^# Context from my IDE setup:[\s\S]*?\n## My request for Codex:\s*/;
+
+export function readRequest(body: string) {
+  const { text, sender } = readAppPrompt(withoutSetup(body));
+
+  return { text: sample(text.replace(editorContext, "")), sender };
+}
+
 export function promptExcerpt(body: string) {
-  return excerpt(sample(withoutSetup(body)));
+  return excerpt(readRequest(body).text);
 }
 
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
@@ -117,7 +127,7 @@ export function readTime(at: string | null) {
 }
 
 export function summarise(before: SessionSummary, events: readonly Event[]): SessionSummary {
-  let { startedAt, activeAt, prompts, title } = before;
+  let { startedAt, activeAt, prompts } = before;
 
   for (const event of events) {
     const at = readTime(event.at);
@@ -127,11 +137,8 @@ export function summarise(before: SessionSummary, events: readonly Event[]): Ses
       activeAt = activeAt === null || at > activeAt ? at : activeAt;
     }
 
-    const prompt = promptText(event);
-
-    if (prompt !== "") {
+    if (promptText(event) !== "") {
       prompts++;
-      title ??= excerpt(sample(prompt));
     }
   }
 
@@ -145,7 +152,6 @@ export function summarise(before: SessionSummary, events: readonly Event[]): Ses
     startedAt,
     activeAt,
     prompts,
-    title,
     reply: Option.getOrElse(reply, () => before.reply),
   };
 }

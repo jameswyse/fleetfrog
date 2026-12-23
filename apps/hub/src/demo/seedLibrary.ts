@@ -56,7 +56,11 @@ const seedVersion = Effect.fnUntraced(function* (
     number,
     expected: number - 1,
     request: "demo",
-    ...describeFiles(stored, null),
+    ...(yield* describeFiles(
+      Arr.map(stored, ({ path: name }) => name),
+      null,
+      (position) => Effect.succeed(stored[position]?.body ?? null),
+    )),
     saved_by: uuidFrom("demo client"),
     saved_at: yield* ago(hoursAgo),
   })}`;

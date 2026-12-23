@@ -30,6 +30,7 @@ import { sessionExcerpts } from "./0029_sessionExcerpts.ts";
 import { claudeCollection } from "./0030_claudeCollection.ts";
 import { projectRecords } from "./0031_projectRecords.ts";
 import { sessionTools } from "./0032_sessionTools.ts";
+import { sessionLineage } from "./0033_sessionLineage.ts";
 import { library } from "./0034_library.ts";
 
 export const migrations = {
@@ -65,5 +66,6 @@ export const migrations = {
   "0030_claudeCollection": claudeCollection,
   "0031_projectRecords": projectRecords,
   "0032_sessionTools": sessionTools,
+  "0033_sessionLineage": sessionLineage,
   "0034_library": library,
 };

@@ -23,6 +23,10 @@ export interface ExpectedContent {
   readonly sha256: string | null;
 }
 
+export interface StoredContent extends StoredFile {
+  readonly size: number;
+}
+
 export interface FileRange {
   readonly start: number;
   readonly length: number;
@@ -53,7 +57,7 @@ export class LibraryStorage extends Context.Service<
       R | Scope.Scope
     >;
     readonly read: (
-      file: StoredFile,
+      file: StoredContent,
       range: FileRange,
     ) => Effect.Effect<
       Stream.Stream<Uint8Array, LibraryUnavailable> | null,
