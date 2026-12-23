@@ -96,7 +96,7 @@ function versionLine(
   return [
     h.span
       .key("version")
-      .class("truncate")
+      .class("lg:truncate")
       .children(
         `${kinds[shown.kind].name} · Version ${shown.version}`,
         saved !== null && " · saved ",
@@ -295,12 +295,12 @@ export const LibraryItemPage = Html.component({
                   h.h1
                     .ref(heading)
                     .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
-                    .class("truncate text-lg leading-snug font-semibold")
+                    .class("text-lg leading-snug font-semibold max-lg:wrap-anywhere lg:truncate")
                     .children(
                       item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
                     ),
                   h.p
-                    .class("flex text-[0.8125rem] text-ink-muted tabular-nums")
+                    .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
                     .children(
                       item === null || shown === undefined
                         ? "\u00a0"

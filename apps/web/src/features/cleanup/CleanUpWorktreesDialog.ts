@@ -59,12 +59,14 @@ function reviewList(
           .class("space-y-0.5")
           .children(
             h.p
-              .class("flex items-baseline gap-2")
+              .class("flex flex-wrap items-baseline gap-x-2")
               .children(
                 h.span
-                  .class("min-w-0 truncate font-mono text-[13px] font-medium")
+                  .class("min-w-0 wrap-anywhere font-mono text-[13px] font-medium")
                   .children(worktree.branch),
-                h.span.class("shrink-0 text-xs text-ink-muted").children(folderName(worktree.path)),
+                h.span
+                  .class("min-w-0 wrap-anywhere text-xs text-ink-muted")
+                  .children(folderName(worktree.path)),
               ),
             h.p
               .class("text-xs text-ink-muted")
@@ -227,7 +229,7 @@ export const CleanUpWorktreesDialog = Html.component({
                 .class("inline-block text-accent-text underline-offset-2 hover:underline")
                 .children("View in the audit log"),
             h.p.attr("role", "status").class("text-danger").children(error?.message),
-            h.div.class("flex justify-end gap-3").children(
+            h.div.class("flex flex-wrap justify-end gap-3").children(
               batchId === null &&
                 Button(h, { onPress: Message.Closed() }).children(pending ? "Close" : "Cancel"),
               batchId === null &&
@@ -235,9 +237,7 @@ export const CleanUpWorktreesDialog = Html.component({
                   tone: "danger",
                   disabled: pending || review.runs === null,
                   onPress: Message.Submitted(),
-                }).children(
-                  pending ? "Starting…" : `Remove ${plural(review.count, "worktree")} and branches`,
-                ),
+                }).children(pending ? "Starting…" : `Remove ${plural(review.count, "worktree")}`),
               batchId !== null &&
                 Button(h, { onPress: Message.Closed() }).children(running ? "Close" : "Done"),
             ),

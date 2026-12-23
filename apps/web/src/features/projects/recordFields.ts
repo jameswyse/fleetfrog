@@ -95,7 +95,7 @@ export function textField<M>(
         .class(
           input +
             " field-sizing-content max-h-60 resize-none py-1.5 font-normal placeholder:text-ink-muted aria-invalid:border-danger" +
-            (enterSubmits ? "" : " min-h-20"),
+            (enterSubmits ? " placeholder:truncate" : " min-h-20"),
         ),
     ),
     error !== null && h.p.attr("id", errorId).class("mt-1 text-danger").children(error),

@@ -90,7 +90,9 @@ export function ParkedBranches<M>(
       h.button
         .attr("type", "button")
         .on("click", onTidy(tidying, {}))
-        .class("rounded px-1.5 py-0.5 text-xs font-medium text-accent-text hover:bg-fill")
+        .class(
+          "rounded px-1.5 py-0.5 text-xs font-medium text-accent-text pointer-coarse:min-h-9 hover:bg-fill",
+        )
         .children("Tidy branches…"),
     children: [
       (clone.main === null || clone.main.git === null) &&
@@ -107,10 +109,14 @@ export function ParkedBranches<M>(
         render: (branch) =>
           h.li
             .key(branch.name)
-            .class("flex min-h-8 items-center gap-2.5 rounded-lg ps-2 pe-0.5 text-sm hover:bg-fill")
+            .class(
+              "flex min-h-8 items-center gap-2.5 rounded-lg py-0.5 ps-2 pe-0.5 text-sm hover:bg-fill",
+            )
             .children(
               Icon(h, GitBranch, "shrink-0 text-ink-muted"),
-              h.span.class("min-w-0 flex-1 truncate font-mono text-[13px]").children(branch.name),
+              h.span
+                .class("min-w-0 flex-1 wrap-anywhere font-mono text-[13px]")
+                .children(branch.name),
               BranchState(h, { branch, merged }),
               onTidy !== null && tidying !== null && deletable.has(branch.name)
                 ? h.button
@@ -119,10 +125,10 @@ export function ParkedBranches<M>(
                     .attr("aria-label", `Delete ${branch.name}…`)
                     .attr("title", "Delete…")
                     .class(
-                      "grid size-7 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface hover:text-danger",
+                      "grid size-7 shrink-0 place-items-center rounded-md text-ink-muted pointer-coarse:size-9 hover:bg-surface hover:text-danger",
                     )
                     .children(Icon(h, Trash2, "size-3.5"))
-                : h.span.attr("aria-hidden", "true").class("size-7 shrink-0"),
+                : h.span.attr("aria-hidden", "true").class("size-7 shrink-0 pointer-coarse:size-9"),
             ),
         key: "branches:" + clone.path,
       }),

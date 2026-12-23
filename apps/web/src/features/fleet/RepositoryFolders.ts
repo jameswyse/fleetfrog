@@ -146,9 +146,9 @@ function row(
     .children(
       Icon(h, Folder, "size-4 text-ink-muted"),
       h.span
-        .class("min-w-0 grow basis-36")
+        .class("min-w-0 grow basis-36 max-sm:basis-[calc(100%-1.75rem)]")
         .children(
-          h.span.attr("title", path).class("block truncate font-mono text-[13px]").children(path),
+          h.span.class("block wrap-anywhere font-mono text-[13px]").children(path),
           creation?._tag === "Failed" &&
             h.span
               .attr("role", "alert")
@@ -167,7 +167,9 @@ function row(
           .attrs({ type: "button", "aria-label": "Create " + path })
           .disabled(model.saving)
           .on("click", FolderMessage.RequestedCreation({ path }))
-          .class("rounded-md px-2 py-1 text-xs text-accent-text hover:bg-surface-raised")
+          .class(
+            "rounded-md px-2 py-1 text-xs text-accent-text pointer-coarse:min-h-9 hover:bg-surface-raised",
+          )
           .children("Create"),
       index === 0
         ? Chip(h, "neutral").children("Default")
@@ -176,7 +178,7 @@ function row(
             .disabled(model.saving)
             .on("click", FolderMessage.SelectedDefault({ path }))
             .class(
-              "rounded-md px-2 py-1 text-xs text-ink-muted hover:bg-surface-raised hover:text-ink",
+              "rounded-md px-2 py-1 text-xs text-ink-muted pointer-coarse:min-h-9 hover:bg-surface-raised hover:text-ink",
             )
             .children("Make default"),
       h.button

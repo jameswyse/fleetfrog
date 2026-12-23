@@ -86,14 +86,14 @@ export const CellPanel = Html.component({
             ),
         ],
         subtitle: h.span
-          .class("flex min-w-0 items-center gap-1.5")
+          .class("flex min-w-0 flex-wrap items-center gap-x-3")
           .children(
             RepositoryLink(h, { identity: repository.identity }),
             fetchedAt !== null &&
               h.span
                 .class("shrink-0")
                 .children(
-                  "· Fetched ",
+                  "Fetched ",
                   RelativeTime(h, { key: "fetched", props: { at: fetchedAt } }),
                 ),
           ),

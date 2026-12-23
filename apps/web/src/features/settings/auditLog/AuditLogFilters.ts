@@ -77,7 +77,10 @@ function choiceGroup<Value extends string>(
                   ),
                 ),
               icon,
-              h.span.attr("title", label).class("min-w-0 flex-1 truncate").children(label),
+              h.span
+                .attr("title", label)
+                .class("min-w-0 flex-1 wrap-anywhere md:truncate")
+                .children(label),
               marker,
             ),
         ),
@@ -98,7 +101,7 @@ const kindLabels = {
 } satisfies Record<ActivityKind, string>;
 
 const toggleClass =
-  "rounded-md px-2 py-1 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink";
+  "rounded-md px-2 py-1 text-sm pointer-coarse:min-h-9 text-ink-muted hover:bg-surface-raised hover:text-ink";
 
 export const AuditLogFilters = Html.component({
   name: "AuditLogFilters",
@@ -183,30 +186,36 @@ export const AuditLogFilters = Html.component({
         .attr("aria-labelledby", "audit-log-filters")
         .class("border-t border-line px-3 py-2 md:py-4")
         .children(
-          h.div.class("flex min-h-8 items-center gap-2 ps-1 sm:ps-5 md:mb-3 md:ps-2.5").children(
-            h.h2
-              .attr("id", "audit-log-filters")
-              .class("me-auto text-sm font-medium")
-              .children("Filters"),
-            isFiltered(route.search) &&
+          h.div
+            .class(
+              "flex min-h-8 items-center gap-2 bg-surface ps-1 max-md:sticky max-md:top-(--app-header-height) max-md:z-[1] max-md:py-1 sm:ps-5 md:mb-3 md:ps-2.5",
+            )
+            .children(
+              h.h2
+                .attr("id", "audit-log-filters")
+                .class("me-auto text-sm font-medium")
+                .children("Filters"),
+              isFiltered(route.search) &&
+                h.button
+                  .attr("type", "button")
+                  .class(toggleClass)
+                  .on("click", Message.ClearedAll())
+                  .children("Clear all"),
               h.button
-                .attr("type", "button")
-                .class(toggleClass)
-                .on("click", Message.ClearedAll())
-                .children("Clear all"),
-            h.button
-              .attrs({
-                type: "button",
-                "aria-expanded": shown ? "true" : "false",
-                "aria-controls": "audit-log-filter-lists",
-              })
-              .class(toggleClass + " md:hidden")
-              .on("click", Message.ToggledFilters())
-              .children(shown ? "Hide" : "Show"),
-          ),
+                .attrs({
+                  type: "button",
+                  "aria-expanded": shown ? "true" : "false",
+                  "aria-controls": "audit-log-filter-lists",
+                })
+                .class(toggleClass + " md:hidden")
+                .on("click", Message.ToggledFilters())
+                .children(shown ? "Hide" : "Show"),
+            ),
           h.div
             .attr("id", "audit-log-filter-lists")
-            .class(`mt-3 space-y-5 md:mt-0 md:block ${shown ? "" : "hidden"}`)
+            .class(
+              `mt-2 grid-cols-2 gap-x-2 gap-y-5 md:mt-0 md:block md:space-y-5 ${shown ? "grid" : "hidden"}`,
+            )
             .children(
               (!admin || listed !== null) && [
                 choiceGroup(h, {

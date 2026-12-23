@@ -716,57 +716,63 @@ export const SessionReader = Html.component({
               "-mt-5 -mr-4 -ml-4 border-b border-line bg-surface px-4 py-4 sm:-mx-8 sm:-mt-6 sm:px-8",
             )
             .children(
-              h.div.class("flex items-start gap-3").children(
-                h.div.class("min-w-0 flex-1 space-y-1.5").children(
-                  session.startedBy !== null && starterLine(h, session.startedBy),
-                  h.h1
-                    .ref(heading)
-                    .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
-                    .class("line-clamp-3 scroll-mt-32 text-lg leading-snug font-semibold")
-                    .children(title),
+              h.div
+                .class("grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5")
+                .children(
                   h.div
-                    .class(
-                      "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
-                    )
+                    .class("space-y-1.5")
                     .children(
-                      session.project !== null && places.projects.has(session.project)
-                        ? h.a
-                            .attr(
-                              "href",
-                              AppRoute.Project.href({ params: { projectId: session.project } }),
-                            )
-                            .class(
-                              "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
-                            )
-                            .children(project)
-                        : project,
-                      facts.map((fact) => h.span.key(fact).children(fact)),
-                      session.incomplete && incompleteNote(h),
+                      session.startedBy !== null && starterLine(h, session.startedBy),
+                      h.h1
+                        .ref(heading)
+                        .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
+                        .class("line-clamp-3 scroll-mt-32 text-lg leading-snug font-semibold")
+                        .children(title),
                     ),
-                  session.latest !== null && latestCopyLine(h, session.latest),
-                  earlierCopies.length > 0 &&
-                    earlierCopiesList(h, earlierCopies, shown === "timeline" ? shown : undefined),
+                  h.div.class("flex gap-1.5 sm:row-span-2").children(
+                    neighbour(-1, "Newer session"),
+                    neighbour(1, "Older session"),
+                    SessionOptions(h, {
+                      key: id,
+                      props: {
+                        owner,
+                        id,
+                        session,
+                        otherCopies,
+                        snapshot: AsyncResult.isSuccess(projects) ? projects.value : null,
+                      },
+                      onEmit: {
+                        Moved: () => Message.Moved(),
+                        Outdated: () => Message.Outdated(),
+                        Deleted: () => Message.Deleted(),
+                      },
+                    }),
+                  ),
+                  h.div.class("space-y-1.5 max-sm:col-span-2").children(
+                    h.div
+                      .class(
+                        "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
+                      )
+                      .children(
+                        session.project !== null && places.projects.has(session.project)
+                          ? h.a
+                              .attr(
+                                "href",
+                                AppRoute.Project.href({ params: { projectId: session.project } }),
+                              )
+                              .class(
+                                "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
+                              )
+                              .children(project)
+                          : project,
+                        facts.map((fact) => h.span.key(fact).children(fact)),
+                        session.incomplete && incompleteNote(h),
+                      ),
+                    session.latest !== null && latestCopyLine(h, session.latest),
+                    earlierCopies.length > 0 &&
+                      earlierCopiesList(h, earlierCopies, shown === "timeline" ? shown : undefined),
+                  ),
                 ),
-                h.div.class("flex shrink-0 gap-1.5").children(
-                  neighbour(-1, "Newer session"),
-                  neighbour(1, "Older session"),
-                  SessionOptions(h, {
-                    key: id,
-                    props: {
-                      owner,
-                      id,
-                      session,
-                      otherCopies,
-                      snapshot: AsyncResult.isSuccess(projects) ? projects.value : null,
-                    },
-                    onEmit: {
-                      Moved: () => Message.Moved(),
-                      Outdated: () => Message.Outdated(),
-                      Deleted: () => Message.Deleted(),
-                    },
-                  }),
-                ),
-              ),
             ),
           h.p
             .key("notice")

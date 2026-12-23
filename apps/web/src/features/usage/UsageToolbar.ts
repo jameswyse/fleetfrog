@@ -64,7 +64,7 @@ function filterMenu<M>(
     open,
     onOpenChange,
     triggerRef,
-    triggerClass: toolClass(active > 0),
+    triggerClass: toolClass(active > 0) + " scroll-mt-20",
     trigger: [Icon(h, ListFilter), h.span.class("max-md:hidden").children("Filter")],
     content: [
       h.div.class("grid gap-2 p-2").children(
