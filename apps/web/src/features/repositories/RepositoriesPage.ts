@@ -8,6 +8,7 @@ import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
 
+import { archivedCheckouts } from "../archive/archiveAvailability.ts";
 import { findGridCell } from "./gridMessages.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
@@ -259,7 +260,11 @@ export const RepositoriesPage = Html.component({
             h.h1.class("sr-only").children("Repos"),
             RepositoryToolbar(h, {
               key: "toolbar",
-              props: { ...props, covered: narrow && selection !== null },
+              props: {
+                ...props,
+                archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
+                covered: narrow && selection !== null,
+              },
               onEmit: { Searched: Message.Searched, Filtered: Message.Filtered },
             }),
             RepositoryGrid(h, {

@@ -139,7 +139,7 @@ export const ArchiveDialog = Html.component({
           h.p
             .class("text-ink-muted")
             .children(
-              `It leaves the Repos page and is listed under Cleanup, where you can move it back. Close it in any editor or terminal on ${name} first.`,
+              `It leaves the grid on the Repos page and joins the archive, which opens from the same page. You can move it back from there. Close it in any editor or terminal on ${name} first.`,
             ),
         ],
       });

@@ -100,7 +100,7 @@ test("removed repositories explain the missing selection and only admins can fol
   assert(archived.query(Locator.text("Repository archived")));
   assert.equal(archived.query(link), undefined);
   archived.loaded("session", admin);
-  assert.equal(archived.get(link).attrs?.href, "/cleanup/archive");
+  assert.equal(archived.get(link).attrs?.href, "/repos/archive");
 });
 
 test(

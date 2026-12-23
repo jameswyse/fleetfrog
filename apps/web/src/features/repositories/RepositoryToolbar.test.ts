@@ -14,6 +14,7 @@ const props = {
   query: "shop",
   filter: "all" as const,
   live: true,
+  archived: 0,
   covered: false,
 };
 

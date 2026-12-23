@@ -9,16 +9,10 @@ import { SearchText } from "../sessions/sessionQueries.ts";
 import { LibraryItemPage } from "./LibraryItemPage.ts";
 import { newestFirst } from "./libraryListing.ts";
 import { LibraryOverview, LibraryRoute } from "./LibraryOverview.ts";
-import { LibraryTrashPage } from "./trash/LibraryTrashPage.ts";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
-export const LibraryPageRoute = AppRoute.subset([
-  "Library",
-  "LibraryTrash",
-  "LibraryItem",
-  "LibraryVersion",
-]);
+export const LibraryPageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion"]);
 export type LibraryPageRoute = typeof LibraryPageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
@@ -74,10 +68,6 @@ export const LibraryPage = Html.component({
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Library"),
         h.children.overview(),
       );
-    }
-
-    if (route._tag === "LibraryTrash") {
-      return page.children(LibraryTrashPage(h, { key: "trash", props: { owner, overview } }));
     }
 
     const { project } = route.search;
