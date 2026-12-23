@@ -96,7 +96,7 @@ test(
         const refused = yield* call(name, { item, version: 1 });
         assert.equal(refused.isError, true);
         assert.equal(refused._meta?.[shownFilesKey], undefined);
-        assert.match(reply(refused), { error: { reason: "LibraryItemMissing" } });
+        assert.match(reply(refused), { reason: "LibraryItemMissing" });
       }
     }),
   ),
