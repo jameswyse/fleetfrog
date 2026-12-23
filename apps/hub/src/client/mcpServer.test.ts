@@ -9,7 +9,7 @@ import { assert, test } from "ubqtest";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { common, folder, header, line, setup } from "../history/testHistory.ts";
+import { common, correction, folder, header, line, setup, usage } from "../history/testHistory.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
 import { installation } from "./testInstallation.ts";
 
@@ -293,6 +293,98 @@ for (const protocol of [
 }
 
 test(
+  "an agent reads one long event from its search hit, then the correction after it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, url } = yield* setup;
+      const start = "x".repeat(100);
+      const found = "The blue lid fits." + "y".repeat(8182);
+      const claim = line({ ...common, kind: "assistant", body: start + found });
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 4,
+        pieces: [
+          header,
+          claim.slice(0, 4000),
+          claim.slice(4000, 8000),
+          claim.slice(8000),
+          correction,
+          usage,
+        ],
+      });
+
+      assert.equal(saved._tag, "Position");
+      const { call } = yield* connect(reader.env);
+
+      const read = (place: { from?: number; offset?: number; limit?: number }) =>
+        call("history-session", { session: key.session, ...place }).pipe(Effect.map(reply));
+
+      const link = `${url}/sessions/${key.session}`;
+      const hit = { from: 1, offset: 100, limit: 1 };
+      const first = yield* read(hit);
+      assert.match(first, {
+        events: [{ ordinal: 1, event: { body: found.slice(0, 8192) }, next: 8292 }],
+        from: 2,
+        link: `${link}?at=1&offset=100`,
+      });
+      assert.equal(JSON.stringify(first).includes("revision two"), false);
+
+      const rest = yield* read({ ...hit, offset: 8292 });
+      assert.match(rest, { events: [{ event: { body: found.slice(8192) } }], from: 2 });
+      assert(!JSON.stringify(rest).includes('"next"'));
+
+      assert.match(yield* read({ from: 2 }), {
+        events: [{ event: { body: "Corrected to revision two." } }, { ordinal: 3 }],
+        from: null,
+      });
+      assert.match(yield* read({ limit: 1 }), { events: [{ ordinal: 0 }], from: 1, link });
+    }),
+  ),
+);
+
+test(
+  "a wrong argument is named with what it accepts, without repeating it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, key } = yield* recorded;
+      const { call } = yield* connect(reader.env);
+
+      const refusal = Effect.fnUntraced(function* (name: string, args: Schema.JsonObject) {
+        const result = yield* call(name, args);
+        assert(result.isError);
+
+        return JSON.stringify(result.content);
+      });
+
+      const reference = yield* refusal("add-reference", {
+        projectId: randomUUID(),
+        linkId: randomUUID(),
+        commandId: randomUUID(),
+        label: "Board",
+        purpose: "",
+        target: { _tag: "JiraProject", site: "https://private.example.test", key: "SHOP" },
+      });
+
+      assert.match(reference, /target\.site: .*hostname/);
+      assert.notContains(reference, "private");
+
+      const session = key.session.toUpperCase();
+      const uppercase = yield* refusal("history-session", { session });
+      assert.match(uppercase, /session: .*lowercase/);
+      assert.notContains(uppercase, session);
+
+      assert.match(yield* refusal("read", { projectId: "private" }), /projectId: .*UUID/);
+      assert.match(yield* refusal("read", {}), /projectId: Required/);
+      assert.match(yield* refusal("locate", { remote: "acme/shop" }), /remote: .*github\.com/);
+      assert.match(yield* refusal("history-search", { text: "ab", limit: 51 }), /text: .*limit: /);
+      assert.notContains(yield* refusal("read", { projectId: "private" }), "private");
+    }),
+  ),
+);
+
+test(
   "MCP keeps a token to its projects, its access and its permission to read sessions",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -324,6 +416,18 @@ test(
         projects: [{ projectId: hidden }],
       });
       assert.notContains(JSON.stringify(yield* limited.call("list")), project);
+      assert.deepEqual(reply(yield* limited.call("list", { name: "Orchard" })), {
+        projects: [{ projectId: hidden, name: "Orchard", revision: 2 }],
+      });
+      assert.deepEqual(reply(yield* limited.call("list", { name: "Elsewhere" })), { projects: [] });
+
+      const briefly = (remote: string) => limited.call("locate", { remote, only: "projects" });
+      assert.deepEqual(reply(yield* briefly("example.test/hidden")), {
+        matches: [{ projectId: hidden, name: "Orchard" }],
+      });
+      assert.deepEqual(reply(yield* briefly("example.test/orchard")), { matches: [] });
+      const oneEvent = limited.call("history-session", { session: key.session, from: 1, limit: 1 });
+      yield* denied(oneEvent);
       yield* denied(limited.call("history-sessions", { text: "private blue" }));
       yield* denied(limited.call("read", { projectId: project }));
 
@@ -343,6 +447,7 @@ test(
       });
       yield* denied(limited.call("history-sessions", { project }));
       yield* denied(limited.call("history-session", { session: key.session }));
+      yield* denied(oneEvent);
 
       const reading = yield* connect(reader.env);
       const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };

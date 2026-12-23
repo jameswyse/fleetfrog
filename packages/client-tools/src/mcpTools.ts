@@ -31,12 +31,6 @@ const tools = everyOperation.map(({ name, newIds, description, schema }) => {
     help.push("Use a hostname for a Jira site and a slug for a Sentry organization.");
   }
 
-  if (name === "history-session") {
-    help.push(
-      "Pass from for the next page. For a long event, use its zero-based ordinal as from and a character offset. Length is the full character count.",
-    );
-  }
-
   return new McpSchema.Tool({
     name,
     description: [description, ...help].join(" "),

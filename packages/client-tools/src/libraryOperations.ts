@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema, Struct } from "effect";
+import { DateTime, Effect, Schema, SchemaIssue, Struct } from "effect";
 
 import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -15,7 +15,7 @@ import {
   type LibrarySaveProgress,
 } from "@fleetfrog/protocol/library/libraryItem";
 
-import { Invalid, SaveIdReused } from "./clientFailure.ts";
+import { invalid, SaveIdReused } from "./clientFailure.ts";
 import {
   answeringOperation,
   dayFields,
@@ -30,7 +30,20 @@ import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 const mostFilesListed = 100;
 const newestFirst = { by: "saved", descending: true } as const;
 
-const Before = Schema.TemplateLiteralParser([Schema.Int, "/", LibraryRead.Item.fields.item]);
+const Before = Schema.TemplateLiteralParser([Schema.Int, "/", LibraryRead.Item.fields.item]).pipe(
+  Schema.middlewareDecoding((decoded, options) =>
+    decoded.pipe(
+      Effect.mapError(
+        () =>
+          new SchemaIssue.InvalidValue(
+            { expected: "the before value from the previous page" },
+            "[before]",
+            options,
+          ),
+      ),
+    ),
+  ),
+);
 
 const { New, Version } = LibrarySave.fields.to.cases;
 
@@ -59,7 +72,13 @@ const destination = Effect.fnUntraced(function* ({
     return New.make({ title, project: project ?? null });
   }
 
-  return yield* new Invalid();
+  return yield* invalid([
+    {
+      argument: null,
+      message:
+        "Give a title for a new item, with a project if it belongs to one. To add a version, give the item and the version you started from as its expected version, without a project",
+    },
+  ]);
 });
 
 export const startSave = Effect.fnUntraced(function* (

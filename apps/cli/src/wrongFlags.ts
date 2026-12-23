@@ -1,0 +1,53 @@
+import { invalid } from "@fleetfrog/client-tools/clientFailure";
+
+import type { CliError } from "effect/cli";
+
+import type { Problem } from "@fleetfrog/client-tools/clientFailure";
+
+const general = (message: string): Problem => ({ argument: null, message });
+
+function expectation(expected: string) {
+  const plain = expected.replace(/^Schema validation failed: /u, "");
+
+  return plain.startsWith("Expected") ? plain : `Expected ${plain}`;
+}
+
+function problemsIn(error: CliError.CliError): readonly Problem[] {
+  switch (error._tag) {
+    case "ShowHelp":
+      return error.errors.flatMap(problemsIn);
+    case "InvalidValue":
+      return [
+        {
+          argument: error.option,
+          message: error.value === "" ? "Needs a value" : expectation(error.expected),
+        },
+      ];
+    case "MissingOption":
+      return [{ argument: error.option, message: "Required" }];
+    case "MissingArgument":
+      return [{ argument: error.argument, message: "Required" }];
+    case "UnrecognizedOption":
+      return [
+        general(
+          "This command doesn't have one of those flags. Run it with --help to list them. Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
+        ),
+      ];
+    case "UnexpectedArgument":
+      return [general("Give each value with a flag")];
+    case "UnknownSubcommand":
+      return [general("That command doesn't exist. Run fleetfrog-cli --help to list them")];
+    case "DuplicateOption":
+    case "UserError":
+    case "ValidationError":
+      return [];
+
+    default: {
+      const _exhaustive: never = error;
+
+      return _exhaustive;
+    }
+  }
+}
+
+export const wrongFlags = (error: CliError.CliError) => invalid(problemsIn(error));

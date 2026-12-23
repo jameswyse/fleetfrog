@@ -25,6 +25,8 @@ import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "./visibleHistory.ts";
 
+const eventsPerPage = 50;
+
 const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
 
 const decodeMatches = Schema.decodeUnknownEffect(SessionMatches);
@@ -131,12 +133,12 @@ export const readSession = Effect.fnUntraced(function* (
             then ${window.offset + 1}::integer else 1 end for ${windowSize}::integer)) end as event,
         ${executorResult(sql)} as "resultBody"
         from history_events where owner=${owner} and session=${input.session}
-        and ordinal>=${from} order by ordinal limit ${eventsPerWindow}`
+        and ordinal>=${from} order by ordinal limit ${input.limit ?? eventsPerWindow}`
       : sql`select ordinal, details::jsonb ||
    case when body is null then '{}'::jsonb else jsonb_build_object('body',body) end as event
    from (select ordinal,body,details,coalesce(sum(octet_length(body)) over (order by ordinal rows between unbounded preceding and 1 preceding),0) as preceding_bytes
    from history_events where owner=${owner} and session=${input.session}
-   and ordinal>=${from} order by ordinal limit 50) page
+   and ordinal>=${from} order by ordinal limit ${input.limit ?? eventsPerPage}) page
    where preceding_bytes<4194304 order by ordinal`
   ).pipe(Effect.flatMap(decodePage));
 
