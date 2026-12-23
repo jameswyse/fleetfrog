@@ -7,7 +7,6 @@ import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { Conflict, Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { AuditLog, decodeLabels, nameOf, requesterOf } from "../activity/auditLog.ts";
-import { checkHistoryAccess } from "../history/manageHistory.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 
@@ -157,10 +156,6 @@ export const updateGrant = Effect.fnUntraced(function* (
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* write;
-
-      if (change.historyRead) {
-        yield* checkHistoryAccess();
-      }
 
       const [updated] = yield* sql`update project_grants
         set label=${change.label},project_ids=${selected}::text[],history_read=${change.historyRead},revision=revision+1

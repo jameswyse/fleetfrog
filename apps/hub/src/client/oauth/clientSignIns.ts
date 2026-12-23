@@ -9,7 +9,6 @@ import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog, decodeLabels, nameOf } from "../../activity/auditLog.ts";
-import { checkHistoryAccess } from "../../history/manageHistory.ts";
 import { hashGrant } from "../clientGrants.ts";
 import { answer, checkSignIn } from "./reviewSignIn.ts";
 
@@ -36,10 +35,6 @@ export const approveSignIn = Effect.fnUntraced(function* (
   yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* write;
-
-      if (historyRead) {
-        yield* checkHistoryAccess();
-      }
 
       yield* sql`delete from client_sign_ins where expires_at <= now()`;
       yield* sql`insert into client_sign_ins (code_hash,owner,grant_id,client_id,redirect_uri,resource,
@@ -123,10 +118,6 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
 
       if (exchange.resource !== undefined && exchange.resource !== resource) {
         return { error: "invalid_target" } as const;
-      }
-
-      if (signIn.history_read) {
-        yield* checkHistoryAccess();
       }
 
       const token = newSecret();

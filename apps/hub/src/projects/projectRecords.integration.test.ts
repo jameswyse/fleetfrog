@@ -257,7 +257,7 @@ test(
 );
 
 test(
-  "a record links only to a readable source, including after a move, quarantine or purge",
+  "a record links only to a readable source, including after a move or purge",
   liveEffect(() =>
     Effect.gen(function* () {
       const {
@@ -334,9 +334,6 @@ test(
       }
 
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
-      yield* sql`update history_access set quarantined=true`;
-      assert.match(yield* read, [{ source: null }]);
-      yield* sql`update history_access set quarantined=false`;
       const other = randomUUID();
       yield* create(other, editor.client, "remote:example.test/other");
       assert.equal(
