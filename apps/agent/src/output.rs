@@ -32,18 +32,16 @@ pub fn redact_credentials(text: &str) -> String {
 
     while let Some(start) = rest.find("://") {
         let after_scheme = start + "://".len();
-        let end = rest[after_scheme..]
-            .find(|character: char| {
-                character == '/' || character == '@' || character.is_whitespace()
+        let authority = rest[after_scheme..]
+            .split(|character: char| {
+                character.is_whitespace() || matches!(character, '/' | '"' | '<' | '>' | '\\' | '`')
             })
-            .map_or(rest.len(), |offset| after_scheme + offset);
+            .next()
+            .unwrap_or_default();
+        let host = authority.rfind('@').map_or(0, |at| at + 1);
 
         redacted.push_str(&rest[..after_scheme]);
-        rest = if rest[end..].starts_with('@') {
-            &rest[end + 1..]
-        } else {
-            &rest[after_scheme..]
-        };
+        rest = &rest[after_scheme + host..];
     }
 
     redacted.push_str(rest);
@@ -239,6 +237,12 @@ mod tests {
             redact_credentials("git@github.com:x/y.git"),
             "git@github.com:x/y.git"
         );
+        assert_eq!(
+            redact_credentials("https://user:p@ss@github.com/x/y.git"),
+            "https://github.com/x/y.git"
+        );
+        let pair = r#"{"site":"https://orchard.test","owner":"robin@orchard.test"}"#;
+        assert_eq!(redact_credentials(pair), pair);
 
         let output = ActionOutput::new();
 

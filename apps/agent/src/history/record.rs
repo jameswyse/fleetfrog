@@ -10,10 +10,12 @@ use crate::config::AgentConfig;
 use crate::protocol::{HistoryPosition, Recording};
 use crate::{instance, paths};
 
-const PARSER_VERSION: u32 = 1;
+const PARSER_VERSION: u32 = 2;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
+    #[serde(default)]
+    parser: u32,
     size: u64,
     modified: i64,
     inode: u64,
@@ -22,7 +24,6 @@ pub struct Entry {
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 struct Pairing {
-    parser: u32,
     hub: String,
     machine: String,
 }
@@ -73,7 +74,6 @@ fn record_path() -> String {
 impl Record {
     pub fn load(config: &AgentConfig) -> Record {
         let pairing = Pairing {
-            parser: PARSER_VERSION,
             hub: config.agent_url.clone(),
             machine: config.machine_id.clone(),
         };
@@ -117,13 +117,20 @@ impl Record {
         saved
     }
 
+    fn unchanged(&self, file: &SessionFile) -> Option<&Entry> {
+        self.files.get(&file.path).filter(|entry| {
+            (entry.size, entry.modified, entry.inode) == (file.size, file.modified, file.inode)
+                && entry.end.matches_index(file)
+        })
+    }
+
+    pub fn last_read(&self, file: &SessionFile) -> Option<&Checkpoint> {
+        self.unchanged(file).map(|entry| &entry.end)
+    }
+
     pub fn current(&self, file: &SessionFile) -> Option<&Checkpoint> {
-        self.files
-            .get(&file.path)
-            .filter(|entry| {
-                (entry.size, entry.modified, entry.inode) == (file.size, file.modified, file.inode)
-                    && entry.end.matches_index(file)
-            })
+        self.unchanged(file)
+            .filter(|entry| entry.parser == PARSER_VERSION)
             .map(|entry| &entry.end)
     }
 
@@ -156,7 +163,7 @@ impl Record {
     pub fn earlier(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.files
             .get(&file.path)
-            .filter(|entry| entry.inode == file.inode)
+            .filter(|entry| entry.parser == PARSER_VERSION && entry.inode == file.inode)
             .map(|entry| &entry.end)
     }
 
@@ -164,6 +171,7 @@ impl Record {
         self.files.insert(
             file.path.clone(),
             Entry {
+                parser: PARSER_VERSION,
                 size: file.size,
                 modified: file.modified,
                 inode: file.inode,

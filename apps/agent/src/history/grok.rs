@@ -144,7 +144,7 @@ fn index(path: &Path) -> rusqlite::Result<HashMap<String, Session>> {
         let name = |column| identifier(&Value::from(text(column)?)).map(str::to_owned);
         let Some(id) = text(0) else { continue };
         let session = sessions.entry(id.to_owned()).or_insert_with(|| Session {
-            folder: folder(&Value::from(text(1))).filter(|path| clean(path) == *path),
+            folder: folder(&Value::from(text(1))),
             title: text(2).map(clean),
             created: time(3),
             updated: time(4),

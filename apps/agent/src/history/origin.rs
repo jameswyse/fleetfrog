@@ -27,6 +27,7 @@ pub(super) fn folder(value: &Value) -> Option<String> {
     value
         .as_str()
         .filter(|path| path.starts_with('/') && path.len() <= FOLDER_BYTES && !path.contains('\0'))
+        .filter(|path| clean(path) == *path)
         .map(String::from)
 }
 
@@ -84,7 +85,7 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
                     .filter(|id| *id != file.key.recording.session);
                 let child = row["origin"] == "subagent";
                 return Ok(HistoryOrigin {
-                    folder: folder(&row["cwd"]).filter(|path| clean(path) == *path),
+                    folder: folder(&row["cwd"]),
                     repository: None,
                     parent: parent.clone().filter(|_| child),
                     forked_from: parent.filter(|_| !child),

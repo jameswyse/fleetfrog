@@ -9,16 +9,24 @@ static SECRET: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?ix)
     (?P<assignment>(?:
-    --(?:[\w-]+[-_])?(?:password|token|api[_-]?key|secret)\s+|
+    --(?:[\w-]+[-_])?(?:password|passphrase|token|(?:api|auth)[_-]?key|secret)\s+|
     aws\s+configure\s+set\s+aws_secret_access_key\s+|
-    authorization\s*[:=]|
-    (?:(?:api|access|private|encryption)[_-]?key|secret(?:[_-]?key(?:[_-]base)?)?|
-    password|passwd|(?:^|[^a-z0-9])pass|token|cookie)["'\\\s]*[:=])
+    (?:(?:api|auth|access|private|encryption)[_-]?key|client-key-data|
+    secret(?:[_-]?key(?:[_-]base)?)?|authorization|
+    password|passwd|passphrase|_pwd|token|cookie)["'\\\s]*[:=]|
+    (?:^|[^a-z0-9]|\\[nrt])pass["'\\\s]*=|
+    (?:^|[^a-z0-9\s]|\\[nrt])\s*pass["'\\\s]*:)
     (?:\s*[!&]\S*)*)|
-    (?:-u|--user)\s+\S+:\S+|bearer\s+\S|basic\s+[A-Za-z0-9+/]{8}|
-    AIza[A-Za-z0-9_-]{35}|sk_(?:live|test)_[A-Za-z0-9]+|
-    (?:sk|xai)-[A-Za-z0-9_-]{12}|gh[pousr]_[A-Za-z0-9_]{12}|github_pat_|AKIA[A-Z0-9]{16}|xox[baprs]-|
-    eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.
+    (?:-u|--user)\s+[^\s:]*[^\s:\d][^\s:]*:\S+|
+    (?-u:\b)login\s+\S+\s+password\s+\S|
+    (?-u:\b)(?:bearer|basic)\s+[\w.~+/-]{8,}\d|
+    "auth\\?"\s*:\s*\\?"[a-z0-9+/]{8,}[0-9=]|
+    (?:(?-u:\b)|\\[nrt])(?-i:
+    (?:sk|xai)-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|sk_(?:live|test)_[A-Za-z0-9]|
+    gh[pousr]_[A-Za-z0-9_]{12}|github_pat_|glpat-[A-Za-z0-9_-]{12}|
+    npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{34}|tskey-[a-z]+-|
+    AIza[A-Za-z0-9_-]{35}|ya29\.|AKIA[A-Z0-9]{16}|xox[baprs]-|xapp-[0-9]|
+    eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.)
     "#,
     )
     .unwrap()
@@ -140,4 +148,74 @@ pub(super) fn content(value: &Value) -> Option<String> {
 
 pub(super) fn tokens(row: &Value, key: &str) -> Option<u64> {
     row[key].as_u64().filter(|n| *n <= 9_007_199_254_740_991)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn keeps_ordinary_text_that_resembles_a_credential() {
+        for text in [
+            "This is a basic implementation of the parser.",
+            "It handles the basic responsibilities of the scheduler.",
+            "basic internationalization support",
+            "Basic Authentication and Bearer Authorization",
+            "basic TypeScript implementation",
+            "The bearer of this ticket gets one entry.",
+            "pip install flask-sqlalchemy-utils",
+            "Run the disk-usage-analyzer script first.",
+            "cd ~/Projects/task-manager-backend && pnpm test",
+            r#"{"file_path":"C:\\new\\task-manager-backend-12"}"#,
+            "from conftest import flask_test_client",
+            r#"<div class="sk-fading-circle">"#,
+            "tests pass: 12, fail: 0",
+            "docker run --user 1000:1000 orchard",
+            "pwd=$(pwd)",
+            "PWD=/home/robin/project",
+            r#"{"auth": {"username": "robin"}}"#,
+            r#"{"auth": "required"}"#,
+            "from huggingface_hub import hf_hub_download",
+            "echo $npm_config_registry",
+            "Minsk-based-team-12345",
+            "Set the password before you login.",
+        ] {
+            assert_eq!(clean(text), text);
+        }
+    }
+
+    #[test]
+    fn removes_credentials_wherever_they_start() {
+        for text in [
+            r#"{"file_path":"/x/.env","content":"OPENAI\nsk-proj-AbCdEf0123456789AbCdEf0123456789"}"#,
+            r#"{"content":"line one\nghp_AbCdEf0123456789AbCdEf0123456789abcd"}"#,
+            r#"{"content":"key:\tAKIAIOSFODNN7EXAMPLE"}"#,
+            r#"{"content":"ONE=1\nPASS=hunter2"}"#,
+            r#"{"content":"smtp:\n  pass: hunter2"}"#,
+            "OPENAI_API=sk-proj-AbCdEf0123456789AbCdEf0123456789",
+            r#"headers = {"Authorization": "Basic dXNlcjpwYXNz"}"#,
+            r#"{\"Authorization\": \"Bearer devtoken\"}"#,
+            r#"curl -H "X-Auth: Bearer abc123def456" https://example.test"#,
+            "export PASS=hunter2",
+            "  pass: hunter2",
+            r#"{ user: "robin", pass: "hunter2" }"#,
+            "smtp.pass = hunter2",
+            "passphrase: hunter2",
+            "DB_PWD=hunter2",
+            "machine example.test login robin password hunter2",
+            r#"{"auths":{"example.test":{"auth":"cm9iaW46aHVudGVyMg=="}}}"#,
+            "client-key-data: LS0tLS1CRUdJTg==",
+            "tailscale up --authkey tskey-auth-example",
+            "tailscale up --auth-key=example",
+            "tskey-client-example",
+            "glpat-AbCdEf0123456789",
+            "npm_AbCdEf0123456789AbCdEf0123456789AbCd",
+            &format!("hf_{}", "abcdefghijklmnopq".repeat(2)),
+            "xapp-1-A0123456789",
+            "ya29.a0AbCdEf",
+            "xai-abcdefghijklmnopqrstuvwxyz",
+        ] {
+            assert_eq!(clean(text), "[redacted]");
+        }
+    }
 }
