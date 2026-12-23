@@ -12,7 +12,7 @@ import {
 
 import { describeFailure, unavailableReasons } from "../libraryFailure.ts";
 import { CountItems, ListItems } from "../libraryQueries.ts";
-import { FileUpload, type UploadInterrupted } from "./FileUpload.ts";
+import { FileUpload, type FileUnreadable, type UploadInterrupted } from "./FileUpload.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
@@ -20,6 +20,7 @@ const { save: Id } = LibrarySave.fields;
 
 type Refusal =
   | ClientError
+  | FileUnreadable
   | LibraryChecksumNeeded
   | LibraryFileTooLarge
   | LibraryUploadError
@@ -54,6 +55,10 @@ function describeRefusal(refusal: Refusal) {
 
   if (refusal._tag === "LibraryUnavailable") {
     return `${unavailableReasons[refusal.reason]} to save files.`;
+  }
+
+  if (refusal._tag === "FileUnreadable") {
+    return `Couldn’t read ${refusal.path}. Remove it, then choose it again. If it’s a folder, choose the files inside it instead.`;
   }
 
   if (refusal._tag === "LibraryUploadDamaged") {

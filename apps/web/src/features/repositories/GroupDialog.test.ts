@@ -64,6 +64,15 @@ test("filtering the group list preserves pinned choices and identifies a move fr
   assert.equal(HtmlLocator.checked(scene.get(item)), true);
 });
 
+test("a group being saved can't be closed until the hub answers", () => {
+  const scene = HtmlScene.start(GroupDialog, props).loaded("layout", layout);
+  const close = HtmlLocator.role("button", { name: "Close" });
+  assert(scene.query(close));
+  scene.type(name, "Work").click(create);
+  assert.equal(scene.query(close), undefined);
+  assert.equal(scene.get(HtmlLocator.role("button", { name: "Cancel" })).attrs?.disabled, "");
+});
+
 test(
   "the editor moves the chosen repository, preserves pins and closes only after saving",
   testEffect(() => {
