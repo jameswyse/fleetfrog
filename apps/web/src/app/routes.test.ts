@@ -1,8 +1,12 @@
-import { Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
+import { Router } from "effect/ui";
+import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
 import { redirectFor } from "./redirectFor.ts";
-import { AppRoute } from "./routes.ts";
+import { AppRoute, routing } from "./routes.ts";
 
 function parse(url: string) {
   return Option.getOrThrow(AppRoute.parse(url));
@@ -63,6 +67,30 @@ test("a signed-in owner can open projects, sessions and usage without administra
     assert.equal(redirectFor(parse(path), "admin"), null);
   }
 });
+
+test(
+  "an old link to the activity or usage view opens Repos with its other choices",
+  testEffect(() =>
+    Effect.gen(function* () {
+      for (const mode of ["activity", "usage"]) {
+        const url = `/repos?mode=${mode}&filter=changes&q=api`;
+        assert.deepEqual(
+          parse(url),
+          AppRoute.Repositories({ search: { filter: "changes", q: "api" } }),
+        );
+
+        const context = yield* Layer.build(
+          Router.memory({ ...routing, url }).pipe(Layer.provide(TestHost.layer())),
+        );
+
+        assert.equal(
+          Context.get(context, Router.Router).location().url,
+          "/repos?filter=changes&q=api",
+        );
+      }
+    }),
+  ),
+);
 
 test("the pairing form takes precedence over a machine detail route", () => {
   assert.equal(parse("/fleet/pair")._tag, "Pair");

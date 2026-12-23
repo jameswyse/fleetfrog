@@ -31,14 +31,13 @@ export const GridMessage = UiSchema.TaggedEnum({
 });
 
 export function findGridCell(selection: RepositorySelection) {
-  return document.querySelector<HTMLElement>(
-    `[data-selection="${CSS.escape(selectionKey(selection))}"]`,
+  return document.querySelector<HTMLButtonElement>(
+    `button[data-selection="${CSS.escape(selectionKey(selection))}"]`,
   );
 }
 
 export const pinButton = Html.ref("Pin repository", "button");
 const cell = Html.ref("Repository cell", "button");
-export const sessionLink = Html.ref("Repository cell", "a");
 export const cellRef = (selection: RepositorySelection) => cell.at(selectionKey(selection));
 export const groupHeading = Html.ref("Group heading", "button");
 export const choose = Html.ref("Choose repositories", "button");

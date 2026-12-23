@@ -1,6 +1,5 @@
 import { Context, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
@@ -213,49 +212,6 @@ test(
       yield* router.navigate(AppRoute.Account.href());
       yield* play.expect(name).toHaveCount(1);
       assert.equal(HtmlLocator.value(play.root.get(name)), "Edited name");
-    }),
-  ),
-);
-
-test(
-  "Repos reads the signed-in user's selected history mode and keeps Git out of the URL",
-  testEffect(() =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(Date.UTC(2026, 3, 1));
-
-      const { play, session, requests, write, router } = yield* dashboard(
-        AppRoute.Repositories({ search: {} }),
-      );
-
-      yield* SubscriptionRef.set(session, signedIn("user"));
-      const radio = (name: string) => HtmlLocator.role("radio", { name });
-      yield* play.expect(radio("Git")).toExist();
-      assert.equal(yield* Queue.size(requests), 0);
-
-      for (const name of ["Activity", "Usage"] as const) {
-        yield* play.click(radio(name));
-        assert.equal(router.location().url, `/repos?mode=${name.toLowerCase()}`);
-        const request = yield* Queue.take(requests);
-        assert.equal(request.tag, "ReadRepositoryHistory");
-        assert.match(request.payload, { owner: admin.id, view: { _tag: name } });
-        yield* write({
-          _tag: "Exit",
-          clientId: 0,
-          requestId: request.id,
-          exit: Exit.succeed(
-            name === "Activity" ? { _tag: "Activity", cells: [] } : { _tag: "Usage", cells: [] },
-          ),
-        });
-        yield* play
-          .expect(
-            HtmlLocator.role("button", { name: name === "Activity" ? /No sessions/ : /No usage/ }),
-          )
-          .toExist();
-      }
-
-      yield* play.click(radio("Git"));
-      assert.equal(router.location().url, "/repos");
-      assert.equal(yield* Queue.size(requests), 0);
     }),
   ),
 );

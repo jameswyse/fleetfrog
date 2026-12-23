@@ -73,9 +73,9 @@ const sortKeys = {
 
 export function sortRepositories(
   repositories: ReadonlyArray<Repository>,
-  sort: RepositorySort | ((repository: Repository) => number),
+  sort: RepositorySort,
 ): ReadonlyArray<Repository> {
-  const keyOf = typeof sort === "function" ? sort : sortKeys[sort];
+  const keyOf = sortKeys[sort];
   const keys = new Map(repositories.map((repository) => [repository.key, keyOf(repository)]));
 
   return repositories.toSorted(
@@ -185,7 +185,6 @@ function ownerSections(repositories: ReadonlyArray<Repository>) {
 export function arrangeRepositories(options: {
   readonly repositories: ReadonlyArray<Repository>;
   readonly layout: RepositoryLayout;
-  readonly rank?: ((repository: Repository) => number) | undefined;
   readonly matches: (repository: Repository) => boolean;
   readonly filtering: boolean;
   readonly searching: boolean;
@@ -269,11 +268,7 @@ export function arrangeRepositories(options: {
     );
 
   const sections = candidates.flatMap(({ id, section, members }) => {
-    const repositories = sortRepositories(
-      members.filter(options.matches),
-      options.rank ?? layout.sort,
-    );
-
+    const repositories = sortRepositories(members.filter(options.matches), layout.sort);
     const keepEmpty = (section._tag === "Group" && !options.filtering) || destinations.has(id);
 
     if (repositories.length === 0 && !keepEmpty) {
