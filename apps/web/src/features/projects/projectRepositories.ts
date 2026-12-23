@@ -57,7 +57,7 @@ const urgency = ({ cells }: RepositoryCopies) => {
     return 1;
   }
 
-  return copies.some(({ toPush, toPull }) => toPush || toPull) ? 2 : 3;
+  return copies.some(({ ahead, behind, remoteMoved }) => ahead + behind > 0 || remoteMoved) ? 2 : 3;
 };
 
 export const attentionFirst = (repositories: ReadonlyArray<RepositoryCopies>) =>
