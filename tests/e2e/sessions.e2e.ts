@@ -153,10 +153,14 @@ testOwner(
     );
 
     await link(screen, "Timeline").click();
-    await screen.getByRole("button", { name: /^exec_command/ }).click();
+    const command = screen.getByRole("button", { name: /^exec_command/ });
+    await command.click();
+    await browser.setViewport({ width: 390, height: 500 });
     await browser.reload();
     const step = screen.getByRole("region", { name: "Step contents" });
     await expect(step).toContainText("failed Result_50%/end.ts");
+    await expect(command).toBeInViewport();
+    await browser.setViewport({ width: 1440, height: 1000 });
     await link(screen, "Open in conversation").click();
     await expect(step).toBeHidden();
     await expect(screen.getByText("Fixed by switching to revision two.")).toBeVisible();

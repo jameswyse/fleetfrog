@@ -98,10 +98,11 @@ Keep history until the owner purges it or an administrator deletes the account. 
 A session's timeline shows one prompt at a time. `PromptTotals` gives how long each prompt took and what it cost, and `PromptSteps` gives one prompt's replies, tool calls and subagents. The [hub works both out](../../apps/hub/src/history/timeline) from the stored events when someone opens the timeline, and saves nothing extra. It goes by the kind of each event and never by the agent's name, so a new agent needs no work here once its sessions are stored.
 
 - A reply starts when the step before it ends, because agents record only when a reply finishes. A tool's time runs from its call to its result, so it includes any wait for approval.
-- A time that is missing, or earlier than the one it follows, stays unknown.
+- A time that is missing, or earlier than the one it follows, stays unknown. So does the start of a reply that follows a step with an unknown end.
 - A subagent belongs to the prompt that was running when it started. A prompt lasts until its last subagent finishes, even when that is after the next prompt.
 - Costs come from the same responses and prices as [usage](#counting-and-deleting-history). A reply whose response was copied from another session shows that its cost is counted there, so the prompts add up to the cost in the session's header.
-- A tool call counts as failed only when its output starts with an exit code or an error that the hub recognises.
+- A tool call counts as failed only when its output starts with an exit code or a failure that the agent itself writes. A command that prints "error:" and exits with 0 hasn't failed.
+- An open timeline follows a running session through `eventsWithSubagents` in the session's `Outline`, which counts the events of the session and the subagents the reader can see.
 
 ### Estimating cost
 
