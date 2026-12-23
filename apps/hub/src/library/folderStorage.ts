@@ -15,6 +15,7 @@ import { boundedFileCalls, type FileCallError } from "./boundedFileCalls.ts";
 import {
   LibraryStorage,
   type ExpectedContent,
+  type StoredContent,
   type StoredFile,
   type VersionFolder,
 } from "./libraryStorage.ts";
@@ -88,6 +89,36 @@ export const folderStorage = Layer.effect(LibraryStorage)(
         yield* flushFolder(current);
       }
     });
+
+    const openWhole = Effect.fnUntraced(function* (file: StoredContent) {
+      const folder = yield* attempt(() => fs.realpath(folderOf(file)));
+      const actual = yield* attempt(() => fs.realpath(locate(file)));
+
+      if (!actual.startsWith(folder + path.sep)) {
+        return null;
+      }
+
+      const handle = yield* openFile(actual, "r");
+      const { size } = yield* attempt(() => handle.stat());
+
+      return size === file.size ? handle : null;
+    });
+
+    const removeFolder = (folder: string): Effect.Effect<void, FileCallError> =>
+      attempt(() => fs.readdir(folder, { withFileTypes: true })).pipe(
+        Effect.flatMap(
+          Effect.forEach(
+            (entry) => {
+              const name = path.join(folder, entry.name);
+
+              return entry.isDirectory() ? removeFolder(name) : attempt(() => fs.unlink(name));
+            },
+            { discard: true },
+          ),
+        ),
+        Effect.andThen(attempt(() => fs.rmdir(folder))),
+        Effect.catchTag("FileMissing", () => Effect.void),
+      );
 
     const abandoned = Effect.fnUntraced(
       function* (name: string) {
@@ -182,17 +213,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       }),
 
       read: Effect.fn("LibraryStorage.read")(function* (file, { start, length }) {
-        const handle = yield* attempt(async () => {
-          const [actual, folder] = await Promise.all([
-            fs.realpath(locate(file)),
-            fs.realpath(folderOf(file)),
-          ]);
-
-          return actual.startsWith(folder + path.sep) ? actual : null;
-        }).pipe(
-          Effect.flatMap((actual) =>
-            actual === null ? Effect.succeed(null) : openFile(actual, "r"),
-          ),
+        const handle = yield* openWhole(file).pipe(
           Effect.catchTag("FileMissing", () => Effect.succeed(null)),
           unavailable,
         );
@@ -234,9 +255,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       ),
 
       remove: Effect.fn("LibraryStorage.remove")((version) =>
-        attempt(() => fs.rm(folderOf(version), { recursive: true, force: true }), {
-          patience: slowDisk,
-        }).pipe(
+        removeFolder(folderOf(version)).pipe(
           Effect.andThen(attemptUnless("ENOTEMPTY", () => fs.rmdir(itemFolder(version)))),
           Effect.catchTag("FileMissing", () => Effect.void),
           unavailable,
