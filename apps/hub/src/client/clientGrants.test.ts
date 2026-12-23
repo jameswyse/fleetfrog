@@ -240,6 +240,7 @@ test(
           projects: "all",
           historyRead: false,
           revision: 1,
+          signedIn: null,
         },
         {
           id,
@@ -248,6 +249,7 @@ test(
           projects: [projectId],
           historyRead: false,
           revision: 2,
+          signedIn: null,
         },
       ];
 

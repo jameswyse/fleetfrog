@@ -26,7 +26,7 @@ import {
 } from "../history/testHistory.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { readUsage } from "./readUsage.ts";
-import { sessionCost } from "./sessionCost.ts";
+import { sessionTotals } from "./sessionTotals.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
@@ -525,7 +525,7 @@ const spentSessions = Effect.gen(function* () {
     readUsage({ owner, projects }, usageRead).pipe(Effect.map(({ topSessions }) => topSessions));
 
   const cost = (session: typeof SessionId.Type, projects: HistoryReader["projects"] = "all") =>
-    sessionCost({ owner, projects }, session);
+    sessionTotals({ owner, projects }, session).pipe(Effect.map((totals) => totals.cost));
 
   return { spend, top, cost };
 });

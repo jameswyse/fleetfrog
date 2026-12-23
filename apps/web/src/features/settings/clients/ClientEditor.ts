@@ -9,7 +9,7 @@ import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashb
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { projectName } from "../../projects/projectLabels.ts";
-import { action, panel, primary } from "./accessStyles.ts";
+import { action, choice, control, panel, primary } from "./accessStyles.ts";
 import { accessSummary } from "./clientAccess.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
@@ -134,8 +134,6 @@ function start(task: ClientTask): Model {
 const field =
   "mt-1 block min-h-11 w-full rounded-md border border-ink-muted bg-surface px-3 text-base sm:text-sm";
 
-const choice = "flex min-h-11 cursor-pointer items-center gap-3 py-2";
-const control = "size-5 shrink-0 accent-accent";
 const cancelled = ClientMessage.Closed();
 
 type H = Html.H<typeof ClientMessage.Type>;
@@ -186,7 +184,9 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
       ),
       client?.access === "edit"
         ? h.p.children(
-            "This client can edit all current and future projects. To limit it, revoke its access and connect a reader.",
+            client.signedIn
+              ? "This client can edit all current and future projects. To limit it, revoke its access and connect it again."
+              : "This client can edit all current and future projects. To limit it, revoke its access and connect a reader.",
           )
         : h.fieldset.class("min-w-0").children(
             h.legend.class("font-semibold").children("Projects this reader can see"),
@@ -522,9 +522,11 @@ export const ClientEditor = Html.component({
           .class("text-ink-muted")
           .children(
             revoke
-              ? "Every agent using this token will lose access. You can't restore the token. Projects and collected sessions will stay on the hub."
+              ? client?.signedIn
+                ? "Every agent using this client will lose access. To use it again, you'll need to connect it again. Projects and collected sessions will stay on the hub."
+                : "Every agent using this token will lose access. You can't restore the token. Projects and collected sessions will stay on the hub."
               : model.historyRead
-                ? "Every agent using this token can search and read conversations, tool results and usage in these projects."
+                ? "Every agent using this client can search and read conversations, tool results and usage in these projects."
                 : "No sessions or token counts will be shared.",
           ),
         h.div.class("flex flex-wrap items-center gap-2").children(

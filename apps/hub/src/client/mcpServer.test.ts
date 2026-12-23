@@ -145,7 +145,7 @@ test(
           for (const body of [initialize, listTools]) {
             const refused = yield* send(url, headers, body, method);
             assert.equal(refused.status, 401);
-            assert.equal(refused.headers.get("www-authenticate"), "Bearer");
+            assert.match(refused.headers.get("www-authenticate") ?? "", /^Bearer /);
             assert.equal(refused.headers.get("mcp-session-id"), null);
             assert.equal(refused.text, "Send a valid bearer token.");
           }

@@ -25,7 +25,9 @@ export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: strin
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`select id,label,access,revision,history_read as "historyRead",
-      coalesce(to_json(project_ids),'"all"'::json) as projects
+      coalesce(to_json(project_ids),'"all"'::json) as projects,
+      case when resource is null then null
+        else json_build_object('through',signed_in_through,'at',signed_in_at) end as "signedIn"
     from project_grants where owner=${owner} ${id ? sql`and id=${id}` : sql``} order by id`.pipe(
     Effect.flatMap(decodeClients),
   );

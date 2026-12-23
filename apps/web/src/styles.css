@@ -127,6 +127,8 @@
   color-scheme: dark;
 }
 
+@custom-variant short (@media (height < 31rem));
+
 @custom-variant dark {
   :root[data-color-scheme="dark"] & {
     @slot;
@@ -146,6 +148,7 @@
      `inline-grid` an 1800px width. */
   --container-repositories: 1800px;
   --container-machines: 49rem;
+  --container-timeline: 44rem;
 }
 
 @theme inline {

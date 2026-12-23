@@ -140,3 +140,31 @@ test("a usage link can ask for work without a project or a known model, and drop
   const route = AppRoute.Usage({ search: { project: null, model: null } });
   assert.deepEqual(parse(AppRoute.print(route)), route);
 });
+
+test("a client's sign-in request survives signing in to the dashboard unchanged", () => {
+  const search = {
+    response_type: "code",
+    client_id: "eyJhIjoxfQ",
+    redirect_uri: "https://client.example.test/callback?next=%2Fa&b=c",
+    code_challenge: "a_challenge-1",
+    code_challenge_method: "S256",
+    state: "1234567890123456789012+/=&%20 é",
+    resource: "https://hub.example.test/mcp",
+  };
+
+  for (const state of [search.state, "0123", "true", '"quoted"', "{}"]) {
+    const request = { ...search, state };
+    const route = parse(`/oauth/authorize?${new URLSearchParams(request).toString()}&scope=all`);
+    const login = redirectFor(route, "SignedOut");
+    assert(login !== null);
+
+    for (const role of ["admin", "user"] as const) {
+      const target = redirectFor(parse(login), role);
+      assert(target !== null);
+      const returned = parse(target);
+      assert.equal(returned._tag, "ClientSignIn");
+      assert.deepEqual(returned.search, request);
+      assert.equal(redirectFor(returned, role), null);
+    }
+  }
+});

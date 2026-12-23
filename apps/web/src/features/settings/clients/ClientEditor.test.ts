@@ -30,6 +30,7 @@ const grant = {
   label: "Workshop",
   projects: [project, missing],
   historyRead: false,
+  signedIn: null,
 } as const;
 
 const data = {

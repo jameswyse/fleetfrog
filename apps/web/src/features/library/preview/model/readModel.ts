@@ -21,6 +21,9 @@ const textStart = "solid";
 const lastTextStart = 4;
 const largestUnpacked = 400_000_000;
 
+const objectId =
+  /<(?:\w+:)?object(?:\s+(?!id\s*=)[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s+id\s*=\s*["']([^"']+)/gu;
+
 const emptyPicture = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 const withoutTextures = new LoadingManager().setURLModifier(() => emptyPicture);
 
@@ -47,12 +50,31 @@ function checkStl(bytes: ArrayBuffer) {
   }
 }
 
-function check3mf(bytes: ArrayBuffer) {
-  let unpacked = 0;
+const isModelPart = (name: string) => name.endsWith(".model");
 
-  unzipSync(new Uint8Array(bytes), {
-    filter: ({ originalSize }) => {
+function requireDistinctObjects(parts: readonly Uint8Array[]) {
+  const seen = new Set<string>();
+
+  for (const part of parts) {
+    for (const [, id = ""] of new TextDecoder().decode(part).matchAll(objectId)) {
+      if (seen.has(id)) {
+        throw new Error("Parts of the 3MF file share an object ID.");
+      }
+
+      seen.add(id);
+    }
+  }
+}
+
+function check3mf(bytes: ArrayBuffer) {
+  const file = new Uint8Array(bytes);
+  let unpacked = 0;
+  let parts = 0;
+
+  unzipSync(file, {
+    filter: ({ name, originalSize }) => {
       unpacked += originalSize;
+      parts += isModelPart(name) ? 1 : 0;
 
       return false;
     },
@@ -60,6 +82,12 @@ function check3mf(bytes: ArrayBuffer) {
 
   if (unpacked > largestUnpacked) {
     throw new ModelTooLarge();
+  }
+
+  if (parts > 1) {
+    requireDistinctObjects(
+      Object.values(unzipSync(file, { filter: ({ name }) => isModelPart(name) })),
+    );
   }
 }
 

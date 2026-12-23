@@ -35,8 +35,13 @@ type Upload = typeof Upload.Type;
 
 const reconnecting = Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 6 }));
 
-const isLostConnection = ({ _tag }: Refusal) =>
-  _tag === "UploadInterrupted" || _tag === "ConnectionFailed" || _tag === "StorageUnavailable";
+const passing: ReadonlySet<Refusal["_tag"]> = new Set([
+  "ConnectionFailed",
+  "StorageUnavailable",
+  "UploadInterrupted",
+]);
+
+const mayPass = ({ _tag }: Refusal) => passing.has(_tag);
 
 function describeRefusal(refusal: Refusal) {
   if (refusal._tag === "LibraryFileTooLarge") {
@@ -141,6 +146,14 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
                   },
                 }),
               { concurrency: 3, discard: true },
+            ).pipe(
+              Effect.catchTag("LibraryUploadClosed", (closed) =>
+                Effect.filterOrFail(
+                  start,
+                  ({ _tag }) => _tag === "Saved",
+                  () => closed,
+                ),
+              ),
             );
 
             return started.item;
@@ -148,9 +161,9 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
 
           return transfer.pipe(
             Effect.tapError((refusal) =>
-              isLostConnection(refusal) ? Queue.offer(queue, Upload.Interrupted()) : Effect.void,
+              mayPass(refusal) ? Queue.offer(queue, Upload.Interrupted()) : Effect.void,
             ),
-            Effect.retry({ schedule: reconnecting, while: isLostConnection }),
+            Effect.retry({ schedule: reconnecting, while: mayPass }),
             Effect.tap(() => Effect.all([ListItems.invalidate(), CountItems.invalidate()])),
             Effect.onInterrupt(() => cancel(owner, save)),
             Effect.map((item) => Upload.Finished({ item })),

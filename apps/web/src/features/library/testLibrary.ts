@@ -5,6 +5,7 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryItemMissing,
+  LibraryUploadClosed,
   LibraryVersionMissing,
   type FilesUnavailable,
   type LibraryItem,
@@ -22,7 +23,7 @@ import {
   studio,
   workshop,
 } from "../sessions/testSessions.ts";
-import { FileUpload, UploadInterrupted } from "./adding/FileUpload.ts";
+import { FileUpload, UploadInterrupted, type FileToSend } from "./adding/FileUpload.ts";
 
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
@@ -164,6 +165,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const cancelled: string[] = [];
   const received = new Map<string, Set<string>>();
   const failing = yield* Ref.make<ReadonlyArray<string>>([]);
+  const publishedMeanwhile = yield* Ref.make(false);
 
   const isTrashed = (targets: ReadonlyArray<LibraryTarget>, item: string) =>
     targets.some((target) => target.item === item && target.version === null);
@@ -336,12 +338,17 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   });
 
   const uploads = Layer.succeed(FileUpload, {
-    send: ({ address, file }) =>
-      Effect.flatMap(Ref.get(failing), (names) =>
-        names.includes(file.name)
-          ? Effect.fail(new UploadInterrupted({ cause: "The connection was lost." }))
-          : receive(address.split("/")[2] ?? "", file.name),
-      ),
+    send: Effect.fnUntraced(function* ({ address, file }: FileToSend) {
+      if ((yield* Ref.get(failing)).includes(file.name)) {
+        return yield* new UploadInterrupted({ cause: "The connection was lost." });
+      }
+
+      yield* receive(address.split("/")[2] ?? "", file.name);
+
+      return yield* (yield* Ref.getAndSet(publishedMeanwhile, false))
+        ? new LibraryUploadClosed()
+        : Effect.void;
+    }),
   });
 
   const hub = yield* makeTestHub(handlers);
@@ -352,6 +359,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     saves,
     cancelled,
     failing,
+    publishedMeanwhile,
     trashed,
     listed: requests,
     items,

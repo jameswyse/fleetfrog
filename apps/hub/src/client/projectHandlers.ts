@@ -1,16 +1,19 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, PubSub, Schema, Stream } from "effect";
+import { Effect, Option, PubSub, Schema, Stream } from "effect";
+import { HttpServerRequest } from "effect/http";
 
 import {
   ProjectRpcs,
   CurrentCaller,
+  Denied,
   EditRejection,
   LiveProjects,
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { requestOrigin } from "../http/requestOrigin.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
 import { addRecord, manageRecord, readRecords } from "../projects/projectRecords.ts";
@@ -19,6 +22,8 @@ import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { visibleMachines } from "../projects/visibleMachines.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
+import { approveSignIn } from "./oauth/clientSignIns.ts";
+import { reviewSignIn } from "./oauth/reviewSignIn.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -51,6 +56,16 @@ function rejection(error: EditFailure) {
     }
   }
 }
+
+const currentOrigin = Effect.serviceOption(HttpServerRequest.HttpServerRequest).pipe(
+  Effect.map(Option.flatMap(requestOrigin)),
+  Effect.flatMap(
+    Option.match({
+      onNone: () => Effect.fail(new Denied()),
+      onSome: (origin) => Effect.succeed(origin),
+    }),
+  ),
+);
 
 const equivalent = Schema.toEquivalence(LiveProjects);
 
@@ -179,6 +194,15 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
           ),
           rpcStorage,
         ),
+      ReviewSignIn: (input) =>
+        requireOwner.pipe(
+          Effect.andThen(currentOrigin),
+          Effect.map((origin) => reviewSignIn(input, origin)),
+        ),
+      ApproveSignIn: (input) =>
+        Effect.gen(function* () {
+          return yield* approveSignIn(yield* requireOwner, input, yield* currentOrigin);
+        }).pipe(rpcStorage),
     });
   }),
 );

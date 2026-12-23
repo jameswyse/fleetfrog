@@ -46,3 +46,16 @@ for (const header of ["lid", "SOLID lid", "      solid lid"]) {
 test("a 3MF that would unpack to more than the page can hold is refused before it's unpacked", () => {
   assert.throws(() => readModel(zipUnpackingTo(1_000_000_000, 1_000_000), "3mf"), ModelTooLarge);
 });
+
+test("a 3MF whose parts share an object ID is refused, because one part would show in place of another", () => {
+  const part = (id: string) =>
+    new TextEncoder().encode(`<model><resources><object ${id} type="model"/></resources></model>`);
+
+  const file = zipSync({
+    "3D/3dmodel.model": part('id="2"'),
+    "3D/Objects/lid.model": part(`name="lid id = '8'" id="1"`),
+    "3D/Objects/base.model": part('id = "1"'),
+  });
+
+  assert.throws(() => readModel(file.buffer, "3mf"), /share an object ID/);
+});
