@@ -195,6 +195,8 @@ export const testSessionHub = Effect.gen(function* () {
       DeleteGroup: unexpected,
       SetAppearance: unexpected,
       ListGrants: unexpected,
+      ReviewSignIn: unexpected,
+      ApproveSignIn: unexpected,
       IssueGrant: unexpected,
       IssueReader: unexpected,
       Update: unexpected,

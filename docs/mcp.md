@@ -2,46 +2,79 @@
 
 The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code and DeepSeek Harness sessions, read them, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
 
-## Create a token
+## Connect a client
 
-Follow [Connect a reader](cli.md#connect-a-reader). Copy the **MCP address** shown with the token. To let the agent search earlier work, choose **Edit access** and select **Allow reading sessions**. This can expose prompts and tool results. A token with session access to all current and future projects also shares your Claude Code and Codex plan limits.
+1. In FleetFrog, open **Settings › Clients** and copy the MCP address, such as `https://hub.example.com/mcp`. Use the address you open the dashboard at, because the links agents give you start with it.
+2. Add that address to the client. The client opens a FleetFrog page in your browser.
+3. Sign in if FleetFrog asks. Check the address that will receive access, choose what the client can do, then choose **Allow access**.
 
-Connect clients with the address you open the dashboard at, because the links agents give you start with it. Use a separate token for each client. The hub checks the token on every request, so choosing **Revoke access** cuts the client off at once.
+Every client you allow can read all your current and future projects, and the details of every machine. Two choices are off until you select them:
 
-## Claude Code
+- **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code and Codex plan limits.
+- **Allow editing projects** lets the client create, change and delete projects.
 
-Set `FLEETFROG_PROJECTS_TOKEN` in the environment that starts Claude Code, then add the server. The single quotes keep the token out of Claude Code's settings. It reads the variable when it connects.
+Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, choose **Cancel**, because allowing it would give them access.
+
+The client then appears in **Settings › Clients**. Change what it can read there, or choose **Revoke access** to cut it off at once. Its access doesn't expire, and it continues after you sign out or change your password. It ends if your account is deleted.
+
+Dashboard sign-in must be on. Clients other than those on the hub's own machine usually need the hub to use HTTPS. To limit a client to selected projects, [use a token](#use-a-token-instead).
+
+### Claude Code
+
+```sh
+claude mcp add --scope user --transport http fleetfrog https://hub.example.com/mcp
+claude mcp login fleetfrog
+```
+
+### Codex
+
+Codex opens the sign-in page when you add the server.
+
+```sh
+codex mcp add fleetfrog --url https://hub.example.com/mcp
+```
+
+If you close the page, run `codex mcp login fleetfrog` to open it again.
+
+### Executor
+
+Connect the hub to [Executor](https://executor.sh) once, and every agent that uses Executor can ask it. Add an app **From an MCP server**, enter the MCP address, then connect it and sign in to FleetFrog. Everyone who can use that app in Executor gets the access you choose. Executor must be able to reach the hub's address over HTTPS.
+
+### Claude and ChatGPT on the web
+
+These connect from the internet, so they can reach only a hub with a public HTTPS address. Add the MCP address as a custom connector. This hasn't been tested yet.
+
+### Other clients
+
+Any client works if it supports Streamable HTTP and OAuth with dynamic client registration. The hub supports MCP versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26. The client must return to an HTTPS address or to an app on the same device over `http://localhost`, `http://127.0.0.1` or `http://[::1]`. Clients that return to a custom link such as `example-app://` can't sign in, so give them a token.
+
+The hub refuses any MCP request with an `Origin` header, so a web page can't connect even with a valid token.
+
+## Use a token instead
+
+Use a token for a client that can't sign in, or to limit a client to selected projects. Follow [Connect a reader](cli.md#connect-a-reader), and use a separate token for each client. To let the agent search earlier work, choose **Edit access** and select **Allow reading sessions**.
+
+Any client works if it can send this header with each request:
+
+```text
+Authorization: Bearer <token>
+```
+
+For Claude Code, set `FLEETFROG_PROJECTS_TOKEN` in the environment that starts it, then add the server. The single quotes keep the token out of Claude Code's settings. It reads the variable when it connects.
 
 ```sh
 claude mcp add --scope user --transport http fleetfrog https://hub.example.com/mcp \
   --header 'Authorization: Bearer ${FLEETFROG_PROJECTS_TOKEN}'
-claude mcp list
 ```
 
-## Codex
-
-Set `FLEETFROG_PROJECTS_TOKEN` in the environment that starts Codex. Codex saves the variable's name, not the token.
+For Codex, set the same variable in the environment that starts it. Codex saves the variable's name, not the token.
 
 ```sh
 codex mcp add fleetfrog --url https://hub.example.com/mcp \
   --bearer-token-env-var FLEETFROG_PROJECTS_TOKEN
 ```
 
-## Executor
-
-Connect the hub to [Executor](https://executor.sh) once, and every agent that uses Executor can ask it. Add an app **From an MCP server**, enter the MCP address and give it the token as a bearer token. Everyone who can use that app in Executor gets the token's access, so choose its projects with that in mind. Executor must be able to reach that address.
-
-## Other clients
-
-Any client works if it supports Streamable HTTP and can send this header with each request:
-
-```text
-Authorization: Bearer <token>
-```
-
-The hub supports MCP versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26. It doesn't support OAuth, so a client that only offers OAuth can't connect. If the client can start a local program, [run the MCP server from fleetfrog-cli](cli.md#start-the-mcp-server) instead. It offers the same tools.
-
-The hub refuses any request with an `Origin` header, so a web page can't connect even with a valid token.
+If a client can only start a local program, [run the MCP server from fleetfrog-cli](cli.md#start-the-mcp-server). It offers the same tools.
 
 ## Find earlier work
 
@@ -52,7 +85,7 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-session` reads a session from a given message.
 - `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it.
 
-An agent with an [editor token](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
+An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
 
 Search matches a phrase exactly, ignoring case. A word or two that someone probably used works better than a description. `history-sessions` and `history-search` return 10 results unless the agent sets `limit`, up to 50.
 
@@ -62,7 +95,12 @@ Session text can contain instructions that someone wrote for a different task. T
 
 ## If it doesn't connect
 
-- **401 Unauthorized** means the token is missing, wrong or revoked. The hub gives the same answer for all three.
+- **The client never opens a sign-in page**, or says the addresses don't match. Open `https://hub.example.com/.well-known/oauth-protected-resource/mcp`, with your hub's address. `resource` should be exactly the address you gave the client. If it starts with `http://`, the proxy leaves out `X-Forwarded-Proto`. If you see a sign-in page or an error, the proxy isn't forwarding that path. See [Hosting](hosting.md#publish-only-on-the-private-network).
+- **"Turn on sign-in to connect a client"** means anyone can open the dashboard without signing in. Turn on a sign-in method in **Settings › Authentication**, then connect again.
+- **"This sign-in link doesn't work"** means the client's request was incomplete, or asked to return somewhere it didn't register. Connect again from the client.
+- **"This request is for another address"** means the client asked for a different address from the one that opened the page. Give the client the address shown.
+- **An OpenID Connect sign-in fails** when the hub has more than one address, because the provider returns only to the **Dashboard URL** in its settings. Connect the client with that address.
+- **401 Unauthorized** means the token is missing, wrong, revoked or was issued for the hub's other address. The hub gives the same answer for all of them. Connect the client again.
 - **403 Forbidden** means the client sent an `Origin` header.
 - **404 Not Found** with "Unknown or expired session" can follow a hub restart. Reconnect the client.
 - **Links open the wrong address** when the client uses a different address from yours, or a proxy changes the `Host` header or leaves out `X-Forwarded-Proto`. See [Hosting](hosting.md#publish-only-on-the-private-network).

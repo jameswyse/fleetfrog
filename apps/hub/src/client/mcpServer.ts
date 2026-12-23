@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import {
   Headers,
@@ -19,7 +19,9 @@ import packageJson from "../../package.json" with { type: "json" };
 import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
-import { authenticateClient, ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
+import { authenticateClient, McpAuthenticationLive } from "./clientAuthenticationLive.ts";
+import { mcpResource } from "./mcpResource.ts";
+import { challenge } from "./oauth/oauthRoutes.ts";
 import { ProjectHandlers } from "./projectHandlers.ts";
 
 import type { SqlClient } from "effect/sql";
@@ -43,10 +45,14 @@ function sealSessions() {
   return { seal, open };
 }
 
-const unauthorized = HttpServerResponse.text("Send a valid bearer token.", {
-  status: 401,
-  headers: { "www-authenticate": "Bearer" },
-});
+const unauthorized = HttpServerRequest.HttpServerRequest.pipe(
+  Effect.map((request) =>
+    HttpServerResponse.text("Send a valid bearer token.", {
+      status: 401,
+      headers: { "www-authenticate": challenge(request) },
+    }),
+  ),
+);
 
 const unavailable = HttpServerResponse.text("The hub couldn't check the token. Try again.", {
   status: 503,
@@ -75,10 +81,13 @@ const BearerOnly = HttpRouter.middleware(
         const { authorization, [sessionHeader]: sealed } = request.headers;
 
         if (authorization === undefined) {
-          return unauthorized;
+          return yield* unauthorized;
         }
 
-        yield* authenticateClient(authorization).pipe(Effect.provideContext(context), rpcStorage);
+        yield* authenticateClient(authorization, mcpResource(request)).pipe(
+          Effect.provideContext(context),
+          rpcStorage,
+        );
 
         const session = sealed === undefined ? undefined : open(sealed, authorization);
 
@@ -109,7 +118,7 @@ const BearerOnly = HttpRouter.middleware(
         return response;
       }).pipe(
         Effect.catchTags({
-          Denied: () => Effect.succeed(unauthorized),
+          Denied: () => unauthorized,
           StorageUnavailable: () => Effect.succeed(unavailable),
         }),
       );
@@ -138,7 +147,10 @@ const McpRoutes = Layer.unwrap(
       allowSubscriptions: false,
       registrations: clientTools(
         HttpServerRequest.HttpServerRequest.pipe(
-          Effect.map((request) => ({ client, origin: requestOrigin(request) })),
+          Effect.map((request) => ({
+            client,
+            origin: Option.getOrElse(requestOrigin(request), () => ""),
+          })),
         ),
       ),
     });
@@ -146,6 +158,6 @@ const McpRoutes = Layer.unwrap(
 );
 
 export const HubMcpServer = Layer.merge(McpRoutes, Unserved).pipe(
-  Layer.provide([BearerOnly, ProjectHandlers, HistoryHandlers, ClientAuthenticationLive]),
+  Layer.provide([BearerOnly, ProjectHandlers, HistoryHandlers, McpAuthenticationLive]),
   Layer.orDie,
 );

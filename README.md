@@ -78,7 +78,7 @@ People without a picture get their Gravatar, which each viewer's browser fetches
 
 ## Use projects and sessions from a terminal or an MCP client
 
-[Connect an MCP client to the hub](docs/mcp.md) with its address and a token from **Settings › Clients**. Agents can then find earlier sessions and link to the message that answers a question.
+[Connect an MCP client to the hub](docs/mcp.md) by giving it the hub's MCP address, then allow it when FleetFrog asks. Agents can then find earlier sessions and link to the message that answers a question.
 
 For a terminal, or a client that starts a local MCP server, [install fleetfrog-cli](docs/cli.md) from the same release as the hub. It requires Node 26. Run `fleetfrog-cli list` or configure the client to start `fleetfrog-cli mcp`.
 

@@ -28,6 +28,12 @@ import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
+  ApprovedSignIn,
+  ClientSignIn,
+  ClientSignInApproval,
+  ClientSignInReview,
+} from "./clientSignIn.ts";
+import {
   HistoryChange,
   MachineCollection,
   MoveReceipt,
@@ -220,6 +226,8 @@ export const ProjectRpcs = RpcGroup.make(
     success: GrantReceipt,
     error: Conflict,
   }),
+  Rpc.make("ReviewSignIn", { payload: ClientSignIn.fields, success: ClientSignInReview }),
+  Rpc.make("ApproveSignIn", { payload: ClientSignInApproval.fields, success: ApprovedSignIn }),
 ).middleware(ClientAuthentication);
 
 export const HistoryRpcs = RpcGroup.make(

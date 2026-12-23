@@ -111,6 +111,7 @@ export function page<M>(
     Home: () => null,
     NotFound: () => h.h1("Page not found"),
     Login: () => null,
+    ClientSignIn: () => null,
     Settings: () => null,
     Cleanup: () => null,
   });

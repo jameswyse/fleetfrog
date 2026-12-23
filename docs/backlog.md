@@ -56,7 +56,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Agents and MCP
 
-- **MCP clients that need OAuth.** The hub's MCP address accepts only a FleetFrog token sent as a bearer token. In December 2026, ChatGPT's custom connectors list OAuth, no authentication or a mix of both, so they can't connect. claude.ai's connectors have a beta setting for request headers, which hasn't been tried with the hub. Both would also need the hub to be reachable from the internet. Executor or another gateway can send the token for them.
+- **Client ID metadata documents.** MCP clients introduce themselves to the hub through dynamic client registration, which the 2026-07-28 MCP specification deprecates in favour of these documents. Supporting them means the hub fetches an address that a stranger supplied, so it needs limits on where the hub can connect. Every client checked in December 2026 still supports registration.
+- **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
+- **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
+- **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.
 
 ## Archive and trash
 
