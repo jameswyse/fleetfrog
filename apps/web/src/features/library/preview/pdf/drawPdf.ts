@@ -199,11 +199,9 @@ export async function drawPdf(address: string, container: HTMLElement, signal: A
 
   container.replaceChildren(...pages.map(({ box }) => box));
 
-  const nextScreen = 2 * (scroller?.clientHeight ?? 0);
-
   const sizePages = async (onReady: () => void) => {
     for (const { box, open } of pages) {
-      if (box.offsetTop > nextScreen) {
+      if (box.offsetTop > 2 * (scroller?.clientHeight ?? 0)) {
         onReady();
       }
 

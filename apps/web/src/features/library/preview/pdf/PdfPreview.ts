@@ -89,21 +89,23 @@ export const PdfPreview = Html.component({
 
     const isShown = drawing._tag === "Shown";
 
-    return h.div.class("relative " + (isShown ? "min-h-full" : "h-full overflow-hidden")).children(
-      !isShown &&
+    return h.div
+      .class("relative " + (drawing._tag === "Loading" ? "h-full overflow-hidden" : "min-h-full"))
+      .children(
+        !isShown &&
+          h.div
+            .key("note")
+            .attr("role", "status")
+            .class("absolute inset-0")
+            .children(
+              drawing._tag === "Loading"
+                ? previewLoading(h)
+                : previewNotice(h, kinds[kind].icon, fileName, notes[drawing._tag]),
+            ),
         h.div
-          .key("note")
-          .attr("role", "status")
-          .class("absolute inset-0")
-          .children(
-            drawing._tag === "Loading"
-              ? previewLoading(h)
-              : previewNotice(h, kinds[kind].icon, fileName, notes[drawing._tag]),
-          ),
-      h.div
-        .key("pages")
-        .class("space-y-4 p-3 sm:p-5" + (isShown ? "" : " invisible"))
-        .onMount(showPdf({ address, wantsPicture })),
-    );
+          .key("pages")
+          .class("space-y-4 p-3 sm:p-5" + (isShown ? "" : " invisible"))
+          .onMount(showPdf({ address, wantsPicture })),
+      );
   },
 });

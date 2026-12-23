@@ -8,7 +8,7 @@ export const previewNotice = <M>(h: Html.H<M>, icon: IconNode, heading: string, 
   h.div
     .key("notice")
     .class(
-      "grid size-full place-content-center grid-cols-[minmax(0,max-content)] justify-items-center gap-3 p-6 text-center",
+      "grid min-h-full w-full place-content-center grid-cols-[minmax(0,max-content)] justify-items-center gap-3 p-6 text-center",
     )
     .children(
       Icon(h, icon, "size-10 text-ink-muted"),

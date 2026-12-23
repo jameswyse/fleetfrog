@@ -101,6 +101,7 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
 
   const move = (across: number, up: number) => {
     controls.pan(across, -up);
+    render();
   };
 
   const resize = (width: number, height: number, pixelRatio: number) => {
