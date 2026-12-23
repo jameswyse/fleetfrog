@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempDisposableSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { installation, unusedPorts } from "./installation.ts";
 import { checkOrchard, machineConnects, pairMachine, plantOrchard, signIn } from "./orchard.ts";
+import { reviewRestoredAccess } from "./review.ts";
 
 const [image] = process.argv.slice(2);
 
@@ -14,12 +15,12 @@ if (image === undefined) {
 }
 
 const id = `fleetfrog-test-${process.pid}`;
-using directory = mkdtempDisposableSync(path.join(tmpdir(), `${id}-`));
+const directory = mkdtempSync(path.join(tmpdir(), `${id}-`));
 
 const settings = {
   image,
   composeFile: fileURLToPath(new URL("../../compose.yaml", import.meta.url)),
-  directory: directory.path,
+  directory,
   ports: await unusedPorts(),
   databasePassword: `${randomBytes(16).toString("hex")} #$'/@:%`,
 };
@@ -32,14 +33,26 @@ async function step<A>(description: string, run: () => A | Promise<A>) {
   return result;
 }
 
-using hub = installation({ ...settings, name: id });
+const hub = installation({ ...settings, name: id });
+const restored = installation({ ...settings, name: `${id}-restored` });
+
+process.once("exit", () => {
+  hub.remove();
+  restored.remove();
+  rmSync(directory, { recursive: true });
+});
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => process.exit(1));
+}
+
 await step("The hub started on an empty database", hub.start);
 
 const orchard = await step("Its owner signed in and saved a project and a file", () =>
   plantOrchard(hub),
 );
 
-await using _machine = await pairMachine(hub, orchard, directory.path);
+await using _machine = await pairMachine(hub, orchard, directory);
 await step("A machine paired and connected", () => machineConnects(hub, orchard));
 
 for (const service of ["hub", "postgres"]) {
@@ -71,8 +84,6 @@ const backup = await step("The installation was backed up", () => {
 
 hub.compose(["down"]);
 
-using restored = installation({ ...settings, name: `${id}-restored` });
-
 await step("A second installation restored the backup", async () => {
   restored.compose(["up", "--detach", "--wait", "postgres"]);
   restored.compose(
@@ -93,7 +104,9 @@ await step("A second installation restored the backup", async () => {
     ["run", "--rm", "-T", "--no-deps", "hub", "tar", "-C", "/data", "-x"],
     backup.files,
   );
+  reviewRestoredAccess(restored);
   restored.start();
-  await checkOrchard(restored, { ...orchard, cookie: await signIn(restored) });
-  await machineConnects(restored, orchard);
+  const signedInAgain = { ...orchard, cookie: await signIn(restored) };
+  await checkOrchard(restored, signedInAgain);
+  await machineConnects(restored, signedInAgain);
 });

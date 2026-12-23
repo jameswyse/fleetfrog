@@ -64,12 +64,12 @@ The hub and its PostgreSQL database run from one [Compose file](compose.yaml). S
 
 ```sh
 mkdir fleetfrog && cd fleetfrog
-curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compose.yaml
 (umask 077 && echo "FLEETFROG_DATABASE_PASSWORD=$(openssl rand -hex 32)" > .env)
 docker compose up -d --wait
 ```
 
-Then open port 7420 on that machine. The [hosting guide](docs/hosting.md) covers signing in, HTTPS, backups and upgrades.
+Then open `http://<hub machine>:7420` in a browser. The [hosting guide](docs/hosting.md) covers signing in, HTTPS, backups and upgrades.
 
 ## Sign in
 
