@@ -82,7 +82,7 @@ fleetfrog.example.com {
 Another proxy needs to:
 
 - Keep the browser's `Host` header, including a port. Signing in fails with a 403 error otherwise.
-- Set `X-Forwarded-Proto` to `https`. Without it, browsers may send the sign-in cookie over plain HTTP, and MCP clients can't sign in.
+- Set `X-Forwarded-Proto` to `https`. Without it, browsers may send the sign-in cookie over plain HTTP, and signing in from an MCP client or through a provider fails.
 - Set `X-Forwarded-For` to the visitor's address. The hub pauses sign-in for an address after too many wrong passwords, so without it one person's mistakes stop everyone.
 - Forward WebSocket connections.
 - Send responses from `/client` straight on without buffering them, and let quiet connections stay open.
