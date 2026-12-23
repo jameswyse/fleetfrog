@@ -387,6 +387,18 @@ test(
         assert.equal((yield* request(libraryPreviewAddress(item, 1), { headers })).status, 404);
       }
 
+      for (const item of [missing, mine.item, ...hidden.map((saved) => saved.item)]) {
+        const refused = client("Record", {
+          projectId: project,
+          commandId: randomUUID(),
+          kind: "result",
+          title: "The lid fits",
+          library: { item, version: 1 },
+        });
+
+        assert.equal((yield* Effect.flip(refused))._tag, "Denied");
+      }
+
       const stranger = yield* signIn("stranger");
       assert.equal(
         (yield* download(mine, "report.md", { headers: { cookie: stranger } })).status,
