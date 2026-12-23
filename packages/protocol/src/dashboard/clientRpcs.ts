@@ -142,6 +142,7 @@ export const LiveProjects = Schema.Struct({
 const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
 
 export const ProjectRpcs = RpcGroup.make(
+  Rpc.make("Guide", { payload: {}, success: Schema.String }),
   Rpc.make("Record", {
     payload: RecordInput.fields,
     success: RecordReceipt,

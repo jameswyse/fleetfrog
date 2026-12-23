@@ -1,0 +1,62 @@
+import { Effect } from "effect";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { AgentInstructions } from "./AgentInstructions.ts";
+
+const clipboard = Effect.acquireRelease(
+  Effect.sync(() => {
+    const written: string[] = [];
+    const access = { allowed: true };
+
+    const writeText = (text: string) =>
+      access.allowed
+        ? Promise.resolve(void written.push(text))
+        : Promise.reject(new Error("NotAllowedError"));
+
+    const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      value: { clipboard: { writeText } },
+      configurable: true,
+    });
+    Object.assign(globalThis, { isSecureContext: true });
+
+    return { written, access, before };
+  }),
+  ({ before }) =>
+    Effect.sync(() => {
+      Reflect.deleteProperty(globalThis, "isSecureContext");
+      Reflect.deleteProperty(globalThis, "navigator");
+
+      if (before) {
+        Object.defineProperty(globalThis, "navigator", before);
+      }
+    }),
+);
+
+test(
+  "says when the agent instructions were copied, and what to do when the browser refuses",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { written, access } = yield* clipboard;
+      const play = yield* HtmlPlay.make(AgentInstructions, {});
+      const status = () => Locator.textOf(play.root.get(HtmlLocator.role("status")));
+      const copy = HtmlLocator.role("button", { name: "Copy instructions" });
+      assert.equal(status(), "");
+
+      yield* play.click(copy);
+      yield* TestHost.settle;
+      assert.equal(status(), "Copied");
+      assert.equal(written.length, 1);
+      assert.match(written[0] ?? "", /^## FleetFrog\n/);
+
+      access.allowed = false;
+      yield* play.click(copy);
+      yield* TestHost.settle;
+      assert.equal(status(), "Couldn’t copy. Select the text and copy it yourself.");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
