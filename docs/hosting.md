@@ -156,7 +156,7 @@ Restore into a new installation. Put `compose.yaml` and `.env` in a new folder w
    docker compose run --rm -T --no-deps hub tar -C /data -x < fleetfrog-data.tar
    ```
 
-2. The backup also brings back clients, machines and sessions you've removed since. If there are any, [remove them again](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions) now, while nobody can reach the hub.
+2. The backup also brings back clients, machines and sessions you've removed since. If there are any, [remove them again](design/history-walkthrough.md#restore-a-backup-without-reopening-deleted-sessions) now, while nobody can reach the hub.
 
 3. If you've removed people or changed passwords since the backup, keep the hub private until you've corrected them, because those people and the old passwords work again. In `compose.yaml`, change the ports to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, which a proxy doesn't forward to either.
 
