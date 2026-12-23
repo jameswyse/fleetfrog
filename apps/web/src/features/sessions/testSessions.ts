@@ -193,6 +193,13 @@ export const testSessionHub = Effect.gen(function* () {
     return { release };
   });
 
+  const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {
+    const gone = yield* Ref.get(purged);
+    const found = sessions.find(({ session }) => session === id && !gone.includes(id));
+
+    return found ?? (yield* new Denied());
+  });
+
   const visible = Effect.gen(function* () {
     const gone = yield* Ref.get(purged);
     const count = yield* Ref.get(helpers);
@@ -201,12 +208,6 @@ export const testSessionHub = Effect.gen(function* () {
       ...sessions.map((item) => (item.session === lidSession ? { ...item, started: count } : item)),
       ...Array.from({ length: count }, (_, index) => lidHelper(index + 1)),
     ].filter(({ session }) => !gone.includes(session));
-  });
-
-  const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {
-    const found = (yield* visible).find(({ session }) => session === id);
-
-    return found ?? (yield* new Denied());
   });
 
   const allowed = Effect.gen(function* () {

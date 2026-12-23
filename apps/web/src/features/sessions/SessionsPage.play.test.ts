@@ -656,46 +656,33 @@ test(
 );
 
 test(
-  "a refused next page beneath a session hides the whole list until the hub answers again",
+  "a refused next page hides only the sessions beneath that one, through reopening and a retry",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, pass } = yield* openPage(list);
+      const nested = link(/Lid helper 50$/);
+      const toggle = button("60 sessions started by Print a lid");
       yield* hub.addLidHelpers(60);
       yield* pass("30 seconds");
-      yield* play.click(button("60 sessions started by Print a lid"));
-      yield* play.expect(link(/Lid helper 50$/)).toExist();
+      yield* play.click(toggle);
+      yield* play.expect(nested).toExist();
 
       yield* hub.refuse;
       yield* play.click(button("Show more sessions"));
-      assert(play.root.query(Locator.text("The hub refused this request.")));
-      assert.equal(play.root.query(link(/Lid helper 50$/)), undefined);
+      assert(play.root.query(Locator.text("Couldn’t load sessions.")));
+      assert.equal(play.root.query(nested), undefined);
+      assert(play.root.query(link(/Print a lid/)));
 
-      yield* hub.recover;
       const answers = yield* hub.hold("Sessions");
+      yield* play.click(toggle);
+      yield* play.click(toggle);
+      assert.equal(play.root.query(nested), undefined);
+      yield* hub.recover;
       yield* play.click(button("Try again"));
-      assert.equal(play.root.query(link(/Lid helper 50$/)), undefined);
+      assert.equal(play.root.query(nested), undefined);
       yield* answers.release;
       yield* TestHost.settle;
-      assert(play.root.query(link(/Lid helper 50$/)));
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
-  "a refused next page of what a session started hides that session's page",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, hub, go, pass } = yield* openPage(list);
-      yield* hub.addLidHelpers(60);
-      yield* go(`/sessions/${lidSession}`);
-      yield* pass("5 seconds");
-      yield* play.click(button("Started 60 sessions"));
-      yield* play.expect(link(/Lid helper 50$/)).toExist();
-
-      yield* hub.refuse;
-      yield* play.click(button("Show more sessions"));
-      assert(play.root.query(Locator.text("This session isn’t available.")));
-      assert.equal(play.root.query(link(/Lid helper 50$/)), undefined);
+      assert(play.root.query(nested));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -33,7 +33,7 @@ import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 const mostPerPage = 50;
 
 const Toggled = { session: SessionId };
-const Events = UiSchema.TaggedEnum({ Toggled, Refused: {} });
+const Events = UiSchema.TaggedEnum({ Toggled });
 
 const Message = UiSchema.TaggedEnum({
   Toggled,
@@ -87,7 +87,7 @@ export const StartedSessions = Html.component({
     update: {
       Toggled: ($, { session }) => $.emit(Events.Toggled({ session })),
       RequestedMore: ($) => $.loadMore("started"),
-      Refused: ($) => $.emit(Events.Refused()),
+      Refused: ($) => $.reset("started"),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     view: (h) => {
@@ -111,7 +111,6 @@ export const StartedSessions = Html.component({
               zone: day.zone,
               text: noText,
               onToggle: (id) => Message.Toggled({ session: id }),
-              onRefused: Message.Refused(),
             }),
           )
         : Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
@@ -186,7 +185,6 @@ interface Branch<M> extends Omit<Parameters<typeof sessionLink<M>>[2], "depth"> 
   readonly depth: number;
   readonly opened: typeof OpenedSessions.Type;
   readonly onToggle: (session: typeof SessionId.Type) => M;
-  readonly onRefused: M;
 }
 
 export function sessionBranch<M>(
@@ -194,7 +192,7 @@ export function sessionBranch<M>(
   item: ListedSession,
   branch: Branch<M>,
 ): View.Content<M, OwnerClient> {
-  const { owner, purges, filter, text, view, depth, date, opened, onToggle, onRefused } = branch;
+  const { owner, purges, filter, text, view, depth, date, opened, onToggle } = branch;
   const { session, started } = item;
   const listId = `started-${session}`;
   const nests = started > 0 && !isSearchable(text);
@@ -238,7 +236,7 @@ export function sessionBranch<M>(
             date,
             opened,
           },
-          onEmit: { Toggled: (event) => onToggle(event.session), Refused: () => onRefused },
+          onEmit: { Toggled: (event) => onToggle(event.session) },
         }),
     );
 }
