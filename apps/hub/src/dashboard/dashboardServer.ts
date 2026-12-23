@@ -14,6 +14,7 @@ import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { ClientServer } from "../client/clientServer.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";
 import { CompressedResponses } from "../http/compressedResponses.ts";
+import { HealthRoute } from "../http/healthRoute.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { nodeServer } from "../http/nodeServer.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
@@ -81,6 +82,7 @@ export const DashboardServer = Layer.unwrap(
     const api = Layer.mergeAll(
       rpc,
       AuthRoutes,
+      HealthRoute,
       MachineImageRoute,
       ClientServer,
       CompressedResponses,

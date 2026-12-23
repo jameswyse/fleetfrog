@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { PgClient } from "@effect/sql-pg";
-import { Config, Effect, Layer, Schema } from "effect";
+import { Config, Effect, Layer, Option, Runtime, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
 import { HubConfig } from "../hubConfig.ts";
@@ -13,43 +13,101 @@ export class InvalidHubSetup extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("InvalidHubSetup", {
   message: Schema.String,
-}) {}
+}) {
+  override readonly [Runtime.errorReported] = false;
+}
 
 export const migrate = Migrator.make({});
 
-export const Migrations = Layer.effectDiscard(migrate({ loader: Migrator.fromRecord(migrations) }));
+const loader = Migrator.fromRecord(migrations);
 
-export const databaseUrl = Config.Redacted("FLEETFROG_DATABASE_URL");
+const refuseNewerDatabase = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const known = Math.max(...(yield* loader).map(([id]) => id));
+  const [newest] = yield* sql`select max(migration_id) as id from effect_sql_migrations`;
+
+  if (Number(newest?.id) > known) {
+    return yield* new InvalidHubSetup({
+      message:
+        "A newer version of FleetFrog has used this database, and this version can't read it. Start the hub image you used before or a newer one. To return to this version, restore a backup made before the upgrade.",
+    });
+  }
+
+  return undefined;
+});
+
+export const Migrations = Layer.effectDiscard(
+  migrate({ loader }).pipe(Effect.andThen(refuseNewerDatabase)),
+);
+
+const explain = (message: string) => () => Effect.fail(new InvalidHubSetup({ message }));
+
+const databaseUrl = (variable: string) =>
+  Config.Redacted(variable).pipe(
+    Config.option,
+    Effect.flatMap(
+      Option.match({
+        onNone: explain(`FleetFrog keeps its data in PostgreSQL, but ${variable} isn't set.
+If this hub ran version 0.x until now, its image updated itself to a version that can't read the old data. Nothing was changed. Set the image to ghcr.io/jameswyse/fleetfrog-hub:0.11 to keep using it.
+To install this version, follow https://github.com/jameswyse/fleetfrog/blob/main/docs/hosting.md`),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
 
 export const maxMessageSize = 128 * 1024 * 1024;
 
 const withoutCompiling = { jit: "off" };
 
-const hubClient = PgClient.layerConfig({
-  url: databaseUrl,
-  maxMessageSize: Config.succeed(maxMessageSize),
-  startupParameters: Config.succeed(withoutCompiling),
-  acquireTimeout: Config.succeed("5 seconds"),
-}).pipe(
-  Layer.tap((context) =>
-    SqlClient.SqlClient.use((sql) => sql`select current_schema() as name`).pipe(
-      Effect.provide(context),
-      Effect.flatMap(([row]) =>
-        row?.name === "hub"
-          ? Effect.void
-          : Effect.fail(
-              new InvalidHubSetup({
-                message: "Set the hub database role's search_path to hub, public.",
-              }),
-            ),
-      ),
+const createSchema = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const [found] = yield* sql`select to_regnamespace('hub') is not null as created`;
+
+  if (found?.created) {
+    return;
+  }
+
+  yield* sql.withTransaction(
+    sql`create extension if not exists pg_trgm with schema public`.pipe(
+      Effect.andThen(sql`create schema hub`),
+    ),
+  );
+});
+
+const hubClient = Layer.effectDiscard(createSchema).pipe(
+  Layer.provideMerge(
+    Layer.unwrap(
+      Effect.gen(function* () {
+        const password = yield* Config.Redacted("FLEETFROG_DATABASE_PASSWORD").pipe(Config.option);
+
+        return PgClient.layer({
+          url: yield* databaseUrl("FLEETFROG_DATABASE_URL"),
+          password: Option.getOrUndefined(password),
+          maxMessageSize,
+          startupParameters: { ...withoutCompiling, search_path: "hub, public" },
+          acquireTimeout: "5 seconds",
+        });
+      }),
     ),
   ),
+  Layer.build,
+  Effect.catchReasons("SqlError", {
+    ConnectionError: explain(
+      "The hub couldn't connect to PostgreSQL. Check that it's running, and that FLEETFROG_DATABASE_URL has the right host, port and sslmode, as in postgresql://user@host:5432/database. Put the password in FLEETFROG_DATABASE_PASSWORD.",
+    ),
+    AuthenticationError: explain(
+      "PostgreSQL refused the hub's user name or password. PostgreSQL keeps the password it was first started with, so changing it in a Compose file later doesn't change the database. Use the original password.",
+    ),
+    AuthorizationError: explain(
+      "The hub's database user isn't allowed to create FleetFrog's tables. Make it the owner of the database.",
+    ),
+  }),
+  Layer.effectContext,
 );
 
 export const DisposableClient = Layer.unwrap(
   Effect.gen(function* () {
-    const url = yield* Config.Redacted("FLEETFROG_TEST_DATABASE_URL");
+    const url = yield* databaseUrl("FLEETFROG_TEST_DATABASE_URL");
     const schema = "sandbox_" + randomUUID().replaceAll("-", "");
 
     const client = PgClient.layer({

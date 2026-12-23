@@ -7,6 +7,7 @@ export function startPostgres(mode: "app" | "tests" = "app") {
   const testSetup =
     mode === "tests"
       ? `
+    create schema hub authorization fleetfrog_hub;
     alter role fleetfrog_hub createdb;
     create database fleetfrog_template owner fleetfrog_hub template postgres;
   `
@@ -63,7 +64,6 @@ export function startPostgres(mode: "app" | "tests" = "app") {
         \getenv password HUB_PASSWORD
         create extension pg_trgm;
         create role fleetfrog_hub login password :'password';
-        create schema hub authorization fleetfrog_hub;
         alter role fleetfrog_hub set search_path = hub, public;
         grant create on database postgres to fleetfrog_hub;
         ${testSetup}
