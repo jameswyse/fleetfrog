@@ -429,6 +429,30 @@ test(
 );
 
 test(
+  "a session sent again after its folder is gone keeps its repository and project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, project } = hub;
+      const batch = { ...key, position, target: 2 };
+      yield* history.append(machineId, { ...batch, pieces: [header, prompt("[redacted]")] });
+
+      const again = { ...batch, pieces: [header, prompt("Water the pears")] };
+      const parent = { ...origin.repository, path: "farm" };
+
+      for (const repository of [null, parent]) {
+        yield* history.append(machineId, { ...again, origin: { ...origin, repository } });
+        assert.equal(yield* projectOf(hub, key.session), project);
+      }
+
+      const elsewhere = { ...origin, repository: null, folder: "/elsewhere" };
+      yield* history.append(machineId, { ...batch, pieces: [header, call], origin: elsewhere });
+      assert.equal(yield* projectOf(hub, key.session), null);
+    }),
+  ),
+);
+
+test(
   "a rewritten recording replaces the stored one without losing events if it stops halfway",
   liveEffect(() =>
     Effect.gen(function* () {

@@ -198,14 +198,7 @@ const restart = Effect.fnUntraced(function* (
       on conflict do nothing`;
   }
 
-  const place = {
-    machine,
-    target,
-    subagent,
-    parent,
-    folder: origin.folder,
-    repository: origin.repository && repositoryKey(origin.repository),
-  };
+  const place = { machine, target, subagent, parent, folder: origin.folder };
 
   const copiedFrom = tool === "claude-code" ? forkedFrom : null;
 
@@ -225,6 +218,7 @@ const restart = Effect.fnUntraced(function* (
     source_tool: sourceTool,
     source_session: sourceSession,
     ...place,
+    repository: origin.repository && repositoryKey(origin.repository),
   })} on conflict(owner,session) do update set ${sql.update({
     ...place,
     pieces: 0,
@@ -238,7 +232,10 @@ const restart = Effect.fnUntraced(function* (
     prompts: 0,
     title: null,
     reply: null,
-  })}`;
+  })},repository=case
+      when excluded.folder is not distinct from history_sessions.folder
+      then coalesce(history_sessions.repository,excluded.repository)
+      else excluded.repository end`;
 
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
 
@@ -378,10 +375,12 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
       };
     });
 
-    yield* sql`insert into history_events ${sql.insert(rows)}
+    yield* sql`insert into history_events as e ${sql.insert(rows)}
       on conflict(owner,session,ordinal) do update
       set kind=excluded.kind,body=excluded.body,prompt=excluded.prompt,details=excluded.details,
-          record_receipts=excluded.record_receipts`;
+          record_receipts=excluded.record_receipts
+      where (e.kind,e.body,e.prompt,e.details,e.record_receipts) is distinct from
+        (excluded.kind,excluded.body,excluded.prompt,excluded.details,excluded.record_receipts)`;
   }
 
   if (Array.isArrayNonEmpty(parts)) {
@@ -427,6 +426,8 @@ function recordOutcome(reply: HistoryReply | HistoryPositions) {
     : Effect.annotateCurrentSpan("fleetfrog.outcome", reply._tag);
 }
 
+const reusePlans = SqlClient.SqlClient.use((sql) => sql`set local plan_cache_mode to auto`);
+
 export class HistoryIngest extends Context.Service<
   HistoryIngest,
   {
@@ -444,7 +445,8 @@ export class HistoryIngest extends Context.Service<
       const transact = <A, E>(
         change: Effect.Effect<A, E, SqlClient.SqlClient | AuthSettingsStore>,
       ) =>
-        change.pipe(
+        reusePlans.pipe(
+          Effect.andThen(change),
           sql.withTransaction,
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),

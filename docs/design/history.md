@@ -67,7 +67,7 @@ The [hub](../../apps/hub/src/history/executorCalls.ts) also looks for [Executor 
 
 The hub checks the complete cleaned result when reading a page, including when the reader opens a later part of that result. It recognises [completed responses](https://github.com/UsefulSoftwareCo/executor/blob/82cc06225e2a56a38892c08d249442578b7a91c6/packages/mcp/src/contracts/execute.ts#L202-L257) up to 512 KiB with at most 100 tool calls. This limits the extra text the hub reads from Postgres to 10 MiB per 20-event page. It skips the [Codex timing header](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/context.rs#L240-L259) when reading the response. The recording and search offsets stay unchanged.
 
-The hub reads references from unsuccessful calls and the error's call log. It ignores the returned value, approval links and diagnostic trace IDs. Existing recordings need no new import. The agent can redact a whole line, including its references, before upload.
+The hub reads references from unsuccessful calls and the error's call log. It ignores the returned value, approval links and diagnostic trace IDs. Existing recordings need no new import. The agent redacts a whole result that holds a private key, including its references, before upload.
 
 ## Titles and what started a session
 

@@ -42,7 +42,7 @@ export const AgentServer = Layer.unwrap(
         ? createHttpServer()
         : createHttpsServer({ cert: tls.certificatePem, key: tls.privateKeyPem });
 
-    return HttpRouter.serve(routes, { disableLogger: true }).pipe(
+    return HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
       Layer.provide(
         nodeServer(server, {
           port: config.agentPort,

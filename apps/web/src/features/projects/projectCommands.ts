@@ -1,4 +1,4 @@
-import { Effect, Function, Schedule, Schema, Stream } from "effect";
+import { Effect, Function, Predicate, Queue, Schedule, Schema, Stream } from "effect";
 import { Command, Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -11,6 +11,19 @@ import { nextLink } from "./projectEdits.ts";
 
 import type { OwnerConnection } from "#/rpc/OwnerClient.ts";
 
+const tabVisible = Stream.callback<boolean>(
+  Effect.fnUntraced(function* (queue) {
+    const visibility = yield* Query.Visibility;
+
+    yield* Effect.acquireRelease(
+      Effect.sync(() => visibility.subscribe((visible) => Queue.offerUnsafe(queue, visible))),
+      (unsubscribe) => Effect.sync(unsubscribe),
+    );
+
+    yield* Queue.offer(queue, visibility.get());
+  }),
+);
+
 export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
   args: { owner: Schema.String },
   success: Schema.NullOr(Snapshot),
@@ -19,7 +32,7 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
 }) {
   static readonly layer = this.toLayer(
     Effect.map(OwnerClient, (api) => ({ owner }) => {
-      return api.watch(owner).pipe(
+      const updates = api.watch(owner).pipe(
         Stream.mapEffect(({ directory, ...snapshot }) =>
           directory ? Effect.succeed({ ...snapshot, directory }) : Effect.fail(new Denied()),
         ),
@@ -29,6 +42,12 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
           ConnectionFailed: () => Stream.succeed(null),
         }),
         Stream.repeat(Schedule.spaced("3 seconds")),
+      );
+
+      return tabVisible.pipe(
+        Stream.switchMap((visible) =>
+          visible ? updates : Stream.takeUntil(updates, Predicate.isNotNull),
+        ),
         Stream.map(
           (snapshot) =>
             snapshot && {

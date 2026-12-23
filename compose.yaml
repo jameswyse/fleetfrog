@@ -15,7 +15,7 @@ services:
       - "7421:7421"
     environment:
       FLEETFROG_DATABASE_URL: postgresql://fleetfrog@postgres:5432/fleetfrog
-      FLEETFROG_DATABASE_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password}
+      FLEETFROG_DATABASE_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password in .env beside compose.yaml, or in the stack's environment variables}
       FLEETFROG_AGENT_URL:
       FLEETFROG_AGENT_TLS:
     volumes:
@@ -28,7 +28,7 @@ services:
     command: postgres -c log_min_error_statement=panic -c log_error_verbosity=terse
     environment:
       POSTGRES_USER: fleetfrog
-      POSTGRES_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password}
+      POSTGRES_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password in .env beside compose.yaml, or in the stack's environment variables}
     volumes:
       - postgres:/var/lib/postgresql
     healthcheck:

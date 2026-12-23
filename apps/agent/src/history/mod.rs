@@ -39,6 +39,7 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(45);
 const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
+const REREADING_PER_PASS: Duration = Duration::from_secs(3);
 const REFUSAL_RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(60);
 const POSITIONS_PER_REQUEST: usize = 256;
@@ -55,6 +56,13 @@ enum Interruption {
 enum Pass {
     CaughtUp,
     Unfinished,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    Settled,
+    ReadByEarlierVersion,
+    Unsent,
 }
 
 struct Scan {
@@ -233,20 +241,32 @@ impl Collector {
         }
 
         let started = Instant::now();
+        let mut rereading = Duration::ZERO;
 
         sessions.sort_by_key(|session| self.deferred.contains(&session.key));
 
         for session in &sessions {
             self.deferred.remove(&session.key);
 
-            if self.is_settled(session) {
+            let standing = self.standing(session);
+
+            if standing == Standing::Settled
+                || (standing == Standing::ReadByEarlierVersion && rereading >= REREADING_PER_PASS)
+            {
                 continue;
             }
             if started.elapsed() > POLL_INTERVAL || self.configured.has_changed().unwrap_or(false) {
                 return Pass::Unfinished;
             }
 
-            match self.collect(session).await {
+            let begun = Instant::now();
+            let collected = self.collect(session).await;
+
+            if standing == Standing::ReadByEarlierVersion {
+                rereading += begun.elapsed();
+            }
+
+            match collected {
                 Ok(()) | Err(Interruption::FileChanged) => (),
                 Err(Interruption::Unavailable) => {
                     self.positions.remove(&session.key);
@@ -345,15 +365,16 @@ impl Collector {
             .iter()
             .rev()
             .filter(|copy| !self.is_unreadable(copy))
-            .filter_map(|copy| Some((copy, self.record.current(copy)?)))
+            .filter_map(|copy| Some((copy, self.record.last_read(copy)?)))
             .max_by_key(|(_, end)| end.events)
     }
 
     fn is_empty(&self, session: &Session) -> bool {
-        session
-            .copies
-            .iter()
-            .all(|copy| self.record.current(copy).is_some_and(|end| end.events == 0))
+        session.copies.iter().all(|copy| {
+            self.record
+                .last_read(copy)
+                .is_some_and(|end| end.events == 0)
+        })
     }
 
     fn is_collected(&self, session: &Session) -> bool {
@@ -365,20 +386,31 @@ impl Collector {
             .is_some_and(|(_, end)| end.events > 0 && end.position == *position)
     }
 
-    fn is_settled(&self, session: &Session) -> bool {
+    fn standing(&self, session: &Session) -> Standing {
         if self.denied.contains(&session.key.tool)
             || matches!(self.positions.get(&session.key), None | Some(None))
         {
-            return true;
+            return Standing::Settled;
         }
 
-        session
-            .copies
-            .iter()
-            .all(|copy| self.is_unreadable(copy) || self.record.current(copy).is_some())
-            && self
+        let every_copy = |read: fn(&Record, &SessionFile) -> bool| {
+            session
+                .copies
+                .iter()
+                .all(|copy| self.is_unreadable(copy) || read(&self.record, copy))
+        };
+
+        if !every_copy(|record, copy| record.last_read(copy).is_some())
+            || self
                 .longest(session)
-                .is_none_or(|(_, end)| end.events == 0 || self.is_collected(session))
+                .is_some_and(|(_, end)| end.events > 0 && !self.is_collected(session))
+        {
+            Standing::Unsent
+        } else if every_copy(|record, copy| record.current(copy).is_some()) {
+            Standing::Settled
+        } else {
+            Standing::ReadByEarlierVersion
+        }
     }
 
     async fn collect(&mut self, session: &Session) -> Result<(), Interruption> {

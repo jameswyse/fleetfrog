@@ -73,7 +73,7 @@
     },
     {
       "at": "2026-12-20T10:02:02.000Z",
-      "body": "Mango row 42\n[redacted]\nLime row 43\n[omitted]",
+      "body": "Mango row 42\nTOKEN=[redacted]\nLime row 43\n[omitted]",
       "call": "tool_a",
       "kind": "result",
       "model": null,
@@ -187,7 +187,7 @@
     },
     {
       "at": "2026-12-20T00:00:04.000Z",
-      "body": "failed Result_50%/end.ts\n[redacted]\nhttps://example.test/log",
+      "body": "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://user:[redacted]@example.test/log",
       "call": "call_one",
       "kind": "result",
       "model": "example",
@@ -362,7 +362,7 @@
       "turn": null,
       "kind": "result",
       "call": "fruit",
-      "body": "42 mangoes\n[redacted]"
+      "body": "42 mangoes\npassword=[redacted]"
     },
     {
       "at": "2026-06-03T10:00:00.500Z",
@@ -444,7 +444,7 @@
       "kind": "call",
       "call": "grok:2",
       "name": "write",
-      "body": "[redacted]"
+      "body": "{\"password\":\"[redacted]\"}"
     },
     {
       "at": null,

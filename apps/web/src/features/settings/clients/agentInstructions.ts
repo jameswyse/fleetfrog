@@ -1,9 +1,7 @@
 import { Redacted } from "effect";
 
-import { canCopy } from "#/ui/copyText.ts";
+import { CopyButton } from "#/ui/CopyButton.ts";
 import { SettingsRow } from "#/ui/SettingsSection.ts";
-
-import { CopyButton } from "./CopyButton.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -47,7 +45,7 @@ export function agentInstructions<M>(h: Html.H<M>) {
       h.details.children(
         h.summary
           .class("w-fit cursor-pointer text-sm text-ink-muted hover:text-ink")
-          .children(canCopy() ? "Show instructions" : "Show instructions to copy"),
+          .children("Show instructions"),
         h.pre
           .attrs({ dir: "ltr", translate: "no" })
           .class(

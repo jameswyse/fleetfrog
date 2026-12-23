@@ -1,11 +1,11 @@
 import { Redacted } from "effect";
 
 import { Button } from "#/ui/Button.ts";
+import { CopyButton } from "#/ui/CopyButton.ts";
+import { guideLink } from "#/ui/guideLink.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 
 import { agentInstructions } from "./agentInstructions.ts";
-import { CopyButton } from "./CopyButton.ts";
-import { guideLink } from "./guideLink.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -15,7 +15,7 @@ export function connectClient<M>(
 ) {
   return SettingsSection(h, {
     title: "Connect a client",
-    status: guideLink(h, "Setup guide on GitHub"),
+    status: guideLink(h, "Setup guide on GitHub", "mcp.md"),
     children: [
       SettingsRow(h, {
         title: "MCP address",

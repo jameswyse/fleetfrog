@@ -24,6 +24,26 @@ test(
 );
 
 test(
+  "a hub that runs out of disk space while updating its database says to free some",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* sql`delete from effect_sql_migrations
+        where migration_id = (select max(migration_id) from effect_sql_migrations)`;
+      yield* sql`create function run_out_of_space() returns trigger language plpgsql as
+        'begin raise exception ''could not extend file'' using errcode = ''disk_full''; end'`;
+      yield* sql`create trigger run_out_of_space before insert on effect_sql_migrations
+        for each statement execute function run_out_of_space()`;
+
+      const refusal = yield* Effect.scoped(Layer.build(Migrations)).pipe(Effect.flip);
+      assert.equal(refusal._tag, "InvalidHubSetup");
+      assert.match(refusal.message, /disk is full/);
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
   "a hub with the wrong database password says which password PostgreSQL expects",
   liveEffect(() =>
     Effect.gen(function* () {

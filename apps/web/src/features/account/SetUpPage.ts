@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { DisplayName, Email, minimumPasswordLength } from "@fleetfrog/protocol/domain/user";
 
@@ -16,6 +17,9 @@ import {
 } from "../settings/access/userForm.ts";
 import { SignedOutPage } from "./SignedOutPage.ts";
 import { sessionFailure } from "./signInFailures.ts";
+
+const containerCommand = "fleetfrog-hub set-up-code";
+const setUpCodeCommand = `docker compose exec hub ${containerCommand}`;
 
 const Field = Schema.Literals(["code", ...UserField.literals]);
 type Field = typeof Field.Type;
@@ -106,8 +110,6 @@ export const SetUpPage = Html.component({
       SignedIn: ($) => $.model,
     },
     view: (h, { errors, pending }) => {
-      const command = h.code.class("font-mono text-ink").children("fleetfrog-hub set-up-code");
-
       const field = (
         name: Field,
         label: string,
@@ -125,19 +127,35 @@ export const SetUpPage = Html.component({
       return SignedOutPage(h, {
         title: "Set up your account",
         children: [
-          h.p
-            .class("text-sm text-ink-muted")
-            .children(
-              ...(h.props.newHub
-                ? [
-                    "Nobody can sign in to this hub yet. Copy the set-up code from the hub's log to create the first admin account.",
-                  ]
-                : [
-                    "Run ",
-                    command,
-                    " in the hub's container to get a code. It makes you an admin and sets your password.",
-                  ]),
+          h.div.class("space-y-3 text-sm text-ink-muted").children(
+            h.p(
+              h.props.newHub
+                ? "Nobody can sign in to this hub yet. A set-up code creates the first admin account. To get one, run this on the hub's machine, in the folder with compose.yaml:"
+                : "A set-up code makes you an admin and sets your password. To get one, run this on the hub's machine, in the folder with compose.yaml:",
             ),
+            h.div
+              .class(
+                "flex items-center justify-between gap-2 rounded-md border border-line bg-canvas py-1.5 ps-3 pe-1.5",
+              )
+              .children(
+                h.code
+                  .attrs({ dir: "ltr", translate: "no" })
+                  .class("min-w-0 font-mono text-xs text-ink select-all")
+                  .children(setUpCodeCommand),
+                CopyIconButton(h, {
+                  key: "copy-command",
+                  props: { label: "Copy command", text: setUpCodeCommand },
+                }),
+              ),
+            h.p(
+              "In a tool such as Portainer, run ",
+              h.code
+                .attrs({ dir: "ltr", translate: "no" })
+                .class("font-mono text-xs text-ink")
+                .children(containerCommand),
+              " in the hub container's console.",
+            ),
+          ),
           h.form
             .attrs({ novalidate: "", method: "post" })
             .class("space-y-4")
@@ -158,7 +176,9 @@ export const SetUpPage = Html.component({
                   autocomplete: "username",
                   "data-personal": "",
                 },
-                "If you already have an account, use its email address.",
+                h.props.newHub
+                  ? undefined
+                  : "If you already have an account, use its email address.",
               ),
               field(
                 "password",

@@ -48,7 +48,6 @@ export const runSearch = Effect.fnUntraced(function* <A>(
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select set_config('statement_timeout','10s',true),
-    set_config('plan_cache_mode','force_custom_plan',true),
     set_config('work_mem','2MB',true),
     set_config('min_parallel_table_scan_size','0',true),
     ${setWorkerCost(sql, "0")},
