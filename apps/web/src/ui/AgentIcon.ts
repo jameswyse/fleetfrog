@@ -15,6 +15,11 @@ function mark<M>(h: Html.H<M>, agent: HistoryTool) {
         h.path.key("frame").attr("d", "m12 2 9 5v10l-9 5-9-5V7z"),
         h.path.key("prompt").attr("d", "m7 10 3 2-3 2m6 0h4"),
       ];
+    case "grok-build":
+      return [
+        h.path.key("orbit").attr("d", "M5 17a9 9 0 0 1 12-12M19 7a9 9 0 0 1-12 12"),
+        h.path.key("slash").attr("d", "M2 22 22 2 12 14"),
+      ];
     case "deepseek":
       return [
         h.path

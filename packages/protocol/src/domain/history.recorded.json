@@ -388,5 +388,70 @@
         "reasoning": null
       }
     }
+  ],
+  "grok-build": [
+    {
+      "at": "2026-06-03T10:00:00.000Z",
+      "body": "/orchard",
+      "kind": "session",
+      "model": null,
+      "sourceTitle": "Lemon harvest",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:01:00.000Z",
+      "kind": "usage",
+      "model": "grok-4.7",
+      "turn": null,
+      "request": null,
+      "last": null,
+      "total": null,
+      "response": {
+        "message": "run-1",
+        "uncached": 100,
+        "cached": 80,
+        "cacheWrite": 0,
+        "output": 20,
+        "reasoning": 7
+      }
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Count the lemons."
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "gap"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "call": "grok:1",
+      "name": "read",
+      "body": "{\"file\":\"lemons.txt\"}"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "call": "grok:2",
+      "name": "write",
+      "body": "[redacted]"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "assistant",
+      "body": "There are 17 lemons."
+    }
   ]
 }

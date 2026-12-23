@@ -1,6 +1,6 @@
 # Connect an agent to the hub over MCP
 
-The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code and DeepSeek Harness sessions, read them, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
+The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code, DeepSeek Harness and Grok Build sessions, read them, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
 
 ## Connect a client
 

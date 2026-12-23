@@ -1027,10 +1027,16 @@ pub enum HistoryTool {
     Codex,
     ClaudeCode,
     Deepseek,
+    GrokBuild,
 }
 
 impl HistoryTool {
-    pub const ALL: &[Self] = &[Self::Codex, Self::ClaudeCode, Self::Deepseek];
+    pub const ALL: &[Self] = &[
+        Self::Codex,
+        Self::ClaudeCode,
+        Self::Deepseek,
+        Self::GrokBuild,
+    ];
 }
 
 pub const HISTORY_VERSION: u8 = 4;

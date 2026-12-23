@@ -23,6 +23,7 @@ import { matchSession, matchSessions } from "./matchSessions.ts";
 import { receiptKeys } from "./receiptSources.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
+import { usageFormats } from "./usageFormats.ts";
 
 import type { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -62,12 +63,6 @@ const decodeProgress = Schema.decodeUnknownEffect(
 const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), {
   onExcessProperty: "error",
 });
-
-const usageFormats = {
-  codex: "cumulative",
-  "claude-code": "claude",
-  deepseek: "response",
-} as const satisfies Record<HistoryTool, "cumulative" | "claude" | "response">;
 
 const maxEventBytes = 64 * 1024 * 1024;
 const maxBatchBytes = 256 * 1024;
@@ -244,7 +239,7 @@ const restart = Effect.fnUntraced(function* (
 const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBatch) {
   const sql = yield* SqlClient.SqlClient;
   const { tool } = batch;
-  const format = usageFormats[tool];
+  const { format } = usageFormats[tool];
   const owner = yield* lockCollectionOwner(machine, tool);
 
   if (owner === null) {

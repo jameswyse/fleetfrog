@@ -17,7 +17,7 @@ static SECRET: LazyLock<Regex> = LazyLock::new(|| {
     (?:\s*[!&]\S*)*)|
     (?:-u|--user)\s+\S+:\S+|bearer\s+\S|basic\s+[A-Za-z0-9+/]{8}|
     AIza[A-Za-z0-9_-]{35}|sk_(?:live|test)_[A-Za-z0-9]+|
-    sk-[A-Za-z0-9_-]{12}|gh[pousr]_[A-Za-z0-9_]{12}|github_pat_|AKIA[A-Z0-9]{16}|xox[baprs]-|
+    (?:sk|xai)-[A-Za-z0-9_-]{12}|gh[pousr]_[A-Za-z0-9_]{12}|github_pat_|AKIA[A-Z0-9]{16}|xox[baprs]-|
     eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.
     "#,
     )
