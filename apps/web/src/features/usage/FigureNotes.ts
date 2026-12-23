@@ -3,33 +3,35 @@ import { Info, TriangleAlert } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 
-import { describeUnpriced, plusMeaning } from "./usageLabels.ts";
+import { explainUnpriced } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
+
+import type { Amount } from "./usageView.ts";
 
 export function FigureNotes<M>(
   h: Html.H<M>,
   options: {
-    readonly unpriced: number;
+    readonly cost: Amount;
     readonly coverage: string | null;
     readonly counting: string | null;
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => M;
   },
 ) {
-  const { unpriced, coverage, counting, open, onOpenChange } = options;
+  const { cost, coverage, counting, open, onOpenChange } = options;
   const incomplete = coverage !== null || counting !== null;
-  const doubtful = incomplete || unpriced > 0;
+  const doubtful = incomplete || cost.unpriced > 0;
 
   const label = incomplete
     ? "Usage may be incomplete"
-    : unpriced > 0
+    : cost.unpriced > 0
       ? "Some tokens have no price"
       : "How cost is estimated";
 
   const notes = [
     "Cost is in US dollars at API list prices.",
-    unpriced > 0 ? `${describeUnpriced(unpriced)} ${plusMeaning}` : null,
+    cost.unpriced > 0 ? explainUnpriced(cost) : null,
     coverage,
     counting,
   ].filter((note) => note !== null);

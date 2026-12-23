@@ -438,7 +438,7 @@ export const UsageView = Html.component({
                       ),
                     ),
                   FigureNotes(h, {
-                    unpriced: total.unpriced,
+                    cost: amountOf("cost", total),
                     coverage,
                     counting,
                     open: menu === "figures",

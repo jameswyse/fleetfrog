@@ -1,7 +1,7 @@
 import { AppRoute } from "#/app/routes.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 
-import { countingText, describeUnpriced, plusMeaning } from "./usageLabels.ts";
+import { countingText, explainUnpriced } from "./usageLabels.ts";
 import { defaultGrouping } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
@@ -28,9 +28,7 @@ export function CostNote<M>(
         .class("min-w-0")
         .children(
           "Cost is for the last 30 days, in US dollars at API list prices.",
-          costs !== null &&
-            costs.unpriced > 0 &&
-            ` ${describeUnpriced(costs.unpriced)} ${plusMeaning}`,
+          costs !== null && costs.total.unpriced > 0 && ` ${explainUnpriced(costs.total)}`,
           failed
             ? " Unable to load the latest costs. FleetFrog will try again within a minute."
             : costs !== null && costs.uncounted > 0 && ` ${countingText(costs.uncounted)}`,

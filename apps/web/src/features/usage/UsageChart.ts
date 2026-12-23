@@ -162,7 +162,10 @@ export function UsageChart<M>(
             .class("text-[0.8125rem] text-ink-muted tabular-nums")
             .children(
               slot
-                ? `${describeStart(slot.start)} · ${amountText(measure, slot.total)}`
+                ? [
+                    `${describeStart(slot.start)} · `,
+                    AmountFigure(h, { measure, amount: slot.total, size: "whole" }),
+                  ]
                 : describeDays(period),
             ),
         ),

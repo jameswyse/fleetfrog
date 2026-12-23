@@ -14,7 +14,7 @@ import { AmountFigure } from "./AmountFigure.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { recentUsage } from "./recentCosts.ts";
 import { UsageChart } from "./UsageChart.ts";
-import { countingText, describeUnpriced, plusMeaning, wholeNumber } from "./usageLabels.ts";
+import { countingText, explainUnpriced, wholeNumber } from "./usageLabels.ts";
 import { amountOf, assignColors, UsagePeriod } from "./usageView.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -123,7 +123,7 @@ export const UsageSummary = Html.component({
                       .class("text-[0.8125rem] text-ink-muted")
                       .children(
                         "Cost is in US dollars at API list prices.",
-                        total.unpriced > 0 && ` ${describeUnpriced(total.unpriced)} ${plusMeaning}`,
+                        total.unpriced > 0 && ` ${explainUnpriced(amountOf("cost", total))}`,
                         " ",
                         h.span.attr("role", "status").children(status ?? ""),
                       ),

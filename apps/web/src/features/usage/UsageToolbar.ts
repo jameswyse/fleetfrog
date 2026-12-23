@@ -4,15 +4,16 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
+import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { describeDays, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
-import { filterNames, groupings, groupKey, UsageRange } from "./usageView.ts";
+import { filterNames, groupKey, UsageRange } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
-import type { UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
 import type { FilterName } from "./usageView.ts";
@@ -153,7 +154,7 @@ export function UsageToolbar<M>(
         .attrs({ role: "group", "aria-label": "Group by" })
         .class("flex gap-0.5 max-lg:hidden")
         .children(
-          groupings.map((grouping) =>
+          UsageGrouping.literals.map((grouping) =>
             h.button
               .key(grouping)
               .attrs({ type: "button", "aria-pressed": grouping === by ? "true" : "false" })
@@ -171,9 +172,9 @@ export function UsageToolbar<M>(
           .attr("aria-label", "Group by")
           .value(by)
           .on("change", ({ value }) =>
-            onGroup(groupings.find((literal) => literal === value) ?? by),
+            onGroup(UsageGrouping.literals.find((literal) => literal === value) ?? by),
           ),
-        children: groupings.map((grouping) =>
+        children: UsageGrouping.literals.map((grouping) =>
           h.option.key(grouping).attr("value", grouping).children(groupingLabels[grouping].label),
         ),
       }),

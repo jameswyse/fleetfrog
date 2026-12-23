@@ -19,9 +19,17 @@ export function MinimumFigure<M>(h: Html.H<M>, figure: string) {
 
 export function AmountFigure<M>(
   h: Html.H<M>,
-  { measure, amount }: { readonly measure: UsageMeasure; readonly amount: Amount },
+  {
+    measure,
+    amount,
+    size = "compact",
+  }: {
+    readonly measure: UsageMeasure;
+    readonly amount: Amount;
+    readonly size?: "compact" | "whole";
+  },
 ) {
-  const figure = amountFigure(measure, amount, "compact");
+  const figure = amountFigure(measure, amount, size);
 
   return isMinimum(amount) ? MinimumFigure(h, figure) : figure;
 }
