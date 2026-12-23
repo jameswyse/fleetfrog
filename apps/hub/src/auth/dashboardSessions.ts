@@ -29,6 +29,10 @@ const decodeRows = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeExpiries = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ expires_at: Schema.DateTimeUtcFromString })),
+);
+
 interface Connection {
   readonly sessionHash: string | null;
   readonly userId: UserId | null;
@@ -58,7 +62,7 @@ export class DashboardSessions extends Context.Service<
     readonly connect: <A, E, R>(
       viewer: Viewer,
       socket: Effect.Effect<A, E, R>,
-    ) => Effect.Effect<void, E, R>;
+    ) => Effect.Effect<void, E | StorageError, R>;
   }
 >()("fleetfrog/DashboardSessions") {
   static readonly layer = Layer.effect(this)(
@@ -80,6 +84,24 @@ export class DashboardSessions extends Context.Service<
             { discard: true },
           ),
         );
+
+      const untilExpired = (sessionHash: string) =>
+        Effect.gen(function* () {
+          const [session] =
+            yield* sql`select expires_at from dashboard_sessions where token_hash = ${sessionHash}`.pipe(
+              Effect.flatMap(decodeExpiries),
+            );
+
+          const now = yield* DateTime.now;
+
+          if (session === undefined || DateTime.isLessThanOrEqualTo(session.expires_at, now)) {
+            return true;
+          }
+
+          yield* Effect.sleep(DateTime.distance(now, session.expires_at));
+
+          return false;
+        }).pipe(Effect.repeat({ until: (expired) => expired }), Effect.asVoid);
 
       yield* sql`delete from dashboard_sessions where expires_at < ${DateTime.formatIso(yield* DateTime.now)}`;
 
@@ -194,9 +216,11 @@ export class DashboardSessions extends Context.Service<
 
           connections.add(connection);
 
-          yield* Effect.raceFirst(Effect.asVoid(socket), Deferred.await(connection.closed)).pipe(
-            Effect.ensuring(Effect.sync(() => connections.delete(connection))),
-          );
+          yield* Effect.raceAllFirst([
+            Effect.asVoid(socket),
+            Deferred.await(connection.closed),
+            connection.sessionHash === null ? Effect.never : untilExpired(connection.sessionHash),
+          ]).pipe(Effect.ensuring(Effect.sync(() => connections.delete(connection))));
         }),
       };
     }),
