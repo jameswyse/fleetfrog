@@ -6,6 +6,7 @@ import { assert } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { execute, installationWithMachine } from "../client/testInstallation.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 
@@ -115,6 +116,7 @@ export const setup = Effect.gen(function* () {
     reportLimits: (homes: readonly HomeLimits[]) =>
       recordLimits({ machine: hub.machineId, homes, online: new Set([hub.machineId]) }).pipe(
         Effect.provide(hub.database),
+        Effect.provideService(AuthSettingsStore, hub.auth),
       ),
     owner,
     editor,

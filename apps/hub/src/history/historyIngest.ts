@@ -14,6 +14,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, SessionId } from "@fleetfrog/protocol/domain/history";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { joinConversation } from "./conversationProject.ts";
@@ -437,12 +438,16 @@ export class HistoryIngest extends Context.Service<
     HistoryIngest,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const auth = yield* AuthSettingsStore;
       const permits = yield* Semaphore.make(2);
 
-      const transact = <A, E>(change: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      const transact = <A, E>(
+        change: Effect.Effect<A, E, SqlClient.SqlClient | AuthSettingsStore>,
+      ) =>
         change.pipe(
           sql.withTransaction,
           Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(AuthSettingsStore, auth),
           Effect.withTracerEnabled(false),
           Effect.withSpan("History.transaction", diagnostic("history")),
           permits.withPermits(1),

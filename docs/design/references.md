@@ -54,7 +54,7 @@ The agent sends no spans or trace IDs, so the hub starts a trace for each reques
 | `HistoryBatch`                          | Count requests to measure activity. A repeated batch can acknowledge data the hub already has.                                                                                       |
 | `History.positions` or `History.append` | The time before `History.transaction` includes input checks and waiting for one of two import slots. The transaction includes acquiring a connection and committing or rolling back. |
 
-Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. `History.append.Denied` means the tool is turned off for that machine, the machine has no owner, history is quarantined or the batch was malformed. For `Unavailable`, check the hub and database.
+Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. `History.append.Denied` means sign-in is off, the tool is turned off for that machine, the machine has no owner, history is quarantined or the batch was malformed. For `Unavailable`, check the hub and database.
 
 The hub groups moves, deletions, malformed input and requests refused before decoding under `History.request`. For reads, look for `History.Sessions`, `History.Search`, `History.Session` or `History.Usage`.
 

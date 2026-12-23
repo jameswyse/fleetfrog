@@ -372,3 +372,44 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
     await provider.close();
   }
 });
+
+test("[deterministic] the hub refuses requests that another site makes with an admin's session", async () => {
+  const url = dashboardUrl();
+  const json = { "Content-Type": "application/json" };
+
+  const signedIn = await fetch(`${url}/auth/login`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+  });
+
+  const Cookie = signedIn.headers
+    .getSetCookie()
+    .map((entry) => entry.split(";")[0])
+    .join("; ");
+
+  const requests = [
+    ["/rpc", { headers: { Cookie } }],
+    ["/client", { method: "POST", headers: { Cookie, "Content-Type": "application/x-ndjson" } }],
+    ["/auth/login", { method: "POST", headers: json }],
+    ["/auth/methods", { method: "POST", headers: { Cookie, ...json } }],
+    ["/auth/oidc/activate", { method: "POST", headers: { Cookie } }],
+    ["/auth/tailscale", { method: "POST", headers: { Cookie } }],
+    ["/auth/logout", { method: "POST", headers: { Cookie } }],
+  ] as const;
+
+  for (const [route, { headers, ...init }] of requests) {
+    const foreign = await fetch(url + route, {
+      ...init,
+      headers: { ...headers, Origin: "https://attacker.example" },
+    });
+
+    const own = await fetch(url + route, {
+      ...init,
+      headers: { ...headers, Origin: url },
+      redirect: "manual",
+    });
+
+    expect([route, own.status === 403, foreign.status]).toEqual([route, false, 403]);
+  }
+});

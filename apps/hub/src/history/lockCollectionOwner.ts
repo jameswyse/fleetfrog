@@ -1,7 +1,9 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { UserId } from "@fleetfrog/protocol/domain/user";
+import { isSignInOn, UserId } from "@fleetfrog/protocol/domain/user";
+
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -13,6 +15,13 @@ export const lockCollectionOwner = Effect.fnUntraced(function* (
   tool: HistoryTool,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const auth = yield* AuthSettingsStore;
+
+  yield* sql`lock table settings in share mode`;
+
+  if (!isSignInOn(yield* auth.methods)) {
+    return null;
+  }
 
   yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;
 
