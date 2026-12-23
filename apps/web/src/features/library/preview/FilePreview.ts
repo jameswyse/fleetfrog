@@ -123,7 +123,7 @@ export const FilePreview = Html.component({
 
     const frame = h.section
       .attrs({ "aria-label": "Preview", [previewFrame]: "" })
-      .class(frameClass + (filled ? "touch-none" : insetClass))
+      .class(frameClass + (filled ? "" : insetClass))
       .children(
         h.div
           .key("bar")

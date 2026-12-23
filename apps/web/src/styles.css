@@ -487,6 +487,10 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   visibility: hidden;
 }
 
+:root:has([data-preview-frame]:popover-open) {
+  overflow: hidden;
+}
+
 #root:has([data-preview-frame]:popover-open) {
   visibility: hidden;
 }
