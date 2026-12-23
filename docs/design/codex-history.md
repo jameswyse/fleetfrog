@@ -156,7 +156,7 @@ After deletion, open **Settings › Sessions** and download `purges.json` under 
 
 ## Restore a backup without reopening deleted sessions
 
-A backup doesn't know about sessions, clients, people and machines removed after it was taken. These two scripts from [`apps/hub/sql`](../../apps/hub/sql) remove them again before anyone can use the restored copy. Follow [Restore](../hosting.md#restore), but stop before its last command, so only Postgres is running. Run the commands below in the installation's folder, with `checkout` set to a FleetFrog checkout of the same version.
+A backup doesn't know about sessions, clients and machines removed after it was taken. These two scripts from [`apps/hub/sql`](../../apps/hub/sql) remove them again before anyone can use the restored copy. They only list people, whom you remove in the dashboard when you start the hub. Follow [Restore](../hosting.md#restore), but stop before its last command, so only Postgres is running. Run the commands below in the installation's folder, with `checkout` set to a FleetFrog checkout of the same version.
 
 The first script clears dashboard sessions and client grants, and blocks history access and collection.
 
@@ -164,11 +164,11 @@ The first script clears dashboard sessions and client grants, and blocks history
 docker compose exec -T postgres psql -X -U fleetfrog fleetfrog < "$checkout/apps/hub/sql/quarantine.sql"
 ```
 
-Compare the listed users and machines with a trusted record newer than the backup. Reconcile removed accounts before reopening access. Deleting a user also deletes their history. Record account removals outside the backup and apply them to the restore before reconciling sessions.
+Compare the listed users and machines with a trusted record newer than the backup. Note which users to remove when you start the hub. Deleting a user also deletes their history.
 
 List the pairings to retain in `$trial/retained.json` as a JSON array of distinct lowercase machine UUIDs from this snapshot. The script deletes every other pairing. Use `[]` only if no machine should reconnect.
 
-Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Keep the FleetFrog session ID from the receipt even when the original tool shows a different ID. Exclude a missing owner only after confirming the account was created after the snapshot or its removal has already been applied. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
+Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Keep the FleetFrog session ID from the receipt even when the original tool shows a different ID. Exclude a missing owner only after confirming the account was created after the snapshot. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
 
 If the trusted record is missing or incomplete, leave the hub stopped.
 
