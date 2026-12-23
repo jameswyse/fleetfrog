@@ -8,6 +8,7 @@
     "tools/database/**/*.ts",
     "tools/e2e/**/*.ts",
     "tools/demo/**/*.ts",
+    "tools/performance/**/*.ts",
     "tests/e2e/**/*.ts",
     "e2e.config.ts",
     "oxfmt.config.ts",
