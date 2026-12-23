@@ -222,7 +222,7 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
                 ),
               cameBack && h.span.class("text-changes").children("Came back after a fix"),
             ),
-          h.div.class("flex min-h-9 min-w-60 items-center justify-end gap-2").children(
+          h.div.class("ms-auto flex min-h-9 min-w-60 items-center justify-end gap-2").children(
             problemActions(h, problem, state),
             h.button
               .key("delete")
