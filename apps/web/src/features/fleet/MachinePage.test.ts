@@ -112,3 +112,28 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "opening a machine's Repos and returning to its overview keeps what its charts show",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const params = { machineId: machine.id };
+      const charted = { metric: "disk", range: "week", measure: "tokens" } as const;
+      const summary = AppRoute.Machine({ params, search: charted });
+      const repos = AppRoute.Machine({ params, search: { ...charted, tab: "repos" } });
+      const tab = (name: RegExp) => HtmlLocator.role("link", { name });
+
+      const play = yield* HtmlPlay.make(MachinePage, {
+        route: summary,
+        owner: null,
+        overview: AppRoute.Fleet(),
+      });
+
+      assert.equal(play.root.get(tab(/^Repos/)).attrs?.href, AppRoute.print(repos));
+
+      play.root.setProps({ route: repos, owner: null, overview: AppRoute.Fleet() });
+      yield* TestHost.settle;
+      assert.equal(play.root.get(tab(/^Overview/)).attrs?.href, AppRoute.print(summary));
+    }).pipe(Effect.provide(unconfirmedHub())),
+  ),
+);
