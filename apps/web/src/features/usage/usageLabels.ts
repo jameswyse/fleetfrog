@@ -231,14 +231,14 @@ export function groupName(by: UsageGrouping, id: string | null, { snapshot, flee
 
       const project = snapshot?.projects.find(({ projectId }) => projectId === id);
 
-      return snapshot && project ? projectTitle(snapshot, project) : "Unavailable project";
+      return snapshot && project ? projectTitle(snapshot, project) : "Unknown project";
     }
 
     case "machine": {
       const machine = fleet?.machines.find((other) => other.id === id);
       const saved = snapshot?.machines.find(({ machineId }) => machineId === id);
 
-      return saved?.label ?? (machine ? machineLabel(machine) : "Unavailable machine");
+      return saved?.label ?? (machine ? machineLabel(machine) : "Unknown machine");
     }
 
     case "model":

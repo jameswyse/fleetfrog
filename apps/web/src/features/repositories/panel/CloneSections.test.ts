@@ -58,3 +58,34 @@ test("retrying a failed clone focuses an invalid destination and sends the edite
     .fail(StartBatch, new HubRequestFailed({ message: "Folder exists" }));
   assert(scene.query(Locator.text("Folder exists")));
 });
+
+test("a clone form follows the machine's only repository folder when it changes", () => {
+  const cloneInto = (path: string) => ({
+    ...props,
+    machine: {
+      ...mini,
+      discoveryRoots: mini.discoveryRoots.slice(0, 1).map((root) => ({ ...root, path })),
+    },
+    source: "https://github.com/acme/shop",
+    lastFailure: null,
+  });
+
+  const submit = HtmlLocator.role("button", { name: "Clone to mini" });
+  const replacement = HtmlLocator.role("button", { name: "Use /code" });
+  const scene = HtmlScene.start(CloneForm, cloneInto("/work")).props(cloneInto("/code"));
+  const name = HtmlLocator.role("textbox", { name: "New folder inside /code" });
+  assert(scene.query(name));
+  assert.equal(scene.query(replacement), undefined);
+
+  scene.type(name, "copy").props(cloneInto("/projects")).click(submit);
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.click(HtmlLocator.role("button", { name: "Use /projects" }));
+  scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.click(submit).expectExact(
+    startBatch({
+      _tag: "Clone",
+      repositoryKey: repository.key,
+      targets: [{ machineId: mini.id, destination: "/projects/copy" }],
+    }),
+  );
+});

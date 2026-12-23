@@ -7,6 +7,19 @@ export class UploadInterrupted extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("UploadInterrupted", { cause: Schema.Defect() }) {}
 
+export class FileUnreadable extends Schema.TaggedError<
+  FileUnreadable,
+  { readonly brand: unique symbol }
+>()("FileUnreadable", { path: Schema.String }) {}
+
+const whyFailed = (file: File) =>
+  Effect.tryPromise({
+    try: () => file.slice(0, 1).arrayBuffer(),
+    catch: () => new FileUnreadable({ path: file.name }),
+  }).pipe(
+    Effect.andThen(Effect.fail(new UploadInterrupted({ cause: "The connection was lost." }))),
+  );
+
 const decodeRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(LibraryUploadError));
 
 const refusal = (request: XMLHttpRequest) =>
@@ -22,16 +35,14 @@ export interface FileToSend {
 }
 
 const send = ({ address, file, onProgress }: FileToSend) =>
-  Effect.callback<void, LibraryUploadError | UploadInterrupted>((resume) => {
+  Effect.callback<void, FileUnreadable | LibraryUploadError | UploadInterrupted>((resume) => {
     const request = new XMLHttpRequest();
     request.open("PUT", address);
     request.upload.addEventListener("progress", ({ loaded }) => onProgress(loaded));
     request.addEventListener("load", () => {
       resume(request.status === 200 ? Effect.void : refusal(request));
     });
-    request.addEventListener("error", () => {
-      resume(Effect.fail(new UploadInterrupted({ cause: "The connection was lost." })));
-    });
+    request.addEventListener("error", () => resume(whyFailed(file)));
     request.send(file);
 
     return Effect.sync(() => request.abort());
