@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, CloudOff, Maximize, Minimize } from "lucide"
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageEscape } from "#/ui/pageEscape.ts";
 import { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 import { ShownFiles, ShownItem } from "@fleetfrog/protocol/library/shownItem";
 
@@ -30,9 +31,15 @@ const Message = UiSchema.TaggedEnum({
   FailedFile: {},
   ChoseFile: { path: Schema.String },
   Retried: {},
-  ToggledScreen: {},
+  ChangedScreen: { filled: Schema.Boolean },
 });
 type Message = typeof Message.Type;
+
+const EscapeFullScreen = pageEscape(
+  "ChatViewer/escapeFullScreen",
+  Message.ChangedScreen({ filled: false }),
+  () => true,
+);
 
 export class OpenFiles extends Command.Service<OpenFiles>()("ChatViewer/openFiles", {
   args: { filesTool: Schema.String, ...LibraryVersion.fields },
@@ -126,8 +133,11 @@ export const ItemViewer = Html.component({
         ? $.evolve({ trouble: Trouble.Unshown() })
         : $.evolve({ opening: true, reopened: true }).run(openFiles($.props)),
     ChoseFile: ($, { path }) => $.evolve({ path, reopened: false, trouble: null }),
-    Retried: ($) => $.evolve({ opening: true, trouble: null }).run(openFiles($.props)),
-    ToggledScreen: ($) => $.run(FillScreen.make({ filled: !$.props.filled })),
+    Retried: ($) =>
+      $.model.files === null
+        ? $.evolve({ opening: true, trouble: null }).run(openFiles($.props))
+        : $.evolve({ reopened: false, trouble: null }),
+    ChangedScreen: ($, { filled }) => $.run(FillScreen.make({ filled })),
   },
   view: (h, { files, path, opening, trouble }) => {
     const { item, filled, canFill } = h.props;
@@ -182,7 +192,9 @@ export const ItemViewer = Html.component({
       }
     };
 
-    return h.main.class("flex h-full flex-col bg-surface text-sm").children(
+    const main = h.main.class("flex h-full flex-col bg-surface text-sm");
+
+    return (filled ? main.onMount(EscapeFullScreen({})) : main).children(
       h.header
         .key("bar")
         .class("flex h-11 shrink-0 items-center gap-1 border-b border-line ps-3 pe-1.5")
@@ -212,7 +224,7 @@ export const ItemViewer = Html.component({
                 "aria-label": filled ? "Leave full screen" : "Fill the screen",
                 title: filled ? "Leave full screen" : "Fill the screen",
               })
-              .on("click", Message.ToggledScreen())
+              .on("click", Message.ChangedScreen({ filled: !filled }))
               .class(barButton)
               .children(Icon(h, filled ? Minimize : Maximize)),
         ),

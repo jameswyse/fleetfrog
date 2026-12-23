@@ -41,7 +41,7 @@ export const MediaPreview = Html.component({
 
     return format === "image"
       ? h.div
-          .class("grid size-full place-items-center p-3")
+          .class("size-full p-3")
           .children(
             h.img
               .attrs({ src: source, alt: label, decoding: "async" })

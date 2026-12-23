@@ -115,6 +115,11 @@ testOwner(
           `${fleet.url}/library/${item}`,
         );
 
+        const fill = shown.getByRole("button", { name: "Fill the screen" });
+        await fill.click();
+        await shown.getByRole("button", { name: "Leave full screen" }).press("Escape");
+        await expect(fill).toBeVisible();
+
         await next.click();
         await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
         await shown.getByRole("link", { name: "the maker" }).click();

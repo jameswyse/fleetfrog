@@ -194,6 +194,23 @@ test(
 );
 
 test(
+  "a file opens from its first address again when the hub is back and the agent has stopped",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const readable: Array<string> = [];
+      const { play, send, calls } = yield* openChat({ readable });
+      yield* send(inline("library-show"), gave(directResult));
+      yield* play.expect(button("Try again")).toExist();
+
+      readable.push(first);
+      yield* play.click(button("Try again"));
+      yield* play.expect(Locator.text("Read from /library-downloads/first/costs.txt")).toExist();
+      assert.equal((yield* calls).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a result this viewer doesn't understand still gives the title and link",
   testEffect(() =>
     Effect.gen(function* () {

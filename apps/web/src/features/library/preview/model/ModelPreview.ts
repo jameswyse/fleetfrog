@@ -237,7 +237,8 @@ export const ModelPreview = Html.component({
             "aria-label": dimensions === "" ? title : `${title}, ${dimensions}`,
           })
           .class(
-            "absolute inset-x-0 top-0 overflow-hidden " + (pageScrolls ? "bottom-14" : "bottom-0"),
+            "absolute inset-x-0 top-0 overflow-hidden " +
+              (pageScrolls ? "bottom-14 max-[300px]:bottom-22" : "bottom-0"),
           )
           .onMount(
             showModel({
