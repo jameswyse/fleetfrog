@@ -1,5 +1,7 @@
 import { isUtf8 } from "node:buffer";
 
+import { Effect } from "effect";
+
 import {
   isText,
   kindOf,
@@ -28,26 +30,23 @@ function isTaskList(markdown: string) {
   return lines.filter((line) => checkbox.test(line)).length * 2 > lines.length;
 }
 
-interface SavedFile {
-  readonly path: string;
-  readonly body: string | null;
-}
-
-export function describeFiles(
-  files: readonly [SavedFile, ...SavedFile[]],
+export const describeFiles = Effect.fnUntraced(function* <E, R>(
+  paths: readonly [string, ...string[]],
   chosen: LibraryKind | null,
+  readBody: (position: number) => Effect.Effect<string | null, E, R>,
 ) {
-  const [first, ...rest] = files;
-  const named = (file: SavedFile) => ({ ...file, mediaType: mediaTypeOf(file.path) });
-  const all = [named(first), ...rest.map(named)] as const;
-  const kind = chosen ?? kindOf(all);
-  const lead = leadOf(kind, all);
+  const [first, ...rest] = paths;
+  const named = (path: string) => ({ path, mediaType: mediaTypeOf(path) });
+  const files = [named(first), ...rest.map(named)] as const;
+  const kind = chosen ?? kindOf(files);
+  const leadFile = leadOf(kind, files);
+  const lead = files.indexOf(leadFile);
 
   const tasks =
     chosen === null &&
     kind === "document" &&
-    lead.mediaType === "text/markdown" &&
-    isTaskList(lead.body ?? "");
+    leadFile.mediaType === "text/markdown" &&
+    isTaskList((yield* readBody(lead)) ?? "");
 
-  return { kind: tasks ? "tasks" : kind, lead: all.indexOf(lead) } as const;
-}
+  return { kind: tasks ? ("tasks" as const) : kind, lead };
+});

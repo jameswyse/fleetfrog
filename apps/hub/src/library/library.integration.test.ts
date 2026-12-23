@@ -195,7 +195,7 @@ test(
 );
 
 test(
-  "a file still arriving when its save is cancelled or its client revoked is never published",
+  "a file still arriving when its save is cancelled, its item deleted or its client revoked is never published",
   liveEffect(() =>
     Effect.gen(function* () {
       const { editor, start, put, beginPut, download, dashboard, libraryUpkeep, sql } =
@@ -213,6 +213,26 @@ test(
       yield* libraryUpkeep.sweep;
       const response = yield* download({ item: again.item, version: 1 }, "a.txt");
       assert.equal(yield* Effect.promise(() => response.text()), contents["a.txt"]);
+
+      const late = yield* start(editor.client, {
+        ...newItem(report),
+        to: {
+          _tag: "Version",
+          item: again.item,
+          expectedVersion: 1,
+          title: "Renamed too late",
+        },
+      });
+
+      const arrivingLate = yield* beginPut(late.address, "report.md", report["report.md"]);
+      const deleted = { item: again.item, version: null };
+      yield* dashboard("TrashFromLibrary", deleted);
+      assert.equal((yield* arrivingLate.finish)._tag, "LibraryUploadClosed");
+      yield* dashboard("RestoreToLibrary", deleted);
+      assert.match(yield* dashboard("LibraryItem", { item: again.item }), {
+        title: "Lid drawing",
+        shown: { version: 1 },
+      });
 
       const revoked = yield* start(editor.client, newItem(report));
       const arrivingLater = yield* beginPut(revoked.address, "report.md", report["report.md"]);
@@ -463,7 +483,7 @@ test(
   "part of a file can be requested, and an unchanged file isn't sent again",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { save, download, owner } = yield* librarySetup;
+      const { save, download, owner, libraryDirectory } = yield* librarySetup;
       const saved = yield* save({ "clip.mp4": "0123456789" });
 
       const get = Effect.fnUntraced(function* (
@@ -501,6 +521,11 @@ test(
       ]);
       assert.deepEqual(yield* get({ "if-none-match": etag }), [304, null, ""]);
       assert.deepEqual(yield* get({}, { method: "HEAD" }), [200, null, ""]);
+
+      const [clip] = yield* filesIn(libraryDirectory);
+      assert(clip);
+      yield* Effect.promise(() => fs.truncate(path.join(libraryDirectory, clip), 5));
+      assert.equal((yield* get({}, { method: "HEAD" }))[0], 404);
     }),
   ),
 );
@@ -554,7 +579,7 @@ test(
         { _tag: "LibraryItemMissing" },
       );
 
-      const kept = yield* save(report);
+      const kept = yield* save({ ...report, "photos/lid/top.txt": "The top" });
       yield* dashboard("TrashFromLibrary", { item: kept.item, version: null });
       yield* sql`update library_items set trashed_at=now()-interval '29 days' where id=${kept.item}`;
       yield* sql`update library_items set trashed_at=now()-interval '31 days' where id=${item}`;
