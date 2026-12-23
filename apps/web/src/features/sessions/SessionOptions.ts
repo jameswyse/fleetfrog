@@ -12,9 +12,11 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
+import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
 import { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
 import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
+import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, SessionOutline } from "@fleetfrog/protocol/domain/history";
 import { linkedFolders, ProjectCommand, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
@@ -69,8 +71,11 @@ export class ChangeSession extends Command.Service<ChangeSession>()("Sessions/ch
                   return request((client) => client(_tag, move));
                 }
 
-                case "Purge":
-                  return request((client) => client("Purge", { session: write.session }));
+                case "Purge": {
+                  const { _tag, ...purge } = write;
+
+                  return request((client) => client(_tag, purge));
+                }
 
                 default: {
                   const _exhaustive: never = write;
@@ -127,6 +132,10 @@ function newCommand() {
   return { linkId: SecureRandom.uuidV4Unsafe(), commandId: SecureRandom.uuidV4Unsafe() };
 }
 
+export function describeCopies(otherCopies: number) {
+  return plural(otherCopies, "other copy", "other copies");
+}
+
 const optionsButton = Html.ref("Session options", "button");
 
 const refusals = {
@@ -141,7 +150,7 @@ const refusals = {
   Delete: {
     Denied: "The hub refused to delete this session. Close this and reload the page.",
     Invalid: "The hub refused to delete this session. Close this and reload the page.",
-    Conflict: "The session changed elsewhere. Close this and check it before deleting it.",
+    Conflict: "The session’s copies changed. Check what this deletes, then try again.",
     Unavailable: "The hub didn’t confirm the deletion. Trying again sends the same request.",
   },
 } satisfies Record<typeof Change.Type, Record<typeof ClientFailure.Type, string>>;
@@ -152,6 +161,7 @@ export const SessionOptions = Html.component({
     owner: Schema.String,
     id: SessionId,
     session: Session,
+    otherCopies: Count,
     snapshot: Schema.NullOr(ProjectSnapshot),
   }),
   model: Schema.Struct({
@@ -201,7 +211,7 @@ export const SessionOptions = Html.component({
           : $.model,
       Cancelled: ($) => ($.model.saving ? $.model : $.evolve({ change: null })),
       Confirmed: ($) => {
-        const { owner, id, session } = $.props;
+        const { owner, id, session, otherCopies } = $.props;
         const { change, project, linking, linkId, commandId, saving } = $.model;
 
         if (change === null || saving || (change === "Move" && project === "")) {
@@ -212,7 +222,7 @@ export const SessionOptions = Html.component({
 
         const write: typeof Write.Type =
           change === "Delete"
-            ? { _tag: "Purge", session: id }
+            ? { _tag: "Purge", session: id, otherCopies }
             : repository === null
               ? { _tag: "Move", session: id, from: session.project, project }
               : {
@@ -241,11 +251,14 @@ export const SessionOptions = Html.component({
           ...(reason !== "Unavailable" && newCommand()),
         });
 
-        return $.model.change === "Move" ? next.emit(Events.Outdated()) : next;
+        return $.model.change === "Move" || reason === "Conflict"
+          ? next.emit(Events.Outdated())
+          : next;
       },
     },
     view: (h, { menu, change, project, linking, saving, refused }) => {
-      const { id, session, snapshot } = h.props;
+      const { id, session, otherCopies, snapshot } = h.props;
+      const copies = otherCopies === 1 ? "other copy" : describeCopies(otherCopies);
       const repository = repositoryToLink(h.props);
       const { folder, matchedProject, requiredProjects, nativeSession, tool } = session;
 
@@ -407,8 +420,11 @@ export const SessionOptions = Html.component({
               ),
             h.p.children(
               session.project === null
-                ? "This session has no project. Its subagents, token counts and later events move with it."
-                : `This session is in ${name(session.project)}. Its subagents, token counts and later events move with it.`,
+                ? "This session has no project. "
+                : `This session is in ${name(session.project)}. `,
+              otherCopies === 0
+                ? "Its subagents, token counts and later events move with it."
+                : `Its ${copies}, subagents, token counts and later events move with it.`,
             ),
             h.p
               .class("text-ink-muted")
@@ -434,12 +450,17 @@ export const SessionOptions = Html.component({
             "Delete session",
             "danger",
             h.p.children(
-              "The hub permanently deletes this session, its subagents and their token counts. It won't collect them again.",
+              otherCopies === 0
+                ? "The hub permanently deletes this session, its subagents and their token counts. It won't collect them again."
+                : `The hub permanently deletes this session and its ${copies}, with their subagents and token counts. It won't collect them again.`,
             ),
             h.p
               .class("text-ink-muted")
               .children(
-                "The original stays on the machine. Backups may still contain it. After deletion, download receipts from Settings › Sessions and keep them outside your backups so the hub can reapply the deletion when you restore.",
+                otherCopies === 0
+                  ? "The original stays on the machine. Backups may still contain it."
+                  : "The originals stay on the machine. Backups may still contain them.",
+                " After deletion, download receipts from Settings › Sessions and keep them outside your backups so the hub can reapply the deletion when you restore.",
               ),
           ),
       );

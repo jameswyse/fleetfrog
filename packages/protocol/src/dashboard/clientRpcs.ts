@@ -345,6 +345,7 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Purge", {
     payload: HistoryChange.Purge,
     success: PurgeReceipt,
+    error: Conflict,
   }),
   Rpc.make("Receipts", {
     payload: {},

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect, Layer, Schema } from "effect";
+import { Array, Cause, Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -11,11 +11,13 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { recordedEntries } from "../activity/testAuditLog.ts";
-import { execute } from "../client/testInstallation.ts";
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { execute, installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { hubSessionId } from "./historyIngest.ts";
+import { testHubConfig } from "../testHubConfig.ts";
+import { HistoryIngest, hubSessionId } from "./historyIngest.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { purgeSession } from "./manageHistory.ts";
 import {
@@ -139,6 +141,78 @@ test(
         Effect.provide(database),
       );
       assert.equal((yield* history.position(machineId, key))._tag, "Denied");
+    }),
+  ),
+);
+
+const paired = Effect.gen(function* () {
+  const hub = yield* installationWithMachine;
+  const { machineId, history, signIn } = hub;
+  const owner = yield* signIn("owner");
+
+  const upload = (ingest: HistoryIngest["Service"] = history) =>
+    ingest.append(machineId, {
+      _tag: "Start",
+      version: 4,
+      tool: "codex",
+      session: randomUUID(),
+      subagent: null,
+      origin,
+      target: 2,
+      pieces: [header, call],
+    });
+
+  return { ...hub, owner, upload };
+});
+
+test(
+  "a hub that holds collected sessions can't turn sign-in off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, upload, post, database } = yield* paired;
+
+      const [reply, turnedOff] = yield* overlapWrites(
+        upload(),
+        post("/auth/methods", owner, { _tag: "TurnOff" }),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Position");
+      assert.equal(turnedOff.status, 409);
+
+      const restarted = yield* Layer.build(AuthSettingsStore.layer).pipe(
+        Effect.provide(Layer.merge(database, testHubConfig({ authModeOverride: "none" }))),
+        Effect.exit,
+      );
+
+      assert(restarted._tag === "Failure");
+      assert(Cause.pretty(restarted.cause).includes("FLEETFROG_AUTH_MODE"));
+    }),
+  ),
+);
+
+test(
+  "a hub collects nothing while sign-in is off in Settings or in its environment",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { auth, upload, database } = yield* paired;
+
+      const overridden = yield* Layer.build(
+        HistoryIngest.layer.pipe(
+          Layer.provide(AuthSettingsStore.layer),
+          Layer.provide(Layer.merge(database, testHubConfig({ authModeOverride: "none" }))),
+        ),
+      );
+
+      assert.equal((yield* upload(Context.get(overridden, HistoryIngest)))._tag, "Denied");
+
+      const [, reply] = yield* overlapWrites(
+        auth.update((settings) => ({ ...settings, passwords: false })),
+        upload(),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Denied");
+      yield* auth.update((settings) => ({ ...settings, passwords: true }));
+      assert.equal((yield* upload())._tag, "Position");
     }),
   ),
 );
@@ -402,7 +476,10 @@ test(
       });
 
       assert(sessions.some(({ session }) => session === main));
-      assert.equal((yield* rpc(owner, { _tag: "Purge", session: main })).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session: main, otherCopies: 0 })).outcome,
+        "Success",
+      );
       assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
 
       const fork = {
@@ -430,7 +507,7 @@ test(
       const owner = yield* machineOwner(machineId).pipe(Effect.provide(database));
 
       const [, reply] = yield* overlapWrites(
-        purgeSession(owner, { session: main.session }),
+        purgeSession(owner, { session: main.session, otherCopies: 0 }),
         history.append(machineId, {
           ...batch,
           subagent: "a1b2c3",
@@ -457,7 +534,7 @@ test(
 
       const early = yield* startedBy(child, randomUUID());
       assert.equal(early._tag, "Position");
-      yield* rpc(owner, { _tag: "Purge", session: key.session });
+      yield* rpc(owner, { _tag: "Purge", session: key.session, otherCopies: 0 });
       assert.equal((yield* startedBy(key.session, child))._tag, "Held");
       assert.equal((yield* startedBy(child, randomUUID()))._tag, "Held");
       assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
@@ -469,7 +546,9 @@ test(
   "a fork that was collected before its original was purged keeps collecting, and the purge is recorded once",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, key, position, reader, rpc, owner, database } = yield* collected;
+      const { history, machineId, key, position, reader, rpc, owner, database, copyFinder } =
+        yield* collected;
+
       const session = randomUUID();
 
       const fork = {
@@ -482,8 +561,9 @@ test(
       };
 
       yield* history.append(machineId, fork);
+      yield* copyFinder.findCopies;
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
-      const purge = { _tag: "Purge", session: key.session };
+      const purge = { _tag: "Purge", session: key.session, otherCopies: 0 };
       yield* rpc(owner, purge);
       yield* rpc(owner, purge);
       const recorded = yield* recordedEntries(sql, ["Sessions"]);

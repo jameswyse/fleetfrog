@@ -146,10 +146,10 @@ Remove history access from the reader.
 jq '{_tag:"Permit",grant:.id,read:false}' "$trial/reader" | history_request
 ```
 
-To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
+To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. `otherCopies` is the number of [other copies of the conversation](architecture.md#copies-of-a-conversation) to delete with it, and the hub refuses any other number. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
 
 ```sh
-jq -n --arg session "$session" '{_tag:"Purge",$session}' | history_request
+jq -n --arg session "$session" '{_tag:"Purge",$session,otherCopies:0}' | history_request
 ```
 
 After deletion, open **Settings › Sessions** and download `purges.json` under **Deletion receipts**. If the connection drops, reload the dashboard first. The file includes all recorded deletions for the signed-in owner. Combine it with any earlier records and the other owners' receipts, keeping just one copy of each owner and session pair. Keep that file up to date outside the backup.

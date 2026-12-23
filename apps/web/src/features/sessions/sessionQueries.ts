@@ -102,7 +102,7 @@ export class TypedText extends Query.Service<TypedText>()("Sessions/typedText", 
 const sessionPages = {
   page: SessionList,
   items: (page: typeof SessionList.Type) => page.sessions,
-  key: ({ session: id }: ListedSession) => id,
+  key: ({ conversation }: ListedSession) => conversation,
   cursor: Schema.String,
   next: ({ before }: typeof SessionList.Type) => Option.fromNullishOr(before),
 };

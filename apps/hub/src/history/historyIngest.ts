@@ -14,6 +14,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, SessionId } from "@fleetfrog/protocol/domain/history";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { joinConversation } from "./conversationProject.ts";
@@ -206,9 +207,19 @@ const restart = Effect.fnUntraced(function* (
     repository: origin.repository && repositoryKey(origin.repository),
   };
 
+  const copiedFrom = tool === "claude-code" ? forkedFrom : null;
+
+  const [source] = yield* sql`select project,assigned_project,previous_projects
+    from history_sessions where owner=${owner} and session=${copiedFrom} and not purged`;
+
   yield* sql`insert into history_sessions ${sql.insert({
     owner,
     session,
+    project: null,
+    assigned_project: null,
+    previous_projects: [],
+    ...source,
+    unplaced_fork_of: copiedFrom,
     claude_collector: tool === "claude-code" ? machine : null,
     fork_seen_at: forkedFrom ? "now" : null,
     source_tool: sourceTool,
@@ -220,6 +231,7 @@ const restart = Effect.fnUntraced(function* (
     chain: "",
     events: 0,
     read_events: 0,
+    compared_events: 0,
     pending: 0,
     started_at: null,
     active_at: null,
@@ -426,12 +438,16 @@ export class HistoryIngest extends Context.Service<
     HistoryIngest,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const auth = yield* AuthSettingsStore;
       const permits = yield* Semaphore.make(2);
 
-      const transact = <A, E>(change: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      const transact = <A, E>(
+        change: Effect.Effect<A, E, SqlClient.SqlClient | AuthSettingsStore>,
+      ) =>
         change.pipe(
           sql.withTransaction,
           Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(AuthSettingsStore, auth),
           Effect.withTracerEnabled(false),
           Effect.withSpan("History.transaction", diagnostic("history")),
           permits.withPermits(1),

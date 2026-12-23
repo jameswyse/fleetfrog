@@ -17,6 +17,10 @@ const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ auth_json: Schema.NullOr(AuthJson) })),
 );
 
+const decodePrivate = Schema.decodeUnknownEffect(
+  Schema.NonEmptyArray(Schema.Struct({ private: Schema.Boolean })),
+);
+
 export class AuthSettingsStore extends Context.Service<
   AuthSettingsStore,
   {
@@ -49,19 +53,25 @@ export class AuthSettingsStore extends Context.Service<
 
       const settings = yield* SubscriptionRef.make(yield* current);
 
-      const installations = sql`select storage from project_installation`.pipe(
+      const [installation] = yield* sql`select storage from project_installation`.pipe(
         Effect.flatMap(
           Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ storage: Schema.String }))),
         ),
       );
 
-      const [installation] = yield* installations;
       const enabled = isSignInOn(yield* SubscriptionRef.get(settings));
-      const requiresSignIn = installations.pipe(Effect.map((rows) => rows.length > 0));
 
-      if (installation !== undefined && (authModeOverride !== null || !enabled)) {
+      const requiresSignIn = sql`select exists (select from project_installation)
+          or exists (select from history_sessions)
+          or exists (select from machines where limits_json <> '[]') as private`.pipe(
+        Effect.flatMap(decodePrivate),
+        Effect.map(([row]) => row.private),
+      );
+
+      if ((authModeOverride !== null || !enabled) && (yield* requiresSignIn)) {
         return yield* new InvalidHubSetup({
-          message: "Enable sign-in before starting Projects. Remove FLEETFROG_AUTH_MODE.",
+          message:
+            "This hub has held private projects or sessions, so it can't run with sign-in off. If FLEETFROG_AUTH_MODE is set, remove it.",
         });
       }
 
