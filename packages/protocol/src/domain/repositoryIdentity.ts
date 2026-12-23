@@ -60,11 +60,11 @@ const listedKey = /^(?:remote|root):./u;
 const hostAndPath = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/./iu;
 
 function keyFromClue(clue: string) {
-  const remote = clue.trim();
-
-  if (listedKey.test(remote)) {
-    return Option.some(RepositoryKey.make(remote));
+  if (listedKey.test(clue)) {
+    return Option.some(RepositoryKey.make(clue));
   }
+
+  const remote = clue.trim();
 
   return remoteKey(hostAndPath.test(remote) ? `https://${remote}` : remote);
 }
