@@ -4,6 +4,8 @@ import { SqlClient } from "effect/sql";
 import { LibrarySettingsRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
+import { AuditLog } from "../activity/auditLog.ts";
+import { dashboardActor } from "../dashboard/dashboardActor.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { readInstalled } from "./installedLibrary.ts";
@@ -17,6 +19,7 @@ export const LibrarySettingsHandlers = LibrarySettingsRpcs.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const store = yield* LibrarySettingsStore;
     const storage = yield* LibraryStorage;
+    const audit = yield* AuditLog;
 
     const readFree = Effect.gen(function* () {
       const { claimed } = yield* readInstalled;
@@ -36,7 +39,16 @@ export const LibrarySettingsHandlers = LibrarySettingsRpcs.toLayer(
 
           return { ...status, used, free: status.unavailable === null ? yield* readFree : null };
         }).pipe(rpcStorage),
-      SetLibrarySettings: ({ settings }) => store.update(settings).pipe(rpcStorage),
+      SetLibrarySettings: ({ settings }) =>
+        store
+          .update(settings, (applied) =>
+            dashboardActor.pipe(
+              Effect.flatMap((by) =>
+                audit.record({ _tag: "LibrarySettingsChanged", ...applied }, by),
+              ),
+            ),
+          )
+          .pipe(rpcStorage),
     };
   }),
 );

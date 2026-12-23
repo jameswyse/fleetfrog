@@ -1,7 +1,7 @@
 import { DateTime, Effect, Layer } from "effect";
 import { assert, describe, test } from "ubqtest";
 
-import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
+import { BatchId, everyActivity, RunId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -10,6 +10,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { ActivityStore } from "./activityStore.ts";
+import { AuditLog } from "./auditLog.ts";
 
 import type { NonEmptyReadonlyArray } from "effect/Array";
 
@@ -18,11 +19,14 @@ import type { ActivityFilter, ActivityPage, Actor } from "@fleetfrog/protocol/do
 
 import type { NewRun } from "./activityStore.ts";
 
-const TestStore = ActivityStore.layer.pipe(Layer.provideMerge(TestDatabase));
+const TestStore = Layer.merge(ActivityStore.layer, AuditLog.layer).pipe(
+  Layer.provideMerge(TestDatabase),
+);
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 const laptop = MachineId.make("bbbbbbbb-0000-4000-8000-000000000000");
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 26, 12, minute));
+const anyone = { userId: null, role: "admin" } as const;
 let nextId = 0;
 
 function id() {
@@ -205,15 +209,15 @@ describe("ActivityStore", () => {
           newRun({ machineId: laptop, path: "/a", outcome: denied }),
         ]);
 
-        const all = { machineIds: [], repositoryKeys: [], outcomes: [] };
-
         const batchIds = (page: ActivityPage) =>
           page.entries.map((entry) => (entry._tag === "Batch" ? entry.batch.id : null));
 
         const matching = (filter: Partial<ActivityFilter>) =>
-          store.activity({ filter: { ...all, ...filter }, limit: 10 }).pipe(Effect.map(batchIds));
+          store
+            .activity({ reader: anyone, filter: { ...everyActivity, ...filter }, limit: 10 })
+            .pipe(Effect.map(batchIds));
 
-        const page = yield* store.activity({ filter: all, limit: 2 });
+        const page = yield* store.activity({ reader: anyone, filter: everyActivity, limit: 2 });
 
         assert.deepEqual(batchIds(page), [fourth.batchId, third.batchId]);
         assert.equal(page.hasMore, true);
@@ -247,17 +251,19 @@ describe("ActivityStore", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const store = yield* ActivityStore;
+        const audit = yield* AuditLog;
         const ada = { userId: UserId.make("cccccccc-0000-4000-8000-000000000000"), name: "Ada" };
 
         yield* recordBatch(1, [newRun({ machineId: studio, path: "/a" })], ada);
-        yield* store.recordEvent({ _tag: "PollingChanged", patch: defaultPollingSettings }, ada);
-        yield* store.recordEvent(
+        yield* audit.record({ _tag: "PollingChanged", patch: defaultPollingSettings }, ada);
+        yield* audit.record(
           { _tag: "MachineRenamed", machineId: studio, from: "a", to: "b" },
           null,
         );
 
         const page = yield* store.activity({
-          filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
+          reader: anyone,
+          filter: everyActivity,
           limit: 10,
         });
 

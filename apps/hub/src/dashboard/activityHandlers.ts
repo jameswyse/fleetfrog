@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Stream } from "effect";
 
 import {
   CurrentViewer,
@@ -30,7 +30,20 @@ export const ActivityHandlers = ActivityRpcs.toLayer(
         }).pipe(rpcStorage),
       Cancel: ({ target }) => dispatcher.cancel(target).pipe(rpcStorage),
       WatchRuns: () => activity.watchRuns.pipe(streamStorage),
-      WatchActivity: (query) => activity.watchActivity(query).pipe(streamStorage),
+      WatchActivity: (query) =>
+        Stream.unwrap(
+          CurrentViewer.pipe(
+            Effect.map((viewer) =>
+              activity.watchActivity({
+                ...query,
+                reader: {
+                  userId: viewer._tag === "SignedIn" ? viewer.userId : null,
+                  role: viewerRole(viewer),
+                },
+              }),
+            ),
+          ),
+        ).pipe(streamStorage),
       WatchBatch: ({ batchId }) => activity.watchBatch(batchId).pipe(streamStorage),
     };
   }),
