@@ -34,9 +34,11 @@ const limits = new Set([
 ]);
 
 const isPlainType = (value: Schema.Json): value is { readonly type: string } =>
-  Predicate.hasProperty(value, "type") && Object.keys(value).length === 1;
+  Predicate.hasProperty(value, "type") &&
+  Predicate.isString(value.type) &&
+  Object.keys(value).length === 1;
 
-function dropLimits(key: string, value: Schema.Json) {
+function simplify(key: string, value: Schema.Json) {
   if (limits.has(key) && !Predicate.isObject(value)) {
     return undefined;
   }
@@ -44,8 +46,8 @@ function dropLimits(key: string, value: Schema.Json) {
   return Predicate.hasProperty(value, "anyOf") &&
     Array.isArray(value.anyOf) &&
     value.anyOf.every(isPlainType)
-    ? { type: value.anyOf.map(({ type }) => type) }
+    ? { type: [...new Set(value.anyOf.map(({ type }) => type))] }
     : value;
 }
 
-export const outputJsonSchema = (schema: Schema.Top) => rewrite(schema, dropLimits);
+export const outputJsonSchema = (schema: Schema.Top) => rewrite(schema, simplify);

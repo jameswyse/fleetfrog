@@ -521,6 +521,12 @@ test(
       assert.match(uppercase, /session: .*lowercase/);
       assert.notContains(uppercase, session);
 
+      const machine = randomUUID().toUpperCase();
+
+      for (const tool of ["history-sessions", "history-usage", "library-search"]) {
+        assert.match(yield* refusal(tool, { machine }), /machine: .*lowercase/);
+      }
+
       assert.match(yield* refusal("read", { projectId: "private" }), /projectId: .*UUID/);
       assert.match(yield* refusal("read", {}), /projectId: Required/);
       assert.match(yield* refusal("locate", { remote: "acme/shop" }), /remote: .*github\.com/);

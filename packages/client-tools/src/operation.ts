@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 
 import {
@@ -32,6 +33,8 @@ export const dayFields = {
     UsageRead.fields.timeZone.pipe(Schema.decodeTo(Schema.TimeZoneNamedFromString)),
   ),
 };
+
+export const machineFilter = Schema.optionalKey(MachineId.check(Schema.isLowercased()));
 
 export interface Connection {
   readonly client: Client;

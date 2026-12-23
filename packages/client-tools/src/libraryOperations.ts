@@ -2,7 +2,6 @@ import { DateTime, Effect, Schema, SchemaIssue, Struct } from "effect";
 
 import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 import { FilesToSave, LibraryKind, maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   addressUnder,
@@ -20,6 +19,7 @@ import {
   answeringOperation,
   dayFields,
   defaultLimit,
+  machineFilter,
   operation,
   readNames,
   requestResult,
@@ -184,7 +184,7 @@ export const libraryOperations = [
     Schema.Struct({
       text: LibraryRead.Items.fields.text,
       project: Schema.optionalKey(ProjectId),
-      machine: UsageFilters.fields.machine,
+      machine: machineFilter,
       kind: Schema.optionalKey(LibraryKind),
       ...dayFields,
       before: Schema.optionalKey(Before),
