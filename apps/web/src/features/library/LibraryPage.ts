@@ -23,6 +23,18 @@ const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
 });
 
+function listBehind(route: LibraryPageRoute) {
+  if (route._tag === "Library") {
+    return route;
+  }
+
+  const project = route._tag === "LibraryItem" ? route.search.project : undefined;
+
+  return project === undefined
+    ? AppRoute.Library()
+    : AppRoute.Library({ search: { projects: [project] } });
+}
+
 export const LibraryPage = Html.component({
   name: "LibraryPage",
   props: Schema.Struct({ route: LibraryPageRoute, owner: Schema.String }),
@@ -40,10 +52,7 @@ export const LibraryPage = Html.component({
     }),
   }),
 }).make({
-  init: ({ props: { route } }) => ({
-    overview: route._tag === "Library" ? route : AppRoute.Library(),
-    text: noText,
-  }),
+  init: ({ props: { route } }) => ({ overview: listBehind(route), text: noText }),
   onPropsChange: ({ route }, previous) =>
     route._tag !== "Library" && previous.route._tag === "Library"
       ? Message.LeftOverview({ overview: previous.route })

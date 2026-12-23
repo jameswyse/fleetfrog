@@ -25,12 +25,16 @@ import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 const mostShown = 5;
 const newestFirst = { by: "saved", descending: true } as const;
 
-function recentRow(h: Html.H<never>, item: LibraryListing, available: boolean) {
+function recentRow(
+  h: Html.H<never>,
+  item: LibraryListing,
+  { project, available }: { readonly project: typeof ProjectId.Type; readonly available: boolean },
+) {
   const saved = instant(item.savedAt);
 
   return h.li.key(item.item).children(
     h.a
-      .attr("href", AppRoute.LibraryItem.href({ params: { item: item.item } }))
+      .attr("href", AppRoute.LibraryItem.href({ params: { item: item.item }, search: { project } }))
       .class(
         "group flex items-center gap-3.5 px-4 py-3 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:px-5",
       )
@@ -118,7 +122,7 @@ export const RecentItems = Html.component({
               .class(
                 "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
               )
-              .children(items.map((item) => recentRow(h, item, available))),
+              .children(items.map((item) => recentRow(h, item, { project, available }))),
           items?.length === 0 &&
             h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")

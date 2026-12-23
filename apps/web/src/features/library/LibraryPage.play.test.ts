@@ -8,9 +8,11 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
+import { orchard } from "../sessions/testSessions.ts";
 import { LibraryPage, LibraryPageRoute } from "./LibraryPage.ts";
 import {
   addedItem,
@@ -136,6 +138,25 @@ test(
       yield* follow(link("Previous item"));
       assert.equal(address(), `/library/${itemId(1)}`);
       yield* play.expect(link("Previous item")).toHaveAttribute("aria-disabled", "true");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item opened from a project steps through that project's items",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play, follow, address } = yield* openPage(
+        AppRoute.LibraryItem({ params: { item: itemId(1) }, search: { project } }),
+      );
+
+      yield* play.expect(Locator.text("1 of 2")).toExist();
+      yield* follow(link("Next item"));
+      yield* play.expect(Locator.text("2 of 2")).toExist();
+      yield* follow(link("Back to the Library"));
+      assert.equal(address(), AppRoute.Library.href({ search: { projects: [project] } }));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -129,7 +129,10 @@ export const AppRoute = Route.union({
     },
   }),
   LibraryTrash: Route.make("/library/trash"),
-  LibraryItem: Route.make("/library/:item", { params: { item }, search: shownFile }),
+  LibraryItem: Route.make("/library/:item", {
+    params: { item },
+    search: { ...shownFile, project: Schema.optionalKey(ProjectId) },
+  }),
   LibraryVersion: Route.make("/library/:item/versions/:version", {
     params: { item, version: Schema.requiredKey(version) },
     search: shownFile,
