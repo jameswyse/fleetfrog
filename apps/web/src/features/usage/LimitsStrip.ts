@@ -81,7 +81,7 @@ function SpendingFact<M>(h: Html.H<M>, spending: LimitSpending) {
 
   return h.li
     .class("min-w-0")
-    .children(FactHeading(h, "Pay as you go", spent), h.p.class(factNote).children(note));
+    .children(FactHeading(h, "Spent", spent), h.p.class(factNote).children(note));
 }
 
 function ResetsFact<M>(h: Html.H<M>, resets: readonly LimitReset[], now: number) {

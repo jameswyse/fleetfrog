@@ -96,7 +96,7 @@ export function describeSpending({ used, limit, currency }: LimitSpending) {
 
   return {
     spent: money.format(used),
-    note: limit === null ? "Spent so far" : `Spent of ${money.format(limit)} limit`,
+    note: limit === null ? "Pay as you go" : `Pay as you go, ${money.format(limit)} limit`,
   };
 }
 

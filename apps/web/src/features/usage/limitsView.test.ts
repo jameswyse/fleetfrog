@@ -74,8 +74,8 @@ test("spending never makes one currency look like another", () => {
 test("spending names its limit when it has one", () => {
   const note = (limit: number | null) => describeSpending({ used: 0, limit, currency: "USD" }).note;
 
-  assert.equal(note(null), "Spent so far");
-  assert.match(note(50), /^Spent of \D+50\.00 limit$/);
+  assert.equal(note(null), "Pay as you go");
+  assert.match(note(50), /^Pay as you go, \D+50\.00 limit$/);
 });
 
 test("accounts of one agent are told apart by computer, then by folder", () => {

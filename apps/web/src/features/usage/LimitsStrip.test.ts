@@ -137,7 +137,7 @@ test(
         Effect.provide(context),
       );
 
-      yield* play.expect(Locator.text("Pay as you go")).toExist();
+      yield* play.expect(Locator.text("Spent")).toExist();
       assert(play.root.query(Locator.text(spent)));
       assert(play.root.query(Locator.text(note)));
       assert(play.root.query(Locator.text("Grok Build")));
