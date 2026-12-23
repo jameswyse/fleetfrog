@@ -3,13 +3,14 @@ import { Square, SquareCheck } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
+import { codeBlock } from "../code/codeBlock.ts";
 import { hasMatch, highlighted } from "../sessions/highlighted.ts";
 
 import type { Html, Markdown } from "effect/ui/html";
 
 const isWebAddress = (url: string) => /^https?:\/\//i.test(url);
 
-const codeClass = "rounded-sm bg-fill-hover px-1 py-0.5 font-mono text-[0.875em]";
+export const inlineCodeClass = "rounded-sm bg-fill-hover px-1 py-0.5 font-mono text-[0.875em]";
 
 const alignments = {
   None: "text-start",
@@ -32,7 +33,7 @@ export const markdownViews = <M>(phrase: string) =>
     InlineCode: (h, { value }) =>
       h.code
         .attr("dir", "ltr")
-        .class(codeClass)
+        .class(inlineCodeClass)
         .children(highlighted(h, value, phrase)),
     Link: (h, { url, content: label }, content) => {
       const matchesOnlyAddress =
@@ -49,7 +50,7 @@ export const markdownViews = <M>(phrase: string) =>
           )
         : h.details
             .attr("open", matchesOnlyAddress ? "" : undefined)
-            .class("inline details-content:inline")
+            .class("inline not-open:details-content:hidden open:details-content:inline")
             .children(
               h.summary
                 .class(
@@ -71,13 +72,21 @@ export const markdownViews = <M>(phrase: string) =>
         .class("pt-2 font-semibold text-balance first:pt-0 " + (level === 1 ? "text-lg" : ""))
         .children(content),
     Paragraph: (h, _paragraph, content) => h.p.class("whitespace-pre-line").children(content),
-    CodeBlock: (h, { value }) =>
-      h.pre
-        .attrs({ dir: "ltr", tabindex: "0", role: "region", "aria-label": "Code" })
-        .class(
-          "overflow-x-auto overscroll-x-contain rounded-md border border-line bg-surface p-3 font-mono text-[0.8125rem] leading-relaxed",
-        )
-        .children(h.code.children(highlighted(h, value, phrase))),
+    CodeBlock: (h, { value, language, meta }) =>
+      codeBlock(
+        h,
+        {
+          code: value,
+          language: Option.getOrNull(language),
+          info: Option.match(language, {
+            onNone: () => null,
+            onSome: (name) => [name, ...Option.toArray(meta)].join(" "),
+          }),
+          phrase,
+          background: "surface",
+        },
+        highlighted(h, value, phrase),
+      ),
     List: (h, { isOrdered, startNumber }, items) =>
       isOrdered
         ? h.ol

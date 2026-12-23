@@ -31,6 +31,10 @@ test("a title is the opening of the request, as whole sentences", () => {
       "Drain the pond",
     "<user_action>\n  <context>A review.</context>\n  <action>review</action>\n</user_action>":
       "Code review",
+    '<t3_context>\n<thread id="1">Pump</thread>\n</t3_context>\n\n<user_query>\nDrain the pond\n</user_query>':
+      "Drain the pond",
+    "<pond_notes>\nFull.\n</pond_notes>\nDrain the pond": "Drain the pond",
+    "<pond_notes>Full</pond_notes>": "<pond_notes>Full</pond_notes>",
   };
 
   assert.deepEqual(

@@ -11,7 +11,8 @@
     "./domain/*": "./src/domain/*.ts",
     "./domain/history.recorded.json": "./src/domain/history.recorded.json",
     "./library/*": "./src/library/*.ts",
-    "./pairing/*": "./src/pairing/*.ts"
+    "./pairing/*": "./src/pairing/*.ts",
+    "./transcript/*": "./src/transcript/*.ts"
   },
   "scripts": {
     "format": "oxfmt .",

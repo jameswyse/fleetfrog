@@ -404,6 +404,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@speed-highlight/core':
+        specifier: 2.2.3
+        version: 2.2.3
       effect:
         specifier: 'catalog:'
         version: 4.2.1
@@ -2353,6 +2356,9 @@ packages:
 
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
+
+  '@speed-highlight/core@2.2.3':
+    resolution: {integrity: sha512-EpkCezv93PeAV09F3ZgZTn5VYilnqx/Uo9b3j8w1Ib83z+wkDqk9tIEc80ZTyKUWZOruzogisv9em6hYUpD87Q==}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -5176,6 +5182,8 @@ snapshots:
   '@sindresorhus/is@7.2.0': {}
 
   '@speed-highlight/core@1.2.24': {}
+
+  '@speed-highlight/core@2.2.3': {}
 
   '@standard-schema/spec@1.1.0': {}
 

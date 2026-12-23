@@ -37,6 +37,7 @@ import { recordedVersions } from "./0036_recordedVersions.ts";
 import { auditLog } from "./0037_auditLog.ts";
 import { unchosenUsageColumns } from "./0038_unchosenUsageColumns.ts";
 import { projectProblems } from "./0039_projectProblems.ts";
+import { taggedTitles } from "./0040_taggedTitles.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -78,4 +79,5 @@ export const migrations = {
   "0037_auditLog": auditLog,
   "0038_unchosenUsageColumns": unchosenUsageColumns,
   "0039_projectProblems": projectProblems,
+  "0040_taggedTitles": taggedTitles,
 };

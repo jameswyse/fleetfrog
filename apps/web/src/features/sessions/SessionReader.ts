@@ -798,7 +798,7 @@ export const SessionReader = Html.component({
               : h.div
                   .key("conversation")
                   .class(
-                    "max-w-4xl space-y-8 [&_:is(button,input,[tabindex])]:scroll-mt-48 [&_:is(button,input,[tabindex])]:scroll-mb-20 lg:[&_:is(button,input,[tabindex])]:scroll-mt-32",
+                    "max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-48 [&_:is(button,input,[tabindex])]:scroll-mb-20 lg:[&_:is(button,input,[tabindex])]:scroll-mt-32",
                   )
                   .children(
                     sessionTurns(loaded.items).map((turn) =>

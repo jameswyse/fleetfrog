@@ -1,5 +1,7 @@
 import { Array, DateTime, Option, String } from "effect";
 
+import { personWords } from "@fleetfrog/protocol/transcript/personWords";
+
 import { readAppPrompt } from "./apps/sessionApps.ts";
 import { markdownText } from "./markdownText.ts";
 
@@ -96,12 +98,15 @@ export function excerpt(text: string) {
         .replace(/ \S*$|.$/u, "…");
 }
 
+const mostRead = 131_072;
 const editorContext = /^# Context from my IDE setup:[\s\S]*?\n## My request for Codex:\s*/;
 
 export function readRequest(body: string) {
   const { text, sender } = readAppPrompt(withoutSetup(body));
 
-  return { text: sample(text.replace(editorContext, "")), sender };
+  const request = text.replace(editorContext, "").slice(0, mostRead);
+
+  return { text: sample(personWords(request)), sender };
 }
 
 export function promptExcerpt(body: string) {
