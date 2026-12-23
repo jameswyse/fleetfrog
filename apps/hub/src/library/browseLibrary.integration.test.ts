@@ -5,6 +5,7 @@ import path from "node:path";
 import { Effect, Schema } from "effect";
 import { assert, test } from "ubqtest";
 
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -156,7 +157,11 @@ test(
           ...common,
           kind: "result",
           call: "two",
-          body: JSON.stringify({ item, save, status: "SavingToLibrary" }),
+          body: JSON.stringify({
+            receipt: { item, save, status: "SavingToLibrary" },
+            link: `https://hub.example.com/library/${item}`,
+            uploads: [{ path: "report.md", address }],
+          }),
         }),
       ];
 
@@ -178,6 +183,118 @@ test(
       assert.match(yield* dashboard("LibraryCounts", {}), [{ machine: machineId, items: 1 }]);
       assert.deepEqual((yield* dashboard("LibraryItems", { ...list, machines: [null] })).items, []);
       assert.match(yield* editor.client("LibraryItems", list), { items: [{ source: null }] });
+    }),
+  ),
+);
+
+test(
+  "a result keeps pointing at the exact version it was about, and only for people who can see both",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, grant, owner, signIn, url, create, project, save } =
+        yield* librarySetup;
+
+      const { client } = editor;
+      const lid = { "lid.stl": "solid" };
+      const { item } = yield* save(lid);
+      yield* save(lid, { to: { _tag: "Version", item, expectedVersion: 1 } });
+      const first = { item, version: 1 };
+
+      const result = (title: string, library = first, projectId = project) => ({
+        projectId,
+        commandId: randomUUID(),
+        kind: "result" as const,
+        title,
+        library,
+      });
+
+      const fits = result("The lid fits");
+      const { recordId } = yield* client("Record", fits);
+      assert.match(yield* client("Record", fits), { recordId, status: "Unchanged" });
+      const moved = { ...fits, library: { item, version: 2 } };
+      assert.equal((yield* Effect.flip(client("Record", moved)))._tag, "Conflict");
+
+      const stranger = yield* makeClient({ url, headers: { cookie: yield* signIn("other") } });
+      const theirs = yield* save(lid, { client: stranger });
+
+      for (const library of [
+        { item, version: 3 },
+        { item: theirs.item, version: 1 },
+      ]) {
+        assert.equal(
+          (yield* Effect.flip(client("Record", result("Unknown", library))))._tag,
+          "LibraryVersionMissing",
+        );
+      }
+
+      const about = (reader: typeof client, projectId = project) =>
+        reader("ReadRecords", { projectId }).pipe(
+          Effect.map((records) => records.map(({ library }) => library)),
+        );
+
+      const pointed = { ...first, title: "Lid drawing" };
+      const claimed = { record: recordId, title: "The lid fits", confirmed: false };
+      const items = { sort: newest };
+      assert.deepEqual(yield* about(client), [pointed]);
+      assert.match(yield* client("LibraryItem", { item }), {
+        versions: [{ version: 2, results: [] }, { results: [claimed] }],
+      });
+      assert.match(yield* client("LibraryItems", items), {
+        items: [{ version: 2, result: { ...claimed, version: 1 } }],
+      });
+
+      yield* dashboard("ConfirmRecord", { projectId: project, recordId });
+      const jams = result("The new lid jams", { item, version: 2 });
+      const newer = yield* client("Record", jams);
+      assert.match(yield* client("LibraryItem", { item }), {
+        versions: [{ version: 2 }, { results: [{ ...claimed, confirmed: true }] }],
+      });
+      assert.match(yield* client("LibraryItems", items), {
+        items: [{ result: { record: newer.recordId, title: "The new lid jams", version: 2 } }],
+      });
+      yield* client("Record", { ...result("The new lid fits"), replaces: newer.recordId });
+      assert.match(yield* client("LibraryItems", items), {
+        items: [{ result: { title: "The new lid fits", confirmed: false, version: 1 } }],
+      });
+
+      const other = randomUUID();
+      yield* create(other, client, "remote:example.test/other");
+
+      const limited = yield* grant(owner, {
+        _tag: "IssueReader",
+        id: randomUUID(),
+        label: "Selected",
+        projects: [project],
+      });
+
+      assert.deepEqual(yield* about(limited.client), [null, null]);
+      yield* dashboard("EditLibraryItem", { item, project });
+      yield* client("Record", result("Hidden from the reader", first, other));
+
+      const titles = (reader: typeof client) =>
+        reader("LibraryItem", { item }).pipe(
+          Effect.map(({ versions }) => versions.map(({ results }) => results.map((r) => r.title))),
+        );
+
+      const visible = ["The new lid fits", "The lid fits"];
+      assert.deepEqual(yield* titles(limited.client), [[], visible]);
+      assert.deepEqual(yield* titles(client), [[], ["Hidden from the reader", ...visible]]);
+
+      yield* dashboard("TrashFromLibrary", first);
+      assert.deepEqual(yield* about(client, other), [null]);
+      assert.equal(
+        (yield* Effect.flip(client("Record", result("Too late"))))._tag,
+        "LibraryVersionMissing",
+      );
+      assert.match(yield* client("Record", fits), { recordId, status: "Unchanged" });
+      yield* dashboard("RestoreToLibrary", first);
+      assert.deepEqual(yield* about(client, other), [pointed]);
+      yield* dashboard("TrashFromLibrary", first);
+      yield* dashboard("EraseFromLibrary", first);
+      assert.deepEqual(yield* about(client, other), [null]);
+      assert.match(yield* client("Record", fits), { recordId, status: "Unchanged" });
+      const changed = { ...fits, library: { item, version: 76 } };
+      assert.equal((yield* Effect.flip(client("Record", changed)))._tag, "Conflict");
     }),
   ),
 );

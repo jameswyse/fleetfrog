@@ -1,6 +1,5 @@
 import { CircleDashed, Pin } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
 
@@ -8,15 +7,7 @@ import { RunActivity } from "../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn, latestCloneFor } from "../actions/runLookup.ts";
 import { CellContent } from "./CellContent.ts";
 import { cellFor } from "./cellSummary.ts";
-import {
-  sessionLink,
-  cellRef,
-  dragType,
-  focusRing,
-  pinButton,
-  GridMessage as Message,
-} from "./gridMessages.ts";
-import { HistoryCell } from "./HistoryCell.ts";
+import { cellRef, dragType, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 
 import type { View } from "effect/ui";
@@ -25,7 +16,6 @@ import type { Html } from "effect/ui/html";
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-import type { HistoryGrid } from "./repositoryHistory.ts";
 import type { RepositorySelection } from "./RepositorySelection.ts";
 
 type GridView = Html.H<typeof Message.Type>;
@@ -69,7 +59,6 @@ export function columnBackground(machine: Machine) {
 export function RepositoryRow<R>(
   h: GridView,
   options: {
-    history: HistoryGrid;
     fleet: Fleet;
     actions: View.Child<typeof Message.Type, R> | null;
     rows: ReadonlyArray<Repository>;
@@ -81,7 +70,7 @@ export function RepositoryRow<R>(
     dragging: boolean;
   },
 ) {
-  const { history, fleet, rows, row, repository, selection, runs, pinned, dragging } = options;
+  const { fleet, rows, row, repository, selection, runs, pinned, dragging } = options;
   const host = gitHost(repository.identity);
 
   const identity =
@@ -91,33 +80,21 @@ export function RepositoryRow<R>(
 
   const rowSelected = selection?.repository === repository.key && selection.machine === null;
 
-  const cells = history?.rows.get(repository.key);
-  const total = history?.totals.get(repository.key);
-
-  function cellControl(column: number) {
+  function cellButton(column: number) {
     const target = { repository: repository.key, machine: fleet.machines[column - 1]?.id ?? null };
 
     const selected =
       selection?.repository === repository.key && selection.machine === target.machine;
 
-    const entry = target.machine && cells?.get(target.machine);
-
-    const control =
-      entry && "session" in entry
-        ? h.a
-            .ref(sessionLink.at(selectionKey(target)))
-            .attr("href", AppRoute.Session.href({ params: { session: entry.session } }))
-        : h.button
-            .ref(cellRef(target))
-            .attr("type", "button")
-            .on("click", Message.Selected({ selection: target }));
-
-    return control
+    return h.button
+      .ref(cellRef(target))
       .attrs({
+        type: "button",
         "data-cell": `${row}:${column}`,
         "data-selection": selectionKey(target),
         "aria-current": selected ? "true" : undefined,
       })
+      .on("click", Message.Selected({ selection: target }))
       .on(
         "keydown",
         ({ key }) => {
@@ -181,7 +158,7 @@ export function RepositoryRow<R>(
               "flex h-full min-w-60 max-w-sm items-center gap-0.5 pe-2 max-sm:w-[7.75rem] max-sm:min-w-0 max-sm:pe-0",
             )
             .children(
-              cellControl(0)
+              cellButton(0)
                 .attr("title", identity)
                 .class(
                   `group flex min-w-0 flex-1 items-center gap-2 self-stretch px-4 py-1 max-sm:px-1.5 text-start aria-[current=true]:text-accent-text ${rowSelected ? "outline-hidden" : focusRing}`,
@@ -192,10 +169,6 @@ export function RepositoryRow<R>(
                     .class("grid min-w-0 grid-cols-[minmax(0,max-content)]")
                     .children(
                       h.span.class("truncate group-hover:underline").children(repository.label),
-                      total &&
-                        h.span
-                          .class("truncate text-xs font-normal text-ink-muted tabular-nums")
-                          .children(total),
                     ),
                 ),
               h.button
@@ -225,56 +198,41 @@ export function RepositoryRow<R>(
             ),
         ),
       fleet.machines.map((machine, index) => {
-        const entry = cells?.get(machine.id);
         const cell = cellFor(repository, machine.id);
         const offline = machine.connection._tag === "Offline";
-
+        const active = cell === null ? undefined : activeRunOn(runs, cell.entries);
         const background = rowSelected ? "bg-accent-soft" : columnBackground(machine);
-
-        function content() {
-          if (history && (cell || entry)) {
-            return HistoryCell(h, history, entry, { missing: cell === null });
-          }
-
-          if (!cell) {
-            return MissingCell(h, repository, machine, runs);
-          }
-
-          const active = activeRunOn(runs, cell.entries);
-
-          return h.span.class("w-full min-w-0").children(
-            CellContent(h, {
-              cell,
-              align: "Center",
-              activity:
-                active === undefined
-                  ? null
-                  : h.span.class("mt-0.5 block text-xs").children(
-                      RunActivity(h, {
-                        run: active,
-                        layout: "Inline",
-                        align: "Center",
-                      }),
-                    ),
-            }),
-          );
-        }
 
         return h.td
           .key(machine.id)
           .class(
-            `h-px border-b border-line p-0 align-middle ${history || cell === null || cell.problem === null ? background : "bg-danger-soft"}`,
+            `h-px border-b border-line p-0 align-middle ${cell === null || cell.problem === null ? background : "bg-danger-soft"}`,
           )
           .children(
-            cellControl(index + 1)
+            cellButton(index + 1)
               .class(
-                `group flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 ${history ? "text-start" : "text-center"} hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset ${offline && !history ? "opacity-75" : ""}`,
+                `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset ${offline ? "opacity-75" : ""}`,
               )
               .children(
-                content(),
-                !history &&
-                  offline &&
-                  h.span.class("sr-only").children(", last known state, machine offline"),
+                cell === null
+                  ? MissingCell(h, repository, machine, runs)
+                  : h.span.class("w-full min-w-0").children(
+                      CellContent(h, {
+                        cell,
+                        align: "Center",
+                        activity:
+                          active === undefined
+                            ? null
+                            : h.span.class("mt-0.5 block text-xs").children(
+                                RunActivity(h, {
+                                  run: active,
+                                  layout: "Inline",
+                                  align: "Center",
+                                }),
+                              ),
+                      }),
+                    ),
+                offline && h.span.class("sr-only").children(", last known state, machine offline"),
               ),
           );
       }),
