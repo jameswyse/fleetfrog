@@ -65,14 +65,22 @@ function entry(
 }
 
 describe("summariseCell", () => {
-  test("speaks for the main clone and counts changes in every worktree, but stashes once per clone", () => {
+  test("names the main clone's branch and counts work in every worktree, but stashes once per clone", () => {
     const stashes = { items: [{ index: 0, message: "WIP", sha: null }], total: 1 };
 
     const cell = summariseCell([
       entry("/p/shop-icons", {
         branch: "icons",
         main: "/p/shop",
-        git: { changed: { items: [], total: 2 }, stashes },
+        git: {
+          changed: { items: [], total: 2 },
+          stashes,
+          head: {
+            _tag: "Branch",
+            name: "icons",
+            upstream: { name: "origin/icons", ahead: 2, behind: 0, gone: false },
+          },
+        },
       }),
       entry("/p/shop", {
         branch: "main",
@@ -94,7 +102,7 @@ describe("summariseCell", () => {
       offDefault: false,
       changes: 3,
       stashes: 1,
-      ahead: 1,
+      ahead: 3,
       behind: 4,
       branches: 3,
       worktrees: 1,

@@ -2,7 +2,6 @@ import { Component } from "effect/ui";
 
 import { AppRoute } from "#/app/routes.ts";
 
-import { UsageSummary } from "../usage/UsageSummary.ts";
 import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
 import { ProjectLinks } from "./ProjectLinks.ts";
@@ -53,16 +52,10 @@ export function projectChildren(
         onEmit: (event) => event,
       }),
     links:
-      projectId !== null &&
-      Component.child(ProjectLinks, {
-        props: { ...common, projectId, managing: model.managing },
-        onEmit: (event) => event,
-      }),
-    usage:
       route._tag === "Project" &&
-      Component.child(UsageSummary, {
-        key: route.params.projectId,
-        props: { owner, route, titleClass: "font-semibold" },
+      Component.child(ProjectLinks, {
+        props: { ...common, projectId: route.params.projectId },
+        onEmit: (event) => event,
       }),
     details:
       (page._tag === "Create" || page._tag === "Details") &&

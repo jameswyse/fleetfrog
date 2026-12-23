@@ -81,7 +81,7 @@ A client limited to some projects sees only their records. A link to a session f
 
 ## What could go wrong
 
-- **Too many records.** An agent that records every step makes the list useless. The tool's description asks for a record only when the next person would otherwise get it wrong. The project page shows a handful, and the rest sit in the history.
+- **Too many records.** An agent that records every step makes the list useless. The tool's description asks for a record only when the next person would otherwise get it wrong. A project's overview shows the three newest, and the rest are in their own tab.
 - **Nobody records anything.** Agents follow tool descriptions unevenly. If a trial week on real projects produces almost nothing, stop there.
 - **Confirming becomes a chore.** A result works without confirmation. Confirm appears beside it and never as a badge, a count or a reminder.
 
@@ -98,4 +98,4 @@ Questions, the check evidence and marks in the session reader come after a trial
 1. **Agents record without asking you**, for any client that can edit the project. Asking each time defeats the purpose, and you can delete a bad record.
 2. **You confirm only results.** One you write yourself is confirmed when you save it. A decision is in force until another replaces it, so confirming it adds nothing.
 3. **Agents can mark a problem as fixed** with a short note, because a repeat reopens it and the history stays. Only you can say it isn't worth fixing.
-4. **"Where it stands" is the heading on the project page.** It holds decisions and results now, and questions later. Problems have their own list below it. Both always show, so you can add the first one.
+4. **"Where it stands" is a tab on the project page, and a panel on its overview.** It holds decisions and results now, and questions later. Problems have their own tab and panel. Both tabs are always there, so you can add the first one. The overview leaves both panels out until the project has a link, a record, a problem or a session, because a new project needs its first link more than empty lists.

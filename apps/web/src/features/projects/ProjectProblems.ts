@@ -1,24 +1,28 @@
 import { Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectProblem, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
+import { withInlineCode } from "../markdown/withInlineCode.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
+import { chosenRow, revealChosen } from "./chosenRow.ts";
 import { clientNames, ReadClients, type ClientNames } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { action, subtle } from "./directoryModel.ts";
 import { ProblemForm } from "./ProblemForm.ts";
-import { refused } from "./recordFields.ts";
+import { describeLoadFailure, refused } from "./recordFields.ts";
 import { recorderName, recordOrigin } from "./recordOrigin.ts";
 import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
@@ -27,7 +31,6 @@ const toggle = Html.ref("Closed problems toggle", "button");
 const addButton = Html.ref("Add problem", "button");
 const editButton = Html.ref("Edit problem", "button");
 const firstAction = Html.ref("First problem action", "button");
-const previewSize = 5;
 
 const Change = UiSchema.TaggedEnum({
   Close: { as: Schema.Literals(["fixed", "dismissed"]) },
@@ -39,7 +42,7 @@ type Change = typeof Change.Type;
 const change = { problemId: ProjectProblem.fields.problemId, change: Change };
 
 const Message = UiSchema.TaggedEnum({
-  ToggledClosed: {},
+  ToggledClosed: { closed: Schema.Boolean },
   LostFocus: {},
   OpenedForm: { editing: Schema.NullOr(ProjectProblem) },
   ClosedForm: {},
@@ -116,6 +119,7 @@ interface RowState {
   readonly clients: ClientNames;
   readonly saving: boolean;
   readonly amongClosed: boolean;
+  readonly chosen: boolean;
 }
 
 function problemActions(
@@ -165,7 +169,7 @@ function closingLine(
   { problemId, status, closing }: ProjectProblem,
   clients: ClientNames,
 ) {
-  const line = h.p.attr("dir", "auto").class("mt-0.5 max-w-[70ch] text-ink-muted");
+  const line = h.p.attr("dir", "auto").class("mt-0.5 max-w-[95ch] text-ink-muted");
 
   if (status === "open" || closing === null) {
     return line.children(status === "open" ? "Reopened" : closedAs[status]);
@@ -177,32 +181,36 @@ function closingLine(
   return line.children(
     `${closedAs[status]}, marked by ${closedBy === null ? "you" : recorderName(closedBy, clients)} `,
     at && RelativeTime(h, { key: `closed-${problemId}`, props: { at } }),
-    note !== null && `: ${note}`,
+    note !== null && ": ",
+    note !== null && withInlineCode(h, note),
   );
 }
 
 function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState) {
   const { problemId, title, workaround, cost, cameBack, reports, source } = problem;
-  const { machines, clients, saving, amongClosed } = state;
+  const { machines, clients, saving, amongClosed, chosen } = state;
   const lastSeen = instant(problem.reportedAt);
 
   return h.li
     .key(problemId)
+    .attrs({ tabindex: "-1", "aria-current": chosen ? "true" : undefined })
     .class(
-      "grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-5 min-[72rem]:grid-cols-[5rem_minmax(0,1fr)_17.5rem]",
+      chosenRow +
+        " grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-5 min-[72rem]:grid-cols-[5rem_minmax(0,1fr)_auto]",
     )
     .children(
-      h.span
-        .class("self-start text-ink-muted tabular-nums")
-        .children(reports === 1 ? "Once" : plural(reports, "time")),
+      h.span.class("text-ink-muted tabular-nums max-sm:mb-1").children(plural(reports, "report")),
+      h.p
+        .attr("dir", "auto")
+        .class("max-w-[95ch] font-semibold")
+        .children(withInlineCode(h, title)),
       h.div
-        .class("min-w-0 wrap-anywhere")
+        .class("sm:col-start-2 min-[72rem]:col-end-4")
         .children(
-          h.p.attr("dir", "auto").class("font-semibold").children(title),
           h.p
             .attr("dir", "auto")
-            .class("mt-0.5 max-w-[70ch] whitespace-pre-line text-ink-muted")
-            .children(`Workaround: ${workaround}`),
+            .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
+            .children("Workaround: ", withInlineCode(h, workaround)),
           amongClosed && closingLine(h, problem, clients),
           h.div
             .class("mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted")
@@ -219,7 +227,7 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
         ),
       h.div
         .class(
-          "flex min-h-9 items-center justify-end gap-2 max-sm:-me-2.5 max-sm:gap-1.5 sm:col-start-2 min-[72rem]:col-start-3 min-[72rem]:-my-2 min-[72rem]:self-start",
+          "flex min-h-9 flex-wrap items-center justify-end gap-2 max-sm:-me-2.5 max-sm:gap-1.5 max-[24rem]:me-0 max-[24rem]:justify-start max-[72rem]:mt-1 sm:col-start-2 min-[72rem]:col-start-3 min-[72rem]:row-start-1 min-[72rem]:-my-2 min-[72rem]:self-start",
         )
         .children(
           problemActions(h, problem, state),
@@ -249,11 +257,13 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
 
 export const ProjectProblems = Html.component({
   name: "ProjectProblems",
-  props: Schema.Struct({ ...recordsOf, machines: ProjectSnapshot.fields.machines }),
+  props: Schema.Struct({
+    ...recordsOf,
+    machines: ProjectSnapshot.fields.machines,
+    route: AppRoute.subset(["Project"]),
+  }),
   model: Schema.Struct({
     announcement: Schema.String,
-    closed: Schema.Boolean,
-    saved: Schema.Array(ProjectProblem.fields.problemId),
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
     placed: Schema.Array(
       Schema.Struct({ problemId: ProjectProblem.fields.problemId, amongClosed: Schema.Boolean }),
@@ -273,16 +283,20 @@ export const ProjectProblems = Html.component({
   .make({
     init: () => ({
       announcement: "",
-      closed: false,
-      saved: [],
       form: null,
       placed: [],
       deleting: null,
       error: null,
     }),
     update: {
-      ToggledClosed: ($) =>
-        $.evolve({ closed: !$.model.closed, placed: [] }).run(
+      ToggledClosed: ($, { closed }) =>
+        $.evolve({ placed: [] }).run(
+          Router.patchSearch(
+            AppRoute,
+            $.props.route,
+            { closed: closed || undefined, problem: undefined },
+            { history: "push" },
+          ).pipe(Command.asNoop),
           HtmlCommand.focus(toggle, ({ found }) => (found ? Component.noop : Message.LostFocus())),
         ),
       LostFocus: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
@@ -294,7 +308,6 @@ export const ProjectProblems = Html.component({
 
         return $.evolve({
           form: null,
-          saved: [...$.model.saved, problemId],
           announcement: said,
         }).run(
           HtmlCommand.focus(returnTo, ({ found }) =>
@@ -336,16 +349,8 @@ export const ProjectProblems = Html.component({
     view: (h, model) => {
       const query = h.queries.problems;
       const problems = loadedValue(query) ?? [];
-      const failure = failureOf(query);
-
-      const failed =
-        model.error ??
-        (failure === undefined
-          ? null
-          : failure?._tag === "Denied"
-            ? refused
-            : "Unable to load problems. FleetFrog will try again within a minute.");
-
+      const failed = model.error ?? describeLoadFailure(failureOf(query), "problems");
+      const loading = AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients);
       const clients = clientNames(h.queries.clients);
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
 
@@ -359,22 +364,14 @@ export const ProjectProblems = Html.component({
       const deleting =
         selected !== undefined && h.isRunning(ChangeProblem, { problemId: selected.problemId });
 
-      const preview = listed.filter(
-        ({ problemId }, index) => index < previewSize || model.saved.includes(problemId),
-      );
+      const { problem: chosen, closed: wanted } = h.props.route.search;
+      const showsClosed = wanted ?? closed.some(({ problemId }) => problemId === chosen);
 
-      const shown = model.closed ? [...listed, ...closed] : preview;
+      const shown = showsClosed ? [...listed, ...closed] : listed;
 
       return h.section
-        .attr(
-          "aria-busy",
-          AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients)
-            ? "true"
-            : "false",
-        )
-        .class(
-          "peer/problems space-y-2 text-sm peer-aria-busy/records:hidden aria-busy:hidden [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20",
-        )
+        .attr("aria-busy", loading ? "true" : "false")
+        .class("space-y-2 text-sm [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20")
         .children(
           h.div.class("flex min-h-9 items-center justify-between gap-2").children(
             h.h3
@@ -383,45 +380,44 @@ export const ProjectProblems = Html.component({
               .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
               .children("Problems"),
             h.div.class("flex items-center gap-1").children(
-              (listed.length > preview.length ||
-                closed.length > 0 ||
-                listed.some(({ status }) => status !== "open")) &&
+              (closed.length > 0 || listed.some(({ status }) => status !== "open")) &&
                 h.button
                   .key("closed")
                   .ref(toggle)
                   .class(action)
-                  .attr("aria-expanded", model.closed ? "true" : "false")
-                  .on("click", Message.ToggledClosed())
-                  .children(
-                    listed.length > preview.length
-                      ? model.closed
-                        ? "Show fewer"
-                        : "Show all"
-                      : model.closed
-                        ? "Hide closed"
-                        : "Show closed",
-                  ),
-              h.button
-                .key("add")
-                .ref(addButton)
-                .class(action)
-                .attr("aria-label", "Add problem")
-                .on("click", Message.OpenedForm({ editing: null }))
-                .children(icon(h, "plus"), "Add"),
+                  .attr("aria-expanded", showsClosed ? "true" : "false")
+                  .on("click", Message.ToggledClosed({ closed: !showsClosed }))
+                  .children(showsClosed ? "Hide closed" : "Show closed"),
+              !loading &&
+                h.button
+                  .key("add")
+                  .ref(addButton)
+                  .class(action)
+                  .attr("aria-label", "Add problem")
+                  .on("click", Message.OpenedForm({ editing: null }))
+                  .children(icon(h, "plus"), "Add"),
             ),
           ),
-          shown.length > 0
-            ? h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
-                shown.map((problem) =>
-                  problemRow(h, problem, {
-                    machines,
-                    clients,
-                    saving: h.isRunning(ChangeProblem, { problemId: problem.problemId }),
-                    amongClosed: isAmongClosed(problem),
-                  }),
-                ),
-              )
-            : failed === null &&
+          loading
+            ? paneLoadingMark(h)
+            : shown.length > 0
+              ? h.ul
+                  .onMount(revealChosen({}))
+                  .class(
+                    "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
+                  )
+                  .children(
+                    shown.map((problem) =>
+                      problemRow(h, problem, {
+                        machines,
+                        clients,
+                        saving: h.isRunning(ChangeProblem, { problemId: problem.problemId }),
+                        amongClosed: isAmongClosed(problem),
+                        chosen: problem.problemId === chosen,
+                      }),
+                    ),
+                  )
+              : failed === null &&
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
                   .children("No open problems."),

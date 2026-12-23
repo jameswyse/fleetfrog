@@ -140,7 +140,7 @@ export function SidebarGroup<M, R>(
       .on("click", onToggle)
       .class(sidebarList.heading)
       .children(
-        groupIcon(h, group ?? { icon: null }, "size-4"),
+        groupIcon(h, group ?? { id, icon: null }, "size-4"),
         h.span
           .class("shared-element min-w-0 truncate")
           .onMount(sharedElement({ name: `${kind}s-${id}` }))

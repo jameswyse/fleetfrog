@@ -87,7 +87,11 @@ export function Dialog<M, R>(
                         )
                         .children(
                           p
-                            .title(h.h2.class("min-w-0 text-base font-semibold wrap-anywhere"))
+                            .title(
+                              h.h2.class(
+                                "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere",
+                              ),
+                            )
                             .children(options.title),
                           options.dismissible !== false &&
                             p

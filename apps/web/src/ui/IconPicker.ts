@@ -167,7 +167,7 @@ export const IconPicker = Html.component({
       h.div.class("flex flex-wrap items-center gap-2").children(
         h.span
           .class("grid size-11 place-items-center rounded-xl bg-accent-soft text-accent-text")
-          .children(PickedIcon(h, { icon, fallback, className: "size-6" })),
+          .children(PickedIcon(h, { key: "icon", icon, fallback, className: "size-6" })),
         uploads &&
           FileButton(h, {
             label: "Upload image",
