@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { SessionCounts, SessionList } from "@fleetfrog/protocol/domain/history";
+import { historyPageSize, SessionCounts, SessionList } from "@fleetfrog/protocol/domain/history";
 
 import { countableMatches, newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
 import { runSearch, matchedText } from "./searchText.ts";
@@ -17,8 +17,6 @@ import type { HistoryReader } from "./visibleHistory.ts";
 type Sessions = HistoryRead["Sessions"];
 type Counts = HistoryRead["SessionCounts"];
 
-const sessionsPerPage = 50;
-const limit = sessionsPerPage + 1;
 const recentlyActive = 5;
 
 const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
@@ -62,6 +60,7 @@ const listSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   visible: Statement.Fragment,
   { text, before }: Sessions,
+  most: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const remaining = before ? startedAfter(sql, before, sql`false`) : sql`true`;
@@ -71,7 +70,7 @@ const listSessions = Effect.fnUntraced(function* (
       columns,
       from: sql`${matching} where ${visible} and ${remaining}`,
       order: newestFirst(sql),
-      most: limit,
+      most,
       match,
     });
 
@@ -92,7 +91,7 @@ const listSessions = Effect.fnUntraced(function* (
       text,
       remaining: { sessions: remaining, events: sql`true` },
       matchesPerSession: 1,
-      limit,
+      limit: most,
     },
     (matches) =>
       list(
@@ -106,20 +105,20 @@ const listSessions = Effect.fnUntraced(function* (
 
 export const readSessions = Effect.fnUntraced(function* (reader: HistoryReader, input: Sessions) {
   const sql = yield* SqlClient.SqlClient;
-  const { projects, machines, tools } = input;
+  const { projects, machines, tools, limit = historyPageSize } = input;
 
   const visible = sql`${yield* visibleHistory(reader, projects)} and ${listed(sql, reader, input)}
     ${machines ? sql`and s.machine=any(${machines}::text[])` : sql``}
     ${tools ? sql`and s.tool=any(${tools}::text[])` : sql``}`;
 
-  const list = listSessions(reader, visible, input);
+  const list = listSessions(reader, visible, input, limit + 1);
   const found = yield* input.text ? runSearch(list) : list;
-  const sessions = found.slice(0, sessionsPerPage);
+  const sessions = found.slice(0, limit);
   const last = sessions.at(-1);
 
   return {
     sessions,
-    before: last && found.length === limit ? `${last.startedAt ?? ""}/${last.session}` : null,
+    before: last && found.length > limit ? `${last.startedAt ?? ""}/${last.session}` : null,
   };
 });
 

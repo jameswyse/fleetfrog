@@ -66,6 +66,7 @@ Reserve TCP ports 17420 and 17421 on the node. Swarm host publishing binds all i
 - Serve the dashboard through a trusted HTTPS reverse proxy. Allow only the proxy to reach HTTP port 17420. Preserve the browser's `Host` header including any nonstandard port, set `X-Forwarded-Proto: https` for secure cookies and forward WebSocket upgrades. A rewritten host can cause HTTP 403 when signing in.
 - Forward streaming responses on `/client` immediately. Disable response buffering and allow idle connections to stay open between project changes. A timeout forces the dashboard to reconnect.
 - Allow large request bodies on `/library-uploads` and don't buffer them. A saved file can be up to 2 GB unless an admin changes the limit, and many proxies refuse anything over a few megabytes.
+- To let agents [connect over MCP](mcp.md), forward `/mcp` to the same port and keep its `Authorization` header. If the proxy signs people in, exempt `/mcp`, because agents send a FleetFrog token instead of a browser session.
 - Route TCP 17421 on the same dashboard hostname directly to the hub. The pairing command uses that hostname. If the proxy runs elsewhere, forward this port without terminating TLS. Agents pin the hub certificate at pairing. Keep the hostname and port stable across recovery.
 
 ```sh
