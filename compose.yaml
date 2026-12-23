@@ -1,0 +1,40 @@
+name: fleetfrog
+
+services:
+  hub:
+    image: ghcr.io/jameswyse/fleetfrog-hub:1
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "7420:7420"
+      - "7421:7421"
+    environment:
+      FLEETFROG_DATABASE_URL: postgresql://fleetfrog@postgres:5432/fleetfrog
+      FLEETFROG_DATABASE_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password}
+      FLEETFROG_AGENT_URL:
+      FLEETFROG_AGENT_TLS:
+    volumes:
+      - hub:/data
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    stop_grace_period: 1m
+    command: postgres -c log_min_error_statement=panic -c log_error_verbosity=terse
+    environment:
+      POSTGRES_USER: fleetfrog
+      POSTGRES_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U fleetfrog
+      interval: 5s
+      start_period: 5m
+      start_interval: 1s
+
+volumes:
+  hub:
+  postgres:

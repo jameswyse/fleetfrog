@@ -74,20 +74,26 @@ const createSchema = Effect.gen(function* () {
   );
 });
 
+export const databaseLogin = Effect.gen(function* () {
+  const url = yield* databaseUrl("FLEETFROG_DATABASE_URL");
+  const password = yield* Config.Redacted("FLEETFROG_DATABASE_PASSWORD").pipe(Config.option);
+
+  return { url, password: Option.getOrUndefined(password) };
+});
+
 const hubClient = Layer.effectDiscard(createSchema).pipe(
   Layer.provideMerge(
     Layer.unwrap(
-      Effect.gen(function* () {
-        const password = yield* Config.Redacted("FLEETFROG_DATABASE_PASSWORD").pipe(Config.option);
-
-        return PgClient.layer({
-          url: yield* databaseUrl("FLEETFROG_DATABASE_URL"),
-          password: Option.getOrUndefined(password),
-          maxMessageSize,
-          startupParameters: { ...withoutCompiling, search_path: "hub, public" },
-          acquireTimeout: "5 seconds",
-        });
-      }),
+      databaseLogin.pipe(
+        Effect.map((login) =>
+          PgClient.layer({
+            ...login,
+            maxMessageSize,
+            startupParameters: { ...withoutCompiling, search_path: "hub, public" },
+            acquireTimeout: "5 seconds",
+          }),
+        ),
+      ),
     ),
   ),
   Layer.build,

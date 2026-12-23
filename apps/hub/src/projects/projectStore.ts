@@ -55,9 +55,9 @@ import {
   logStorageFailure,
   type StorageError,
 } from "../persistence/storageFailure.ts";
-import { clusterLayer } from "./clusterLayer.ts";
 import { describeEdit, type ProjectEntry } from "./describeEdit.ts";
 import { listProjects } from "./projectAccess.ts";
+import { projectRunner } from "./projectRunner.ts";
 
 import type { CommandIdReused } from "@alchemy.run/domain";
 
@@ -629,7 +629,7 @@ export const configuredStore = Layer.unwrap(
 
     const platform =
       projects === "cluster"
-        ? clusterLayer
+        ? projectRunner
         : Projects.layer(Handlers).pipe(Layer.provide(InMemory));
 
     return domainStore.pipe(Layer.provide(platform));
