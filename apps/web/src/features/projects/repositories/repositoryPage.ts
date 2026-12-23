@@ -108,7 +108,9 @@ export function repositoryPage<M>(
     (left, right) => Number(holds(right)) - Number(holds(left)),
   );
 
-  const machine = machines.find(({ id }) => id === options.machine) ?? machines[0];
+  const machine =
+    options.machine === null ? machines[0] : machines.find(({ id }) => id === options.machine);
+
   const pullRequests = openPullRequests(repository);
 
   const pulls =
@@ -189,10 +191,13 @@ export function repositoryPage<M>(
           }),
         ),
       ),
-    machine &&
-      h.section
-        .attr("aria-label", `${title} on ${machineLabel(machine)}`)
-        .class("flex flex-wrap items-start gap-5")
-        .children(copy(machine)),
+    machine === undefined
+      ? h.p
+          .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
+          .children("That machine is no longer in the fleet. Choose another.")
+      : h.section
+          .attr("aria-label", `${title} on ${machineLabel(machine)}`)
+          .class("flex flex-wrap items-start gap-5")
+          .children(copy(machine)),
   ];
 }

@@ -187,6 +187,26 @@ test(
 );
 
 test(
+  "an address that names a machine the fleet no longer has shows no other machine's copy",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRepositories({
+        search: {
+          repo: clean.key,
+          machine: MachineId.make("cccccccc-0000-4000-8000-000000000000"),
+        },
+      });
+
+      assert(
+        play.root.query(Locator.text("That machine is no longer in the fleet. Choose another.")),
+      );
+      assert.equal(play.root.query(HtmlLocator.role("region", { name: /^clean on / })), undefined);
+      assert.equal(play.root.get(copyOn(/garage/)).attrs?.["aria-current"], undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a machine without the repository offers to clone it",
   testEffect(() =>
     Effect.gen(function* () {

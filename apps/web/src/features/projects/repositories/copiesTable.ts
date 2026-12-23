@@ -53,7 +53,7 @@ function copyCell<M>(
   copies: RepositoryCopies,
   machine: Machine,
 ) {
-  const { key, title, repository, cells } = copies;
+  const { key, title, repository } = copies;
 
   const place = h.td
     .key(machine.id)
@@ -67,6 +67,7 @@ function copyCell<M>(
   }
 
   const link = h.a
+    .ref(copyLink.at(selectionKey({ repository: repository.key, machine: machine.id })))
     .attr("href", href(key, machine))
     .class(
       "flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-surface-raised focus-visible:-outline-offset-2",
@@ -92,13 +93,7 @@ function copyCell<M>(
       ),
     );
 
-  return place
-    .class(!involves(machine, runs)(copies) && "@max-machines:hidden")
-    .children(
-      cells.has(machine.id)
-        ? link.ref(copyLink.at(selectionKey({ repository: repository.key, machine: machine.id })))
-        : link,
-    );
+  return place.class(!involves(machine, runs)(copies) && "@max-machines:hidden").children(link);
 }
 
 function repositoryNote({ link, repository }: RepositoryCopies) {

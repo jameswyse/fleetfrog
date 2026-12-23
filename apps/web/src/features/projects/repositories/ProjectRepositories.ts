@@ -31,8 +31,6 @@ const Message = UiSchema.TaggedEnum({
   ChoseMachine: { machine: MachineId },
   ChosePath: { path: Schema.String },
   LeftRepository: { left: RepositorySelection },
-  LostCopy: { key: Schema.String },
-  LostRow: {},
 });
 
 const tabHeading = Html.ref("Repositories tab heading", "h3");
@@ -90,18 +88,9 @@ export const ProjectRepositories = Html.component({
         ),
       ),
     LeftRepository: ($, { left }) =>
-      $.run(
-        HtmlCommand.focus(copyLink.at(selectionKey(left)), ({ found }) =>
-          found ? Component.noop : Message.LostCopy({ key: left.repository }),
-        ),
-      ),
-    LostCopy: ($, { key }) =>
-      $.run(
-        HtmlCommand.focus(repositoryLink.at(key), ({ found }) =>
-          found ? Component.noop : Message.LostRow(),
-        ),
-      ),
-    LostRow: ($) => $.run(HtmlCommand.focus(tabHeading, () => Component.noop)),
+      $.run(HtmlCommand.focus(tabHeading, () => Component.noop, { preventScroll: true }))
+        .run(HtmlCommand.focus(repositoryLink.at(left.repository), () => Component.noop))
+        .run(HtmlCommand.focus(copyLink.at(selectionKey(left)), () => Component.noop)),
   },
   view: (h) => {
     const { project, route } = h.props;
