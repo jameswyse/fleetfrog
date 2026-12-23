@@ -1,11 +1,8 @@
 import { Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import {
-  LibraryVersionMissing,
-  type LibraryVersion,
-} from "@fleetfrog/protocol/library/libraryItem";
+import { Conflict, CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { LibraryVersion, LibraryVersionMissing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   ProjectRecord,
   RecordReceipt,
@@ -23,7 +20,6 @@ import { projectAccess, recordChange, transaction, write } from "./recordAccess.
 import type { Statement } from "effect/sql";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
-import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 type Target = typeof RecordTarget.Type;
 
@@ -93,13 +89,35 @@ const requireVersion = Effect.fnUntraced(function* (
   );
 });
 
+const trashedVersion = Effect.fnUntraced(function* ({ projectId, recordId }: Target) {
+  const { owner } = yield* CurrentCaller;
+  const sql = yield* SqlClient.SqlClient;
+
+  const [linked] = yield* sql`select v.item_id as item,v.number as version
+    from project_records r
+    join library_versions v on v.item_id=r.library_item and v.number=r.library_version
+    join library_items i on i.id=v.item_id
+    where r.owner=${owner} and r.project_id=${projectId} and r.record_id=${recordId}
+      and (v.trashed_at is not null or i.trashed_at is not null)`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(LibraryVersion))),
+  );
+
+  return linked;
+});
+
 export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput) {
   const { projectId, commandId, kind, title, explanation = null, replaces = null } = input;
   const caller = yield* projectAccess(projectId, "write");
   const { owner } = caller;
   const grant = caller._tag === "Grant" ? caller.id : null;
-  const { item = null, version = null } = input.library ?? {};
   const sql = yield* SqlClient.SqlClient;
+
+  const hidden =
+    caller._tag === "Owner" && replaces !== null && input.library === undefined
+      ? yield* trashedVersion({ projectId, recordId: replaces })
+      : undefined;
+
+  const { item = null, version = null } = input.library ?? hidden ?? {};
 
   const [existing] = yield* sql`select record_id as "recordId",
     kind=${kind} and title=${title} and explanation is not distinct from ${explanation}
@@ -119,8 +137,9 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
   const [saved] = existing
     ? [existing]
     : yield* sql`insert into project_records
-    (owner,project_id,command_id,recorded_by,kind,title,explanation,replaces,library_item,library_version,series)
+    (owner,project_id,command_id,recorded_by,kind,title,explanation,replaces,library_item,library_version,confirmed_at,series)
     select ${owner},${projectId},${commandId},${grant},${kind},${title},${explanation},${replaces},${item}::uuid,${version}::integer,
+    ${caller._tag === "Owner" && kind === "result" ? sql`clock_timestamp()` : sql`null`},
     ${
       replaces
         ? sql`series from project_records r where owner=${owner} and project_id=${projectId}

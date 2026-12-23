@@ -20,12 +20,9 @@ export const ProblemReport = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (report) =>
-      report.problem === undefined
-        ? report.title !== undefined && report.workaround !== undefined
-        : report.title === undefined,
-    {
-      expected: "title and workaround for a new problem, or problem without title for a known one",
-    },
+      report.problem !== undefined ||
+      (report.title !== undefined && report.workaround !== undefined),
+    { expected: "title and workaround for a new problem, or problem for a known one" },
   ),
 );
 export type ProblemReport = typeof ProblemReport.Type;

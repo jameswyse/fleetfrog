@@ -269,6 +269,10 @@
       "change": "ProblemDeleted"
     },
     {
+      "name": "Garden",
+      "change": "ProblemEdited"
+    },
+    {
       "name": "Lid drawing",
       "previousName": "Lid",
       "projectsChanged": true

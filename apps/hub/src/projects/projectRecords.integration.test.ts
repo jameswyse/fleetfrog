@@ -10,6 +10,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { common, header, line, origin, setup } from "../history/testHistory.ts";
+import { librarySetup } from "../library/testLibrary.ts";
 
 const result = (projectId: string) =>
   ({
@@ -75,6 +76,66 @@ test(
         ],
       );
       assert.notContains(JSON.stringify(entries), input.title);
+    }),
+  ),
+);
+
+test(
+  "a result the owner writes is confirmed as it's saved, and a client's never is",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project, url, owner } = yield* setup;
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const claim = yield* editor.client("Record", result(project));
+      const read = dashboard("ReadRecords", { projectId: project, earlier: true });
+
+      const own = { ...result(project), title: "Revision eight fits", replaces: claim.recordId };
+      const { recordId } = yield* dashboard("Record", own);
+      assert.equal((yield* dashboard("Record", own)).status, "Unchanged");
+      yield* dashboard("Record", { ...result(project), kind: "decision" });
+      const [decision, mine, theirs] = yield* read;
+      assert.match(decision, { kind: "decision", confirmedAt: null, recordedBy: null });
+      assert.match(mine, { recordId, recordedBy: null });
+      assert(mine?.confirmedAt);
+      assert.match(theirs, { recordId: claim.recordId, confirmedAt: null });
+
+      yield* editor.client("Record", { ...result(project), replaces: recordId });
+      assert.match((yield* read)[0], { recordedBy: editor.id, confirmedAt: null });
+    }),
+  ),
+);
+
+test(
+  "the owner's edit keeps a link to a version in the trash, and can remove one that isn't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project, dashboard, save } = yield* librarySetup;
+      const { item, version } = yield* save({ "lid.stl": "solid lid" });
+      yield* save(
+        { "lid.stl": "solid lid 2" },
+        { to: { _tag: "Version", item, expectedVersion: version } },
+      );
+      const claim = { ...result(project), library: { item, version } };
+      const { recordId } = yield* editor.client("Record", claim);
+      const read = dashboard("ReadRecords", { projectId: project });
+
+      for (const trashed of [version, null]) {
+        yield* dashboard("TrashFromLibrary", { item, version: trashed });
+        const [before] = yield* read;
+        assert(before);
+        assert.equal(before.library, null);
+        const edit = { ...result(project), title: "It fits", replaces: before.recordId };
+        yield* dashboard("Record", edit);
+        assert.equal((yield* dashboard("Record", edit)).status, "Unchanged");
+        yield* dashboard("RestoreToLibrary", { item, version: trashed });
+        assert.match(yield* read, [{ title: "It fits", library: { item, version } }]);
+      }
+
+      const [linked] = yield* read;
+      assert(linked);
+      assert.notEqual(linked.recordId, recordId);
+      yield* dashboard("Record", { ...result(project), replaces: linked.recordId });
+      assert.match(yield* read, [{ library: null }]);
     }),
   ),
 );

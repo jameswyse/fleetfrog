@@ -30,10 +30,13 @@ import type {
   SessionOutline,
   ToolStep,
 } from "@fleetfrog/protocol/domain/history";
+import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import type {
   ProblemClosing,
+  ProblemReport,
   ProjectProblem,
   ProjectRecord,
+  RecordInput,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
@@ -320,10 +323,74 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const handlers = ProjectRpcs.merge(HistoryRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs).of({
       ReadProjects: () => Effect.succeed(snapshot),
-      ReadRecords: () => Effect.succeed(records),
-      Record: unexpected,
+      ReadRecords: () => Effect.succeed([...records]),
+      Record: answer(
+        "Record",
+        Effect.fnUntraced(function* (input: RecordInput) {
+          const { projectId, commandId, kind, title, explanation, replaces } = input;
+          const recordId = crypto.randomUUID();
+          const index = records.findIndex((record) => record.recordId === replaces);
+          const found = records[index];
+
+          if (replaces !== undefined && found?.replacedBy !== null) {
+            return yield* new Conflict();
+          }
+
+          if (found !== undefined) {
+            records[index] = { ...found, replacedBy: recordId };
+          }
+
+          records.unshift({
+            projectId,
+            recordId,
+            kind,
+            title,
+            explanation: explanation ?? null,
+            recordedAt: "2026-09-02T00:00:00.000Z",
+            recordedBy: null,
+            confirmedAt: kind === "result" ? "2026-09-02T00:00:00.000Z" : null,
+            replacedBy: null,
+            library: input.library ? { ...input.library, title: "Lid" } : null,
+            source: null,
+          });
+
+          return { projectId, commandId, recordId, status: "Recorded" as const };
+        }),
+      ),
       ReadProblems: () => Effect.succeed([...problems]),
-      ReportProblem: unexpected,
+      ReportProblem: answer(
+        "ReportProblem",
+        Effect.fnUntraced(function* (report: ProblemReport) {
+          const { projectId, commandId, problem, title = "", workaround = "" } = report;
+          const recordId = crypto.randomUUID();
+          const index = problems.findIndex(({ problemId }) => problemId === problem);
+          const found = problems[index];
+
+          if (problem !== undefined && found === undefined) {
+            return yield* new Conflict();
+          }
+
+          if (found === undefined) {
+            problems.push({
+              problemId: recordId,
+              title,
+              workaround,
+              cost: null,
+              status: "open",
+              cameBack: false,
+              reports: 1,
+              reportedAt: "2026-09-02T00:00:00.000Z",
+              reportedBy: null,
+              source: null,
+              closing: null,
+            });
+          } else {
+            problems[index] = { ...found, title, workaround };
+          }
+
+          return { projectId, commandId, recordId, status: "Recorded" as const };
+        }),
+      ),
       CloseProblem: answer(
         "CloseProblem",
         Effect.fnUntraced(function* ({ projectId, commandId, problem, as }: ProblemClosing) {
@@ -619,10 +686,13 @@ export const makeTestHub = Effect.fnUntraced(function* (
   };
 });
 
-export const testSessionHub = makeTestHub(
-  LibraryRpcs.toLayer({
-    ...noLibrary,
-    LibraryItems: () => Effect.succeed({ items: [], next: null }),
-    LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
-  }),
-);
+export const sessionHubWithLibrary = (items: ReadonlyArray<LibraryListing>) =>
+  makeTestHub(
+    LibraryRpcs.toLayer({
+      ...noLibrary,
+      LibraryItems: () => Effect.succeed({ items, next: null }),
+      LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
+    }),
+  );
+
+export const testSessionHub = sessionHubWithLibrary([]);

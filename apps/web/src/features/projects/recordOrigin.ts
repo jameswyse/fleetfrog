@@ -32,8 +32,7 @@ export function recordOrigin<M>(h: Html.H<M>, { source, client, clients, machine
           `${agentNames[source.tool]} on ${machineName({ machines }, source.machine)}`,
         ),
       ]
-    : [
-        h.span.children(client === null ? "You" : recorderName(client, clients)),
-        "No session linked",
-      ];
+    : client === null
+      ? [h.span.children("You")]
+      : [h.span.children(recorderName(client, clients)), "No session linked"];
 }

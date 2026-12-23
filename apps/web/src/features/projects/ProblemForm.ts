@@ -1,0 +1,227 @@
+import { Effect, Layer, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { Dialog } from "#/ui/Dialog.ts";
+import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { ProblemReport, ProjectProblem } from "@fleetfrog/protocol/projects";
+
+import { oneLine, recordForm, saveFailure, SaveFailure, textField } from "./recordFields.ts";
+import { ReadProblems, recordsOf } from "./recordQueries.ts";
+
+const Field = Schema.Literals(["title", "workaround"]);
+
+const Message = UiSchema.TaggedEnum({
+  Typed: { field: Field, value: Schema.String },
+  Submitted: {},
+  Saved: {},
+  Failed: { failure: SaveFailure },
+  Closed: {},
+});
+
+const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { announcement: Schema.String } });
+
+type Wording = Pick<ProjectProblem, "title" | "workaround">;
+
+const saysTheSame = (one: Wording | null, other: Wording | null) =>
+  one?.title === other?.title && one?.workaround === other?.workaround;
+
+class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem", {
+  args: {
+    owner: Schema.String,
+    report: ProblemReport,
+    replacing: Schema.NullOr(ProjectProblem),
+  },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* OwnerClient;
+      const reading = yield* Effect.context<ReadProblems>();
+
+      return ({ owner, report, replacing }) => {
+        const { projectId, problem } = report;
+
+        const reload = ReadProblems.invalidate({ owner, projectId }).pipe(
+          Effect.andThen(ReadProblems.get({ owner, projectId })),
+          Effect.provide(reading),
+        );
+
+        const unchanged = Effect.filterOrFail(
+          reload,
+          (problems) =>
+            saysTheSame(problems.find(({ problemId }) => problemId === problem) ?? null, replacing),
+          () => new Conflict(),
+        );
+
+        const save = api.write(owner, (connection) =>
+          connection.request((client) => client("ReportProblem", report)),
+        );
+
+        return (replacing === null ? save : Effect.andThen(unchanged, save)).pipe(
+          Effect.ensuring(Effect.ignore(reload)),
+          Effect.match({
+            onSuccess: () => Message.Saved(),
+            onFailure: (error) => Message.Failed({ failure: saveFailure(error) }),
+          }),
+        );
+      };
+    }),
+  ).pipe(Layer.provide(ReadProblems.layer));
+}
+
+const refs = {
+  title: Html.ref("Problem title", "textarea"),
+  workaround: Html.ref("Problem workaround", "textarea"),
+};
+
+export const ProblemForm = Html.component({
+  name: "ProblemForm",
+  props: Schema.Struct({
+    ...recordsOf,
+    editing: Schema.NullOr(ProjectProblem),
+    latest: Schema.NullOr(ProjectProblem),
+  }),
+  model: Schema.Struct({
+    title: Schema.String,
+    workaround: Schema.String,
+    missing: Schema.NullOr(Field),
+    attempt: Schema.NullOr(ProblemReport),
+    saving: Schema.Boolean,
+    failure: Schema.NullOr(SaveFailure),
+  }),
+  message: Message,
+  events: Events,
+})
+  .make({
+    init: ({ props: { editing } }) => ({
+      title: editing?.title ?? "",
+      workaround: editing?.workaround ?? "",
+      missing: null,
+      attempt: null,
+      saving: false,
+      failure: null,
+    }),
+    update: {
+      Typed: ($, { field, value }) =>
+        $.evolve({
+          [field]: field === "title" ? oneLine(value) : value,
+          missing: null,
+          attempt: null,
+        }),
+      Submitted: ($) => {
+        const { owner, projectId, latest } = $.props;
+        const { attempt, saving } = $.model;
+        const title = $.model.title.trim();
+        const workaround = $.model.workaround.trim();
+        const missing = title === "" ? "title" : workaround === "" ? "workaround" : null;
+
+        if (saving) {
+          return $.model;
+        }
+
+        if (missing !== null) {
+          return $.evolve({ missing }).run(HtmlCommand.focus(refs[missing], () => Component.noop));
+        }
+
+        if (saysTheSame({ title, workaround }, latest)) {
+          return $.emit(Events.Closed());
+        }
+
+        const report = attempt ?? {
+          projectId,
+          commandId: SecureRandom.uuidV4Unsafe(),
+          title,
+          workaround,
+          ...(latest !== null && { problem: latest.problemId }),
+        };
+
+        return $.evolve({ attempt: report, saving: true, failure: null }).run(
+          SaveProblem.make({ owner, report, replacing: latest }),
+        );
+      },
+      Saved: ($) =>
+        $.emit(
+          Events.Saved({
+            announcement: $.props.latest === null ? "Problem added." : "Problem saved.",
+          }),
+        ),
+      Failed: ($, { failure }) =>
+        $.evolve({
+          failure,
+          saving: false,
+          attempt: failure === "Unavailable" ? $.model.attempt : null,
+        }),
+      Closed: ($) => $.emit(Events.Closed()),
+    },
+    view: (h, { title, workaround, missing, saving, failure }) => {
+      const { editing, latest } = h.props;
+
+      const outcome =
+        latest === null
+          ? {
+              happened: "This problem was deleted while you were editing.",
+              says: [],
+              saving: "Saving adds it again.",
+            }
+          : {
+              happened: "This problem changed while you were editing. It now says:",
+              says: [latest.title, latest.workaround],
+              saving: "Saving replaces it with yours.",
+            };
+
+      const changed = editing !== null && !saving && !saysTheSame(latest, editing) ? outcome : null;
+
+      return Dialog(h, {
+        key: "problem",
+        title: editing === null ? "Add problem" : "Edit problem",
+        open: true,
+        onClose: Message.Closed(),
+        dismissible: !saving,
+        returnFocus: !saving,
+        content: [
+          recordForm(h, {
+            saveLabel: editing === null ? "Add problem" : "Save",
+            saving,
+            submitted: Message.Submitted(),
+            cancelled: Message.Closed(),
+            fields: [
+              textField(h, {
+                name: "title",
+                label: "What goes wrong",
+                placeholder: "The print script fails on an empty spool",
+                value: title,
+                limit: 240,
+                autofocus: true,
+                saving,
+                error: missing === "title" ? "Say what goes wrong." : null,
+                ref: refs.title,
+                onInput: (value) => Message.Typed({ field: "title", value }),
+                submitted: Message.Submitted(),
+                enterSubmits: true,
+              }),
+              textField(h, {
+                name: "workaround",
+                label: "Workaround",
+                placeholder: "Load the spool first, then run it again.",
+                value: workaround,
+                limit: 1000,
+                autofocus: false,
+                saving,
+                error: missing === "workaround" ? "Say how to get past it." : null,
+                ref: refs.workaround,
+                onInput: (value) => Message.Typed({ field: "workaround", value }),
+                submitted: Message.Submitted(),
+                enterSubmits: false,
+              }),
+            ],
+            changed,
+            failure,
+          }),
+        ],
+      });
+    },
+  })
+  .pipe(Component.provide(SaveProblem.layer));
