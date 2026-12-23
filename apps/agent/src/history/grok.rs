@@ -1,9 +1,10 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::time::{Duration, SystemTime};
 
 use regex::Regex;
 use rusqlite::{Connection, OpenFlags};
@@ -18,7 +19,7 @@ use crate::protocol::{HistoryTool, Recording};
 use crate::sha256_hex;
 use crate::time::Utc;
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub(super) struct Session {
     pub folder: Option<String>,
     title: Option<String>,
@@ -27,9 +28,11 @@ pub(super) struct Session {
     runs: Vec<Run>,
     #[serde(skip)]
     pub incomplete: bool,
+    #[serde(skip)]
+    fingerprint: OnceLock<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct Run {
     turn: u32,
     id: Option<String>,
@@ -40,7 +43,7 @@ struct Run {
     result: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct Counts {
     uncached: u64,
     cached: u64,
@@ -111,8 +114,9 @@ impl Session {
             .collect()
     }
 
-    pub(super) fn fingerprint(&self) -> String {
-        sha256_hex(&serde_json::to_vec(self).unwrap())
+    pub(super) fn fingerprint(&self) -> &str {
+        self.fingerprint
+            .get_or_init(|| sha256_hex(&serde_json::to_vec(self).unwrap()))
     }
 }
 
@@ -121,7 +125,89 @@ fn transcript_answer(result: &str) -> String {
     EXTRA_LINES.replace_all(result.trim(), "\n\n").into_owned()
 }
 
-fn index(path: &Path) -> rusqlite::Result<HashMap<String, Session>> {
+type Index = HashMap<String, Session>;
+
+const SETTLED_AFTER: Duration = Duration::from_secs(60);
+
+#[derive(PartialEq, Eq)]
+struct FileState {
+    inode: u64,
+    size: u64,
+    modified: SystemTime,
+}
+
+impl FileState {
+    fn read(path: &Path) -> Option<Self> {
+        let metadata = path.symlink_metadata().ok()?;
+
+        Some(Self {
+            inode: metadata.ino(),
+            size: metadata.size(),
+            modified: metadata.modified().ok()?,
+        })
+    }
+
+    fn is_settled(&self) -> bool {
+        self.modified
+            .elapsed()
+            .is_ok_and(|elapsed| elapsed >= SETTLED_AFTER)
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct IndexState {
+    database: Option<FileState>,
+    write_ahead_log: Option<FileState>,
+}
+
+impl IndexState {
+    fn read(database: &Path) -> Self {
+        Self {
+            database: FileState::read(database),
+            write_ahead_log: FileState::read(&database.with_extension("db-wal")),
+        }
+    }
+
+    fn is_settled(&self) -> bool {
+        [&self.database, &self.write_ahead_log]
+            .into_iter()
+            .flatten()
+            .all(FileState::is_settled)
+    }
+}
+
+struct ReadIndex {
+    state: IndexState,
+    sessions: Arc<Index>,
+}
+
+static INDEXES: LazyLock<Mutex<HashMap<PathBuf, ReadIndex>>> = LazyLock::new(Default::default);
+
+fn cached_index(path: &Path) -> rusqlite::Result<Arc<Index>> {
+    let state = IndexState::read(path);
+
+    if let Some(read) = INDEXES.lock().unwrap().get(path)
+        && read.state == state
+    {
+        return Ok(read.sessions.clone());
+    }
+
+    let sessions = Arc::new(index(path)?);
+
+    if state.is_settled() {
+        INDEXES.lock().unwrap().insert(
+            path.to_path_buf(),
+            ReadIndex {
+                state,
+                sessions: sessions.clone(),
+            },
+        );
+    }
+
+    Ok(sessions)
+}
+
+fn index(path: &Path) -> rusqlite::Result<Index> {
     let mut sessions = HashMap::new();
     let db = Connection::open_with_flags(
         path,
@@ -214,7 +300,7 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
         for store in paths.unwrap_or_default() {
             let path = store.join("index.db");
             match path.symlink_metadata() {
-                Ok(m) if m.is_file() => match index(&path) {
+                Ok(m) if m.is_file() => match cached_index(&path) {
                     Ok(records) => stores.push(records),
                     Err(_) => incomplete = true,
                 },
@@ -231,9 +317,9 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
                 continue;
             }
             let found = copies.entry(id.to_owned()).or_default();
-            for records in &mut stores {
-                if let Some(session) = records.remove(id) {
-                    found.session.merge(session);
+            for records in &stores {
+                if let Some(session) = records.get(id) {
+                    found.session.merge(session.clone());
                 }
             }
             found.session.incomplete |= incomplete;
@@ -402,6 +488,45 @@ impl<'a> Transcript<'a> {
         {
             emit(json!({"kind":"notice","at":at,"model":null,"turn":null}))?;
         }
-        Ok(self.session.fingerprint())
+        Ok(self.session.fingerprint().to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+
+    use super::*;
+    use crate::test_support::Sandbox;
+
+    #[test]
+    fn rereads_a_store_written_moments_ago_even_when_its_files_look_unchanged() {
+        let home = Sandbox::new();
+        let path = PathBuf::from(home.path("index.db"));
+        let db = Connection::open(&path).unwrap();
+        let titles = || -> Vec<_> {
+            cached_index(&path)
+                .unwrap()
+                .values()
+                .map(|session| session.title.clone().unwrap())
+                .collect()
+        };
+
+        db.execute_batch(include_str!("../../tests/fixtures/grok-build.sql"))
+            .unwrap();
+        db.pragma_update(None, "journal_mode", "delete").unwrap();
+        assert_eq!(titles(), ["Lemon harvest"]);
+
+        let modified = path.metadata().unwrap().modified().unwrap();
+
+        db.execute("update agents set name='Mango harvest'", [])
+            .unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        assert_eq!(titles(), ["Mango harvest"]);
     }
 }
