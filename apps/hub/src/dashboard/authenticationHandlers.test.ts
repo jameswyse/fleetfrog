@@ -10,6 +10,7 @@ import { AuthenticationRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Email, type OidcInput } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
@@ -107,6 +108,21 @@ test(
       assert.equal((yield* auth.current).oidc?.adminGroup, "ops");
       assert.equal((yield* sessions.viewer(headers))._tag, "SignedIn");
       assert.equal((yield* Effect.flip(sessions.viewer(other)))._tag, "NotSignedIn");
+
+      const clientSecret = randomUUID();
+      yield* save({ ...oidc, adminGroup: "ops", clientSecret });
+      yield* save({ ...oidc, adminGroup: "ops", clientSecret });
+      const entries = yield* recordedEntries(yield* SqlClient.SqlClient);
+      assert.deepEqual(
+        entries.map(({ event }) => event),
+        [
+          { _tag: "OidcSettingsChanged", fields: ["providerName", "dashboardUrl"] },
+          { _tag: "OidcSettingsChanged", fields: ["providerName", "dashboardUrl", "adminGroup"] },
+          { _tag: "SignInMethodChanged", method: "provider", enabled: false },
+          { _tag: "OidcSettingsChanged", fields: ["clientSecret"] },
+        ],
+      );
+      assert.notContains(JSON.stringify(entries), clientSecret);
     }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
   ),
 );

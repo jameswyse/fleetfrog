@@ -44,6 +44,7 @@ import {
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { ProjectCommand, type ProjectReceipt } from "@fleetfrog/protocol/projects";
 
+import { AuditLog, Requester, requesterOf } from "../activity/auditLog.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { matchSessions } from "../history/matchSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
@@ -55,6 +56,7 @@ import {
   type StorageError,
 } from "../persistence/storageFailure.ts";
 import { clusterLayer } from "./clusterLayer.ts";
+import { describeEdit, type ProjectEntry } from "./describeEdit.ts";
 import { listProjects } from "./projectAccess.ts";
 
 import type { CommandIdReused } from "@alchemy.run/domain";
@@ -158,6 +160,7 @@ const Pending = Schema.Struct({
   saved: Schema.NullOr(JsonColumn(SavedProject)),
   pending: JsonColumn(ProjectCommand),
   attempt: Schema.String,
+  pending_by: Schema.NullOr(JsonColumn(Requester)),
 }).check(
   Schema.makeFilter(
     (row) =>
@@ -167,6 +170,7 @@ const Pending = Schema.Struct({
 );
 type Pending = typeof Pending.Type;
 const decodePending = Schema.decodeUnknownEffect(Pending);
+const encodeRequester = Schema.encodeSync(JsonColumn(Requester));
 
 const unavailable = new ProjectsUnavailable();
 
@@ -202,6 +206,7 @@ export const domainStore = Layer.effect(ProjectStore)(
 
     const sql = yield* SqlClient.SqlClient;
     const config = yield* HubConfig;
+    const audit = yield* AuditLog;
 
     const updates = yield* PubSub.unbounded<{ owner: UserId; uncertain: boolean }>();
 
@@ -339,10 +344,13 @@ export const domainStore = Layer.effect(ProjectStore)(
         yield* caller.projects;
       }
 
-      const [row] = yield* sql`insert into projects(owner,project_id,pending,attempt)
-        values(${owner},${edit.projectId},${JSON.stringify(edit)},${randomUUID()})
-        on conflict(owner,project_id) do update set pending=excluded.pending,attempt=excluded.attempt
-        where projects.pending is null returning owner,project_id,saved,pending,attempt`.pipe(
+      const by = caller._tag === "AccountRemoval" ? null : encodeRequester(requesterOf(caller));
+
+      const [row] = yield* sql`insert into projects(owner,project_id,pending,attempt,pending_by)
+        values(${owner},${edit.projectId},${JSON.stringify(edit)},${randomUUID()},${by})
+        on conflict(owner,project_id) do update
+          set pending=excluded.pending,attempt=excluded.attempt,pending_by=excluded.pending_by
+        where projects.pending is null returning owner,project_id,saved,pending,attempt,pending_by`.pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Pending))),
       );
 
@@ -353,8 +361,9 @@ export const domainStore = Layer.effect(ProjectStore)(
       matchSessions(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
     const finishProject = Effect.fnUntraced(function* (
-      { owner, project_id: projectId, attempt }: Pending,
+      { owner, project_id: projectId, attempt, pending_by: by }: Pending,
       saved: SavedProject | null,
+      entry: ProjectEntry | null,
     ) {
       if (!saved) {
         yield* sql`lock table users in row exclusive mode`;
@@ -363,9 +372,17 @@ export const domainStore = Layer.effect(ProjectStore)(
       yield* sql`select id from users where id=${owner} for no key update`;
       yield* lockHistory(owner).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
+      const recordFinished = (finished: readonly unknown[]) =>
+        finished.length > 0 && entry !== null
+          ? audit.recordForOwner({ owner, by, ...entry })
+          : Effect.void;
+
       if (saved) {
-        yield* sql`update projects set saved=${JSON.stringify(saved)},pending=null,attempt=null
-      where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
+        yield* sql`update projects
+          set saved=${JSON.stringify(saved)},pending=null,attempt=null,pending_by=null
+          where owner=${owner} and project_id=${projectId} and attempt=${attempt} returning 1`.pipe(
+          Effect.flatMap(recordFinished),
+        );
 
         return yield* matchOwnerSessions(owner);
       }
@@ -374,7 +391,10 @@ export const domainStore = Layer.effect(ProjectStore)(
       and exists (select 1 from project_appearance a join projects p using(owner,project_id)
         where a.owner=${owner} and a.project_id=${projectId} and p.attempt=${attempt})`;
 
-      yield* sql`delete from projects where owner=${owner} and project_id=${projectId} and attempt=${attempt}`;
+      yield* sql`delete from projects
+        where owner=${owner} and project_id=${projectId} and attempt=${attempt} returning 1`.pipe(
+        Effect.flatMap(recordFinished),
+      );
 
       return yield* matchOwnerSessions(owner);
     });
@@ -421,7 +441,9 @@ export const domainStore = Layer.effect(ProjectStore)(
           }
         }
 
-        yield* finishProject(row, next).pipe(
+        const entry = Result.isSuccess(answer) ? describeEdit(edit, saved, next) : null;
+
+        yield* finishProject(row, next, entry).pipe(
           sql.withTransaction,
           Effect.onExit((exit) =>
             PubSub.publish(updates, {
@@ -442,7 +464,8 @@ export const domainStore = Layer.effect(ProjectStore)(
 
       yield* sql`select id from users where id=${owner} for no key update`;
 
-      const pending = yield* sql`select owner,project_id,saved,pending,attempt from projects
+      const pending =
+        yield* sql`select owner,project_id,saved,pending,attempt,pending_by from projects
         where owner=${owner} and pending is not null`;
 
       for (const row of pending) {
@@ -463,7 +486,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       }
 
       const rows =
-        yield* sql`select owner,project_id,saved,pending,attempt from projects where pending is not null`;
+        yield* sql`select owner,project_id,saved,pending,attempt,pending_by from projects where pending is not null`;
 
       const results = yield* Effect.forEach(
         rows,
@@ -598,7 +621,7 @@ export const domainStore = Layer.effect(ProjectStore)(
       }),
     });
   }),
-);
+).pipe(Layer.provideMerge(AuditLog.layer));
 
 export const configuredStore = Layer.unwrap(
   Effect.gen(function* () {

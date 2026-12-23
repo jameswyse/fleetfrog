@@ -5,6 +5,7 @@ import { assert, test } from "ubqtest";
 import { defaultAuthSettings, Email } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
@@ -24,6 +25,14 @@ const create = (email: string, role: Role) =>
   UserStore.use((users) =>
     users.create({ email: Email.make(email), displayName: email, role, passwordHash: null }),
   );
+
+const recordedAccounts = Effect.gen(function* () {
+  const entries = yield* recordedEntries(yield* SqlClient.SqlClient, ["Accounts"]);
+
+  return entries.map(({ event }) =>
+    event._tag === "AccountChanged" ? [event.userId, ...event.fields] : event._tag,
+  );
+});
 
 test(
   "won't demote or remove the last admin",
@@ -112,13 +121,17 @@ test(
         name: "Ada Lovelace",
         picture: null,
         emailVerified: true,
-        role: null,
+        groupRole: null,
+        activating: false,
       };
 
       const first = yield* users.signInFromProvider({
         ...identity,
         email: Email.make("ada@example.com"),
       });
+
+      yield* users.signInFromProvider({ ...identity, email: Email.make("ada@example.com") });
+      assert.deepEqual(yield* recordedAccounts, [[local.id, "Name", "Provider"]]);
 
       assert.equal(first.user.id, local.id);
       assert.equal(first.user.role, "admin");
@@ -127,7 +140,7 @@ test(
       const moved = yield* users.signInFromProvider({
         ...identity,
         email: Email.make("ada@newmail.example"),
-        role: "user",
+        groupRole: "user",
       });
 
       assert.equal(moved.user.id, local.id);
@@ -142,6 +155,37 @@ test(
 
       assert.notEqual(stranger.user.id, local.id);
       assert.equal(stranger.user.role, "user");
+
+      const activated = yield* users.signInFromProvider({
+        ...identity,
+        email: Email.make("ada@newmail.example"),
+        groupRole: "admin",
+        activating: true,
+      });
+
+      assert.equal(activated.roleChanged, true);
+
+      yield* users.signInFromProvider({
+        ...identity,
+        subject: "in-the-group",
+        email: Email.make("di@example.com"),
+        groupRole: "admin",
+      });
+
+      const roles = (yield* recordedEntries(yield* SqlClient.SqlClient, ["Accounts"])).flatMap(
+        ({ event, by }) =>
+          event._tag === "AccountCreated" ||
+          (event._tag === "AccountChanged" && event.fields.includes("Role"))
+            ? [[event._tag, event.role, event.roleFrom ?? null, by?.name ?? null]]
+            : [],
+      );
+
+      assert.deepEqual(roles, [
+        ["AccountChanged", "user", "ProviderGroup", null],
+        ["AccountCreated", "user", null, "Ada Lovelace"],
+        ["AccountChanged", "admin", null, "ada@example.com"],
+        ["AccountCreated", "admin", "ProviderGroup", "Ada Lovelace"],
+      ]);
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -158,7 +202,8 @@ test(
         name: null,
         picture: null,
         emailVerified: null,
-        role: null,
+        groupRole: null,
+        activating: false,
       };
 
       yield* users.signInFromProvider({ ...identity, subject: "ada-at-provider" });
@@ -187,7 +232,8 @@ test(
         name: null,
         picture: null,
         emailVerified: true,
-        role: "user",
+        groupRole: "user",
+        activating: false,
       });
 
       assert.equal(signedIn.user.role, "admin");
@@ -212,7 +258,8 @@ test(
           name: null,
           picture: null,
           emailVerified: false,
-          role: null,
+          groupRole: null,
+          activating: false,
         }),
       );
 
@@ -235,7 +282,8 @@ test(
         name: "Ada from the provider",
         picture: null,
         emailVerified: true,
-        role: null,
+        groupRole: null,
+        activating: false,
       });
 
       yield* users.setDisplayName({ userId: user.id, displayName: "Ada" });
@@ -250,6 +298,16 @@ test(
 
       assert.equal(described.displayName, "Ada from the provider");
       assert.equal(described.displayNameFromProvider, true);
+
+      const fields = yield* users.update({
+        userId: user.id,
+        email: Email.make(user.email),
+        displayName: described.displayName,
+        role: "admin",
+        actorId: null,
+      });
+
+      assert.deepEqual(fields, ["Role"]);
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -284,6 +342,7 @@ test(
         (yield* users.signInFromTailscale(tailnetUser("ada@example.com"))).user.id,
         local.id,
       );
+      assert.deepEqual(yield* recordedAccounts, [[local.id, "Tailscale"]]);
     }).pipe(Effect.provide(TestStore)),
   ),
 );

@@ -6,7 +6,7 @@ import {
   OutcomeKind,
   SkipReason,
 } from "@fleetfrog/protocol/domain/action";
-import { BatchScope, HubEvent } from "@fleetfrog/protocol/domain/activity";
+import { BatchScope } from "@fleetfrog/protocol/domain/activity";
 
 import type { ActionKind, Tier } from "@fleetfrog/protocol/domain/action";
 import type {
@@ -306,24 +306,4 @@ export function describeActiveRun(run: ActionRun): string {
   }
 
   return run.state.progress === null ? `${brief}…` : `${brief}: ${run.state.progress}`;
-}
-
-export function describeEvent(event: HubEvent): string {
-  return HubEvent.match(event, {
-    MachinePaired: ({ machineName }) => `Paired ${machineName}`,
-    MachineRemoved: ({ machineName }) => `Removed ${machineName}`,
-    MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
-    DiscoveryRootsChanged: ({ machineName, roots }) =>
-      roots.length === 0
-        ? `Removed every repository folder on ${machineName}`
-        : `Set the repository folders on ${machineName} to ${roots.join(", ")}`,
-    PollingChanged: () => "Changed the polling intervals",
-    IntegrationsChanged: () => "Changed the integration settings",
-    CleanupChanged: () => "Changed the branches to ignore when tidying",
-    ArchiveFolderChanged: ({ machineName, folder }) =>
-      folder === null
-        ? `Turned off archiving on ${machineName}`
-        : `Set the Archive folder on ${machineName} to ${folder}`,
-    RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
-  });
 }

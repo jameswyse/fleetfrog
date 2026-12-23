@@ -4,6 +4,7 @@ import * as oidc from "openid-client";
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
 import { Email, isHttpUrl, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 import { UserStore } from "./userStore.ts";
@@ -111,6 +112,7 @@ export class OidcSignIn extends Context.Service<
     Effect.gen(function* () {
       const auth = yield* AuthSettingsStore;
       const users = yield* UserStore;
+      const audit = yield* AuditLog;
       const pending = new Map<string, Pending>();
       let discovered: { readonly key: string; readonly config: oidc.Configuration } | null = null;
 
@@ -330,7 +332,8 @@ export class OidcSignIn extends Context.Service<
                     name: name ?? preferred_username ?? null,
                     picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
                     emailVerified: claims.value.email_verified ?? null,
-                    role: activating ? "admin" : groupRole,
+                    groupRole,
+                    activating,
                   })
                   .pipe(
                     Effect.catchTag("EmailTaken", () =>
@@ -351,6 +354,13 @@ export class OidcSignIn extends Context.Service<
                   yield* sessions.endAll;
                 } else if (roleChanged) {
                   yield* sessions.endForUser(user.id);
+                }
+
+                if (activating) {
+                  yield* audit.record(
+                    { _tag: "SignInMethodChanged", method: "provider", enabled: true },
+                    yield* audit.person(user.id),
+                  );
                 }
 
                 const token = admin === null ? yield* sessions.start(user.id) : null;

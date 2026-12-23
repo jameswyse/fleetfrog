@@ -8,6 +8,7 @@ import { ClientGrant, ClientLabel } from "@fleetfrog/protocol/dashboard/clientGr
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { AuditLog, decodeLabels, nameOf } from "../../activity/auditLog.ts";
 import { checkHistoryAccess } from "../../history/manageHistory.ts";
 import { hashGrant } from "../clientGrants.ts";
 import { answer, checkSignIn } from "./reviewSignIn.ts";
@@ -79,6 +80,7 @@ export const CodeExchange = Schema.Struct({
 
 export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExchange.Type) {
   const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
   const codeHash = hashGrant(exchange.code);
   const challenge = createHash("sha256").update(exchange.code_verifier).digest("base64url");
 
@@ -102,7 +104,19 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
       const { owner, grant_id: id, resource } = signIn;
 
       if (signIn.redeemed) {
-        yield* sql`delete from project_grants where owner=${owner} and id=${id}`;
+        const [removed] =
+          yield* sql`delete from project_grants where owner=${owner} and id=${id} returning label`.pipe(
+            Effect.flatMap(decodeLabels),
+          );
+
+        if (removed) {
+          yield* audit.recordForOwner({
+            owner,
+            by: null,
+            event: { _tag: "ClientRevoked", reason: "CodeReused" },
+            detail: nameOf(removed.label),
+          });
+        }
 
         return { error: "invalid_grant" } as const;
       }
@@ -121,13 +135,48 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
           resource,signed_in_through,signed_in_at)
         values (${id},${owner},${hashGrant(token)},${signIn.access},${signIn.label},
           ${signIn.history_read},${resource},${new URL(signIn.redirect_uri).host},now())`;
+      yield* audit.recordForOwner({
+        owner,
+        by: { grant: null },
+        event: { _tag: "ClientConnected", through: "SignIn" },
+        detail: nameOf(signIn.label),
+      });
 
       return { token };
     }),
   );
 });
 
+const decodeEnding = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ owner: UserId, id: ClientGrant.fields.id, label: ClientGrant.fields.label }),
+  ),
+);
+
 export const endSignIn = Effect.fnUntraced(function* (token: string) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`delete from project_grants where token_hash=${hashGrant(token)} and resource is not null`;
+  const audit = yield* AuditLog;
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const [ending] = yield* sql`select owner,id,label from project_grants
+        where token_hash=${hashGrant(token)} and resource is not null for update`.pipe(
+        Effect.flatMap(decodeEnding),
+      );
+
+      if (!ending) {
+        return;
+      }
+
+      const { owner, id, label } = ending;
+
+      yield* audit.recordForOwner({
+        owner,
+        by: { grant: id },
+        event: { _tag: "ClientRevoked", reason: "SignedOut" },
+        detail: nameOf(label),
+      });
+      yield* sql`delete from project_grants where owner=${owner} and id=${id}`;
+    }),
+  );
 });

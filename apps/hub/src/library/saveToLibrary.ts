@@ -20,6 +20,7 @@ import {
   LibraryVersionOutOfDate,
 } from "@fleetfrog/protocol/library/libraryItem";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { hashGrant } from "../client/clientGrants.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -352,7 +353,20 @@ const agreeOnContents = Effect.fnUntraced(function* (
   return yield* agreed.same ? Effect.void : Effect.fail(new LibraryUploadDamaged({ path }));
 }, transaction);
 
-const publish = Effect.fnUntraced(function* ({ save, item }: Upload, chosen: LibraryKind | null) {
+const decodePublished = Schema.decodeUnknownEffect(
+  Schema.Tuple([
+    Schema.Struct({
+      title: Schema.String,
+      version: Schema.Int,
+      grant: Schema.NullOr(Schema.String),
+    }),
+  ]),
+);
+
+const publish = Effect.fnUntraced(function* (
+  { save, item, owner }: Upload,
+  chosen: LibraryKind | null,
+) {
   const sql = yield* SqlClient.SqlClient;
 
   const [{ paths }] = yield* sql`select array_agg(path order by position) as paths
@@ -365,13 +379,26 @@ const publish = Effect.fnUntraced(function* ({ save, item }: Upload, chosen: Lib
     ),
   );
 
-  yield* sql`with item as (
+  const [{ title, version, grant }] = yield* sql`with item as (
       update library_items i set last_version=last_version+1,title=coalesce(v.new_title,i.title)
-      from library_versions v where i.id=${item} and v.save_id=${save} returning i.last_version
+      from library_versions v where i.id=${item} and v.save_id=${save}
+      returning i.last_version,i.title
     )
     update library_versions set number=item.last_version,kind=${kind},lead=${lead},
       saved_at=clock_timestamp(),token_hash=null,expires_at=null
-    from item where save_id=${save}`;
+    from item where save_id=${save}
+    returning item.title,number as version,saved_by as "grant"`.pipe(
+    Effect.flatMap(decodePublished),
+  );
+
+  yield* AuditLog.use((audit) =>
+    audit.recordForOwner({
+      owner,
+      by: { grant },
+      event: { _tag: "LibraryVersionSaved" },
+      detail: { name: title, version },
+    }),
+  );
 });
 
 type FinishedFile = Result.Result<
@@ -382,7 +409,7 @@ type FinishedFile = Result.Result<
 const finishFile = Effect.fnUntraced(function* (
   upload: Upload,
   { path, body, token }: { path: string; body: string | null; token: string },
-): Effect.fn.Return<FinishedFile, StorageError, SqlClient.SqlClient> {
+): Effect.fn.Return<FinishedFile, StorageError, SqlClient.SqlClient | AuditLog> {
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = upload;
   yield* sql`select 1 from library_items where id=${item} for update`;
