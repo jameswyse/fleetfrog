@@ -96,6 +96,27 @@ describe("sessions beneath the one that started them", () => {
     assert.deepEqual(work([...prompts, prompt(50, null)]), [first, [[], null]]);
   });
 
+  test("recorded at a single moment keep their place without a length", () => {
+    const groups = sessionGroups(
+      [session(1, 0, 10), session(2, 5, 5), session(3, 30, 30)],
+      [prompt(0, 60)],
+    );
+
+    assert.deepEqual(
+      groups.map((group) => [
+        titles(group.sessions),
+        group.kind === "dated" && [group.mostAtOnce, group.worked],
+      ]),
+      [
+        [
+          ["Session 1", "Session 2"],
+          [null, 10 * 60_000],
+        ],
+        [["Session 3"], [null, null]],
+      ],
+    );
+  });
+
   test("with no known times come last, apart from the scales", () => {
     const groups = sessionGroups([session(1, 0, 10), session(2, null, null)], []);
 

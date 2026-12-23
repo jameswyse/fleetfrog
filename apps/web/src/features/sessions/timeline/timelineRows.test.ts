@@ -113,6 +113,30 @@ describe("timeline rows", () => {
   });
 });
 
+describe("a subagent whose events all carry one time", () => {
+  test("starts at that time and ends at an unknown one, as its steps do", () => {
+    const instant: PromptSteps = {
+      startedAt: "2026-09-01T03:00:00.000Z",
+      runs: [
+        run(lead, null, [0, 100], [tool(1, 0, 100)]),
+        run(surveyor, 0, [40, 40], [reply(1, 40, 40), tool(2, 40, 40)]),
+      ],
+    };
+
+    const { rows } = openedRows(instant, [rowKey(place(surveyor, "subagent-0"))], null);
+
+    assert.deepEqual(
+      rows.map(({ start, end }) => [start, end]),
+      [
+        [0, 100],
+        [40, null],
+        [40, null],
+        [40, null],
+      ],
+    );
+  });
+});
+
 describe("where a prompt's time went", () => {
   test("time counts once: replies, then subagents, then tools", () => {
     assert.deepEqual(splitTime(steps, 100), {

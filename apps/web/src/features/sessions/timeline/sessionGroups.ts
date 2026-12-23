@@ -24,7 +24,7 @@ interface DatedSession extends GroupedSession {
 export interface DatedGroup extends Period {
   readonly kind: "dated";
   readonly sessions: ReadonlyArray<DatedSession>;
-  readonly mostAtOnce: number;
+  readonly mostAtOnce: number | null;
   readonly working: ReadonlyArray<Period>;
   readonly worked: number | null;
 }
@@ -53,7 +53,15 @@ function promptPeriod({ startedAt, duration }: PromptTotals[number]): Period | n
   return start === null || duration === null ? null : { start, end: start + duration };
 }
 
+export function lengthOf({ start, end }: Period) {
+  return end === start ? null : end - start;
+}
+
 function countMostAtOnce(sessions: ReadonlyArray<DatedSession>) {
+  if (sessions.some(({ period }) => lengthOf(period) === null)) {
+    return null;
+  }
+
   let running: ReadonlyArray<number> = [];
   let most = 0;
 
@@ -114,7 +122,10 @@ export function sessionGroups(
       sessions: gathered,
       mostAtOnce: countMostAtOnce(gathered),
       working,
-      worked: working.length > 0 || everyPeriodKnown ? covered(working) : null,
+      worked:
+        lengthOf({ start, end }) !== null && (working.length > 0 || everyPeriodKnown)
+          ? covered(working)
+          : null,
     };
   });
 

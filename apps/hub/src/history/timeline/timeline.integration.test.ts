@@ -702,6 +702,23 @@ test(
 );
 
 test(
+  "a prompt whose events all carry one time took an unknown time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording([
+        ask("10:00:09", "Seal the lid"),
+        call("10:00:09", "seal", "seal"),
+        say("10:00:09", "Sealed."),
+      ]);
+
+      assert.match(yield* client("PromptTotals", { session }), [
+        { ordinal: 1, startedAt: time("10:00:09"), duration: null },
+      ]);
+    }),
+  ),
+);
+
+test(
   "a session without prompts is one stretch of work",
   liveEffect(() =>
     Effect.gen(function* () {

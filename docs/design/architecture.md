@@ -130,6 +130,7 @@ The Sessions view of a session's page has a row for each session it started dire
 
 - A row's cost comes from the query behind the header of that session's own page, so the two match. It includes the session's own subagents. A subagent's cost is already in the header of the session that started it. The cost of a session that an app started isn't.
 - A row's time runs from its start to its last activity, so it includes any wait between its prompts.
+- Some Codex subagents recorded the same time for every event. Their rows mark when they started and show their time as unknown, and so does the timeline of the session itself.
 - A subagent can begin with a copy of its parent's conversation, and the copied events keep their original times. Its row starts at the last response it shares with its parent, because its own work follows that one.
 - Rows share a scale until none of them has run for five minutes, then a new group starts. A session can start others over several days, and one scale for all of them would leave most bars too short to see.
 - The session's own row uses the start and duration of its prompts from `PromptTotals`, so it shows when the session was working.

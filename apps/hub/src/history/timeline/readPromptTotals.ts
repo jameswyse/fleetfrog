@@ -69,11 +69,12 @@ export const readPromptTotals = Effect.fnUntraced(function* (
 
   return listed.map((prompt): PromptTotals[number] => {
     const total = totals.get(prompt);
+    const duration = offsetFrom(prompt.at, total?.end ?? null);
 
     return {
       ordinal: prompt.from,
       startedAt: formatTime(prompt.at),
-      duration: offsetFrom(prompt.at, total?.end ?? null),
+      duration: duration === 0 ? null : duration,
       cost: costOf(total),
     };
   });

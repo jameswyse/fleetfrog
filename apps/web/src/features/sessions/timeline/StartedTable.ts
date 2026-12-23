@@ -8,6 +8,7 @@ import { plural } from "#/ui/plural.ts";
 import { startedCount } from "../sessionRow.ts";
 import { machineName, sessionTitle } from "../sessionsView.ts";
 import { clockTicks } from "./axisTicks.ts";
+import { lengthOf } from "./sessionGroups.ts";
 import { briefCost } from "./timelineLabels.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
 
@@ -29,7 +30,7 @@ function describeGroup(group: SessionGroup) {
   const count = plural(sessions.length, "session");
   const spread = machines > 1 ? `${count} on ${machines} machines` : count;
 
-  if (group.kind === "undated" || sessions.length === 1) {
+  if (group.kind === "undated" || group.mostAtOnce === null || sessions.length === 1) {
     return spread;
   }
 
@@ -39,7 +40,7 @@ function describeGroup(group: SessionGroup) {
 }
 
 function groupHeading<M>(h: Html.H<M>, group: SessionGroup) {
-  const length = group.kind === "dated" ? group.end - group.start : 0;
+  const length = group.kind === "dated" ? lengthOf(group) : null;
 
   return h.tr
     .key("heading")
@@ -66,7 +67,7 @@ function groupHeading<M>(h: Html.H<M>, group: SessionGroup) {
                 .children(describeGroup(group)),
             ),
           group.kind === "dated" &&
-            length > 0 &&
+            length !== null &&
             h.div
               .class("text-xs @max-timeline:hidden")
               .children(timeAxis(h, clockTicks(group.start, length), length)),
@@ -84,14 +85,14 @@ function laneCell<M>(
   const last = periods.at(-1);
   const when = first && last && dates.formatRange(first.start, last.end);
   const origin = group.kind === "dated" ? group.start : 0;
-  const length = group.kind === "dated" ? group.end - group.start : 0;
+  const length = group.kind === "dated" ? lengthOf(group) : null;
 
   return h.td.attrs({ role: "cell", title: when }).children(
     when !== undefined && h.span.class("sr-only").children(when),
     lane(
       h,
       periods.map(({ start, end }) => ({ start: start - origin, end: end - origin })),
-      { length: length > 0 ? length : null, color },
+      { length, color },
     ),
   );
 }
@@ -133,6 +134,7 @@ function startedRow<M>(
 ) {
   const { session, tool, machine, kind, started: count, cost } = started;
   const title = sessionTitle(started);
+  const time = ran && lengthOf(ran);
   const agent = kind === "subagent" ? `${agentNames[tool]} subagent` : agentNames[tool];
   const params = { session };
 
@@ -175,7 +177,7 @@ function startedRow<M>(
       h.td
         .attr("role", "cell")
         .class(numberCell)
-        .children(ran === null ? unknown(h) : formatShortDuration(ran.end - ran.start)),
+        .children(time === null ? unknown(h) : formatShortDuration(time)),
       h.td
         .attr("role", "cell")
         .class(numberCell + "text-ink-muted")
