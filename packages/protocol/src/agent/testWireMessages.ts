@@ -1,0 +1,625 @@
+const id = "00000000-0000-4000-8000-000000000001";
+const runId = id;
+const requestId = "fixture";
+const path = "/fixture/repo";
+const worktree = "/fixture/linked";
+const fingerprint = "fixture";
+const branch = "topic";
+const sha = "a".repeat(40);
+const message = "fixture failure";
+const at = "2026-01-01T00:00:00.000Z";
+const version = "1.2.3";
+const url = "https://git.example.invalid/fixture/repo";
+const secondId = "00000000-0000-4000-8000-000000000003";
+const tiers = ["git", "cleanup", "update", "sessions"];
+const operations = ["merge", "rebase", "cherry-pick", "revert", "bisect"];
+const fileStates = [".", "M", "T", "A", "D", "R", "C", "U"];
+const worktreeStates = ["Present", "Missing", "Broken"];
+type WireValue = string | number | boolean | null | readonly WireValue[] | WireFields;
+type WireFields = { readonly [key: string]: WireValue };
+const tag = (name: string, fields: WireFields = {}) => ({ _tag: name, ...fields });
+
+const rpc = (
+  payload: readonly unknown[],
+  success: readonly unknown[] = [null],
+  error: readonly unknown[] = [tag("Unauthorised")],
+) => ({ payload, success, error: [...error, tag("StorageUnavailable")] });
+
+const machine = {
+  hostname: "fixture.invalid",
+  prettyName: null,
+  homeDirectory: "/fixture",
+  agentVersion: version,
+  agentRuntime: "rust",
+};
+
+const system = {
+  os: "fixture",
+  architecture: "arm64",
+  cpu: { model: "fixture", cores: 4 },
+  memoryBytes: 8192,
+  bootedAt: at,
+  versions: { git: "2.0.0" },
+};
+
+const machines = [
+  ...["server", "cloud", "linux", "desktop", "laptop", "mac-mini", "mac-studio"].map((kind) => ({
+    ...machine,
+    platform: kind.startsWith("mac-") ? "darwin" : "linux",
+    githubCli: tag("Available", { login: "fixture" }),
+    system: {
+      ...system,
+      model: { name: "fixture", detail: kind === "laptop" ? "fixture" : null },
+      kind,
+      hypervisor: kind === "cloud" ? "fixture" : null,
+    },
+  })),
+  {
+    ...machine,
+    prettyName: "Fixture",
+    platform: "linux",
+    githubCli: tag("Unavailable", { reason: "missing" }),
+    system: { ...system, versions: { git: null }, model: null, kind: null, hypervisor: null },
+  },
+];
+
+const targets = [
+  tag("Branch", { path, ref: "refs/fixture/branch" }),
+  tag("Stash", { path, ref: "refs/fixture/stash" }),
+  tag("Checkout", { id }),
+];
+
+const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
+  .map((name) => tag(name, { path }))
+  .concat([
+    tag("Pull", { path, repositoryKey: "remote:git.example.invalid/fixture/repo" }),
+    tag("Clone", { url, destination: path }),
+    tag("Switch", { path, branch, stashChanges: false, discardChanges: false }),
+    tag("Switch", { path, branch, stashChanges: true, discardChanges: false }),
+    tag("DeleteBranches", { path, branches: [{ name: branch, sha }] }),
+    tag("RemoveWorktree", {
+      path,
+      worktree,
+      fingerprint,
+      deleteBranch: { name: branch, sha },
+      discardChanges: false,
+    }),
+    tag("RemoveWorktree", {
+      path,
+      worktree,
+      fingerprint,
+      deleteBranch: null,
+      discardChanges: true,
+    }),
+    tag("DropStashes", { path, stashes: [{ index: 1, sha }] }),
+    tag("Trash", { path, fingerprint, removeCaches: true }),
+    tag("Delete", { path, fingerprint, discardUniqueWork: false }),
+    tag("Delete", { path, fingerprint, discardUniqueWork: true }),
+    ...["Restore", "Purge"].flatMap((name) => targets.map((target) => tag(name, { target }))),
+  ]);
+
+const run = (request: WireFields) => tag("RunAction", { runId, request });
+
+const historyTools = ["codex", "claude-code", "deepseek", "grok-build"];
+
+const capabilities = {
+  historyTools,
+  allowedTiers: tiers,
+  policyReadable: true,
+  updatesItself: true,
+  refreshesLimits: true,
+};
+
+const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
+
+const configuration = {
+  discoveryRoots: ["/fixture"],
+  schedule: { statusSeconds: 10, discoverySeconds: 600, githubSeconds: 300 },
+  collectSessions: historyTools,
+  limitTools: ["codex", "claude-code", "grok-build"],
+};
+
+const stream = [
+  tag("Configure", { ...configuration, archiveFolder: null }),
+  tag("Configure", {
+    ...configuration,
+    archiveFolder: "/fixture/archive",
+  }),
+  tag("Refresh"),
+  tag("RefreshLimits"),
+  ...actions.map(run),
+  tag("CancelAction", { runId }),
+  tag("CreateFolder", { requestId, path }),
+  tag("Inspect", { requestId, path, worktree: null }),
+  tag("Inspect", { requestId, path, worktree }),
+  tag("Update", { version }),
+];
+
+const weekly = { minutes: 10_080, name: null, usedPercent: 0.5, resetsAt: at };
+
+const Pair = rpc(
+  machines.map((info) => ({ code: "fixture", info, suggestedRoots: ["/fixture"] })),
+  [{ machineId: id, token: "synthetic" }],
+  [tag("InvalidPairingCode")],
+);
+
+const Connect = {
+  ...rpc([
+    ...machines.map((info) => ({ info, capabilities })),
+    { info: machines[0], capabilities: unreadablePolicy },
+  ]),
+  stream,
+};
+
+const capped = <Item = WireValue>(...items: Item[]) => ({ items, total: items.length });
+const commit = { sha, subject: "fixture", committedAt: at };
+const upstream = { name: "origin/topic", ahead: 1, behind: 2, gone: false };
+
+const fullGit = {
+  head: tag("Branch", { name: branch, upstream }),
+  lastCommit: commit,
+  changed: capped({ path: "new", originalPath: "old", staged: "R", unstaged: "." }),
+  untracked: capped("file"),
+  lastFetchedAt: at,
+  operation: "cherry-pick",
+  stashes: capped({ index: 1, message: "fixture", sha }),
+  branches: capped({
+    name: branch,
+    upstream,
+    tip: { ...commit, merged: false, pushed: true, localCommits: 1 },
+  }),
+  defaultBranch: "main",
+  deletedBranches: capped({
+    name: branch,
+    ref: "refs/fixture/branch",
+    sha,
+    subject: "fixture",
+    deletedAt: at,
+  }),
+  droppedStashes: capped({ ref: "refs/fixture/stash", sha, message: "fixture", droppedAt: at }),
+  worktrees: worktreeStates.map((state) => ({ path: worktree, branch, state })),
+};
+
+const github = {
+  defaultBranch: "main",
+  remoteSha: sha,
+  trackingSha: null,
+  pullRequests: [{ number: 1, title: "fixture", url, branch, draft: false }],
+  checkedAt: at,
+};
+
+const remoteIdentity = tag("Remote", { host: "git.example.invalid", path: "fixture/repo" });
+const rootIdentity = tag("RootCommit", { sha });
+const directoryName = "repo";
+
+const full = {
+  path,
+  identity: remoteIdentity,
+  directoryName,
+  worktree: tag("Main"),
+  scannedAt: at,
+  originUrl: url,
+  placement: tag("Repositories"),
+  status: tag("Read", { git: fullGit }),
+  github: { ...github, mergedPullRequests: [{ number: 2, url, branch, sha }] },
+};
+
+const other = {
+  ...full,
+  originUrl: null,
+  identity: rootIdentity,
+  github: null,
+  worktree: tag("Linked", { mainPath: path }),
+  path: worktree,
+  placement: tag("Archive", { originalPath: path, archivedAt: at }),
+  status: tag("Failed", { message }),
+};
+
+const minimal = {
+  ...full,
+  placement: tag("Archive", { originalPath: null, archivedAt: null }),
+  status: tag("Read", {
+    git: {
+      ...fullGit,
+      head: tag("Branch", { name: branch, upstream: null }),
+      lastCommit: null,
+      changed: capped({ path: "new", originalPath: null, staged: "A", unstaged: "." }),
+      lastFetchedAt: null,
+      operation: null,
+      stashes: capped({ index: 1, message: "fixture", sha: null }),
+      branches: capped({ name: branch, upstream: null, tip: null }),
+      defaultBranch: null,
+      worktrees: [{ path: worktree, branch: null, state: "Present" }],
+    },
+  }),
+  github: { ...github, trackingSha: sha, mergedPullRequests: [] },
+};
+
+const changedFiles = fileStates.map((state) => ({
+  path: "new",
+  originalPath: "old",
+  staged: state,
+  unstaged: state,
+}));
+
+const checkouts = [
+  full,
+  other,
+  minimal,
+  ...operations.map((operation) => ({
+    ...full,
+    status: tag("Read", {
+      git: {
+        ...fullGit,
+        head: operation === "merge" ? tag("Detached") : tag("Unborn", { name: branch }),
+        operation,
+        changed: capped(...changedFiles),
+      },
+    }),
+  })),
+];
+
+const trash = {
+  id,
+  originalPath: path,
+  identity: remoteIdentity,
+  directoryName,
+  branch,
+  lastCommit: commit,
+  trashedAt: at,
+  sizeBytes: 180,
+};
+
+const reported = (report: unknown) => ({ report });
+
+const Report = rpc(
+  [
+    tag("Discovery", {
+      checkouts,
+      roots: ["Folder", "Missing", "NotFolder"].map((status) => ({ path, status })),
+      completedAt: at,
+    }),
+    tag("Status", {
+      changed: checkouts,
+      removedPaths: [path],
+      completedAt: at,
+    }),
+    tag("Trash", {
+      items: [
+        { ...trash, worktrees: [{ originalPath: worktree, trashedPath: "/fixture/trash" }] },
+        {
+          ...trash,
+          id: secondId,
+          identity: rootIdentity,
+          branch: null,
+          lastCommit: null,
+          worktrees: [],
+        },
+      ],
+    }),
+  ].map(reported),
+);
+
+const reasons = [
+  "Detached",
+  "NoCommits",
+  "NoUpstream",
+  "UpstreamGone",
+  "NothingToStash",
+  "NoChanges",
+  "AlreadyOnBranch",
+  "BranchInUse",
+  "NoSuchBranch",
+  "NotInTrash",
+  "NoArchiveFolder",
+  "NoSuchWorktree",
+  "StashesChanged",
+  "NoSuchStash",
+  "IsWorktree",
+  "ChangedSinceInspection",
+  "UniqueWork",
+  "AgentOutdated",
+]
+  .map((name) => tag(name))
+  .concat([
+    tag("UncommittedChanges", { files: 1 }),
+    tag("UnpushedCommits", { commits: 2 }),
+    ...operations.map((operation) => tag("OperationInProgress", { operation })),
+    ...["BranchChanged", "BranchCheckedOut", "DefaultBranch", "BranchExists"].map((name) =>
+      tag(name, { branch }),
+    ),
+    tag("HasWorktrees", { count: 1 }),
+    tag("DestinationTaken", { path }),
+    tag("DestinationsClash", { path }),
+    tag("UnreachableCommits", { commits: 3 }),
+    tag("IgnoredFiles", { files: 1 }),
+    ...tiers.map((tier) => tag("NotAllowed", { tier })),
+  ]);
+
+const moved = [{ from: path, to: worktree }];
+const counts = { stashedFiles: 1, discardedFiles: 0, savedCommits: 2 };
+
+const results = [
+  tag("Fetched"),
+  tag("FastForwarded", { commits: 2 }),
+  tag("UpToDate"),
+  tag("Cloned"),
+  tag("Switched", { branch, ...counts }),
+  tag("Stashed", { files: 1 }),
+  tag("Discarded", { files: 1 }),
+  tag("BranchesDeleted", {
+    branches: 1,
+    skipped: reasons.map((reason) => ({ branch, reason })),
+  }),
+  tag("Archived", { path, worktrees: moved }),
+  tag("Unarchived", { path, worktrees: moved }),
+  tag("WorktreeRemoved", { ...counts, deletedIgnored: 1, branchDeleted: true }),
+  tag("StashesDropped", { stashes: 2, missing: 1 }),
+  tag("Trashed", { freedBytes: 10 }),
+  tag("Deleted"),
+  tag("Restored", { path, branch: null }),
+  tag("Restored", { path: null, branch }),
+  tag("Purged"),
+];
+
+const update = (value: WireFields) => ({ runId, update: value });
+const finish = (outcome: WireFields) => update(tag("Finished", { outcome, output: ["line"] }));
+const success = (result: WireFields) => finish(tag("Succeeded", { result }));
+
+const ReportAction = rpc([
+  update(tag("Started")),
+  update(tag("Progress", { line: "line" })),
+  ...results.map(success),
+  ...reasons.map((reason) => finish(tag("Skipped", { reason }))),
+  finish(tag("Failed", { message })),
+  finish(tag("Cancelled")),
+  finish(tag("Interrupted")),
+  finish(tag("MachineOffline")),
+]);
+
+const basics = {
+  fingerprint,
+  changedFiles: 0,
+  untrackedFiles: 1,
+  ignored: capped({ path, sizeBytes: 100 }),
+  caches: [{ path, sizeBytes: 30 }],
+};
+
+const inspection = {
+  ...basics,
+  sizeBytes: 200,
+  unpushedBranches: [{ name: branch, commits: 1 }],
+  unpushedCommits: 1,
+  unpushedTags: 0,
+  submodules: 0,
+  stashes: 0,
+  linkedWorktrees: 1,
+  brokenWorktrees: 0,
+  deletionProblem: null,
+};
+
+const inspectionCases = [
+  ...operations.map((operation) => ({ operation, remote: tag("Fetched") })),
+  { operation: null, remote: tag("NoRemote") },
+  { operation: null, remote: tag("Unreachable", { message }), deletionProblem: message },
+];
+
+const worktreeInspection = {
+  ...basics,
+  path: worktree,
+  sha,
+  branch: null,
+  locked: "fixture lock",
+  missing: null,
+  unreachableCommits: 1,
+  nestedRepository: null,
+};
+
+const start = { pieces: 0, chain: "" };
+
+const checkpoint = {
+  pieces: 1,
+  chain: "3462980d024dff16fd6a6b54cfe4fc5ed131d2c98f67a6a49c7b135a99ea4ea6",
+};
+
+const complete = {
+  pieces: 2,
+  chain: "4aa228aa91c37875c074078a286853ba90261cf536a373e787f15f7be2f934a6",
+};
+
+const session = "00000000-0000-4000-8000-000000000002";
+
+const keys = [
+  { version: 4, tool: "deepseek", session, subagent: null },
+  { version: 4, tool: "grok-build", session, subagent: null },
+  { version: 4, tool: "codex", session, subagent: null },
+  { version: 4, tool: "claude-code", session, subagent: "a1b2c3" },
+];
+
+const origins = [
+  { folder: null, repository: null, parent: null, forkedFrom: null },
+  {
+    folder: path,
+    repository: tag("Remote", { host: "example.test", path: "orchard" }),
+    parent: session,
+    forkedFrom: null,
+  },
+  {
+    folder: path,
+    repository: tag("RootCommit", { sha: "abcd1234" }),
+    parent: null,
+    forkedFrom: session,
+  },
+];
+
+const replies = (position: WireFields) => [
+  tag("Position", { position }),
+  tag("Position", { position: checkpoint }),
+  tag("Held"),
+  tag("Denied"),
+  tag("Unavailable"),
+];
+
+export const wireMessages = {
+  Pair,
+  Connect,
+  Report,
+  Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
+  ReportAction,
+  ReportFolder: rpc(
+    [tag("Created"), tag("AlreadyThere"), tag("Failed", { message })].map((outcome) => ({
+      requestId,
+      outcome,
+    })),
+  ),
+  ReportUsage: rpc([
+    {
+      usage: {
+        cpuUsedShare: 0.375,
+        disk: { totalBytes: 100, freeBytes: 50, purgeableBytes: 10 },
+        memoryUsedBytes: 300,
+        loadAverage: [1.25, 0.5, 0.25],
+        sampledAt: at,
+      },
+    },
+    {
+      usage: {
+        cpuUsedShare: null,
+        disk: null,
+        memoryUsedBytes: null,
+        loadAverage: [1.25, 0.5, 0.25],
+        sampledAt: at,
+      },
+    },
+  ]),
+  ReportInspection: rpc([
+    ...inspectionCases.map((fields) => ({
+      requestId,
+      result: tag("Inspected", { inspection: { ...inspection, ...fields } }),
+    })),
+    { requestId, result: tag("WorktreeInspected", { inspection: worktreeInspection }) },
+    {
+      requestId,
+      result: tag("WorktreeInspected", {
+        inspection: {
+          fingerprint,
+          path: worktree,
+          sha: null,
+          branch,
+          locked: null,
+          missing: { parentMissing: true },
+          changedFiles: 0,
+          untrackedFiles: 0,
+          unreachableCommits: 0,
+          nestedRepository: path,
+          ignored: capped(),
+          caches: [],
+        },
+      }),
+    },
+    { requestId, result: tag("Failed", { message }) },
+  ]),
+  ReportSessions: rpc([
+    {
+      counts: [
+        { tool: "deepseek", found: 1, collected: 1 },
+        { tool: "grok-build", found: 1, collected: 1 },
+        { tool: "codex", found: 3, collected: 2 },
+        { tool: "claude-code", found: 0, collected: 0 },
+      ],
+    },
+  ]),
+  ReportLimits: rpc(
+    [
+      {
+        homes: [
+          tag("Read", {
+            tool: "codex",
+            home: "/fixture/.codex",
+            account: "fixture",
+            plan: "pro",
+            windows: [
+              { minutes: 300, name: null, usedPercent: 12.5, resetsAt: at },
+              { minutes: null, name: "Fixture", usedPercent: 0.5, resetsAt: null },
+            ],
+            credits: { balance: 12.5, unlimited: false, paying: true },
+            resets: [
+              { count: 1, name: "Fixture", expiresAt: at },
+              { count: 2, name: null, expiresAt: null },
+            ],
+          }),
+          tag("Read", {
+            tool: "codex",
+            home: "/fixture/.codex-work",
+            account: null,
+            plan: null,
+            windows: [weekly],
+            credits: { balance: null, unlimited: true, paying: false },
+          }),
+          tag("Read", {
+            tool: "claude-code",
+            home: "/fixture/.claude",
+            account: null,
+            plan: null,
+            windows: [weekly],
+            payAsYouGo: { used: 12.5, limit: 50.5, currency: "AUD" },
+          }),
+          tag("Read", {
+            tool: "grok-build",
+            home: "/fixture/.grok",
+            account: "fixture",
+            plan: "Fixture",
+            windows: [weekly],
+            payAsYouGo: { used: 0.5, limit: null, currency: "USD" },
+          }),
+          ...(["claude-code", "codex", "grok-build"] as const).flatMap((tool) =>
+            (["Unchanged", "NoLimits", "Failed"] as const).map((outcome) =>
+              tag(outcome, { tool, home: `/fixture/${outcome}` }),
+            ),
+          ),
+        ],
+      },
+    ],
+    [tag("Read", { home: 2 }), tag("Wait", { seconds: 600 })],
+  ),
+  HistoryPositions: rpc(
+    [
+      { version: 4, tool: "deepseek", sessions: [{ session, subagent: null }] },
+      { version: 4, tool: "grok-build", sessions: [{ session, subagent: null }] },
+      { version: 4, tool: "codex", sessions: [{ session, subagent: null }] },
+      {
+        version: 4,
+        tool: "claude-code",
+        sessions: [
+          { session, subagent: "a1b2c3" },
+          { session, subagent: null },
+        ],
+      },
+    ],
+    [tag("Positions", { positions: [start, checkpoint, null] }), tag("Denied"), tag("Unavailable")],
+  ),
+  HistoryBatch: rpc(
+    keys.flatMap((key) => [
+      ...origins.map((origin) =>
+        tag("Start", {
+          ...key,
+          target: 2,
+          origin,
+          pieces: [
+            '{"at":null,"body":"/fixture/repo","kind":"session","model":null,"turn":null}\n',
+          ],
+        }),
+      ),
+      tag("Continue", {
+        ...key,
+        target: 2,
+        position: checkpoint,
+        pieces: ['{"at":null,"body":"fixture","kind":"user","model":null,"turn":null}\n'],
+      }),
+    ]),
+    replies(complete),
+  ),
+  Heartbeat: rpc([null]),
+  TargetVersion: rpc([null], [{ version }]),
+  ReportUpdateFailure: rpc([{ version, message }]),
+};

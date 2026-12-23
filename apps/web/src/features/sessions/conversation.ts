@@ -1,0 +1,143 @@
+import { Html } from "effect/ui/html";
+
+import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
+import { windowSize } from "@fleetfrog/protocol/domain/history";
+
+import { CopyMessage } from "./CopyMessage.ts";
+import { EventText, type EventProps } from "./EventText.ts";
+import { FormattedReply } from "./FormattedReply.ts";
+import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
+import { SessionSteps } from "./SessionSteps.ts";
+import { instant } from "./sessionsView.ts";
+
+import type { View } from "effect/ui";
+
+import type { Message, Turn } from "./sessionTurns.ts";
+
+export const conversationEvent = Html.ref("Session event", "div");
+
+const anchorClass = "scroll-mt-32 rounded-lg ";
+
+export function timeOf<M>(h: Html.H<M>, at: string | null, format = timeOfDay) {
+  const date = instant(at)?.epochMilliseconds;
+
+  return (
+    date !== undefined &&
+    at !== null &&
+    h.time.attrs({ datetime: at, title: dateAndTime.format(date) }).children(format.format(date))
+  );
+}
+
+function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
+  const { kind, ordinal, text: body, length } = message;
+  const label = kind === "user" ? "Prompt" : "Reply";
+  const { text, target } = event;
+  const wanted = target?.ordinal === ordinal;
+  const key = String(ordinal);
+
+  if (length > windowSize) {
+    return EventText(h, { ...event, ordinal, label, kind, opening: { body, length } });
+  }
+
+  return kind === "assistant"
+    ? FormattedReply(h, { key, props: { body, text, wanted } })
+    : FormattedPrompt(h, {
+        key,
+        props: {
+          body,
+          text,
+          match: wanted ? target.offset : null,
+          cut: false,
+          place: "prompt",
+          wanted,
+        },
+      });
+}
+
+function messageHeading<M>(
+  h: Html.H<M>,
+  { message, name, event }: { message: Message; name: View.Content<M>; event: EventProps },
+) {
+  const { ordinal, text, length, at, kind } = message;
+  const { owner, session } = event;
+
+  return h.div
+    .key("heading")
+    .class("mb-1 flex min-h-7 items-center gap-2 text-xs text-ink-muted")
+    .children(
+      name,
+      h.span.class("tabular-nums").children(timeOf(h, at)),
+      h.span.class("-me-1.5 ms-auto").children(
+        CopyMessage(h, {
+          key: String(ordinal),
+          props: {
+            label: kind === "user" ? "Copy prompt" : "Copy reply",
+            owner,
+            session,
+            ordinal,
+            text,
+            length,
+          },
+        }),
+      ),
+    );
+}
+
+const speaker = "text-[0.8125rem] font-semibold text-ink";
+
+function anchor<M>(h: Html.H<M>, ordinal: number) {
+  return h.div
+    .key(String(ordinal))
+    .ref(conversationEvent.at(ordinal))
+    .attr("tabindex", "-1")
+    .class(anchorClass);
+}
+
+export function conversationTurn<M>(
+  h: Html.H<M>,
+  { start, prompt, blocks }: Turn,
+  event: EventProps,
+  agent: string,
+) {
+  const answer = blocks.at(-1);
+
+  return h.section
+    .key(`turn-${start}`)
+    .class("space-y-3")
+    .children(
+      prompt !== null &&
+        anchor(h, prompt.ordinal)
+          .class("border border-line bg-surface px-4 pt-2 pb-4")
+          .children(
+            messageHeading(h, {
+              message: prompt,
+              name: h.h2.class(speaker).children("You"),
+              event,
+            }),
+            h.div
+              .key("text")
+              .class("text-[0.9375rem] leading-relaxed")
+              .children(messageText(h, prompt, event)),
+          ),
+      blocks.map((item) => {
+        if (item.kind === "steps") {
+          const [{ ordinal }] = item.steps;
+
+          return anchor(h, ordinal).children(
+            SessionSteps(h, { key: String(ordinal), props: { ...event, steps: item.steps } }),
+          );
+        }
+
+        const { message } = item;
+
+        return anchor(h, message.ordinal)
+          .class("text-[0.9375rem] leading-relaxed")
+          .children(
+            item === answer
+              ? messageHeading(h, { message, name: h.h3.class(speaker).children(agent), event })
+              : h.h3.key("heading").class("sr-only").children(agent),
+            h.div.key("text").children(messageText(h, message, event)),
+          );
+      }),
+    );
+}

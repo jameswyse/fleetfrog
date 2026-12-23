@@ -1,0 +1,356 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
+
+import { NodeServices } from "@effect/platform-node";
+import { Effect, FileSystem, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { assert, test } from "ubqtest";
+
+import { installation } from "@fleetfrog/hub/testInstallation";
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { cliPath, connect, connectToHub } from "./testCli.ts";
+
+const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
+
+const decodeSaved = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      receipt: Schema.Struct({
+        item: Schema.String,
+        save: Schema.String,
+        status: Schema.Literal("SavingToLibrary"),
+      }),
+      version: Schema.Int,
+      link: Schema.String,
+    }),
+  ),
+);
+
+const decodeFound = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      items: Schema.Array(
+        Schema.Struct({
+          version: Schema.Int,
+          link: Schema.String,
+          results: Schema.Array(Schema.Struct({ version: Schema.Int, link: Schema.String })),
+        }),
+      ),
+    }),
+  ),
+);
+
+const decodeRead = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      file: Schema.Struct({ path: Schema.String, size: Schema.Int }),
+      files: Schema.Array(Schema.Struct({ path: Schema.String })),
+      content: Schema.Null,
+      address: Schema.optionalKey(Schema.String),
+      reason: Schema.optionalKey(Schema.String),
+    }),
+  ),
+);
+
+const Address = Schema.Struct({ path: Schema.String, address: Schema.String });
+
+const decodeUploads = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    receipt: Schema.Struct({ item: Schema.String }),
+    uploads: Schema.Tuple([Address]),
+  }),
+);
+
+const decodeDownloads = Schema.decodeUnknownEffect(
+  Schema.Struct({ files: Schema.Tuple([Address]) }),
+);
+
+const clients = Effect.gen(function* () {
+  const { signIn, grant, libraryDirectory, url } = yield* installation;
+  const cookie = yield* signIn("owner");
+  const owner = yield* makeClient({ url, headers: { cookie } });
+  const { env, client } = yield* grant(cookie, "edit");
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const fs = yield* FileSystem.FileSystem;
+  const folder = yield* fs.makeTempDirectoryScoped();
+
+  const cli = (...args: string[]) =>
+    spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args], { env }));
+
+  const refusal = (...args: string[]) =>
+    spawner.string(
+      ChildProcess.make(process.execPath, [cliPath, ...args], {
+        env,
+        stderr: "pipe",
+        stdout: "ignore",
+      }),
+      { includeStderr: true },
+    );
+
+  return { env, client, owner, cli, refusal, fs, folder, libraryDirectory };
+});
+
+const lidFolder = Effect.gen(function* () {
+  const opened = yield* clients;
+  const { fs, folder, cli } = opened;
+  const lid = path.join(folder, "lid");
+  yield* fs.makeDirectory(path.join(lid, "photos"), { recursive: true });
+  yield* fs.writeFile(path.join(lid, "photos", "top #1.png"), png);
+  yield* fs.writeFileString(path.join(lid, "notes.md"), "Print the heron lid slowly.");
+  const elsewhere = path.join(folder, "elsewhere");
+  yield* fs.makeDirectory(elsewhere);
+
+  const save = ["library-save", lid, "--title", "Heron lid", "--save", crypto.randomUUID()];
+
+  return { ...opened, lid, elsewhere, save, saved: cli(...save).pipe(Effect.flatMap(decodeSaved)) };
+});
+
+test(
+  "the CLI saves a folder without its hidden files or links, and finds it by its text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, cli, fs, lid, elsewhere, save } = yield* lidFolder;
+      yield* fs.writeFileString(path.join(lid, ".env"), "TOKEN=private");
+      const cache = path.join(lid, ".cache");
+      yield* fs.makeDirectory(cache, { mode: 0o000 });
+      yield* fs.writeFileString(path.join(elsewhere, "key"), "private");
+      yield* fs.symlink(elsewhere, path.join(lid, "linked"));
+
+      const saved = yield* cli(...save).pipe(Effect.ensuring(Effect.orDie(fs.chmod(cache, 0o700))));
+      const { receipt, version, link } = yield* decodeSaved(saved);
+      const { item } = receipt;
+      assert.equal(version, 1);
+      assert.contains(link, `/library/${item}/versions/1`);
+
+      for (const name of [".env", ".cache", "linked"]) {
+        assert.contains(saved, path.join(lid, name));
+      }
+
+      assert.deepEqual(
+        (yield* client("LibraryItem", { item })).shown.files.map((file) => file.path),
+        ["notes.md", "photos/top #1.png"],
+      );
+
+      const [repeated, found, read] = yield* Effect.all(
+        [
+          cli(...save),
+          cli("library-search", "--text", "heron lid slowly"),
+          cli("library-read", "--item", item),
+        ],
+        { concurrency: 3 },
+      );
+
+      assert.deepEqual((yield* decodeSaved(repeated)).receipt, receipt);
+      assert.contains(found, item);
+      assert.contains(read, "Print the heron lid slowly.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI finds the version the owner confirmed, with links to it and to the item",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, owner, cli, lid, saved } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      yield* cli("library-save", lid, "--item", item, "--expected-version", "1");
+      const search = cli("library-search", "--confirmed").pipe(Effect.flatMap(decodeFound));
+
+      const projectId = crypto.randomUUID();
+      yield* client("Create", { projectId, commandId: crypto.randomUUID(), name: "Lid" });
+
+      const { recordId } = yield* client("Record", {
+        projectId,
+        commandId: crypto.randomUUID(),
+        kind: "result",
+        title: "The lid fits",
+        library: { item, version: 1 },
+      });
+
+      assert.deepEqual((yield* search).items, []);
+      yield* owner("ConfirmRecord", { projectId, recordId });
+
+      const [found] = (yield* search).items;
+      assert(found);
+      assert.match(found, { version: 2, results: [{ version: 1 }] });
+      assert(found.link.endsWith(`/library/${item}`));
+      assert(found.results[0]?.link.endsWith(`/library/${item}/versions/1`));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI adds a version, and refuses one based on an older version",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal, lid, saved } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      const notes = path.join(lid, "notes.md");
+      const change = ["library-save", notes, "--item", item, "--expected-version", "1"];
+      assert.equal((yield* decodeSaved(yield* cli(...change))).version, 2);
+      const stale = yield* refusal(...change);
+      assert.contains(stale, "LibraryVersionOutOfDate");
+      assert.contains(stale, '"latest":2');
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI downloads the same files, and only the missing ones the next time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, fs, folder, saved } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      const copy = path.join(folder, "copy");
+      const download = cli("library-download", "--item", item, "--to", copy);
+      yield* download;
+      const copied = yield* fs.readFile(path.join(copy, "photos", "top #1.png"));
+      assert.deepEqual(new Uint8Array(copied), png);
+      yield* fs.remove(path.join(copy, "notes.md"));
+      yield* download;
+      assert.deepEqual((yield* fs.readDirectory(copy)).toSorted(), ["notes.md", "photos"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a CLI download never replaces a file, or follows a link out of its folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { refusal, fs, folder, elsewhere, saved } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      const changed = path.join(folder, "changed");
+      const dangling = path.join(folder, "dangling");
+      const linked = path.join(folder, "linked");
+      const absent = path.join(folder, "absent");
+      yield* Effect.forEach([changed, dangling, linked], (copy) => fs.makeDirectory(copy));
+      yield* fs.writeFileString(path.join(changed, "notes.md"), "Print it at 0.2 mm.");
+      yield* fs.symlink(absent, path.join(dangling, "notes.md"));
+      yield* fs.symlink(elsewhere, path.join(linked, "photos"));
+
+      const refusals = yield* Effect.forEach(
+        [changed, dangling, linked],
+        (copy) => refusal("library-download", "--item", item, "--to", copy),
+        { concurrency: 3 },
+      );
+
+      assert.contains(refusals[0], "LocalFileExists");
+      assert.deepEqual(yield* fs.readDirectory(changed), ["notes.md"]);
+      assert.contains(refusals[1], "LocalFileExists");
+      assert.equal(yield* fs.readLink(path.join(dangling, "notes.md")), absent);
+      assert.contains(refusals[2], "LocalFolderLinked");
+      assert.deepEqual(yield* fs.readDirectory(elsewhere), []);
+      assert.deepEqual(yield* fs.readDirectory(linked), ["photos"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "reading a model gives an address for it, and still lists the files when the hub has lost it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, fs, folder, libraryDirectory } = yield* clients;
+      const model = path.join(folder, "model");
+      yield* fs.makeDirectory(model);
+      yield* fs.writeFile(path.join(model, "lid.stl"), Uint8Array.of(0, 1, 2));
+      yield* fs.writeFile(path.join(model, "base.stl"), Uint8Array.of(0, 3));
+
+      const saved = yield* cli("library-save", model, "--title", "Heron case");
+      const { item } = (yield* decodeSaved(saved)).receipt;
+      const read = cli("library-read", "--item", item).pipe(Effect.flatMap(decodeRead));
+      const { file, address = "" } = yield* read;
+      const response = yield* Effect.promise((signal) => fetch(address, { signal }));
+      const bytes = new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()));
+      assert.equal(bytes.byteLength, file.size);
+      assert.equal(address.split("/").at(-1), file.path);
+
+      yield* fs.remove(path.join(libraryDirectory, "items", item), { recursive: true });
+      const lost = yield* read;
+      assert.equal(lost.reason, "LibraryFileMissing");
+      assert.equal(lost.files.length, 2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP saves and downloads through one-time addresses, and shows an image as an image",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { env, client } = yield* clients;
+      const projectId = crypto.randomUUID();
+      yield* client("Create", { projectId, commandId: crypto.randomUUID(), name: "Orchard" });
+      const remote = "https://example.test/orchard.git";
+      yield* client("Link", {
+        projectId,
+        commandId: crypto.randomUUID(),
+        linkId: crypto.randomUUID(),
+        key: "remote:example.test/orchard",
+        purpose: "",
+      });
+
+      const input = {
+        title: "Lid from above",
+        project: projectId,
+        files: [
+          {
+            path: "photos/top #1.png",
+            size: png.byteLength,
+            sha256: createHash("sha256").update(png).digest("hex"),
+          },
+        ],
+      };
+
+      for (const connection of [connect(env), connectToHub(env)]) {
+        const mcp = yield* connection;
+        const tools = yield* mcp.listTools();
+
+        const call = (name: string, args: Schema.JsonObject) => {
+          const tool = tools.find((candidate) => candidate.name === name);
+          assert(tool);
+
+          return mcp.callTool({ tool, arguments: args });
+        };
+
+        const started = yield* call("library-save", { ...input, save: crypto.randomUUID() });
+        const { receipt, uploads } = yield* decodeUploads(started.structuredContent);
+
+        const reply = yield* Effect.promise((signal) =>
+          fetch(uploads[0].address, { method: "PUT", body: png, signal }),
+        );
+
+        assert.match(yield* Effect.promise(() => reply.json()), { _tag: "Saved", version: 1 });
+
+        const read = yield* call("library-read", { item: receipt.item });
+        assert.match(read.structuredContent, {
+          title: "Lid from above",
+          projectName: "Orchard",
+          version: 1,
+          latestVersion: 1,
+          content: { image: "image/png" },
+        });
+        const image = read.content.find((part) => part.type === "image");
+        assert.deepEqual(image?.data, png);
+
+        const downloads = yield* call("library-download", { item: receipt.item });
+        const { files } = yield* decodeDownloads(downloads.structuredContent);
+        const downloaded = yield* Effect.promise((signal) => fetch(files[0].address, { signal }));
+        assert.deepEqual(
+          new Uint8Array(yield* Effect.promise(() => downloaded.arrayBuffer())),
+          png,
+        );
+      }
+
+      const mcp = yield* connect(env);
+      const locate = (yield* mcp.listTools()).find(({ name }) => name === "locate");
+      assert(locate);
+      assert.match(
+        (yield* mcp.callTool({ tool: locate, arguments: { remote } })).structuredContent,
+        {
+          matches: [{ projectId, libraryItems: 2 }],
+        },
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

@@ -1,0 +1,124 @@
+use std::io;
+
+use serde_json::{Value, json};
+
+use super::{claude, codex, deepseek};
+
+const CODEX: &str = include_str!("../../tests/fixtures/codex.jsonl");
+const CLAUDE: &str = include_str!("../../tests/fixtures/claude-code.jsonl");
+const EXAMPLES: &str =
+    include_str!("../../../../packages/protocol/src/domain/history.recorded.json");
+
+fn rows(text: &str) -> impl Iterator<Item = Value> {
+    text.lines().map(|line| serde_json::from_str(line).unwrap())
+}
+
+fn read_codex() -> io::Result<Vec<Value>> {
+    let message = |role: &str| {
+        json!({"type":"response_item","payload":{
+            "type":"message","role":role,"content":[{"type":"input_text","text":"Pears"}]
+        }})
+    };
+    let settings = |tier: &str| {
+        json!({"type":"event_msg","payload":{
+            "type":"thread_settings_applied","thread_settings":{"service_tier":tier}
+        }})
+    };
+    let counts = json!({"input_tokens":4,"output_tokens":2,"cache_write_input_tokens":1});
+    let usage = json!({"type":"event_msg","payload":{
+        "type":"token_count","info":{"total_token_usage":counts,"last_token_usage":counts}
+    }});
+    let later = [
+        message("developer"),
+        message("system"),
+        settings("default"),
+        usage.clone(),
+        settings("ultrafast"),
+        usage,
+    ];
+    let mut transcript = codex::Transcript::default();
+    let mut events = Vec::new();
+    for row in rows(CODEX).chain(later) {
+        transcript.visit(Some(row), |event| {
+            events.push(event);
+            Ok(())
+        })?;
+    }
+    Ok(events)
+}
+
+fn read_claude() -> io::Result<Vec<Value>> {
+    let reply = json!({"type":"assistant","message":{
+        "role":"assistant","content":"Plums","usage":{
+            "input_tokens":3,"output_tokens":9,"speed":"fast",
+            "cache_creation":{"ephemeral_1h_input_tokens":5}
+        }
+    }});
+    let mut transcript = claude::Transcript::default();
+    let mut events = Vec::new();
+    for row in rows(CLAUDE).chain([reply]) {
+        transcript.visit(Some(row), true, |event| {
+            events.push(event);
+            Ok(())
+        })?;
+    }
+    Ok(events)
+}
+
+fn read_deepseek() -> io::Result<Vec<Value>> {
+    let session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/deepseek.jsonl");
+    let mut transcript = deepseek::Transcript::default();
+    let mut events = Vec::new();
+    for row in rows(&std::fs::read_to_string(path)?) {
+        transcript.visit(Some(row), session, path, |event| {
+            events.push(event);
+            Ok(())
+        })?;
+    }
+    Ok(events)
+}
+
+#[test]
+fn readers_record_the_events_the_hub_is_tested_with() {
+    let examples: Value = serde_json::from_str(EXAMPLES).unwrap();
+    assert_eq!(json!(read_codex().unwrap()), examples["codex"]);
+    assert_eq!(json!(read_deepseek().unwrap()), examples["deepseek"]);
+    assert_eq!(json!(read_claude().unwrap()), examples["claude-code"]);
+}
+
+#[test]
+fn deepseek_counts_each_attempt_once_and_leaves_invalid_reports_unresolved() {
+    let session = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let sample = |input| json!({"type":"chunk","chunk":{"type":"usage","usage":{"inputTokens":input,"outputTokens":50}}});
+    let logs = [
+        json!({"type":"session","version":4,"id":session}),
+        json!({"type":"assistant/attempt","seq":1,"data":{"stream":[sample(20),sample(900)]}}),
+        json!({"type":"assistant/message","seq":2,"data":{"message":{"id":"reply"},"usage":{"inputTokens":100,"outputTokens":20},"stream":[sample(10)]}}),
+        json!({"type":"assistant/message","seq":3,"data":{"message":{"id":"interrupted"},"stream":[sample(60)]}}),
+        json!({"type":"assistant/message","seq":4,"data":{"message":{"id":"bad-cache"},"usage":{"inputTokens":10,"outputTokens":2,"cacheReadTokens":-5}}}),
+        json!({"type":"assistant/message","seq":5,"data":{"message":{"id":"bad-total"},"usage":{"inputTokens":10,"outputTokens":2,"totalTokens":99}}}),
+    ];
+    let mut transcript = deepseek::Transcript::default();
+    let mut reports = Vec::new();
+    for row in logs {
+        transcript
+            .visit(Some(row), session, "", |event| {
+                if event["kind"] == "usage" {
+                    reports.push(event["response"].clone());
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+    assert_eq!(reports.len(), 5);
+    assert!(reports[0]["message"].is_string());
+    assert_ne!(reports[0]["message"], reports[1]["message"]);
+    assert_eq!(reports[0]["uncached"], 900);
+    assert_eq!(reports[0]["output"], 50);
+    assert_eq!(reports[1]["uncached"], 100);
+    assert_eq!(reports[1]["output"], 20);
+    assert_eq!(reports[2]["uncached"], 60);
+    assert!(reports[3]["uncached"].is_null());
+    assert!(reports[4]["uncached"].is_null());
+}

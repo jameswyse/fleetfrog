@@ -13,6 +13,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  invariants:
+    name: Project invariants
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - run: pnpm --filter @fleetfrog/domain test:invariants
+
   verify:
     name: Verify
     runs-on: ubuntu-24.04
@@ -20,39 +31,80 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Installs the toolchain in apps/agent-rs/rust-toolchain.toml.
+      # Installs the toolchain in apps/agent/rust-toolchain.toml.
       - run: rustup toolchain install
-        working-directory: apps/agent-rs
+        working-directory: apps/agent
       # Installs the pnpm and Node.js versions in package.json's devEngines, then runs pnpm install.
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: apps/agent-rs -> target
-      - run: pnpm verify
+          workspaces: apps/agent -> target
+      - run: pnpm verify --concurrency=1
+
+  e2e:
+    name: Deterministic e2e (${{ matrix.width }})
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [desktop, phone]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+        working-directory: apps/agent
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/agent -> target
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --only-shell chromium
+      - run: pnpm test:e2e:deterministic
+        env:
+          FLEETFROG_E2E_NARROW: ${{ matrix.width == 'phone' && '1' || '0' }}
+      - name: Save browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deterministic-e2e-${{ matrix.width }}-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          path: |
+            .e2e/runs/*/summary.md
+            .e2e/runs/*/results/**
+            .e2e/last-failure.log
 
   agents-macos:
     name: Agents on macOS
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install
-        working-directory: apps/agent-rs
+        working-directory: apps/agent
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: apps/agent-rs -> target
-      # The Rust agent's tests include the parity check against the TypeScript agent.
-      - run: pnpm test:unit --filter=@fleetfrog/agent-rs --filter=@fleetfrog/agent-ts
+          workspaces: apps/agent -> target
+      - run: pnpm test:unit --filter=@fleetfrog/agent
 
   hub-image:
     name: Hub image
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,6 +114,35 @@ jobs:
         with:
           context: .
           file: apps/hub/Dockerfile
-          push: false
+          load: true
+          tags: fleetfrog-hub:test
           cache-from: type=gha,scope=hub-amd64
           cache-to: type=gha,scope=hub-amd64,mode=max
+      - run: rustup toolchain install
+        working-directory: apps/agent
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/agent -> target
+      - run: pnpm --filter @fleetfrog/agent build
+      - run: pnpm test:compose fleetfrog-hub:test
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: earlier
+          persist-credentials: false
+      - if: hashFiles('earlier/tests/compose/orchard.ts') != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: earlier
+          file: earlier/apps/hub/Dockerfile
+          load: true
+          tags: fleetfrog-hub:earlier
+          cache-from: type=gha,scope=hub-amd64
+      - if: hashFiles('earlier/tests/compose/orchard.ts') != ''
+        run: |
+          pnpm --dir earlier install --frozen-lockfile
+          pnpm test:compose:upgrade fleetfrog-hub:test fleetfrog-hub:earlier earlier

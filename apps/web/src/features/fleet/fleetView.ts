@@ -1,0 +1,177 @@
+import { DateTime, Schema } from "effect";
+
+import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
+import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
+
+import {
+  overviewSections,
+  type GroupSelection,
+  type OverviewSection,
+} from "../overview/overviewSections.ts";
+import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
+import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
+import { costRank } from "../usage/recentCosts.ts";
+import { shortProcessorName } from "./systemFormat.ts";
+
+import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
+
+import type { RecentCosts } from "../usage/recentCosts.ts";
+
+export const MachineFilter = Schema.Literals(["online", "offline", "attention"]);
+export type MachineFilter = typeof MachineFilter.Type;
+
+const nearlyFull = 0.9;
+
+interface CurrentReadings {
+  readonly cpu: number | null;
+  readonly memory: number | null;
+  readonly disk: number | null;
+  readonly diskNearlyFull: boolean;
+}
+
+export interface FleetMachine extends CurrentReadings {
+  readonly machine: Machine;
+  readonly name: string;
+  readonly groupId: Machine["groupId"];
+  readonly processor: string | null;
+  readonly online: boolean;
+  readonly repositories: RepositoryTotals;
+  readonly needsAttention: boolean;
+}
+
+export type FleetSection = OverviewSection<FleetMachine>;
+
+function cellsByMachine({ repositories }: Fleet) {
+  return Map.groupBy(
+    repositories.flatMap(({ checkouts }) =>
+      [...Map.groupBy(checkouts, ({ machineId }) => machineId).values()].flatMap(
+        (entries) => summariseCell(entries) ?? [],
+      ),
+    ),
+    ({ primary }) => primary.machineId,
+  );
+}
+
+export function currentReadings({ connection, usage, info }: Machine): CurrentReadings {
+  const shares =
+    connection._tag === "Online" && usage !== null ? usageShares(usage, info.system) : null;
+
+  const disk = shares?.disk ?? null;
+
+  return {
+    cpu: shares?.cpu ?? null,
+    memory: shares?.memory ?? null,
+    disk,
+    diskNearlyFull: disk !== null && disk >= nearlyFull,
+  };
+}
+
+function describe(machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMachine {
+  const { info } = machine;
+  const readings = currentReadings(machine);
+  const repositories = repositoryTotals(cells.map((cell) => [cell]));
+
+  return {
+    machine,
+    name: machineLabel(machine),
+    groupId: machine.groupId,
+    processor: info.system && shortProcessorName(info.system.cpu.model),
+    online: machine.connection._tag === "Online",
+    ...readings,
+    repositories,
+    needsAttention:
+      readings.diskNearlyFull || repositories.problems > 0 || machine.update?._tag === "Failed",
+  };
+}
+
+export function describeFleet(fleet: Fleet) {
+  const cells = cellsByMachine(fleet);
+
+  return fleet.machines.map((machine) => describe(machine, cells.get(machine.id) ?? []));
+}
+
+export const describeMachine = (fleet: Fleet, machine: Machine) =>
+  describe(machine, cellsByMachine(fleet).get(machine.id) ?? []);
+
+export function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
+  switch (filter) {
+    case "online":
+      return online;
+    case "offline":
+      return !online;
+    case "attention":
+      return needsAttention;
+
+    default: {
+      const _exhaustive: never = filter;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function passesFilters(machine: FleetMachine, filters: ReadonlyArray<MachineFilter>) {
+  const connections = filters.filter((filter) => filter !== "attention");
+
+  return (
+    (connections.length === 0 || connections.some((filter) => passesFilter(machine, filter))) &&
+    (!filters.includes("attention") || machine.needsAttention)
+  );
+}
+
+const searchedWords = ({ machine: { info }, processor }: FleetMachine) => [
+  info.hostname,
+  processor,
+  info.system?.model?.name,
+  info.system?.os,
+];
+
+function uptimeRank({ machine }: FleetMachine) {
+  const { system } = machine.info;
+
+  return system === null ? null : -DateTime.toEpochMillis(system.bootedAt);
+}
+
+function sortValue(machine: FleetMachine, by: FleetColumn, costs: RecentCosts | null) {
+  switch (by) {
+    case "status":
+      return machine.online ? uptimeRank(machine) : null;
+    case "repositories":
+      return machine.repositories.total;
+    case "cpu":
+    case "memory":
+    case "disk":
+      return machine[by];
+    case "cost":
+      return costRank(costs, machine.machine.id);
+
+    default: {
+      const _exhaustive: never = by;
+
+      return _exhaustive;
+    }
+  }
+}
+
+export function fleetSections(
+  fleet: Fleet,
+  machines: ReadonlyArray<FleetMachine>,
+  options: {
+    readonly selection: GroupSelection;
+    readonly search: string;
+    readonly filters: ReadonlyArray<MachineFilter>;
+    readonly view: Pick<FleetView, "sort" | "grouped" | "hideEmptyGroups">;
+    readonly costs: RecentCosts | null;
+  },
+): ReadonlyArray<FleetSection> {
+  const { selection, search, filters, view, costs } = options;
+
+  return overviewSections(fleet.groups, machines, {
+    selection,
+    search,
+    words: searchedWords,
+    passes: filters.length === 0 ? null : (machine) => passesFilters(machine, filters),
+    view,
+    sortValue: (machine, by: FleetColumn) => sortValue(machine, by, costs),
+  });
+}

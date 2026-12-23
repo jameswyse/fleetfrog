@@ -1,0 +1,428 @@
+import { Context, Schema, Struct } from "effect";
+import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
+
+import { Count } from "../domain/count.ts";
+import {
+  ConversationPage,
+  EventBody,
+  HistoryRead,
+  PromptSteps,
+  PromptTotals,
+  SearchResults,
+  SessionCounts,
+  SessionList,
+  SessionMatches,
+  SessionOutline,
+  SessionPage,
+  SessionTimeline,
+  StartedTotals,
+} from "../domain/history.ts";
+import { AccountLimits, PlanLimits } from "../domain/limits.ts";
+import { RequestTrace } from "../domain/requestTrace.ts";
+import { StorageUnavailable } from "../domain/storageUnavailable.ts";
+import { UsageRead, UsageReport } from "../domain/usage.ts";
+import {
+  LibraryChecksumNeeded,
+  LibraryCounts,
+  LibraryDownload,
+  LibraryEdit,
+  LibraryFileContent,
+  LibraryFileMissing,
+  LibraryFileTooLarge,
+  LibraryFull,
+  LibraryItem,
+  LibraryItemMissing,
+  LibraryNeighbours,
+  LibraryOnlyVersion,
+  LibraryPage,
+  LibraryPreview,
+  LibraryPreviewRefused,
+  LibraryRead,
+  LibrarySave,
+  LibrarySaveProgress,
+  LibraryStatus,
+  LibraryTarget,
+  LibraryTrash,
+  LibraryUnavailable,
+  LibraryVersion,
+  LibraryVersionMissing,
+  LibraryVersionOutOfDate,
+  MissingLibraryFiles,
+} from "../library/libraryItem.ts";
+import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
+import { ProblemClosing, ProblemReport, ProjectProblem } from "../projects/projectProblem.ts";
+import {
+  ProjectRecord,
+  RecordInput,
+  RecordReceipt,
+  RecordTarget,
+} from "../projects/projectRecord.ts";
+import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
+import { VisibleMachine } from "../projects/visibleMachine.ts";
+import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
+import {
+  ApprovedSignIn,
+  ClientSignIn,
+  ClientSignInApproval,
+  ClientSignInReview,
+} from "./clientSignIn.ts";
+import {
+  HistoryChange,
+  MachineCollection,
+  MoveReceipt,
+  PurgeReceipt,
+  RepositorySessions,
+} from "./history.ts";
+import { DirectoryChange, DirectoryReceipt, ProjectDirectory } from "./projectDirectory.ts";
+
+import type { Effect } from "effect";
+
+import type { UserId } from "../domain/user.ts";
+import type { ProjectSelection } from "./clientGrants.ts";
+
+export class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()(
+  "Denied",
+  {},
+) {}
+export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: unique symbol }>()(
+  "Conflict",
+  {},
+) {}
+export class InvalidSelection extends Schema.TaggedError<
+  InvalidSelection,
+  { readonly brand: unique symbol }
+>()("InvalidSelection", {}) {}
+export class ProjectsUnavailable extends Schema.TaggedError<
+  ProjectsUnavailable,
+  { readonly brand: unique symbol }
+>()("ProjectsUnavailable", {}) {}
+export class SearchTimeout extends Schema.TaggedError<
+  SearchTimeout,
+  { readonly brand: unique symbol }
+>()("SearchTimeout", {}) {}
+
+export const EditRejection = Schema.TaggedUnion({
+  CommandIdReused: {},
+  ProjectNotVisible: { projectId: Schema.String },
+  ProjectMissing: { projectId: Schema.String },
+  RevisionConflict: { expected: Schema.Int, actual: Schema.Int },
+  DuplicateLink: { linkId: Schema.String },
+  LinkMissing: { linkId: Schema.String },
+});
+export type EditRejection = typeof EditRejection.Type;
+const EditError = Schema.Union([EditRejection, ProjectsUnavailable]);
+
+type Check<A> = Effect.Effect<A, Denied | StorageUnavailable>;
+export class CurrentCaller extends Context.Service<
+  CurrentCaller,
+  {
+    readonly owner: UserId;
+    readonly projects: Check<ProjectSelection>;
+    readonly history: Check<ProjectSelection>;
+  } & (
+    | { readonly _tag: "Owner"; readonly write: Check<void> }
+    | { readonly _tag: "Grant"; readonly id: string; readonly access: "read" | "edit" }
+  )
+>()("fleetfrog/CurrentCaller") {}
+export class ClientAuthentication extends RpcMiddleware.Service<
+  ClientAuthentication,
+  { provides: CurrentCaller }
+>()("fleetfrog/ClientAuthentication", { error: Schema.Union([Denied, StorageUnavailable]) }) {}
+
+const project = ProjectCommand.cases;
+const directory = DirectoryChange.cases;
+const grant = GrantChange.cases;
+
+export const LiveProjects = Schema.Struct({
+  ...ProjectSnapshot.fields,
+  directory: Schema.NullOr(ProjectDirectory),
+});
+
+const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
+const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable]);
+
+export const ProjectRpcs = RpcGroup.make(
+  Rpc.make("Guide", { payload: {}, success: Schema.String }),
+  Rpc.make("Record", {
+    payload: RecordInput.fields,
+    success: RecordReceipt,
+    error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
+  }),
+  Rpc.make("ReadRecords", {
+    payload: {
+      projectId: RecordTarget.fields.projectId,
+      earlier: Schema.optionalKey(Schema.Boolean),
+    },
+    success: Schema.Array(ProjectRecord),
+    error: ProjectsUnavailable,
+  }),
+  Rpc.make("ConfirmRecord", {
+    payload: RecordTarget.fields,
+    success: RecordTarget,
+    error: changeError,
+  }),
+  Rpc.make("DeleteRecord", {
+    payload: RecordTarget.fields,
+    success: RecordTarget,
+    error: changeError,
+  }),
+  Rpc.make("ReportProblem", { payload: ProblemReport, success: RecordReceipt, error: changeError }),
+  Rpc.make("CloseProblem", { payload: ProblemClosing, success: RecordReceipt, error: changeError }),
+  Rpc.make("ReadProblems", {
+    payload: { projectId: RecordTarget.fields.projectId },
+    success: Schema.Array(ProjectProblem),
+    error: ProjectsUnavailable,
+  }),
+  Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
+  Rpc.make("ReadMachines", {
+    payload: {},
+    success: Schema.Array(VisibleMachine),
+    error: ProjectsUnavailable,
+  }),
+  Rpc.make("WatchProjects", {
+    payload: {},
+    success: LiveProjects,
+    error: ProjectsUnavailable,
+    stream: true,
+  }),
+  Rpc.make("Create", {
+    payload: Struct.omit(project.Create.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("Rename", {
+    payload: Struct.omit(project.Rename.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("Delete", {
+    payload: Struct.omit(project.Delete.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("Link", {
+    payload: Struct.omit(project.Link.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("Correct", {
+    payload: Struct.omit(project.Correct.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("Unlink", {
+    payload: Struct.omit(project.Unlink.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("AddReference", {
+    payload: Struct.omit(project.AddReference.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("EditReference", {
+    payload: Struct.omit(project.EditReference.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("RemoveReference", {
+    payload: Struct.omit(project.RemoveReference.fields, ["_tag"]),
+    success: ProjectReceipt,
+    error: EditError,
+  }),
+  Rpc.make("SaveGroup", {
+    payload: Struct.omit(directory.SaveGroup.fields, ["_tag"]),
+    success: DirectoryReceipt,
+    error: changeError,
+  }),
+  Rpc.make("ArrangeGroups", {
+    payload: Struct.omit(directory.ArrangeGroups.fields, ["_tag"]),
+    success: DirectoryReceipt,
+    error: changeError,
+  }),
+  Rpc.make("DeleteGroup", {
+    payload: Struct.omit(directory.DeleteGroup.fields, ["_tag"]),
+    success: DirectoryReceipt,
+    error: changeError,
+  }),
+  Rpc.make("SetAppearance", {
+    payload: Struct.omit(directory.SetAppearance.fields, ["_tag"]),
+    success: DirectoryReceipt,
+    error: changeError,
+  }),
+  Rpc.make("ListGrants", { payload: {}, success: Schema.Array(ClientGrant) }),
+  Rpc.make("IssueGrant", {
+    payload: Struct.omit(grant.IssueGrant.fields, ["_tag"]),
+    success: IssuedGrant,
+    error: grantError,
+  }),
+  Rpc.make("Update", {
+    payload: Struct.omit(grant.Update.fields, ["_tag"]),
+    success: GrantReceipt,
+    error: grantError,
+  }),
+  Rpc.make("Revoke", {
+    payload: Struct.omit(grant.Revoke.fields, ["_tag"]),
+    success: GrantReceipt,
+    error: Conflict,
+  }),
+  Rpc.make("ReviewSignIn", { payload: ClientSignIn.fields, success: ClientSignInReview }),
+  Rpc.make("ApproveSignIn", { payload: ClientSignInApproval.fields, success: ApprovedSignIn }),
+).middleware(ClientAuthentication);
+
+export const HistoryRpcs = RpcGroup.make(
+  Rpc.make("Sessions", {
+    payload: HistoryRead.Sessions,
+    success: SessionList,
+    error: SearchTimeout,
+  }),
+  Rpc.make("SessionCounts", {
+    payload: HistoryRead.SessionCounts,
+    success: SessionCounts,
+    error: SearchTimeout,
+  }),
+  Rpc.make("RecentSessions", {
+    payload: HistoryRead.RecentSessions,
+    success: SessionList.fields.sessions,
+  }),
+  Rpc.make("Outline", {
+    payload: HistoryRead.Outline,
+    success: SessionOutline,
+  }),
+  Rpc.make("Conversation", {
+    payload: HistoryRead.Conversation,
+    success: ConversationPage,
+  }),
+  Rpc.make("Event", {
+    payload: HistoryRead.Event,
+    success: EventBody,
+  }),
+  Rpc.make("PromptTotals", {
+    payload: HistoryRead.PromptTotals,
+    success: PromptTotals,
+  }),
+  Rpc.make("StartedTotals", {
+    payload: HistoryRead.StartedTotals,
+    success: StartedTotals,
+  }),
+  Rpc.make("PromptSteps", {
+    payload: HistoryRead.PromptSteps,
+    success: PromptSteps,
+  }),
+  Rpc.make("Timeline", {
+    payload: HistoryRead.Timeline,
+    success: SessionTimeline,
+  }),
+  Rpc.make("Search", {
+    payload: HistoryRead.Search,
+    success: SearchResults,
+    error: SearchTimeout,
+  }),
+  Rpc.make("SessionMatches", {
+    payload: HistoryRead.SessionMatches,
+    success: SessionMatches,
+    error: SearchTimeout,
+  }),
+  Rpc.make("Usage", {
+    payload: UsageRead.fields,
+    success: UsageReport,
+  }),
+  Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),
+  Rpc.make("Move", {
+    payload: HistoryChange.Move,
+    success: MoveReceipt,
+    error: changeError,
+  }),
+  Rpc.make("Purge", {
+    payload: HistoryChange.Purge,
+    success: PurgeReceipt,
+    error: Conflict,
+  }),
+  Rpc.make("PurgeCount", {
+    payload: {},
+    success: Count,
+  }),
+  Rpc.make("CollectionCounts", {
+    payload: {},
+    success: Schema.Array(MachineCollection),
+  }),
+  Rpc.make("RepositoriesWithoutProject", {
+    payload: {},
+    success: Schema.Array(RepositorySessions),
+  }),
+  Rpc.make("PlanLimits", { payload: {}, success: Schema.Array(PlanLimits) }),
+  Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),
+  Rpc.make("RefreshLimits", { payload: {} }),
+)
+  .annotateRpcs(RequestTrace, "history")
+  .middleware(ClientAuthentication);
+
+const missing = Schema.Union([LibraryItemMissing, LibraryVersionMissing]);
+
+export const LibraryRpcs = RpcGroup.make(
+  Rpc.make("LibraryItems", {
+    payload: LibraryRead.Items,
+    success: LibraryPage,
+    error: SearchTimeout,
+  }),
+  Rpc.make("LibraryCounts", {
+    payload: LibraryRead.Counts,
+    success: LibraryCounts,
+    error: SearchTimeout,
+  }),
+  Rpc.make("LibraryItem", { payload: LibraryRead.Item, success: LibraryItem, error: missing }),
+  Rpc.make("ReadLibraryFile", {
+    payload: LibraryRead.File,
+    success: Schema.NullOr(LibraryFileContent),
+    error: Schema.Union([LibraryFileMissing, LibraryUnavailable]),
+  }),
+  Rpc.make("DownloadFromLibrary", {
+    payload: LibraryVersion,
+    success: LibraryDownload,
+    error: LibraryVersionMissing,
+  }),
+  Rpc.make("ShowFromLibrary", {
+    payload: LibraryVersion,
+    success: LibraryDownload,
+    error: LibraryVersionMissing,
+  }),
+  Rpc.make("LibraryNeighbours", {
+    payload: LibraryRead.Neighbours,
+    success: LibraryNeighbours,
+    error: Schema.Union([LibraryItemMissing, SearchTimeout]),
+  }),
+  Rpc.make("LibraryStatus", { payload: {}, success: LibraryStatus }),
+  Rpc.make("StartLibrarySave", {
+    payload: LibrarySave,
+    success: LibrarySaveProgress,
+    error: Schema.Union([
+      Conflict,
+      LibraryChecksumNeeded,
+      LibraryFileTooLarge,
+      LibraryFull,
+      LibraryItemMissing,
+      LibraryUnavailable,
+      LibraryVersionOutOfDate,
+      ProjectsUnavailable,
+    ]),
+  }),
+  Rpc.make("CancelLibrarySave", { payload: { save: LibrarySave.fields.save } }),
+  Rpc.make("EditLibraryItem", {
+    payload: LibraryEdit,
+    error: Schema.Union([LibraryItemMissing, ProjectsUnavailable]),
+  }),
+  Rpc.make("SaveLibraryPreview", {
+    payload: LibraryPreview,
+    error: Schema.Union([missing, LibraryPreviewRefused]),
+  }),
+  Rpc.make("LibraryTrash", { payload: {}, success: LibraryTrash }),
+  Rpc.make("TrashFromLibrary", {
+    payload: LibraryTarget,
+    error: Schema.Union([missing, LibraryOnlyVersion]),
+  }),
+  Rpc.make("RestoreToLibrary", { payload: LibraryTarget, error: missing }),
+  Rpc.make("EraseFromLibrary", { payload: LibraryTarget, error: missing }),
+  Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
+).middleware(ClientAuthentication);
+
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs);

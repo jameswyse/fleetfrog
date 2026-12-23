@@ -1,15 +1,22 @@
 import { createLintConfig } from "@jameswyse/oxc-config/oxlint";
 
-const testFiles = ["**/*.test.{ts,tsx}"];
+const testFiles = ["**/*.test.ts"];
 const nodeModules = ["node:*", "node:*/**", "@effect/platform-node", "@effect/platform-node/**"];
 
-const config = createLintConfig({
+export default createLintConfig({
   root: import.meta.dirname,
-  react: ["apps/web/src/**/*.{ts,tsx}", "apps/site/src/**/*.ts"],
-  node: ["apps/agent-ts/**/*.ts", "apps/hub/**/*.ts", "packages/**/*.ts"],
+  ignorePatterns: ["apps/hub/src/demo/library/**"],
+  react: ["apps/site/src/**/*.ts"],
+  node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],
   effect: true,
-  env: ["apps/agent-ts/src/config/environment.ts", "tools/e2e/**", "tools/demo/**"],
+  env: [
+    "tools/database/**",
+    "tools/e2e/**",
+    "tools/demo/**",
+    "tools/performance/**",
+    "tests/compose/**",
+  ],
   boundaries: [
     {
       files: ["packages/protocol/src/**"],
@@ -27,11 +34,6 @@ const config = createLintConfig({
       files: ["apps/web/src/**"],
       deny: ["@fleetfrog/protocol/agent/**", "packages/protocol/src/agent/**"],
       message: "The dashboard talks to the hub through @fleetfrog/protocol/dashboard.",
-    },
-    {
-      files: ["apps/agent-ts/src/**"],
-      deny: ["@fleetfrog/protocol/dashboard/**", "packages/protocol/src/dashboard/**"],
-      message: "The agent talks to the hub through @fleetfrog/protocol/agent.",
     },
     {
       files: ["packages/protocol/src/domain/**"],
@@ -52,23 +54,11 @@ const config = createLintConfig({
       message: "The dashboard protocol is between the hub and the browser, apart from the agents'.",
     },
   ],
-  ignorePatterns: ["apps/web/src/routeTree.gen.ts"],
   overrides: [
+    { files: ["apps/web/src/**/*.ts"], env: { browser: true } },
     {
-      files: ["apps/web/src/routes/**/*.tsx"],
-      rules: {
-        "typescript/only-throw-error": [
-          "error",
-          { allow: [{ from: "package", package: "@tanstack/router-core", name: "Redirect" }] },
-        ],
-      },
+      files: ["packages/domain/src/**/*.policy.ts"],
+      rules: { "wyse/no-generic-file-suffix": "off" },
     },
   ],
 });
-
-export default {
-  ...config,
-  settings: {
-    react: { version: "19.3.1" },
-  },
-};

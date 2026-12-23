@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import { Count } from "./count.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
@@ -54,14 +54,14 @@ export type BranchTip = typeof BranchTip.Type;
 export const LocalBranch = Schema.Struct({
   name: ReportedText,
   upstream: Schema.NullOr(Upstream),
-  tip: Schema.NullOr(BranchTip).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
+  tip: Schema.NullOr(BranchTip),
 });
 export type LocalBranch = typeof LocalBranch.Type;
 
 export const Stash = Schema.Struct({
   index: Count,
   message: ReportedText,
-  sha: Schema.NullOr(ReportedText).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
+  sha: Schema.NullOr(ReportedText),
 });
 export type Stash = typeof Stash.Type;
 
@@ -85,16 +85,6 @@ export const DroppedStash = Schema.Struct({
 });
 export type DroppedStash = typeof DroppedStash.Type;
 
-export const droppedStashPrefix = "refs/fleetfrog/stashes/";
-
-const droppedStashPattern = /^refs\/fleetfrog\/stashes\/(\d+)\/\d+$/;
-
-export function parseDroppedStashRef(ref: string): { readonly droppedAtMillis: number } | null {
-  const match = droppedStashPattern.exec(ref);
-
-  return match?.[1] === undefined ? null : { droppedAtMillis: Number(match[1]) };
-}
-
 export const LinkedWorktree = Schema.Struct({
   path: ReportedText,
   branch: Schema.NullOr(ReportedText),
@@ -102,38 +92,18 @@ export const LinkedWorktree = Schema.Struct({
 });
 export type LinkedWorktree = typeof LinkedWorktree.Type;
 
-export const deletedBranchPrefix = "refs/fleetfrog/deleted/";
-
-const deletedRefPattern = /^refs\/fleetfrog\/deleted\/(\d+)\/(.+)$/;
-
-export function parseDeletedRef(
-  ref: string,
-): { readonly name: string; readonly deletedAtMillis: number } | null {
-  const match = deletedRefPattern.exec(ref);
-
-  return match?.[1] === undefined || match[2] === undefined
-    ? null
-    : { name: match[2], deletedAtMillis: Number(match[1]) };
-}
-
-const noneYet = Effect.succeed({ items: [], total: 0 });
-
 export const GitStatus = Schema.Struct({
   head: Head,
-  operation: Schema.NullOr(Operation).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
+  operation: Schema.NullOr(Operation),
   lastCommit: Schema.NullOr(Commit),
   changed: Capped(ChangedFile),
   untracked: Capped(ReportedText),
   stashes: Capped(Stash),
   branches: Capped(LocalBranch),
-  defaultBranch: Schema.NullOr(ReportedText).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-  ),
-  deletedBranches: Capped(DeletedBranch).pipe(Schema.withDecodingDefaultTypeKey(noneYet)),
-  droppedStashes: Capped(DroppedStash).pipe(Schema.withDecodingDefaultTypeKey(noneYet)),
-  worktrees: ReportedList(LinkedWorktree).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-  ),
+  defaultBranch: Schema.NullOr(ReportedText),
+  deletedBranches: Capped(DeletedBranch),
+  droppedStashes: Capped(DroppedStash),
+  worktrees: ReportedList(LinkedWorktree),
   lastFetchedAt: Schema.NullOr(Schema.DateTimeUtc),
 });
 export type GitStatus = typeof GitStatus.Type;
@@ -160,9 +130,7 @@ export const GithubState = Schema.Struct({
   remoteSha: ReportedText,
   trackingSha: Schema.NullOr(ReportedText),
   pullRequests: ReportedList(PullRequest),
-  mergedPullRequests: ReportedList(MergedPullRequest).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-  ),
+  mergedPullRequests: ReportedList(MergedPullRequest),
   checkedAt: Schema.DateTimeUtc,
 });
 export type GithubState = typeof GithubState.Type;
@@ -180,7 +148,7 @@ export const Worktree = Schema.TaggedUnion({
 export type Worktree = typeof Worktree.Type;
 
 export const Placement = Schema.TaggedUnion({
-  Projects: {},
+  Repositories: {},
   Archive: {
     originalPath: Schema.NullOr(ReportedText),
     archivedAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -191,14 +159,10 @@ export type Placement = typeof Placement.Type;
 export const Checkout = Schema.Struct({
   path: ReportedText,
   identity: RepositoryIdentity,
-  originUrl: Schema.NullOr(ReportedText).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-  ),
+  originUrl: Schema.NullOr(ReportedText),
   directoryName: ReportedText,
   worktree: Worktree,
-  placement: Placement.pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(Placement.cases.Projects.make({}))),
-  ),
+  placement: Placement,
   status: CheckoutStatus,
   github: Schema.NullOr(GithubState),
   scannedAt: Schema.DateTimeUtc,

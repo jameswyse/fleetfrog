@@ -1,0 +1,457 @@
+{
+  "claude-code": [
+    {
+      "at": "2026-12-20T10:02:00.000Z",
+      "body": "/orchard/api",
+      "kind": "session",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:00.000Z",
+      "body": "Find the missing mango.",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:01.000Z",
+      "kind": "gap",
+      "model": "swift",
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:01.000Z",
+      "body": "Checking the fruit list.",
+      "kind": "assistant",
+      "model": "swift",
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:01.000Z",
+      "body": "{\"file_path\":\"/orchard/api/fruit.txt\"}",
+      "call": "tool_a",
+      "kind": "call",
+      "model": "swift",
+      "name": "Read",
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:01.000Z",
+      "claude": {
+        "cacheWrite": 2,
+        "cached": 6,
+        "message": "msg_1",
+        "output": 1,
+        "reasoning": null,
+        "uncached": 10
+      },
+      "kind": "usage",
+      "last": null,
+      "model": "swift",
+      "request": "req_1",
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:01.000Z",
+      "claude": {
+        "advisor": 1,
+        "cacheWrite": null,
+        "cached": 0,
+        "message": "msg_1",
+        "output": 2,
+        "reasoning": 0,
+        "uncached": 3
+      },
+      "kind": "usage",
+      "last": null,
+      "model": "heron",
+      "request": "req_1",
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:02.000Z",
+      "body": "Mango row 42\nTOKEN=[redacted]\nLime row 43\n[omitted]",
+      "call": "tool_a",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:03.000Z",
+      "body": "The mango is on row 42.",
+      "kind": "assistant",
+      "model": "swift",
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:03.000Z",
+      "claude": {
+        "cacheWrite": 4,
+        "cached": 8,
+        "message": "msg_1",
+        "output": 5,
+        "reasoning": 2,
+        "uncached": 8
+      },
+      "kind": "usage",
+      "last": null,
+      "model": "swift",
+      "request": "req_1",
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:03.000Z",
+      "claude": {
+        "advisor": 1,
+        "cacheWrite": null,
+        "cached": 0,
+        "message": "msg_1",
+        "output": 2,
+        "reasoning": 0,
+        "uncached": 3
+      },
+      "kind": "usage",
+      "last": null,
+      "model": "heron",
+      "request": "req_1",
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:02:04.000Z",
+      "kind": "gap",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": null,
+      "body": "Plums",
+      "kind": "assistant",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": null,
+      "claude": {
+        "cacheWrite": null,
+        "cacheWriteHour": 5,
+        "cached": null,
+        "message": null,
+        "output": 9,
+        "reasoning": null,
+        "uncached": 3
+      },
+      "kind": "usage",
+      "last": null,
+      "model": null,
+      "request": null,
+      "speed": "fast",
+      "total": null,
+      "turn": null
+    }
+  ],
+  "codex": [
+    {
+      "at": "2026-12-20T00:00:00.000Z",
+      "body": "/orchard/api",
+      "kind": "session",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T00:00:01.000Z",
+      "body": "/orchard/api",
+      "kind": "context",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": "2026-12-20T00:00:02.000Z",
+      "body": "Find the failing revision.",
+      "kind": "user",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": "2026-12-20T00:00:03.000Z",
+      "body": "{\"cmd\":\"test --revision=1\"}",
+      "call": "call_one",
+      "kind": "call",
+      "model": "example",
+      "name": "exec_command",
+      "turn": "turn_one"
+    },
+    {
+      "at": "2026-12-20T00:00:04.000Z",
+      "body": "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://user:[redacted]@example.test/log",
+      "call": "call_one",
+      "kind": "result",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": "2026-12-20T00:00:05.000Z",
+      "kind": "usage",
+      "last": {
+        "cached": 10,
+        "input": 40,
+        "output": 20,
+        "reasoning": 5
+      },
+      "model": "example",
+      "request": null,
+      "total": {
+        "cached": 10,
+        "input": 40,
+        "output": 20,
+        "reasoning": 5
+      },
+      "turn": "turn_one"
+    },
+    {
+      "at": "2026-12-20T00:00:06.000Z",
+      "kind": "gap",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": "2026-12-20T00:00:07.000Z",
+      "body": "Fixed by switching to revision two.",
+      "kind": "assistant",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": "2026-12-20T00:00:08.000Z",
+      "kind": "usage",
+      "last": {
+        "cached": 10,
+        "input": 40,
+        "output": 20,
+        "reasoning": 5
+      },
+      "model": "example",
+      "request": null,
+      "total": {
+        "cached": 20,
+        "input": 80,
+        "output": 40,
+        "reasoning": 10
+      },
+      "turn": "turn_one"
+    },
+    {
+      "at": null,
+      "body": "Pears",
+      "kind": "developer",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": null,
+      "body": "Pears",
+      "kind": "system",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": null,
+      "kind": "notice",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": null,
+      "kind": "usage",
+      "last": {
+        "cacheWrite": 1,
+        "cached": null,
+        "input": 4,
+        "output": 2,
+        "reasoning": null
+      },
+      "model": "example",
+      "request": null,
+      "speed": "standard",
+      "total": {
+        "cacheWrite": 1,
+        "cached": null,
+        "input": 4,
+        "output": 2,
+        "reasoning": null
+      },
+      "turn": "turn_one"
+    },
+    {
+      "at": null,
+      "kind": "notice",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": null,
+      "kind": "usage",
+      "last": {
+        "cacheWrite": 1,
+        "cached": null,
+        "input": 4,
+        "output": 2,
+        "reasoning": null
+      },
+      "model": "example",
+      "request": null,
+      "speed": "ultrafast",
+      "total": {
+        "cacheWrite": 1,
+        "cached": null,
+        "input": 4,
+        "output": 2,
+        "reasoning": null
+      },
+      "turn": "turn_one"
+    }
+  ],
+  "deepseek": [
+    {
+      "at": "2026-06-03T10:00:00.000Z",
+      "model": null,
+      "turn": null,
+      "kind": "session",
+      "body": "/orchard/api"
+    },
+    {
+      "at": "2026-06-03T10:00:00.100Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Count the mangoes."
+    },
+    {
+      "at": "2026-06-03T10:00:00.200Z",
+      "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "total": null,
+      "request": null,
+      "response": {
+        "message": "fruit-1",
+        "uncached": 100,
+        "cached": 400,
+        "cacheWrite": null,
+        "output": 20,
+        "reasoning": null
+      }
+    },
+    {
+      "at": "2026-06-03T10:00:00.300Z",
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "name": "read",
+      "call": "fruit",
+      "body": "{\"file\":\"fruit.txt\"}"
+    },
+    {
+      "at": "2026-06-03T10:00:00.400Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "call": "fruit",
+      "body": "42 mangoes\npassword=[redacted]"
+    },
+    {
+      "at": "2026-06-03T10:00:00.500Z",
+      "model": "swift",
+      "turn": null,
+      "kind": "assistant",
+      "body": "There are 42 mangoes."
+    },
+    {
+      "at": "2026-06-03T10:00:00.500Z",
+      "model": "swift",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "total": null,
+      "request": null,
+      "response": {
+        "message": "fruit-2",
+        "uncached": null,
+        "cached": null,
+        "cacheWrite": null,
+        "output": null,
+        "reasoning": null
+      }
+    }
+  ],
+  "grok-build": [
+    {
+      "at": "2026-06-03T10:00:00.000Z",
+      "body": "/orchard",
+      "kind": "session",
+      "model": null,
+      "sourceTitle": "Lemon harvest",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:01:00.000Z",
+      "kind": "usage",
+      "model": "grok-4.7",
+      "turn": null,
+      "request": null,
+      "last": null,
+      "total": null,
+      "response": {
+        "message": "run-1",
+        "uncached": 100,
+        "cached": 80,
+        "cacheWrite": 0,
+        "output": 20,
+        "reasoning": 7
+      }
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Count the lemons."
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "gap"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "call": "grok:1",
+      "name": "read",
+      "body": "{\"file\":\"lemons.txt\"}"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "call": "grok:2",
+      "name": "write",
+      "body": "{\"password\":\"[redacted]\"}"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "assistant",
+      "body": "There are 17 lemons."
+    }
+  ]
+}

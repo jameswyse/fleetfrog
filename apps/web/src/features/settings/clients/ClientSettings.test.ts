@@ -1,0 +1,141 @@
+import { Effect, Layer } from "effect";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { snapshot, testSessionHub } from "../../sessions/testSessions.ts";
+import { ClientSettings } from "./ClientSettings.ts";
+
+const browserPage = Effect.acquireRelease(
+  Effect.sync(() =>
+    Object.assign(globalThis, { window: { location: { origin: "https://hub.example.test" } } }),
+  ),
+  () => Effect.sync(() => Reflect.deleteProperty(globalThis, "window")),
+);
+
+const grant = (id: string, label: string) => ({
+  id,
+  label,
+  revision: 1,
+  access: "read" as const,
+  projects: "all" as const,
+  historyRead: false,
+  signedIn: { through: "client.example.test", at: "2026-12-01T00:00:00.000Z" },
+});
+
+test(
+  "returning to an open Clients page shows a client allowed in another tab, and keeps the list meanwhile",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, hold, layer } = yield* testSessionHub;
+      grants.push(grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"));
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      const listed = () =>
+        play.root.all(HtmlLocator.role("heading", { level: 3 })).map(Locator.textOf);
+
+      yield* TestHost.settle;
+      assert.deepEqual(listed(), ["Workshop"]);
+
+      yield* TestHost.setVisible(false);
+      grants.push(grant("fd30f838-f7af-4a57-a558-d567d9bd73bc", "Orchard notebook"));
+      const { release } = yield* hold("ListGrants");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert.deepEqual(listed(), ["Workshop"]);
+      assert.equal(play.root.query(Locator.text("Loading clients…")), undefined);
+
+      yield* release;
+      yield* TestHost.settle;
+      assert.deepEqual(listed(), ["Workshop", "Orchard notebook"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a client limited to a project names it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, layer } = yield* testSessionHub;
+      const [project] = snapshot.projects;
+      assert(project);
+      grants.push({
+        ...grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"),
+        projects: [project.projectId],
+      });
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text(`Can read ${project.name}`)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a client's projects are counted when their names can't load",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, interruptOnly, layer } = yield* testSessionHub;
+      yield* interruptOnly("ReadProjects");
+      const [first, second] = snapshot.projects;
+      assert(first && second);
+      grants.push({
+        ...grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"),
+        projects: [first.projectId, second.projectId],
+      });
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("Couldn’t load project names.")));
+      assert(play.root.query(Locator.text("Can read 2 projects")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a token whose creation wasn't confirmed can be found by the ID in the notice",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, interruptOnly, layer } = yield* testSessionHub;
+      yield* interruptOnly("IssueGrant");
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
+      yield* play.type(HtmlLocator.role("textbox", { name: "Client name" }), "Office");
+      yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
+      yield* TestHost.settle;
+
+      const notice = Locator.and(HtmlLocator.role("status"), Locator.text("didn’t confirm"));
+      const [id] = /[\da-f-]{36}/.exec(Locator.textOf(play.root.get(notice))) ?? [];
+      assert(id);
+
+      const listedId = Locator.and(Locator.tag("code"), Locator.text(id));
+      assert.equal(play.root.query(listedId), undefined);
+
+      yield* TestHost.setVisible(false);
+      grants.push({ ...grant(id, "Office"), signedIn: null });
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert(play.root.query(listedId));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

@@ -13,31 +13,39 @@ RUN chmod -R u=rwX,go=rX .
 # .dockerignore leaves out the projects the image doesn't build, and a frozen install of the whole
 # workspace fails on their missing directories, so install only the hub and its dashboard.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter @fleetfrog/hub... --filter @fleetfrog/web...
+    pnpm install --frozen-lockfile --filter @fleetfrog/hub... --filter @fleetfrog/web... \
+    && cp --remove-destination "$(readlink -f node_modules/.bin/node)" node_modules/.bin/node
 RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm --filter @fleetfrog/hub deploy --prod --legacy /deploy
-# The runtime stage needs Node.js but not pnpm, so it takes the binary pnpm installed.
-RUN cp "$(readlink -f node_modules/.bin/node)" /deploy/node
 
 FROM debian:13-slim
 WORKDIR /app
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libatomic1 \
+ADD --chmod=644 --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 \
+    https://www.postgresql.org/media/keys/ACCC4CF8.asc /etc/apt/keyrings/postgresql.asc
+RUN echo "deb [signed-by=/etc/apt/keyrings/postgresql.asc] http://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
+        > /etc/apt/sources.list.d/postgresql.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 postgresql-client-18 \
     && rm -rf /var/lib/apt/lists/*
 # Match the uid and gid of the official Node.js image's user, which owns existing data volumes.
 RUN groupadd --gid 1000 node \
     && useradd --uid 1000 --gid node --create-home --shell /usr/sbin/nologin node \
     && mkdir /data \
-    && chown node:node /data
-COPY --from=build /deploy/node /usr/local/bin/node
+    && chown node:node /data \
+    && ln -s /app/dist/command.mjs /usr/local/bin/fleetfrog-hub
+# The runtime stage needs Node.js but not pnpm, so it takes the binary pnpm installed.
+COPY --from=build /repo/node_modules/.bin/node /usr/local/bin/node
 COPY --from=build /deploy/node_modules ./node_modules
 COPY --from=build /repo/apps/hub/dist ./dist
 COPY --from=build /repo/apps/web/dist ./web
 ENV NODE_ENV=production \
     FLEETFROG_DATA_DIR=/data \
-    FLEETFROG_WEB_ROOT=/app/web
+    FLEETFROG_WEB_ROOT=/app/web \
+    UV_THREADPOOL_SIZE=16
 USER node
 VOLUME /data
 EXPOSE 7420 7421
+HEALTHCHECK --start-period=1h --start-interval=1s --interval=30s --timeout=10s \
+    CMD ["/usr/local/bin/node", "-e", "fetch(`http://127.0.0.1:${process.env.FLEETFROG_DASHBOARD_PORT ?? 7420}/health`).then(({ ok }) => process.exit(ok ? 0 : 1), () => process.exit(1))"]
 CMD ["/usr/local/bin/node", "dist/main.mjs"]

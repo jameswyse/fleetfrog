@@ -1,0 +1,490 @@
+import { Schema } from "effect";
+
+import { Amount, Count } from "./count.ts";
+import { MachineId } from "./machine.ts";
+import { isStorableText } from "./storableText.ts";
+
+export const HistoryTool = Schema.Literals(["codex", "claude-code", "deepseek", "grok-build"]);
+export type HistoryTool = typeof HistoryTool.Type;
+
+export const CollectionCounts = Schema.Struct({
+  tool: HistoryTool,
+  found: Count,
+  collected: Count,
+});
+export type CollectionCounts = typeof CollectionCounts.Type;
+
+const uuid = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
+export const SessionId = uuid.pipe(Schema.brand("HistorySessionId"));
+export const NativeSessionId = uuid.pipe(Schema.brand("NativeSessionId"));
+
+const identifier = Schema.NonEmptyString.check(
+  Schema.isMaxLength(256),
+  Schema.isPattern(/^[a-zA-Z0-9_.:/-]+$/, {
+    expected: "a name made of letters, numbers and any of _ . : / -",
+  }),
+);
+
+export const SubagentId = identifier.pipe(Schema.brand("SubagentId"));
+
+export const Speed = Schema.Literals(["standard", "fast", "ultrafast"]);
+export type Speed = typeof Speed.Type;
+
+const text = Schema.String.check(isStorableText);
+
+const Counts = Schema.Struct({
+  input: Count,
+  output: Count,
+  cached: Schema.NullOr(Count),
+  reasoning: Schema.NullOr(Count),
+  cacheWrite: Schema.optionalKey(Schema.NullOr(Count)),
+});
+export type Counts = typeof Counts.Type;
+
+const common = {
+  at: Schema.NullOr(text.check(Schema.isMaxLength(64))),
+  model: Schema.NullOr(identifier),
+  turn: Schema.NullOr(identifier),
+};
+
+const ResponseCounts = Schema.Struct({
+  message: Schema.NullOr(identifier),
+  uncached: Schema.NullOr(Count),
+  cached: Schema.NullOr(Count),
+  cacheWrite: Schema.NullOr(Count),
+  cacheWriteHour: Schema.optionalKey(Schema.NullOr(Count)),
+  output: Schema.NullOr(Count),
+  reasoning: Schema.NullOr(Count),
+  advisor: Schema.optionalKey(Count),
+});
+
+export const Usage = Schema.Struct({
+  ...common,
+  kind: Schema.Literal("usage"),
+  request: Schema.NullOr(identifier),
+  speed: Schema.optionalKey(Schema.NullOr(Speed)),
+  claude: Schema.optionalKey(ResponseCounts),
+  response: Schema.optionalKey(ResponseCounts),
+  last: Schema.NullOr(Counts),
+  total: Schema.NullOr(Counts),
+});
+export type Usage = typeof Usage.Type;
+
+export const ToolCall = Schema.Struct({
+  ...common,
+  kind: Schema.Literal("call"),
+  call: identifier,
+  name: identifier,
+  body: text,
+});
+
+export const Event = Schema.Union([
+  Schema.Struct({
+    ...common,
+    kind: Schema.Literal("session"),
+    sourceTitle: Schema.optionalKey(text),
+    body: text,
+  }),
+  Schema.Struct({
+    ...common,
+    kind: Schema.Literals(["context", "user", "assistant", "developer", "system"]),
+    body: text,
+  }),
+  ToolCall,
+  Schema.Struct({ ...common, kind: Schema.Literal("result"), call: identifier, body: text }),
+  Schema.Struct({ ...common, kind: Schema.Literals(["gap", "notice"]) }),
+  Usage,
+]);
+export type Event = typeof Event.Type;
+
+export const ProjectId = uuid;
+
+const fromPreviousPage = { expected: "the before value from the previous page" };
+
+const sessionCursor = Schema.String.check(
+  Schema.isPattern(
+    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+    fromPreviousPage,
+  ),
+);
+
+const matchCursor = Schema.String.check(
+  Schema.isPattern(
+    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
+    fromPreviousPage,
+  ),
+);
+
+const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
+const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
+
+export const minSearchLength = 3;
+
+const longEnough = Schema.String.check(
+  Schema.isMinCodePoints(minSearchLength, {
+    message: `Search text needs at least ${minSearchLength} characters`,
+  }),
+);
+
+export const isLongEnoughToSearch = Schema.is(longEnough);
+
+const phrase = longEnough.check(Schema.isMaxLength(4096), isStorableText);
+
+const instant = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
+  Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))),
+);
+
+const listed = {
+  from: Schema.optionalKey(instant),
+  to: Schema.optionalKey(instant),
+  text: Schema.optionalKey(phrase),
+};
+
+const chosen = <Item extends Schema.Top>(item: Item, most: number) =>
+  Schema.optionalKey(Schema.NonEmptyArray(item).check(Schema.isMaxLength(most)));
+
+export const historyPageSize = 50;
+
+const pageSize = Schema.optionalKey(
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: historyPageSize })),
+);
+
+export const windowSize = 8192;
+export const eventsPerWindow = 20;
+
+export const BodyWindow = Schema.Struct({
+  ordinal,
+  offset,
+});
+
+export const HistoryRead = {
+  Sessions: Schema.Struct({
+    ...listed,
+    projects: chosen(Schema.NullOr(ProjectId), 2000),
+    machines: chosen(MachineId, 256),
+    tools: chosen(HistoryTool, HistoryTool.literals.length),
+    startedBy: Schema.optionalKey(Schema.NullOr(SessionId)),
+    before: Schema.optionalKey(sessionCursor),
+    limit: pageSize,
+  }),
+  SessionCounts: Schema.Struct(listed),
+  RecentSessions: Schema.Struct({ project: ProjectId }),
+  Outline: Schema.Struct({ session: SessionId }),
+  Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
+  Event: Schema.Struct({ session: SessionId, ordinal, offset }),
+  PromptTotals: Schema.Struct({ session: SessionId }),
+  StartedTotals: Schema.Struct({ session: SessionId }),
+  PromptSteps: Schema.Struct({ session: SessionId, at: ordinal }),
+  Timeline: Schema.Struct({
+    session: SessionId,
+    order: Schema.Literals(["cost", "tokens", "duration", "time"]),
+    after: Schema.optionalKey(ordinal),
+    limit: pageSize,
+  }),
+  Search: Schema.Struct({
+    text: phrase,
+    project: Schema.optionalKey(ProjectId),
+    session: Schema.optionalKey(SessionId),
+    before: Schema.optionalKey(matchCursor),
+    limit: pageSize,
+  }),
+  SessionMatches: Schema.Struct({ session: SessionId, text: phrase }),
+  Session: Schema.Struct({
+    session: SessionId,
+    window: Schema.optionalKey(BodyWindow),
+    from: Schema.optionalKey(ordinal),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: eventsPerWindow })),
+    ),
+  }),
+};
+export type HistoryRead = {
+  [Name in keyof typeof HistoryRead]: (typeof HistoryRead)[Name]["Type"];
+};
+
+const title = Schema.NullOr(Schema.String);
+
+export const StartedBy = Schema.Struct({
+  kind: Schema.Literals(["subagent", "app"]),
+  session: Schema.NullOr(SessionId),
+  title,
+});
+export type StartedBy = typeof StartedBy.Type;
+
+const lineage = { title, startedBy: Schema.NullOr(StartedBy) };
+
+const latest = Schema.NullOr(SessionId);
+
+const Hit = Schema.Struct({
+  ...lineage,
+  latest,
+  tool: HistoryTool,
+  project: Schema.NullOr(ProjectId),
+  machine: Schema.String,
+  session: SessionId,
+  startedAt: common.at,
+  ordinal: Count,
+  kind: Schema.String,
+  offset: Count,
+  snippet: Schema.String,
+  incomplete: Schema.Boolean,
+});
+
+const Session = Schema.Struct({
+  tool: HistoryTool,
+  project: Schema.NullOr(ProjectId),
+  machine: Schema.String,
+  events: Count,
+  incomplete: Schema.Boolean,
+  ...lineage,
+  latest,
+  started: Count,
+});
+
+const about = {
+  startedAt: common.at,
+  activeAt: common.at,
+  folder: Schema.NullOr(Schema.String),
+  reply: Schema.NullOr(Schema.String),
+  subagent: Schema.NullOr(SubagentId),
+};
+
+export const SearchResults = Schema.Struct({
+  hits: Schema.Array(Hit),
+  before: Schema.NullOr(matchCursor),
+});
+
+export const SessionMatches = Schema.Array(Schema.Struct({ ordinal, offset }));
+
+export const SessionList = Schema.Struct({
+  sessions: Schema.Array(
+    Schema.Struct({
+      ...Session.fields,
+      ...about,
+      session: SessionId,
+      conversation: SessionId,
+      prompts: Count,
+      match: Schema.optionalKey(
+        Schema.Struct({ ordinal, kind: Schema.String, offset, snippet: Schema.String }),
+      ),
+    }),
+  ),
+  before: Schema.NullOr(sessionCursor),
+});
+export type ListedSession = (typeof SessionList.Type.sessions)[number];
+
+export const SessionCounts = Schema.NullOr(
+  Schema.Array(
+    Schema.Struct({
+      project: Session.fields.project,
+      machine: Schema.String,
+      tool: HistoryTool,
+      sessions: Count,
+      startedAt: Schema.NullOr(Schema.String),
+      activeAt: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+export type SessionCounts = typeof SessionCounts.Type;
+
+export const ExecutorCallId = Schema.String.check(
+  Schema.isPattern(/^call_[0-9a-hjkmnp-tv-z]{14}$/u),
+).pipe(Schema.brand("ExecutorCallId"));
+
+export const TokenCounts = Schema.Struct({
+  input: Amount,
+  cacheRead: Amount,
+  cacheWrite: Amount,
+  output: Amount,
+  reasoning: Schema.NullOr(Amount),
+});
+export type TokenCounts = typeof TokenCounts.Type;
+
+export const SessionPage = Schema.Struct({
+  session: Schema.Struct({
+    ...Session.fields,
+    matchedProject: Schema.NullOr(ProjectId),
+    requiredProjects: Schema.Array(ProjectId),
+    nativeSession: NativeSessionId,
+  }),
+  events: Schema.Array(
+    Schema.Struct({
+      ordinal: Count,
+      event: Event,
+      length: Schema.optionalKey(Count),
+      executorCalls: Schema.optionalKey(Schema.NonEmptyArray(ExecutorCallId)),
+      counterpart: Schema.optionalKey(
+        Schema.Union([ordinal, Schema.Literals(["missing", "ambiguous"])]),
+      ),
+    }),
+  ),
+  usage: Schema.optionalKey(
+    Schema.Union([
+      Schema.Struct({ ...TokenCounts.fields, reported: Schema.Literal(true), unresolved: Count }),
+      Schema.Struct({ reported: Schema.Literal(false), unresolved: Count }),
+    ]),
+  ),
+  from: Schema.NullOr(ordinal),
+});
+
+export const SessionCost = Schema.Struct({ known: Amount, complete: Schema.Boolean });
+export type SessionCost = typeof SessionCost.Type;
+
+export const SessionOutline = Schema.Struct({
+  session: Schema.Struct({
+    ...SessionPage.fields.session.fields,
+    ...about,
+    repository: Schema.NullOr(Schema.String),
+  }),
+  tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
+  cost: Schema.NullOr(SessionCost),
+  prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
+  subagents: Count,
+  otherCopies: Count,
+  earlierCopies: Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      activeAt: common.at,
+      prompts: Count,
+      onlyHere: Schema.Array(Schema.Struct({ ordinal, text: Schema.NullOr(Schema.String) })),
+    }),
+  ),
+  eventsWithSubagents: Count,
+  counted: Schema.Boolean,
+});
+export type SessionOutline = typeof SessionOutline.Type;
+
+export const ConversationEntry = Schema.Union([
+  Schema.Struct({
+    ordinal,
+    kind: Schema.Literals(["user", "assistant"]),
+    at: common.at,
+    model: common.model,
+    text: Schema.String,
+    length: Count,
+  }),
+  Schema.Struct({
+    ordinal,
+    kind: Schema.Literal("call"),
+    name: identifier,
+    summary: Schema.String,
+    result: Schema.NullOr(ordinal),
+  }),
+  Schema.Struct({ ordinal, kind: Schema.Literals(["setup", "result"]) }),
+]);
+export type ConversationEntry = typeof ConversationEntry.Type;
+
+export const ConversationPage = Schema.Struct({
+  entries: Schema.Array(ConversationEntry),
+  next: Schema.NullOr(ordinal),
+});
+
+export const EventBody = Schema.Struct({
+  kind: Schema.String,
+  body: Schema.String,
+  length: Count,
+  executorCalls: Schema.optionalKey(Schema.NonEmptyArray(ExecutorCallId)),
+});
+export type EventBody = typeof EventBody.Type;
+
+export const PromptTotals = Schema.Array(
+  Schema.Struct({
+    ordinal,
+    startedAt: common.at,
+    duration: Schema.NullOr(Count),
+    ownDuration: Schema.NullOr(Count),
+    cost: Schema.NullOr(SessionCost),
+  }),
+);
+export type PromptTotals = typeof PromptTotals.Type;
+
+export const StartedTotals = Schema.Array(
+  Schema.Struct({
+    session: SessionId,
+    kind: StartedBy.fields.kind,
+    title,
+    tool: HistoryTool,
+    machine: Schema.String,
+    startedAt: common.at,
+    activeAt: common.at,
+    started: Count,
+    cost: Schema.NullOr(SessionCost),
+  }),
+);
+export type StartedTotals = typeof StartedTotals.Type;
+
+const spent = {
+  tokens: Schema.NullOr(TokenCounts),
+  cost: Schema.NullOr(Amount),
+  complete: Schema.Boolean,
+};
+
+export const SessionTimeline = Schema.Struct({
+  total: Schema.Struct({ prompts: Count, ...spent }),
+  prompts: Schema.Array(
+    Schema.Struct({
+      ordinal,
+      startedAt: common.at,
+      duration: Schema.NullOr(Count),
+      ...spent,
+      startedCount: Count,
+      started: Schema.Array(
+        Schema.Struct({
+          session: SessionId,
+          kind: StartedBy.fields.kind,
+          startedAt: common.at,
+          ...spent,
+        }),
+      ),
+    }),
+  ),
+  after: Schema.NullOr(ordinal),
+  earlierCopies: Schema.Array(SessionId),
+});
+export type SessionTimeline = typeof SessionTimeline.Type;
+
+const span = {
+  start: Schema.NullOr(Count),
+  end: Schema.NullOr(Count),
+};
+
+export const ReplyStep = Schema.Struct({
+  ...span,
+  kind: Schema.Literal("reply"),
+  ordinal,
+  texts: Schema.Array(ordinal),
+  excerpt: Schema.NullOr(Schema.String),
+  model: common.model,
+  tokens: Schema.NullOr(Schema.Struct({ input: Count, cached: Count, output: Count })),
+  cost: Schema.NullOr(Schema.Union([SessionCost, Schema.Literal("elsewhere")])),
+});
+export type ReplyStep = typeof ReplyStep.Type;
+
+export const ToolStep = Schema.Struct({
+  ...span,
+  kind: Schema.Literal("tool"),
+  ordinal,
+  result: Schema.NullOr(ordinal),
+  name: identifier,
+  summary: Schema.String,
+  failure: Schema.NullOr(Schema.Struct({ exitCode: Schema.NullOr(Schema.Int) })),
+});
+export type ToolStep = typeof ToolStep.Type;
+
+export const TimelineRun = Schema.Struct({
+  ...span,
+  session: SessionId,
+  ordinal,
+  parent: Schema.NullOr(Count),
+  title,
+  cost: Schema.NullOr(SessionCost),
+  steps: Schema.Array(Schema.Union([ReplyStep, ToolStep])),
+});
+export type TimelineRun = typeof TimelineRun.Type;
+
+export const PromptSteps = Schema.Struct({
+  startedAt: common.at,
+  runs: Schema.NonEmptyArray(TimelineRun),
+});
+export type PromptSteps = typeof PromptSteps.Type;

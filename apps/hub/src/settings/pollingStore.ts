@@ -1,49 +1,30 @@
-import { Context, Effect, Layer, Schema, SubscriptionRef } from "effect";
-import { SqlClient } from "effect/sql";
+import { Context, Layer, Struct } from "effect";
 
-import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
+import {
+  defaultPollingSettings,
+  PollingSettings,
+  type PollingPatch,
+} from "@fleetfrog/protocol/domain/polling";
 
 import { JsonColumn } from "../persistence/database.ts";
-
-const PollingJson = JsonColumn(PollingSettings);
-const encodePolling = Schema.encodeSync(PollingJson);
-
-const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ polling_json: PollingJson })),
-);
+import { storedSettings, type StoredSettings } from "./storedSettings.ts";
 
 export class PollingStore extends Context.Service<
   PollingStore,
-  {
-    readonly settings: SubscriptionRef.SubscriptionRef<PollingSettings>;
-    readonly update: (polling: PollingSettings) => Effect.Effect<void>;
-  }
+  StoredSettings<PollingSettings, PollingPatch>
 >()("fleetfrog/PollingStore") {
   static readonly layer = Layer.effect(this)(
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
+    storedSettings(
+      "polling_json",
+      JsonColumn(PollingSettings),
+      defaultPollingSettings,
+      (current, patch: PollingPatch) => {
+        const changed = Struct.keys(patch).filter((key) => patch[key] !== current[key]);
 
-      const [stored] = yield* sql`select polling_json from settings where id = 1`.pipe(
-        Effect.flatMap(decodeRows),
-        Effect.orDie,
-      );
-
-      const settings = yield* SubscriptionRef.make(stored?.polling_json ?? defaultPollingSettings);
-
-      return {
-        settings,
-        update: Effect.fn("PollingStore.update")(
-          (polling) =>
-            SubscriptionRef.updateEffect(settings, () =>
-              sql`insert into settings ${sql.insert({ id: 1, polling_json: encodePolling(polling) })}
-              on conflict (id) do update set polling_json = excluded.polling_json`.pipe(
-                Effect.orDie,
-                Effect.as(polling),
-              ),
-            ),
-          Effect.uninterruptible,
-        ),
-      };
-    }),
+        return changed.length === 0
+          ? null
+          : { next: { ...current, ...patch }, applied: Struct.pick(patch, changed) };
+      },
+    ),
   );
 }

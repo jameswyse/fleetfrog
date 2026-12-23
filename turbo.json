@@ -3,6 +3,7 @@
   "agentGuidance": false,
   "cacheMaxAge": "14d",
   "cacheMaxSize": "2147483648B",
+  "concurrency": "4",
   "futureFlags": {
     "errorsOnlyShowHash": true
   },
@@ -10,7 +11,7 @@
   "noUpdateNotifier": true,
   "tasks": {
     "build": {
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
@@ -34,13 +35,8 @@
       "outputLogs": "errors-only",
       "outputs": []
     },
-    "typegen": {
-      "inputs": ["$TURBO_DEFAULT$", "!**/*.test.{ts,tsx}"],
-      "outputLogs": "errors-only",
-      "outputs": ["src/routeTree.gen.ts"]
-    },
     "lint": {
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/oxlint.config.ts",
@@ -52,12 +48,20 @@
     },
     "lint:fix": {
       "cache": false,
-      "dependsOn": ["format", "typegen"],
+      "dependsOn": ["format"],
       "outputLogs": "errors-only"
     },
     "test:unit": {
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
+        "$TURBO_ROOT$/packages/protocol/package.json",
+        "$TURBO_ROOT$/packages/protocol/src/agent/testWireMessages.ts",
+        "$TURBO_ROOT$/packages/protocol/src/domain/history.recorded.json",
+        "$TURBO_ROOT$/packages/protocol/src/domain/repositoryIdentity.examples.json",
+        "$TURBO_ROOT$/tools/database/localDockerArgs.ts",
+        "$TURBO_ROOT$/tools/database/startPostgres.ts",
+        "$TURBO_ROOT$/tools/database/withPostgres.ts",
+        "$TURBO_ROOT$/tools/e2e/**",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json"
@@ -67,7 +71,7 @@
       "passThroughEnv": ["CI", "GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "GITHUB_WORKSPACE"]
     },
     "typecheck": {
-      "dependsOn": ["^transit", "typegen"],
+      "dependsOn": ["^transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
@@ -91,10 +95,10 @@
         "$TURBO_ROOT$/docs/**",
         "$TURBO_ROOT$/tools/**",
         "$TURBO_ROOT$/scripts/**",
-        "$TURBO_ROOT$/compose*.yaml",
         "$TURBO_ROOT$/.github/**",
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/pnpm-workspace.yaml",
+        "$TURBO_ROOT$/compose.yaml",
         "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/tsconfig.json",
         "$TURBO_ROOT$/tsconfig.base.json",
@@ -103,7 +107,7 @@
         "$TURBO_ROOT$/oxfmt.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/.vscode/**",
-        "$TURBO_ROOT$/tests/e2e/**",
+        "$TURBO_ROOT$/tests/**",
         "$TURBO_ROOT$/e2e.config.ts",
         "$TURBO_ROOT$/package.json"
       ],
@@ -124,7 +128,7 @@
         "$TURBO_ROOT$/tsconfig.node.json",
         "$TURBO_ROOT$/oxfmt.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
-        "$TURBO_ROOT$/tests/e2e/**",
+        "$TURBO_ROOT$/tests/**",
         "$TURBO_ROOT$/e2e.config.ts",
         "$TURBO_ROOT$/package.json"
       ],
@@ -137,7 +141,7 @@
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json",
         "$TURBO_ROOT$/tsconfig.tooling.json",
-        "$TURBO_ROOT$/tests/e2e/**",
+        "$TURBO_ROOT$/tests/**",
         "$TURBO_ROOT$/e2e.config.ts",
         "$TURBO_ROOT$/package.json"
       ],

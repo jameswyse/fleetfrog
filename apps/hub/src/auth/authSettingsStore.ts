@@ -1,66 +1,120 @@
 import { Context, Effect, Layer, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { defaultPollingSettings, PollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { AuthSettings, defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
 
 import { HubConfig } from "../hubConfig.ts";
+import { InvalidHubSetup } from "../invalidHubSetup.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { AuthSettingsView, SignInSwitches } from "@fleetfrog/protocol/domain/user";
 
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 const AuthJson = JsonColumn(AuthSettings);
 const encodeAuth = Schema.encodeSync(AuthJson);
-const encodePolling = Schema.encodeSync(JsonColumn(PollingSettings));
 
 const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ auth_json: Schema.NullOr(AuthJson) })),
+);
+
+const decodePrivate = Schema.decodeUnknownEffect(
+  Schema.NonEmptyArray(Schema.Struct({ private: Schema.Boolean })),
 );
 
 export class AuthSettingsStore extends Context.Service<
   AuthSettingsStore,
   {
     readonly settings: SubscriptionRef.SubscriptionRef<AuthSettings>;
-    readonly methods: Effect.Effect<SignInSwitches>;
+    readonly current: Effect.Effect<AuthSettings, StorageError>;
+    readonly methods: Effect.Effect<SignInSwitches, StorageError>;
     readonly overridden: boolean;
+    readonly modifyEffect: <A, R, E = never>(
+      change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
+    ) => Effect.Effect<A, E | StorageError, R>;
     readonly modify: <A>(
       change: (current: AuthSettings) => readonly [A, AuthSettings],
-    ) => Effect.Effect<A>;
-    readonly update: (change: (current: AuthSettings) => AuthSettings) => Effect.Effect<void>;
+    ) => Effect.Effect<A, StorageError>;
+    readonly update: (
+      change: (current: AuthSettings) => AuthSettings,
+    ) => Effect.Effect<void, StorageError>;
     readonly watch: Stream.Stream<Omit<AuthSettingsView, "icon">>;
   }
 >()("fleetfrog/AuthSettingsStore") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      const { authModeOverride, dashboardSocket } = yield* HubConfig;
+      const { authModeOverride, dashboardSocket, projects } = yield* HubConfig;
 
-      const [stored] = yield* sql`select auth_json from settings where id = 1`.pipe(
+      const current = sql`select auth_json from settings where id = 1`.pipe(
         Effect.flatMap(decodeRows),
-        Effect.orDie,
+        Effect.map(([stored]) => stored?.auth_json ?? defaultAuthSettings),
       );
 
-      const settings = yield* SubscriptionRef.make(stored?.auth_json ?? defaultAuthSettings);
+      const settings = yield* SubscriptionRef.make(yield* current);
+
+      const [installation] = yield* sql`select storage from project_installation`.pipe(
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ storage: Schema.String }))),
+        ),
+      );
+
+      const holdsPrivateData = sql`select exists (select from project_installation)
+          or exists (select from history_sessions)
+          or exists (select from machines where limits_json <> '[]') as private`.pipe(
+        Effect.flatMap(decodePrivate),
+        Effect.map(([row]) => row.private),
+      );
+
+      if (authModeOverride !== null && (yield* holdsPrivateData)) {
+        return yield* new InvalidHubSetup({
+          message:
+            "This hub has held private projects or sessions, so it can't run with sign-in off. Remove FLEETFROG_AUTH_MODE from its environment and deploy it again. If you can't sign in after that, run fleetfrog-hub set-up-code in the hub's container to get a code that sets a new password.",
+        });
+      }
+
+      if (installation !== undefined && installation.storage !== projects) {
+        return yield* new InvalidHubSetup({
+          message:
+            "This database comes from a development hub that kept projects in memory. Start the hub with a new database.",
+        });
+      }
 
       const save = (auth: AuthSettings) =>
         sql`insert into settings ${sql.insert({
           id: 1,
-          polling_json: encodePolling(defaultPollingSettings),
           auth_json: encodeAuth(auth),
-        })} on conflict (id) do update set auth_json = excluded.auth_json`.pipe(Effect.orDie);
+        })} on conflict (id) do update set auth_json = excluded.auth_json`;
+
+      const modifyEffect = Effect.fn("AuthSettingsStore.modifyEffect")(
+        <A, R, E>(
+          change: (current: AuthSettings) => Effect.Effect<readonly [A, AuthSettings], E, R>,
+        ) =>
+          SubscriptionRef.modifySomeEffect(settings, () =>
+            Effect.gen(function* () {
+              yield* sql`lock table settings, users in share row exclusive mode`;
+              const latest = yield* current;
+              const [result, next] = yield* change(latest);
+
+              if (next === latest) {
+                return [result, Option.none()] as const;
+              }
+
+              yield* save(next);
+
+              return [result, Option.some(next)] as const;
+            }).pipe(sql.withTransaction),
+          ).pipe(Effect.uninterruptible),
+      );
 
       const modify = <A>(change: (current: AuthSettings) => readonly [A, AuthSettings]) =>
-        SubscriptionRef.modifySomeEffect(settings, (current) => {
-          const [result, next] = change(current);
-
-          return next === current
-            ? Effect.succeed([result, Option.none()] as const)
-            : save(next).pipe(Effect.as([result, Option.some(next)] as const));
-        }).pipe(Effect.uninterruptible, Effect.withSpan("AuthSettingsStore.modify"));
+        modifyEffect((latest) => Effect.succeed(change(latest)));
 
       return {
+        modifyEffect,
         settings,
-        methods: SubscriptionRef.get(settings).pipe(
+        current,
+        methods: current.pipe(
           Effect.map(({ passwords, provider, tailscale }) =>
             authModeOverride === null
               ? { passwords, provider, tailscale }
@@ -70,7 +124,7 @@ export class AuthSettingsStore extends Context.Service<
         overridden: authModeOverride !== null,
         modify,
         update: Effect.fn("AuthSettingsStore.update")((change) =>
-          modify((current) => [undefined, change(current)]),
+          modify((latest) => [undefined, change(latest)]),
         ),
         watch: SubscriptionRef.changes(settings).pipe(
           Stream.map(({ passwords, provider, tailscale, gravatar, oidc }) => ({
@@ -78,7 +132,6 @@ export class AuthSettingsStore extends Context.Service<
             provider,
             tailscale,
             tailscaleAvailable: dashboardSocket !== null,
-            overridden: authModeOverride !== null,
             gravatar,
             oidc: oidc === null ? null : Struct.omit(oidc, ["clientSecret"]),
           })),

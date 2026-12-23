@@ -1,0 +1,291 @@
+import { DateTime, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { AppRoute } from "#/app/routes.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
+import { formatDuration } from "#/ui/formatDuration.ts";
+import { isPlainClick } from "#/ui/plainClick.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
+import {
+  ActivityFilter,
+  activityRetentionDays,
+  BatchId,
+  type ActionBatch,
+  type ActivityEntry,
+} from "@fleetfrog/protocol/domain/activity";
+
+import { describeBatch } from "../../actions/actionCopy.ts";
+import { chosenFilters, isFiltered, noFilters } from "./auditLogFilter.ts";
+import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
+import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
+import { LiveActivity } from "./liveActivity.ts";
+import { RunCountChips } from "./RunCountChips.ts";
+
+const cellClass = "px-4 py-3 align-top @max-4xl:px-3";
+const actionClass = `${cellClass} text-start wrap-anywhere`;
+const hiddenWhenNarrow = "@max-4xl:hidden";
+const timeClass = `${cellClass} text-ink-muted whitespace-nowrap`;
+
+const Message = UiSchema.TaggedEnum({
+  OpenedBatch: { id: BatchId },
+  RequestedOlder: {},
+  ClearedFilters: {},
+});
+type Message = typeof Message.Type;
+
+function batchRow(
+  h: Html.H<Message>,
+  batch: ActionBatch,
+  route: Extract<AppRoute, { _tag: "AuditLog" }>,
+) {
+  const open = route.search.batch === batch.id;
+
+  return h.tr
+    .key(batch.id)
+    .class(`relative cursor-pointer hover:bg-surface-raised ${open ? "bg-surface-raised" : ""}`)
+    .children(
+      h.td
+        .class(timeClass)
+        .children(RelativeTime(h, { key: batch.id, props: { at: batch.requestedAt } })),
+      h.th
+        .attr("scope", "row")
+        .class(`${actionClass} font-medium`)
+        .children(
+          h.a
+            .attr("href", AppRoute.AuditLog.href({ search: { ...route.search, batch: batch.id } }))
+            .on(
+              "click",
+              (event) => (isPlainClick(event) ? Message.OpenedBatch({ id: batch.id }) : undefined),
+              {
+                preventDefault: true,
+              },
+            )
+            .class("underline-offset-2 after:absolute after:inset-0 hover:underline")
+            .children(describeBatch(batch)),
+          batch.requestedBy !== null &&
+            h.span
+              .class("block text-sm font-normal text-ink-muted")
+              .children(`by ${batch.requestedBy.name}`),
+          h.div.class("mt-1.5 font-normal @4xl:hidden").children(RunCountChips(h, batch.counts)),
+        ),
+      h.td
+        .class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`)
+        .children(batch.machineNames.join(", ")),
+      h.td.class(`${cellClass} ${hiddenWhenNarrow}`).children(RunCountChips(h, batch.counts)),
+      h.td
+        .class(
+          `${cellClass} text-end whitespace-nowrap text-ink-muted tabular-nums ${hiddenWhenNarrow}`,
+        )
+        .children(
+          batch.finishedAt === null
+            ? h.span
+                .class("inline-flex items-center gap-1.5 text-sync")
+                .children(Spinner(h), "Running")
+            : formatDuration(
+                DateTime.toEpochMillis(batch.finishedAt) -
+                  DateTime.toEpochMillis(batch.requestedAt),
+              ),
+        ),
+    );
+}
+
+function eventRow<M>(
+  h: Html.H<M>,
+  entry: Extract<ActivityEntry, { _tag: "Event" }>,
+  index: number,
+) {
+  const actor = describeActor(entry);
+  const key = `${entry.event._tag}:${entry.at.epochMilliseconds}:${index}`;
+
+  return h.tr.key(key).children(
+    h.td.class(timeClass).children(RelativeTime(h, { key, props: { at: entry.at } })),
+    h.th
+      .attr("scope", "row")
+      .class(`${actionClass} font-normal`)
+      .children(
+        describeEvent(entry),
+        actor !== null && h.span.class("block text-sm text-ink-muted").children(`by ${actor}`),
+      ),
+    h.td
+      .class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`)
+      .children(eventMachine(entry.event)),
+    h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
+    h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
+  );
+}
+
+const linkClass = "text-sm text-accent-text underline-offset-2 hover:underline";
+
+function olderHref(
+  route: Extract<AppRoute, { _tag: "AuditLog" }>,
+  entries: ReadonlyArray<ActivityEntry>,
+) {
+  const oldest = entries.at(-1);
+
+  return AppRoute.AuditLog.href({
+    search: {
+      ...route.search,
+      ...(oldest && {
+        before: oldest._tag === "Batch" ? oldest.batch.requestedAt : oldest.at,
+      }),
+    },
+  });
+}
+
+export const AuditLogPage = Html.component({
+  name: "AuditLogPage",
+  props: Schema.Struct({ route: AppRoute.subset(["AuditLog"]) }),
+  model: Schema.Int,
+  message: Message,
+  queries: {
+    fleet: fleetQuery,
+    page: {
+      query: LiveActivity,
+      dropPrevious: true,
+      args: ({ props, model }) => {
+        const { before } = props.route.search;
+        const filter = chosenFilters(props.route.search);
+
+        return Schema.is(ActivityFilter)(filter)
+          ? { filter, limit: model, ...(before && { before }) }
+          : undefined;
+      },
+    },
+  },
+})
+  .make({
+    init: () => activityPageSize,
+    update: {
+      OpenedBatch: ($, { id }) => $.run(showBatch($.props.route, id)),
+      RequestedOlder: ($) => Math.min($.model + activityPageSize, activityLimit),
+      ClearedFilters: ($) =>
+        $.run(Router.patchSearch(AppRoute, $.props.route, noFilters).pipe(Command.asNoop)),
+    },
+    view: (h, limit) => {
+      const { route } = h.props;
+      const { before, ...newest } = route.search;
+      const filtered = isFiltered(route.search) || before !== undefined;
+      const { page } = h.queries;
+      const state = AsyncResult.isSuccess(page) ? page.value : null;
+      const oversized = AsyncResult.isInitial(page) && !page.waiting;
+
+      const clearFilters = Button(h, {
+        className: "mt-4",
+        onPress: Message.ClearedFilters(),
+      }).children("Clear filters");
+
+      const heading = (text: string, className = "text-start") =>
+        h.th
+          .attr("scope", "col")
+          .class(`px-4 py-2.5 font-medium @max-4xl:px-3 ${className}`)
+          .children(text);
+
+      return SidebarPage(h, {
+        title: "Audit log",
+        action: h.p
+          .class("text-sm text-ink-muted")
+          .children(`Kept for ${activityRetentionDays} days, newest first`),
+        content: [
+          before !== undefined &&
+            h.p.class("mb-3 text-sm text-ink-muted").children(
+              `Entries up to ${dateAndTime.format(DateTime.toEpochMillis(before))}. `,
+              h.a
+                .attr("href", AppRoute.AuditLog.href({ search: newest }))
+                .class(linkClass)
+                .children("Show the newest entries"),
+            ),
+          oversized &&
+            h.div
+              .class("py-12 text-center text-sm")
+              .children(
+                h.p
+                  .attr("role", "alert")
+                  .class("text-danger")
+                  .children("Too many filters selected. Choose fewer items or clear the filters."),
+                clearFilters,
+              ),
+          state === null && !oversized && waitingForHub(h, h.queries.fleet, "settings"),
+          state?._tag === "Failed" &&
+            h.p
+              .attr("role", "alert")
+              .class("py-12 text-center text-sm text-danger")
+              .children(state.message),
+          state?._tag === "Ready" &&
+            state.value.entries.length === 0 &&
+            h.div
+              .class("rounded-xl border border-dashed border-line px-5 py-12 text-center text-sm")
+              .children(
+                h.p
+                  .class("font-medium")
+                  .children(filtered ? "Nothing matches these filters" : "Nothing recorded yet"),
+                filtered
+                  ? clearFilters
+                  : h.p
+                      .class("mt-1 text-ink-muted")
+                      .children(
+                        "Git actions and changes to machines, projects, the Library and settings appear here.",
+                      ),
+              ),
+          state?._tag === "Ready" &&
+            state.value.entries.length > 0 &&
+            h.div
+              .class("@container")
+              .children(
+                h.div
+                  .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
+                  .children(
+                    h.table
+                      .class("w-full text-sm @4xl:table-fixed")
+                      .children(
+                        h.caption
+                          .class("sr-only")
+                          .children(
+                            "Audit log, newest first. Open a Git action to see each of its runs.",
+                          ),
+                        h.thead
+                          .class("border-b border-line text-xs text-ink-muted")
+                          .children(
+                            h.tr.children(
+                              heading("When", "text-start @4xl:w-40"),
+                              heading("Action"),
+                              heading("Machines", `w-1/4 text-start ${hiddenWhenNarrow}`),
+                              heading("Result", `w-36 text-start ${hiddenWhenNarrow}`),
+                              heading("Duration", `w-28 text-end ${hiddenWhenNarrow}`),
+                            ),
+                          ),
+                        h.tbody
+                          .class("divide-y divide-line")
+                          .children(
+                            state.value.entries.map((entry, index) =>
+                              entry._tag === "Batch"
+                                ? batchRow(h, entry.batch, route)
+                                : eventRow(h, entry, index),
+                            ),
+                          ),
+                      ),
+                  ),
+                state.value.hasMore &&
+                  h.div
+                    .class("mt-4 flex justify-center")
+                    .children(
+                      limit < activityLimit
+                        ? Button(h, { onPress: Message.RequestedOlder() }).children("Show older")
+                        : h.a
+                            .attr("href", olderHref(route, state.value.entries))
+                            .class(linkClass)
+                            .children("Show older entries"),
+                    ),
+              ),
+          BatchDetailPanel(h, route),
+        ],
+      });
+    },
+  })
+  .pipe(Component.provide(LiveActivity.layer));

@@ -1,0 +1,16 @@
+{
+  "name": "@fleetfrog/agent",
+  "version": "0.11.4",
+  "private": true,
+  "description": "The FleetFrog agent for Linux and macOS.",
+  "license": "MIT",
+  "scripts": {
+    "build": "cargo build --release --locked && mkdir -p dist && cp target/release/fleetfrog dist/fleetfrog.tmp && mv -f dist/fleetfrog.tmp dist/fleetfrog",
+    "format": "cargo fmt",
+    "format:check": "cargo fmt --check",
+    "lint": "cargo clippy --locked --all-targets -- --deny warnings",
+    "lint:fix": "cargo clippy --locked --all-targets --fix --allow-dirty --allow-staged",
+    "test:unit": "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 cargo test --locked",
+    "typecheck": "cargo check --locked --all-targets"
+  }
+}

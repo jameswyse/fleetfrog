@@ -1,0 +1,57 @@
+import { DateTime } from "effect";
+import { assert, test } from "ubqtest";
+
+import { sessionPlaces } from "../sessions/sessionsView.ts";
+import { orchard, snapshot, studio, workshop } from "../sessions/testSessions.ts";
+import { describeCounts, libraryFilter } from "./libraryView.ts";
+
+const places = sessionPlaces({
+  ...snapshot,
+  directory: { revision: 1, groups: [], appearances: [] },
+});
+
+const day = { today: "2026-09-10", zone: DateTime.zoneMakeNamedUnsafe("Australia/Brisbane") };
+
+const rows = [
+  { project: orchard, machine: studio, kind: "image", items: 1 },
+  { project: orchard, machine: studio, kind: "gallery", items: 2 },
+  { project: orchard, machine: null, kind: "document", items: 4 },
+  { project: workshop, machine: studio, kind: "model", items: 8 },
+  { project: null, machine: null, kind: "gallery", items: 16 },
+] as const;
+
+const counts = (
+  options: ReadonlyArray<{ readonly label: string; readonly count: number | null }>,
+) => Object.fromEntries(options.map(({ label, count }) => [label, count]));
+
+test("galleries count and filter as images", () => {
+  const { types, found } = describeCounts(rows, { type: "images" }, places, null);
+  assert.equal(found, 19);
+  assert.deepEqual(counts(types), { All: 31, Documents: 4, Images: 19, "3D models": 8 });
+  assert.deepEqual(libraryFilter({ type: "images" }, day).kinds?.toSorted(), ["gallery", "image"]);
+});
+
+test("each filter counts what choosing it would show alongside the other filters", () => {
+  const described = describeCounts(rows, { type: "images", projects: [orchard] }, places, null);
+  assert.equal(described.found, 3);
+  assert.deepEqual(counts(described.projects), { "No project": 16, Orchard: 3, Workshop: 0 });
+  assert.deepEqual(counts(described.machines), { "No machine": 0, Studio: 3 });
+  assert.deepEqual(counts(described.types), { All: 7, Documents: 4, Images: 3, "3D models": 0 });
+});
+
+test("a type with no items stays in the list while it is chosen", () => {
+  assert.deepEqual(counts(describeCounts(rows, { type: "video" }, places, null).types), {
+    All: 31,
+    Documents: 4,
+    Images: 19,
+    Video: 0,
+    "3D models": 8,
+  });
+});
+
+test("saved days become times in the viewer's time zone", () => {
+  assert.deepEqual(libraryFilter({ from: "2026-09-01", to: "2026-09-02" }, day), {
+    from: "2026-08-31T14:00:00.000Z",
+    to: "2026-09-02T14:00:00.000Z",
+  });
+});

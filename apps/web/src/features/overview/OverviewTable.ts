@@ -1,0 +1,216 @@
+import { ArrowDown, ArrowDownUp, ArrowUp, ChevronRight, type IconNode } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+import { sharedElement } from "#/ui/sharedElement.ts";
+
+import { groupIcon } from "../groups/groupIcon.ts";
+import { memberWords, type MemberKind } from "../groups/groupMembers.ts";
+
+import type { View } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { OverviewView } from "@fleetfrog/protocol/domain/preferences";
+
+import type { Group } from "../groups/groupCommands.ts";
+import type { Sort } from "./overviewMenus.ts";
+import type { OverviewSection } from "./overviewSections.ts";
+
+export interface OverviewColumn<Column extends string> {
+  readonly column: Column;
+  readonly label: string;
+  readonly icon?: IconNode;
+}
+
+const grid =
+  "grid grid-cols-6 gap-x-3 ps-4 pe-8 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-8 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
+
+export const overviewGrids = {
+  even:
+    grid +
+    "@machines:grid-flow-col @machines:auto-cols-[minmax(0,1fr)] @machines:grid-cols-[minmax(12rem,1.7fr)]",
+  wideName: grid + "@machines:flex",
+};
+
+export const overviewCell = "min-w-0 @machines:col-span-1 ";
+
+export function detailNote(compact: boolean) {
+  return (
+    "text-[0.8125rem] leading-snug text-ink-muted " + (compact ? "hidden " : "block truncate ")
+  );
+}
+
+const densities = {
+  regular: "gap-y-3 py-3 @machines:min-h-17 @machines:py-2",
+  compact: "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1",
+  nested: "h-(--nested-row) content-center",
+} as const;
+
+interface OverviewLinkOptions<M> {
+  readonly id: string;
+  readonly href: string;
+  readonly label: string;
+  readonly describedBy?: string;
+  readonly grid?: keyof typeof overviewGrids;
+  readonly identity: View.Content<M>;
+  readonly cells: ReadonlyArray<View.Content<M>>;
+}
+
+export function OverviewLink<M>(
+  h: Html.H<M>,
+  options: OverviewLinkOptions<M> & { readonly density: keyof typeof densities },
+) {
+  const {
+    id,
+    href,
+    label,
+    describedBy,
+    density,
+    grid: columns = "even",
+    identity,
+    cells,
+  } = options;
+
+  const cellsId = "row-" + id;
+
+  return h.a
+    .attrs({
+      href,
+      "aria-label": label,
+      "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
+    })
+    .class(
+      overviewGrids[columns] +
+        " group relative items-center text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 " +
+        densities[density],
+    )
+    .children(
+      identity,
+      h.span.attr("id", cellsId).class("contents").children(cells),
+      Icon(
+        h,
+        ChevronRight,
+        "absolute end-2.5 top-1/2 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
+      ),
+    );
+}
+
+export function OverviewRow<M>(
+  h: Html.H<M>,
+  { compact, ...options }: OverviewLinkOptions<M> & { readonly compact: boolean },
+) {
+  return h.li
+    .key(options.id)
+    .class("border-line not-first:border-t")
+    .children(OverviewLink(h, { ...options, density: compact ? "compact" : "regular" }));
+}
+
+export function sortButton<M, By extends string>(
+  h: Html.H<M>,
+  options: {
+    readonly column: OverviewColumn<By>;
+    readonly sort: Sort<By> | null;
+    readonly defaultSort: Sort<By> | null;
+    readonly className?: string;
+    readonly onSort: (sort: Sort<By> | null) => M;
+  },
+) {
+  const { sort, defaultSort, className = "", onSort } = options;
+  const { column, label, icon } = options.column;
+
+  const descending = sort?.by === column ? sort.descending : null;
+
+  const [direction, next, arrow] =
+    descending === null
+      ? (["", { by: column, descending: true }, ArrowDownUp] as const)
+      : descending
+        ? ([", currently descending", { by: column, descending: false }, ArrowDown] as const)
+        : ([", currently ascending", defaultSort, ArrowUp] as const);
+
+  return h.button
+    .key(column)
+    .attrs({ type: "button", "aria-label": `Sort by ${label}${direction}` })
+    .on("click", onSort(next))
+    .class(
+      "group/sort hidden min-h-8 items-center gap-1.5 justify-self-start rounded text-[0.8125rem] font-medium whitespace-nowrap hover:text-accent-text @machines:flex " +
+        className +
+        (descending === null ? "text-ink-muted" : "text-ink"),
+    )
+    .children(
+      icon !== undefined && Icon(h, icon, "size-3.75 opacity-70"),
+      label,
+      Icon(
+        h,
+        arrow,
+        "size-3.25 " +
+          (descending === null
+            ? "opacity-0 group-hover/sort:opacity-70 group-focus-visible/sort:opacity-70"
+            : ""),
+      ),
+    );
+}
+
+export function OverviewTable<M, Item, Column extends string>(
+  h: Html.H<M>,
+  options: {
+    readonly kind: MemberKind;
+    readonly section: OverviewSection<Item>;
+    readonly title: string;
+    readonly columns: ReadonlyArray<OverviewColumn<Column>>;
+    readonly sort: OverviewView<Column>["sort"];
+    readonly defaultSort: OverviewView<Column>["sort"];
+    readonly row: (item: Item) => View.Content<M>;
+    readonly onSort: (sort: OverviewView<Column>["sort"]) => M;
+    readonly onChooseMembers: (group: Group) => M;
+  },
+) {
+  const { kind, section, title, columns, sort, defaultSort, row, onSort, onChooseMembers } =
+    options;
+
+  const { group, items } = section;
+  const words = memberWords[kind];
+  const headingId = `${kind}s-${group?.id ?? "other"}`;
+
+  return h.section
+    .key(headingId)
+    .attrs({ "aria-labelledby": headingId, "data-color": group?.color ?? "none" })
+    .class("space-y-1.5")
+    .children(
+      h.div.class(overviewGrids.even + " items-center border-x border-transparent").children(
+        h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
+          group !== null && groupIcon(h, group, "size-4.5"),
+          h.h2
+            .attr("id", headingId)
+            .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
+            .children(
+              h.span
+                .class("shared-element truncate")
+                .onMount(sharedElement({ name: headingId }))
+                .children(title),
+              h.span
+                .class("text-sm font-normal text-ink-muted tabular-nums")
+                .children(String(items.length)),
+            ),
+        ),
+        items.length > 0 &&
+          columns.map((column) =>
+            sortButton<M, Column | "name">(h, { column, sort, defaultSort, onSort }),
+          ),
+      ),
+      items.length === 0 && group !== null
+        ? h.div
+            .class(
+              "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-line px-4 py-4 text-sm text-ink-muted",
+            )
+            .children(
+              words.emptyGroup,
+              h.button
+                .attr("type", "button")
+                .on("click", onChooseMembers(group))
+                .class("font-medium text-accent-text hover:underline")
+                .children(words.choose),
+            )
+        : h.ul
+            .class("overflow-hidden rounded-xl border border-line bg-surface")
+            .children(items.map(row)),
+    );
+}

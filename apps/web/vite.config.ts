@@ -1,25 +1,42 @@
-import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
-import { tanstackRouter } from "@tanstack/router-plugin/vite";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+
+import { chatViewerPath } from "@fleetfrog/protocol/library/shownItem";
+
+import { pdfjsFiles } from "./pdfjsFiles.ts";
 
 const hubUrl = process.env.FLEETFROG_HUB_URL ?? "http://localhost:7420";
 
 export default defineConfig({
-  plugins: [
-    tanstackRouter({ target: "react", autoCodeSplitting: true }),
-    react(),
-    babel({ presets: [reactCompilerPreset()] }),
-    tailwindcss(),
-  ],
+  plugins: [tailwindcss(), pdfjsFiles()],
+  build: {
+    rolldownOptions: {
+      input: { index: "index.html", chat: "src/chatMain.ts" },
+      output: {
+        entryFileNames: ({ name }) =>
+          name === "chat" ? chatViewerPath.slice(1) : "assets/[name]-[hash].js",
+      },
+    },
+  },
+  experimental: {
+    renderBuiltUrl: (_, { hostType }) => (hostType === "js" ? { relative: true } : undefined),
+  },
   server: {
     port: 5173,
     proxy: {
       "/rpc": { target: hubUrl, ws: true },
-      "/project-icons": { target: hubUrl },
+      "/client": { target: hubUrl },
+      "/mcp": { target: hubUrl },
+      "/.well-known": { target: hubUrl },
+      "/oauth/register": { target: hubUrl },
+      "/oauth/token": { target: hubUrl },
+      "/oauth/revoke": { target: hubUrl },
       "/auth": { target: hubUrl },
       "/avatars": { target: hubUrl },
+      "/machine-icons": { target: hubUrl },
+      "/library-files": { target: hubUrl },
+      "/library-previews": { target: hubUrl },
+      "/library-uploads": { target: hubUrl },
     },
   },
 });

@@ -1,0 +1,284 @@
+import { Option, Predicate, Schema, SchemaGetter } from "effect";
+import { Route } from "effect/ui";
+
+import { MachineFilter } from "#/features/fleet/fleetView.ts";
+import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
+import { LibraryType } from "#/features/library/libraryTypes.ts";
+import { ChosenGroup } from "#/features/overview/overviewSections.ts";
+import { ProjectFilter } from "#/features/projects/projectsView.ts";
+import { ProjectTab } from "#/features/projects/projectTabs.ts";
+import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
+import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
+import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
+import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
+import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
+import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import { BodyWindow, HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { ActivityKind } from "@fleetfrog/protocol/domain/hubEvent";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { UserId } from "@fleetfrog/protocol/domain/user";
+import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
+import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+import {
+  ClosedAs,
+  ProjectProblem,
+  ProjectRecord,
+  RecordTarget,
+} from "@fleetfrog/protocol/projects";
+
+const auditLog = {
+  kinds: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ActivityKind))),
+  people: Schema.optionalKey(Schema.fromJsonString(Schema.Array(UserId))),
+  machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
+  repositories: Schema.optionalKey(Schema.fromJsonString(Schema.Array(RepositoryKey))),
+  outcomes: Schema.optionalKey(Schema.fromJsonString(Schema.Array(OutcomeKind))),
+  before: Schema.optionalKey(Schema.DateTimeUtcFromString),
+  batch: Schema.optionalKey(BatchId),
+};
+
+const retiredHistory = {
+  view: Schema.optionalKey(Schema.Literals(["sessions", "sources"])),
+  list: Schema.optionalKey(Schema.Union([Schema.Literal("all"), ProjectId])),
+  session: Schema.optionalKey(SessionId),
+  from: Schema.optionalKey(BodyWindow.fields.ordinal),
+  event: Schema.optionalKey(BodyWindow.fields.ordinal),
+};
+
+const retired = Schema.optionalKey(Schema.Never);
+
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+
+const searchText = Schema.String.pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((text) => {
+      const parsed = parseJson(text);
+
+      return Option.isSome(parsed) && Predicate.isString(parsed.value) ? parsed.value : text;
+    }),
+    encode: SchemaGetter.transform((text) =>
+      Option.isSome(parseJson(text)) ? JSON.stringify(text) : text,
+    ),
+  }),
+);
+
+const orNone = <Value extends string>(value: Schema.Codec<Value, string>) =>
+  Schema.Union([
+    Schema.Literal("none").pipe(
+      Schema.decodeTo(Schema.Null, {
+        decode: SchemaGetter.transform(() => null),
+        encode: SchemaGetter.transform(() => "none" as const),
+      }),
+    ),
+    value,
+  ]);
+
+const shownItem = {
+  file: Schema.optionalKey(FilePath),
+  project: Schema.optionalKey(ProjectId),
+};
+
+const { item, version } = LibraryRead.Item.fields;
+
+const failure = Schema.optionalKey(Schema.String);
+
+const shownRepository = {
+  filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync"])),
+  repo: Schema.optionalKey(RepositoryKey),
+  machine: Schema.optionalKey(MachineId),
+  path: Schema.optionalKey(Schema.String),
+};
+
+export const MachineTab = Schema.Literals(["repos", "settings"]);
+export type MachineTab = typeof MachineTab.Type;
+
+export const AppRoute = Route.union({
+  Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
+  SetUp: Route.make("/set-up"),
+  ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
+  Home: Route.make("/"),
+  Repositories: Route.make("/repos", {
+    search: {
+      ...shownRepository,
+      mode: retired,
+      q: Schema.optionalKey(searchText),
+      tab: Schema.optionalKey(Schema.Literal("about")),
+    },
+  }),
+  Archive: Route.make("/repos/archive"),
+  Projects: Route.make("/projects", {
+    search: {
+      group: Schema.optionalKey(ChosenGroup),
+      q: Schema.optionalKey(searchText),
+      filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ProjectFilter))),
+    },
+  }),
+  Project: Route.make("/projects/:projectId", {
+    params: { projectId: ProjectId },
+    search: {
+      ...shownRepository,
+      tab: Schema.optionalKey(ProjectTab),
+      kind: Schema.optionalKey(ProjectRecord.fields.kind),
+      record: Schema.optionalKey(RecordTarget.fields.recordId),
+      status: Schema.optionalKey(ClosedAs),
+      problem: Schema.optionalKey(ProjectProblem.fields.problemId),
+      type: Schema.optionalKey(LibraryType),
+      machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
+      agents: Schema.optionalKey(Schema.fromJsonString(Schema.Array(HistoryTool))),
+      period: Schema.optionalKey(SessionPeriod),
+      from: Schema.optionalKey(CalendarDay),
+      to: Schema.optionalKey(CalendarDay),
+      measure: Schema.optionalKey(UsageMeasure),
+    },
+  }),
+  History: Route.make("/history", { search: retiredHistory }),
+  Sessions: Route.make("/sessions", {
+    search: {
+      group: Schema.optionalKey(ChosenGroup),
+      projects: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(ProjectId)))),
+      machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
+      agents: Schema.optionalKey(Schema.fromJsonString(Schema.Array(HistoryTool))),
+      period: Schema.optionalKey(SessionPeriod),
+      from: Schema.optionalKey(CalendarDay),
+      to: Schema.optionalKey(CalendarDay),
+    },
+  }),
+  Session: Route.make("/sessions/:session", {
+    params: { session: SessionId },
+    search: {
+      at: Schema.optionalKey(BodyWindow.fields.ordinal),
+      offset: Schema.optionalKey(BodyWindow.fields.offset),
+      view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),
+      step: Schema.optionalKey(StepName),
+      subagent: Schema.optionalKey(SessionId),
+      project: Schema.optionalKey(ProjectId),
+    },
+  }),
+  Library: Route.make("/library", {
+    search: {
+      type: Schema.optionalKey(LibraryType),
+      projects: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(ProjectId)))),
+      machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
+      period: Schema.optionalKey(SessionPeriod),
+      from: Schema.optionalKey(CalendarDay),
+      to: Schema.optionalKey(CalendarDay),
+    },
+  }),
+  LibraryTrash: Route.make("/library/trash"),
+  LibraryItem: Route.make("/library/:item", {
+    params: { item },
+    search: shownItem,
+  }),
+  LibraryVersion: Route.make("/library/:item/versions/:version", {
+    params: { item, version: Schema.requiredKey(version) },
+    search: shownItem,
+  }),
+  Usage: Route.make("/usage", {
+    search: {
+      by: Schema.optionalKey(UsageGrouping),
+      measure: Schema.optionalKey(UsageMeasure),
+      range: Schema.optionalKey(UsageRange),
+      from: Schema.optionalKey(UsageDay),
+      to: Schema.optionalKey(UsageDay),
+      project: Schema.optionalKey(orNone(ProjectId)),
+      machine: Schema.optionalKey(MachineId),
+      model: Schema.optionalKey(orNone(Schema.String)),
+      agent: Schema.optionalKey(HistoryTool),
+      sort: Schema.optionalKey(UsageSort),
+      order: Schema.optionalKey(Schema.Literal("ascending")),
+    },
+  }),
+  Account: Route.make("/account"),
+  RetiredActivity: Route.make("/activity", { search: auditLog }),
+  RetiredRunning: Route.make("/activity/running", { search: auditLog }),
+  Trash: Route.make("/trash"),
+  Cleanup: Route.make("/cleanup"),
+  CleanupArchive: Route.make("/cleanup/archive"),
+  CleanupTrash: Route.make("/cleanup/trash"),
+  Settings: Route.make("/settings"),
+  Scanning: Route.make("/settings/scanning"),
+  SessionSettings: Route.make("/settings/sessions"),
+  ClientSettings: Route.make("/settings/clients"),
+  LibrarySettings: Route.make("/settings/library"),
+  CleanupSettings: Route.make("/settings/cleanup"),
+  AuditLog: Route.make("/settings/audit-log", { search: auditLog }),
+  Running: Route.make("/settings/audit-log/running", { search: auditLog }),
+  Authentication: Route.make("/settings/authentication", { search: { failure } }),
+  Users: Route.make("/settings/authentication/users"),
+  Oidc: Route.make("/settings/authentication/oidc", {
+    search: { enable: Schema.optionalKey(Schema.Boolean) },
+  }),
+  Fleet: Route.make("/fleet", {
+    search: {
+      group: Schema.optionalKey(ChosenGroup),
+      q: Schema.optionalKey(searchText),
+      filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineFilter))),
+    },
+  }),
+  Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
+  Machine: Route.make("/fleet/:machineId", {
+    params: { machineId: MachineId },
+    search: {
+      tab: Schema.optionalKey(MachineTab),
+      metric: Schema.optionalKey(ReadingMetric),
+      range: Schema.optionalKey(ReadingRange),
+      measure: Schema.optionalKey(UsageMeasure),
+    },
+  }),
+  NotFound: Route.make("/*"),
+});
+export type AppRoute = typeof AppRoute.Type;
+
+export const libraryTrashId = "library";
+export const libraryTrashHref = `${AppRoute.Trash.href()}#${libraryTrashId}`;
+
+export const titles = {
+  Home: "Home",
+  Repositories: "Repos",
+  Account: "Appearance",
+  RetiredActivity: "Audit log",
+  RetiredRunning: "Running",
+  AuditLog: "Audit log",
+  Running: "Running",
+  Archive: "Archive",
+  Trash: "Trash",
+  Scanning: "Scanning",
+  CleanupSettings: "Cleanup",
+  SessionSettings: "Sessions",
+  LibrarySettings: "Library",
+  ClientSettings: "Clients",
+  Authentication: "Authentication",
+  Users: "Users",
+  Oidc: "OpenID Connect",
+  Fleet: "Fleet",
+  Machine: "Machine",
+  Pair: "Add a machine",
+
+  Login: "Sign in",
+  SetUp: "Set up your account",
+  ClientSignIn: "Connect a client",
+  History: "Sessions",
+  Sessions: "Sessions",
+  Session: "Session",
+  Library: "Library",
+  LibraryTrash: "Trash",
+  LibraryItem: "Library item",
+  LibraryVersion: "Library item",
+  Usage: "Usage",
+  Projects: "Projects",
+  Project: "Project",
+  Settings: "Settings",
+  Cleanup: "Trash",
+  CleanupArchive: "Archive",
+  CleanupTrash: "Trash",
+  NotFound: "Page not found",
+} satisfies Record<AppRoute["_tag"], string>;
+
+export function besideSettingsMenu(route: AppRoute) {
+  return /^\/settings(\/|$)/u.test(AppRoute.printPath(route));
+}
+
+export const routing = { routes: AppRoute, restore: false } as const;

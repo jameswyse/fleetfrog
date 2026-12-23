@@ -1,0 +1,171 @@
+import { Effect, Schema } from "effect";
+
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { UsageRead } from "@fleetfrog/protocol/domain/usage";
+
+import {
+  invalidArguments,
+  Rejected,
+  Unavailable,
+  type ClientFailure,
+  type LibraryRefusal,
+} from "./clientFailure.ts";
+
+import type { RpcClientError } from "effect/rpc";
+
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type {
+  Conflict,
+  Denied,
+  EditRejection,
+  ProjectsUnavailable,
+  SearchTimeout,
+} from "@fleetfrog/protocol/dashboard/clientRpcs";
+import type { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
+import type { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
+import type { ShownFiles } from "@fleetfrog/protocol/library/shownItem";
+
+export const defaultLimit = 10;
+
+export const dayFields = {
+  from: Schema.optionalKey(UsageRead.fields.from),
+  to: Schema.optionalKey(UsageRead.fields.to),
+  timeZone: Schema.optionalKey(
+    UsageRead.fields.timeZone.pipe(Schema.decodeTo(Schema.TimeZoneNamedFromString)),
+  ),
+};
+
+export const machineFilter = Schema.optionalKey(MachineId.check(Schema.isLowercased()));
+
+export interface Connection {
+  readonly client: Client;
+  readonly origin: string;
+}
+
+export function requestResult<A>(
+  call: Effect.Effect<
+    A,
+    | Conflict
+    | EditRejection
+    | Denied
+    | StorageUnavailable
+    | ProjectsUnavailable
+    | SearchTimeout
+    | LibraryRefusal
+    | RpcClientError.RpcClientError
+  >,
+) {
+  return call.pipe(
+    Effect.timeout("15 seconds"),
+    Effect.mapError((error) => {
+      switch (error._tag) {
+        case "Conflict":
+        case "Denied":
+        case "SearchTimeout":
+        case "LibraryChecksumNeeded":
+        case "LibraryFileMissing":
+        case "LibraryFileTooLarge":
+        case "LibraryFull":
+        case "LibraryItemMissing":
+        case "LibraryUnavailable":
+        case "LibraryVersionMissing":
+        case "LibraryVersionOutOfDate":
+          return error;
+        case "StorageUnavailable":
+        case "ProjectsUnavailable":
+        case "TimeoutError":
+        case "RpcClientError":
+          return new Unavailable();
+        case "ProjectNotVisible":
+        case "RevisionConflict":
+        case "ProjectMissing":
+        case "LinkMissing":
+        case "DuplicateLink":
+        case "CommandIdReused":
+          return new Rejected({ rejection: error });
+
+        default: {
+          const _exhaustive: never = error;
+
+          return _exhaustive;
+        }
+      }
+    }),
+  );
+}
+
+export const readNames = (client: Client) =>
+  client("ReadProjects", {}).pipe(
+    Effect.catchTag("ProjectsUnavailable", () => Effect.succeed({ projects: [], machines: [] })),
+    Effect.map(({ projects, machines }) => {
+      const projectNames = new Map(projects.map(({ projectId, name }) => [projectId, name]));
+      const machineNames = new Map(machines.map(({ machineId, label }) => [machineId, label]));
+
+      return ({
+        project,
+        machine,
+      }: {
+        readonly project: string | null;
+        readonly machine: string | null;
+      }) => ({
+        projectName: (project && projectNames.get(project)) ?? null,
+        machineName: (machine && machineNames.get(machine)) ?? null,
+      });
+    }),
+  );
+
+type NewId = "projectId" | "commandId" | "linkId" | "save";
+
+interface Answer {
+  readonly value: unknown;
+  readonly image: UploadedImage | null;
+  readonly shownFiles?: ShownFiles;
+}
+
+export function answeringOperation<const Name extends string, A>(
+  name: Name,
+  newIds: ReadonlyArray<keyof A & NewId>,
+  description: string,
+  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
+  handle: (client: Client, input: A, origin: string) => Effect.Effect<Answer, ClientFailure>,
+) {
+  const run = Effect.fnUntraced(function* <E, R>(
+    args: unknown,
+    connection: Effect.Effect<Connection, E, R>,
+  ) {
+    const input = yield* Schema.decodeUnknownEffect(schema, {
+      errors: "all",
+      onExcessProperty: "error",
+    })(args).pipe(Effect.mapError(invalidArguments));
+
+    const { client, origin } = yield* connection;
+
+    return yield* handle(client, input, origin);
+  }, Effect.scoped);
+
+  return { name, newIds, description, schema, run };
+}
+
+export const operation = <const Name extends string, A>(
+  name: Name,
+  newIds: ReadonlyArray<keyof A & NewId>,
+  description: string,
+  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
+  handle: (client: Client, input: A, origin: string) => Effect.Effect<unknown, ClientFailure>,
+) =>
+  answeringOperation(name, newIds, description, schema, (client, input, origin) =>
+    handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
+  );
+
+export const typedOperation = <const Name extends string, A, Answered>(
+  name: Name,
+  newIds: ReadonlyArray<keyof A & NewId>,
+  description: string,
+  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
+  output: Schema.Codec<unknown, Answered> & { readonly fields: Schema.Struct.Fields },
+  handle: (
+    client: Client,
+    input: A,
+    origin: string,
+  ) => Effect.Effect<NoInfer<Answered>, ClientFailure>,
+) => ({ ...operation(name, newIds, description, schema, handle), output });

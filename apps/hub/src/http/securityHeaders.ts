@@ -3,12 +3,10 @@ import { createHash } from "node:crypto";
 import { Effect, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { requestHost } from "./serveSocket.ts";
-
-const hostPattern = /^[\w.:[\]-]+$/u;
+import { hostPattern, requestHost } from "./serveSocket.ts";
 
 export function inlineScriptHashes(html: string): ReadonlyArray<string> {
-  return [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/giu)].flatMap(
+  return [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/giu)].flatMap(
     ([, attributes = "", body = ""]) =>
       /\bsrc\s*=/iu.test(attributes)
         ? []
@@ -48,7 +46,7 @@ export function securityHeaders(options: { readonly scriptHashes: ReadonlyArray<
             contentSecurityPolicy(requestHost(request), options.scriptHashes),
           "x-content-type-options": "nosniff",
           "x-frame-options": "DENY",
-          "referrer-policy": "no-referrer",
+          "referrer-policy": "same-origin",
           "cross-origin-opener-policy": "same-origin",
         });
       }),

@@ -6,9 +6,10 @@ import { Predicate, Schema } from "effect";
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export async function startIdentityProvider() {
+export async function startIdentityProvider(email: string) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const key = { ...publicKey.export({ format: "jwk" }), kid: "e2e", use: "sig", alg: "RS256" };
+  const clientSecret = randomUUID();
   const codes = new Map<string, { nonce: string; challenge: string; redirect: string }>();
   let issuer = "";
 
@@ -78,7 +79,7 @@ export async function startIdentityProvider() {
 
         if (
           form.get("client_id") !== "fleetfrog-e2e" ||
-          form.get("client_secret") !== "E2E provider client secret"
+          form.get("client_secret") !== clientSecret
         ) {
           response.writeHead(401).end(JSON.stringify({ error: "invalid_client" }));
 
@@ -118,8 +119,8 @@ export async function startIdentityProvider() {
             nonce: pending.nonce,
             iat: now,
             exp: now + 300,
-            email: "provider@e2e.example.test",
-            email_verified: true,
+            email,
+            email_verified: false,
             name: "E2E provider user",
             groups: ["fleetfrog-users"],
           }),
@@ -157,6 +158,7 @@ export async function startIdentityProvider() {
 
   return {
     issuer,
+    clientSecret,
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error === undefined ? resolve() : reject(error))),

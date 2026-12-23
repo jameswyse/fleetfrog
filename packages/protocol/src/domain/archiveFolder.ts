@@ -2,10 +2,10 @@ import { checkFolderPath, expandHome, isWithin } from "./cloneDestination.ts";
 
 import type { FolderPathCheck } from "./cloneDestination.ts";
 
-export type ArchiveFolderCheck =
+type ArchiveFolderCheck =
   | Exclude<FolderPathCheck, { _tag: "Valid" }>
   | { readonly _tag: "Valid"; readonly path: string }
-  | { readonly _tag: "ContainsProjectFolder"; readonly root: string };
+  | { readonly _tag: "ContainsRepositoryFolder"; readonly root: string };
 
 export function checkArchiveFolder(options: {
   readonly folder: string;
@@ -22,7 +22,7 @@ export function checkArchiveFolder(options: {
     isWithin(expandHome(candidate, options.home), folder.path),
   );
 
-  return root === undefined ? folder : { _tag: "ContainsProjectFolder", root };
+  return root === undefined ? folder : { _tag: "ContainsRepositoryFolder", root };
 }
 
 export function archiveDestination(options: {

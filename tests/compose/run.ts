@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+
+import { setUpOwner } from "../../tools/e2e/environment.ts";
+import { step, temporaryInstallations } from "./installation.ts";
+import { bundleWithAnotherMigration } from "./newerVersion.ts";
+import {
+  checkOrchard,
+  createSetUpCode,
+  machineConnects,
+  pairMachine,
+  plantOrchard,
+  recoverOwner,
+  trashedTitles,
+} from "./orchard.ts";
+import { composeFileWithPostgres17 } from "./postgres17.ts";
+
+import type { Installation } from "./installation.ts";
+
+const [image] = process.argv.slice(2);
+
+if (image === undefined) {
+  throw new Error("Name the hub image to test, such as pnpm test:compose fleetfrog-hub:test.");
+}
+
+function refusalOf({ compose }: Installation, command: string, input?: Uint8Array) {
+  try {
+    compose(["run", "--rm", "-T", "hub", "sh", "-c", `${command} 2>&1`], input);
+  } catch (error) {
+    assert(error instanceof Error && "stdout" in error);
+
+    return String(error.stdout);
+  }
+
+  throw new Error(`${command} went ahead`);
+}
+
+const query = ({ compose }: Installation, statement: string) =>
+  compose(["exec", "-T", "postgres", "psql", "-U", "fleetfrog", "-c", statement]);
+
+const { directory, install } = await temporaryInstallations();
+
+await step("PostgreSQL refused a volume from version 17 and kept its data", () => {
+  const startDatabase = ["up", "--detach", "--wait", "--wait-timeout", "60", "postgres"];
+  const psql = ["exec", "-T", "postgres", "psql", "-U", "fleetfrog", "-c"];
+  const earlier = install("earlier", image, { composeFile: composeFileWithPostgres17(directory) });
+  earlier.compose(startDatabase);
+  earlier.compose([...psql, "create table kept()"]);
+  earlier.compose(["down"]);
+
+  const current = install("earlier", image);
+  assert.throws(() => current.compose(startDatabase));
+  assert.match(
+    String(current.compose(["logs", "postgres"])),
+    /there appears to be PostgreSQL data/,
+  );
+  current.compose(["down"]);
+
+  earlier.compose(startDatabase);
+  earlier.compose([...psql, "table kept"]);
+  earlier.compose(["down", "--volumes"]);
+});
+
+const hub = install("fresh", image);
+
+await step("The hub started on an empty database", hub.start);
+
+const orchard = await step("Its owner set up an account and saved a project and a file", () =>
+  plantOrchard(hub),
+);
+
+await using _machine = await pairMachine(hub, orchard, directory);
+await step("A machine paired and connected", () => machineConnects(hub, orchard));
+
+for (const [service, revision] of [
+  ["hub", 1],
+  ["postgres", 2],
+] as const) {
+  hub.compose(["kill", service]);
+  await step(`The installation recovered from a killed ${service}`, async () => {
+    await hub.start();
+    await checkOrchard(hub, orchard, revision);
+    await machineConnects(hub, orchard);
+  });
+}
+
+const { backup, setUpCode } = await step("The running installation was backed up", () => {
+  query(hub, "update hub.library_items set trashed_at = trashed_at - interval '31 days'");
+
+  return {
+    setUpCode: createSetUpCode(hub),
+    backup: hub.compose(["exec", "-T", "hub", "fleetfrog-hub", "backup"]),
+  };
+});
+
+await step("A newer version saved a copy of the database before updating it", async () => {
+  const newer = install("fresh", image, { bundle: bundleWithAnotherMigration(image) });
+  await newer.start();
+  await checkOrchard(newer, orchard, 3);
+});
+
+await step("The older version refused that database, then went back to the copy", async () => {
+  hub.compose(["stop", "hub"]);
+  assert.match(refusalOf(hub, "node dist/main.mjs"), /fleetfrog-hub undo-upgrade/);
+  hub.compose(["run", "--rm", "hub", "fleetfrog-hub", "undo-upgrade"]);
+  await hub.start();
+  await checkOrchard(hub, { ...orchard, cookie: await recoverOwner(hub) }, 3);
+});
+
+hub.compose(["down"]);
+
+const restored = install("restored", image);
+const restore = ["fleetfrog-hub", "restore"];
+
+const signedInAgain = await step("A second installation restored the backup", async () => {
+  restored.compose(["run", "--rm", "-T", "hub", ...restore], backup);
+  await restored.start();
+  await assert.rejects(
+    setUpOwner(restored.url, setUpCode),
+    "A set-up code in the backup still works",
+  );
+  const signedIn = { ...orchard, cookie: await recoverOwner(restored) };
+  await checkOrchard(restored, signedIn, 3);
+  assert.deepEqual(await trashedTitles(restored, signedIn), ["Old map"], "The trash was emptied");
+  await machineConnects(restored, signedIn);
+
+  return signedIn;
+});
+
+await step("A restore replaced nothing until it was told to", async () => {
+  const refusal = () => refusalOf(restored, restore.join(" "), backup);
+  assert.match(refusal(), /Stop the hub/);
+
+  restored.compose(["stop", "hub"]);
+  assert.match(refusal(), /already has people/);
+  await restored.start();
+  await checkOrchard(restored, signedInAgain, 4);
+
+  restored.compose(["stop", "hub"]);
+  query(restored, "drop schema hub, runner cascade");
+  assert.match(refusal(), /already holds a Library/);
+
+  restored.compose(["run", "--rm", "-T", "hub", ...restore, "--replace"], backup);
+  await restored.start();
+  await checkOrchard(restored, { ...orchard, cookie: await recoverOwner(restored) }, 3);
+});

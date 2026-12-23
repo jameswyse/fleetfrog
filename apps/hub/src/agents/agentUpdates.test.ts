@@ -18,13 +18,9 @@ const TestUpdates = AgentUpdates.layer.pipe(Layer.provideMerge(TestAgentSessions
 
 const capabilities = (updatesItself: boolean) =>
   ({
-    actions: [],
     allowedTiers: ["update"],
     policyReadable: true,
-    createsFolders: true,
     updatesItself,
-    updatesT3Code: false,
-    updatesT3CodeApp: false,
   }) satisfies AgentCapabilities;
 
 const connectStudio = Effect.fnUntraced(function* (options: {
@@ -35,6 +31,7 @@ const connectStudio = Effect.fnUntraced(function* (options: {
   const sessions = yield* AgentSessions;
 
   yield* machines.create({
+    owner: null,
     id: studio,
     tokenHash: "hash",
     info: {

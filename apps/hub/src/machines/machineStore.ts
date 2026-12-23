@@ -1,122 +1,179 @@
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { createHash } from "node:crypto";
+
+import { Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
-import {
-  MachineId,
-  MachineInfo,
-  MachineKind,
-  SystemUsage,
-} from "@fleetfrog/protocol/domain/machine";
-import { T3CodeStatus } from "@fleetfrog/protocol/domain/t3Code";
+import { HistoryTool, CollectionCounts } from "@fleetfrog/protocol/domain/history";
+import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
+import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
+import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
+import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { SqlError } from "effect/sql";
 
+import type { SessionCollection } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
+import type { MachineReadings, ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
+
 const Timestamp = Schema.DateTimeUtcFromString;
+const readingsKept = { days: 7 };
 
 const MachineRow = Schema.Struct({
   id: MachineId,
   info_json: JsonColumn(MachineInfo),
   custom_name: Schema.NullOr(Schema.String),
-  custom_kind: Schema.NullOr(MachineKind),
+  custom_icon_json: Schema.NullOr(JsonColumn(MachineIcon)),
+  group_id: Schema.NullOr(MachineGroupId),
   discovery_roots_json: JsonColumn(Schema.Array(Schema.String)),
   archive_folder: Schema.NullOr(Schema.String),
   root_statuses_json: JsonColumn(Schema.Array(ReportedRoot)),
   usage_json: Schema.NullOr(JsonColumn(SystemUsage)),
   trash_json: JsonColumn(Schema.Array(TrashedCheckout)),
-  t3code_json: Schema.NullOr(Schema.String),
   paired_at: Timestamp,
   last_seen_at: Schema.NullOr(Timestamp),
   last_discovery_at: Schema.NullOr(Timestamp),
   last_status_at: Schema.NullOr(Timestamp),
+  uncollected_tools: Schema.Array(HistoryTool),
 });
 
 export interface MachineRecord {
   readonly id: MachineId;
   readonly info: MachineInfo;
   readonly customName: string | null;
-  readonly customKind: MachineKind | null;
+  readonly customIcon: MachineIcon | null;
+  readonly groupId: MachineGroupId | null;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
   readonly usage: SystemUsage | null;
   readonly trash: ReadonlyArray<TrashedCheckout>;
-  readonly t3Code: T3CodeStatus | null;
   readonly pairedAt: DateTime.Utc;
   readonly lastSeenAt: DateTime.Utc | null;
   readonly lastDiscoveryAt: DateTime.Utc | null;
   readonly lastStatusAt: DateTime.Utc | null;
+  readonly sessionCollection: ReadonlyArray<SessionCollection>;
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
+const decodeImages = Schema.decodeUnknownEffect(Schema.Array(UploadedImage));
+
+const decodeReadings = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ...MachineReading.fields, at: Schema.DateTimeUtcFromDate })),
+);
+
+const encodeIcon = Schema.encodeSync(JsonColumn(MachineIcon));
+
+const decodeInfo = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ info_json: MachineRow.fields.info_json })),
+);
+
 const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
+const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
 const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
-const encodeT3Code = Schema.encodeSync(JsonColumn(T3CodeStatus));
-const decodeT3Code = Schema.decodeUnknownOption(JsonColumn(T3CodeStatus));
+
+function toSaved(choice: MachineIconChoice) {
+  if (choice._tag !== "Upload") {
+    return { icon: choice, image: null };
+  }
+
+  const { image } = choice;
+  const id = createHash("sha256").update(image.data).digest("hex");
+
+  return { icon: MachineIcon.cases.Image.make({ id }), image };
+}
 
 export class MachineStore extends Context.Service<
   MachineStore,
   {
-    readonly all: Effect.Effect<ReadonlyArray<MachineRecord>>;
-    readonly find: (id: MachineId) => Effect.Effect<MachineRecord, MachineNotFound>;
-    readonly findIdByTokenHash: (tokenHash: string) => Effect.Effect<Option.Option<MachineId>>;
+    readonly all: Effect.Effect<ReadonlyArray<MachineRecord>, StorageError>;
+    readonly find: (id: MachineId) => Effect.Effect<MachineRecord, StorageError | MachineNotFound>;
+    readonly findIdByTokenHash: (
+      tokenHash: string,
+    ) => Effect.Effect<Option.Option<MachineId>, StorageError>;
     readonly create: (machine: {
       readonly id: MachineId;
       readonly tokenHash: string;
       readonly info: MachineInfo;
       readonly discoveryRoots: ReadonlyArray<string>;
       readonly pairedAt: DateTime.Utc;
-    }) => Effect.Effect<void>;
+      readonly owner: UserId | null;
+    }) => Effect.Effect<void, StorageError>;
+    readonly pairAgain: (pairing: {
+      readonly machineId: MachineId;
+      readonly tokenHash: string;
+      readonly pairedAt: DateTime.Utc;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly recordConnection: (connection: {
       readonly machineId: MachineId;
       readonly info: MachineInfo;
-    }) => Effect.Effect<void>;
-    readonly recordSeen: (id: MachineId) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
+    readonly recordSeen: (id: MachineId) => Effect.Effect<void, StorageError>;
     readonly recordScan: (scan: {
       readonly machineId: MachineId;
       readonly kind: "discovery" | "status";
       readonly completedAt: DateTime.Utc;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly recordUsage: (report: {
       readonly machineId: MachineId;
       readonly usage: SystemUsage;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
+    readonly readings: (query: {
+      readonly machineId: MachineId;
+      readonly range: ReadingRange;
+    }) => Effect.Effect<MachineReadings, StorageError>;
     readonly recordRootStatuses: (report: {
       readonly machineId: MachineId;
       readonly roots: ReadonlyArray<ReportedRoot>;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly rename: (rename: {
       readonly machineId: MachineId;
       readonly customName: string | null;
-    }) => Effect.Effect<void, MachineNotFound>;
-    readonly setKind: (update: {
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly setIcon: (update: {
       readonly machineId: MachineId;
-      readonly kind: MachineKind | null;
-    }) => Effect.Effect<void, MachineNotFound>;
+      readonly icon: MachineIconChoice | null;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly setGroup: (update: {
+      readonly machineId: MachineId;
+      readonly groupId: MachineGroupId | null;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly findImage: (id: string) => Effect.Effect<Option.Option<UploadedImage>, StorageError>;
     readonly setDiscoveryRoots: (update: {
       readonly machineId: MachineId;
       readonly roots: ReadonlyArray<string>;
-    }) => Effect.Effect<void, MachineNotFound>;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly recordTrash: (report: {
       readonly machineId: MachineId;
       readonly items: ReadonlyArray<TrashedCheckout>;
-    }) => Effect.Effect<void>;
-    readonly recordT3Code: (report: {
-      readonly machineId: MachineId;
-      readonly status: T3CodeStatus;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly setArchiveFolder: (update: {
       readonly machineId: MachineId;
       readonly folder: string | null;
-    }) => Effect.Effect<void, MachineNotFound>;
-    readonly remove: (id: MachineId) => Effect.Effect<void, MachineNotFound>;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly recordCollectionCounts: (report: {
+      readonly machineId: MachineId;
+      readonly counts: ReadonlyArray<CollectionCounts>;
+    }) => Effect.Effect<void, StorageError>;
+    readonly setSessionCollection: (update: {
+      readonly machineId: MachineId;
+      readonly tool: HistoryTool;
+      readonly enabled: boolean;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly remove: (id: MachineId) => Effect.Effect<void, StorageError | MachineNotFound>;
   }
 >()("fleetfrog/MachineStore") {
   static readonly layer = Layer.effect(this)(
@@ -131,18 +188,21 @@ export class MachineStore extends Context.Service<
               id: row.id,
               info: row.info_json,
               customName: row.custom_name,
-              customKind: row.custom_kind,
+              customIcon: row.custom_icon_json,
+              groupId: row.group_id,
               discoveryRoots: row.discovery_roots_json,
               archiveFolder: row.archive_folder,
               rootStatuses: row.root_statuses_json,
               usage: row.usage_json,
               trash: row.trash_json,
-              t3Code:
-                row.t3code_json === null ? null : Option.getOrNull(decodeT3Code(row.t3code_json)),
               pairedAt: row.paired_at,
               lastSeenAt: row.last_seen_at,
               lastDiscoveryAt: row.last_discovery_at,
               lastStatusAt: row.last_status_at,
+              sessionCollection: HistoryTool.literals.map((tool) => ({
+                tool,
+                enabled: !row.uncollected_tools.includes(tool),
+              })),
             })),
           ),
         );
@@ -152,21 +212,19 @@ export class MachineStore extends Context.Service<
         statement: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>,
       ) =>
         statement.pipe(
-          Effect.orDie,
           Effect.flatMap((rows) =>
             rows.length === 0 ? Effect.fail(new MachineNotFound({ machineId })) : Effect.void,
           ),
         );
 
       return {
-        all: sql`select * from machines order by paired_at`.pipe(
-          Effect.flatMap(toRecords),
-          Effect.orDie,
-        ),
-        find: Effect.fn("MachineStore.find")((machineId) =>
+        all: sql`select * from machines order by paired_at`.pipe(Effect.flatMap(toRecords)),
+        find: Effect.fn(
+          "MachineStore.find",
+          diagnostic("renameStep"),
+        )((machineId) =>
           sql`select * from machines where id = ${machineId}`.pipe(
             Effect.flatMap(toRecords),
-            Effect.orDie,
             Effect.flatMap(([record]) =>
               record === undefined
                 ? Effect.fail(new MachineNotFound({ machineId }))
@@ -174,17 +232,13 @@ export class MachineStore extends Context.Service<
             ),
           ),
         ),
-        findIdByTokenHash: Effect.fn("MachineStore.findIdByTokenHash")(
-          (tokenHash) =>
-            sql<{
-              id: string;
-            }>`select id from machines where token_hash = ${tokenHash}`.pipe(
-              Effect.flatMap(
-                Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: MachineId }))),
-              ),
-              Effect.map((rows) => Option.fromNullishOr(rows[0]?.id)),
+        findIdByTokenHash: Effect.fn("MachineStore.findIdByTokenHash")((tokenHash) =>
+          sql`select id from machines where token_hash = ${tokenHash}`.pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: MachineId }))),
             ),
-          Effect.orDie,
+            Effect.map((rows) => Option.fromNullishOr(rows[0]?.id)),
+          ),
         ),
         create: Effect.fn("MachineStore.create")(function* (machine) {
           yield* sql`insert into machines ${sql.insert({
@@ -194,49 +248,110 @@ export class MachineStore extends Context.Service<
             discovery_roots_json: encodeRoots(machine.discoveryRoots),
             paired_at: DateTime.formatIso(machine.pairedAt),
           })}`;
-        }, Effect.orDie),
+          yield* sql`update machines set owner = (${
+            machine.owner === null
+              ? sql`select id from users where role = 'admin' order by created_at, id limit 1`
+              : sql`select id from users where id = ${machine.owner}`
+          }) where id = ${machine.id}`;
+        }, sql.withTransaction),
+        pairAgain: Effect.fn("MachineStore.pairAgain")(({ machineId, tokenHash, pairedAt }) =>
+          updateOne(
+            machineId,
+            sql`update machines set token_hash = ${tokenHash}, paired_at = ${DateTime.formatIso(pairedAt)}
+              where id = ${machineId} returning id`,
+          ),
+        ),
         recordConnection: Effect.fn("MachineStore.recordConnection")(function* ({
           machineId,
           info,
         }) {
           yield* sql`update machines set info_json = ${encodeInfo(info)}, last_seen_at = ${yield* now} where id = ${machineId}`;
-        }, Effect.orDie),
+        }),
         recordSeen: Effect.fn("MachineStore.recordSeen")(function* (id) {
           yield* sql`update machines set last_seen_at = ${yield* now} where id = ${id}`;
-        }, Effect.orDie),
-        recordScan: Effect.fn("MachineStore.recordScan")(
-          ({ machineId, kind, completedAt }) => {
-            const at = DateTime.formatIso(completedAt);
+        }),
+        recordScan: Effect.fn("MachineStore.recordScan")(({ machineId, kind, completedAt }) => {
+          const at = DateTime.formatIso(completedAt);
 
-            return kind === "discovery"
-              ? sql`update machines set last_discovery_at = ${at}, last_status_at = ${at} where id = ${machineId}`
-              : sql`update machines set last_status_at = ${at} where id = ${machineId}`;
-          },
-          Effect.asVoid,
-          Effect.orDie,
-        ),
-        recordUsage: Effect.fn("MachineStore.recordUsage")(
-          ({ machineId, usage }) =>
-            sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId}`,
-          Effect.asVoid,
-          Effect.orDie,
-        ),
+          return kind === "discovery"
+            ? sql`update machines set last_discovery_at = ${at}, last_status_at = ${at} where id = ${machineId}`
+            : sql`update machines set last_status_at = ${at} where id = ${machineId}`;
+        }, Effect.asVoid),
+        recordUsage: Effect.fn("MachineStore.recordUsage")(function* ({ machineId, usage }) {
+          const [machine] =
+            yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json`.pipe(
+              Effect.flatMap(decodeInfo),
+            );
+
+          if (machine === undefined) {
+            return;
+          }
+
+          const at = yield* DateTime.now;
+
+          yield* sql`insert into machine_readings ${sql.insert({
+            machine_id: machineId,
+            at: DateTime.formatIso(at),
+            ...usageShares(usage, machine.info_json.system),
+          })} on conflict (machine_id, at) do nothing`;
+          yield* sql`delete from machine_readings where machine_id = ${machineId} and at < ${DateTime.formatIso(DateTime.subtract(at, readingsKept))}`;
+        }, sql.withTransaction),
+        readings: Effect.fn("MachineStore.readings")(function* ({ machineId, range }) {
+          const { length, step } = readingRanges[range];
+          const until = yield* DateTime.now;
+          const since = DateTime.subtractDuration(until, length);
+
+          const readings =
+            yield* sql`select date_bin(make_interval(secs => ${Duration.toSeconds(step)}), at, 'epoch') as at,
+              avg(cpu) as cpu, avg(memory) as memory, avg(disk) as disk
+            from machine_readings
+            where machine_id = ${machineId} and at > ${DateTime.formatIso(since)}
+            group by 1 order by 1`.pipe(Effect.flatMap(decodeReadings));
+
+          return { until, readings };
+        }),
         recordRootStatuses: Effect.fn("MachineStore.recordRootStatuses")(
           ({ machineId, roots }) =>
             sql`update machines set root_statuses_json = ${encodeRootStatuses(roots)} where id = ${machineId}`,
           Effect.asVoid,
-          Effect.orDie,
         ),
-        rename: Effect.fn("MachineStore.rename")(({ machineId, customName }) =>
+        rename: Effect.fn(
+          "MachineStore.rename",
+          diagnostic("renameStep"),
+        )(({ machineId, customName }) =>
           updateOne(
             machineId,
             sql`update machines set custom_name = ${customName} where id = ${machineId} returning id`,
           ),
         ),
-        setKind: Effect.fn("MachineStore.setKind")(({ machineId, kind }) =>
+        setIcon: Effect.fn("MachineStore.setIcon")(function* ({ machineId, icon }) {
+          const saved = icon === null ? null : toSaved(icon);
+
+          yield* updateOne(
+            machineId,
+            sql`update machines set custom_icon_json = ${saved && encodeIcon(saved.icon)} where id = ${machineId} returning id`,
+          );
+          yield* sql`delete from machine_images where machine_id = ${machineId}`;
+
+          if (saved?.image) {
+            yield* sql`insert into machine_images ${sql.insert({
+              machine_id: machineId,
+              id: saved.icon.id,
+              media_type: saved.image.mediaType,
+              data: saved.image.data,
+            })}`;
+          }
+        }, sql.withTransaction),
+        setGroup: Effect.fn("MachineStore.setGroup")(({ machineId, groupId }) =>
           updateOne(
             machineId,
-            sql`update machines set custom_kind = ${kind} where id = ${machineId} returning id`,
+            sql`update machines set group_id = ${groupId} where id = ${machineId} returning id`,
+          ),
+        ),
+        findImage: Effect.fn("MachineStore.findImage")((id) =>
+          sql`select media_type as "mediaType", data from machine_images where id = ${id} limit 1`.pipe(
+            Effect.flatMap(decodeImages),
+            Effect.map(([image]) => Option.fromUndefinedOr(image)),
           ),
         ),
         setDiscoveryRoots: Effect.fn("MachineStore.setDiscoveryRoots")(({ machineId, roots }) =>
@@ -248,13 +363,6 @@ export class MachineStore extends Context.Service<
         recordTrash: Effect.fn("MachineStore.recordTrash")(
           ({ machineId, items }) =>
             sql`update machines set trash_json = ${encodeTrash(items)} where id = ${machineId}`,
-          Effect.orDie,
-          Effect.asVoid,
-        ),
-        recordT3Code: Effect.fn("MachineStore.recordT3Code")(
-          ({ machineId, status }) =>
-            sql`update machines set t3code_json = ${encodeT3Code(status)} where id = ${machineId}`,
-          Effect.orDie,
           Effect.asVoid,
         ),
         setArchiveFolder: Effect.fn("MachineStore.setArchiveFolder")(({ machineId, folder }) =>
@@ -262,6 +370,20 @@ export class MachineStore extends Context.Service<
             machineId,
             sql`update machines set archive_folder = ${folder} where id = ${machineId} returning id`,
           ),
+        ),
+        recordCollectionCounts: Effect.fn("MachineStore.recordCollectionCounts")(
+          ({ machineId, counts }) =>
+            sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)} where id = ${machineId}`,
+          Effect.asVoid,
+        ),
+        setSessionCollection: Effect.fn("MachineStore.setSessionCollection")(
+          ({ machineId, tool, enabled }) =>
+            updateOne(
+              machineId,
+              enabled
+                ? sql`update machines set uncollected_tools = array_remove(uncollected_tools, ${tool}) where id = ${machineId} returning id`
+                : sql`update machines set uncollected_tools = array_append(array_remove(uncollected_tools, ${tool}), ${tool}) where id = ${machineId} returning id`,
+            ),
         ),
         remove: Effect.fn("MachineStore.remove")((machineId) =>
           updateOne(machineId, sql`delete from machines where id = ${machineId} returning id`),

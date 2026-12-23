@@ -1,0 +1,307 @@
+import { Schema } from "effect";
+import { Bot, Box, CalendarDays, FolderKanban, Monitor, type IconNode, CircleDashed } from "lucide";
+
+import { AgentIcon } from "#/ui/AgentIcon.ts";
+import { agentNames } from "#/ui/agentNames.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { plural } from "#/ui/plural.ts";
+import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+
+import { Snapshot } from "../projects/directoryModel.ts";
+import { projectTitleById } from "../projects/projectLabels.ts";
+import { formatDate } from "../sessions/sessionDates.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { SessionCost } from "@fleetfrog/protocol/domain/history";
+import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
+import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+
+import type { Amount, UsageMeasure } from "./usageView.ts";
+
+export const groupingLabels = {
+  project: { label: "Project", others: "Other projects", icon: FolderKanban },
+  machine: { label: "Machine", others: "Other machines", icon: Monitor },
+  model: { label: "Model", others: "Other models", icon: Box },
+  agent: { label: "Provider", others: "Other providers", icon: Bot },
+  day: { label: "Day", others: "Other days", icon: CalendarDays },
+} satisfies Record<UsageGrouping, { label: string; others: string; icon: IconNode }>;
+
+export const columnLabels = {
+  input: "Input",
+  cacheRead: "Cache read",
+  cacheWrite: "Cache write",
+  output: "Output",
+  reasoning: "Reasoning",
+  cacheSaving: "Cache savings",
+} satisfies Record<UsageColumn, string>;
+
+export const measureLabels = {
+  cost: "Cost",
+  tokens: "Tokens",
+} satisfies Record<UsageMeasure, string>;
+
+export const compactNumber = new Intl.NumberFormat(undefined, {
+  notation: "compact",
+  maximumSignificantDigits: 3,
+});
+
+export const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+const currency = {
+  style: "currency",
+  currency: "USD",
+  currencyDisplay: "narrowSymbol",
+} as const;
+
+const roundedDown = { ...currency, roundingMode: "floor" } as const;
+
+const dollars = new Intl.NumberFormat(undefined, currency);
+const fullDollars = new Intl.NumberFormat(undefined, roundedDown);
+
+const compactDollars = new Intl.NumberFormat(undefined, {
+  ...currency,
+  notation: "compact",
+  minimumFractionDigits: 0,
+  maximumSignificantDigits: 3,
+});
+
+const wholeDollars = new Intl.NumberFormat(undefined, { ...currency, maximumFractionDigits: 0 });
+
+const fullWholeDollars = new Intl.NumberFormat(undefined, {
+  ...roundedDown,
+  maximumFractionDigits: 0,
+});
+
+const shortensFrom = 1000;
+
+export function money(cost: number) {
+  return cost > 0 && cost < 0.01 ? `<${dollars.format(0.01)}` : dollars.format(cost);
+}
+
+export function shortMoney(cost: number) {
+  return Math.abs(cost) >= shortensFrom ? wholeDollars.format(cost) : money(cost);
+}
+
+export function leastMoney(cost: number) {
+  return fullDollars.format(cost);
+}
+
+function shortLeastMoney(cost: number) {
+  return cost >= shortensFrom ? fullWholeDollars.format(cost) : leastMoney(cost);
+}
+
+export function describeCost(
+  { known, complete }: SessionCost,
+  {
+    withSubagents,
+    withCopies = false,
+  }: { readonly withSubagents: boolean; readonly withCopies?: boolean },
+) {
+  const cost = complete ? `About ${dollars.format(known)}` : `At least ${leastMoney(known)}`;
+
+  if (withSubagents && withCopies) {
+    return `${cost} with subagents and other copies`;
+  }
+
+  return withSubagents ? `${cost} with subagents` : withCopies ? `${cost} with other copies` : cost;
+}
+
+export function describeUnpriced(tokens: number) {
+  return `Cost leaves out ${compactNumber.format(tokens)} tokens with no known price.`;
+}
+
+export const plusMeaning = "Costs with a + are at least that much.";
+
+export function describeCoverage(before: string) {
+  return `Claude Code usage before ${formatDate(before)} may be incomplete. By default, Claude Code deletes sessions after 30 days of inactivity. FleetFrog keeps what it collects.`;
+}
+
+export function countingText(sessions: number) {
+  return `Usage for ${plural(sessions, "session")} may be incomplete.`;
+}
+
+export const refreshFailureText =
+  "Unable to load the latest usage. FleetFrog will try again within a minute.";
+
+export function isMinimum({ value, unpriced }: Amount) {
+  return value > 0 && unpriced > 0;
+}
+
+export function explainUnpriced(cost: Amount) {
+  const leftOut = describeUnpriced(cost.unpriced);
+
+  return isMinimum(cost) ? `${leftOut} ${plusMeaning}` : leftOut;
+}
+
+export function amountFigure(measure: UsageMeasure, amount: Amount, size: "compact" | "whole") {
+  const { value, unpriced } = amount;
+
+  if (measure === "tokens") {
+    return (size === "compact" ? compactNumber : wholeNumber).format(value);
+  }
+
+  if (unpriced > 0 && value === 0) {
+    return "Unpriced";
+  }
+
+  if (isMinimum(amount)) {
+    return (size === "compact" ? shortLeastMoney : leastMoney)(value);
+  }
+
+  return (size === "compact" ? shortMoney : money)(value);
+}
+
+export function amountText(measure: UsageMeasure, amount: Amount) {
+  const figure = amountFigure(measure, amount, "whole");
+
+  return isMinimum(amount) ? `At least ${figure}` : figure;
+}
+
+export function axisText(measure: UsageMeasure, value: number) {
+  return (measure === "cost" ? compactDollars : compactNumber).format(value);
+}
+
+export const percent = new Intl.NumberFormat(undefined, {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+export function shareText({ value, unpriced }: Amount, all: number) {
+  return value === 0 && unpriced > 0 ? "–" : percent.format(all === 0 ? 0 : value / all);
+}
+
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+const shortDayFormat = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+
+const hourFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" });
+
+const startDate = (start: string) => new Date(start.length === 10 ? start : start + "Z");
+
+export function describeStart(start: string) {
+  return (start.length === 10 ? dayFormat : hourFormat).format(startDate(start));
+}
+
+export function shortStart(start: string) {
+  return (start.length === 10 ? shortDayFormat : hourFormat).format(startDate(start));
+}
+
+export function describeDays({ from, to }: { readonly from: string; readonly to: string }) {
+  return from === to
+    ? dayFormat.format(startDate(from))
+    : shortDayFormat.formatRange(startDate(from), startDate(to));
+}
+
+export const UsageNames = Schema.Struct({
+  snapshot: Schema.NullOr(Snapshot),
+  fleet: Schema.NullOr(Fleet),
+});
+export type UsageNames = typeof UsageNames.Type;
+
+const isAgent = Schema.is(HistoryTool);
+
+export function agentName(agent: string | null) {
+  return isAgent(agent) ? agentNames[agent] : (agent ?? "Unknown provider");
+}
+
+export function UsageAgentIcon<M>(h: Html.H<M>, agent: string | null, size: string) {
+  return isAgent(agent) ? AgentIcon(h, agent, size) : Icon(h, Bot, size);
+}
+
+export function groupName(by: UsageGrouping, id: string | null, { snapshot, fleet }: UsageNames) {
+  switch (by) {
+    case "project":
+      return id === null ? "No project" : projectTitleById(snapshot, id);
+
+    case "machine": {
+      const machine = fleet?.machines.find((other) => other.id === id);
+      const saved = snapshot?.machines.find(({ machineId }) => machineId === id);
+
+      return saved?.label ?? (machine ? machineLabel(machine) : "Unknown machine");
+    }
+
+    case "model":
+      return id ?? "Unknown model";
+    case "agent":
+      return agentName(id);
+    case "day":
+      return id === null ? "" : describeStart(id);
+
+    default: {
+      const _exhaustive: never = by;
+
+      return _exhaustive;
+    }
+  }
+}
+
+export function GroupPicture<M>(
+  h: Html.H<M>,
+  { key, by, id, names }: { key: string; by: UsageGrouping; id: string | null; names: UsageNames },
+) {
+  switch (by) {
+    case "project": {
+      if (id === null) {
+        return Icon(h, CircleDashed, "size-5");
+      }
+
+      const icon = names.snapshot?.directory.appearances.find(
+        ({ projectId }) => projectId === id,
+      )?.icon;
+
+      return PickedIcon(h, {
+        key,
+        icon: icon ?? null,
+        fallback: "project",
+        className: "size-5",
+      });
+    }
+
+    case "machine": {
+      const machine = names.fleet?.machines.find((other) => other.id === id);
+
+      return machine
+        ? MachineArt(h, { key, machine, className: "h-6" })
+        : Icon(h, Monitor, "size-5");
+    }
+
+    case "model":
+      if (id?.startsWith("grok-")) {
+        return AgentIcon(h, "grok-build", "size-5");
+      }
+
+      if (id?.split("/").at(-1)?.startsWith("deepseek-")) {
+        return AgentIcon(h, "deepseek", "size-5");
+      }
+
+      return id?.startsWith("claude")
+        ? AgentIcon(h, "claude-code", "size-5")
+        : id?.startsWith("gpt")
+          ? AgentIcon(h, "codex", "size-5")
+          : Icon(h, Box, "size-5");
+    case "agent":
+      return UsageAgentIcon(h, id, "size-5");
+    case "day":
+      return Icon(h, CalendarDays, "size-5");
+
+    default: {
+      const _exhaustive: never = by;
+
+      return _exhaustive;
+    }
+  }
+}

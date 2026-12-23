@@ -13,7 +13,7 @@ import { nodeServer } from "../http/nodeServer.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { AgentCertificate } from "../pairing/agentCertificate.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
-import { AgentAuthenticationLive } from "./agentAuthentication.ts";
+import { AgentAuthenticationLive } from "./agentAuthenticationLive.ts";
 import { AgentHandlers } from "./agentHandlers.ts";
 
 const maximumBodyBytes = ByteSize.kibibytes(64);
@@ -42,12 +42,12 @@ export const AgentServer = Layer.unwrap(
         ? createHttpServer()
         : createHttpsServer({ cert: tls.certificatePem, key: tls.privateKeyPem });
 
-    return HttpRouter.serve(routes, { disableLogger: true }).pipe(
+    return HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }).pipe(
       Layer.provide(
         nodeServer(server, {
           port: config.agentPort,
           host: config.host ?? undefined,
-          maximumMessageBytes,
+          websocket: { maxPayload: maximumMessageBytes },
         }),
       ),
     );

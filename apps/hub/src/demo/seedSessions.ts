@@ -1,0 +1,166 @@
+import { Array as Arr, DateTime, Effect } from "effect";
+
+import { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
+
+import { HistoryIngest } from "../history/historyIngest.ts";
+import { MachineStore } from "../machines/machineStore.ts";
+import { demoPastedSession } from "./demoPastedSession.ts";
+import { demoAgents, demoSessions } from "./demoSessionData.ts";
+import { demoTranscript } from "./demoTranscript.ts";
+import { uuidFrom } from "./demoWorld.ts";
+
+import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
+import type { Event } from "@fleetfrog/protocol/domain/history";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import type { DemoMachineKey } from "./demoFleetData.ts";
+import type { DemoSession } from "./demoSessionData.ts";
+import type { DemoWorld } from "./demoWorld.ts";
+
+const piecesPerBatch = 64;
+
+interface Upload {
+  readonly machineId: MachineId;
+  readonly tool: HistoryTool;
+  readonly session: typeof NativeSessionId.Type;
+  readonly subagent: typeof SubagentId.Type | null;
+  readonly origin: HistoryOrigin;
+  readonly events: ReadonlyArray<Event>;
+}
+
+const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...recording }: Upload) {
+  const history = yield* HistoryIngest;
+  const target = events.length;
+  let position = { pieces: 0, chain: "" };
+
+  for (const batch of Arr.chunksOf(events, piecesPerBatch)) {
+    const pieces = batch.map((event) => JSON.stringify(event) + "\n");
+    const shared = { version: 4, ...recording, target, pieces };
+
+    const reply = yield* history.append(
+      machineId,
+      position.pieces === 0
+        ? { _tag: "Start", ...shared, origin }
+        : { _tag: "Continue", ...shared, position },
+    );
+
+    if (reply._tag !== "Position") {
+      return yield* Effect.die(new Error(`The hub refused a demo session: ${reply._tag}`));
+    }
+
+    ({ position } = reply);
+  }
+
+  return undefined;
+});
+
+function placeOf(world: DemoWorld, { machine, repository }: DemoSession) {
+  const found = world.machines
+    .find(({ spec }) => spec.key === machine)
+    ?.repositories.find(({ remote }) => remote.spec.key === repository);
+
+  if (found === undefined) {
+    throw new Error(`The demo has no copy of ${repository} on ${machine}.`);
+  }
+
+  return { folder: found.main.path, repository: found.remote.identity };
+}
+
+export const seedSessions = Effect.fn("seedSessions")(function* ({
+  world,
+  machineIds,
+}: {
+  readonly world: DemoWorld;
+  readonly machineIds: ReadonlyMap<DemoMachineKey, MachineId>;
+}) {
+  const machines = yield* MachineStore;
+  const now = yield* DateTime.now;
+
+  const uploads = [...demoSessions, demoPastedSession].flatMap((demo): ReadonlyArray<Upload> => {
+    const { machine, agent, hoursAgo, minutes, turns, helper, handovers = [] } = demo;
+    const machineId = machineIds.get(machine);
+
+    if (machineId === undefined) {
+      return [];
+    }
+
+    const id = uuidFrom("session", machine, demo.repository, String(hoursAgo));
+    const { tool } = demoAgents[agent];
+    const place = placeOf(world, demo);
+    const startedAt = DateTime.subtract(now, { minutes: Math.round(hoursAgo * 60) + minutes });
+    const recording = { machineId, tool, session: NativeSessionId.make(id) };
+    const thread = handovers.length === 0 ? null : uuidFrom("thread", id);
+
+    return [
+      {
+        ...recording,
+        subagent: null,
+        origin: { ...place, parent: null, forkedFrom: null },
+        events: demoTranscript({
+          id,
+          agent,
+          folder: place.folder,
+          startedAt,
+          minutes,
+          turns,
+          thread,
+        }),
+      },
+      ...(helper === undefined
+        ? []
+        : [
+            {
+              ...recording,
+              subagent: SubagentId.make(`agent-${id.slice(0, 8)}`),
+              origin: { ...place, parent: recording.session, forkedFrom: null },
+              events: demoTranscript({
+                id: `${id}-helper`,
+                agent,
+                folder: place.folder,
+                startedAt: DateTime.add(startedAt, { seconds: 65 }),
+                minutes: 6,
+                turns: [helper],
+              }),
+            },
+          ]),
+      ...handovers.map(({ after, turn, ...handover }): Upload => {
+        const handedOver = uuidFrom("handover", id, String(after));
+
+        return {
+          machineId,
+          tool: demoAgents[handover.agent].tool,
+          session: NativeSessionId.make(handedOver),
+          subagent: null,
+          origin: { ...place, parent: null, forkedFrom: null },
+          events: demoTranscript({
+            ...handover,
+            id: handedOver,
+            folder: place.folder,
+            startedAt: DateTime.add(startedAt, { minutes: after }),
+            turns: [
+              {
+                ...turn,
+                prompt: `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]\n\n${turn.prompt}`,
+              },
+            ],
+          }),
+        };
+      }),
+    ];
+  });
+
+  yield* Effect.forEach(uploads, upload, { discard: true });
+
+  for (const machineId of machineIds.values()) {
+    yield* machines.recordCollectionCounts({
+      machineId,
+      counts: HistoryTool.literals.map((tool) => {
+        const collected = uploads.filter(
+          (item) => item.machineId === machineId && item.tool === tool,
+        ).length;
+
+        return { tool, found: collected, collected };
+      }),
+    });
+  }
+});

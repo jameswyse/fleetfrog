@@ -7,10 +7,8 @@
  *
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
- * problem, and green is clean. Status colours always travel with a symbol or a label.
- *
- * Project colours are the exception: the colours T3 Code offers for project icons, as it draws
- * them. They mean only what their owner picked them to, and colour nothing but those icons.
+ * problem, and green is clean. Status colours always travel with a symbol or a label. Code is the
+ * exception: its strings, keywords, numbers and changed lines borrow the hues, but never blue.
  */
 :root {
   color-scheme: light dark;
@@ -58,8 +56,10 @@
   --atlassian-69: #4c9aff;
   --atlassian-48: #0052cc;
 
-  /* The main header's height once it fits on one row, so panels can sit just below it. */
+  /* The main header's height, so panels can sit just below it. */
   --app-header-height: 3.8125rem;
+
+  --loading-delay: 1s;
 
   --canvas: light-dark(var(--neutral-97), var(--neutral-18));
   --surface: light-dark(var(--neutral-100), var(--neutral-22));
@@ -70,7 +70,7 @@
   --ink: light-dark(var(--neutral-23), var(--neutral-93));
   --ink-muted: light-dark(var(--neutral-48), var(--neutral-72));
   --scrim: color-mix(in oklab, var(--neutral-18) 55%, transparent);
-  /* A chip set into a field, such as a clone's project folder. */
+  /* A chip set into a field, such as a clone's repository folder. */
   --chip: light-dark(var(--neutral-87), var(--neutral-36));
   --chip-hover: light-dark(var(--neutral-84), var(--neutral-40));
   /* Filled primary actions, focus rings and the selection ring. */
@@ -90,7 +90,22 @@
   --danger-soft: light-dark(var(--red-94), var(--red-26));
   --clean: light-dark(var(--green-52), var(--green-78));
   --logo-frog: light-dark(var(--green-61), var(--green-81));
+  --logo-tile: light-dark(var(--neutral-97), var(--neutral-91));
   --bitbucket: light-dark(var(--atlassian-48), var(--atlassian-69));
+
+  --code-string: light-dark(var(--green-52), var(--green-78));
+  --code-keyword: light-dark(var(--violet-50), var(--violet-76));
+  --code-number: light-dark(var(--amber-53), var(--amber-79));
+  --code-inserted: light-dark(var(--green-52), var(--green-78));
+  --code-deleted: light-dark(var(--red-50), var(--red-73));
+
+  --chart-1: light-dark(#2370cd, #338ced);
+  --chart-2: light-dark(#d65b20, #e76624);
+  --chart-3: light-dark(#009993, #00a89a);
+  --chart-4: light-dark(#a72773, #b53884);
+  --chart-5: light-dark(#a87a00, #b98a00);
+  --chart-6: light-dark(#7a5ae0, #9887ef);
+  --chart-rest: light-dark(#8a928a, #747d74);
 
   --project-gray: light-dark(#4b5563, #9ca3af);
   --project-red: light-dark(#dc2626, #f87171);
@@ -121,6 +136,8 @@
   color-scheme: dark;
 }
 
+@custom-variant short (@media (height < 31rem));
+
 @custom-variant dark {
   :root[data-color-scheme="dark"] & {
     @slot;
@@ -135,10 +152,12 @@
 
 @theme {
   --color-*: initial;
-  /* The Projects grid and its toolbar stretch to this width, then stop. Tailwind also makes an
+  /* The repository grid and its toolbar stretch to this width, then stop. Tailwind also makes an
      `inline-<name>` size utility from each container, so a name like `grid` would give
      `inline-grid` an 1800px width. */
-  --container-projects: 1800px;
+  --container-repositories: 1800px;
+  --container-machines: 49rem;
+  --container-timeline: 44rem;
 }
 
 @theme inline {
@@ -165,6 +184,14 @@
   --color-danger-soft: var(--danger-soft);
   --color-clean: var(--clean);
   --color-logo-frog: var(--logo-frog);
+  --color-logo-tile: var(--logo-tile);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-rest: var(--chart-rest);
 }
 
 /*
@@ -173,6 +200,7 @@
  */
 @layer base {
   html {
+    overflow-y: scroll;
     background: var(--canvas);
     color: var(--ink);
     font-family: ui-sans-serif, system-ui, sans-serif;
@@ -188,6 +216,10 @@
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+
+  :is(h1, h2)[autofocus]:focus-visible {
+    outline: none;
   }
 
   dialog::backdrop {
@@ -222,5 +254,415 @@
 @media (prefers-reduced-motion: no-preference) {
   .rise-in {
     animation: rise-in 500ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+}
+
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+}
+
+::highlight(code-comment) {
+  color: var(--ink-muted);
+}
+
+::highlight(code-string) {
+  color: var(--code-string);
+}
+
+::highlight(code-keyword) {
+  color: var(--code-keyword);
+}
+
+::highlight(code-number) {
+  color: var(--code-number);
+}
+
+::highlight(code-inserted) {
+  color: var(--code-inserted);
+}
+
+::highlight(code-deleted) {
+  color: var(--code-deleted);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes reveal {
+  from {
+    visibility: hidden;
+  }
+}
+
+.appears-late,
+.page-loader > p,
+:is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"]::after {
+  animation:
+    appear 300ms ease-out var(--loading-delay) both,
+    reveal 1ms linear var(--loading-delay) both;
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fade-ends {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 4rem;
+  }
+
+  15% {
+    --fade-start: 4rem;
+  }
+
+  85% {
+    --fade-end: 4rem;
+  }
+
+  100% {
+    --fade-start: 4rem;
+    --fade-end: 0px;
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  .fades-at-ends {
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-start) calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: fade-ends linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
+
+.page-loader {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.page-loader > p {
+  display: none;
+  justify-items: center;
+  gap: 0.875rem;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.page-loader > p::before,
+.page-loader > p::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 4rem;
+  height: 4rem;
+}
+
+.page-loader > p::before {
+  @apply motion-safe:animate-spin;
+  border: 3px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+
+.page-loader > p::after {
+  background: url("./ui/frog.svg") center / 2.125rem no-repeat;
+}
+
+body:has(> #root:empty, [data-loading]) .page-loader > p {
+  display: grid;
+}
+
+[data-loading="settings"],
+[data-loading="pane"] {
+  anchor-name: --loading;
+}
+
+body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
+  position-anchor: --loading;
+  inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+}
+
+@media (width < 48rem) {
+  :root:not([data-opens-settings]) body:has(main [data-loading="settings"]) .page-loader {
+    position-anchor: --loading;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  }
+
+  :root[data-opens-settings] #content > :has([data-loading="settings"]) {
+    visibility: hidden;
+  }
+
+  :root[data-opens-settings] #content > :has([data-loading="settings"]) h1 {
+    visibility: visible;
+    opacity: 0;
+  }
+}
+
+@media (width >= 48rem) {
+  :root[data-opens-settings] body:has(> #root:empty) .page-loader,
+  body:has([data-loading="settings"]) .page-loader {
+    left: 16rem;
+  }
+}
+
+:is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"] {
+  display: grid;
+  place-content: center;
+  color: var(--ink-muted);
+}
+
+:is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"]::after {
+  content: "Loading…";
+}
+
+[data-loading="settings"] ~ section {
+  visibility: hidden;
+}
+
+#content > :has([data-loading="page"]) {
+  visibility: hidden;
+}
+
+#content > :has([data-loading="page"]) h1 {
+  visibility: visible;
+  opacity: 0;
+}
+
+[data-color="rose"] {
+  --group-color: var(--project-rose);
+}
+
+[data-color="orange"] {
+  --group-color: var(--project-orange);
+}
+
+[data-color="amber"] {
+  --group-color: var(--project-amber);
+}
+
+[data-color="green"] {
+  --group-color: var(--project-green);
+}
+
+[data-color="teal"] {
+  --group-color: var(--project-teal);
+}
+
+[data-color="blue"] {
+  --group-color: var(--project-blue);
+}
+
+[data-color="violet"] {
+  --group-color: var(--project-violet);
+}
+
+[data-color="pink"] {
+  --group-color: var(--project-pink);
+}
+
+#root:has([data-repository-open="fullscreen"]) {
+  visibility: hidden;
+}
+
+:root:has([data-preview-frame]:popover-open) {
+  overflow: hidden;
+}
+
+#root:has([data-preview-frame]:popover-open) {
+  visibility: hidden;
+}
+
+[data-preview-frame]:popover-open {
+  visibility: visible;
+}
+
+[data-repository-open="fullscreen"] > aside,
+#root:has([data-repository-open="fullscreen"]) :popover-open:has([aria-modal="true"]) {
+  visibility: visible;
+}
+
+.group-band {
+  --band-color: var(--group-color, var(--ink-muted));
+  background-color: light-dark(
+    color-mix(in srgb, var(--band-color) 6%, var(--surface)),
+    color-mix(in srgb, var(--band-color) 9%, var(--surface))
+  );
+}
+
+.group-mark {
+  color: var(--group-color, inherit);
+}
+
+.project-group[data-drop="true"] {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+.floating-notice {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  z-index: 10;
+  max-width: calc(100vw - 2rem);
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  pointer-events: none;
+}
+@media (width < 48rem) {
+  main:has(.refresh-notice) {
+    padding-bottom: 6rem;
+  }
+}
+.project-saved {
+  animation: floating-notice-hide 0.2s ease-out 2s forwards;
+}
+@keyframes floating-notice-hide {
+  to {
+    opacity: 0;
+  }
+}
+
+.more-below {
+  display: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .more-below {
+    @apply sticky bottom-0 -mt-16 block h-16 bg-linear-to-t to-transparent;
+    pointer-events: none;
+    opacity: 0;
+    animation: reach-end linear both;
+    animation-timeline: scroll();
+    animation-range: calc(100% - 4rem) 100%;
+  }
+
+  :has(> .more-below) {
+    scroll-padding-bottom: 4rem;
+  }
+
+  :focus-visible > .more-below {
+    bottom: 2px;
+    margin-inline: 2px;
+  }
+}
+
+@keyframes reach-end {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+body > div[aria-live="polite"][aria-atomic="true"] {
+  @apply sr-only;
+}
+
+@media (width >= 48rem) {
+  :root:active-view-transition-type(open-details, close-details) {
+    & .shared-element {
+      view-transition-name: var(--shared-element, none);
+    }
+
+    & .app-header {
+      view-transition-name: app-header;
+    }
+
+    & .details-page {
+      view-transition-name: details-page;
+    }
+
+    &::view-transition-group(*) {
+      animation-duration: 480ms;
+      animation-timing-function: cubic-bezier(0.34, 0.05, 0.2, 1);
+    }
+
+    &::view-transition-group(app-header) {
+      z-index: 1;
+    }
+
+    &::view-transition-old(root) {
+      animation: fade-out 150ms ease both;
+    }
+  }
+
+  :root:active-view-transition-type(open-details) {
+    &::view-transition-new(root) {
+      animation: fade-in 230ms 140ms ease both;
+    }
+
+    &::view-transition-new(details-page) {
+      animation: slide-in 370ms 130ms cubic-bezier(0.27, 0.05, 0.2, 1) both;
+    }
+  }
+
+  :root:active-view-transition-type(close-details) {
+    &::view-transition-new(root) {
+      animation: fade-in 200ms 265ms ease both;
+    }
+
+    &::view-transition-old(details-page) {
+      animation: slide-out 155ms ease both;
+    }
+  }
+}
+
+@media (width < 48rem) {
+  :root:active-view-transition-type(open-details, close-details)::view-transition-group(*) {
+    animation-duration: 125ms;
+  }
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(34%);
+  }
+}
+
+@keyframes slide-out {
+  to {
+    opacity: 0;
+    transform: translateX(35%);
   }
 }

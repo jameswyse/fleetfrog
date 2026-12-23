@@ -1,12 +1,137 @@
-import { Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
+
+import { LibrarySort } from "../library/libraryItem.ts";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
 
-export const Preferences = Schema.Struct({
+function overviewView<const Column extends string>(columns: ReadonlyArray<Column>) {
+  return Schema.Struct({
+    sort: Schema.NullOr(
+      Schema.Struct({
+        by: Schema.Literals(["name", ...columns]),
+        descending: Schema.Boolean,
+      }),
+    ),
+    compact: Schema.Boolean,
+    grouped: Schema.Boolean,
+    hideEmptyGroups: Schema.Boolean,
+    hiddenColumns: Schema.Array(Schema.Literals(columns)),
+  });
+}
+
+export type OverviewView<Column extends string> = ReturnType<typeof overviewView<Column>>["Type"];
+
+const standardView = {
+  sort: null,
+  compact: false,
+  grouped: true,
+  hideEmptyGroups: false,
+  hiddenColumns: [],
+} as const;
+
+const fleetColumns = ["status", "cpu", "memory", "disk", "repositories", "cost"] as const;
+export type FleetColumn = (typeof fleetColumns)[number];
+export const FleetView = overviewView(fleetColumns);
+export type FleetView = typeof FleetView.Type;
+export const defaultFleetView: FleetView = standardView;
+
+export const projectColumns = ["repositories", "machines", "services", "activity", "cost"] as const;
+export type ProjectColumn = (typeof projectColumns)[number];
+export const ProjectsView = overviewView(projectColumns);
+export type ProjectsView = typeof ProjectsView.Type;
+
+export const defaultProjectsView: ProjectsView = {
+  ...standardView,
+  sort: { by: "name", descending: false },
+  compact: true,
+};
+
+export const sessionColumns = [
+  "project",
+  "machine",
+  "agent",
+  "prompts",
+  "active",
+  "started",
+] as const;
+export type SessionColumn = (typeof sessionColumns)[number];
+
+export const SessionsView = Schema.Struct({
+  compact: Schema.Boolean,
+  hiddenColumns: Schema.Array(Schema.Literals(sessionColumns)),
+});
+export type SessionsView = typeof SessionsView.Type;
+
+export const defaultSessionsView: SessionsView = {
+  compact: false,
+  hiddenColumns: ["active"],
+};
+
+export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;
+export type LibraryColumn = (typeof libraryColumns)[number];
+
+export const LibraryView = Schema.Struct({
+  layout: Schema.Literals(["list", "grid"]),
+  sort: LibrarySort,
+  compact: Schema.Boolean,
+  hiddenColumns: Schema.Array(Schema.Literals(libraryColumns)),
+});
+export type LibraryView = typeof LibraryView.Type;
+
+export const defaultLibraryView: LibraryView = {
+  layout: "list",
+  sort: { by: "saved", descending: true },
+  compact: false,
+  hiddenColumns: ["size"],
+};
+
+export const usageColumns = [
+  "input",
+  "cacheRead",
+  "cacheWrite",
+  "output",
+  "reasoning",
+  "cacheSaving",
+] as const;
+export type UsageColumn = (typeof usageColumns)[number];
+
+export const UsageView = Schema.Struct({
+  columns: Schema.optionalKey(Schema.Array(Schema.Literals(usageColumns))),
+});
+export type UsageView = typeof UsageView.Type;
+export const defaultUsageView: UsageView = {};
+export const defaultUsageColumns: ReadonlyArray<UsageColumn> = ["input", "cacheRead", "output"];
+
+const preferences = {
   colorScheme: ColorScheme,
   blurPersonal: Schema.Boolean,
+  fleet: FleetView,
+  projects: ProjectsView,
+  sessions: SessionsView,
+  library: LibraryView,
+  usage: UsageView,
+};
+
+export const Preferences = Schema.Struct({
+  ...preferences,
+  sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
+  library: LibraryView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultLibraryView))),
+  usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
 });
 export type Preferences = typeof Preferences.Type;
 
-export const defaultPreferences: Preferences = { colorScheme: "system", blurPersonal: false };
+export const PreferencesPatch = Schema.Struct(Struct.map(preferences, Schema.optionalKey)).check(
+  Schema.isMinProperties(1),
+);
+export type PreferencesPatch = typeof PreferencesPatch.Type;
+
+export const defaultPreferences: Preferences = {
+  colorScheme: "system",
+  blurPersonal: false,
+  fleet: defaultFleetView,
+  projects: defaultProjectsView,
+  sessions: defaultSessionsView,
+  library: defaultLibraryView,
+  usage: defaultUsageView,
+};

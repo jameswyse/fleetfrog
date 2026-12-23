@@ -1,6 +1,6 @@
-# Local end-to-end tests
+# End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. Both kinds run separately from `pnpm verify` and CI.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) side by side on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
 
 ## Set up
 
@@ -25,6 +25,7 @@ Open the printed URL, enter the code, and complete sign-in. Credentials are stor
 
 ```sh
 pnpm test:e2e:deterministic           # Browser tests without model calls
+FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic
 pnpm test:e2e                        # Complete suite
 pnpm test:e2e:agent                  # Model-driven tests
 pnpm test:e2e --grep 'clone'         # Match test names
@@ -35,26 +36,32 @@ pnpm test:e2e:serve                  # Explore the test dashboard manually
 
 Each command builds the app and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `--serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
-Tests share a sandbox and run with one worker. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
+Tests run with one worker. Most share a sandbox. It runs with `FLEETFROG_AUTH_MODE=none`, so those tests don't sign in. Each test that needs an account starts its own fleet, restarts the hub without that setting and sets up an owner with a code from `fleetfrog-hub set-up-code`. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
 
 ## Inspect results
 
+If a CI job fails, download `deterministic-e2e-<width>-<attempt>` from the workflow run. It keeps the Markdown report, failure traces and fleet logs for seven days, provided the run got far enough to write them.
+
 Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings are in `.e2e/cache/`. Both are ignored by Git.
 
-Each run also prints its retained `/tmp/fleetfrog-e2e-*` directory. Inspect the repositories, agent data, hub database, and `hub.log`, `agent.log`, and `second-agent.log` there. Services stop after the run; sandbox files remain.
+Inspect the repositories and agent data in the printed `/tmp/fleetfrog-e2e-*` directory while the fleet runs. Use `pnpm test:e2e:serve` to keep it running until you press Ctrl+C. When the run ends, the runner removes the sandbox and Docker discards the private PostgreSQL 18 database.
 
-Agents use sandbox configuration, discovery roots, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. T3 Code reads a fixture database, and agent self-updates are denied. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
+If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each Projects and Sessions fleet has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
+
+Agents use sandbox configuration, discovery roots, session folders, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 
 ## Coverage and new tests
 
-The suite covers project navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, local OIDC, and T3 Code discovery and busy-thread warnings. Assertions check real Git state, files, and persisted settings.
+Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. Sessions tests grant a reader access, then search, filter and delete a [synthetic Codex session](../apps/agent/tests/fixtures/codex.jsonl) that the paired agent collects on its own.
+
+The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, the audit log and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
 
 Live GitHub data, Tailscale, external identity providers, and release downloads and agent self-updates are outside this suite. Keep unit tests for algorithms, schemas, migrations, policy rules, and platform-specific behaviour.
 
 Add `.e2e.ts` files under `tests/e2e/`. Tag names with `[deterministic]` or `[agent]`. Use explicit locators for stable browser flows and `agent.act` for model-driven goals. Check the resulting state, not just successful clicks.
 
-Add isolated repositories in [tools/e2e/repositories.ts](../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication and integration settings even after failures. The initial discovery count is derived from the fixture list.
+Add isolated repositories in [tools/e2e/repositories.ts](../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication settings even after failures. The initial discovery count is derived from the fixture list.
 
-List the current tests with `rg '^test[(]' tests/e2e`.
+List the current tests with `rg '^test(Owner)?[(]' tests/e2e`.

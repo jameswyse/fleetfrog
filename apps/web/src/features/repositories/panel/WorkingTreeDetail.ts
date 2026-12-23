@@ -1,0 +1,303 @@
+import { GitPullRequest, TriangleAlert } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+
+import { CheckoutActions } from "./CheckoutActions.ts";
+import { CountPill, sectionTitleClass } from "./ListSection.ts";
+import { Fact, Facts } from "./PanelSection.ts";
+import { PathText } from "./PathText.ts";
+import { ShortList } from "./ShortList.ts";
+
+import type { DateTime } from "effect";
+import type { Html } from "effect/ui/html";
+
+import type {
+  ChangedFile,
+  Checkout,
+  FileState,
+  GitStatus,
+  Upstream,
+} from "@fleetfrog/protocol/domain/checkout";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { MergeProof } from "../../branches/branchTidying.ts";
+import type { WorkingTree, WorkingTreeProblem } from "../workingTrees.ts";
+
+const stateWords = {
+  ".": "",
+  M: "modified",
+  T: "type changed",
+  A: "added",
+  D: "deleted",
+  R: "renamed",
+  C: "copied",
+  U: "conflicted",
+} satisfies Record<FileState, string>;
+
+function describeChange(file: ChangedFile) {
+  const staged = stateWords[file.staged];
+  const unstaged = stateWords[file.unstaged];
+
+  return [staged && `${staged}, staged`, unstaged].filter(Boolean).join("; ");
+}
+
+const letterTones = new Map([
+  ["??", "bg-canvas text-ink-muted"],
+  ["U", "bg-danger-soft text-danger"],
+  ["D", "bg-danger-soft text-danger"],
+  ["A", "bg-clean/15 text-clean"],
+]);
+
+function changeLetter(file: ChangedFile | null) {
+  if (file === null) {
+    return "??";
+  }
+
+  return file.unstaged === "." ? file.staged : file.unstaged;
+}
+
+function ChangeCode<M>(h: Html.H<M>, { file }: { readonly file: ChangedFile | null }) {
+  const letter = changeLetter(file);
+
+  return h.span
+    .attr("aria-hidden", "true")
+    .class(
+      `inline-grid h-5 w-6 shrink-0 place-items-center rounded font-mono text-[11px] font-semibold ${letterTones.get(letter) ?? "bg-changes-soft text-changes"}`,
+    )
+    .children(letter);
+}
+
+function problemText(problem: WorkingTreeProblem) {
+  switch (problem._tag) {
+    case "Unreadable":
+      return `Couldn't read this checkout: ${problem.message}`;
+    case "Conflicts":
+      return problem.files === 1
+        ? "1 file has merge conflicts"
+        : `${problem.files} files have merge conflicts`;
+    case "Operation":
+      return `A ${problem.operation} is in progress`;
+
+    default: {
+      const _exhaustive: never = problem;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function UpstreamValue<M>(
+  h: Html.H<M>,
+  {
+    upstream,
+    merge,
+  }: {
+    readonly upstream: Upstream | null;
+    readonly merge: MergeProof | null;
+  },
+) {
+  if (upstream === null) {
+    return [h.span.class("text-ink-muted").children("None")];
+  }
+
+  const name = h.span.class("font-mono text-[13px] break-all").children(upstream.name);
+
+  if (upstream.gone) {
+    return merge !== null
+      ? [name, " ", h.span.class("text-ink-muted").children("· deleted after merging")]
+      : [name, " ", h.span.class("text-changes").children("· deleted, and no merge was found")];
+  }
+
+  const counts = [
+    upstream.ahead > 0 && `${upstream.ahead} to push`,
+    upstream.behind > 0 && `${upstream.behind} to pull`,
+  ].filter(Boolean);
+
+  return [
+    name,
+    " ",
+    h.span
+      .class("text-ink-muted")
+      .children("· ", counts.length === 0 ? "up to date" : counts.join(", ")),
+  ];
+}
+
+function HeadFact<M>(
+  h: Html.H<M>,
+  { git, merge }: { readonly git: GitStatus; readonly merge: MergeProof | null },
+) {
+  const { head } = git;
+
+  switch (head._tag) {
+    case "Branch":
+      return Fact(h, {
+        term: "Upstream",
+        children: UpstreamValue(h, { upstream: head.upstream, merge }),
+      });
+    case "Detached":
+      return Fact(h, {
+        term: "HEAD",
+        children: ["Detached", git.lastCommit !== null && ` at ${git.lastCommit.sha.slice(0, 7)}`],
+      });
+    case "Unborn":
+      return Fact(h, {
+        term: "Commits",
+        children: [h.span.class("text-ink-muted").children("None yet")],
+      });
+
+    default: {
+      const _exhaustive: never = head;
+
+      return _exhaustive;
+    }
+  }
+}
+
+export function WorkingTreeDetail<M>(
+  h: Html.H<M>,
+  {
+    id,
+    repository,
+    machine,
+    receivedAt,
+    tree,
+    checkout,
+    onShowWorkingTree,
+  }: {
+    readonly id: string;
+    readonly repository: Repository;
+    readonly machine: Machine;
+    readonly receivedAt: DateTime.Utc;
+    readonly tree: WorkingTree;
+    readonly checkout: Checkout;
+    readonly onShowWorkingTree: (path: string) => M;
+  },
+) {
+  const { git, problem } = tree;
+  const head = git?.head ?? null;
+
+  const pullRequest =
+    head?._tag === "Branch"
+      ? (checkout.github?.pullRequests.find(({ branch }) => branch === head.name) ?? null)
+      : null;
+
+  const files: ReadonlyArray<{ readonly path: string; readonly file: ChangedFile | null }> =
+    git === null
+      ? []
+      : [
+          ...git.changed.items.map((file) => ({
+            path: file.originalPath === null ? file.path : `${file.originalPath} → ${file.path}`,
+            file,
+          })),
+          ...git.untracked.items.map((path) => ({ path, file: null })),
+        ];
+
+  const changes = git === null ? 0 : git.changed.total + git.untracked.total;
+
+  return h.div
+    .attr("id", id)
+    .class("divide-y divide-line border-t border-line")
+    .children(
+      problem !== null &&
+        h.p
+          .class("flex items-start gap-2 px-3 py-2 text-sm text-danger")
+          .children(
+            Icon(h, TriangleAlert, "mt-0.5 shrink-0"),
+            h.span.class("min-w-0 break-words").children(problemText(problem)),
+          ),
+      h.div.class("px-3 py-2.5").children(
+        CheckoutActions(h, {
+          key: JSON.stringify([machine.id, clonePath(checkout), checkout.path]),
+          props: { repository, machine, checkout, receivedAt },
+          onEmit: { ChosePath: ({ path }) => onShowWorkingTree(path) },
+        }),
+      ),
+      h.div.class("px-3 py-2.5").children(
+        Facts(h, {
+          children: [
+            git !== null && HeadFact(h, { git, merge: tree.merge }),
+            pullRequest !== null &&
+              Fact(h, {
+                term: "Pull request",
+                children: [
+                  h.a
+                    .attr("href", pullRequest.url)
+                    .attr("target", "_blank")
+                    .attr("rel", "noreferrer")
+                    .class("inline-flex items-start gap-1.5 text-accent-text hover:underline")
+                    .children(
+                      Icon(h, GitPullRequest, "mt-0.5 size-3.5 shrink-0"),
+                      h.span
+                        .class("min-w-0")
+                        .children(
+                          "#",
+                          String(pullRequest.number),
+                          " ",
+                          pullRequest.title,
+                          pullRequest.draft && h.span.class("text-ink-muted").children(" · draft"),
+                        ),
+                      h.span.class("sr-only").children(" (opens in a new tab)"),
+                    ),
+                ],
+              }),
+            git !== null &&
+              git.lastCommit !== null &&
+              Fact(h, {
+                term: "Last commit",
+                children: [
+                  h.span.class("block").children(git.lastCommit.subject),
+                  h.span
+                    .class("block text-xs text-ink-muted")
+                    .children(
+                      h.span.class("font-mono").children(git.lastCommit.sha.slice(0, 7)),
+                      " ·",
+                      " ",
+                      RelativeTime(h, { key: "commit", props: { at: git.lastCommit.committedAt } }),
+                    ),
+                ],
+              }),
+            Fact(h, {
+              term: "Folder",
+              children: [
+                h.span
+                  .class("font-mono text-[13px] text-ink-muted [overflow-wrap:anywhere]")
+                  .children(PathText(h, checkout.path)),
+              ],
+            }),
+          ].flat(),
+        }),
+      ),
+      changes > 0 &&
+        h.section
+          .attr("aria-labelledby", `${id}-changes`)
+          .class("px-3 py-2.5")
+          .children(
+            h.div
+              .class("mb-2 flex items-center gap-2")
+              .children(
+                h.h4.attr("id", `${id}-changes`).class(sectionTitleClass).children("Changes"),
+                CountPill(h, { count: changes }),
+              ),
+            ShortList(h, {
+              items: files,
+              total: changes,
+              noun: "changed files",
+              render: ({ path, file }) =>
+                h.li
+                  .key(file === null ? "untracked:" + path : "tracked:" + file.path)
+                  .class("flex items-start gap-2 text-[13px]")
+                  .attr("title", file === null ? "untracked" : describeChange(file))
+                  .children(
+                    ChangeCode(h, { file }),
+                    h.span.class("min-w-0 font-mono break-all").children(path),
+                    h.span
+                      .class("sr-only")
+                      .children(", ", file === null ? "untracked" : describeChange(file)),
+                  ),
+              key: checkout.path,
+            }),
+          ),
+    );
+}

@@ -1,0 +1,223 @@
+import { Context, Effect, Layer, Option, Schema } from "effect";
+import { HttpServerRequest } from "effect/http";
+import { SqlClient } from "effect/sql";
+
+import { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
+import {
+  ClientAuthentication,
+  Conflict,
+  CurrentCaller,
+  Denied,
+} from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
+import { UserId } from "@fleetfrog/protocol/domain/user";
+
+import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { HubConfig } from "../hubConfig.ts";
+import { diagnostic } from "../hubTracing.ts";
+import { rpcStorage } from "../persistence/storageFailure.ts";
+import { hashGrant } from "./clientGrants.ts";
+import { mcpResource } from "./mcpResource.ts";
+
+import type { Headers } from "effect/http";
+
+const decodeGrant = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      id: ClientGrant.fields.id,
+      owner: UserId,
+      access: ClientGrant.fields.access,
+      projects: ProjectSelection,
+    }),
+  ),
+);
+
+const denied = new Denied();
+export type Owner = Extract<CurrentCaller["Service"], { _tag: "Owner" }>;
+
+export const requireOwner = CurrentCaller.pipe(
+  Effect.filterOrFail(
+    (caller): caller is Owner => caller._tag === "Owner",
+    () => denied,
+  ),
+);
+
+export const recordInstallation = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const { projects } = yield* HubConfig;
+
+  yield* sql`insert into project_installation (id,storage) values (1,${projects}) on conflict do nothing`;
+});
+
+const signedIn = Effect.fn("Projects.session")(function* (
+  headers: Headers.Headers,
+  intent?: "write",
+) {
+  const sessions = yield* DashboardSessions;
+  const expected = headers["x-fleetfrog-owner"];
+
+  const owner = sessions.viewer(headers, intent).pipe(
+    Effect.catchTag("NotSignedIn", () => Effect.fail(denied)),
+    Effect.flatMap((viewer) =>
+      viewer._tag === "SignedIn" && (expected === undefined || expected === viewer.userId)
+        ? Effect.succeed(viewer.userId)
+        : Effect.fail(denied),
+    ),
+  );
+
+  if (intent !== "write") {
+    return yield* owner;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql`lock table settings in share mode`;
+      const userId = yield* owner;
+      yield* recordInstallation;
+
+      return userId;
+    }),
+  );
+});
+
+const authenticateBrowser = Effect.fn(
+  "Projects.authorize",
+  diagnostic("step"),
+)(function* (headers: Headers.Headers) {
+  const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+  const owner = yield* signedIn(headers);
+
+  const check = (intent?: "write") =>
+    signedIn(headers, intent).pipe(
+      Effect.provideContext(context),
+      Effect.filterOrFail(
+        (id) => id === owner,
+        () => denied,
+      ),
+      rpcStorage,
+    );
+
+  const projects = check().pipe(Effect.as("all" as const));
+
+  return CurrentCaller.of({
+    _tag: "Owner",
+    owner,
+    projects,
+    history: projects,
+    write: check("write").pipe(Effect.asVoid),
+  });
+});
+
+const bearerCredentials = /^Bearer +(\S+)$/i;
+
+export const authenticateClient = Effect.fn(
+  "Projects.authorize",
+  diagnostic("step"),
+)(function* (authorization: string, resource: string | null) {
+  const token = bearerCredentials.exec(authorization)?.[1];
+
+  if (token === undefined) {
+    return yield* denied;
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const digest = hashGrant(token);
+
+  const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
+    const permission = operation === "history" ? sql`and history_read ` : sql``;
+
+    const [grant] = yield* sql`select project_grants.id,owner,access,
+      coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
+       where token_hash=${digest} and (resource is null or resource=${resource}) ${permission} for share of project_grants`.pipe(
+      Effect.flatMap(decodeGrant),
+    );
+
+    if (!grant) {
+      return yield* denied;
+    }
+
+    return grant;
+  });
+
+  const { id, owner, access, projects } = yield* lookup("projects");
+
+  if (access === "edit" && projects !== "all") {
+    return yield* denied;
+  }
+
+  const check = (operation: "projects" | "history") =>
+    lookup(operation).pipe(
+      Effect.filterOrFail(
+        (grant) => grant.owner === owner,
+        () => denied,
+      ),
+      Effect.map((grant) => grant.projects),
+      rpcStorage,
+    );
+
+  return CurrentCaller.of({
+    _tag: "Grant",
+    id,
+    owner,
+    access,
+    projects: check("projects"),
+    history: check("history"),
+  });
+});
+
+export const authenticate = (headers: Headers.Headers, signedInResource: string | null = null) =>
+  headers.authorization === undefined
+    ? authenticateBrowser(headers)
+    : authenticateClient(headers.authorization, signedInResource);
+
+const clientAuthentication = (
+  signedInResource: (request: HttpServerRequest.HttpServerRequest) => string | null,
+) =>
+  Layer.effect(ClientAuthentication)(
+    Effect.gen(function* () {
+      const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+
+      return (effect, { rpc, remoteParentSpan }) => {
+        const history = Context.get(rpc.annotations, RequestTrace) === "history";
+
+        return Effect.gen(function* () {
+          if (history) {
+            yield* Effect.annotateCurrentSpan("history.read", rpc._tag);
+          }
+
+          const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+
+          if (Option.isNone(request)) {
+            return yield* denied;
+          }
+
+          const { headers } = request.value;
+
+          const caller = yield* authenticate(headers, signedInResource(request.value)).pipe(
+            Effect.provideContext(context),
+            rpcStorage,
+          );
+
+          return yield* Effect.provideService(effect, CurrentCaller, caller);
+        }).pipe(
+          Effect.tapError((error) =>
+            Effect.annotateCurrentSpan(
+              "fleetfrog.outcome",
+              error instanceof Denied || error instanceof Conflict ? error._tag : "Unavailable",
+            ),
+          ),
+          Effect.withSpan(history ? "History.request" : "Projects.operation", {
+            ...diagnostic(history ? "historyRequest" : "step"),
+            parent: remoteParentSpan,
+            kind: "server",
+          }),
+          Effect.annotateLogs({ rpc: rpc._tag }),
+        );
+      };
+    }),
+  );
+
+export const ClientAuthenticationLive = clientAuthentication(() => null);
+export const McpAuthenticationLive = clientAuthentication(mcpResource);

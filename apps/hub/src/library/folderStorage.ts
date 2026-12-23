@@ -1,0 +1,274 @@
+import { createHash, randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
+import path from "node:path";
+
+import { Clock, Duration, Effect, Layer, Stream } from "effect";
+
+import {
+  LibraryFull,
+  LibraryUnavailable,
+  LibraryUploadDamaged,
+} from "@fleetfrog/protocol/library/libraryItem";
+
+import { HubConfig } from "../hubConfig.ts";
+import { boundedFileCalls, type FileCallError } from "./boundedFileCalls.ts";
+import {
+  LibraryStorage,
+  type ExpectedContent,
+  type StoredContent,
+  type StoredFile,
+  type VersionFolder,
+} from "./libraryStorage.ts";
+
+export const itemsFolder = "items";
+export const markerFile = ".fleetfrog-library";
+
+const chunkSize = 256 * 1024;
+const slowDisk = "10 minutes";
+const abandonedAfter = Duration.days(1);
+
+const outOfSpace = new Set(["ENOSPC", "EDQUOT"]);
+
+const reasonFor = (error: FileCallError) =>
+  new LibraryUnavailable({
+    reason: error._tag === "FileCallStalled" ? "NotResponding" : "Unreadable",
+  });
+
+const unavailable = Effect.mapError(reasonFor);
+
+const unwritable = Effect.mapError((error: FileCallError) =>
+  error._tag === "FileCallFailed" && error.code !== null && outOfSpace.has(error.code)
+    ? new LibraryFull()
+    : reasonFor(error),
+);
+
+export const folderStorage = Layer.effect(LibraryStorage)(
+  Effect.gen(function* () {
+    const { libraryDirectory } = yield* HubConfig;
+    const { attempt, finish } = yield* boundedFileCalls;
+
+    const root = path.resolve(libraryDirectory);
+    const incoming = path.join(root, "incoming");
+    const items = path.join(root, itemsFolder);
+    const marker = path.join(root, markerFile);
+
+    const itemFolder = ({ item }: VersionFolder) => path.join(items, item);
+    const folderOf = (version: VersionFolder) => path.join(itemFolder(version), version.folder);
+    const locate = (file: StoredFile) => path.join(folderOf(file), ...file.path.split("/"));
+
+    const attemptUnless = (accepted: string, run: () => Promise<void>) =>
+      attempt(run).pipe(
+        Effect.catchTag("FileCallFailed", (error) =>
+          error.code === accepted ? Effect.void : Effect.fail(error),
+        ),
+      );
+
+    const openFile = (name: string, flags: string) =>
+      Effect.acquireRelease(
+        attempt(() => fs.open(name, flags), { discard: (late) => late.close() }),
+        (handle) => finish(() => handle.close()),
+      );
+
+    const flush = (handle: fs.FileHandle) => attempt(() => handle.sync(), { patience: slowDisk });
+
+    const flushFolder = (folder: string) =>
+      openFile(folder, "r").pipe(
+        Effect.flatMap(flush),
+        Effect.catchTag("FileCallFailed", (error) =>
+          error.code === "EINVAL" ? Effect.void : Effect.fail(error),
+        ),
+        Effect.scoped,
+      );
+
+    const place = Effect.fnUntraced(function* (from: string, file: StoredFile) {
+      const target = locate(file);
+      const folder = path.dirname(target);
+
+      yield* attemptUnless("EEXIST", () => fs.mkdir(itemFolder(file)));
+      yield* attempt(() => fs.mkdir(folder, { recursive: true }));
+      yield* attempt(() => fs.rename(from, target));
+
+      for (let current = folder; current !== root; current = path.dirname(current)) {
+        yield* flushFolder(current);
+      }
+    });
+
+    const openWhole = Effect.fnUntraced(function* (file: StoredContent) {
+      const folder = yield* attempt(() => fs.realpath(folderOf(file)));
+      const actual = yield* attempt(() => fs.realpath(locate(file)));
+
+      if (!actual.startsWith(folder + path.sep)) {
+        return null;
+      }
+
+      const handle = yield* openFile(actual, "r");
+      const { size } = yield* attempt(() => handle.stat());
+
+      return size === file.size ? handle : null;
+    });
+
+    const remove = (target: string): Effect.Effect<void, FileCallError> =>
+      attempt(() => fs.lstat(target)).pipe(
+        Effect.flatMap((found) =>
+          found.isDirectory()
+            ? attempt(() => fs.readdir(target)).pipe(
+                Effect.flatMap(
+                  Effect.forEach((name) => remove(path.join(target, name)), { discard: true }),
+                ),
+                Effect.andThen(attempt(() => fs.rmdir(target))),
+              )
+            : attempt(() => fs.unlink(target)),
+        ),
+        Effect.catchTag("FileMissing", () => Effect.void),
+      );
+
+    const abandoned = Effect.fnUntraced(
+      function* (name: string) {
+        const file = path.join(incoming, name);
+        const { mtimeMs } = yield* attempt(() => fs.lstat(file));
+        const age = (yield* Clock.currentTimeMillis) - mtimeMs;
+
+        if (age > Duration.toMillis(abandonedAfter)) {
+          yield* attempt(() => fs.rm(file, { force: true }));
+        }
+      },
+      Effect.catchTag("FileMissing", () => Effect.void),
+    );
+
+    return LibraryStorage.of({
+      installation: attempt(() => fs.readFile(marker, "utf8")).pipe(
+        Effect.map((text) => text.trim() || null),
+        Effect.catchTag("FileMissing", () => Effect.succeed(null)),
+        unavailable,
+        Effect.withSpan("LibraryStorage.installation"),
+      ),
+
+      claim: Effect.fn("LibraryStorage.claim")(function* (installation) {
+        const draft = path.join(incoming, randomUUID());
+        yield* attempt(() => fs.mkdir(items, { recursive: true }));
+        yield* attempt(() => fs.mkdir(incoming, { recursive: true }));
+        yield* attempt(() => fs.writeFile(draft, `${installation}\n`, { flag: "wx", flush: true }));
+        yield* attempt(() => fs.rename(draft, marker));
+        yield* flushFolder(root);
+      }, unavailable),
+
+      space: attempt(() => fs.statfs(root)).pipe(
+        Effect.map(({ bavail, blocks, bsize }) => ({
+          free: bavail * bsize,
+          total: blocks * bsize,
+        })),
+        unavailable,
+        Effect.withSpan("LibraryStorage.space"),
+      ),
+
+      receive: Effect.fn("LibraryStorage.receive")(function* <E, R>(
+        expected: ExpectedContent,
+        content: Stream.Stream<Uint8Array, E, R>,
+      ) {
+        const draft = path.join(incoming, randomUUID());
+        const damaged = new LibraryUploadDamaged({ path: expected.path });
+
+        yield* Effect.addFinalizer(() =>
+          attempt(() => fs.rm(draft, { force: true })).pipe(Effect.ignore),
+        );
+
+        const sha256 = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* openFile(draft, "wx").pipe(unwritable);
+            const hash = createHash("sha256");
+            let size = 0;
+
+            yield* Stream.runForEach(
+              content,
+              Effect.fnUntraced(function* (chunk) {
+                size += chunk.byteLength;
+
+                if (size > expected.size) {
+                  return yield* damaged;
+                }
+
+                hash.update(chunk);
+
+                return yield* attempt(() => handle.writeFile(chunk)).pipe(unwritable);
+              }),
+            );
+
+            const checksum = hash.digest("hex");
+
+            if (
+              size !== expected.size ||
+              (expected.sha256 !== null && checksum !== expected.sha256)
+            ) {
+              return yield* damaged;
+            }
+
+            yield* flush(handle).pipe(unwritable);
+
+            return checksum;
+          }),
+        );
+
+        return {
+          sha256,
+          place: (version) => place(draft, { ...version, path: expected.path }).pipe(unwritable),
+        };
+      }),
+
+      read: Effect.fn("LibraryStorage.read")(function* (file, { start, length }) {
+        const handle = yield* openWhole(file).pipe(
+          Effect.catchTag("FileMissing", () => Effect.succeed(null)),
+          unavailable,
+        );
+
+        if (handle === null) {
+          return null;
+        }
+
+        const end = start + length;
+
+        return Stream.unfold(
+          start,
+          Effect.fnUntraced(function* (position) {
+            if (position >= end) {
+              return undefined;
+            }
+
+            const buffer = new Uint8Array(Math.min(chunkSize, end - position));
+
+            const { bytesRead } = yield* attempt(() =>
+              handle.read(buffer, 0, buffer.byteLength, position),
+            ).pipe(unavailable);
+
+            if (bytesRead === 0) {
+              return yield* new LibraryUnavailable({ reason: "Unreadable" });
+            }
+
+            return [buffer.subarray(0, bytesRead), position + bytesRead] as const;
+          }),
+        );
+      }),
+
+      size: Effect.fn("LibraryStorage.size")((file) =>
+        attempt(() => fs.lstat(locate(file))).pipe(
+          Effect.map((found) => (found.isFile() ? found.size : null)),
+          Effect.catchTag("FileMissing", () => Effect.succeed(null)),
+          unavailable,
+        ),
+      ),
+
+      remove: Effect.fn("LibraryStorage.remove")((version) =>
+        remove(folderOf(version)).pipe(
+          Effect.andThen(attemptUnless("ENOTEMPTY", () => fs.rmdir(itemFolder(version)))),
+          Effect.catchTag("FileMissing", () => Effect.void),
+          unavailable,
+        ),
+      ),
+
+      clearAbandoned: attempt(() => fs.readdir(incoming)).pipe(
+        Effect.flatMap(Effect.forEach(abandoned, { discard: true })),
+        unavailable,
+        Effect.withSpan("LibraryStorage.clearAbandoned"),
+      ),
+    });
+  }),
+);

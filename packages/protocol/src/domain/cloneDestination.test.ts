@@ -33,7 +33,8 @@ function machine(options: {
       system: null,
     },
     customName: null,
-    customKind: null,
+    customIcon: null,
+    groupId: null,
     connection: { _tag: "Offline", lastSeenAt: null },
     discoveryRoots: options.roots.map((path) => ({ path, status: "Folder" })),
     lastDiscoveryAt: null,
@@ -43,9 +44,8 @@ function machine(options: {
     archiveFolder: null,
     archiveFolderStatus: null,
     update: null,
-    t3CodeUpdate: null,
+    sessionCollection: [],
     trash: [],
-    t3Code: null,
   } satisfies Machine;
 }
 
@@ -56,7 +56,7 @@ function checkout(path: string, worktree: Checkout["worktree"] = { _tag: "Main" 
     originUrl: "git@github.com:acme/shop.git",
     directoryName: "shop",
     worktree,
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     status: { _tag: "Failed", message: "" },
     github: null,
     scannedAt: now,
@@ -81,7 +81,6 @@ function repositoryAt(...checkouts: ReadonlyArray<Checkout>) {
     identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
     name: "shop",
     label: "shop",
-    icon: null,
     checkouts: checkouts.map((entry) => ({ machineId: studio.id, checkout: entry })),
   } satisfies Repository;
 }
@@ -192,7 +191,7 @@ describe("checkCloneDestination", () => {
 });
 
 describe("checkFolderPath", () => {
-  test("expands a project folder against home, spaces and all, and refuses hidden ones", () => {
+  test("expands a repository folder against home, spaces and all, and refuses hidden ones", () => {
     assert.deepEqual(checkFolderPath({ path: " ~/Other Projects/ ", home: "/Users/sam" }), {
       _tag: "Valid",
       path: "/Users/sam/Other Projects",

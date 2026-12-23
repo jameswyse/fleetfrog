@@ -1,4 +1,4 @@
-import { Array as Arr, Context, DateTime, Effect, Layer, Schema } from "effect";
+import { Array as Arr, Context, DateTime, Effect, Layer, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { BatchNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -8,7 +8,13 @@ import {
   ActionRequest,
   OutcomeKind,
 } from "@fleetfrog/protocol/domain/action";
-import { Actor, BatchId, BatchScope, HubEvent, RunId } from "@fleetfrog/protocol/domain/activity";
+import { Actor, BatchId, BatchScope, RunId } from "@fleetfrog/protocol/domain/activity";
+import {
+  eventsForEveryone,
+  eventsOfKinds,
+  HubEvent,
+  OwnerDetail,
+} from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -26,6 +32,9 @@ import type {
   RunCounts,
   RunState,
 } from "@fleetfrog/protocol/domain/activity";
+import type { Role, UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 const Timestamp = Schema.DateTimeUtcFromString;
 const StatusColumn = Schema.Union([Schema.Literals(["Queued", "Running"]), OutcomeKind]);
@@ -35,18 +44,22 @@ const RunRow = Schema.Struct({
   batch_id: BatchId,
   machine_id: MachineId,
   machine_name: Schema.String,
-  repository_key: RepositoryKey,
+  repository_key: Schema.NullOr(RepositoryKey),
   repository_name: Schema.String,
   path: Schema.String,
   request_json: JsonColumn(ActionRequest),
   status: StatusColumn,
   progress: Schema.NullOr(Schema.String),
   outcome_json: Schema.NullOr(JsonColumn(ActionOutcome)),
-  output_json: JsonColumn(Schema.Array(Schema.String)),
   started_at: Schema.NullOr(Timestamp),
   finished_at: Schema.NullOr(Timestamp),
 });
 type RunRow = typeof RunRow.Type;
+
+const RunWithOutputRow = Schema.Struct({
+  ...RunRow.fields,
+  output_json: JsonColumn(Schema.Array(Schema.String)),
+});
 
 const BatchRow = Schema.Struct({
   id: BatchId,
@@ -65,11 +78,13 @@ const EventRow = Schema.Struct({
   at: Timestamp,
   event_json: JsonColumn(HubEvent),
   actor_json: Schema.NullOr(JsonColumn(Actor)),
+  detail_json: Schema.NullOr(JsonColumn(OwnerDetail)),
 });
 
 const RunTargetRow = Schema.Struct({ id: RunId, machine_id: MachineId });
 
 const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(RunRow));
+const decodeRunsWithOutput = Schema.decodeUnknownEffect(Schema.Array(RunWithOutputRow));
 const decodeBatches = Schema.decodeUnknownEffect(Schema.Array(BatchRow));
 const decodeCounts = Schema.decodeUnknownEffect(Schema.Array(CountRow));
 const decodeMachineNames = Schema.decodeUnknownEffect(Schema.Array(MachineNameRow));
@@ -80,9 +95,9 @@ const encodeOutcome = Schema.encodeSync(JsonColumn(ActionOutcome));
 const encodeOutput = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeScope = Schema.encodeSync(JsonColumn(BatchScope));
 const encodeActor = Schema.encodeSync(JsonColumn(Actor));
-const encodeEvent = Schema.encodeSync(JsonColumn(HubEvent));
 
 const activeStatuses = ["Queued", "Running"];
+const latestRunDays = 30;
 
 function runState(row: RunRow) {
   if (row.outcome_json !== null && row.finished_at !== null) {
@@ -130,11 +145,16 @@ export interface NewRun {
   readonly id: RunId;
   readonly machineId: MachineId;
   readonly machineName: string;
-  readonly repositoryKey: RepositoryKey;
+  readonly repositoryKey: RepositoryKey | null;
   readonly repositoryName: string;
   readonly path: string;
   readonly request: ActionRequest;
   readonly outcome: ActionOutcome | null;
+}
+
+export interface ActivityReader {
+  readonly userId: UserId | null;
+  readonly role: Role;
 }
 
 export interface UnfinishedRun {
@@ -152,38 +172,40 @@ export class ActivityStore extends Context.Service<
       readonly requestedAt: DateTime.Utc;
       readonly requestedBy: Actor;
       readonly runs: Arr.NonEmptyReadonlyArray<NewRun>;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly markStarted: (
       run: UnfinishedRun & { readonly at: DateTime.Utc },
-    ) => Effect.Effect<boolean>;
+    ) => Effect.Effect<boolean, StorageError>;
     readonly markProgress: (
       run: UnfinishedRun & { readonly line: string },
-    ) => Effect.Effect<boolean>;
+    ) => Effect.Effect<boolean, StorageError>;
     readonly markFinished: (
       run: UnfinishedRun & {
         readonly outcome: ActionOutcome;
         readonly output: ReadonlyArray<string>;
         readonly at: DateTime.Utc;
       },
-    ) => Effect.Effect<boolean>;
+    ) => Effect.Effect<boolean, StorageError>;
     readonly unfinished: (
       within: { readonly _tag: "All" } | { readonly _tag: "Batch"; readonly batchId: BatchId },
-    ) => Effect.Effect<ReadonlyArray<UnfinishedRun>>;
-    readonly activeBatches: Effect.Effect<ReadonlyArray<ActionBatch>>;
-    readonly activeRuns: Effect.Effect<ReadonlyArray<ActionRun>>;
-    readonly latestRuns: Effect.Effect<ReadonlyArray<ActionRun>>;
+    ) => Effect.Effect<ReadonlyArray<UnfinishedRun>, StorageError>;
+    readonly activeBatches: Effect.Effect<ReadonlyArray<ActionBatch>, StorageError>;
+    readonly activeRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
+    readonly latestRuns: Effect.Effect<ReadonlyArray<ActionRun>, StorageError>;
     readonly activity: (query: {
+      readonly reader: ActivityReader;
       readonly filter: ActivityFilter;
       readonly limit: number;
-    }) => Effect.Effect<ActivityPage>;
-    readonly batch: (batchId: BatchId) => Effect.Effect<BatchDetail, BatchNotFound>;
-    readonly recordEvent: (event: HubEvent, by: Actor) => Effect.Effect<void>;
+      readonly before?: DateTime.Utc;
+    }) => Effect.Effect<ActivityPage, StorageError>;
+    readonly batch: (batchId: BatchId) => Effect.Effect<BatchDetail, StorageError | BatchNotFound>;
     readonly prune: (cutoff: DateTime.Utc) => Effect.Effect<void, SqlError.SqlError>;
   }
 >()("fleetfrog/ActivityStore") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const runColumns = sql.csv(Struct.keys(RunRow.fields));
 
       const summarise = Effect.fnUntraced(function* (rows: ReadonlyArray<BatchRow>) {
         const ids = rows.map(({ id }) => id);
@@ -191,14 +213,14 @@ export class ActivityStore extends Context.Service<
         const counts =
           ids.length === 0
             ? []
-            : yield* sql`select batch_id, status, count(*) as count from action_runs where ${sql.in("batch_id", ids)} group by batch_id, status`.pipe(
+            : yield* sql`select batch_id, status, count(*)::int as count from action_runs where ${sql.in("batch_id", ids)} group by batch_id, status`.pipe(
                 Effect.flatMap(decodeCounts),
               );
 
         const machines =
           ids.length === 0
             ? []
-            : yield* sql`select distinct batch_id, machine_name from action_runs where ${sql.in("batch_id", ids)} order by machine_name collate nocase`.pipe(
+            : yield* sql`select batch_id, machine_name from action_runs where ${sql.in("batch_id", ids)} group by batch_id, machine_name order by lower(machine_name), machine_name`.pipe(
                 Effect.flatMap(decodeMachineNames),
               );
 
@@ -225,38 +247,36 @@ export class ActivityStore extends Context.Service<
         }));
       });
 
-      const settleBatch = (runId: RunId, at: DateTime.Utc) =>
-        sql`update action_batches set finished_at = ${DateTime.formatIso(at)}
+      const settleBatch = (runId: RunId) =>
+        sql`update action_batches set finished_at = (
+              select max(finished_at) from action_runs where batch_id = action_batches.id
+            )
             where id = (select batch_id from action_runs where id = ${runId})
-              and finished_at is null
               and not exists (
                 select 1 from action_runs
                 where batch_id = action_batches.id and ${sql.in("status", activeStatuses)}
               )`;
 
-      const unfinishedRun = ({ runId, machineId }: UnfinishedRun) =>
-        sql.and([
-          sql`id = ${runId}`,
-          sql`machine_id = ${machineId}`,
-          sql.in("status", activeStatuses),
-        ]);
+      const matchingRun = ({ runId, machineId }: UnfinishedRun, statuses: ReadonlyArray<string>) =>
+        sql.and([sql`id = ${runId}`, sql`machine_id = ${machineId}`, sql.in("status", statuses)]);
 
       return {
-        createBatch: Effect.fn("ActivityStore.createBatch")(
-          function* (batch) {
-            const requestedAt = DateTime.formatIso(batch.requestedAt);
-            const settled = batch.runs.every(({ outcome }) => outcome !== null);
+        createBatch: Effect.fn("ActivityStore.createBatch")(function* (batch) {
+          const requestedAt = DateTime.formatIso(batch.requestedAt);
+          const settled = batch.runs.every(({ outcome }) => outcome !== null);
 
-            yield* sql`insert into action_batches ${sql.insert({
-              id: batch.id,
-              kind: batch.kind,
-              scope_json: encodeScope(batch.scope),
-              requested_at: requestedAt,
-              finished_at: settled ? requestedAt : null,
-              requested_by_json: batch.requestedBy === null ? null : encodeActor(batch.requestedBy),
-            })}`;
+          yield* sql`insert into action_batches ${sql.insert({
+            id: batch.id,
+            kind: batch.kind,
+            scope_json: encodeScope(batch.scope),
+            requested_at: requestedAt,
+            finished_at: settled ? requestedAt : null,
+            requested_by_json: batch.requestedBy === null ? null : encodeActor(batch.requestedBy),
+          })}`;
+
+          for (const runs of Arr.chunksOf(batch.runs, 1000)) {
             yield* sql`insert into action_runs ${sql.insert(
-              Arr.map(batch.runs, (run) => ({
+              Arr.map(runs, (run) => ({
                 id: run.id,
                 batch_id: batch.id,
                 machine_id: run.machineId,
@@ -270,106 +290,131 @@ export class ActivityStore extends Context.Service<
                 finished_at: run.outcome === null ? null : requestedAt,
               })),
             )}`;
-          },
-          sql.withTransaction,
-          Effect.orDie,
+          }
+        }, sql.withTransaction),
+        markStarted: Effect.fn("ActivityStore.markStarted")(({ at, ...run }) =>
+          sql`update action_runs set status = 'Running', started_at = ${DateTime.formatIso(at)}
+              where ${matchingRun(run, activeStatuses)} returning id`.pipe(
+            Effect.map((rows) => rows.length > 0),
+          ),
         ),
-        markStarted: Effect.fn("ActivityStore.markStarted")(
-          ({ at, ...run }) =>
-            sql`update action_runs set status = 'Running', started_at = ${DateTime.formatIso(at)}
-              where ${unfinishedRun(run)} returning id`.pipe(Effect.map((rows) => rows.length > 0)),
-          Effect.orDie,
+        markProgress: Effect.fn("ActivityStore.markProgress")(({ line, ...run }) =>
+          sql`update action_runs set progress = ${line} where ${matchingRun(run, activeStatuses)} returning id`.pipe(
+            Effect.map((rows) => rows.length > 0),
+          ),
         ),
-        markProgress: Effect.fn("ActivityStore.markProgress")(
-          ({ line, ...run }) =>
-            sql`update action_runs set progress = ${line} where ${unfinishedRun(run)} returning id`.pipe(
-              Effect.map((rows) => rows.length > 0),
-            ),
-          Effect.orDie,
-        ),
-        markFinished: Effect.fn("ActivityStore.markFinished")(
-          function* ({ outcome, output, at, ...run }) {
-            const updated = yield* sql`update action_runs
+        markFinished: Effect.fn("ActivityStore.markFinished")(function* ({
+          outcome,
+          output,
+          at,
+          ...run
+        }) {
+          const target = matchingRun(run, [...activeStatuses, "Interrupted"]);
+          yield* sql`select id from action_batches
+              where id = (select batch_id from action_runs where ${target}) for update`;
+
+          const updated = yield* sql`update action_runs
                   set status = ${outcome._tag}, outcome_json = ${encodeOutcome(outcome)},
                       output_json = ${encodeOutput(output)}, progress = null,
                       finished_at = ${DateTime.formatIso(at)}
-                  where ${unfinishedRun(run)} returning id`;
+                  where ${target} returning id`;
 
-            if (updated.length > 0) {
-              yield* settleBatch(run.runId, at);
-            }
+          if (updated.length > 0) {
+            yield* settleBatch(run.runId);
+          }
 
-            return updated.length > 0;
-          },
-          sql.withTransaction,
-          Effect.orDie,
-        ),
-        unfinished: Effect.fn("ActivityStore.unfinished")(
-          (within) =>
-            sql`select id, machine_id from action_runs where ${sql.and([
-              sql.in("status", activeStatuses),
-              ...(within._tag === "Batch" ? [sql`batch_id = ${within.batchId}`] : []),
-            ])}`.pipe(
-              Effect.flatMap(decodeTargets),
-              Effect.map((rows) =>
-                rows.map(({ id, machine_id }) => ({ runId: id, machineId: machine_id })),
-              ),
+          return updated.length > 0;
+        }, sql.withTransaction),
+        unfinished: Effect.fn("ActivityStore.unfinished")((within) =>
+          sql`select id, machine_id from action_runs where ${sql.and([
+            sql.in("status", activeStatuses),
+            ...(within._tag === "Batch" ? [sql`batch_id = ${within.batchId}`] : []),
+          ])}`.pipe(
+            Effect.flatMap(decodeTargets),
+            Effect.map((rows) =>
+              rows.map(({ id, machine_id }) => ({ runId: id, machineId: machine_id })),
             ),
-          Effect.orDie,
+          ),
         ),
         activeBatches:
           sql`select * from action_batches where finished_at is null order by requested_at`.pipe(
             Effect.flatMap(decodeBatches),
             Effect.flatMap(summarise),
-            Effect.orDie,
           ),
         activeRuns:
-          sql`select * from action_runs where ${sql.in("status", activeStatuses)} order by rowid`.pipe(
+          sql`select ${runColumns} from action_runs where ${sql.in("status", activeStatuses)} order by sequence`.pipe(
             Effect.flatMap(decodeRuns),
             Effect.map((rows) => rows.map(toRun)),
-            Effect.orDie,
           ),
-        latestRuns: sql`select * from action_runs as run
-          where run.finished_at is not null and run.status != 'MachineOffline'
-            and run.rowid = (
-              select latest.rowid from action_runs as latest
-              where latest.machine_id = run.machine_id and latest.path = run.path
-                and latest.finished_at is not null and latest.status != 'MachineOffline'
-              order by latest.finished_at desc, latest.rowid desc
-              limit 1
-            )`.pipe(
+        latestRuns: DateTime.now.pipe(
+          Effect.map(DateTime.subtract({ days: latestRunDays })),
+          Effect.flatMap(
+            (since) => sql`select distinct on (machine_id, path) ${runColumns} from action_runs
+              where finished_at >= ${DateTime.formatIso(since)} and status != 'MachineOffline'
+              order by machine_id, path, finished_at desc, sequence desc`,
+          ),
           Effect.flatMap(decodeRuns),
           Effect.map((rows) => rows.map(toRun)),
-          Effect.orDie,
         ),
-        activity: Effect.fn("ActivityStore.activity")(function* ({ filter, limit }) {
-          const runConditions = [
-            ["machine_id", filter.machineIds],
-            ["repository_key", filter.repositoryKeys],
-            ["status", filter.outcomes],
-          ] as const;
+        activity: Effect.fn("ActivityStore.activity")(function* ({
+          reader,
+          filter,
+          limit,
+          before,
+        }) {
+          const { machineIds, repositoryKeys, outcomes, kinds, userIds } = filter;
 
-          const matching = runConditions.flatMap(([column, values]) =>
-            values.length > 0 ? [sql.in(column, values)] : [],
-          );
+          const anyOf = (column: string, values: ReadonlyArray<string>) =>
+            values.length > 0 ? [sql.in(column, values)] : [];
 
-          const batchMatching =
-            matching.length === 0
+          const upTo = (column: string) =>
+            before === undefined ? [] : [sql`${sql(column)} <= ${DateTime.formatIso(before)}`];
+
+          const matching = [
+            ...anyOf("machine_id", machineIds),
+            ...anyOf("repository_key", repositoryKeys),
+            ...anyOf("status", outcomes),
+          ];
+
+          const batchMatching = [
+            ...upTo("requested_at"),
+            ...anyOf("requester", userIds),
+            ...(matching.length === 0
               ? []
               : [
                   sql`exists (select 1 from action_runs where batch_id = batch.id and ${sql.and(matching)})`,
+                ]),
+          ];
+
+          const visible =
+            reader.role === "admin"
+              ? []
+              : [
+                  sql`((owner is null and ${sql.in("event", eventsForEveryone)}) or owner = ${reader.userId})`,
                 ];
 
-          const eventMatching =
-            filter.machineIds.length === 0 ? [] : [sql.in("machine_id", filter.machineIds)];
+          const eventMatching = [
+            ...upTo("at"),
+            ...visible,
+            ...anyOf("machine_id", machineIds),
+            ...anyOf("event", eventsOfKinds(kinds)),
+            ...anyOf("actor", userIds),
+          ];
 
-          const batchRows = yield* sql`select * from action_batches as batch
-            where ${sql.and(batchMatching)}
-            order by requested_at desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeBatches));
+          const batchRows =
+            kinds.length === 0 || kinds.includes("Git")
+              ? yield* sql`select * from action_batches as batch
+                  where ${sql.and(batchMatching)}
+                  order by requested_at desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeBatches))
+              : [];
 
           const eventRows =
-            filter.repositoryKeys.length === 0 && filter.outcomes.length === 0
-              ? yield* sql`select at, event_json, actor_json from hub_events
+            repositoryKeys.length === 0 &&
+            outcomes.length === 0 &&
+            (kinds.length === 0 || kinds.some((kind) => kind !== "Git"))
+              ? yield* sql`select at, event_json, actor_json,
+                    case when owner = ${reader.userId} then detail_json end as detail_json
+                  from hub_events
                   where ${sql.and(eventMatching)}
                   order by at desc, id desc limit ${limit + 1}`.pipe(Effect.flatMap(decodeEvents))
               : [];
@@ -378,11 +423,12 @@ export class ActivityStore extends Context.Service<
 
           const entries: Array<ActivityEntry> = [
             ...batches.map((batch) => ({ _tag: "Batch" as const, batch })),
-            ...eventRows.map(({ at, event_json, actor_json }) => ({
+            ...eventRows.map(({ at, event_json, actor_json, detail_json }) => ({
               _tag: "Event" as const,
               at,
               event: event_json,
               by: actor_json,
+              detail: detail_json,
             })),
           ];
 
@@ -392,51 +438,28 @@ export class ActivityStore extends Context.Service<
           entries.sort((left, right) => at(right) - at(left));
 
           return { entries: entries.slice(0, limit), hasMore: entries.length > limit };
-        }, Effect.orDie),
-        batch: Effect.fn("ActivityStore.batch")(
-          function* (batchId) {
-            const rows = yield* sql`select * from action_batches where id = ${batchId}`.pipe(
-              Effect.flatMap(decodeBatches),
-            );
+        }),
+        batch: Effect.fn("ActivityStore.batch")(function* (batchId) {
+          const rows = yield* sql`select * from action_batches where id = ${batchId}`.pipe(
+            Effect.flatMap(decodeBatches),
+          );
 
-            const [batch] = yield* summarise(rows);
+          const [batch] = yield* summarise(rows);
 
-            if (batch === undefined) {
-              return yield* new BatchNotFound({ batchId });
-            }
+          if (batch === undefined) {
+            return yield* new BatchNotFound({ batchId });
+          }
 
-            const runs = yield* sql`select * from action_runs where batch_id = ${batchId}
-              order by repository_name collate nocase, machine_name collate nocase, path`.pipe(
-              Effect.flatMap(decodeRuns),
-            );
+          const runs = yield* sql`select * from action_runs where batch_id = ${batchId}
+              order by lower(repository_name), lower(machine_name), path`.pipe(
+            Effect.flatMap(decodeRunsWithOutput),
+          );
 
-            return {
-              batch,
-              runs: runs.map((row) => ({ run: toRun(row), output: row.output_json })),
-            };
-          },
-          Effect.catchTag(["SqlError", "SchemaError"], Effect.die),
-        ),
-        recordEvent: Effect.fn("ActivityStore.recordEvent")(function* (event, by) {
-          const machineId = HubEvent.match(event, {
-            MachinePaired: ({ machineId: id }) => id,
-            MachineRemoved: ({ machineId: id }) => id,
-            MachineRenamed: ({ machineId: id }) => id,
-            DiscoveryRootsChanged: ({ machineId: id }) => id,
-            ProjectFolderCreated: ({ machineId: id }) => id,
-            PollingChanged: () => null,
-            CleanupChanged: () => null,
-            IntegrationsChanged: () => null,
-            ArchiveFolderChanged: ({ machineId: id }) => id,
-          });
-
-          yield* sql`insert into hub_events ${sql.insert({
-            at: DateTime.formatIso(yield* DateTime.now),
-            machine_id: machineId,
-            event_json: encodeEvent(event),
-            actor_json: by === null ? null : encodeActor(by),
-          })}`;
-        }, Effect.orDie),
+          return {
+            batch,
+            runs: runs.map((row) => ({ run: toRun(row), output: row.output_json })),
+          };
+        }),
         prune: Effect.fn("ActivityStore.prune")(function* (cutoff) {
           const before = DateTime.formatIso(cutoff);
 

@@ -1,20 +1,18 @@
-import { Context, Effect, Schema } from "effect";
+import { Context, Schema } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
-import {
-  ActionRequest,
-  ActionUpdate,
-  AdvertisedCapabilities,
-  AgentCapabilities,
-} from "../domain/action.ts";
+import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
-import { MachineInfo, SystemUsage } from "../domain/machine.ts";
+import { HistoryTool, CollectionCounts } from "../domain/history.ts";
+import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
+import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
-import { T3CodeStatus } from "../domain/t3Code.ts";
-import { T3CodeUpdateOutcome } from "../domain/t3CodeUpdate.ts";
+import { RequestTrace } from "../domain/requestTrace.ts";
+import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
+import { HistoryPositions, HistoryReply } from "./history.ts";
 
 import type { MachineId } from "../domain/machine.ts";
 
@@ -30,59 +28,35 @@ export class Unauthorised extends Schema.TaggedError<
 export class AgentAuthentication extends RpcMiddleware.Service<
   AgentAuthentication,
   { provides: CurrentMachine }
->()("fleetfrog/AgentAuthentication", { error: Unauthorised }) {}
+>()("fleetfrog/AgentAuthentication", { error: Schema.Union([Unauthorised, StorageUnavailable]) }) {}
 
-export const AgentSchedule = Schema.Struct({
+const AgentSchedule = Schema.Struct({
   statusSeconds: Schema.Int,
   discoverySeconds: Schema.Int,
   githubSeconds: Schema.Int,
 });
-export type AgentSchedule = typeof AgentSchedule.Type;
-
-export const T3CodeAgentSettings = Schema.Struct({
-  discoverProjects: Schema.Boolean,
-  projectIcons: Schema.Boolean,
-});
-export type T3CodeAgentSettings = typeof T3CodeAgentSettings.Type;
-
-export const ProjectIconFile = Schema.Struct({
-  id: ReportedText,
-  mediaType: ReportedText,
-  base64: Schema.String,
-});
-export type ProjectIconFile = typeof ProjectIconFile.Type;
 
 export const HubCommand = Schema.TaggedUnion({
   Configure: {
     discoveryRoots: Schema.Array(Schema.String),
     schedule: AgentSchedule,
-    archiveFolder: Schema.NullOr(Schema.String).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
-    t3Code: Schema.NullOr(T3CodeAgentSettings).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
+    archiveFolder: Schema.NullOr(Schema.String),
+    collectSessions: Schema.Array(HistoryTool),
+    limitTools: Schema.Array(LimitTool),
   },
   Refresh: {},
+  RefreshLimits: {},
   RunAction: { runId: RunId, request: ActionRequest },
   CancelAction: { runId: RunId },
   CreateFolder: { requestId: Schema.String, path: Schema.String },
   Inspect: {
     requestId: Schema.String,
     path: Schema.String,
-    worktree: Schema.NullOr(Schema.String).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
+    worktree: Schema.NullOr(Schema.String),
   },
   Update: { version: Schema.String },
-  UpdateT3Code: { version: Schema.String },
 });
 export type HubCommand = typeof HubCommand.Type;
-
-export const ReceivedCommand = Schema.Union([
-  HubCommand,
-  Schema.Struct({ _tag: Schema.String, runId: Schema.optionalKey(RunId) }),
-]);
 
 export const ReportedRoot = Schema.Struct({ path: ReportedText, status: FolderStatus });
 export type ReportedRoot = typeof ReportedRoot.Type;
@@ -90,12 +64,10 @@ export type ReportedRoot = typeof ReportedRoot.Type;
 export const ScanReport = Schema.TaggedUnion({
   Discovery: {
     checkouts: ReportedList(Checkout),
-    roots: ReportedList(ReportedRoot).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+    roots: ReportedList(ReportedRoot),
     completedAt: Schema.DateTimeUtc,
   },
   Trash: { items: ReportedList(TrashedCheckout) },
-  T3Code: { status: T3CodeStatus },
-  ProjectIcons: { icons: ReportedList(ProjectIconFile) },
   Status: {
     changed: ReportedList(Checkout),
     removedPaths: ReportedList(ReportedText),
@@ -104,35 +76,35 @@ export const ScanReport = Schema.TaggedUnion({
 });
 export type ScanReport = typeof ScanReport.Type;
 
-export const ReceivedReport = Schema.Union([ScanReport, Schema.Struct({ _tag: Schema.String })]);
-
-export const ReceivedUpdate = Schema.Union([
-  ActionUpdate,
-  Schema.TaggedStruct("Finished", { output: ReportedList(ReportedText) }),
-  Schema.Struct({ _tag: Schema.String }),
-]);
-
 export class AgentRpcs extends RpcGroup.make(
   Rpc.make("Connect", {
-    payload: { info: MachineInfo, capabilities: AdvertisedCapabilities },
-    success: ReceivedCommand,
+    payload: { info: ReportedMachineInfo, capabilities: AgentCapabilities },
+    success: HubCommand,
     stream: true,
   }),
-  Rpc.make("Report", { payload: { report: ReceivedReport } }),
+  Rpc.make("Report", { payload: { report: ScanReport } }),
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
-  Rpc.make("ReportAction", { payload: { runId: RunId, update: ReceivedUpdate } }),
+  Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
   Rpc.make("ReportUsage", { payload: { usage: SystemUsage } }),
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
   }),
+  Rpc.make("ReportSessions", { payload: { counts: Schema.Array(CollectionCounts) } }),
+  Rpc.make("ReportLimits", {
+    payload: { homes: Schema.Array(HomeLimits) },
+    success: LimitsTurn,
+  }),
+  Rpc.make("HistoryPositions", { payload: Schema.Unknown, success: HistoryPositions })
+    .annotate(RequestTrace, "history")
+    .annotate(Rpc.TracingEnabled, "client"),
+  Rpc.make("HistoryBatch", { payload: Schema.Unknown, success: HistoryReply })
+    .annotate(RequestTrace, "history")
+    .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("Heartbeat"),
   Rpc.make("TargetVersion", { success: Schema.Struct({ version: Schema.String }) }),
   Rpc.make("ReportUpdateFailure", {
     payload: { version: ReportedText, message: ReportedText },
-  }),
-  Rpc.make("ReportT3CodeUpdate", {
-    payload: { version: ReportedText, outcome: T3CodeUpdateOutcome },
   }),
 ).middleware(AgentAuthentication) {}
 

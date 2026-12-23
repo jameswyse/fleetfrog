@@ -1,0 +1,718 @@
+//! Staying connected to the hub: one session per connection, following the hub's commands, with
+//! reconnection and backoff between sessions.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
+use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
+
+use crate::actions::archive::Folders;
+use crate::actions::runner::{ActionRunner, PendingReports};
+use crate::config::{
+    AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
+    record_policy_defaults,
+};
+use crate::cpu_usage::CpuUsage;
+use crate::folders::create_repository_folder;
+use crate::history::Collector;
+use crate::hub::rpc::{HubClient, RpcError, StreamItem};
+use crate::limits::{self, FailingHomes};
+use crate::log;
+use crate::machine::{read_machine_info, read_system_usage};
+use crate::protocol::{
+    ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli, HistoryTool,
+    HubCommand, Tier, failed,
+};
+use crate::scanner::Scanner;
+use crate::store::default_trash_directory;
+use crate::update;
+
+/// Sent every `heartbeatSeconds`. The hub ends a connection that goes quiet.
+const HEARTBEAT: Duration = Duration::from_secs(15);
+const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
+const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(15);
+/// Disk space and load change slowly, and a minute keeps the dashboard current enough.
+const USAGE_INTERVAL: Duration = Duration::from_secs(60);
+/// How long an ending session waits for an inspection to finish once its fetch has stopped.
+const INSPECTION_STOP: Duration = Duration::from_secs(5);
+/// A connection that lasted this long was healthy, so the next retry starts from the shortest delay.
+const HEALTHY_CONNECTION: Duration = Duration::from_secs(60);
+
+pub enum AgentStopped {
+    NotPaired,
+    /// The hub no longer accepts this machine's token, usually because it was removed.
+    MachineRemoved,
+    ConfigUnavailable(ConfigUnavailable),
+    /// The owner stopped the agent, such as with Ctrl-C or the service manager.
+    Stopped,
+    /// The hub had the agent update itself, and the new binary is at `executable`.
+    Updated {
+        executable: PathBuf,
+    },
+}
+
+fn read_capabilities() -> AgentCapabilities {
+    let policy = load_policy();
+
+    AgentCapabilities {
+        history_tools: HistoryTool::ALL.to_vec(),
+        policy_readable: policy.is_ok(),
+        allowed_tiers: policy
+            .map(|policy| policy.allowed_tiers)
+            .unwrap_or_default(),
+        updates_itself: update::UPDATES_ITSELF,
+        refreshes_limits: true,
+    }
+}
+
+/// Says once, rather than every heartbeat, that the policy can't be read.
+fn warn_if_unreadable(capabilities: &AgentCapabilities) {
+    if !capabilities.policy_readable {
+        log::warning_only(&format!(
+            "The policy at {} can't be read, so no actions are allowed",
+            policy_path()
+        ));
+    }
+}
+
+enum SessionEnd {
+    Closed,
+    Disconnected(String),
+    MachineRemoved,
+    /// An update was installed, so the agent restarts on it.
+    Updated(PathBuf),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Unreadable {
+    tag: String,
+    /// The run the hub is waiting on, when the command carries one.
+    run_id: Option<String>,
+}
+
+fn read_command(received: Value) -> Result<HubCommand, Unreadable> {
+    let unreadable = |received: &Value| Unreadable {
+        tag: received
+            .get("_tag")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown")
+            .to_string(),
+        run_id: received
+            .get("runId")
+            .and_then(Value::as_str)
+            .map(String::from),
+    };
+
+    match serde_json::from_value::<HubCommand>(received.clone()) {
+        Ok(HubCommand::RunAction { request, .. }) if !request.is_valid() => {
+            Err(unreadable(&received))
+        }
+        Ok(command) => Ok(command),
+        Err(_) => Err(unreadable(&received)),
+    }
+}
+
+/// The session's timers, which restart whenever the configuration changes.
+struct Schedule {
+    configuration: Option<Configuration>,
+    last_discovery: Option<Instant>,
+    last_status: Option<Instant>,
+    timers: Option<JoinHandle<()>>,
+}
+
+struct Session {
+    client: Arc<HubClient>,
+    scanner: Arc<Scanner>,
+    runner: ActionRunner,
+    folders: Arc<Mutex<Folders>>,
+    home: String,
+    schedule: Arc<Mutex<Schedule>>,
+    /// Scans, which run in the session rather than under a timer, so restarting the timers never
+    /// cuts one short.
+    tasks: Mutex<Vec<tokio::task::AbortHandle>>,
+    /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
+    inspections: Mutex<Vec<JoinHandle<()>>>,
+    collected_tools: watch::Sender<Vec<HistoryTool>>,
+    limit_tools: watch::Sender<Vec<HistoryTool>>,
+    limits_refresh: Arc<Notify>,
+    /// Where an update the hub asked for was installed, once it has been. The session then ends.
+    installed: watch::Sender<Option<PathBuf>>,
+}
+
+impl Session {
+    /// Keeps a task the session started, so ending the session stops it.
+    fn track(&self, task: JoinHandle<()>) -> JoinHandle<()> {
+        let mut tasks = self.tasks.lock().unwrap();
+
+        tasks.retain(|task| !task.is_finished());
+        tasks.push(task.abort_handle());
+        task
+    }
+
+    /// Restarts both timers, keeping each on its cadence from its last completed pass.
+    fn reschedule(self: &Arc<Self>, discover_now: bool) {
+        let mut schedule = self.schedule.lock().unwrap();
+        let Some(current) = schedule.configuration.clone() else {
+            return;
+        };
+        let now = Instant::now();
+        let remaining = |seconds: u64, since: Option<Instant>| match since {
+            None => Duration::ZERO,
+            Some(since) => Duration::from_secs(seconds).saturating_sub(now - since),
+        };
+        let until_discovery = if discover_now {
+            Duration::ZERO
+        } else {
+            remaining(current.schedule.discovery_seconds, schedule.last_discovery)
+        };
+        let until_status = match schedule.last_status {
+            None => Duration::from_secs(current.schedule.status_seconds),
+            since => remaining(current.schedule.status_seconds, since),
+        };
+
+        if let Some(timers) = schedule.timers.take() {
+            timers.abort();
+        }
+
+        let session = self.clone();
+
+        schedule.timers = Some(tokio::spawn(async move {
+            let discovery = {
+                let session = session.clone();
+                let current = current.clone();
+
+                async move {
+                    tokio::time::sleep(until_discovery).await;
+
+                    loop {
+                        let pass = session.clone();
+                        let configuration = current.clone();
+                        let _ = session
+                            .track(tokio::spawn(
+                                async move { pass.discover(&configuration).await },
+                            ))
+                            .await;
+
+                        tokio::time::sleep(Duration::from_secs(current.schedule.discovery_seconds))
+                            .await;
+                    }
+                }
+            };
+            let status = async move {
+                tokio::time::sleep(until_status).await;
+
+                loop {
+                    let pass = session.clone();
+                    let configuration = current.clone();
+                    let _ = session
+                        .track(tokio::spawn(
+                            async move { pass.status(&configuration).await },
+                        ))
+                        .await;
+
+                    tokio::time::sleep(Duration::from_secs(current.schedule.status_seconds)).await;
+                }
+            };
+
+            tokio::join!(discovery, status);
+        }));
+    }
+
+    async fn discover(&self, current: &Configuration) {
+        let result = self
+            .scanner
+            .discover(
+                &current.discovery_roots,
+                current.archive_folder.as_deref(),
+                Duration::from_secs(current.schedule.github_seconds),
+            )
+            .await;
+
+        match result {
+            Ok(()) => {
+                let mut schedule = self.schedule.lock().unwrap();
+                let now = Instant::now();
+
+                schedule.last_discovery = Some(now);
+                schedule.last_status = Some(now);
+            }
+            Err(error) => log::warning("Discovery failed", error),
+        }
+    }
+
+    async fn status(&self, current: &Configuration) {
+        match self
+            .scanner
+            .status(Duration::from_secs(current.schedule.github_seconds))
+            .await
+        {
+            Ok(()) => self.schedule.lock().unwrap().last_status = Some(Instant::now()),
+            Err(error) => log::warning("Status scan failed", error),
+        }
+    }
+
+    /// Follows one command from the hub.
+    async fn handle(self: &Arc<Self>, received: Value) {
+        let command = match read_command(received) {
+            Ok(command) => command,
+            Err(unreadable) => {
+                log::warning_only(&format!(
+                    "Skipped a command this agent can't read: {}",
+                    unreadable.tag
+                ));
+
+                // A run the hub is waiting on ends as failed, rather than staying queued forever.
+                if let Some(run_id) = unreadable.run_id {
+                    let update = ActionUpdate::Finished {
+                        outcome: failed(
+                            "The action request is invalid. Refresh the dashboard and try again.",
+                        ),
+                        output: Vec::new(),
+                    };
+                    let runner = self.runner.clone();
+                    self.track(tokio::spawn(async move {
+                        runner.send(&run_id, update).await;
+                    }));
+                }
+
+                return;
+            }
+        };
+
+        match command {
+            HubCommand::Configure(next) => {
+                // Each of these changes where checkouts are found or what's reported about them, so
+                // discovery runs again at once.
+                let discovery_changed = {
+                    let mut schedule = self.schedule.lock().unwrap();
+                    let changed = schedule.configuration.as_ref().is_none_or(|current| {
+                        current.discovery_roots != next.discovery_roots
+                            || current.archive_folder != next.archive_folder
+                    });
+                    let collection_changed = schedule
+                        .configuration
+                        .as_ref()
+                        .is_none_or(|current| current.collect_sessions != next.collect_sessions);
+
+                    if collection_changed {
+                        self.collected_tools
+                            .send_replace(next.collect_sessions.clone());
+                        self.limit_tools.send_replace(next.tools_with_limits());
+                    }
+
+                    *self.folders.lock().unwrap() = Folders {
+                        roots: next.discovery_roots.clone(),
+                        archive_folder: next.archive_folder.clone(),
+                    };
+                    schedule.configuration = Some(next);
+                    changed
+                };
+
+                self.reschedule(discovery_changed);
+            }
+            HubCommand::Refresh {} => self.reschedule(true),
+            HubCommand::RefreshLimits {} => self.limits_refresh.notify_one(),
+            HubCommand::RunAction { run_id, request } => self.runner.run(run_id, request),
+            HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
+            HubCommand::CreateFolder { request_id, path } => {
+                let folders = self.folders.lock().unwrap().clone();
+                let outcome = create_repository_folder(
+                    &path,
+                    &folders.roots,
+                    folders.archive_folder.as_deref(),
+                    &self.home,
+                );
+                let answered = self
+                    .client
+                    .call(AgentRequest::ReportFolder {
+                        request_id,
+                        outcome: outcome.clone(),
+                    })
+                    .await;
+
+                match answered {
+                    Err(error) => log::warning("Could not answer a folder request", error),
+                    // Rediscovers so the hub sees the folder, including one that was there all along.
+                    Ok(_) if !matches!(outcome, crate::protocol::FolderOutcome::Failed { .. }) => {
+                        self.reschedule(true)
+                    }
+                    Ok(_) => {}
+                }
+            }
+            // An inspection fetches and measures, so it runs beside the commands that follow it.
+            HubCommand::Inspect {
+                request_id,
+                path,
+                worktree,
+            } => {
+                let session = self.clone();
+
+                let mut inspections = self.inspections.lock().unwrap();
+
+                inspections.retain(|inspection| !inspection.is_finished());
+                inspections.push(tokio::spawn(async move {
+                    let result = session.runner.inspect(&path, worktree.as_deref()).await;
+
+                    if let Err(error) = session
+                        .client
+                        .call(AgentRequest::ReportInspection { request_id, result })
+                        .await
+                    {
+                        log::warning("Could not answer an inspection", error);
+                    }
+                }));
+            }
+            HubCommand::Update { version } => self.update(version),
+        }
+    }
+
+    /// Installs the hub's version beside the running session. An update the session ends before is
+    /// abandoned, and a failed one is reported so the hub stops waiting for the agent to restart.
+    fn update(self: &Arc<Self>, version: String) {
+        let session = self.clone();
+
+        log::info(&format!("Updating the agent to {version}"));
+        self.track(tokio::spawn(async move {
+            let installed = if load_policy().is_ok_and(|policy| policy.allows(Tier::Update)) {
+                update::install(&version).await
+            } else {
+                Err(
+                    "This machine's owner hasn't allowed updates from the hub. Run fleetfrog allow update on it, or fleetfrog update there."
+                        .to_string(),
+                )
+            };
+
+            match installed {
+                Ok(executable) => {
+                    log::info(&format!("Installed the agent {version}"));
+                    session.installed.send_replace(Some(executable));
+                }
+                Err(message) => {
+                    log::warning(
+                        &format!("Could not update the agent to {version}"),
+                        &message,
+                    );
+
+                    if let Err(error) = session
+                        .client
+                        .call(AgentRequest::ReportUpdateFailure { version, message })
+                        .await
+                    {
+                        log::warning("Could not report the failed update", error);
+                    }
+                }
+            }
+        }));
+    }
+
+    async fn shut_down(&self) {
+        self.client.stop_retries.cancel();
+        if let Some(timers) = self.schedule.lock().unwrap().timers.take() {
+            timers.abort();
+        }
+
+        // Scans only read, so they stop at once.
+        for task in std::mem::take(&mut *self.tasks.lock().unwrap()) {
+            task.abort();
+        }
+
+        // Stopping the runner stops the actions that can stop, and any fetch an inspection is
+        // running, then waits for the rest.
+        self.runner.shut_down().await;
+
+        let inspections = std::mem::take(&mut *self.inspections.lock().unwrap());
+
+        for inspection in inspections {
+            let stopping = inspection.abort_handle();
+
+            if tokio::time::timeout(INSPECTION_STOP, inspection)
+                .await
+                .is_err()
+            {
+                stopping.abort();
+            }
+        }
+
+        self.client.close().await;
+    }
+}
+
+/// Waits for `future` unless the owner stops the agent first.
+async fn unless_stopped<T>(
+    stopping: &crate::process::Cancel,
+    future: impl Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = stopping.cancelled() => None,
+        value = future => Some(value),
+    }
+}
+
+/// One connection to the hub: follows its commands until the connection ends.
+async fn run_session(
+    config: &AgentConfig,
+    stopping: &crate::process::Cancel,
+    reports: &PendingReports,
+    cpu: &CpuUsage,
+    failing_limits: &FailingHomes,
+) -> SessionEnd {
+    let client = match unless_stopped(stopping, HubClient::connect(config)).await {
+        None => return SessionEnd::Closed,
+        Some(Ok(client)) => Arc::new(client),
+        Some(Err(error)) => return SessionEnd::Disconnected(error),
+    };
+
+    log::info("Connected to hub");
+    if unless_stopped(stopping, reports.replay(&client))
+        .await
+        .is_none()
+    {
+        client.close().await;
+        return SessionEnd::Closed;
+    }
+
+    let Some(info) = unless_stopped(stopping, read_machine_info()).await else {
+        client.close().await;
+        return SessionEnd::Closed;
+    };
+    let folders = Arc::new(Mutex::new(Folders::default()));
+    let login = match &info.github_cli {
+        GithubCli::Available { login } => Some(login.clone()),
+        GithubCli::Unavailable { .. } => None,
+    };
+    let scanner = Arc::new(Scanner::new(
+        client.clone(),
+        login,
+        default_trash_directory(),
+        folders.clone(),
+    ));
+    let runner = ActionRunner::new(
+        scanner.clone(),
+        client.clone(),
+        folders.clone(),
+        default_trash_directory(),
+        reports.clone(),
+    );
+    let session = Arc::new(Session {
+        client: client.clone(),
+        scanner,
+        runner,
+        folders,
+        home: info.home_directory.clone(),
+        schedule: Arc::new(Mutex::new(Schedule {
+            configuration: None,
+            last_discovery: None,
+            last_status: None,
+            timers: None,
+        })),
+        tasks: Mutex::new(Vec::new()),
+        inspections: Mutex::new(Vec::new()),
+        collected_tools: watch::channel(Vec::new()).0,
+        limit_tools: watch::channel(Vec::new()).0,
+        limits_refresh: Arc::default(),
+        installed: watch::channel(None).0,
+    });
+    let mut installed = session.installed.subscribe();
+    let capabilities = read_capabilities();
+
+    warn_if_unreadable(&capabilities);
+    session.track(tokio::spawn(Collector::start(
+        config.clone(),
+        client.clone(),
+        session.scanner.clone(),
+        session.collected_tools.subscribe(),
+    )));
+    session.track(tokio::spawn(limits::report(
+        client.clone(),
+        session.limit_tools.subscribe(),
+        session.limits_refresh.clone(),
+        failing_limits.clone(),
+    )));
+
+    let usage = {
+        let client = client.clone();
+        let cpu = cpu.clone();
+
+        tokio::spawn(async move {
+            loop {
+                if let Err(error) = client
+                    .call(AgentRequest::ReportUsage {
+                        usage: read_system_usage(&cpu).await,
+                    })
+                    .await
+                {
+                    log::warning("Could not report system usage", error);
+                }
+
+                tokio::time::sleep(USAGE_INTERVAL).await;
+            }
+        })
+    };
+    // The owner may change the policy at any time, so each heartbeat checks it.
+    let heartbeat = {
+        let client = client.clone();
+        let mut advertised = capabilities.clone();
+
+        tokio::spawn(async move {
+            loop {
+                if let Err(error) = client.call(AgentRequest::Heartbeat(())).await {
+                    log::warning("Could not send a heartbeat", error);
+                }
+
+                let current = read_capabilities();
+
+                if current.policy_readable != advertised.policy_readable
+                    || current.allowed_tiers != advertised.allowed_tiers
+                {
+                    warn_if_unreadable(&current);
+
+                    match client
+                        .call(AgentRequest::Advertise {
+                            capabilities: current.clone(),
+                        })
+                        .await
+                    {
+                        Ok(_) => advertised = current,
+                        Err(error) => log::warning("Could not advertise the policy", error),
+                    }
+                }
+
+                tokio::time::sleep(HEARTBEAT).await;
+            }
+        })
+    };
+    let end = match client.stream(AgentRequest::Connect { info, capabilities }) {
+        Err(error) => SessionEnd::Disconnected(error.to_string()),
+        Ok(mut commands) => loop {
+            let item = tokio::select! {
+                item = commands.recv() => item,
+                _ = client.dropped.cancelled() => break SessionEnd::Disconnected("The connection to the hub closed".into()),
+                _ = stopping.cancelled() => break SessionEnd::Closed,
+                // Ends as updated below, once running actions have finished.
+                _ = installed.wait_for(Option::is_some) => break SessionEnd::Closed,
+            };
+
+            match item {
+                Some(StreamItem::Value(command)) => session.handle(command).await,
+                Some(StreamItem::End(Ok(()))) => break SessionEnd::Closed,
+                Some(StreamItem::End(Err(error))) if error.is_tagged("Unauthorised") => {
+                    break SessionEnd::MachineRemoved;
+                }
+                Some(StreamItem::End(Err(RpcError::Disconnected))) | None => {
+                    break SessionEnd::Disconnected("The connection to the hub closed".into());
+                }
+                Some(StreamItem::End(Err(error))) => {
+                    break SessionEnd::Disconnected(error.to_string());
+                }
+            }
+        },
+    };
+
+    usage.abort();
+    heartbeat.abort();
+    session.shut_down().await;
+
+    // An update installed before the session ended for any other reason still needs a restart.
+    match session.installed.borrow().clone() {
+        Some(executable) => SessionEnd::Updated(executable),
+        None => end,
+    }
+}
+
+/// Stays connected to the hub, reconnecting with backoff, until the machine is removed, the owner
+/// stops the agent, or it updates itself.
+pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
+    let config = match load_agent_config() {
+        Err(error) => return AgentStopped::ConfigUnavailable(error),
+        Ok(None) => return AgentStopped::NotPaired,
+        Ok(Some(config)) => config,
+    };
+
+    // An update may have added tiers this machine's owner hasn't decided yet.
+    match record_policy_defaults() {
+        Ok(defaulted) if !defaulted.is_empty() => {
+            let names: Vec<&str> = defaulted.iter().map(|tier| tier.as_str()).collect();
+
+            log::info(&format!(
+                "Recorded the default for {} in {}",
+                names.join(", "),
+                policy_path()
+            ));
+        }
+        Ok(_) => {}
+        Err(error) => log::warning("Could not record the policy's defaults", error.message),
+    }
+
+    if let Err(error) = crate::store::list_trash(&default_trash_directory()) {
+        log::warning("Could not prepare the trash", error);
+    }
+
+    let reports = PendingReports::default();
+    let cpu = CpuUsage::default();
+    let failing_limits = FailingHomes::default();
+    let mut delay = FIRST_RETRY_DELAY;
+
+    loop {
+        let started = Instant::now();
+
+        match run_session(&config, &stopping, &reports, &cpu, &failing_limits).await {
+            SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
+            _ if stopping.is_cancelled() => return AgentStopped::Stopped,
+            SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },
+            SessionEnd::Closed => log::info("The hub closed the connection"),
+            SessionEnd::Disconnected(reason) => log::warning("Disconnected from hub", reason),
+        }
+
+        if started.elapsed() > HEALTHY_CONNECTION {
+            delay = FIRST_RETRY_DELAY;
+        }
+
+        tokio::select! {
+            _ = tokio::time::sleep(delay) => {}
+            _ = stopping.cancelled() => return AgentStopped::Stopped,
+        }
+
+        delay = (delay * 2).min(MAXIMUM_RETRY_DELAY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_invalid_commands_and_identifies_runs_to_fail() {
+        let invalid_action = json!({"_tag": "RunAction", "runId": "r1", "request": {"_tag": "Teleport", "path": "/p"}});
+        let invalid_command = json!({"_tag": "Defragment"});
+        let empty_branches = json!({"_tag": "RunAction", "runId": "r2", "request": {"_tag": "DeleteBranches", "path": "/p", "branches": []}});
+
+        assert_eq!(
+            read_command(invalid_action).unwrap_err(),
+            Unreadable {
+                tag: "RunAction".into(),
+                run_id: Some("r1".into())
+            }
+        );
+        assert_eq!(
+            read_command(invalid_command).unwrap_err(),
+            Unreadable {
+                tag: "Defragment".into(),
+                run_id: None
+            }
+        );
+        assert_eq!(
+            read_command(empty_branches).unwrap_err().run_id.as_deref(),
+            Some("r2")
+        );
+        assert!(matches!(
+            read_command(json!({"_tag": "CancelAction", "runId": "r3"})),
+            Ok(HubCommand::CancelAction { .. })
+        ));
+    }
+}

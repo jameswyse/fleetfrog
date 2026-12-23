@@ -38,9 +38,12 @@ const serveHeaders = {
   "x-forwarded-for": "100.64.0.7",
 };
 
-function get(target: { readonly port: number } | { readonly socketPath: string }) {
+function get(
+  target: { readonly port: number } | { readonly socketPath: string },
+  headers: Readonly<Record<string, string>> = serveHeaders,
+) {
   return Effect.callback<unknown>((resume) => {
-    request({ ...target, path: "/probe", headers: serveHeaders }, (response) => {
+    request({ ...target, path: "/probe", headers }, (response) => {
       let body = "";
 
       response.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -55,6 +58,27 @@ const socketPathInTempFolder = Effect.gen(function* () {
 
   return path.join(folder, "dashboard.sock");
 });
+
+test(
+  "a visitor's address is the one the nearest proxy saw",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const context = yield* Layer.build(
+        HttpRouter.serve(probe).pipe(
+          Layer.provideMerge(NodeHttpServer.layer(createServer, { port: 0, host: "127.0.0.1" })),
+        ),
+      );
+
+      const { address } = Context.get(context, HttpServer.HttpServer);
+      const port = address._tag === "UnixPathAddress" ? 0 : address.port;
+
+      assert.match(yield* get({ port }, {}), { address: "127.0.0.1" });
+      assert.match(yield* get({ port }, { "x-forwarded-for": "198.51.100.9, 203.0.113.7" }), {
+        address: "203.0.113.7",
+      });
+    }).pipe(Effect.scoped),
+  ),
+);
 
 describe("the dashboard socket", () => {
   test(
@@ -74,11 +98,7 @@ describe("the dashboard socket", () => {
         const { address } = Context.get(context, HttpServer.HttpServer);
         const port = address._tag === "UnixPathAddress" ? 0 : address.port;
 
-        assert.deepEqual(yield* get({ port }), {
-          identity: null,
-          host: `localhost:${port}`,
-          address: "127.0.0.1",
-        });
+        assert.match(yield* get({ port }), { identity: null, host: `localhost:${port}` });
         assert.deepEqual(yield* get({ socketPath }), {
           identity: { login: "ada@example.com", name: "Ada" },
           host: "fleetfrog.tail1234.ts.net",

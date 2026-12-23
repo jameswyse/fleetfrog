@@ -11,6 +11,8 @@ import type { HttpServerRequest } from "effect/http";
 
 import type { TailscaleIdentity } from "@fleetfrog/protocol/dashboard/auth";
 
+export const hostPattern = /^[\w.:[\]-]+$/u;
+
 const serveConnections = new WeakSet<Socket>();
 
 export class ServeSocketError extends Schema.TaggedError<
@@ -65,9 +67,10 @@ export function requestHost(request: HttpServerRequest.HttpServerRequest): Optio
 }
 
 export function clientAddress(request: HttpServerRequest.HttpServerRequest): Option.Option<string> {
-  return fromServe(request)
-    ? Headers.get(request.headers, "x-forwarded-for")
-    : request.remoteAddress;
+  return Headers.get(request.headers, "x-forwarded-for").pipe(
+    Option.map((addresses) => addresses.slice(addresses.lastIndexOf(",") + 1).trim()),
+    Option.orElse(() => request.remoteAddress),
+  );
 }
 
 export function decodeHeaderWords(value: string): string {

@@ -1,0 +1,65 @@
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Component, Router } from "effect/ui";
+import { BrowserHost, BrowserRouter } from "effect/ui/html";
+
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
+
+import { App } from "./app/App.ts";
+import { AppRoute, routing } from "./app/routes.ts";
+import { FileUpload } from "./features/library/adding/FileUpload.ts";
+import {
+  CurrentPreferences,
+  PreferencesService,
+} from "./features/preferences/PreferencesService.ts";
+import {
+  CurrentLayout,
+  RepositoryLayoutService,
+} from "./features/repositories/RepositoryLayoutService.ts";
+import { pollingLayer } from "./features/settings/scanning/Polling.ts";
+import { DashboardVersion } from "./rpc/DashboardVersion.ts";
+import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
+import { hubQueryCache } from "./rpc/hubQueryCache.ts";
+import { CurrentSession, SessionService } from "./rpc/SessionService.ts";
+
+import "./styles.css";
+
+const session = SessionService.layer.pipe(Layer.provide(FetchHttpClient.layer));
+const hub = Hub.layer.pipe(Layer.provideMerge(session));
+
+const services = Layer.merge(PreferencesService.layer, RepositoryLayoutService.layer).pipe(
+  Layer.provideMerge(hub),
+);
+
+const dashboard = Layer.mergeAll(
+  FetchHttpClient.layer,
+  FileUpload.layer,
+  OwnerClient.layer,
+  pollingLayer,
+  CurrentSession.layer,
+  DashboardVersion.layer.pipe(Layer.provide(FetchHttpClient.layer)),
+  LiveFleet.layer,
+  LiveRuns.layer,
+  CurrentPreferences.layer,
+  CurrentLayout.layer,
+).pipe(Layer.provideMerge(services));
+
+const root = document.getElementById("root");
+
+if (root === null) {
+  throw new Error("The page is missing its #root element.");
+}
+
+const initialLocation = Effect.gen(function* () {
+  const router = yield* Router.Router;
+  const route = yield* Router.currentRoute(AppRoute);
+
+  return { route, hash: router.location().hash };
+});
+
+BrowserHost.mount(App.pipe(Component.provide(hubQueryCache)), initialLocation, root).pipe(
+  Layer.provide([BrowserRouter.layer(routing), dashboard]),
+  Layer.launch,
+  Effect.withTracerEnabled(false),
+  Effect.runFork,
+);

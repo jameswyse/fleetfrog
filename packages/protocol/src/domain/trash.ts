@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import { Commit, Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
@@ -17,14 +17,11 @@ export const TrashedCheckout = Schema.Struct({
   lastCommit: Schema.NullOr(Commit),
   trashedAt: Schema.DateTimeUtc,
   sizeBytes: Count,
-  worktrees: ReportedList(
-    Schema.Struct({ originalPath: ReportedText, trashedPath: ReportedText }),
-  ).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+  worktrees: ReportedList(Schema.Struct({ originalPath: ReportedText, trashedPath: ReportedText })),
 });
 export type TrashedCheckout = typeof TrashedCheckout.Type;
 
-export const SizedPath = Schema.Struct({ path: ReportedText, sizeBytes: Count });
-export type SizedPath = typeof SizedPath.Type;
+const SizedPath = Schema.Struct({ path: ReportedText, sizeBytes: Count });
 
 export const RemoteCheck = Schema.TaggedUnion({
   Fetched: {},
@@ -48,10 +45,13 @@ export const Inspection = Schema.Struct({
   ignored: Schema.Struct({ items: ReportedList(SizedPath), total: Count }),
   caches: ReportedList(SizedPath),
   linkedWorktrees: Count,
+  brokenWorktrees: Count,
+  deletionProblem: Schema.NullOr(ReportedText),
 });
 export type Inspection = typeof Inspection.Type;
 
 export const WorktreeInspection = Schema.Struct({
+  sha: Schema.NullOr(ReportedText),
   fingerprint: ReportedText,
   path: ReportedText,
   missing: Schema.NullOr(Schema.Struct({ parentMissing: Schema.Boolean })),
@@ -60,6 +60,7 @@ export const WorktreeInspection = Schema.Struct({
   changedFiles: Count,
   untrackedFiles: Count,
   unreachableCommits: Count,
+  nestedRepository: Schema.NullOr(ReportedText),
   ignored: Schema.Struct({ items: ReportedList(SizedPath), total: Count }),
   caches: ReportedList(SizedPath),
 });

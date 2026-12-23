@@ -8,9 +8,9 @@ import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestinatio
 import { machineBlocker } from "../actions/actionAvailability.ts";
 
 import type { Checkout, LinkedWorktree } from "@fleetfrog/protocol/domain/checkout";
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
-export interface FolderMove {
+interface FolderMove {
   readonly from: string;
   readonly to: string;
 }
@@ -24,7 +24,7 @@ export type ArchivePlan =
   | { readonly _tag: "NeedsFolder"; readonly problem: string | null }
   | { readonly _tag: "Blocked"; readonly reason: string };
 
-export type UnarchivePlan =
+type UnarchivePlan =
   | { readonly _tag: "Ready"; readonly destination: string }
   | { readonly _tag: "Blocked"; readonly reason: string };
 
@@ -33,7 +33,9 @@ function roots(machine: Machine) {
 }
 
 const unusableFolderReason =
-  "The Archive folder holds one of this machine's project folders, so the agent ignores it";
+  "The Archive folder holds one of this machine's repository folders, so the agent ignores it";
+
+const notFolderProblem = "Something other than a folder is at this path";
 
 function archiveFolderUsable(machine: Machine) {
   return (
@@ -74,6 +76,10 @@ export function planArchive(options: {
     return { _tag: "NeedsFolder", problem: null };
   }
 
+  if (machine.archiveFolderStatus === "NotFolder") {
+    return { _tag: "NeedsFolder", problem: notFolderProblem };
+  }
+
   if (!archiveFolderUsable(machine)) {
     return { _tag: "NeedsFolder", problem: unusableFolderReason };
   }
@@ -88,11 +94,20 @@ export function planArchive(options: {
       roots: roots(machine),
     });
 
+  const destination = destinationOf(checkout.path);
+
+  if (isWithin(destination, checkout.path)) {
+    return {
+      _tag: "Blocked",
+      reason: "The Archive folder is inside this checkout",
+    };
+  }
+
   return {
     _tag: "Ready",
-    destination: destinationOf(checkout.path),
+    destination,
     worktrees: linkedWorktrees(checkout)
-      .filter(({ path }) => !isWithin(path, checkout.path))
+      .filter(({ path, state }) => state === "Present" && !isWithin(path, checkout.path))
       .map(({ path }) => ({ from: path, to: destinationOf(path) })),
   };
 }
@@ -131,7 +146,21 @@ export function planUnarchive(options: {
     ? {
         _tag: "Blocked",
         reason:
-          "The machine has no project folders to move it back into. Add one in the machine's settings",
+          "The machine has no repository folders to move it back into. Add one in the machine's settings",
       }
     : { _tag: "Ready", destination };
+}
+
+export function archivedCheckouts(fleet: Fleet) {
+  const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
+
+  return fleet.archive.flatMap((repository) =>
+    repository.checkouts.flatMap(({ machineId, checkout }) => {
+      const machine = machines.get(machineId);
+
+      return machine === undefined || checkout.worktree._tag === "Linked"
+        ? []
+        : [{ repository, machine, checkout }];
+    }),
+  );
 }

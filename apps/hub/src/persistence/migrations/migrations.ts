@@ -1,0 +1,89 @@
+import { initial } from "./0001_initial.ts";
+import { projects } from "./0002_projects.ts";
+import { history } from "./0003_history.ts";
+import { historyUsage } from "./0004_history_usage.ts";
+import { sessionProjects } from "./0005_session_projects.ts";
+import { historyTools } from "./0006_history_tools.ts";
+import { clientProjects } from "./0007_client_projects.ts";
+import { projectDirectory } from "./0008_project_directory.ts";
+import { repositories } from "./0009_repositories.ts";
+import { removeIntegrations } from "./0010_remove_integrations.ts";
+import { wireFields } from "./0011_wireFields.ts";
+import { preferences } from "./0012_preferences.ts";
+import { settingsChanges } from "./0013_settingsChanges.ts";
+import { projectRows } from "./0014_projects.ts";
+import { optionalPolling } from "./0015_optionalPolling.ts";
+import { worktreeCleanup } from "./0016_worktreeCleanup.ts";
+import { machineReadings } from "./0017_machineReadings.ts";
+import { machineIcons } from "./0018_machineIcons.ts";
+import { machineGroups } from "./0019_machineGroups.ts";
+import { hideEmptyGroups } from "./0020_hideEmptyGroups.ts";
+import { machineGroupOrder } from "./0021_machineGroupOrder.ts";
+import { projectGroupOrder } from "./0022_projectGroupOrder.ts";
+import { addProjectsView } from "./0023_projectsView.ts";
+import { sessionCollection } from "./0024_sessionCollection.ts";
+import { usage } from "./0025_usage.ts";
+import { usagePrices } from "./0026_usagePrices.ts";
+import { limits } from "./0027_limits.ts";
+import { sessionIndexes } from "./0028_sessionIndexes.ts";
+import { sessionExcerpts } from "./0029_sessionExcerpts.ts";
+import { claudeCollection } from "./0030_claudeCollection.ts";
+import { projectRecords } from "./0031_projectRecords.ts";
+import { sessionTools } from "./0032_sessionTools.ts";
+import { sessionLineage } from "./0033_sessionLineage.ts";
+import { library } from "./0034_library.ts";
+import { clientSignIns } from "./0035_clientSignIns.ts";
+import { recordedVersions } from "./0036_recordedVersions.ts";
+import { auditLog } from "./0037_auditLog.ts";
+import { unchosenUsageColumns } from "./0038_unchosenUsageColumns.ts";
+import { projectProblems } from "./0039_projectProblems.ts";
+import { taggedTitles } from "./0040_taggedTitles.ts";
+import { sessionCopies } from "./0041_sessionCopies.ts";
+import { providerAddress } from "./0042_providerAddress.ts";
+import { removeHistoryQuarantine } from "./0043_removeHistoryQuarantine.ts";
+
+export const migrations = {
+  "0001_initial": initial,
+  "0002_projects": projects,
+  "0003_history": history,
+  "0004_history_usage": historyUsage,
+  "0005_session_projects": sessionProjects,
+  "0006_history_tools": historyTools,
+  "0007_client_projects": clientProjects,
+  "0008_project_directory": projectDirectory,
+  "0009_repositories": repositories,
+  "0010_remove_integrations": removeIntegrations,
+  "0011_wireFields": wireFields,
+  "0012_preferences": preferences,
+  "0013_settingsChanges": settingsChanges,
+  "0014_projects": projectRows,
+  "0015_optionalPolling": optionalPolling,
+  "0016_worktreeCleanup": worktreeCleanup,
+  "0017_machineReadings": machineReadings,
+  "0018_machineIcons": machineIcons,
+  "0019_machineGroups": machineGroups,
+  "0020_hideEmptyGroups": hideEmptyGroups,
+  "0021_machineGroupOrder": machineGroupOrder,
+  "0022_projectGroupOrder": projectGroupOrder,
+  "0023_projectsView": addProjectsView,
+  "0024_sessionCollection": sessionCollection,
+  "0025_usage": usage,
+  "0026_usagePrices": usagePrices,
+  "0027_limits": limits,
+  "0028_sessionIndexes": sessionIndexes,
+  "0029_sessionExcerpts": sessionExcerpts,
+  "0030_claudeCollection": claudeCollection,
+  "0031_projectRecords": projectRecords,
+  "0032_sessionTools": sessionTools,
+  "0033_sessionLineage": sessionLineage,
+  "0034_library": library,
+  "0035_clientSignIns": clientSignIns,
+  "0036_recordedVersions": recordedVersions,
+  "0037_auditLog": auditLog,
+  "0038_unchosenUsageColumns": unchosenUsageColumns,
+  "0039_projectProblems": projectProblems,
+  "0040_taggedTitles": taggedTitles,
+  "0041_sessionCopies": sessionCopies,
+  "0042_providerAddress": providerAddress,
+  "0043_removeHistoryQuarantine": removeHistoryQuarantine,
+};

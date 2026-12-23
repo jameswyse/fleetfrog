@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 
 import { Count } from "./count.ts";
 import { ReportedText } from "./reported.ts";
@@ -19,6 +19,7 @@ export const GithubCli = Schema.TaggedUnion({
 export type GithubCli = typeof GithubCli.Type;
 
 const Bytes = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+export const Share = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
 
 export const MachineKind = Schema.Literals([
   "server",
@@ -31,48 +32,40 @@ export const MachineKind = Schema.Literals([
 ]);
 export type MachineKind = typeof MachineKind.Type;
 
-export const MachineModel = Schema.Struct({
+const MachineModel = Schema.Struct({
   name: ReportedText,
   detail: Schema.NullOr(ReportedText),
 });
-export type MachineModel = typeof MachineModel.Type;
 
 export const SystemInfo = Schema.Struct({
   os: ReportedText,
-  model: Schema.NullOr(MachineModel).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
-  kind: Schema.NullOr(MachineKind).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
-  hypervisor: Schema.NullOr(ReportedText).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-  ),
+  model: Schema.NullOr(MachineModel),
+  kind: Schema.NullOr(MachineKind),
+  hypervisor: Schema.NullOr(ReportedText),
   architecture: ReportedText,
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
   memoryBytes: Bytes,
   bootedAt: Schema.DateTimeUtc,
-  versions: Schema.Struct({
-    node: Schema.NullOr(ReportedText),
-    git: Schema.NullOr(ReportedText),
-  }),
+  versions: Schema.Struct({ git: Schema.NullOr(ReportedText) }),
 });
 export type SystemInfo = typeof SystemInfo.Type;
 
 export const SystemUsage = Schema.Struct({
+  cpuUsedShare: Schema.NullOr(Share),
   disk: Schema.NullOr(
     Schema.Struct({
       totalBytes: Bytes,
       freeBytes: Bytes,
-      purgeableBytes: Bytes.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+      purgeableBytes: Bytes,
     }),
   ),
-  memoryUsedBytes: Schema.NullOr(Bytes).pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-  ),
+  memoryUsedBytes: Schema.NullOr(Bytes),
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
   sampledAt: Schema.DateTimeUtc,
 });
 export type SystemUsage = typeof SystemUsage.Type;
 
-export const AgentRuntime = Schema.Literals(["node", "rust"]);
-export type AgentRuntime = typeof AgentRuntime.Type;
+const AgentRuntime = Schema.Literals(["node", "rust"]);
 
 export const MachineInfo = Schema.Struct({
   hostname: ReportedText,
@@ -80,10 +73,15 @@ export const MachineInfo = Schema.Struct({
   platform: Platform,
   homeDirectory: ReportedText,
   agentVersion: ReportedText,
-  agentRuntime: AgentRuntime.pipe(
-    Schema.withDecodingDefaultTypeKey(Effect.succeed("node" as const)),
-  ),
+  agentRuntime: AgentRuntime,
   githubCli: GithubCli,
-  system: Schema.NullOr(SystemInfo).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
+  system: Schema.NullOr(SystemInfo),
 });
 export type MachineInfo = typeof MachineInfo.Type;
+
+export const ReportedMachineInfo = Schema.Struct({
+  ...MachineInfo.fields,
+  agentRuntime: Schema.Literal("rust"),
+  system: SystemInfo,
+});
+export type ReportedMachineInfo = typeof ReportedMachineInfo.Type;

@@ -1,18 +1,23 @@
-import { Clock, Context, Duration, Effect, Layer, Option, Schema, SubscriptionRef } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Schema } from "effect";
 import * as oidc from "openid-client";
 
 import { SignInFailure } from "@fleetfrog/protocol/dashboard/auth";
-import { Email, isHttpUrl } from "@fleetfrog/protocol/domain/user";
+import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
+import { Email, isHttpUrl, OidcSettings } from "@fleetfrog/protocol/domain/user";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
+import { DashboardSessions } from "./dashboardSessions.ts";
 import { UserStore } from "./userStore.ts";
 
-import type { OidcSettings } from "@fleetfrog/protocol/domain/user";
+import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
 
-import type { UserRecord } from "./userStore.ts";
+import type { StorageError } from "../persistence/storageFailure.ts";
 
-export const OidcIntent = Schema.Literals(["SignIn", "Activate"]);
-export type OidcIntent = typeof OidcIntent.Type;
+const sameProvider = Schema.toEquivalence(OidcSettings);
+
+const OidcIntent = Schema.Literals(["SignIn", "Activate"]);
+type OidcIntent = typeof OidcIntent.Type;
 
 export class OidcFailure extends Schema.TaggedError<
   OidcFailure,
@@ -26,13 +31,18 @@ export class OidcFailure extends Schema.TaggedError<
 const pendingLifetime = Duration.minutes(10);
 const maximumPending = 1000;
 
-interface Pending {
-  readonly intent: OidcIntent;
-  readonly redirect: string;
+export type OidcStart = { readonly redirect: string } & (
+  | { readonly intent: "SignIn" }
+  | { readonly intent: "Activate"; readonly sessionHash: string }
+);
+
+type Pending = OidcStart & {
+  readonly origin: string;
+  readonly settings: OidcSettings;
   readonly verifier: string;
   readonly nonce: string;
   readonly startedAt: number;
-}
+};
 
 const Claims = Schema.Struct({
   sub: Schema.String,
@@ -46,10 +56,6 @@ const Claims = Schema.Struct({
 
 const decodeClaims = Schema.decodeUnknownOption(Claims);
 const decodeEmail = Schema.decodeUnknownOption(Email);
-
-export function callbackUrl(settings: OidcSettings): URL {
-  return new URL("/auth/oidc/callback", settings.dashboardUrl);
-}
 
 function describe(cause: unknown) {
   if (!(cause instanceof Error)) {
@@ -72,8 +78,10 @@ function failure(kind: SignInFailure, detail: string) {
 }
 
 function during(intent: OidcIntent) {
-  return Effect.mapError(
-    (error: OidcFailure) => new OidcFailure({ kind: error.kind, detail: error.detail, intent }),
+  return Effect.mapError((error: OidcFailure | StorageError) =>
+    error._tag === "OidcFailure"
+      ? new OidcFailure({ kind: error.kind, detail: error.detail, intent })
+      : error,
   );
 }
 
@@ -81,18 +89,21 @@ export class OidcSignIn extends Context.Service<
   OidcSignIn,
   {
     readonly check: (settings: OidcSettings) => Effect.Effect<void, OidcFailure>;
-    readonly start: (request: {
-      readonly intent: OidcIntent;
-      readonly redirect: string;
-    }) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure>;
-    readonly finish: (callback: { readonly url: string }) => Effect.Effect<
+    readonly start: (
+      request: OidcStart,
+      origin: string,
+    ) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure | StorageError>;
+    readonly finish: (callback: {
+      readonly url: string;
+      readonly state: string;
+      readonly viewer: Effect.Effect<Option.Option<Viewer>, StorageError>;
+    }) => Effect.Effect<
       {
-        readonly user: UserRecord;
-        readonly roleChanged: boolean;
-        readonly intent: OidcIntent;
+        readonly token: string | null;
         readonly redirect: string;
       },
-      OidcFailure
+      OidcFailure | StorageError,
+      DashboardSessions
     >;
   }
 >()("fleetfrog/OidcSignIn") {
@@ -100,6 +111,7 @@ export class OidcSignIn extends Context.Service<
     Effect.gen(function* () {
       const auth = yield* AuthSettingsStore;
       const users = yield* UserStore;
+      const audit = yield* AuditLog;
       const pending = new Map<string, Pending>();
       let discovered: { readonly key: string; readonly config: oidc.Configuration } | null = null;
 
@@ -135,7 +147,7 @@ export class OidcSignIn extends Context.Service<
           return config;
         });
 
-      const configured = SubscriptionRef.get(auth.settings).pipe(
+      const configured = auth.current.pipe(
         Effect.flatMap(({ oidc: settings }) =>
           settings === null
             ? Effect.fail(failure("NotSetUp", "No sign-in provider is set up."))
@@ -146,7 +158,7 @@ export class OidcSignIn extends Context.Service<
       return {
         check: Effect.fn("OidcSignIn.check")((settings) => discover(settings), Effect.asVoid),
         start: Effect.fn("OidcSignIn.start")(
-          function* ({ intent, redirect }) {
+          function* (request, origin) {
             const settings = yield* configured;
             const config = yield* discover(settings);
             const now = yield* Clock.currentTimeMillis;
@@ -164,7 +176,7 @@ export class OidcSignIn extends Context.Service<
               }
             }
 
-            pending.set(state, { intent, redirect, verifier, nonce, startedAt: now });
+            pending.set(state, { ...request, origin, settings, verifier, nonce, startedAt: now });
 
             while (pending.size > maximumPending) {
               pending.delete(pending.keys().next().value ?? state);
@@ -172,7 +184,7 @@ export class OidcSignIn extends Context.Service<
 
             return {
               url: oidc.buildAuthorizationUrl(config, {
-                redirect_uri: callbackUrl(settings).href,
+                redirect_uri: new URL("/auth/oidc/callback", origin).href,
                 scope: "openid email profile",
                 code_challenge: challenge,
                 code_challenge_method: "S256",
@@ -184,28 +196,31 @@ export class OidcSignIn extends Context.Service<
           },
           (effect, { intent }) => effect.pipe(during(intent)),
         ),
-        finish: Effect.fn("OidcSignIn.finish")(function* ({ url }) {
-          const settings = yield* configured;
-          const config = yield* discover(settings);
-          const current = new URL(url, settings.dashboardUrl);
-          const state = current.searchParams.get("state") ?? "";
+        finish: Effect.fn("OidcSignIn.finish")(function* ({ url, state, viewer }) {
           const started = pending.get(state);
-          const now = yield* Clock.currentTimeMillis;
-
           pending.delete(state);
 
-          if (
-            started === undefined ||
-            now - started.startedAt > Duration.toMillis(pendingLifetime)
-          ) {
+          if (started === undefined) {
             return yield* failure("Expired", "That sign-in took too long or was already used.");
           }
 
-          if (started.intent === "SignIn" && !(yield* auth.methods).provider) {
-            return yield* failure("ProviderOff", "Signing in through a provider is off.");
-          }
-
           return yield* Effect.gen(function* () {
+            const settings = yield* configured;
+            const now = yield* Clock.currentTimeMillis;
+
+            if (
+              !sameProvider(settings, started.settings) ||
+              now - started.startedAt > Duration.toMillis(pendingLifetime)
+            ) {
+              return yield* failure("Expired", "Sign-in expired or settings changed. Try again.");
+            }
+
+            if (started.intent === "SignIn" && !(yield* auth.methods).provider) {
+              return yield* failure("ProviderOff", "Signing in through a provider is off.");
+            }
+
+            const config = yield* discover(settings);
+            const current = new URL(url, started.origin);
             const providerError = current.searchParams.get("error_description");
 
             if (providerError !== null) {
@@ -273,32 +288,85 @@ export class OidcSignIn extends Context.Service<
             if (started.intent === "Activate" && groupRole === "user") {
               return yield* failure(
                 "NotInAdminGroup",
-                `You aren't in the ${settings.adminGroup} group, which makes people admins, so turning this on would lock you out of Settings.`,
+                `You aren't in the ${settings.adminGroup} group, which makes people admins. Join it, or clear the admin group, then try again.`,
               );
             }
 
-            const { user, roleChanged } = yield* users
-              .signInFromProvider({
-                issuer: config.serverMetadata().issuer,
-                subject: sub,
-                email: address.value,
-                name: name ?? preferred_username ?? null,
-                picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
-                emailVerified: claims.value.email_verified ?? null,
-                role: started.intent === "Activate" ? "admin" : groupRole,
-              })
-              .pipe(
-                Effect.catchTag("EmailTaken", () =>
-                  Effect.fail(
-                    failure(
-                      "EmailTaken",
-                      `Another FleetFrog user already has ${address.value} as their email. If it's yours, ask your provider's admin to mark it verified.`,
-                    ),
-                  ),
-                ),
-              );
+            const sessions = yield* DashboardSessions;
+            const activating = started.intent === "Activate";
 
-            return { user, roleChanged, intent: started.intent, redirect: started.redirect };
+            return yield* auth.modifyEffect((latest) =>
+              Effect.gen(function* () {
+                if (
+                  auth.overridden ||
+                  latest.oidc === null ||
+                  !sameProvider(settings, latest.oidc) ||
+                  (activating ? latest.provider : !latest.provider)
+                ) {
+                  return yield* failure("Expired", "Sign-in settings changed. Try again.");
+                }
+
+                let admin = null;
+
+                if (started.intent === "Activate") {
+                  const session = Option.getOrNull(yield* viewer);
+
+                  if (
+                    session === null ||
+                    !isSignedInAdmin(session) ||
+                    session.sessionHash !== started.sessionHash
+                  ) {
+                    return yield* failure("Expired", "Your session changed. Try again.");
+                  }
+
+                  admin = session.userId;
+                }
+
+                const { user, roleChanged } = yield* users
+                  .signInFromProvider({
+                    issuer: config.serverMetadata().issuer,
+                    subject: sub,
+                    email: address.value,
+                    name: name ?? preferred_username ?? null,
+                    picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
+                    emailVerified: claims.value.email_verified ?? null,
+                    groupRole,
+                    activating,
+                  })
+                  .pipe(
+                    Effect.catchTag("EmailTaken", () =>
+                      Effect.fail(
+                        failure(
+                          "EmailTaken",
+                          `Another FleetFrog user already has ${address.value} as their email. If it's yours, ask your provider's admin to mark it verified.`,
+                        ),
+                      ),
+                    ),
+                  );
+
+                if (admin !== null) {
+                  if (user.id !== admin) {
+                    return yield* failure("WrongAdminAccount", "Sign in with your admin account.");
+                  }
+                } else if (roleChanged) {
+                  yield* sessions.endForUser(user.id);
+                }
+
+                if (activating) {
+                  yield* audit.record(
+                    { _tag: "SignInMethodChanged", method: "provider", enabled: true },
+                    yield* audit.person(user.id),
+                  );
+                }
+
+                const token = admin === null ? yield* sessions.start(user.id) : null;
+
+                return [
+                  { token, redirect: started.redirect },
+                  activating ? { ...latest, provider: true } : latest,
+                ] as const;
+              }),
+            );
           }).pipe(during(started.intent));
         }),
       };

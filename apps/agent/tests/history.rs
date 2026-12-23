@@ -1,0 +1,1753 @@
+mod support;
+
+use serde_json::{Value, json};
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::PathBuf;
+use support::{Answer, Stored, World, key};
+
+const CODEX: &str = include_str!("fixtures/codex.jsonl");
+const CLAUDE: &str = include_str!("fixtures/claude-code.jsonl");
+const FIXTURE_ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const ONE: &str = "11111111-1111-4111-8111-111111111111";
+const TWO: &str = "22222222-2222-4222-8222-222222222222";
+const THREE: &str = "33333333-3333-4333-8333-333333333333";
+const FOUR: &str = "44444444-4444-4444-8444-444444444444";
+
+fn codex_name(id: &str) -> String {
+    format!("rollout-2026-12-20T00-00-00-{id}.jsonl")
+}
+
+fn codex(id: &str) -> String {
+    CODEX.replace(FIXTURE_ID, id)
+}
+
+fn claude(id: &str) -> String {
+    CLAUDE.replace(FIXTURE_ID, id)
+}
+
+fn codex_message(text: &str) -> String {
+    let content = json!([{"type":"input_text","text":text}]);
+    format!(
+        "{}\n",
+        json!({"type":"response_item","payload":{"type":"message","role":"user","content":content}})
+    )
+}
+
+fn claude_message(id: &str, text: &str) -> String {
+    format!(
+        "{}\n",
+        json!({"type":"user","sessionId":id,"cwd":"/orchard","message":{"role":"user","content":text}})
+    )
+}
+
+fn append(world: &World, path: &str, text: &str) {
+    fs::OpenOptions::new()
+        .append(true)
+        .open(world.path(path))
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+}
+
+fn bodies(events: &[Value]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| event["body"].as_str())
+        .collect()
+}
+
+async fn saved_record(world: &World, session: &str) -> PathBuf {
+    let record = world.path(if cfg!(target_os = "macos") {
+        "Library/Application Support/FleetFrog-dev/collected-sessions.json"
+    } else {
+        ".local/state/fleetfrog-dev/collected-sessions.json"
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while !fs::read_to_string(&record).is_ok_and(|text| text.contains(session)) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    record
+}
+
+#[tokio::test]
+async fn finds_every_home_and_uploads_each_session_once_with_the_newest_first() {
+    use ruzstd::encoding::{CompressionLevel, compress};
+
+    let mut world = World::new().await;
+    let longer = codex(ONE) + &codex_message("Only in the longer copy");
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(longer.as_bytes()).unwrap();
+    let mut frames = Vec::new();
+    compress(
+        codex(THREE).as_bytes(),
+        &mut frames,
+        CompressionLevel::Fastest,
+    );
+    compress(
+        codex_message("From the second frame").as_bytes(),
+        &mut frames,
+        CompressionLevel::Fastest,
+    );
+
+    world.write(
+        &format!(".codex/sessions/2026/12/{}", codex_name(ONE)),
+        codex(ONE),
+        40,
+    );
+    world.write(
+        &format!(".codex-t3/archived_sessions/{}.gz", codex_name(ONE)),
+        gzip.finish().unwrap(),
+        50,
+    );
+    world.write(
+        &format!(".codex-t3/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        10,
+    );
+    world.write(
+        &format!(".codex_old/archived_sessions/{}.zst", codex_name(THREE)),
+        frames,
+        60,
+    );
+    world.write(".codex-notes/readme.md", "No sessions here", 0);
+    world.write(".codex/sessions/2026/12/notes.jsonl", "{}\n", 0);
+    symlink(world.path(".codex"), world.path(".codex-link")).unwrap();
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        claude(ONE),
+        20,
+    );
+    world.write(
+        &format!(".claude-work/projects/fruit/{ONE}/subagents/workflows/wf_1/agent-a1b2c3.jsonl"),
+        claude(ONE).replace(
+            r#""isSidechain":false"#,
+            r#""isSidechain":true,"agentId":"a1b2c3""#,
+        ),
+        30,
+    );
+    world.start();
+
+    let newest_first = [
+        key("codex", TWO, None),
+        key("claude-code", ONE, None),
+        key("claude-code", ONE, Some("a1b2c3")),
+        key("codex", ONE, None),
+        key("codex", THREE, None),
+    ];
+    world.until_collected(&newest_first).await;
+    world
+        .until("the counts settle", |state| {
+            state.counts
+                == json!([
+                    {"tool":"codex","found":3,"collected":3},
+                    {"tool":"claude-code","found":2,"collected":2}
+                ])
+        })
+        .await;
+
+    let state = world.state();
+    let order: Vec<String> = state
+        .batches
+        .iter()
+        .map(|batch| {
+            assert_eq!(batch["_tag"], "Start");
+            key(
+                batch["tool"].as_str().unwrap(),
+                batch["session"].as_str().unwrap(),
+                batch["subagent"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(order, newest_first);
+    assert!(
+        state.stored[&newest_first[3]]
+            .text
+            .contains("Only in the longer copy")
+    );
+    assert!(
+        state.stored[&newest_first[4]]
+            .text
+            .contains("From the second frame")
+    );
+    let subagent = &state.stored[&newest_first[2]];
+    assert_eq!(
+        subagent.origin,
+        json!({"folder":"/orchard/api","repository":null,"parent":ONE,"forkedFrom":null})
+    );
+    assert!(subagent.text.contains("The mango is on row 42."));
+    assert_eq!(state.stored[&newest_first[1]].origin["parent"], Value::Null);
+}
+
+#[tokio::test]
+async fn sends_only_what_a_growing_file_gained_and_starts_again_when_its_past_changed() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE), 5);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let before = world.stored(&id);
+
+    let unfinished = codex_message("Still being written");
+    let (first_half, second_half) = unfinished.split_at(40);
+    append(
+        &world,
+        &path,
+        &(codex_message("A finished line") + first_half),
+    );
+    world.check_again();
+    world
+        .until("the finished line arrives", |state| {
+            state.batches.len() == 2
+        })
+        .await;
+    append(&world, &path, second_half);
+    world
+        .until("the last line arrives", |state| state.batches.len() == 3)
+        .await;
+    {
+        let state = world.state();
+        for (batch, expected) in state.batches[1..]
+            .iter()
+            .zip(["A finished line", "Still being written"])
+        {
+            assert_eq!(batch["_tag"], "Continue");
+            assert_eq!(batch["pieces"].as_array().unwrap().len(), 1);
+            assert!(batch["pieces"][0].as_str().unwrap().contains(expected));
+        }
+        assert_eq!(state.batches[1]["position"], before.position());
+        assert!(state.stored[&id].is_complete());
+    }
+
+    let rewritten = fs::read_to_string(world.path(&path))
+        .unwrap()
+        .replace("failing revision", "changed revision");
+    fs::write(
+        world.path(&path),
+        rewritten + &codex_message("After the rewrite"),
+    )
+    .unwrap();
+    world.check_again();
+    world
+        .until("the session starts again", |state| state.batches.len() == 4)
+        .await;
+    let state = world.state();
+    assert_eq!(state.batches[3]["_tag"], "Start");
+    let text = &state.stored[&id].text;
+    assert!(text.contains("changed revision") && !text.contains("failing revision"));
+    assert!(text.contains("After the rewrite"));
+}
+
+#[tokio::test]
+async fn a_new_schedule_does_not_check_sessions_or_plan_limits_again() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world.start();
+    world.until_collected(&[key("codex", ONE, None)]).await;
+    world
+        .until("plan limits are reported", |state| {
+            state.requests.iter().any(|tag| tag == "ReportLimits")
+        })
+        .await;
+    let checks = |state: &support::State| {
+        state
+            .requests
+            .iter()
+            .filter(|tag| *tag == "HistoryPositions" || *tag == "ReportLimits")
+            .count()
+    };
+    let statuses = |state: &support::State| {
+        state
+            .reports
+            .iter()
+            .filter(|report| report["_tag"] == "Status")
+            .count()
+    };
+    let (checked, reported) = {
+        let mut state = world.state();
+        state.configuration["schedule"]["statusSeconds"] = json!(1);
+        (checks(&state), statuses(&state))
+    };
+
+    world.configure();
+    world
+        .until("the new schedule applies", |state| {
+            statuses(state) >= reported + 2
+        })
+        .await;
+
+    assert_eq!(checks(&world.state()), checked);
+}
+
+#[tokio::test]
+async fn an_agent_that_starts_with_collection_off_withdraws_its_plan_limits() {
+    let mut world = World::new().await;
+    world.collect(&[]);
+    world.start();
+
+    world
+        .until("no plan limits are reported", |state| {
+            state
+                .limits
+                .as_ref()
+                .is_some_and(|limits| limits["homes"] == json!([]))
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
+    let mut world = World::new().await;
+    let kept = format!(".codex/sessions/{}", codex_name(ONE));
+    let (kept_key, lost_key) = (key("codex", ONE, None), key("codex", TWO, None));
+    world.write(&kept, codex(ONE), 5);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        6,
+    );
+    world.start();
+    world
+        .until_collected(&[kept_key.clone(), lost_key.clone()])
+        .await;
+    let record = saved_record(&world, TWO).await;
+    assert_eq!(
+        fs::metadata(&record).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    world.stop().await;
+
+    fs::set_permissions(world.path(&kept), fs::Permissions::from_mode(0o000)).unwrap();
+    {
+        let mut state = world.state();
+        state.stored.remove(&lost_key);
+        state.batches.clear();
+        state.counts = Value::Null;
+    }
+    world.start();
+    let all = json!([
+        {"tool":"codex","found":2,"collected":2},
+        {"tool":"claude-code","found":0,"collected":0}
+    ]);
+    world
+        .until("both sessions count as collected", |state| {
+            state.counts == all
+        })
+        .await;
+    {
+        let state = world.state();
+        assert_eq!(state.batches.len(), 1);
+        assert_eq!(state.batches[0]["session"], TWO);
+        assert_eq!(state.batches[0]["_tag"], "Start");
+    }
+    world.stop().await;
+
+    fs::set_permissions(world.path(&kept), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&record, "{damaged").unwrap();
+    {
+        let mut state = world.state();
+        state.batches.clear();
+        state.counts = Value::Null;
+    }
+    world.start();
+    world
+        .until("the sessions are found again", |state| state.counts == all)
+        .await;
+    assert!(world.state().batches.is_empty());
+}
+
+#[tokio::test]
+async fn an_updated_agent_replaces_only_the_sessions_its_filter_reads_differently() {
+    const ORDINARY: &str = "This is a basic implementation of the parser";
+    let mut world = World::new().await;
+    let [changed, same, deleted] =
+        [ONE, TWO, THREE].map(|id| format!(".codex/sessions/{}", codex_name(id)));
+    let [changed_key, same_key, deleted_key] = [ONE, TWO, THREE].map(|id| key("codex", id, None));
+    world.write(&changed, codex(ONE) + &codex_message(ORDINARY), 3);
+    world.write(&same, codex(TWO), 2);
+    world.write(&deleted, codex(THREE) + &codex_message(ORDINARY), 1);
+    world.start();
+    world
+        .until_collected(&[changed_key.clone(), same_key.clone(), deleted_key.clone()])
+        .await;
+    let record = saved_record(&world, ONE).await;
+    world.stop().await;
+
+    let mut earlier: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    earlier["pairing"]["parser"] = json!(1);
+    for (id, path) in [(&changed_key, &changed), (&deleted_key, &deleted)] {
+        let collected = world.stored(id);
+        let mut filtered = Stored {
+            origin: collected.origin.clone(),
+            target: collected.target,
+            ..Stored::default()
+        };
+        for line in collected.text.replace(ORDINARY, "[redacted]").lines() {
+            filtered.push(&format!("{line}\n"));
+        }
+        assert_ne!(filtered.position(), collected.position());
+        earlier["files"][world.text_path(path)]["end"]["position"] = filtered.position();
+        world.state().stored.insert(id.clone(), filtered);
+    }
+    for entry in earlier["files"].as_object_mut().unwrap().values_mut() {
+        entry.as_object_mut().unwrap().remove("parser");
+    }
+    fs::write(&record, earlier.to_string()).unwrap();
+    fs::remove_file(world.path(&deleted)).unwrap();
+    world.state().batches.clear();
+    let kept = world.stored(&deleted_key);
+
+    world.start();
+    world
+        .until("the changed session is replaced", |state| {
+            state.stored[&changed_key].text.contains(ORDINARY)
+        })
+        .await;
+
+    assert!(world.stored(&changed_key).is_complete());
+    assert_eq!(world.stored(&deleted_key).position(), kept.position());
+    let state = world.state();
+    assert_eq!(state.batches.len(), 1);
+    assert_eq!(state.batches[0]["_tag"], "Start");
+    assert_eq!(state.batches[0]["session"], ONE);
+}
+
+#[tokio::test]
+async fn turning_a_tool_off_stops_its_upload_and_leaves_the_other_tool_collecting() {
+    let mut world = World::new().await;
+    let large = claude(ONE) + &claude_message(ONE, &"mango ".repeat(700)).repeat(1200);
+    world.write(&format!(".claude/projects/fruit/{ONE}.jsonl"), large, 1);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        9,
+    );
+    world.start();
+    world
+        .until("the upload is under way", |state| state.batches.len() >= 2)
+        .await;
+    world.collect(&["codex"]);
+    world.until_collected(&[key("codex", TWO, None)]).await;
+    let id = key("claude-code", ONE, None);
+    let partial = world.stored(&id);
+    assert!(!partial.is_complete());
+    world
+        .until("only Codex is counted", |state| {
+            state.counts == json!([{"tool":"codex","found":1,"collected":1}])
+        })
+        .await;
+
+    world.collect(&["claude-code"]);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let state = world.state();
+    let starts = state
+        .batches
+        .iter()
+        .filter(|batch| batch["_tag"] == "Start" && batch["tool"] == "claude-code");
+    assert_eq!(starts.count(), 1);
+}
+
+#[tokio::test]
+async fn collects_nothing_while_the_policy_denies_it_or_cannot_be_read() {
+    for policy in [
+        r#"{"allowedTiers":["git"],"deniedTiers":["cleanup","update","sessions"]}"#,
+        "damaged",
+    ] {
+        let mut world = World::new().await;
+        fs::write(world.path("config/policy.json"), policy).unwrap();
+        world.write(
+            &format!(".codex/sessions/{}", codex_name(ONE)),
+            codex(ONE),
+            1,
+        );
+        world.start();
+        world
+            .until("discovery is reported twice", |state| {
+                state.requests.iter().filter(|tag| *tag == "Report").count() >= 2
+            })
+            .await;
+        world.check_again();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(
+            !world
+                .state()
+                .requests
+                .iter()
+                .any(|tag| tag.starts_with("History") || tag == "ReportSessions")
+        );
+
+        let allowed = world
+            .command(&["allow", "sessions"])
+            .status()
+            .await
+            .unwrap();
+        assert!(allowed.success());
+        world.check_again();
+        world.until_collected(&[key("codex", ONE, None)]).await;
+    }
+}
+
+#[tokio::test]
+async fn keeps_trying_after_the_hub_is_unavailable_and_skips_what_it_holds() {
+    let mut world = World::new().await;
+    for (id, age) in [(ONE, 1), (TWO, 2), (THREE, 3)] {
+        world.write(
+            &format!(".codex/sessions/{}", codex_name(id)),
+            codex(id),
+            age,
+        );
+    }
+    {
+        let mut state = world.state();
+        let unavailable = || Answer::Reply(json!({"_tag":"Unavailable"}));
+        state.held.push(key("codex", THREE, None));
+        state.positions_answers.push_back(unavailable());
+        state.batch_answers.push_back(Some(unavailable()));
+    }
+    world.start();
+    world
+        .until("everything but the held session is collected", |state| {
+            state.counts[0] == json!({"tool":"codex","found":3,"collected":2})
+        })
+        .await;
+    let state = world.state();
+    let sent: Vec<&Value> = state
+        .batches
+        .iter()
+        .map(|batch| &batch["session"])
+        .collect();
+    assert_eq!(sent, [ONE, TWO, ONE]);
+}
+
+#[tokio::test]
+async fn a_session_the_hub_refused_is_tried_again() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE) + &codex_message("Abandoned"), 1);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    fs::write(world.path(&path), codex(ONE)).unwrap();
+    world.check_again();
+    world
+        .until("the shorter copy is refused", |state| {
+            state.batches.len() == 2
+        })
+        .await;
+
+    let longer = codex(ONE) + &codex_message("Rewound") + &codex_message("Going again");
+    fs::write(world.path(&path), longer).unwrap();
+    world.check_again();
+    world
+        .until("the longer copy replaces it", |state| {
+            state.stored[&id].text.contains("Going again")
+        })
+        .await;
+    assert!(!world.stored(&id).text.contains("Abandoned"));
+}
+
+#[tokio::test]
+async fn a_denied_tool_leaves_the_other_collecting_and_is_tried_again() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        2,
+    );
+    world.write(
+        &format!(".claude/projects/fruit/{THREE}.jsonl"),
+        claude(THREE),
+        3,
+    );
+    world
+        .state()
+        .batch_answers
+        .push_back(Some(Answer::Reply(json!({"_tag":"Denied"}))));
+    world.start();
+    world
+        .until("the other tool is collected", |state| {
+            state.counts == json!([{"tool":"claude-code","found":1,"collected":1}])
+        })
+        .await;
+    assert_eq!(world.state().batches.len(), 2);
+
+    world
+        .until_collected(&[key("codex", ONE, None), key("codex", TWO, None)])
+        .await;
+}
+
+#[tokio::test]
+async fn a_tool_denied_while_a_retry_waits_is_left_alone_until_the_next_check() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        1,
+    );
+    world
+        .state()
+        .batch_answers
+        .push_back(Some(Answer::Reply(json!({"_tag":"Unavailable"}))));
+    world.start();
+    world
+        .until("the hub fails", |state| state.batches.len() == 1)
+        .await;
+    {
+        let mut state = world.state();
+        state.requests.clear();
+        state
+            .positions_answers
+            .extend((0..1000).map(|_| Answer::Reply(json!({"_tag":"Denied"}))));
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    let state = world.state();
+    let lookups = state
+        .requests
+        .iter()
+        .filter(|request| *request == "HistoryPositions");
+    assert_eq!(lookups.count(), 1);
+}
+
+#[tokio::test]
+async fn a_dropped_connection_resumes_from_the_last_accepted_batch() {
+    let mut world = World::new().await;
+    let result = "line 🎛".repeat(200_000);
+    let text = codex(ONE).replace("failed Result_50%", &result);
+    world.write(&format!(".codex/sessions/{}", codex_name(ONE)), text, 1);
+    world
+        .state()
+        .batch_answers
+        .extend([None, None, Some(Answer::Drop)]);
+    world.start();
+    let id = key("codex", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let state = world.state();
+    assert_eq!(state.connections, 2);
+    let starts = state
+        .batches
+        .iter()
+        .filter(|batch| batch["_tag"] == "Start");
+    assert_eq!(starts.count(), 1);
+    assert_eq!(state.batches[3]["position"], state.batches[2]["position"]);
+    assert!(state.stored[&id].text.contains(&result));
+}
+
+#[tokio::test]
+async fn a_line_it_cannot_read_leaves_a_gap_and_keeps_the_rest() {
+    let mut world = World::new().await;
+    let broken = "{\"type\":\"response_item\",\"payload\n";
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        format!(
+            "{broken}{}{broken}[1]\n{}",
+            codex(ONE),
+            codex_message("After the damage")
+        ),
+        1,
+    );
+    world.write(
+        &format!(".claude/projects/fruit/{TWO}.jsonl"),
+        format!(
+            "{broken}{}{broken}{}",
+            claude(TWO),
+            claude_message(TWO, "After the damage")
+        ),
+        2,
+    );
+    world.start();
+    let keys = [key("codex", ONE, None), key("claude-code", TWO, None)];
+    world.until_collected(&keys).await;
+    for key in &keys {
+        let events = world.stored(key).events();
+        let (last, earlier) = events.split_last().unwrap();
+        assert_eq!(last["body"], "After the damage");
+        assert_eq!(earlier.last().unwrap()["kind"], "gap");
+        assert!(earlier.len() > 8);
+    }
+}
+
+#[tokio::test]
+async fn names_the_repository_only_when_the_evidence_is_certain() {
+    let mut world = World::new().await;
+    let remote =
+        |name: &str| json!({"_tag":"Remote","host":"example.test","path":format!("fruit/{name}")});
+    let url = |name: &str| format!("https://example.test/fruit/{name}.git");
+    world.repository("Projects/mango", Some(&url("mango")));
+    world.repository("Projects/lime", Some(&url("lime")));
+    world.repository("Projects/local", None);
+    let worktree = world.text_path(".t3/worktrees/renamed/present");
+    fs::create_dir_all(world.path(".t3/worktrees/renamed")).unwrap();
+    world.git("Projects/mango", &["worktree", "add", "-q", &worktree]);
+    let neighbour = world.text_path("branches/neighbour");
+    world.git("Projects/mango", &["worktree", "add", "-q", &neighbour]);
+    fs::create_dir_all(world.path("Projects/mango/docs")).unwrap();
+    fs::create_dir_all(world.path("plain")).unwrap();
+    let root = std::process::Command::new("git")
+        .args([
+            "-C",
+            &world.text_path("Projects/local"),
+            "rev-parse",
+            "HEAD",
+        ])
+        .output()
+        .unwrap();
+    let root = String::from_utf8(root.stdout).unwrap();
+
+    let cases = [
+        ("Projects/mango/docs", remote("mango")),
+        (
+            "Projects/local",
+            json!({"_tag":"RootCommit","sha":root.trim()}),
+        ),
+        ("Projects/mango/deleted/deeper", remote("mango")),
+        ("branches/neighbour", remote("mango")),
+        (".t3/worktrees/renamed/deleted", remote("mango")),
+        (".t3/worktrees/renamed/deleted/src", remote("mango")),
+        (".t3/worktrees/lime/deleted", remote("lime")),
+        (".codex/worktrees/4f2a/lime", remote("lime")),
+        (".t3/worktrees/unknown/deleted", Value::Null),
+        ("elsewhere/lime", Value::Null),
+        ("elsewhere/lime/deleted", Value::Null),
+        ("branches/deleted", Value::Null),
+        ("plain", Value::Null),
+    ];
+    let ids: Vec<String> = (0..cases.len())
+        .map(|index| format!("{index:08x}-1111-4111-8111-111111111111"))
+        .collect();
+    for ((folder, _), id) in cases.iter().zip(&ids) {
+        let transcript = claude(id).replace("/orchard/api", &world.text_path(folder));
+        world.write(&format!(".claude/projects/fruit/{id}.jsonl"), transcript, 1);
+    }
+    world.start();
+    let keys: Vec<String> = ids.iter().map(|id| key("claude-code", id, None)).collect();
+    world.until_collected(&keys).await;
+    for ((folder, repository), key) in cases.iter().zip(&keys) {
+        let origin = world.stored(key).origin;
+        assert_eq!(origin["folder"], world.text_path(folder));
+        assert_eq!(origin["repository"], *repository, "{folder}");
+    }
+}
+
+#[tokio::test]
+async fn a_folder_outside_any_repository_does_not_wait_for_git() {
+    let mut world = World::new().await;
+    world.git_never_answers_in_documents();
+    fs::create_dir_all(world.path("Documents/Codex/apricot")).unwrap();
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        claude(ONE).replace("/orchard/api", &world.text_path("Documents/Codex/apricot")),
+        1,
+    );
+    world.start();
+    let session = key("claude-code", ONE, None);
+    world.until_collected(std::slice::from_ref(&session)).await;
+    assert_eq!(world.stored(&session).origin["repository"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_later_session_reports_the_remote_its_folder_has_gained() {
+    let mut world = World::new().await;
+    world.repository("Projects/guava", None);
+    let transcript =
+        |id: &str| claude(id).replace("/orchard/api", &world.text_path("Projects/guava"));
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        transcript(ONE),
+        5,
+    );
+    let second = transcript(TWO);
+    world.start();
+    let (before, after) = (key("claude-code", ONE, None), key("claude-code", TWO, None));
+    world.until_collected(std::slice::from_ref(&before)).await;
+    assert_eq!(
+        world.stored(&before).origin["repository"]["_tag"],
+        "RootCommit"
+    );
+
+    world.git(
+        "Projects/guava",
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://example.test/fruit/guava.git",
+        ],
+    );
+    world.write(&format!(".claude/projects/fruit/{TWO}.jsonl"), second, 1);
+    world.check_again();
+    world.until_collected(std::slice::from_ref(&after)).await;
+    assert_eq!(
+        world.stored(&after).origin["repository"],
+        json!({"_tag":"Remote","host":"example.test","path":"fruit/guava"})
+    );
+}
+
+#[tokio::test]
+async fn links_children_and_forks_to_the_sessions_they_came_from() {
+    let mut world = World::new().await;
+    let meta = |id: &str, extra: Value| {
+        let mut payload = json!({"id":id,"cwd":"/orchard/api"});
+        payload
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        format!("{}\n", json!({"type":"session_meta","payload":payload}))
+    };
+    let child = meta(
+        TWO,
+        json!({
+            "forked_from_id":ONE,
+            "parent_thread_id":ONE,
+            "git":{"repository_url":"https://user:synthetic_marker_1@example.test/Fruit/Mango.git"}
+        }),
+    );
+    let spawned = json!({"source":{"subagent":{"thread_spawn":{"parent_thread_id":ONE}}}});
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        child + &meta(ONE, json!({})) + &codex_message("Inherited"),
+        1,
+    );
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(THREE)),
+        meta(THREE, spawned) + &codex_message("Spawned"),
+        2,
+    );
+    let copied = claude(FOUR).replace(
+        r#""isSidechain":false"#,
+        &format!(
+            r#""isSidechain":false,"forkedFrom":{{"sessionId":"{ONE}","messageUuid":"{TWO}"}}"#
+        ),
+    );
+    let own = claude(FOUR).replace("msg_1", "msg_9");
+    world.write(
+        &format!(".claude/projects/fruit/{FOUR}.jsonl"),
+        copied + &own,
+        3,
+    );
+    world.start();
+
+    let keys = [
+        key("codex", TWO, None),
+        key("codex", THREE, None),
+        key("claude-code", FOUR, None),
+    ];
+    world.until_collected(&keys).await;
+    let [forked, spawned, claude_fork] = keys.map(|key| world.stored(&key));
+    assert_eq!(
+        forked.origin,
+        json!({
+            "folder":"/orchard/api",
+            "repository":{"_tag":"Remote","host":"example.test","path":"fruit/mango"},
+            "parent":ONE,
+            "forkedFrom":ONE
+        })
+    );
+    assert!(bodies(&forked.events()).contains(&"Inherited"));
+    assert_eq!(spawned.origin["parent"], ONE);
+    assert_eq!(spawned.origin["forkedFrom"], Value::Null);
+    assert_eq!(claude_fork.origin["forkedFrom"], ONE);
+    assert_eq!(claude_fork.origin["parent"], Value::Null);
+    let events = claude_fork.events();
+    let messages = bodies(&events)
+        .into_iter()
+        .filter(|body| *body == "The mango is on row 42.");
+    assert_eq!(messages.count(), 2);
+    let usage: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .collect();
+    assert_eq!(usage.len(), 4);
+    assert!(
+        usage
+            .iter()
+            .all(|event| event["claude"]["message"] == "msg_9")
+    );
+}
+
+#[tokio::test]
+async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
+    let mut world = World::new().await;
+    let call = json!({
+        "type":"assistant","sessionId":ONE,"cwd":"/orchard/api","requestId":"req_1",
+        "message":{"role":"assistant","id":"msg_1","content":[
+            {"type":"tool_use","name":"Read","id":"image_call","input":{"file_path":"fruit.png"}}
+        ],"usage":{
+            "input_tokens":3,"cache_creation_input_tokens":7,"output_tokens":9,"speed":"fast",
+            "cache_creation":{"ephemeral_1h_input_tokens":5,"ephemeral_5m_input_tokens":2}
+        }}
+    });
+    let mut invalid = call.clone();
+    invalid["message"]["content"] = json!("Malformed counter");
+    invalid["message"]["usage"] = json!({
+        "input_tokens":8,"cache_creation_input_tokens":-1,"output_tokens":11,"speed":null
+    });
+    let image = json!({
+        "type":"user","sessionId":ONE,"cwd":"/orchard/api",
+        "message":{"role":"user","content":[{
+            "type":"tool_result","tool_use_id":"image_call",
+            "content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"b21pdCBzY3JlZW5zaG90"}}]
+        }]}
+    });
+    let side = |text: &str, agent: Value| {
+        json!({
+            "type":"assistant","sessionId":ONE,"cwd":"/orchard/api","isSidechain":true,"agentId":agent,
+            "message":{"role":"assistant","content":text,"usage":{"input_tokens":1,"output_tokens":1}}
+        })
+    };
+    let rows = [
+        call,
+        image,
+        invalid,
+        side("Sidechain with its own file", json!("a1b2c3")),
+        side("Sidechain only here", Value::Null),
+    ]
+    .map(|row| format!("{row}\n"))
+    .concat();
+    world.write(
+        &format!(".claude/projects/fruit/{ONE}.jsonl"),
+        claude(ONE) + &rows,
+        1,
+    );
+    let cache_write = CODEX
+        .replace(FIXTURE_ID, TWO)
+        .replace(
+            r#""total_token_usage":{"#,
+            r#""total_token_usage":{"cache_write_input_tokens":6,"#,
+        )
+        .replace(r#"{\"cmd\":\"test --revision=1\"}"#, "{invalid");
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        cache_write,
+        2,
+    );
+    world.start();
+    let keys = [key("claude-code", ONE, None), key("codex", TWO, None)];
+    world.until_collected(&keys).await;
+    let [claude, codex] = keys.map(|key| world.stored(&key));
+
+    for text in [&claude.text, &codex.text] {
+        assert!(!text.contains("synthetic_marker") && !text.contains("omit "));
+        assert!(!text.contains("b21pdCBzY3JlZW5zaG90"));
+    }
+    let events = claude.events();
+    let linked = |id: &str| -> Vec<&Value> {
+        events
+            .iter()
+            .filter(|event| event["call"] == id)
+            .map(|event| &event["kind"])
+            .collect()
+    };
+    assert_eq!(linked("tool_a"), ["call", "result"]);
+    assert_eq!(linked("image_call"), ["call", "result"]);
+    assert!(bodies(&events).contains(&"[omitted]"));
+    assert!(bodies(&events).contains(&"Sidechain only here"));
+    assert!(!bodies(&events).contains(&"Sidechain with its own file"));
+    let usage: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .collect();
+    assert_eq!(usage.len(), 7);
+    assert_eq!(
+        usage[0]["claude"],
+        json!({"message":"msg_1","uncached":10,"cached":6,"cacheWrite":2,"output":1,"reasoning":null})
+    );
+    assert!(usage[0].get("speed").is_none());
+    assert_eq!(
+        usage[1]["claude"],
+        json!({"message":"msg_1","advisor":1,"uncached":3,"cached":0,"cacheWrite":null,"output":2,"reasoning":0})
+    );
+    assert_eq!(usage[1]["model"], "heron");
+    assert_eq!(
+        usage[4]["claude"],
+        json!({
+            "message":"msg_1","uncached":3,"cached":null,"cacheWrite":7,"cacheWriteHour":5,
+            "output":9,"reasoning":null
+        })
+    );
+    assert_eq!(usage[4]["speed"], "fast");
+    assert_eq!(
+        usage[5]["claude"],
+        json!({
+            "message":"msg_1","uncached":null,"cached":null,"cacheWrite":null,"output":null,"reasoning":null
+        })
+    );
+    assert_eq!(usage[5].get("speed"), Some(&Value::Null));
+
+    let events = codex.events();
+    assert_eq!(events[3]["body"], "{invalid");
+    assert_eq!(events[3]["call"], "call_one");
+    assert_eq!(events[4]["call"], "call_one");
+    assert_eq!(
+        events[4]["body"],
+        "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://user:[redacted]@example.test/log"
+    );
+    assert_eq!(events[6]["kind"], "gap");
+    assert_eq!(events[7]["body"], "Fixed by switching to revision two.");
+    assert_eq!(
+        events[8]["total"],
+        json!({"input":80,"output":40,"cached":20,"reasoning":10,"cacheWrite":6})
+    );
+    assert!(events[8]["last"].get("cacheWrite").is_none());
+}
+
+#[tokio::test]
+async fn deepseek_uploads_only_the_childs_own_work_across_compressed_frames() {
+    use ruzstd::encoding::{CompressionLevel, compress};
+
+    let mut world = World::new().await;
+    world.collect(&["deepseek"]);
+    let folder = format!(".dsh/sessions/--orchard--/{ONE}");
+    let header = json!({"type":"session","version":4,"id":ONE,"parentSession":TWO,"origin":"subagent","isSeeded":true,"cwd":"/orchard"});
+    let mut frames = Vec::new();
+    let seed = format!(
+        "{header}\n{}\n{}\n",
+        json!({"type":"assistant/message","seq":0,"data":{"message":{"id":"old"},"usage":{"inputTokens":3,"outputTokens":5}}}),
+        json!({"type":"session/end-seed","seq":1,"data":{"inherited":true}})
+    );
+    compress(seed.as_bytes(), &mut frames, CompressionLevel::Fastest);
+    let added = format!(
+        "{}\n",
+        json!({"type":"user/message","seq":2,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Count pears"}]}})
+    );
+    compress(added.as_bytes(), &mut frames, CompressionLevel::Fastest);
+    world.write(&format!("{folder}/session.v4.jsonl.zstd"), frames, 10);
+    let parent = format!(".dsh/sessions/--orchard--/{TWO}/session.v4.jsonl");
+    world.write(
+        &parent,
+        format!(
+            "{}\n",
+            json!({"type":"session","version":4,"id":TWO,"isSeeded":false})
+        ),
+        30,
+    );
+    world.start();
+    let id = key("deepseek", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let stored = world.stored(&id);
+    assert_eq!(stored.origin["parent"], TWO);
+    let events = stored.events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(bodies(&events), ["/orchard", "Count pears"]);
+    world
+        .until("only the child has content", |state| {
+            state.counts == json!([{"tool":"deepseek","found":1,"collected":1}])
+        })
+        .await;
+
+    let parent_id = key("deepseek", TWO, None);
+    assert!(!world.state().stored.contains_key(&parent_id));
+    append(&world, &parent, &added);
+    world.check_again();
+    world
+        .until_collected(std::slice::from_ref(&parent_id))
+        .await;
+    assert_eq!(world.stored(&parent_id).events()[1]["body"], "Count pears");
+}
+
+#[tokio::test]
+async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results() {
+    let mut world = World::new().await;
+    world.collect(&["deepseek"]);
+    let lines = [
+        json!({"type":"session","version":4,"id":ONE}),
+        json!({"type":"user/message","data":{"source":{"kind":"runtime-context"},"content":"Setup"}}),
+        json!({"type":"user/message","data":{"source":{"kind":"user"},"content":"Read the file"}}),
+        json!({"type":"assistant/message","data":{"message":{"id":"a","content":[
+            {"type":"text","text":"password:"},{"type":"text","text":"invented-marker-1"}
+        ]}}}),
+        json!({"type":"assistant/message","data":{"message":{"id":"b","content":[
+            {"type":"text","text":"Authorization: Bearer "},{"type":"text","text":"invented-marker-1"}
+        ]}}}),
+        json!({"type":"tool/call","data":{"name":"read","callId":"call_ab|fc_cd","arguments":"fruit.txt"}}),
+        json!({"type":"tool/result","data":{"message":{"toolCallId":"call_ab|fc_cd","content":[
+            {"type":"text","text":"First\nAuthorization: Bearer "},{"type":"text","text":"invented-marker-1"}
+        ]}}}),
+        json!({"type":"tool/result","surfaceOp":{"op":"replace","startSeq":3,"endSeq":3},"data":{"message":{"toolCallId":"call_ab|fc_cd","content":"Shorter"}}}),
+    ];
+    world.write(
+        &format!(".dsh/sessions/orchard/{ONE}/session.v4.jsonl"),
+        lines.map(|row| format!("{row}\n")).concat(),
+        10,
+    );
+    world.start();
+    let id = key("deepseek", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let stored = world.stored(&id);
+    let events = stored.events();
+    assert_eq!(
+        bodies(&events),
+        [
+            "",
+            "Read the file",
+            "password:[redacted]",
+            "Authorization: Bearer [redacted]",
+            "fruit.txt",
+            "First\nAuthorization: Bearer [redacted]"
+        ]
+    );
+    let call = events.iter().find(|event| event["kind"] == "call").unwrap();
+    let result = events
+        .iter()
+        .find(|event| event["kind"] == "result")
+        .unwrap();
+    let id = call["call"].as_str().unwrap();
+    assert!(!id.contains('|'));
+    assert_eq!(result["call"], id);
+}
+
+#[tokio::test]
+async fn deepseek_distinguishes_headless_ids_and_links_an_sdk_fork_without_replaying_its_seed() {
+    let mut world = World::new().await;
+    world.collect(&["deepseek"]);
+    let parent = format!("session-{ONE}");
+    let prompt = json!({"type":"user/message","seq":0,"data":{"source":{"kind":"user"},"content":"Select fruit"}});
+    let upper = FIXTURE_ID.to_ascii_uppercase();
+    for (project, id) in [
+        ("orchard", ONE),
+        ("orchard", &parent),
+        ("orchard", FIXTURE_ID),
+        ("mill", &upper),
+    ] {
+        let header = json!({"type":"session","version":4,"id":id});
+        world.write(
+            &format!(".dsh/sessions/{project}/{id}/session.v4.jsonl"),
+            format!("{header}\n{prompt}\n"),
+            10,
+        );
+    }
+    let fork = [
+        json!({"type":"session","version":4,"id":"Orchard/🥭","parentSession":parent,"origin":"side","isSeeded":true}),
+        prompt,
+        json!({"type":"assistant/message","seq":1,"data":{"message":{"id":"inherited"},"usage":{"inputTokens":10,"outputTokens":5}}}),
+        json!({"type":"session/end-seed","seq":2,"data":{"inherited":true}}),
+        json!({"type":"user/message","seq":3,"data":{"source":{"kind":"user"},"content":"Select pears"}}),
+        json!({"type":"assistant/attempt","seq":4,"data":{"stream":[{"type":"chunk","chunk":{"type":"usage","usage":{"inputTokens":3,"outputTokens":2}}}]}}),
+    ];
+    world.write(
+        ".dsh/sessions/orchard/Orchard~002F~D83E~DD6D/session.v4.jsonl",
+        fork.map(|row| format!("{row}\n")).concat(),
+        10,
+    );
+    world.start();
+    let prefixed = "3ad25757-db64-83a4-993b-3e4230516aef";
+    let child = key("deepseek", "abc86d59-c2c9-878a-bd32-db2f5fea5e80", None);
+    world
+        .until_collected(&[
+            key("deepseek", ONE, None),
+            key("deepseek", prefixed, None),
+            key("deepseek", FIXTURE_ID, None),
+            key("deepseek", "1bdb3a4b-857b-8d78-8e63-f30caf06be2a", None),
+            child.clone(),
+        ])
+        .await;
+    let saved = world.stored(&child);
+    assert_eq!(saved.origin["forkedFrom"], prefixed);
+    assert!(saved.origin["parent"].is_null());
+    let events = saved.events();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[1]["body"], "Select pears");
+    assert_eq!(events[2]["response"]["uncached"], 3);
+}
+
+const GROK: &str = include_str!("fixtures/grok-build.jsonl");
+const GROK_INDEX: &str = include_str!("fixtures/grok-build.sql");
+
+fn grok_database(world: &World, root: &str) -> rusqlite::Connection {
+    let path = world.path(&format!("{root}/sdk-agent-store/local/index.db"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(GROK_INDEX).unwrap();
+    db
+}
+
+#[tokio::test]
+async fn grok_collects_a_late_commit_and_a_replaced_transcript_beside_an_unreadable_store() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let transcript = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&transcript, GROK, 10);
+    world.write(
+        &format!("{root}/sdk-agent-store/other/index.db"),
+        "not a database",
+        1,
+    );
+    let copy = ".cursor/projects/newer";
+    let unfinished = grok_database(&world, copy);
+    unfinished
+        .execute_batch("update runs set usage_json=null, finished_at=null,result=null;")
+        .unwrap();
+    world.write(
+        &format!("{copy}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl"),
+        GROK,
+        1,
+    );
+    let db = grok_database(&world, root);
+    db.execute_batch(
+        "update runs set finished_at=null,usage_json=null,result=null; begin immediate;",
+    )
+    .unwrap();
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    world
+        .until("initial Grok report", |state| {
+            state.counts[0]["collected"] == 1
+        })
+        .await;
+    let first = world.stored(&id);
+    assert_eq!(first.origin["folder"], "/orchard");
+    let events = first.events();
+    assert_eq!(events[0]["sourceTitle"], "Lemon harvest");
+    assert_eq!(events[0]["at"], "2026-06-03T10:00:00.000Z");
+    assert_eq!(events[2]["body"], "Count the lemons.");
+    assert!(events[2]["at"].is_null());
+    assert_eq!(events[4]["name"], "read");
+    assert!(events[4]["body"].as_str().unwrap().contains("lemons.txt"));
+    assert!(
+        !serde_json::to_string(&events)
+            .unwrap()
+            .contains("invented-marker")
+    );
+    assert!(
+        !first.text.contains("Checking the orchard.")
+            && !first.text.contains("There are 17 lemons.")
+    );
+    assert!(events[1]["response"]["uncached"].is_null());
+    let counts = json!({"inputTokens":180,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":20,"reasoningTokens":7,"totalTokens":200});
+    db.execute(
+        "update runs set result='There are 17 lemons.',usage_json=?1,finished_at='2026-06-03T10:01:00.000Z'",
+        [counts.to_string()],
+    )
+    .unwrap();
+    db.execute_batch("commit").unwrap();
+    world.check_again();
+    world
+        .until("the committed run is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    let updated = world.stored(&id).events();
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../packages/protocol/src/domain/history.recorded.json"
+    ))
+    .unwrap();
+    assert_eq!(json!(updated), examples["grok-build"]);
+
+    for project in [root, copy] {
+        let file = format!("{project}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+        world.write("replacement", GROK.repeat(2), 1);
+        fs::rename(world.path("replacement"), world.path(&file)).unwrap();
+    }
+    world.check_again();
+    world
+        .until("the replaced transcript is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 2
+        })
+        .await;
+    let replaced = world.stored(&id).events();
+    assert_eq!(replaced.iter().filter(|e| e["kind"] == "user").count(), 2);
+    assert_eq!(replaced[1]["response"]["uncached"], 100);
+}
+
+#[tokio::test]
+async fn grok_keeps_turns_in_order_and_leaves_missing_or_inconsistent_usage_unknown() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let dir = format!("{root}/agent-transcripts/agent-{ONE}");
+    let db = grok_database(&world, root);
+    db.execute_batch(&format!(r#"
+        update agents set name='password=private-title-1', workspace_ref='/orchard/token=private-folder-1';
+        insert into runs values('agent-{ONE}','run-3',3,'unknown','2026-06-03T11:00:00.000Z',null,
+        '{{"inputTokens":20,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":2,"totalTokens":22}}',null);
+        insert into runs values('agent-{ONE}','run-2',2,'grok-4.7','2026-06-03T10:30:00.000Z',null,
+        '{{"inputTokens":20,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":2,"totalTokens":102}}',null);
+    "#)).unwrap();
+    world.write(
+        &format!("{dir}/agent-{ONE}.jsonl"),
+        GROK.repeat(3) + GROK.lines().next().unwrap() + "\n",
+        10,
+    );
+    world.write(&format!("{dir}/subagents/picker.jsonl"), GROK, 10);
+    world.write(
+        &format!(".cursor/projects/copy/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl"),
+        GROK,
+        1,
+    );
+    world.write(
+        &format!("{root}/agent-transcripts/agent-{TWO}/agent-{TWO}.jsonl"),
+        GROK,
+        5,
+    );
+    world.start();
+
+    let id = key("grok-build", ONE, None);
+    let child = key("grok-build", ONE, Some("picker"));
+    let orphan = key("grok-build", TWO, None);
+    world
+        .until_collected(&[id.clone(), child.clone(), orphan.clone()])
+        .await;
+    let stored = world.stored(&id);
+    assert!(stored.origin["folder"].is_null());
+    assert!(!stored.text.contains("private-"));
+    let events = stored.events();
+    let reports: Vec<_> = events.iter().filter(|e| e["kind"] == "usage").collect();
+    assert_eq!(reports.len(), 3);
+    let before_prompts = events.iter().take_while(|row| row["kind"] != "user");
+    assert_eq!(
+        before_prompts.filter(|row| row["kind"] == "usage").count(),
+        3
+    );
+    assert!(events.iter().all(|event| event["turn"].is_null()));
+    assert_eq!(reports[1]["response"]["uncached"], 20);
+    assert_eq!(reports[1]["response"]["cached"], 80);
+    assert!(reports[1]["response"]["reasoning"].is_null());
+    assert!(reports[2]["response"]["uncached"].is_null());
+    assert_eq!(world.stored(&child).origin["parent"], ONE);
+    for key in [child, orphan] {
+        let transcript = world.stored(&key).events();
+        assert_eq!(transcript.len(), 6);
+        assert_eq!(
+            transcript.iter().filter(|row| row["kind"] == "gap").count(),
+            2
+        );
+        assert!(
+            transcript
+                .iter()
+                .all(|event| event["at"].is_null() && event["kind"] != "usage")
+        );
+    }
+}
+
+#[tokio::test]
+async fn grok_resuming_in_a_new_folder_keeps_completed_runs_from_both_copies() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let original = ".cursor/projects/orchard";
+    let copy = ".cursor/projects/copy";
+    let path = format!("agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&format!("{original}/{path}"), GROK, 10);
+    let _first = grok_database(&world, original);
+    world.start();
+    let key = key("grok-build", ONE, None);
+    world.until_collected(std::slice::from_ref(&key)).await;
+    let db = grok_database(&world, copy);
+    db.execute_batch("update runs set usage_json=null,finished_at=null;
+        insert into runs select agent_id,'run-2',2,model,'2026-06-04T10:00:00.000Z',null,
+        '{\"inputTokens\":20,\"cacheReadTokens\":80,\"cacheWriteTokens\":0,\"outputTokens\":2,\"totalTokens\":102}',null from runs;").unwrap();
+    world.write(&format!("{copy}/{path}"), GROK.repeat(2), 1);
+    world.check_again();
+    world
+        .until("the second turn is collected", |state| {
+            state
+                .stored
+                .get(&key)
+                .is_some_and(|s| s.is_complete() && s.text.contains("run-2"))
+        })
+        .await;
+    let events = world.stored(&key).events();
+    let reports: Vec<_> = events.iter().filter(|e| e["kind"] == "usage").collect();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0]["response"]["uncached"], 100);
+    assert_eq!(reports[0]["at"], "2026-06-03T10:01:00.000Z");
+    assert_eq!(reports[1]["response"]["uncached"], 20);
+    assert_eq!(events.iter().filter(|e| e["kind"] == "user").count(), 2);
+}
+
+#[tokio::test]
+async fn grok_keeps_the_uploaded_run_until_its_index_becomes_readable_again() {
+    grok_temporarily_unreadable("sdk-agent-store/local").await;
+}
+
+#[tokio::test]
+async fn grok_keeps_the_uploaded_run_when_only_an_unindexed_copy_remains_readable() {
+    grok_temporarily_unreadable("agent-transcripts").await;
+}
+
+#[tokio::test]
+async fn grok_keeps_usage_when_its_index_disappears() {
+    grok_temporarily_unreadable("sdk-agent-store/local/index.db").await;
+}
+
+#[tokio::test]
+async fn grok_filters_standalone_keys_and_keeps_only_the_confirmed_answer() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let path = format!(".cursor/projects/orchard/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    let db = grok_database(&world, ".cursor/projects/orchard");
+    let key_text = format!("xai-{}", "example".repeat(9));
+    let answer = format!("There are 17 lemons.\n\n{key_text}");
+    let transcript = GROK
+        .replace(
+            "Count the lemons.",
+            &format!("Count the lemons.\\n{key_text}"),
+        )
+        .replace("There are 17 lemons.", &answer.replace('\n', "\\n"));
+    db.execute(
+        "update runs set result=?1",
+        [format!("\nThere are 17 lemons.\n\n\n{key_text} ")],
+    )
+    .unwrap();
+    world.write(&path, transcript, 1);
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let stored = world.stored(&id);
+    assert!(!stored.text.contains("xai-"));
+    assert!(!stored.text.contains("Internal notes"));
+    assert!(stored.text.contains("Count the lemons."));
+    assert!(stored.text.contains("lemons.txt"));
+    assert!(stored.text.contains("There are 17 lemons."));
+    db.execute_batch("update runs set result='Unmatched summary'")
+        .unwrap();
+    world.check_again();
+    world
+        .until("only the result changed", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    let changed = world.stored(&id);
+    assert!(!changed.text.contains("Unmatched summary"));
+    assert!(!changed.text.contains("There are 17 lemons."));
+}
+
+#[tokio::test]
+async fn grok_replaces_a_child_transcript_when_parent_counts_disappear() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let child = format!("{root}/agent-transcripts/agent-{ONE}/subagents/picker.jsonl");
+    let db = grok_database(&world, root);
+    world.write(&child, GROK, 10);
+    world.start();
+    let id = key("grok-build", ONE, Some("picker"));
+    world.until_collected(std::slice::from_ref(&id)).await;
+    world
+        .until("first scan", |state| state.counts[0]["collected"] == 1)
+        .await;
+    db.execute_batch("update runs set usage_json=null").unwrap();
+    world.write(
+        &child,
+        GROK.repeat(2)
+            .replace("Count the lemons.", "Count the ripe lemons."),
+        1,
+    );
+    world.check_again();
+    world
+        .until("the rewritten child is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    let updated = world.stored(&id);
+    assert!(updated.text.contains("Count the ripe lemons."));
+    assert_eq!(updated.origin["folder"], "/orchard");
+    assert!(updated.events().iter().all(|e| e["kind"] != "usage"));
+}
+
+async fn grok_temporarily_unreadable(source: &str) {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let path = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&path, GROK, 10);
+    let _db = grok_database(&world, root);
+    let copy = format!(".cursor/projects/copy/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&copy, GROK, 5);
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world
+        .until("the run is collected", |state| {
+            state.counts[0]["collected"] == 1
+        })
+        .await;
+    let store = world.path(&format!("{root}/{source}"));
+    let missing_index = store.is_file();
+    if missing_index {
+        grok_database(&world, ".cursor/projects/copy")
+            .execute_batch("update runs set usage_json=null")
+            .unwrap();
+        fs::rename(&store, world.path("offline")).unwrap();
+    } else {
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    append(&world, &copy, GROK);
+    world.check_again();
+    world
+        .until("the extended transcript is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    if missing_index {
+        fs::rename(world.path("offline"), &store).unwrap();
+    } else {
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let saved = world.stored(&id);
+    assert_eq!(saved.origin["folder"], "/orchard");
+    assert_eq!(saved.events()[0]["sourceTitle"], "Lemon harvest");
+    assert_eq!(saved.events()[1]["response"]["uncached"], 100);
+    world.check_again();
+    world
+        .until("collection catches up", |state| {
+            state.counts[0]["collected"] == 1
+        })
+        .await;
+    assert_eq!(
+        world
+            .stored(&id)
+            .events()
+            .iter()
+            .filter(|e| e["kind"] == "user")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn grok_replaced_copy_does_not_override_newer_contributor() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let path = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    let copy = format!(".cursor/projects/copy/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&path, GROK, 10);
+    world.write(&copy, GROK, 5);
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world
+        .until("first scan", |state| state.counts[0]["collected"] == 1)
+        .await;
+    fs::set_permissions(world.path(&copy), fs::Permissions::from_mode(0o000)).unwrap();
+    let _db = grok_database(&world, root);
+    world.check_again();
+    world
+        .until("index is uploaded", |state| state.batches.len() > 1)
+        .await;
+    assert_eq!(world.stored(&id).events()[1]["response"]["uncached"], 100);
+    fs::set_permissions(
+        world.path(&format!("{root}/sdk-agent-store/local")),
+        fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+    world.write("replacement", GROK.repeat(2), 1);
+    fs::rename(world.path("replacement"), world.path(&copy)).unwrap();
+    world.check_again();
+    world
+        .until("new copy checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 2
+        })
+        .await;
+    fs::set_permissions(
+        world.path(&format!("{root}/sdk-agent-store/local")),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert_eq!(world.stored(&id).origin["folder"], "/orchard");
+}
+
+#[tokio::test]
+async fn grok_reenable_with_inaccessible_neighbour() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build", "codex"]);
+    let root = ".cursor/projects/orchard";
+    let path = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&path, GROK, 10);
+    let _db = grok_database(&world, root);
+    let other = world.path(".cursor/projects/unrelated/agent-transcripts");
+    fs::create_dir_all(&other).unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o000)).unwrap();
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world
+        .until("first scan", |state| {
+            state
+                .counts
+                .as_array()
+                .is_some_and(|v| v.iter().any(|n| n["collected"] == 1))
+        })
+        .await;
+    world.collect(&["codex"]);
+    world
+        .until("only codex", |state| {
+            state
+                .counts
+                .as_array()
+                .is_some_and(|v| v.len() == 1 && v[0]["tool"] == "codex")
+        })
+        .await;
+    append(&world, &path, GROK);
+    world.collect(&["grok-build", "codex"]);
+    world
+        .until("restored", |state| {
+            state.counts.as_array().is_some_and(|v| v.len() == 2) || state.batches.len() > 1
+        })
+        .await;
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        world
+            .stored(&id)
+            .events()
+            .iter()
+            .filter(|e| e["kind"] == "user")
+            .count(),
+        2
+    );
+}
+
+async fn world_with_grok_session() -> World {
+    let world = World::new().await;
+    let root = ".cursor/projects/orchard";
+
+    world.collect(&["grok-build"]);
+    world.write(
+        &format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl"),
+        GROK,
+        1,
+    );
+    grok_database(&world, root);
+    world.program("grok", "#!/bin/sh\ncat \"$HOME/answers/$1.json\"\n");
+    world
+}
+
+fn read_grok() -> Answer {
+    Answer::Reply(json!({"_tag": "Read", "home": 0}))
+}
+
+const GROK_SIGNED_IN: &str =
+    r#"{"isAuthenticated": true, "userInfo": {"userId": 7, "email": "robin@example.test"}}"#;
+
+const GROK_USAGE: &str = r#"{
+  "status": "ok",
+  "plan": "Heron",
+  "period": "weekly",
+  "usedPercent": 40,
+  "resetsAt": null,
+  "partialFailure": null
+}"#;
+
+#[tokio::test]
+async fn a_signed_in_grok_reports_its_limit_without_the_email_address() {
+    let mut world = world_with_grok_session().await;
+    let signed_in = |state: &support::State| {
+        state
+            .limits
+            .as_ref()
+            .is_some_and(|limits| limits["homes"][0]["_tag"] == "Read")
+    };
+
+    world.write("answers/whoami.json", GROK_SIGNED_IN, 0);
+    world.write("answers/usage.json", GROK_USAGE, 0);
+    world.state().limits_answers.push_back(read_grok());
+    world.start();
+    world.until("the limit is reported", signed_in).await;
+
+    let limits = world.state().limits.clone().unwrap();
+    let reading = &limits["homes"][0];
+
+    assert_eq!(reading["home"], json!(world.path(".grok")));
+    assert_eq!(reading["windows"][0]["usedPercent"], 40.0);
+    assert_eq!(reading["account"].as_str().unwrap().len(), 64);
+    assert!(!limits.to_string().contains("robin"));
+}
+
+#[tokio::test]
+async fn a_signed_out_grok_has_no_limit_and_is_not_asked_for_one() {
+    let mut world = world_with_grok_session().await;
+
+    world.write("answers/whoami.json", r#"{"isAuthenticated": false}"#, 0);
+    world.write("answers/usage.json", GROK_USAGE, 0);
+    world.state().limits_answers.push_back(read_grok());
+    world.start();
+    world
+        .until("grok has no limits", |state| {
+            state
+                .limits
+                .as_ref()
+                .is_some_and(|limits| limits["homes"][0]["_tag"] == "NoLimits")
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_refresh_reads_the_limit_without_waiting_for_the_next_check() {
+    let mut world = world_with_grok_session().await;
+    let reports = |state: &support::State| {
+        let tags = state.requests.iter();
+
+        tags.filter(|tag| *tag == "ReportLimits").count()
+    };
+
+    world.write("answers/whoami.json", GROK_SIGNED_IN, 0);
+    world.write("answers/usage.json", GROK_USAGE, 0);
+    world.state().limits_answers.extend([
+        Answer::Reply(json!({"_tag": "Wait", "seconds": 600})),
+        read_grok(),
+    ]);
+    world.start();
+    world
+        .until("the agent is told to wait", |state| reports(state) == 1)
+        .await;
+
+    world.refresh_limits();
+    world
+        .until("the limit is reported", |state| reports(state) == 3)
+        .await;
+
+    assert_eq!(
+        world.state().limits.as_ref().unwrap()["homes"][0]["_tag"],
+        "Read"
+    );
+}
+
+#[tokio::test]
+async fn a_program_that_keeps_failing_is_logged_once_even_after_reconnecting() {
+    let world = world_with_grok_session().await;
+    let answers = [read_grok(), read_grok(), Answer::Drop, read_grok()];
+    let reports = answers.len();
+
+    world.state().limits_answers.extend(answers);
+
+    let log = world.path("agent.log");
+    let _agent = world
+        .command(&["run"])
+        .stderr(fs::File::create(&log).unwrap())
+        .stdout(fs::File::options().append(true).open(&log).unwrap())
+        .spawn()
+        .unwrap();
+
+    world
+        .until("every read has failed", |state| {
+            let asked = state.requests.iter().filter(|tag| *tag == "ReportLimits");
+
+            asked.count() > reports
+        })
+        .await;
+
+    assert_eq!(
+        world.state().limits.as_ref().unwrap()["homes"][0]["_tag"],
+        "Failed"
+    );
+    assert_eq!(
+        fs::read_to_string(&log)
+            .unwrap()
+            .matches("Could not read the plan limits")
+            .count(),
+        1
+    );
+}

@@ -1,0 +1,260 @@
+import { DateTime } from "effect";
+import { assert, describe, test } from "ubqtest";
+
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import { outlineCell } from "./workingTrees.ts";
+
+import type {
+  Checkout,
+  GitStatus,
+  MergedPullRequest,
+  Upstream,
+} from "@fleetfrog/protocol/domain/checkout";
+
+const at = DateTime.makeUnsafe("2026-10-20T00:00:00Z");
+const none = { items: [], total: 0 };
+const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
+const main = "/Users/dev/Projects/shop";
+
+function branch(name: string, options: { readonly sha?: string; readonly merged?: boolean } = {}) {
+  return {
+    name,
+    upstream: { name: `origin/${name}`, ahead: 0, behind: 0, gone: false },
+    tip: {
+      sha: options.sha ?? `${name}-tip`,
+      subject: name,
+      committedAt: at,
+      merged: options.merged ?? false,
+      pushed: true,
+      localCommits: 0,
+    },
+  };
+}
+
+const branches = [
+  branch("main", { merged: true }),
+  branch("fix/header", { sha: "f1" }),
+  branch("feat/search"),
+  branch("spike/cache"),
+];
+
+function entry(
+  path: string,
+  options: {
+    readonly branch: string;
+    readonly upstream?: Partial<Upstream>;
+    readonly main?: string;
+    readonly git?: Partial<GitStatus>;
+    readonly merged?: ReadonlyArray<MergedPullRequest>;
+  },
+) {
+  const items = options.git?.branches?.items ?? branches;
+  const tip = items.find(({ name }) => name === options.branch)?.tip ?? null;
+
+  const checkout: Checkout = {
+    path,
+    identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
+    originUrl: null,
+    directoryName: "shop",
+    placement: { _tag: "Repositories" },
+    worktree:
+      options.main === undefined ? { _tag: "Main" } : { _tag: "Linked", mainPath: options.main },
+    status: {
+      _tag: "Read",
+      git: {
+        head: {
+          _tag: "Branch",
+          name: options.branch,
+          upstream: {
+            name: `origin/${options.branch}`,
+            ahead: 0,
+            behind: 0,
+            gone: false,
+            ...options.upstream,
+          },
+        },
+        operation: null,
+        lastCommit:
+          tip === null
+            ? null
+            : { sha: tip.sha, subject: tip.subject, committedAt: tip.committedAt },
+        changed: none,
+        untracked: none,
+        stashes: none,
+        branches: { items, total: items.length },
+        defaultBranch: "main",
+        deletedBranches: none,
+        droppedStashes: none,
+        worktrees: [],
+        lastFetchedAt: null,
+        ...options.git,
+      },
+    },
+    github: {
+      defaultBranch: "main",
+      remoteSha: "a",
+      trackingSha: "a",
+      pullRequests: [],
+      mergedPullRequests: options.merged ?? [],
+      checkedAt: at,
+    },
+    scannedAt: at,
+  };
+
+  return { machineId: studio, checkout };
+}
+
+const mergedFix = {
+  number: 41,
+  url: "https://github.com/acme/shop/pull/41",
+  branch: "fix/header",
+  sha: "f1",
+};
+
+describe("outlineCell", () => {
+  test("nests each clone's worktrees under it and parks only branches no working tree has checked out", () => {
+    const outline = outlineCell({
+      ignoredBranches: [],
+      entries: [
+        entry(main, {
+          branch: "main",
+          git: {
+            worktrees: [
+              { path: "/Users/dev/wt/header", branch: "fix/header", state: "Present" },
+              { path: "/Users/dev/wt/gone", branch: "feat/search", state: "Missing" },
+            ],
+          },
+        }),
+        entry("/Users/dev/wt/header", { branch: "fix/header", main }),
+        entry("/Users/dev/Other/shop", { branch: "main" }),
+      ],
+    });
+
+    assert.deepEqual(
+      outline.map((clone) => ({
+        path: clone.path,
+        main: clone.main?.path,
+        linked: new Set(clone.linked.map(({ path, presence }) => `${path} ${presence}`)),
+        parked: new Set(clone.parked.map(({ name }) => name)),
+      })),
+      [
+        {
+          path: main,
+          main,
+          linked: new Set(["/Users/dev/wt/header Present", "/Users/dev/wt/gone Missing"]),
+          parked: new Set(["spike/cache"]),
+        },
+        {
+          path: "/Users/dev/Other/shop",
+          main: "/Users/dev/Other/shop",
+          linked: new Set<string>(),
+          parked: new Set(["fix/header", "feat/search", "spike/cache"]),
+        },
+      ],
+    );
+  });
+
+  test("outlines a clone whose main checkout FleetFrog doesn't list from its linked worktrees", () => {
+    const [clone] = outlineCell({
+      ignoredBranches: [],
+      entries: [entry("/Users/dev/wt/header", { branch: "fix/header", main })],
+    });
+
+    assert.equal(clone?.main, null);
+    assert.deepEqual(
+      new Set(clone?.parked.map(({ name }) => name)),
+      new Set(["main", "feat/search", "spike/cache"]),
+    );
+  });
+
+  test("finishes a clean worktree once its pull request merged at the branch's tip", () => {
+    const [clone] = outlineCell({
+      ignoredBranches: [],
+      entries: [
+        entry(main, { branch: "main" }),
+        entry("/Users/dev/wt/header", {
+          branch: "fix/header",
+          main,
+          upstream: { gone: true },
+          merged: [mergedFix],
+        }),
+      ],
+    });
+
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "Finished", pullRequest: 41 });
+  });
+
+  test("finishes a clean worktree merged into the default branch once its remote branch is gone", () => {
+    const [clone] = outlineCell({
+      ignoredBranches: [],
+      entries: [
+        entry(main, { branch: "main" }),
+        entry("/Users/dev/wt/search", {
+          branch: "feat/search",
+          main,
+          upstream: { gone: true },
+          git: {
+            branches: { items: [branch("feat/search", { merged: true })], total: 1 },
+          },
+        }),
+      ],
+    });
+
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "Finished", pullRequest: null });
+  });
+
+  test("only suspects a worktree is finished when its remote branch is gone without a matching merge", () => {
+    const [clone] = outlineCell({
+      ignoredBranches: [],
+      entries: [
+        entry(main, { branch: "main" }),
+        entry("/Users/dev/wt/header", {
+          branch: "fix/header",
+          main,
+          upstream: { gone: true },
+          merged: [{ ...mergedFix, sha: "an-earlier-commit" }],
+        }),
+      ],
+    });
+
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "RemoteGone" });
+  });
+
+  test("keeps a merged worktree active while it has changes", () => {
+    const finishedButDirty = entry("/Users/dev/wt/header", {
+      branch: "fix/header",
+      main,
+      upstream: { gone: true },
+      merged: [mergedFix],
+      git: { untracked: { items: ["notes.md"], total: 1 } },
+    });
+
+    const [clone] = outlineCell({
+      ignoredBranches: [],
+      entries: [entry(main, { branch: "main" }), finishedButDirty],
+    });
+
+    assert.deepEqual(
+      clone?.linked.map(({ lifecycle }) => lifecycle._tag),
+      ["Active"],
+    );
+  });
+
+  test("never finishes a worktree on a branch the cleanup settings ignore", () => {
+    const [clone] = outlineCell({
+      ignoredBranches: ["fix/header"],
+      entries: [
+        entry(main, { branch: "main" }),
+        entry("/Users/dev/wt/header", {
+          branch: "fix/header",
+          main,
+          upstream: { gone: true },
+          merged: [mergedFix],
+        }),
+      ],
+    });
+
+    assert.deepEqual(clone?.linked[0]?.lifecycle, { _tag: "Active" });
+  });
+});

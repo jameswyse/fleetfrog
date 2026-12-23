@@ -1,0 +1,17 @@
+[
+  { "remote": "git@github.com:Acme/Shop.git", "key": "remote:github.com/acme/shop" },
+  { "remote": "https://user:secret@GitHub.com/acme/shop/", "key": "remote:github.com/acme/shop" },
+  { "remote": "ssh://git@github.com:22/acme/shop.git", "key": "remote:github.com/acme/shop" },
+  { "remote": " github.com:acme/shop\n", "key": "remote:github.com/acme/shop" },
+  { "remote": "https://github.com/acme/shop.git/", "key": "remote:github.com/acme/shop" },
+  {
+    "remote": "https://gitlab.com/group/sub/project.git",
+    "key": "remote:gitlab.com/group/sub/project"
+  },
+  { "remote": "https://github.com/caf%C3%A9/x", "key": "remote:github.com/café/x" },
+  { "remote": "/srv/git/shop.git", "key": null },
+  { "remote": "file:///srv/git/shop.git", "key": null },
+  { "remote": "https://github.com/", "key": null },
+  { "remote": "https://github.com/a%zzb", "key": null },
+  { "remote": "acme/shop", "key": null }
+]

@@ -1,0 +1,82 @@
+import { Effect, Schema } from "effect";
+import { Component, Mount, type View } from "effect/ui";
+import { X } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+
+import type { Html } from "effect/ui/html";
+
+export const headingId = "repository-panel-heading";
+
+export const focusPanel = Mount.make(
+  "FocusPanel",
+  { args: { target: Schema.Literals(["Heading", "Cloning"]) } },
+  (node: HTMLElement, { target }) =>
+    Effect.sync(() => {
+      const doc = node.ownerDocument;
+
+      if (
+        doc.activeElement === null ||
+        doc.activeElement === doc.body ||
+        (target === "Heading" && !doc.defaultView?.matchMedia("(min-width: 64rem)").matches)
+      ) {
+        node.focus();
+      }
+
+      return Component.noop;
+    }),
+);
+
+export function PanelHeader<M, R = never>(
+  h: Html.H<M>,
+  {
+    title,
+    subtitle,
+    actions,
+    tabs,
+    onClose,
+    focusKey,
+  }: {
+    title: View.Input<M, R>;
+    subtitle?: View.Input<M, R>;
+    actions?: View.Input<M, R>;
+    tabs?: View.Input<M, R>;
+    onClose?: M;
+    focusKey?: string;
+  },
+) {
+  const heading = h.h2
+    .attrs({ id: headingId, tabindex: "-1" })
+    .class("flex min-w-0 items-center gap-1.5 text-base font-semibold outline-none");
+
+  return h.div
+    .class(
+      `sticky top-0 z-10 mb-4 border-b border-line bg-surface px-5 pt-3 ${tabs === undefined ? "pb-3" : ""}`,
+    )
+    .children(
+      h.div
+        .class("flex items-center gap-2")
+        .children(
+          h.div
+            .class("min-w-0 flex-1")
+            .children(
+              (focusKey === undefined
+                ? heading
+                : heading.key(focusKey).onMount(focusPanel({ target: "Heading" }))
+              ).children(title),
+              subtitle !== undefined &&
+                h.div.class("mt-0.5 truncate text-sm text-ink-muted").children(subtitle),
+            ),
+          actions,
+          onClose !== undefined &&
+            h.button
+              .attrs({ type: "button", "aria-label": "Close" })
+              .on("click", onClose)
+              .class(
+                "-me-2 grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+              )
+              .children(Icon(h, X)),
+        ),
+      tabs !== undefined && h.div.class("mt-2").children(tabs),
+    );
+}

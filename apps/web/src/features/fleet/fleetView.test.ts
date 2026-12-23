@@ -1,0 +1,190 @@
+import { DateTime } from "effect";
+import { assert, test } from "ubqtest";
+
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
+
+import {
+  checkoutWith,
+  featureCheckout,
+  mainGit,
+  repository,
+} from "../actions/testActionTargets.ts";
+import { groupChoices, ungrouped } from "../overview/overviewSections.ts";
+import { describeFleet, fleetSections } from "./fleetView.ts";
+import { cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
+
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
+
+const usage: NonNullable<Machine["usage"]> = {
+  cpuUsedShare: 0.2,
+  memoryUsedBytes: null,
+  disk: null,
+  loadAverage: [0, 0, 0],
+  sampledAt: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
+};
+
+const named = (index: number, customName: string, rest: Partial<Machine> = {}): Machine => ({
+  ...machine,
+  id: MachineId.make(`aaaaaaaa-0000-4000-8000-00000000000${index}`),
+  customName,
+  usage,
+  ...rest,
+});
+
+const everything = { selection: null, search: "", filters: [] } as const;
+
+function shown(
+  machines: ReadonlyArray<Machine>,
+  options: Partial<Parameters<typeof fleetSections>[2]> & Partial<FleetView> = {},
+) {
+  const { selection, search, filters, ...view } = { ...everything, ...options };
+  const value: Fleet = { ...fleet, groups: [cloud, homelab], machines };
+
+  return fleetSections(value, describeFleet(value), {
+    selection,
+    search,
+    filters,
+    view: { ...defaultFleetView, ...view },
+    costs: null,
+  }).map(({ group, items: found }) => [group?.name ?? null, found.map(({ name }) => name)]);
+}
+
+const nas = named(1, "nas", { groupId: homelab.id });
+const laptop = named(2, "laptop");
+
+test("machines without a group follow the groups, and an empty group stays visible", () => {
+  assert.deepEqual(shown([laptop, nas]), [
+    ["Cloud", []],
+    ["Homelab", ["nas"]],
+    [null, ["laptop"]],
+  ]);
+});
+
+test("a search finds machines by their group and hides the groups without a match", () => {
+  assert.deepEqual(shown([laptop, nas], { search: " HOMELAB " }), [["Homelab", ["nas"]]]);
+  assert.deepEqual(shown([laptop, nas], { search: "printer" }), []);
+});
+
+test("choosing a group, or the machines without one, shows only those", () => {
+  assert.deepEqual(shown([laptop, nas], { selection: homelab.id }), [["Homelab", ["nas"]]]);
+  assert.deepEqual(shown([laptop, nas], { selection: ungrouped }), [[null, ["laptop"]]]);
+});
+
+test("turning groups off lists every machine together", () => {
+  assert.deepEqual(shown([laptop, nas], { grouped: false }), [[null, ["laptop", "nas"]]]);
+});
+
+test("a machine without a reading sorts last in both directions", () => {
+  const quiet = named(3, "quiet", { usage: null });
+  const busy = named(4, "busy", { usage: { ...usage, cpuUsedShare: 0.9 } });
+
+  const order = (descending: boolean) =>
+    shown([quiet, laptop, busy], { grouped: false, sort: { by: "cpu", descending } });
+
+  assert.deepEqual(order(true), [[null, ["busy", "laptop", "quiet"]]]);
+  assert.deepEqual(order(false), [[null, ["laptop", "busy", "quiet"]]]);
+});
+
+test("a reading from before a machine disconnected doesn't count as current", () => {
+  const stopped = named(3, "stopped", { connection: offline.connection });
+
+  assert.deepEqual(
+    shown([stopped, laptop], { grouped: false, sort: { by: "cpu", descending: false } }),
+    [[null, ["laptop", "stopped"]]],
+  );
+});
+
+test("a disk at 90% needs attention, and that filter combines with online and offline", () => {
+  const disk = (freeBytes: number) => ({
+    usage: { ...usage, disk: { totalBytes: 100, freeBytes, purgeableBytes: 0 } },
+  });
+
+  const full = named(3, "full", disk(10));
+  const roomy = named(4, "roomy", disk(11));
+
+  const failed = named(5, "failed", {
+    connection: offline.connection,
+    update: { _tag: "Failed", version: "1.1.0", message: "Disk full" },
+  });
+
+  const names = (filters: ReadonlyArray<"online" | "offline" | "attention">) =>
+    shown([full, roomy, failed], { grouped: false, filters }).flatMap(([, found]) => found);
+
+  assert.deepEqual(names(["attention"]), ["full", "failed"]);
+  assert.deepEqual(names(["attention", "online"]), ["full"]);
+  assert.deepEqual(names(["online", "offline"]), ["full", "roomy", "failed"]);
+});
+
+test("the choice for machines without a group appears only when there are some", () => {
+  const labels = (machines: ReadonlyArray<Machine>) => {
+    const value = { ...fleet, groups: [homelab], machines };
+
+    return groupChoices(value.groups, describeFleet(value), {
+      hideEmptyGroups: false,
+      others: "Other machines",
+    }).map(({ label, count }) => [label, count]);
+  };
+
+  assert.deepEqual(labels([nas]), [
+    ["All", 1],
+    ["Homelab", 1],
+  ]);
+  assert.deepEqual(labels([nas, laptop]), [
+    ["All", 2],
+    ["Homelab", 1],
+    ["Other machines", 1],
+  ]);
+});
+
+test("a repository with commits on GitHub that haven't been fetched counts as one to pull", () => {
+  const checkout = checkoutWith(mainGit);
+  assert(checkout.github);
+
+  const [described] = describeFleet({
+    ...fleet,
+    repositories: [
+      {
+        ...repository,
+        checkouts: [
+          {
+            machineId: machine.id,
+            checkout: { ...checkout, github: { ...checkout.github, remoteSha: "newer-sha" } },
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(described?.repositories.toPull, 1);
+});
+
+test("commits waiting in a worktree count as something to push", () => {
+  const upstream = { name: "origin/feature", ahead: 2, behind: 0, gone: false };
+
+  const [described] = describeFleet({
+    ...fleet,
+    repositories: [
+      {
+        ...repository,
+        checkouts: [
+          { machineId: machine.id, checkout: checkoutWith(mainGit) },
+          {
+            machineId: machine.id,
+            checkout: {
+              ...featureCheckout,
+              status: {
+                _tag: "Read",
+                git: { ...mainGit, head: { _tag: "Branch", name: "feature", upstream } },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(described?.repositories.toPush, 1);
+  assert.equal(described?.repositories.toPull, 0);
+});

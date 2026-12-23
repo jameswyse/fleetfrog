@@ -18,15 +18,53 @@ const viewport = { width: 1920, height: 1136 };
 const pixelRatio = 2;
 const host = "fleetfrog.lily-pond.ts.net";
 
-const outputs: ReadonlyArray<{
+interface Output {
   readonly scheme: ColorScheme;
   readonly file: string;
   readonly scale: number;
-}> = [
-  { scheme: "light", file: "docs/images/screenshot-light.webp", scale: 0.5 },
-  { scheme: "dark", file: "docs/images/screenshot-dark.webp", scale: 0.5 },
-  { scheme: "dark", file: "apps/site/src/images/screenshot.webp", scale: 0.5 },
-  { scheme: "dark", file: "apps/site/src/images/screenshot@2x.webp", scale: 1 },
+}
+
+interface Screen {
+  readonly path: string;
+  readonly ready: string;
+  readonly link?: string;
+  readonly outputs: ReadonlyArray<Output>;
+}
+
+const readmeOutputs = (name: string): ReadonlyArray<Output> => [
+  { scheme: "light", file: `docs/images/${name}-light.webp`, scale: 0.5 },
+  { scheme: "dark", file: `docs/images/${name}-dark.webp`, scale: 0.5 },
+];
+
+const siteOutputs = (name: string): ReadonlyArray<Output> => [
+  { scheme: "dark", file: `apps/site/src/images/${name}.webp`, scale: 0.5 },
+  { scheme: "dark", file: `apps/site/src/images/${name}@2x.webp`, scale: 1 },
+];
+
+const repos: Screen = {
+  path: "/repos",
+  ready: `${demoMachines.length} of ${demoMachines.length} online`,
+  outputs: [...readmeOutputs("repos"), ...siteOutputs("screenshot")],
+};
+
+const otherScreens: ReadonlyArray<Screen> = [
+  {
+    path: "/projects",
+    link: 'main a[href^="/projects/"]',
+    ready: "Claude Code on MacBook Pro",
+    outputs: [...readmeOutputs("project"), ...siteOutputs("project")],
+  },
+  {
+    path: "/sessions",
+    link: 'main a[href^="/sessions/"]:has-text("A customer\'s endpoint was down")',
+    ready: "tool calls",
+    outputs: [...readmeOutputs("session"), ...siteOutputs("session")],
+  },
+  {
+    path: "/usage",
+    ready: "Estimated cost",
+    outputs: [...readmeOutputs("usage"), ...siteOutputs("usage")],
+  },
 ];
 
 const socialPreviewFile = "apps/site/public/og.png";
@@ -110,7 +148,10 @@ const encoder = `<script>
   }
 </script>`;
 
-async function capture(browser: Browser, url: string, scheme: ColorScheme) {
+async function capture(
+  browser: Browser,
+  { url, screen, scheme }: { url: string; screen: Screen; scheme: ColorScheme },
+) {
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: pixelRatio,
@@ -122,11 +163,14 @@ async function capture(browser: Browser, url: string, scheme: ColorScheme) {
   try {
     const page = await context.newPage();
 
-    await page.goto(url);
+    await page.goto(url + screen.path);
     await page.addStyleTag({ content: pinnedFonts });
-    await page
-      .getByText(`${demoMachines.length} of ${demoMachines.length} online`)
-      .waitFor({ timeout: 30_000 });
+
+    if (screen.link !== undefined) {
+      await page.locator(screen.link).first().click();
+    }
+
+    await page.getByText(screen.ready).first().waitFor({ timeout: 30_000 });
     await page.evaluate(quiet);
     await page.evaluate(settled);
 
@@ -161,6 +205,10 @@ async function frame(browser: Browser, screenshot: Buffer, scheme: ColorScheme) 
   } finally {
     await page.close();
   }
+}
+
+async function framedCapture(browser: Browser, options: Parameters<typeof capture>[1]) {
+  return frame(browser, await capture(browser, options), options.scheme);
 }
 
 async function socialCard(browser: Browser, framed: Buffer) {
@@ -214,23 +262,31 @@ try {
 
     await encoderPage.setContent(encoder);
 
-    const framed = {
-      light: await frame(browser, await capture(browser, hub.url, "light"), "light"),
-      dark: await frame(browser, await capture(browser, hub.url, "dark"), "dark"),
+    const save = async (screen: Screen) => {
+      const [light, dark] = await Promise.all([
+        framedCapture(browser, { url: hub.url, screen, scheme: "light" }),
+        framedCapture(browser, { url: hub.url, screen, scheme: "dark" }),
+      ]);
+
+      for (const output of screen.outputs) {
+        const destination = path.join(repository, output.file);
+        const framed = output.scheme === "light" ? light : dark;
+
+        mkdirSync(path.dirname(destination), { recursive: true });
+        writeFileSync(destination, await encodeWebp(encoderPage, framed, output.scale));
+        process.stdout.write(`Wrote ${output.file}\n`);
+      }
+
+      return dark;
     };
 
-    for (const output of outputs) {
-      const destination = path.join(repository, output.file);
+    const reposInDark = await save(repos);
 
-      mkdirSync(path.dirname(destination), { recursive: true });
-      writeFileSync(
-        destination,
-        await encodeWebp(encoderPage, framed[output.scheme], output.scale),
-      );
-      process.stdout.write(`Wrote ${output.file}\n`);
+    for (const screen of otherScreens) {
+      await save(screen);
     }
 
-    writeFileSync(path.join(repository, socialPreviewFile), await socialCard(browser, framed.dark));
+    writeFileSync(path.join(repository, socialPreviewFile), await socialCard(browser, reposInDark));
     process.stdout.write(`Wrote ${socialPreviewFile}\n`);
   } finally {
     await browser.close();

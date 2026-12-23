@@ -1,15 +1,16 @@
 import { DateTime, Effect, Layer } from "effect";
 import { assert, describe, test } from "ubqtest";
 
-import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
+import { BatchId, everyActivity, RunId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { TestDatabase } from "../persistence/testDatabase.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { ActivityStore } from "./activityStore.ts";
+import { AuditLog } from "./auditLog.ts";
 
 import type { NonEmptyReadonlyArray } from "effect/Array";
 
@@ -18,11 +19,14 @@ import type { ActivityFilter, ActivityPage, Actor } from "@fleetfrog/protocol/do
 
 import type { NewRun } from "./activityStore.ts";
 
-const TestStore = ActivityStore.layer.pipe(Layer.provide(TestDatabase));
+const TestStore = Layer.merge(ActivityStore.layer, AuditLog.layer).pipe(
+  Layer.provideMerge(TestDatabase),
+);
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 const laptop = MachineId.make("bbbbbbbb-0000-4000-8000-000000000000");
 const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 26, 12, minute));
+const anyone = { userId: null, role: "admin" } as const;
 let nextId = 0;
 
 function id() {
@@ -84,7 +88,21 @@ describe("ActivityStore", () => {
         });
 
         const sent = newRun({ machineId: studio, path: "/b" });
-        const { batchId } = yield* recordBatch(0, [offline, sent]);
+
+        const replayed = newRun({
+          machineId: laptop,
+          path: "/replayed",
+          outcome: { _tag: "Interrupted" },
+        });
+
+        const { batchId } = yield* recordBatch(0, [offline, sent, replayed]);
+        yield* store.markFinished({
+          runId: replayed.id,
+          machineId: laptop,
+          outcome: fetched,
+          output: [],
+          at: at(3),
+        });
         const run = { runId: sent.id, machineId: studio };
 
         assert.deepEqual(
@@ -103,10 +121,14 @@ describe("ActivityStore", () => {
         yield* store.markFinished({ ...run, outcome: fetched, output: ["done"], at: at(2) });
 
         assert.deepEqual(yield* store.activeBatches, []);
-        assert.match((yield* store.batch(batchId)).batch, {
-          finishedAt: at(2),
-          counts: { MachineOffline: 1, Succeeded: 1, Queued: 0, Running: 0 },
+        const { batch, runs } = yield* store.batch(batchId);
+        assert.match(batch, {
+          finishedAt: at(3),
+          counts: { MachineOffline: 1, Succeeded: 2, Queued: 0, Running: 0 },
         });
+        assert.deepEqual(runs.find(({ run: { id: found } }) => found === sent.id)?.output, [
+          "done",
+        ]);
       }).pipe(Effect.provide(TestStore)),
     ),
   );
@@ -191,15 +213,15 @@ describe("ActivityStore", () => {
           newRun({ machineId: laptop, path: "/a", outcome: denied }),
         ]);
 
-        const all = { machineIds: [], repositoryKeys: [], outcomes: [] };
-
         const batchIds = (page: ActivityPage) =>
           page.entries.map((entry) => (entry._tag === "Batch" ? entry.batch.id : null));
 
         const matching = (filter: Partial<ActivityFilter>) =>
-          store.activity({ filter: { ...all, ...filter }, limit: 10 }).pipe(Effect.map(batchIds));
+          store
+            .activity({ reader: anyone, filter: { ...everyActivity, ...filter }, limit: 10 })
+            .pipe(Effect.map(batchIds));
 
-        const page = yield* store.activity({ filter: all, limit: 2 });
+        const page = yield* store.activity({ reader: anyone, filter: everyActivity, limit: 2 });
 
         assert.deepEqual(batchIds(page), [fourth.batchId, third.batchId]);
         assert.equal(page.hasMore, true);
@@ -233,17 +255,19 @@ describe("ActivityStore", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const store = yield* ActivityStore;
+        const audit = yield* AuditLog;
         const ada = { userId: UserId.make("cccccccc-0000-4000-8000-000000000000"), name: "Ada" };
 
         yield* recordBatch(1, [newRun({ machineId: studio, path: "/a" })], ada);
-        yield* store.recordEvent({ _tag: "PollingChanged", polling: defaultPollingSettings }, ada);
-        yield* store.recordEvent(
+        yield* audit.record({ _tag: "PollingChanged", patch: defaultPollingSettings }, ada);
+        yield* audit.record(
           { _tag: "MachineRenamed", machineId: studio, from: "a", to: "b" },
           null,
         );
 
         const page = yield* store.activity({
-          filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
+          reader: anyone,
+          filter: everyActivity,
           limit: 10,
         });
 
@@ -257,3 +281,49 @@ describe("ActivityStore", () => {
     ),
   );
 });
+
+test(
+  "closes a batch when machines finish concurrently",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ActivityStore;
+
+      const { runs } = yield* recordBatch(0, [
+        newRun({ machineId: studio, path: "/a" }),
+        newRun({ machineId: laptop, path: "/b" }),
+      ]);
+
+      const finish = (run: NewRun) =>
+        store.markFinished({
+          runId: run.id,
+          machineId: run.machineId,
+          outcome: fetched,
+          output: [],
+          at: at(1),
+        });
+
+      assert(runs[1]);
+
+      yield* overlapWrites(finish(runs[0]), finish(runs[1]));
+      assert.deepEqual(yield* store.activeBatches, []);
+    }).pipe(Effect.scoped, Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "records a fleet-wide batch across two large inventories",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ActivityStore;
+
+      const { batchId } = yield* recordBatch(0, [
+        newRun({ machineId: studio, path: "/first" }),
+        ...Array.from({ length: 5957 }, (_, index) =>
+          newRun({ machineId: index % 2 === 0 ? studio : laptop, path: `/repo/${index}` }),
+        ),
+      ]);
+
+      assert.equal((yield* store.unfinished({ _tag: "Batch", batchId })).length, 5958);
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);

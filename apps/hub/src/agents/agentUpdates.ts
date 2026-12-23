@@ -12,12 +12,27 @@ import { Connection } from "@fleetfrog/protocol/domain/fleet";
 import packageJson from "../../package.json" with { type: "json" };
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
-import { clear, keep, set, transitionUpdate, withUpdate } from "./updateTransitions.ts";
 
 import type { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import type { UpdateTransition } from "./updateTransitions.ts";
+import type { StorageError } from "../persistence/storageFailure.ts";
+
+function withUpdate(
+  current: ReadonlyMap<MachineId, AgentUpdate>,
+  machineId: MachineId,
+  update: AgentUpdate | undefined,
+) {
+  const next = new Map(current);
+
+  if (update === undefined) {
+    next.delete(machineId);
+  } else {
+    next.set(machineId, update);
+  }
+
+  return next;
+}
 
 export class AgentUpdates extends Context.Service<
   AgentUpdates,
@@ -26,7 +41,7 @@ export class AgentUpdates extends Context.Service<
     readonly updates: SubscriptionRef.SubscriptionRef<ReadonlyMap<MachineId, AgentUpdate>>;
     readonly start: (
       machineId: MachineId,
-    ) => Effect.Effect<void, MachineNotFound | AgentNotUpdatable>;
+    ) => Effect.Effect<void, StorageError | MachineNotFound | AgentNotUpdatable>;
     readonly fail: (failure: {
       readonly machineId: MachineId;
       readonly version: string;
@@ -45,17 +60,25 @@ export class AgentUpdates extends Context.Service<
       const targetVersion = packageJson.version;
       const updates = yield* SubscriptionRef.make<ReadonlyMap<MachineId, AgentUpdate>>(new Map());
 
-      const transition = (
+      const change = (
         machineId: MachineId,
-        decide: (update: AgentUpdate | undefined) => UpdateTransition<AgentUpdate>,
-      ) => transitionUpdate(updates, machineId, decide);
+        next: (update: AgentUpdate | undefined) => AgentUpdate | undefined,
+      ) =>
+        SubscriptionRef.updateSome(updates, (current) => {
+          const update = current.get(machineId);
+          const changed = next(update);
+
+          return changed === update
+            ? Option.none()
+            : Option.some(withUpdate(current, machineId, changed));
+        });
 
       return {
         targetVersion,
         updates,
         start: Effect.fn("AgentUpdates.start")(function* (machineId) {
           const record = yield* machines.find(machineId);
-          const agent = (yield* SubscriptionRef.get(sessions.online)).get(machineId);
+          const agent = (yield* sessions.online).get(machineId);
           const since = yield* DateTime.now;
           const claim = AgentUpdate.cases.Updating.make({ version: targetVersion, since });
 
@@ -90,7 +113,7 @@ export class AgentUpdates extends Context.Service<
             );
 
             if (sent === null) {
-              yield* transition(machineId, (update) => (update === claim ? clear : keep));
+              yield* change(machineId, (update) => (update === claim ? undefined : update));
             }
 
             return sent !== null;
@@ -105,37 +128,31 @@ export class AgentUpdates extends Context.Service<
           );
         }),
         fail: Effect.fn("AgentUpdates.fail")(({ machineId, version, message }) =>
-          Effect.logWarning(`The agent couldn't update to ${version}: ${message}`).pipe(
+          Effect.logWarning("The agent couldn't update.").pipe(
             Effect.annotateLogs({ machineId }),
             Effect.andThen(
-              transition(machineId, (update) =>
+              change(machineId, (update) =>
                 update?._tag === "Failed" &&
                 update.version === version &&
                 update.message === message
-                  ? keep
-                  : set(AgentUpdate.cases.Failed.make({ version, message })),
+                  ? update
+                  : AgentUpdate.cases.Failed.make({ version, message }),
               ),
             ),
           ),
         ),
         connected: Effect.fn("AgentUpdates.connected")(({ machineId, agentVersion }) =>
-          transition(machineId, (update) => {
-            if (update === undefined) {
-              return keep;
-            }
-
-            if (compareVersions(agentVersion, update.version) >= 0) {
-              return clear;
+          change(machineId, (update) => {
+            if (update === undefined || compareVersions(agentVersion, update.version) >= 0) {
+              return undefined;
             }
 
             return update._tag === "Updating"
-              ? set(
-                  AgentUpdate.cases.Failed.make({
-                    version: update.version,
-                    message: `The agent reconnected on ${agentVersion} before the update finished.`,
-                  }),
-                )
-              : keep;
+              ? AgentUpdate.cases.Failed.make({
+                  version: update.version,
+                  message: `The agent reconnected on ${agentVersion} before the update finished.`,
+                })
+              : update;
           }),
         ),
       };

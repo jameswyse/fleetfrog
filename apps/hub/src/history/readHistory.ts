@@ -1,0 +1,176 @@
+import { Array, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import {
+  SearchResults,
+  SessionMatches,
+  SessionPage,
+  eventsPerWindow,
+  historyPageSize,
+  windowSize,
+} from "@fleetfrog/protocol/domain/history";
+
+import { inNoLaterCopy, isEarlierCopy, latestCopy } from "./copies/conversationCopies.ts";
+import { executorCalls, executorResult } from "./executorCalls.ts";
+import { newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
+import { openSession } from "./openSession.ts";
+import { containsText, matchedText, runSearch } from "./searchText.ts";
+import { isoTime, startedBy } from "./sessionHeader.ts";
+import { sessionUsage } from "./sessionUsage.ts";
+import { toolCounterparts } from "./toolCounterparts.ts";
+import { visibleHistory } from "./visibleHistory.ts";
+
+import type { Statement } from "effect/sql";
+
+import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
+
+import type { HistoryReader } from "./visibleHistory.ts";
+
+const eventsPerPage = 50;
+
+const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
+
+const decodeMatches = Schema.decodeUnknownEffect(SessionMatches);
+
+const decodePage = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      ...SessionPage.fields.events.value.fields,
+      resultBody: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    }),
+  ),
+);
+
+export const searchHistory = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { text, project, session, before, limit = historyPageSize }: HistoryRead["Search"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { offset, snippet } = matchedText(sql, text);
+
+  const visible = sql`${yield* visibleHistory(reader, project === undefined ? project : [project])}
+    ${session ? sql`and s.session=${session}` : sql``}`;
+
+  const [, resumed, passed] = before?.split("/") ?? [];
+  const sessions = before ? startedAfter(sql, before, sql`true`) : sql`true`;
+
+  const unread = (ordinal: Statement.Fragment) =>
+    before ? sql`(s.session<>${resumed}::uuid or ${ordinal}>${passed}::bigint)` : sql`true`;
+
+  const readHits = (matches: Statement.Fragment) =>
+    sql`with page as (
+      select * from (
+        select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.title,s.events,s.target,
+          s.parent,s.sender,s.starter,s.copy_of,m.ordinal
+        from retained_history_sessions s join ${matches} m(session,ordinal) using(session)
+        where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
+      ) s order by ${newestFirst(sql)},s.ordinal limit ${limit + 1}
+    )
+    select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,${offset} as "offset",
+      ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
+      ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt"
+    from page s join history_events e using(owner,session,ordinal)
+    order by ${newestFirst(sql)},s.ordinal`.pipe(Effect.flatMap(decodeHits));
+
+  const found = yield* (
+    session
+      ? readHits(sql`(select e.session,e.ordinal from history_events e
+          where e.owner=${reader.owner} and e.session=${session} and ${containsText(sql, text)})`)
+      : readNewestMatches(
+          {
+            visible,
+            text,
+            isEarlierCopy: isEarlierCopy(sql, reader, "s"),
+            shownFromEarlierCopy: inNoLaterCopy(sql, reader),
+            remaining: { sessions, events: unread(sql`e.ordinal`) },
+            matchesPerSession: limit + 1,
+            limit: limit + 1,
+          },
+          readHits,
+        )
+  ).pipe(runSearch);
+
+  const hits = found.slice(0, limit);
+  const last = hits.at(-1);
+
+  return {
+    hits,
+    before:
+      last && found.length > limit
+        ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}`
+        : null,
+  };
+});
+
+export const findMatches = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { session, text }: HistoryRead["SessionMatches"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select e.ordinal,e."offset" from (
+      select s.owner,s.session from retained_history_sessions s
+      where ${yield* visibleHistory(reader)} and s.session=${session} offset 0
+    ) s cross join lateral (
+      select e.ordinal,${matchedText(sql, text).offset} as "offset" from history_events e
+      where e.owner=s.owner and e.session=s.session and ${containsText(sql, text)} offset 0
+    ) e order by e.ordinal`.pipe(Effect.flatMap(decodeMatches), runSearch);
+});
+
+export const readSession = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  input: HistoryRead["Session"],
+) {
+  const { owner } = reader;
+  const sql = yield* SqlClient.SqlClient;
+  const session = yield* openSession(reader, input.session);
+
+  const from = input.from ?? 0;
+  const window = input.window;
+
+  const rows = yield* (
+    window
+      ? sql`select ordinal,coalesce(length(body),0) as length,details::jsonb ||
+        case when body is null then '{}'::jsonb else jsonb_build_object('body',
+          substring(body from case when ordinal=${window.ordinal}
+            then ${window.offset + 1}::integer else 1 end for ${windowSize}::integer)) end as event,
+        ${executorResult(sql)} as "resultBody"
+        from history_events where owner=${owner} and session=${input.session}
+        and ordinal>=${from} order by ordinal limit ${input.limit ?? eventsPerWindow}`
+      : sql`select ordinal, details::jsonb ||
+   case when body is null then '{}'::jsonb else jsonb_build_object('body',body) end as event
+   from (select ordinal,body,details,coalesce(sum(octet_length(body)) over (order by ordinal rows between unbounded preceding and 1 preceding),0) as preceding_bytes
+   from history_events where owner=${owner} and session=${input.session}
+   and ordinal>=${from} order by ordinal limit ${input.limit ?? eventsPerPage}) page
+   where preceding_bytes<4194304 order by ordinal`
+  ).pipe(Effect.flatMap(decodePage));
+
+  const counterpart = yield* toolCounterparts(
+    owner,
+    input.session,
+    rows.flatMap(({ event }) => ("call" in event ? [event] : [])),
+  );
+
+  const events = rows.map<(typeof SessionPage.Type.events)[number]>(({ resultBody, ...row }) => {
+    const { event } = row;
+    const entry = "call" in event ? { ...row, counterpart: counterpart(event) } : row;
+
+    if (entry.event.kind !== "result" || resultBody === null) {
+      return entry;
+    }
+
+    const calls = executorCalls(resultBody ?? entry.event.body);
+
+    return Array.isArrayNonEmpty(calls) ? { ...entry, executorCalls: calls } : entry;
+  });
+
+  const next = from + events.length;
+  const firstPage = from === 0 && (window?.offset ?? 0) === 0;
+
+  return {
+    session,
+    events,
+    ...(firstPage && { usage: yield* sessionUsage(owner, input.session) }),
+    from: next < session.events ? next : null,
+  };
+});

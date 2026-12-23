@@ -1,0 +1,122 @@
+import { Schema } from "effect";
+
+import { agentNames } from "#/ui/agentNames.ts";
+import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import { HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+import {
+  checkFacet,
+  dateFacet,
+  dateFacets,
+  listOrNothing,
+  projectFacet,
+} from "../overview/facetFields.ts";
+import { FilterMenu, toggled } from "../overview/overviewMenus.ts";
+import { ChosenGroup } from "../overview/overviewSections.ts";
+import { SessionPeriod } from "./sessionDates.ts";
+import { filterCount, machineName, projectOf } from "./sessionsView.ts";
+
+import type { Renderer } from "effect/ui";
+import type { Html } from "effect/ui/html";
+
+import type { ActiveFacet } from "../overview/overviewFeedback.ts";
+import type { SessionCounted, SessionPlaces, SessionSearch } from "./sessionsView.ts";
+
+type SessionFacets = Omit<SessionSearch, "group">;
+
+export const noFacets = {
+  projects: undefined,
+  machines: undefined,
+  agents: undefined,
+  period: undefined,
+  from: undefined,
+  to: undefined,
+} satisfies Record<keyof SessionFacets, undefined>;
+
+export const FacetPatch = Schema.Struct({
+  projects: Schema.optional(Schema.Array(Schema.NullOr(ProjectId))),
+  machines: Schema.optional(Schema.Array(MachineId)),
+  agents: Schema.optional(Schema.Array(HistoryTool)),
+  period: Schema.optional(SessionPeriod),
+  from: Schema.optional(CalendarDay),
+  to: Schema.optional(CalendarDay),
+});
+export type FacetPatch = typeof FacetPatch.Type;
+
+export const SessionsPatch = Schema.Struct({
+  ...FacetPatch.fields,
+  group: Schema.optional(ChosenGroup),
+});
+
+export function sessionFilterMenu<M>(
+  h: Html.H<M>,
+  options: {
+    readonly search: SessionSearch;
+    readonly counts: SessionCounted;
+    readonly open: boolean;
+    readonly find: string;
+    readonly triggerRef: Renderer.Ref<HTMLButtonElement>;
+    readonly onOpenChange: (open: boolean) => M;
+    readonly onFind: (find: string) => M;
+    readonly onChange: (patch: FacetPatch) => M;
+  },
+) {
+  const { search, counts, open, find, triggerRef, onOpenChange, onFind, onChange } = options;
+
+  return FilterMenu(h, {
+    active: filterCount(search),
+    triggerRef,
+    open,
+    onOpenChange,
+    onClear: onChange(noFacets),
+    content: [
+      projectFacet(h, {
+        options: counts.projects,
+        active: search.projects,
+        find,
+        onFind,
+        onChange: (projects) => onChange({ projects }),
+      }),
+      checkFacet(h, {
+        legend: "Machines",
+        options: counts.machines,
+        active: search.machines,
+        onChange: (machines) => onChange({ machines }),
+      }),
+      checkFacet(h, {
+        legend: "Providers",
+        options: counts.agents,
+        active: search.agents,
+        onChange: (agents) => onChange({ agents }),
+      }),
+      dateFacet(h, { id: "sessions-period", legend: "Started", dates: search, onChange }),
+    ],
+  });
+}
+
+export function activeFacets(
+  search: SessionSearch,
+  places: SessionPlaces,
+): ReadonlyArray<ActiveFacet<FacetPatch>> {
+  const { projects = [], machines = [], agents = [] } = search;
+
+  const facet = (id: string, label: string, patch: FacetPatch) => ({ id, label, patch });
+
+  return [
+    ...projects.map((id) =>
+      facet(id ?? "none", projectOf(places, id).name, {
+        projects: listOrNothing(toggled(projects, id, false)),
+      }),
+    ),
+    ...machines.map((id) =>
+      facet(id, machineName(places, id), {
+        machines: listOrNothing(toggled(machines, id, false)),
+      }),
+    ),
+    ...agents.map((tool) =>
+      facet(tool, agentNames[tool], { agents: listOrNothing(toggled(agents, tool, false)) }),
+    ),
+    ...dateFacets(search),
+  ];
+}

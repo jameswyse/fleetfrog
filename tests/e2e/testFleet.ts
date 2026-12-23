@@ -1,0 +1,103 @@
+import { expect } from "e2e";
+import { Effect, Option, Stream } from "effect";
+
+import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
+import { dashboardUrl, withDashboard } from "../../tools/e2e/dashboard.ts";
+
+import type { App, Screen } from "e2e";
+
+export async function openCheckout(app: App, screen: Screen, name: string) {
+  await app.open("/repos");
+  const row = screen.getByRole("row", { name: new RegExp(`^${RegExp.escape(name)} `) });
+  await row.getByRole("button", { name: /main/ }).first().click();
+  await expect(
+    screen.getByRole("button", { name: "More actions for this checkout" }),
+  ).toBeVisible();
+}
+
+function startingWith(text: string) {
+  return new RegExp(`^${RegExp.escape(text)}(?: |$)`);
+}
+
+export function switchMenuItem(screen: Screen, branch: string) {
+  return screen.getByRole("button", { name: startingWith(`Switch to ${branch}`) });
+}
+
+export async function switchBranch(screen: Screen, branch: string) {
+  await screen
+    .getByRole("complementary")
+    .getByRole("button", { name: "Switch branch", exact: true })
+    .click();
+  await switchMenuItem(screen, branch).click();
+}
+
+export function selectedWorkingTree(screen: Screen, branch: string) {
+  return screen
+    .getByRole("complementary")
+    .getByRole("button", { name: startingWith(branch), expanded: true });
+}
+
+export async function mainNavigation(screen: Screen) {
+  await expect(screen.getByRole("banner")).toBeVisible();
+
+  const menu = screen.getByRole("button", { name: /^(Menu|.+, menu)(, updates available)?$/ });
+
+  if (await menu.isVisible()) {
+    await menu.click();
+  }
+
+  return screen.getByRole("navigation", { name: "Main", exact: true });
+}
+
+export async function settingsNavigation(screen: Screen) {
+  const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
+
+  await expect(settings).toBeVisible();
+
+  const closedList = settings.getByRole("button", {
+    name: "All settings",
+    exact: true,
+    expanded: false,
+  });
+
+  if (await closedList.isVisible()) {
+    await closedList.click();
+  }
+
+  return settings;
+}
+
+export async function openPage(screen: Screen, name: string) {
+  await (await mainNavigation(screen)).getByRole("link", { name, exact: true }).click();
+}
+
+export async function openSettings(screen: Screen, name: string) {
+  await openPage(screen, "Settings");
+  await (await settingsNavigation(screen)).getByRole("link", { name, exact: true }).click();
+}
+
+export function fleetSnapshot() {
+  return withDashboard(dashboardUrl(), (client) =>
+    client.WatchFleet().pipe(fleetsFrom, Stream.runHead, Effect.map(Option.getOrThrow)),
+  );
+}
+
+export async function machineSettings(app: App, screen: Screen) {
+  await app.open("/fleet");
+  await screen.getByRole("link", { name: "E2E machine", exact: true }).click();
+  await screen
+    .getByRole("navigation", { name: "Machine", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
+    .click();
+  await expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue("E2E machine");
+}
+
+export function requireIsolatedTrash() {
+  if (process.platform !== "linux") {
+    throw new Error("Trash tests require Linux: XDG_DATA_HOME isolates the native agent's trash.");
+  }
+}
+
+export function cleanupEntry(screen: Screen, name: string) {
+  return screen.getByRole("listitem").filter({ has: screen.getByText(name, { exact: true }) });
+}

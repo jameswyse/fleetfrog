@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none" stroke="#17352b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" font-family="system-ui, sans-serif">
+  <title>First sketch of a single-page checkout</title>
+  <rect width="640" height="420" fill="#fffdf7" stroke="none" />
+  <path d="M40 41 601 39 600 381 41 380Z M400 41 401 380" />
+  <path d="M66 92 372 91M66 128 372 129 371 157 66 156ZM66 178 372 177 372 206 66 205ZM66 228 212 227 212 256 66 255ZM226 228 372 227 372 256 226 255ZM66 312 188 311 188 346 66 345Z" />
+  <path d="M428 118H572M428 146H548M428 174H562M428 226H572" stroke-dasharray="2 9" />
+  <g fill="#17352b" stroke="none" font-size="17"><text x="66" y="78">Everything on one page</text><text x="428" y="84">Order</text><text x="98" y="334">Pay</text></g>
+</svg>

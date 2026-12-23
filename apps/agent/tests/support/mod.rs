@@ -1,0 +1,459 @@
+use aws_lc_rs::digest::{SHA256, digest};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::process::{Child, Command};
+use tokio::sync::watch;
+use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+const MACHINE: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+#[derive(Clone, Default)]
+pub struct Stored {
+    pub text: String,
+    pub origin: Value,
+    pub pieces: u64,
+    pub chain: String,
+    pub target: u64,
+}
+
+impl Stored {
+    pub fn events(&self) -> Vec<Value> {
+        self.text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.text.ends_with('\n') && self.events().len() as u64 == self.target
+    }
+
+    pub fn position(&self) -> Value {
+        json!({"pieces": self.pieces, "chain": self.chain})
+    }
+
+    pub fn push(&mut self, piece: &str) {
+        self.text.push_str(piece);
+        self.pieces += 1;
+        self.chain = digest(&SHA256, format!("{}{piece}", self.chain).as_bytes())
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+    }
+}
+
+pub enum Answer {
+    Reply(Value),
+    Drop,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub stored: HashMap<String, Stored>,
+    pub held: Vec<String>,
+    pub batches: Vec<Value>,
+    pub requests: Vec<String>,
+    pub reports: Vec<Value>,
+    pub limits: Option<Value>,
+    pub limits_answers: VecDeque<Answer>,
+    pub counts: Value,
+    pub positions_answers: VecDeque<Answer>,
+    pub batch_answers: VecDeque<Option<Answer>>,
+    pub connections: usize,
+    pub configuration: Value,
+}
+
+pub fn key(tool: &str, session: &str, subagent: Option<&str>) -> String {
+    format!("{tool}/{session}/{}", subagent.unwrap_or(""))
+}
+
+fn payload_key(tool: &Value, recording: &Value) -> String {
+    key(
+        tool.as_str().unwrap(),
+        recording["session"].as_str().unwrap(),
+        recording["subagent"].as_str(),
+    )
+}
+
+impl State {
+    fn positions(&mut self, payload: &Value) -> Answer {
+        assert_eq!(payload["version"], 4);
+        if let Some(answer) = self.positions_answers.pop_front() {
+            return answer;
+        }
+        let sessions = payload["sessions"].as_array().unwrap();
+        assert!((1..=256).contains(&sessions.len()));
+        let positions: Vec<Value> = sessions
+            .iter()
+            .map(|recording| {
+                let key = payload_key(&payload["tool"], recording);
+                if self.held.contains(&key) {
+                    return Value::Null;
+                }
+                self.stored
+                    .get(&key)
+                    .map_or(json!({"pieces":0,"chain":""}), Stored::position)
+            })
+            .collect();
+        Answer::Reply(json!({"_tag":"Positions","positions":positions}))
+    }
+
+    fn append(&mut self, batch: &Value) -> Answer {
+        assert!(batch.to_string().len() <= 240 * 1024);
+        self.batches.push(batch.clone());
+        if let Some(Some(answer)) = self.batch_answers.pop_front() {
+            return answer;
+        }
+        let held = || Answer::Reply(json!({"_tag":"Held"}));
+        let key = payload_key(&batch["tool"], batch);
+        let stored = self.stored.entry(key).or_default();
+        let target = batch["target"].as_u64().unwrap();
+        let start = if batch["_tag"] == "Start" {
+            if target < stored.text.lines().count() as u64 {
+                return held();
+            }
+            *stored = Stored {
+                origin: batch["origin"].clone(),
+                ..Stored::default()
+            };
+            stored.position()
+        } else {
+            batch["position"].clone()
+        };
+        if stored.position() != start {
+            return held();
+        }
+        let pieces = batch["pieces"].as_array().unwrap();
+        assert!((1..=64).contains(&pieces.len()));
+        for piece in pieces {
+            let piece = piece.as_str().unwrap();
+            assert!((1..=4096).contains(&piece.len()));
+            assert!(!piece[..piece.len() - 1].contains('\n'));
+            stored.push(piece);
+        }
+        stored.target = target;
+        let complete = &stored.text[..stored.text.rfind('\n').map_or(0, |end| end + 1)];
+        for (index, line) in complete.lines().enumerate() {
+            let event: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(event["kind"] == "session", index == 0);
+        }
+        assert!(complete.lines().count() as u64 <= target);
+        Answer::Reply(json!({"_tag":"Position","position":stored.position()}))
+    }
+
+    fn answer(&mut self, request: &Value) -> Answer {
+        let tag = request["tag"].as_str().unwrap();
+        let payload = &request["payload"];
+        self.requests.push(tag.to_string());
+        match tag {
+            "HistoryPositions" => self.positions(payload),
+            "HistoryBatch" => self.append(payload),
+            "Report" => {
+                self.reports.push(payload["report"].clone());
+                Answer::Reply(Value::Null)
+            }
+            "ReportLimits" => {
+                self.limits = Some(payload.clone());
+                self.limits_answers
+                    .pop_front()
+                    .unwrap_or(Answer::Reply(Value::Null))
+            }
+            "ReportSessions" => {
+                self.counts = payload["counts"].clone();
+                Answer::Reply(Value::Null)
+            }
+            _ => Answer::Reply(Value::Null),
+        }
+    }
+}
+
+enum Sending {
+    Configuration,
+    ConfigurationAfterTurningCollectionOff,
+    LimitsRefresh,
+}
+
+pub struct World {
+    home: PathBuf,
+    state: Arc<Mutex<State>>,
+    changed: watch::Sender<()>,
+    sending: watch::Sender<Sending>,
+    agent: Option<Child>,
+}
+
+impl World {
+    pub async fn new() -> World {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let home = std::env::temp_dir().join(format!(
+            "fleetfrog-sessions-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::SeqCst)
+        ));
+        fs::create_dir_all(home.join("config")).unwrap();
+        let home = home.canonicalize().unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        fs::write(
+            home.join("config/agent.json"),
+            json!({
+                "agentUrl": format!("ws://{}/", listener.local_addr().unwrap()),
+                "machineId": MACHINE,
+                "token": "fixture-only"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let world = World {
+            home,
+            state: Arc::default(),
+            changed: watch::channel(()).0,
+            sending: watch::channel(Sending::Configuration).0,
+            agent: None,
+        };
+        world.collect(&["codex", "claude-code"]);
+        let state = world.state.clone();
+        let changed = world.changed.clone();
+        let sending = world.sending.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                serve(socket, &state, &changed, sending.subscribe()).await;
+            }
+        });
+        world
+    }
+
+    pub fn path(&self, relative: &str) -> PathBuf {
+        self.home.join(relative)
+    }
+
+    pub fn text_path(&self, relative: &str) -> String {
+        self.path(relative).into_os_string().into_string().unwrap()
+    }
+
+    pub fn write(&self, relative: &str, contents: impl AsRef<[u8]>, minutes_ago: u64) {
+        let path = self.path(relative);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, contents).unwrap();
+        fs::File::options()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(minutes_ago * 60))
+            .unwrap();
+    }
+
+    pub fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+
+    pub fn collect(&self, tools: &[&str]) {
+        self.state().configuration = json!({
+            "_tag": "Configure",
+            "discoveryRoots": [self.path("Projects")],
+            "schedule": {"statusSeconds": 600, "discoverySeconds": 600, "githubSeconds": 600},
+            "archiveFolder": null,
+            "collectSessions": tools,
+            "limitTools": ["codex", "claude-code", "grok-build"]
+        });
+        self.configure();
+    }
+
+    pub fn configure(&self) {
+        self.sending.send_replace(Sending::Configuration);
+    }
+
+    pub fn check_again(&self) {
+        self.sending
+            .send_replace(Sending::ConfigurationAfterTurningCollectionOff);
+    }
+
+    pub fn refresh_limits(&self) {
+        self.sending.send_replace(Sending::LimitsRefresh);
+    }
+
+    pub fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fleetfrog"));
+        let inherited = std::env::var_os("PATH").unwrap();
+        let paths = std::iter::once(self.path("bin")).chain(std::env::split_paths(&inherited));
+        command
+            .env_clear()
+            .env("PATH", std::env::join_paths(paths).unwrap())
+            .env("HOME", &self.home)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("FLEETFROG_INSTANCE", "dev")
+            .env("FLEETFROG_CONFIG_DIR", self.path("config"))
+            .args(arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        command
+    }
+
+    pub fn start(&mut self) {
+        self.agent = Some(self.command(&["run"]).spawn().unwrap());
+    }
+
+    pub async fn stop(&mut self) {
+        let mut agent = self.agent.take().unwrap();
+        agent.kill().await.unwrap();
+    }
+
+    pub async fn until(&self, what: &str, reached: impl Fn(&State) -> bool) {
+        let mut changes = self.changed.subscribe();
+        let waiting = async {
+            while !reached(&self.state()) {
+                changes.changed().await.unwrap();
+            }
+        };
+        if tokio::time::timeout(Duration::from_secs(30), waiting)
+            .await
+            .is_err()
+        {
+            let state = self.state();
+            panic!(
+                "timed out waiting until {what}: {:?} {} {}",
+                state.stored.keys(),
+                state.counts,
+                state.requests.join(" ")
+            );
+        }
+    }
+
+    pub async fn until_collected(&self, keys: &[String]) {
+        self.until("sessions are collected", |state| {
+            keys.iter().all(|key| {
+                state
+                    .stored
+                    .get(key)
+                    .is_some_and(|session| session.is_complete())
+            })
+        })
+        .await;
+    }
+
+    pub fn stored(&self, key: &str) -> Stored {
+        self.state().stored[key].clone()
+    }
+
+    pub fn git(&self, folder: &str, arguments: &[&str]) {
+        fs::create_dir_all(self.path(folder)).unwrap();
+        let output = std::process::Command::new("git")
+            .current_dir(self.path(folder))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    pub fn git_never_answers_in_documents(&self) {
+        let script = r#"#!/bin/sh
+case "$(pwd)" in */Documents/*) exec sleep 40 ;; esac
+PATH="${PATH#*:}" exec git "$@"
+"#;
+        self.program("git", script);
+    }
+
+    pub fn program(&self, name: &str, script: &str) {
+        let path = format!("bin/{name}");
+
+        self.write(&path, script, 0);
+        fs::set_permissions(self.path(&path), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    pub fn repository(&self, folder: &str, remote: Option<&str>) {
+        self.git(folder, &["init", "-q", "-b", "main"]);
+        self.git(folder, &["commit", "-q", "--allow-empty", "-m", folder]);
+        if let Some(remote) = remote {
+            self.git(folder, &["remote", "add", "origin", remote]);
+        }
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        if let Some(mut agent) = self.agent.take() {
+            let _ = agent.start_kill();
+            while matches!(agent.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.home).unwrap();
+        }
+    }
+}
+
+async fn serve(
+    socket: TcpStream,
+    state: &Mutex<State>,
+    changed: &watch::Sender<()>,
+    mut sending: watch::Receiver<Sending>,
+) {
+    let mut socket = accept_async(socket).await.unwrap();
+    let mut commands = None;
+    state.lock().unwrap().connections += 1;
+    loop {
+        let frame = tokio::select! {
+            frame = socket.next() => frame,
+            Ok(()) = sending.changed(), if commands.is_some() => {
+                let configuration = state.lock().unwrap().configuration.clone();
+                let values = match *sending.borrow_and_update() {
+                    Sending::Configuration => vec![configuration],
+                    Sending::ConfigurationAfterTurningCollectionOff => {
+                        let mut off = configuration.clone();
+                        off["collectSessions"] = json!([]);
+                        vec![off, configuration]
+                    }
+                    Sending::LimitsRefresh => vec![json!({"_tag": "RefreshLimits"})],
+                };
+                let chunk = json!({"_tag":"Chunk","requestId":commands,"values":values});
+                if socket.send(Message::text(chunk.to_string())).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+        };
+        let Some(Ok(Message::Text(text))) = frame else {
+            return;
+        };
+        let request: Value = serde_json::from_str(&text).unwrap();
+        let reply = match request["_tag"].as_str().unwrap() {
+            "Ping" => json!({"_tag":"Pong"}),
+            "Request" if request["tag"] == "Connect" => {
+                commands = Some(request["id"].clone());
+                sending.mark_changed();
+                continue;
+            }
+            "Request" => {
+                let answer = state.lock().unwrap().answer(&request);
+                changed.send_replace(());
+                match answer {
+                    Answer::Reply(value) => json!({
+                        "_tag":"Exit",
+                        "requestId":request["id"],
+                        "exit":{"_tag":"Success","value":value}
+                    }),
+                    Answer::Drop => return,
+                }
+            }
+            _ => continue,
+        };
+        if socket.send(Message::text(reply.to_string())).await.is_err() {
+            return;
+        }
+    }
+}

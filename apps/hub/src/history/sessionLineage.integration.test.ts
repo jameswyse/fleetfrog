@@ -1,0 +1,748 @@
+import { randomUUID } from "node:crypto";
+
+import { Array, Effect, Struct } from "effect";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
+import { Email } from "@fleetfrog/protocol/domain/user";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { overlapWrites } from "../persistence/testDatabase.ts";
+import { hubSessionId } from "./historyIngest.ts";
+import { common, header, line, origin, setup } from "./testHistory.ts";
+import { sessionLibrary, workshop } from "./testSessions.ts";
+
+import type { Schema } from "effect";
+
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { SessionId } from "@fleetfrog/protocol/domain/history";
+
+import type { RecordedSession } from "./testSessions.ts";
+
+const time = (minute: number) => new Date(Date.UTC(2026, 8, 1, 0, minute)).toISOString();
+
+const toolCall = (name: string, body: string, result: string) => {
+  const call = randomUUID();
+
+  return [
+    { kind: "call", call, name, body },
+    { kind: "result", call, body: result },
+  ];
+};
+
+const threadCall = (thread: string) =>
+  toolCall(
+    "mcp__t3-code__orchestrator_capabilities",
+    "{}",
+    JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "codex" }),
+  );
+
+const counts = { input: 1000, cached: 0, output: 1000, reasoning: 0 };
+
+const response = (minute: number) => ({
+  kind: "usage",
+  at: time(minute),
+  model: "gpt-6.2-sol",
+  request: null,
+  last: counts,
+  total: counts,
+});
+
+const prompt = (body: string) => ({ kind: "user", body });
+
+const inThread = (thread: string, from: number, until: number): RecordedSession => ({
+  at: time(from),
+  events: [
+    prompt(`Plan the ${thread}`),
+    response(from + 1),
+    ...threadCall(thread),
+    { kind: "assistant", body: "Planned.", at: time(until) },
+  ],
+});
+
+const sentFrom = (thread: string, at: number, request = "Drain the pond"): RecordedSession => ({
+  at: time(at),
+  events: [
+    prompt(
+      `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]\n\n${request}`,
+    ),
+    response(at + 1),
+  ],
+});
+
+const unknownStarter = { kind: "app", session: null, title: null } as const;
+
+const startedBy = (client: Client, session: typeof SessionId.Type) =>
+  client("Session", { session }).pipe(Effect.map((page) => page.session.startedBy));
+
+test(
+  "a session started through an app sits beneath the one that started it, with its own costs",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, usageCounter } = yield* sessionLibrary;
+      const { client } = reader;
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+
+      const alone = yield* usageCounter.countStale.pipe(
+        Effect.andThen(client("Outline", { session: starter })),
+      );
+
+      const [first, second] = yield* record([sentFrom("orchard", 10), sentFrom("orchard", 20)]);
+      assert(second);
+
+      const [grandchild] = yield* record([
+        { at: time(21), parent: second, events: [response(25)] },
+      ]);
+
+      yield* usageCounter.countStale;
+
+      const list = (parent: typeof SessionId.Type | null) =>
+        client("Sessions", { startedBy: parent }).pipe(
+          Effect.map(({ sessions }) => sessions.map(Struct.pick(["session", "title", "started"]))),
+        );
+
+      assert.deepEqual(yield* list(null), [
+        { session: starter, title: "Plan the orchard", started: 2 },
+      ]);
+      assert.deepEqual(yield* list(starter), [
+        { session: second, title: "Drain the pond", started: 1 },
+        { session: first, title: "Drain the pond", started: 0 },
+      ]);
+      assert.deepEqual(yield* list(second), [{ session: grandchild, title: null, started: 0 }]);
+      assert.deepEqual(yield* startedBy(client, first), {
+        kind: "app",
+        session: starter,
+        title: "Plan the orchard",
+      });
+
+      const outline = yield* client("Outline", { session: starter });
+      assert.match(outline, { session: { started: 2 }, subagents: 0 });
+      assert(alone.cost !== null);
+      assert.deepEqual(outline.cost, alone.cost);
+
+      const totals = yield* client("StartedTotals", { session: starter });
+
+      const [firstCost, secondCost] = yield* Effect.forEach([first, second], (session) =>
+        client("Outline", { session }).pipe(Effect.map(({ cost }) => cost)),
+      );
+
+      assert(firstCost && secondCost && secondCost.known > firstCost.known);
+
+      const run = {
+        kind: "app",
+        title: "Drain the pond",
+        tool: "codex",
+        machine: workshop,
+      } as const;
+
+      assert.deepEqual(totals, [
+        {
+          ...run,
+          session: first,
+          startedAt: time(10),
+          activeAt: time(11),
+          started: 0,
+          cost: firstCost,
+        },
+        {
+          ...run,
+          session: second,
+          startedAt: time(20),
+          activeAt: time(21),
+          started: 1,
+          cost: secondCost,
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a project's recent sessions show the latest work, even when another session started it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, project, record } = yield* sessionLibrary;
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+      const work = sentFrom("orchard", 10);
+
+      const [child] = yield* record([
+        {
+          ...work,
+          events: [...(work.events ?? []), { kind: "assistant", body: "Drained.", at: time(50) }],
+        },
+      ]);
+
+      yield* record([{ at: time(55), parent: child }]);
+
+      assert.match(yield* reader.client("RecentSessions", { project }), [
+        { session: child, startedBy: { kind: "app", session: starter, title: "Plan the orchard" } },
+        { session: starter, startedBy: null },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a nested session is found by search and by filters its starter doesn't match",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, otherProject } = yield* sessionLibrary;
+      const { client } = reader;
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+      const [child] = yield* record([{ ...sentFrom("orchard", 10), project: otherProject }]);
+      const expected = { kind: "app", session: starter, title: "Plan the orchard" } as const;
+
+      const found = yield* client("Sessions", { startedBy: null, projects: [otherProject] });
+      assert.match(found.sessions, [{ session: child, startedBy: expected }]);
+
+      const { hits } = yield* client("Search", { text: "Drain the pond" });
+      assert.match(hits, [{ session: child, title: "Drain the pond", startedBy: expected }]);
+
+      const searched = yield* client("Sessions", { text: "Drain the pond" });
+      assert.match(searched.sessions, [{ session: child, startedBy: expected }]);
+
+      const { sessions } = yield* client("Sessions", { startedBy: null });
+      assert.match(sessions, [{ session: starter, started: 1 }]);
+    }),
+  ),
+);
+
+test(
+  "a starter that can't be told apart, or isn't held, is reported as unknown",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+      const [first] = yield* record([inThread("orchard", 0, 30)]);
+
+      const [child, stranger] = yield* record([
+        sentFrom("orchard", 10),
+        sentFrom("nobody-holds-this", 10),
+      ]);
+
+      assert(stranger);
+      assert.match(yield* startedBy(client, child), { session: first });
+      assert.deepEqual(yield* startedBy(client, stranger), unknownStarter);
+
+      yield* record([inThread("orchard", 1, 29)]);
+      assert.deepEqual(yield* startedBy(client, child), unknownStarter);
+
+      const { sessions } = yield* client("Sessions", { startedBy: null });
+      assert.equal(sessions.length, 4);
+    }),
+  ),
+);
+
+test(
+  "of the copies a fork leaves behind, the one running at the time is the starter",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const child = sentFrom("orchard", 40);
+
+      const forkedLater = {
+        ...inThread("orchard", 0, 90),
+        events: [...threadCall("orchard"), response(60)],
+      };
+
+      const [, running, , placed] = yield* record([
+        inThread("orchard", 0, 30),
+        inThread("orchard", 31, 50),
+        forkedLater,
+        child,
+      ]);
+
+      assert(running && placed);
+      assert.match(yield* startedBy(reader.client, placed), { session: running });
+    }),
+  ),
+);
+
+test(
+  "a session that arrives before its starter is placed once the starter is collected",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const [child] = yield* record([sentFrom("orchard", 10)]);
+      assert.deepEqual(yield* startedBy(reader.client, child), unknownStarter);
+
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+      assert.match(yield* startedBy(reader.client, child), { session: starter });
+    }),
+  ),
+);
+
+test(
+  "sessions that each claim the other started them never form a loop",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const claiming = (own: string, sender: string, at: number): RecordedSession => ({
+        at: time(at),
+        events: [
+          ...(sentFrom(sender, at).events ?? []),
+          ...threadCall(own),
+          { kind: "assistant", body: "Done.", at: time(60) },
+        ],
+      });
+
+      const [earlier, later, east, west] = yield* record([
+        claiming("north", "south", 0),
+        claiming("south", "north", 10),
+        claiming("east", "west", 20),
+        claiming("west", "east", 20),
+      ]);
+
+      assert(later && east && west);
+      assert.match(yield* startedBy(reader.client, later), { session: earlier });
+
+      for (const unplaced of [earlier, east, west]) {
+        assert.deepEqual(yield* startedBy(reader.client, unplaced), unknownStarter);
+      }
+
+      const [itself] = yield* record([claiming("mirror", "mirror", 30)]);
+      assert.deepEqual(yield* startedBy(reader.client, itself), unknownStarter);
+    }),
+  ),
+);
+
+test(
+  "a claimed thread never reaches another person's session, or one a grant can't read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, users, limitReader, project, otherProject, database } =
+        yield* sessionLibrary;
+
+      const { client } = reader;
+
+      const { id: stranger } = yield* users.create({
+        email: Email.make("stranger@example.test"),
+        displayName: "Stranger",
+        passwordHash: null,
+        role: "admin",
+      });
+
+      yield* record([{ ...inThread("orchard", 0, 30), owner: stranger }]);
+      const [child] = yield* record([sentFrom("orchard", 10)]);
+      assert.deepEqual(yield* startedBy(client, child), unknownStarter);
+
+      const [starter] = yield* record([{ ...inThread("orchard", 0, 30), project: otherProject }]);
+      assert.match(yield* startedBy(client, child), { session: starter });
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* startedBy(client, child), unknownStarter);
+
+      const { sessions } = yield* client("Sessions", { startedBy: null });
+      assert.match(sessions, [{ session: child, startedBy: unknownStarter }]);
+      assert.equal(
+        (yield* client("Sessions", { startedBy: starter }).pipe(Effect.flip))._tag,
+        "Denied",
+      );
+
+      const placed = yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`select 1 from history_sessions where owner=${stranger} and started_by is not null`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(placed, []);
+    }),
+  ),
+);
+
+test(
+  "a subagent that names its conversation's thread isn't mistaken for the starter",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+      yield* record([{ ...inThread("orchard", 1, 29), parent: starter }]);
+      const [child] = yield* record([sentFrom("orchard", 10)]);
+
+      assert.match(yield* startedBy(reader.client, child), { kind: "app", session: starter });
+    }),
+  ),
+);
+
+test(
+  "purging a starter keeps the sessions it started and erases what linked them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, owner, record, rpc, database } = yield* sessionLibrary;
+      const { client } = reader;
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+      const [child] = yield* record([sentFrom("orchard", 10)]);
+      const [grandchild] = yield* record([sentFrom("orchard", 12)]);
+
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session: starter, otherCopies: 0 })).outcome,
+        "Success",
+      );
+
+      const { sessions } = yield* client("Sessions", { startedBy: null });
+      assert.deepEqual(sessions.map(Struct.pick(["session", "startedBy"])), [
+        { session: grandchild, startedBy: unknownStarter },
+        { session: child, startedBy: unknownStarter },
+      ]);
+
+      const kept = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select title,sender,started_by,responded_at,read_events,
+            (select count(*)::int from history_threads) as threads
+          from history_sessions where session=${starter}`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(kept, [
+        {
+          title: null,
+          sender: null,
+          started_by: null,
+          responded_at: null,
+          read_events: 0,
+          threads: 0,
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a title the agent gives its own thread replaces the prompt, and later ones replace it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const rename = (input: Readonly<Record<string, string>>) =>
+        toolCall(
+          "mcp__t3-code__t3_thread_update",
+          JSON.stringify(input),
+          JSON.stringify({ threadId: input["threadId"] ?? "orchard", action: "update" }),
+        );
+
+      const script = `const { done } = await tools.mcp__t3_code__t3_thread_update({ title: "Replace the \\"north\\" valve" });\ntext(done);`;
+
+      const [claude, codex, garbled, quoted] = yield* record([
+        {
+          tool: "claude-code",
+          events: [
+            prompt("Work on ABC-12"),
+            ...rename({ title: "ABC-12: drain the pond" }),
+            ...rename({ title: "ABC-12: drain and refill the pond" }),
+            ...rename({ threadId: "another", title: "Someone else's work" }),
+          ],
+        },
+        { events: [prompt("Work on ABC-13"), ...toolCall("exec", script, "true")] },
+        {
+          tool: "claude-code",
+          events: [prompt("Work on ABC-14"), ...rename({ title: "Drain\u0000the \ud83d pond" })],
+        },
+        {
+          events: [
+            prompt("Explain the tools"),
+            ...toolCall(
+              "exec",
+              "text(await tools.apply_patch(`*** Update File: ${file}\n+ tools.mcp__t3_code__t3_thread_update({ title: 'Wrong' })`))",
+              "Done",
+            ),
+          ],
+        },
+      ]);
+
+      assert(codex && garbled && quoted);
+
+      const title = (session: typeof SessionId.Type) =>
+        reader.client("Session", { session }).pipe(Effect.map((page) => page.session.title));
+
+      assert.equal(yield* title(claude), "ABC-12: drain and refill the pond");
+      assert.equal(yield* title(codex), 'Replace the "north" valve');
+      assert.equal(yield* title(garbled), "Drain the \ufffd pond");
+      assert.equal(yield* title(quoted), "Explain the tools");
+    }),
+  ),
+);
+
+test(
+  "a script shows which thread it ran in only when it calls an app's tool and one thread answers",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const updated = (thread: string) => JSON.stringify({ threadId: thread, action: "updated" });
+
+      const update = (input: string) => `await tools.mcp__t3_code__t3_thread_update(${input});`;
+      const list = "tools.mcp__t3_code__t3_thread_list({ limit: 5 })";
+      const listed = (thread: string) => JSON.stringify({ threads: [], currentThreadId: thread });
+
+      const scripts = [
+        ["listed", `text(await ${list})`, listed("listed")],
+        [
+          "nested",
+          update('{ action: "rename", title: "Plan {A}" }'),
+          JSON.stringify({ text: updated("nested") }),
+        ],
+        ["named", update('{ threadId: "named", title: "Plan" }'), updated("named")],
+        [
+          "several",
+          update('{ threadId: "other", title: "Else" }') + update('{ title: "Plan" }'),
+          updated("several") + updated("other"),
+        ],
+        [
+          "hidden",
+          update('{ title: "Plan" }') + update('{ threadId: "hidden", title: "Else" }'),
+          updated("hidden"),
+        ],
+        [
+          "spread",
+          `const target = { threadId: "spread" };${update('{ ...target, title: "Else" }')}`,
+          updated("spread"),
+        ],
+        ["computed", update('{ ["threadId"]: "computed", title: "Else" }'), updated("computed")],
+        ["expression", update('{ title: "Else" } && target'), updated("expression")],
+        ["searched", "rg t3_thread_update src", updated("searched")],
+        [
+          "quoted",
+          `text(await tools.exec_command({ cmd: "rg '${list}' logs" }))`,
+          listed("quoted"),
+        ],
+        [
+          "template",
+          `${update('{ title: "Plan" }')}text(\`\${"\`"}\${${update('{ threadId: "template", title: "Else" }').slice(0, -1)}}\`)`,
+          updated("template"),
+        ],
+        ["comment", `// Don't call ${list}\ntext(read("log"))`, listed("comment")],
+      ] as const;
+
+      const starters = yield* record(
+        Array.map(scripts, ([, script, result]) => ({
+          at: time(0),
+          events: [
+            response(1),
+            ...toolCall("exec", script, `Output:\n${result}`),
+            { kind: "assistant", body: "Done.", at: time(30) },
+          ],
+        })),
+      );
+
+      const children = yield* record(Array.map(scripts, ([thread]) => sentFrom(thread, 10)));
+      const placed = yield* Effect.forEach(children, (id) => startedBy(reader.client, id));
+
+      assert.deepEqual(
+        placed.map((starter) => starter?.session),
+        [starters[0], starters[1], ...Array.makeBy(scripts.length - 2, () => null)],
+      );
+    }),
+  ),
+);
+
+test(
+  "a longer upload adds to what is known, and a replaced file starts again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, describer } = yield* setup;
+      const { client } = reader;
+      const session = (event: Schema.JsonObject) => line(Struct.assign(common, event));
+      const sender = { ...key, session: randomUUID() };
+      const child = { ...key, session: randomUUID() };
+
+      const upload = (
+        recording: typeof sender,
+        events: readonly string[],
+        from = { pieces: 0, chain: "" },
+        target = events.length,
+      ) =>
+        history
+          .append(machineId, { ...recording, position: from, target, pieces: events })
+          .pipe(Effect.tap(() => describer.describeUnread));
+
+      const opening = [
+        header,
+        session({ ...prompt("Plan the orchard"), at: time(0) }),
+        session(response(1)),
+      ];
+
+      const first = yield* upload(sender, opening, position, 6);
+      assert(first._tag === "Position");
+      yield* upload(child, [
+        header,
+        ...(sentFrom("orchard", 10).events ?? []).map((event) =>
+          session(Struct.assign({ at: time(10) }, event)),
+        ),
+      ]);
+
+      const starters = client("Sessions", { startedBy: null }).pipe(
+        Effect.map(({ sessions }) => sessions.map(({ title, started }) => [title, started])),
+      );
+
+      assert.deepEqual(yield* starters, [
+        ["Drain the pond", 0],
+        ["Plan the orchard", 0],
+      ]);
+
+      const rest = [...threadCall("orchard"), { kind: "assistant", body: "Done", at: time(20) }];
+      yield* upload(sender, rest.map(session), first.position, 6);
+      assert.deepEqual(yield* starters, [["Plan the orchard", 1]]);
+
+      yield* upload(sender, [
+        header,
+        session({ ...prompt("Paint the shed"), at: time(0) }),
+        ...Array.makeBy(5, (minute) => session(response(minute + 1))),
+      ]);
+      assert.deepEqual(yield* starters, [
+        ["Drain the pond", 0],
+        ["Paint the shed", 0],
+      ]);
+    }),
+  ),
+);
+
+test(
+  "DeepSeek sessions nest beneath what started them, and a fork stays at the top level",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, describer } = yield* setup;
+      const { client } = reader;
+      const native = NativeSessionId.make(randomUUID());
+
+      const attempt = (minute: number) => ({
+        kind: "usage",
+        at: time(minute),
+        request: null,
+        last: null,
+        total: null,
+        response: {
+          message: `attempt-${minute}`,
+          uncached: null,
+          cached: null,
+          cacheWrite: null,
+          output: null,
+          reasoning: null,
+        },
+      });
+
+      const upload = Effect.fnUntraced(function* (
+        events: readonly Schema.JsonObject[],
+        link: { readonly parent?: string; readonly forkedFrom?: string } = {},
+        session: string = randomUUID(),
+      ) {
+        const reply = yield* history.append(machineId, {
+          ...key,
+          tool: "deepseek",
+          session,
+          origin: { ...origin, ...link },
+          position,
+          target: events.length + 1,
+          pieces: [header, ...events.map((event) => line(Struct.assign(common, event)))],
+        });
+
+        assert.equal(reply._tag, "Position");
+      });
+
+      yield* upload(
+        [
+          { ...prompt("Plan the orchard"), at: time(0) },
+          attempt(1),
+          ...threadCall("orchard"),
+          { kind: "assistant", body: "Planned.", at: time(30) },
+        ],
+        {},
+        native,
+      );
+      yield* upload([{ ...prompt("Count the fish"), at: time(5) }], { parent: native });
+      yield* upload([
+        {
+          ...prompt(
+            '[T3 Code: the agent in T3 thread "orchard" sent this message, not the user.]\n\nDrain the pond',
+          ),
+          at: time(10),
+        },
+        attempt(11),
+      ]);
+      yield* upload([{ ...prompt("Try a smaller pump"), at: time(40) }], { forkedFrom: native });
+      yield* describer.describeUnread;
+
+      const list = (starter: typeof SessionId.Type | null) =>
+        client("Sessions", { startedBy: starter }).pipe(
+          Effect.map(({ sessions }) =>
+            sessions.map((item) => [item.title, item.started, item.startedBy?.kind]),
+          ),
+        );
+
+      assert.deepEqual(yield* list(null), [
+        ["Try a smaller pump", 0, undefined],
+        ["Plan the orchard", 2, undefined],
+      ]);
+      assert.deepEqual(yield* list(hubSessionId("deepseek", { session: native, subagent: null })), [
+        ["Drain the pond", 0, "app"],
+        ["Count the fish", 0, "subagent"],
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a session that is still uploading while it is described keeps its title and starter",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, describer, database } = yield* setup;
+      const child = { ...key, session: randomUUID(), target: 3 };
+      const opened = yield* history.append(machineId, { ...child, position, pieces: [header] });
+      assert(opened._tag === "Position");
+
+      yield* overlapWrites(
+        history.append(machineId, {
+          ...child,
+          position: opened.position,
+          pieces: (sentFrom("orchard", 10).events ?? []).map((event) =>
+            line(Struct.assign({ ...common, at: time(10) }, event)),
+          ),
+        }),
+        describer.describeUnread,
+      ).pipe(Effect.provide(database));
+
+      const { sessions } = yield* reader.client("Sessions", {});
+
+      assert.deepEqual(
+        sessions.filter(({ prompts }) => prompts > 0).map(Struct.pick(["title", "startedBy"])),
+        [{ title: "Drain the pond", startedBy: unknownStarter }],
+      );
+    }),
+  ),
+);
+
+test(
+  "Grok Build keeps its recorded title when the opening prompt identifies another session as the starter",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, history, machineId, key, position, reader, describer } =
+        yield* sessionLibrary;
+
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+
+      const pieces = [
+        line({
+          ...common,
+          kind: "session",
+          body: origin.folder,
+          at: time(10),
+          sourceTitle: "Pump repair",
+        }),
+        line({
+          ...common,
+          ...prompt(
+            '[T3 Code: the agent in T3 thread "orchard" sent this message, not the user.]\n\nDrain the pond',
+          ),
+        }),
+      ];
+
+      yield* history.append(machineId, {
+        ...key,
+        tool: "grok-build",
+        position,
+        target: pieces.length,
+        pieces,
+      });
+      yield* describer.describeUnread;
+      const { sessions } = yield* reader.client("Sessions", { startedBy: starter });
+      assert.match(sessions, [{ tool: "grok-build", title: "Pump repair" }]);
+    }),
+  ),
+);

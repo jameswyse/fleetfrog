@@ -1,0 +1,42 @@
+# FleetFrog agent
+
+The agent runs on Linux and macOS as a single native binary. It needs Git but runs without Node.js.
+
+An agent run with `FLEETFROG_INSTANCE` set, such as `dev`, is a separate instance. It keeps its pairing and policy in `~/.config/fleetfrog-dev`, writes its own action log and installs its own service, so it runs beside the default agent. It still shares the machine's checkouts, archive records and trash. The [main README](../../README.md#develop) explains how to set one up.
+
+## Build and install
+
+For a released hub, follow the [installation instructions](../../README.md#add-a-machine). For a source build, use the same revision as the hub.
+
+Building needs a Rust toolchain (`rustup` installs one) as well as pnpm. pnpm resolves and vendors the crates, so run `pnpm install` before building:
+
+```sh
+pnpm install
+pnpm --filter @fleetfrog/agent build
+```
+
+Run the agent as the account that owns the checkouts. Keep the same `FLEETFROG_INSTANCE` setting for every command. For a new machine, [pair the agent](../../docs/hosting.md#add-a-machine) using `apps/agent/dist/fleetfrog` in place of `fleetfrog`. Check the pairing and start the service.
+
+```sh
+apps/agent/dist/fleetfrog status
+apps/agent/dist/fleetfrog service install
+```
+
+Source builds can't update themselves. To update a running service, pull the new version, repeat the build steps and run `apps/agent/dist/fleetfrog service install` again to restart it.
+
+## Develop
+
+Add a crate with `pnpm add crate:<name>` in this folder. pnpm writes `Cargo.toml` and `Cargo.lock`, applies the workspace's minimum release age, and links the crates from its store into `.pnpm/`, which `.cargo/config.toml` points Cargo at.
+
+Run `pnpm test:unit` in this folder to test the agent. The tests create temporary Git repositories and use sample GitHub responses. They need no GitHub login. Run `pnpm verify` at the repository root to check the whole workspace.
+
+## Runtime behaviour
+
+- Release builds can update to the hub's version with `fleetfrog update` or when the hub requests it.
+- The agent collects sessions while connected, starting with the most recent. The hub chooses which tools to collect. Run `fleetfrog deny sessions` to stop all collection from the machine. The agent omits thinking blocks and attachments, and hides a whole message that holds a private key. It replaces other credentials with `[redacted]`: known token formats, passwords in URLs, and cookies and named values, such as `password=` or `--api-key`, that contain a letter and a digit. A password needs no digit when it's in quotes and has six characters or more, or when it's written as `PASSWORD=value` or `--password value` and has ten or more. The agent can miss a credential written another way, such as `password: orchard` without quotes, a password with a comma or `$` in it, one on the line after its name, or `pass: hunter2`.
+  - For Codex and Claude Code it checks `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, the default `~/.codex` and `~/.claude` folders and other folders such as `~/.codex-t3` and `~/.claude-work`.
+  - For [DeepSeek Harness v4 logs](../../docs/design/deepseek-and-grok-history.md) it checks `DSH_HOME`, `~/.dsh` and folders such as `~/.dsh-work`.
+  - For [Grok Build](../../docs/design/deepseek-and-grok-history.md#grok-build) it reads the session transcripts and selected columns of the run index under `~/.cursor/projects`, including sessions started through T3 Code. It keeps prompts, tool inputs and final answers confirmed by the index. It omits text between steps because the transcript can mix it with private reasoning. It skips the encryption key and the separate message store, and doesn't read standalone terminal sessions under `~/.grok/sessions`.
+- The agent remembers what it has read in `collected-sessions.json`, in `~/.local/state/fleetfrog` on Linux or `~/Library/Application Support/FleetFrog` on macOS. Deleting the file is safe. The agent reads the sessions again and sends only what the hub lacks.
+- When an update changes how the agent reads or filters sessions, it reads every session file again, for about three seconds in each 15-second check. It sends the sessions that come out differently. The hub leaves a session whose file is gone as it is. Raise `PARSER_VERSION` in `src/history/record.rs` with such a change.
+- Git remotes with non-ASCII host names are not recognised, because the URL parser is built without Unicode host support to keep the binary small. Such a checkout falls back to its root commit for its identity and has no clone URL.

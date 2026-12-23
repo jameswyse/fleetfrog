@@ -5,6 +5,7 @@ import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { startPostgres } from "../database/startPostgres.ts";
 import { freePort, stop } from "../e2e/environment.ts";
 
 export const repository = fileURLToPath(new URL("../../", import.meta.url));
@@ -13,8 +14,6 @@ export async function startDemoHub(options: {
   readonly signal: AbortSignal;
   readonly port?: number;
 }): Promise<{ readonly url: string; readonly log: string; readonly close: () => Promise<void> }> {
-  const port = options.port ?? (await freePort());
-  const url = `http://127.0.0.1:${port}`;
   const log = path.join(mkdtempSync(path.join(tmpdir(), "fleetfrog-demo-")), "hub.log");
   const output = createWriteStream(log);
   const environment: NodeJS.ProcessEnv = {};
@@ -25,11 +24,16 @@ export async function startDemoHub(options: {
     }
   }
 
+  const database = startPostgres();
+  const port = options.port ?? (await freePort());
+  const url = `http://127.0.0.1:${port}`;
+
   const hub = spawn(process.execPath, ["apps/hub/src/main.ts"], {
     cwd: repository,
     env: {
       ...environment,
       FLEETFROG_DEMO: "1",
+      FLEETFROG_TEST_DATABASE_URL: database.url,
       FLEETFROG_HOST: "127.0.0.1",
       FLEETFROG_DASHBOARD_PORT: String(port),
       FLEETFROG_WEB_ROOT: path.join(repository, "apps/web/dist"),
@@ -45,6 +49,7 @@ export async function startDemoHub(options: {
 
   const close = async () => {
     await stop(hub);
+    database.close();
     rmSync(log, { force: true });
     rmdirSync(path.dirname(log));
   };
@@ -78,6 +83,7 @@ export async function startDemoHub(options: {
     }
   } catch (error) {
     await stop(hub);
+    database.close();
     throw error;
   }
 }

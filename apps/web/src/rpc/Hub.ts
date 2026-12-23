@@ -1,0 +1,281 @@
+import {
+  Cause,
+  Context,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+  Data,
+  Result,
+  Schedule,
+  Schema,
+  type Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+import { RpcClientError } from "effect/rpc";
+import { Query } from "effect/ui";
+
+import { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
+import { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
+
+import {
+  describeCause,
+  unreachable,
+  type DashboardClient,
+  type DashboardError,
+} from "./dashboardClient.ts";
+import { dashboardSocket, isSchemaMismatch } from "./dashboardSocket.ts";
+import { runWrite } from "./runWrite.ts";
+import { SessionService, viewer } from "./SessionService.ts";
+
+const Failed = Schema.TaggedStruct("Failed", { message: Schema.String, retrying: Schema.Boolean });
+
+export const watchResult = <A extends Schema.Top>(value: A) =>
+  Schema.Union([Failed, Schema.TaggedStruct("Ready", { value })]);
+
+const feedFailure = (error: DashboardError, retrying: boolean) =>
+  Stream.make(Failed.make({ retrying, message: describeCause(Cause.fail(error)) }));
+
+const Snapshot = Schema.Struct({ fleet: Fleet, receivedAt: Schema.DateTimeUtc });
+
+export const HubState = Schema.Struct({
+  status: Schema.Literals(["Connecting", "Live", "Restarting", "Reconnecting", "Outdated"]),
+  snapshot: Schema.NullOr(Snapshot),
+});
+export type HubState = typeof HubState.Type;
+const initial: HubState = { status: "Connecting", snapshot: null };
+const empty: RunsSnapshot = { active: [], activeBatches: [], latest: [] };
+
+export class HubRequestFailed extends Schema.TaggedError<
+  HubRequestFailed,
+  { readonly brand: unique symbol }
+>()("HubRequestFailed", {
+  message: Schema.String,
+}) {}
+
+export class HubRequestUnconfirmed extends Schema.TaggedError<
+  HubRequestUnconfirmed,
+  { readonly brand: unique symbol }
+>()("HubRequestUnconfirmed", {}) {
+  override get message() {
+    return "The hub didn't confirm the request. It may have applied your change. Reload and check the result before you try again.";
+  }
+}
+
+export type HubRequestError = HubRequestFailed | HubRequestUnconfirmed;
+
+export class WriteRejected<const Reason> extends Data.TaggedError("WriteRejected")<{
+  readonly reason: Reason;
+}> {
+  constructor(reason: Reason) {
+    super({ reason });
+  }
+}
+
+type WriteError = DashboardError | WriteRejected<unknown>;
+
+export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
+  const error = Cause.findError(cause);
+
+  if (Result.isFailure(error)) {
+    return new HubRequestUnconfirmed();
+  }
+
+  const failure = error.success;
+
+  if (Predicate.isTagged(failure, "WriteRejected")) {
+    return failure;
+  }
+
+  return failure._tag === "RpcClientError" || failure._tag === "StorageUnavailable"
+    ? new HubRequestUnconfirmed()
+    : new HubRequestFailed({ message: describeCause(Cause.fail<DashboardError>(failure)) });
+}
+
+type Write<A, E> = (client: DashboardClient) => Effect.Effect<A, E>;
+
+export function makeHubClient(
+  current: SubscriptionRef.SubscriptionRef<DashboardClient | null>,
+  scope: Scope.Scope,
+) {
+  const connected = SubscriptionRef.get(current).pipe(
+    Effect.filterOrFail(Predicate.isNotNull, () => new HubRequestFailed({ message: unreachable })),
+  );
+
+  function run<A, E extends WriteError>(client: DashboardClient, call: Write<A, E>) {
+    return call(client).pipe(Effect.catchCause((cause) => Effect.fail(requestError(cause))));
+  }
+
+  const request = Effect.fn("Hub.request")(function* <A>(
+    call: (rpc: DashboardClient) => Effect.Effect<A, DashboardError>,
+  ) {
+    return yield* run(yield* connected, call);
+  });
+
+  const write = Effect.fn("Hub.write")(function* <A, E extends WriteError>(call: Write<A, E>) {
+    const client = yield* connected;
+
+    return yield* runWrite(scope, run(client, call));
+  });
+
+  function watch<A>(open: (rpc: DashboardClient) => Stream.Stream<A, DashboardError>) {
+    return SubscriptionRef.changes(current).pipe(
+      Stream.switchMap((rpc) => {
+        if (rpc === null) {
+          return Stream.empty;
+        }
+
+        return Stream.suspend(() => open(rpc)).pipe(
+          Stream.map((value) => ({ _tag: "Ready" as const, value })),
+          Stream.catchIf(
+            (error) =>
+              error._tag === "StorageUnavailable" ||
+              (error._tag === "RpcClientError" && error.reason._tag !== "SocketCloseError"),
+            (error) => feedFailure(error, true),
+          ),
+          Stream.repeat(Schedule.spaced("2 seconds")),
+          Stream.catch((error) =>
+            error._tag === "RpcClientError" ? Stream.empty : feedFailure(error, false),
+          ),
+          Stream.catchCauseIf(Cause.hasInterruptsOnly, () => Stream.empty),
+        );
+      }),
+    );
+  }
+
+  return { request, write, watch };
+}
+
+const goingAway = 1001;
+
+function hubShutDown(cause: Cause.Cause<unknown>) {
+  const error = Cause.findError(cause);
+
+  return (
+    Result.isSuccess(error) &&
+    error.success instanceof RpcClientError.RpcClientError &&
+    error.success.reason._tag === "SocketCloseError" &&
+    error.success.reason.code === goingAway
+  );
+}
+
+export function statusAfterDisconnect(
+  exit: Exit.Exit<unknown, unknown>,
+  previous: HubState["status"],
+): HubState["status"] {
+  if (Exit.isFailure(exit) && isSchemaMismatch(exit.cause)) {
+    return "Outdated";
+  }
+
+  return previous === "Restarting" || (Exit.isFailure(exit) && hubShutDown(exit.cause))
+    ? "Restarting"
+    : "Reconnecting";
+}
+
+const makeHub = Effect.gen(function* () {
+  const session = yield* SessionService;
+  const state = yield* SubscriptionRef.make(initial);
+  const runs = yield* SubscriptionRef.make(empty);
+  const client = yield* SubscriptionRef.make<DashboardClient | null>(null);
+
+  const connect = Effect.gen(function* () {
+    const { connected, opened } = yield* dashboardSocket;
+    yield* Deferred.await(opened).pipe(
+      Effect.andThen(SubscriptionRef.set(client, connected)),
+      Effect.forkScoped,
+    );
+    yield* Effect.raceAllFirst([
+      connected.WatchFleet().pipe(
+        fleetsFrom,
+        Stream.runForEach((fleet) =>
+          DateTime.now.pipe(
+            Effect.flatMap((receivedAt) =>
+              SubscriptionRef.update(state, (s) => ({
+                ...s,
+                status: "Live" as const,
+                snapshot: { fleet, receivedAt },
+              })),
+            ),
+          ),
+        ),
+      ),
+      connected
+        .WatchRuns()
+        .pipe(Stream.runForEach((snapshot) => SubscriptionRef.set(runs, snapshot))),
+    ]);
+  }).pipe(
+    Effect.scoped,
+    Effect.onExit((exit) =>
+      SubscriptionRef.set(client, null).pipe(
+        Effect.andThen(
+          SubscriptionRef.update(state, (s) => ({
+            ...s,
+            status: statusAfterDisconnect(exit, s.status),
+          })),
+        ),
+      ),
+    ),
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.logWarning("Hub connection lost"),
+    ),
+  );
+
+  const reconnect = Effect.gen(function* () {
+    if ((yield* SubscriptionRef.get(state)).status === "Outdated") {
+      return yield* Effect.never;
+    }
+
+    yield* session.refresh();
+
+    return yield* viewer(yield* session.current) === null ? Effect.never : connect;
+  });
+
+  yield* session.changes.pipe(
+    Stream.map(viewer),
+    Stream.changes,
+    Stream.switchMap((owner) =>
+      Stream.fromEffect(
+        Effect.gen(function* () {
+          yield* SubscriptionRef.set(state, initial);
+          yield* SubscriptionRef.set(runs, empty);
+
+          if (owner !== null) {
+            yield* connect;
+            yield* reconnect.pipe(
+              Effect.repeat(Schedule.spaced("2 seconds")),
+              Effect.delay("2 seconds"),
+            );
+          }
+        }),
+      ),
+    ),
+    Stream.runDrain,
+    Effect.forkScoped,
+  );
+
+  return {
+    ...makeHubClient(client, yield* Effect.scope),
+    fleet: SubscriptionRef.changes(state),
+    runs: SubscriptionRef.changes(runs).pipe(Stream.dropWhile((snapshot) => snapshot === empty)),
+  };
+});
+
+export class Hub extends Context.Service<Hub, Effect.Success<typeof makeHub>>()("web/Hub") {
+  static readonly layer = Layer.effect(this, makeHub);
+}
+export class LiveFleet extends Query.StreamService<LiveFleet>()("web/LiveFleet", {
+  args: {},
+  success: HubState,
+}) {
+  static readonly layer = this.toLayer(Effect.map(Hub, (hub) => () => hub.fleet));
+}
+export class LiveRuns extends Query.StreamService<LiveRuns>()("web/LiveRuns", {
+  args: {},
+  success: RunsSnapshot,
+}) {
+  static readonly layer = this.toLayer(Effect.map(Hub, (hub) => () => hub.runs));
+}

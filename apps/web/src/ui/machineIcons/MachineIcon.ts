@@ -1,0 +1,105 @@
+import { Component } from "effect/ui";
+import { Server } from "lucide";
+
+import { Icon } from "../Icon.ts";
+import { devices } from "./devices.ts";
+import { shownIcon, type ShownIcon } from "./shownIcon.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
+const LazySymbol = Component.lazy("SymbolIcon", () =>
+  import("./SymbolIcon.ts").then((module) => module.SymbolIcon),
+);
+
+export function LucideSymbol<M>(
+  h: Html.H<M>,
+  { key, name, className }: { key: string; name: string; className: string },
+) {
+  return LazySymbol(h, {
+    key,
+    props: { name, className },
+    fallback: ({ _tag }) =>
+      _tag === "Failure"
+        ? Icon(h, Server, className)
+        : h.span.class("block size-4 shrink-0 " + className),
+  });
+}
+
+function Picture<M>(h: Html.H<M>, src: string, className: string) {
+  return h.img.attrs({ src, alt: "", draggable: "false" }).class("object-contain " + className);
+}
+
+export function MachineGlyph<M>(
+  h: Html.H<M>,
+  { key, machine, className = "" }: { key: string; machine: Machine; className?: string },
+) {
+  const icon = shownIcon(machine);
+
+  switch (icon._tag) {
+    case "Device":
+      return Icon(h, devices[icon.name].glyph, className);
+    case "Symbol":
+      return LucideSymbol(h, { key, name: icon.name, className });
+    case "Logo":
+      return Picture(
+        h,
+        `/icons/logos/${icon.name}.svg`,
+        "size-4 shrink-0 rounded-[3px] bg-logo-tile p-px",
+      );
+    case "Image":
+      return Picture(h, `/machine-icons/${icon.id}`, "size-4 shrink-0 rounded-[3px]");
+
+    default: {
+      const _exhaustive: never = icon;
+
+      return _exhaustive;
+    }
+  }
+}
+
+const tile = "mx-auto grid aspect-square h-full place-items-center rounded-[24%]";
+
+export function IconArt<M>(
+  h: Html.H<M>,
+  { key, icon, className }: { key: string; icon: ShownIcon; className: string },
+) {
+  const frame = h.span
+    .attr("aria-hidden", "true")
+    .class("block aspect-5/4 shrink-0 select-none " + className);
+
+  switch (icon._tag) {
+    case "Device":
+      return frame.children(Picture(h, `/icons/devices/${icon.name}.svg`, "size-full"));
+    case "Symbol":
+      return frame.children(
+        h.span
+          .class(tile + " bg-accent-soft text-accent-text")
+          .children(LucideSymbol(h, { key, name: icon.name, className: "size-[58%]" })),
+      );
+    case "Logo":
+      return frame.children(
+        h.span
+          .class(tile + " border border-line bg-logo-tile")
+          .children(Picture(h, `/icons/logos/${icon.name}.svg`, "size-[70%]")),
+      );
+    case "Image":
+      return frame.children(
+        Picture(h, `/machine-icons/${icon.id}`, "mx-auto aspect-square h-full rounded-[18%]"),
+      );
+
+    default: {
+      const _exhaustive: never = icon;
+
+      return _exhaustive;
+    }
+  }
+}
+
+export function MachineArt<M>(
+  h: Html.H<M>,
+  { key, machine, className }: { key: string; machine: Machine; className: string },
+) {
+  return IconArt(h, { key, icon: shownIcon(machine), className });
+}

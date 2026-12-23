@@ -1,72 +1,127 @@
-import { Context, Duration, Effect, Layer, PubSub, Stream, SubscriptionRef } from "effect";
+import {
+  Cache,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Queue,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+
+import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { fleetChanges } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
-import { IntegrationsStore } from "../settings/integrationsStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import { T3CodeReleaseFeed } from "../t3Code/t3CodeReleaseFeed.ts";
-import { T3CodeUpdates } from "../t3Code/t3CodeUpdates.ts";
-import { buildFleet } from "./buildFleet.ts";
 import { CheckoutStore } from "./checkoutStore.ts";
+import { fleetMachine } from "./fleetMachine.ts";
 
+import type { FleetParts } from "@fleetfrog/protocol/domain/buildFleet";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { FleetChange } from "@fleetfrog/protocol/domain/fleetChange";
 
-const settleTime = Duration.millis(150);
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
-    readonly current: Effect.Effect<Fleet>;
-    readonly watch: Stream.Stream<Fleet>;
+    readonly current: Effect.Effect<Fleet, StorageError>;
+    readonly watch: Stream.Stream<Fleet, StorageError>;
+    readonly changes: Stream.Stream<FleetChange, StorageError>;
   }
 >()("fleetfrog/FleetFeed") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const machines = yield* MachineStore;
+      const groups = yield* MachineGroupStore;
       const checkouts = yield* CheckoutStore;
       const sessions = yield* AgentSessions;
       const agentUpdates = yield* AgentUpdates;
-      const t3CodeUpdates = yield* T3CodeUpdates;
-      const t3CodeReleaseFeed = yield* T3CodeReleaseFeed;
       const polling = yield* PollingStore;
-      const integrations = yield* IntegrationsStore;
       const cleanup = yield* CleanupStore;
-      const invalidations = yield* PubSub.sliding<void>(1);
 
-      const current = Effect.all({
-        machines: machines.all,
-        checkouts: checkouts.all,
-        online: SubscriptionRef.get(sessions.online),
-        hubVersion: Effect.succeed(agentUpdates.targetVersion),
-        updates: SubscriptionRef.get(agentUpdates.updates),
-        t3CodeUpdates: SubscriptionRef.get(t3CodeUpdates.updates),
-        t3CodeReleases: SubscriptionRef.get(t3CodeReleaseFeed.releases),
-        polling: SubscriptionRef.get(polling.settings),
-        integrations: SubscriptionRef.get(integrations.settings),
-        cleanup: SubscriptionRef.get(cleanup.settings),
-      }).pipe(Effect.map(buildFleet));
+      const read = Effect.gen(function* () {
+        const { records, online, updates, ...settings } = yield* Effect.all({
+          records: machines.all,
+          online: sessions.online,
+          updates: SubscriptionRef.get(agentUpdates.updates),
+          groups: groups.all,
+          polling: SubscriptionRef.get(polling.settings),
+          cleanup: SubscriptionRef.get(cleanup.settings),
+        });
+
+        const known = yield* Effect.forEach(
+          records,
+          Effect.fnUntraced(function* (record) {
+            const { id } = record;
+            const machine = fleetMachine(record, online.get(id), updates.get(id) ?? null);
+
+            return [id, { machine, checkouts: yield* checkouts.onMachine(id) }] as const;
+          }),
+          { concurrency: 4 },
+        );
+
+        const parts: FleetParts = {
+          ...settings,
+          hubVersion: agentUpdates.targetVersion,
+          machines: new Map(known),
+        };
+
+        return { parts, fleet: yield* Effect.cached(Effect.sync(() => buildFleet(parts))) };
+      });
+
+      const cache = yield* Cache.makeWith(() => read, {
+        capacity: 1,
+        timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
+      });
+
+      const latest = Cache.get(cache, undefined);
+      const invalidations = yield* Queue.sliding<void>(1);
+      const revision = yield* SubscriptionRef.make(0);
+
+      const invalidate = Cache.invalidate(cache, undefined).pipe(
+        Effect.andThen(Queue.offer(invalidations, undefined)),
+        Effect.asVoid,
+      );
+
+      yield* Stream.fromQueue(invalidations).pipe(
+        Stream.throttle({ cost: () => 1, units: 1, duration: "150 millis", strategy: "shape" }),
+        Stream.runForEach(() => SubscriptionRef.update(revision, (n) => n + 1)),
+        Effect.forkScoped,
+      );
+
+      yield* Stream.mergeAll(
+        [
+          sessions.changes.pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Stream.runForEach(() => invalidate),
+        Effect.forkScoped,
+      );
+
+      const states = SubscriptionRef.changes(revision).pipe(
+        Stream.mapEffect(() => latest),
+        Stream.changesWith((previous, next) => previous === next),
+      );
 
       return {
-        invalidate: PubSub.publish(invalidations, undefined).pipe(Effect.asVoid),
-        current,
-        watch: Stream.mergeAll(
-          [
-            Stream.fromPubSub(invalidations),
-            SubscriptionRef.changes(sessions.online).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(t3CodeUpdates.updates).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(t3CodeReleaseFeed.releases).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(integrations.settings).pipe(Stream.as(undefined)),
-            SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
-          ],
-          { concurrency: "unbounded" },
-        ).pipe(
-          Stream.debounce(settleTime),
-          Stream.mapEffect(() => current),
+        invalidate,
+        current: Effect.flatMap(latest, ({ fleet }) => fleet),
+        watch: Stream.mapEffect(states, ({ fleet }) => fleet),
+        changes: states.pipe(
+          Stream.map(({ parts }) => parts),
+          fleetChanges,
         ),
       };
     }),

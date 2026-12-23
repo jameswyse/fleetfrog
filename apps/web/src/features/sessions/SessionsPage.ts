@@ -1,0 +1,109 @@
+import { Schema } from "effect";
+import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { AppRoute } from "#/app/routes.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
+
+import { describeFailure, failureOf } from "./sessionFailure.ts";
+import { SessionsPatch } from "./sessionFilterMenu.ts";
+import { noText } from "./sessionList.ts";
+import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
+import { SessionReader } from "./SessionReader.ts";
+import { SessionsOverview, SessionsRoute } from "./SessionsOverview.ts";
+
+export const SessionsPageRoute = AppRoute.subset(["Sessions", "Session"]);
+type SessionsPageRoute = typeof SessionsPageRoute.Type;
+
+const Model = Schema.Struct({ overview: SessionsRoute, text: SearchText });
+
+const Message = UiSchema.TaggedEnum({
+  LeftOverview: { overview: SessionsRoute },
+  Searched: { text: SearchText },
+  Narrowed: { search: SessionsPatch },
+});
+
+function overviewRoute({ overview }: { overview: SessionsRoute }, route: SessionsPageRoute) {
+  return route._tag === "Sessions" ? route : overview;
+}
+
+export const SessionsPage = Html.component({
+  name: "SessionsPage",
+  props: Schema.Struct({ route: SessionsPageRoute, owner: Schema.String }),
+  model: Model,
+  message: Message,
+  queries: { purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) } },
+  children: ({ model, props: { route, owner }, queries }) => ({
+    overview: Component.child(SessionsOverview, {
+      props: {
+        owner,
+        route: overviewRoute(model, route),
+        shown: route._tag === "Sessions",
+        text: model.text,
+        purges: loadedValue(queries.purges),
+        project: null,
+      },
+      onEmit: (event) => event,
+    }),
+  }),
+})
+  .make({
+    init: ({ props }) => ({
+      overview: overviewRoute({ overview: AppRoute.Sessions() }, props.route),
+      text: noText,
+    }),
+    onPropsChange: ({ route }, previous) =>
+      route._tag !== "Sessions" && previous.route._tag === "Sessions"
+        ? Message.LeftOverview({ overview: previous.route })
+        : undefined,
+    update: {
+      LeftOverview: ($, { overview }) => $.evolve({ overview }),
+      Searched: ($, { text }) => $.evolve({ text }),
+      Narrowed: ($, { search }) =>
+        $.props.route._tag === "Sessions"
+          ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
+          : $.model,
+    },
+    view: (h, { overview, text }) => {
+      const { route, owner } = h.props;
+      const { purges } = h.queries;
+      const count = loadedValue(purges);
+
+      const failure = count === null ? failureOf(purges) : undefined;
+
+      const page = h.div.class("flex flex-1 flex-col");
+
+      const heading = h.h1
+        .attrs({ tabindex: "-1", autofocus: "" })
+        .class("sr-only")
+        .children("Sessions");
+
+      if (failure !== undefined) {
+        return page.children(
+          h.p
+            .key("failure")
+            .attr("role", "alert")
+            .class("px-4 pt-4 text-sm text-danger sm:px-8")
+            .children(describeFailure(failure, "load sessions")),
+          heading,
+        );
+      }
+
+      if (route._tag === "Sessions") {
+        return page.children(heading, h.children.overview());
+      }
+
+      const listed =
+        route.search.project === undefined
+          ? { overview, text: isSearchable(text) ? text : noText }
+          : { overview: AppRoute.Sessions(), text: noText };
+
+      return page.children(
+        SessionReader(h, {
+          key: route.params.session,
+          props: { owner, purges: count, route, ...listed },
+        }),
+      );
+    },
+  })
+  .pipe(Component.provide(Purges.layer));

@@ -1,0 +1,55 @@
+import { Effect, Layer, Redacted, Schema } from "effect";
+import { Html } from "effect/ui/html";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { EventText } from "./EventText.ts";
+import { longReply, pumpSession, testSessionHub } from "./testSessions.ts";
+
+const Reply = Html.component({
+  name: "TestLongReply",
+  props: Schema.Struct({ offset: Schema.Int }),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) =>
+    EventText(h, {
+      owner: "tester",
+      purges: 0,
+      session: pumpSession,
+      text: Redacted.make(""),
+      target: { ordinal: longReply.ordinal, offset: h.props.offset },
+      ordinal: longReply.ordinal,
+      label: "Reply",
+      kind: "assistant",
+    }),
+});
+
+const listItem = HtmlLocator.role("listitem");
+const heading = HtmlLocator.role("heading", { name: "Fitting the pump" });
+
+test(
+  "a long reply opened in the middle is plain until it's shown from the start",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* testSessionHub;
+      const context = yield* Layer.build(hub.layer);
+      const play = yield* HtmlPlay.make(Reply, { offset: 9_000 }).pipe(Effect.provide(context));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("- Tighten the clamp.")).toExist();
+      assert.equal(play.root.all(listItem).length, 0);
+
+      const { release } = yield* hub.hold("Event");
+      yield* play.click(HtmlLocator.role("button", { name: "Show from the start" }));
+      assert.equal(play.root.all(listItem).length, 0);
+      yield* release;
+      yield* play.expect(heading).toExist();
+      assert(play.root.all(listItem).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

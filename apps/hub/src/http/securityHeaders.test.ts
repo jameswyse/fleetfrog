@@ -43,7 +43,7 @@ const served = Effect.gen(function* () {
         nodeServer(createServer(), {
           port: 0,
           shutdownGrace: Duration.zero,
-          maximumMessageBytes: 1024,
+          websocket: { maxPayload: 1024 },
         }),
       ),
     ),
@@ -69,7 +69,7 @@ describe("securityHeaders", () => {
         assert.contains(policy, "frame-ancestors 'none'");
         assert.equal(response.headers.get("x-frame-options"), "DENY");
         assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-        assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+        assert.equal(response.headers.get("referrer-policy"), "same-origin");
       }).pipe(Effect.scoped),
     ),
   );
@@ -95,14 +95,14 @@ describe("bodyLimit", () => {
       Effect.gen(function* () {
         const origin = yield* served;
 
-        const post = (body: string) =>
-          Effect.tryPromise(() => fetch(`${origin}/echo`, { method: "POST", body }));
+        const post = (body: string) => fetch(`${origin}/echo`, { method: "POST", body });
+        const small = yield* Effect.promise(() => post("x".repeat(16)));
 
-        const small = yield* post("x".repeat(16));
-
-        const refused = yield* post("x".repeat(17)).pipe(
-          Effect.map((response) => response.status === 413),
-          Effect.orElseSucceed(() => true),
+        const refused = yield* Effect.promise(() =>
+          post("x".repeat(17)).then(
+            ({ status }) => status === 413,
+            () => true,
+          ),
         );
 
         assert.equal(yield* Effect.promise(() => small.text()), "x".repeat(16));
@@ -116,7 +116,7 @@ describe("inlineScriptHashes", () => {
   test("hashes each inline script and skips ones loaded from a file", () => {
     const html = `<script></script><script type="module" src="/a.js"></script><script>
   x()
-</script>`;
+</script >`;
 
     assert.deepEqual(inlineScriptHashes(html), [
       scriptHash,

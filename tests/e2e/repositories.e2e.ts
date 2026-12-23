@@ -1,0 +1,175 @@
+import { readFileSync, existsSync } from "node:fs";
+import path from "node:path";
+
+import { test } from "@e2e-dev/web";
+import { expect } from "e2e";
+
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
+import { cleanupEntry, selectedWorkingTree, switchBranch } from "./testFleet.ts";
+
+const fixtures = fixturePaths(fleetDirectory());
+
+test("[deterministic] search and changes filters show the matching repositories", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/repos");
+  const table = screen.getByRole("table");
+
+  await expect(table).toContainText("clean-project");
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
+  await screen.getByRole("searchbox", { name: "Search repositories" }).fill("dirty-project");
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Clear the search" }).click();
+  await screen.getByRole("radio", { name: /Has changes/ }).press("Space");
+  await expect(screen.getByRole("radio", { name: /Has changes/ })).toBeChecked();
+  await expect(table.getByRole("row", { name: /dirty-project/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /^archive-project / })).toBeVisible();
+  await expect(table.getByRole("row", { name: /clean-project/ })).toHaveCount(0);
+  await expect(table.getByRole("row", { name: /pull-project/ })).toHaveCount(0);
+});
+
+test("[deterministic] switch a clean checkout through the dashboard", async ({ app, screen }) => {
+  await app.open("/repos");
+  await screen
+    .getByRole("row", { name: /clean-project/ })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await switchBranch(screen, "feature/e2e");
+  await expect(selectedWorkingTree(screen, "feature/e2e")).toBeVisible();
+  await expect.poll(() => git(fixtures.clean, "branch", "--show-current")).toBe("feature/e2e");
+  await expect.poll(() => workingTreeChanges(fixtures.clean)).toBe("");
+});
+
+test("[deterministic] switching a dirty checkout preserves the changes in a stash", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/repos");
+  await screen
+    .getByRole("row", { name: /dirty-switch-project/ })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await switchBranch(screen, "feature/e2e");
+  const dialog = screen.getByRole("dialog", { name: "Switch to feature/e2e?" });
+
+  await expect(dialog.getByRole("radio", { name: /Stash them/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "Stash and switch" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(selectedWorkingTree(screen, "feature/e2e")).toBeVisible();
+  await expect
+    .poll(() => git(fixtures.dirtySwitch, "branch", "--show-current"))
+    .toBe("feature/e2e");
+  await expect
+    .poll(() => git(fixtures.dirtySwitch, "show", "stash@{0}:README.md"))
+    .toBe("Uncommitted fixture changes");
+  await expect.poll(() => workingTreeChanges(fixtures.dirtySwitch)).toBe("");
+});
+
+test("[deterministic] switching can discard the changes into the trash instead", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/repos");
+  await screen
+    .getByRole("row", { name: /discard-switch-project/ })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await switchBranch(screen, "feature/e2e");
+  const dialog = screen.getByRole("dialog", { name: "Switch to feature/e2e?" });
+
+  await dialog.getByRole("radio", { name: /Discard them/ }).check();
+  await expect(dialog).toContainText("go to the Trash");
+  await dialog.getByRole("button", { name: "Discard and switch" }).click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() => git(fixtures.discardSwitch, "branch", "--show-current"))
+    .toBe("feature/e2e");
+  await expect.poll(() => git(fixtures.discardSwitch, "stash", "list")).toBe("");
+  await expect.poll(() => workingTreeChanges(fixtures.discardSwitch)).toBe("");
+  await expect
+    .poll(() =>
+      git(fixtures.discardSwitch, "for-each-ref", "--format=%(refname)", "refs/fleetfrog/stashes"),
+    )
+    .toMatch(/^refs\/fleetfrog\/stashes\//);
+});
+
+test("[deterministic] pull fast-forwards from a local bare remote", async ({ app, screen }) => {
+  await app.open("/repos");
+  await screen
+    .getByRole("row", { name: /pull-project/ })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await screen
+    .getByRole("region", { name: "Actions", exact: true })
+    .getByRole("button", { name: "Pull", exact: true })
+    .click();
+  await expect(screen.getByRole("status").filter({ hasText: "Pull:" })).toContainText(
+    "Pulled 1 commit",
+  );
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.pull, "README.md"), "utf8"))
+    .toBe("Pulled from the local remote\n");
+  await expect
+    .poll(() => git(fixtures.pull, "rev-parse", "HEAD"))
+    .toBe(git(fixtures.pull, "rev-parse", "origin/main"));
+});
+
+test("[deterministic] archive and unarchive preserve files and repair linked worktrees", async ({
+  app,
+  screen,
+}) => {
+  await app.open("/repos");
+  await screen
+    .getByRole("row", { name: /^archive-project / })
+    .getByRole("button", { name: /main/ })
+    .click();
+  await screen.getByRole("button", { name: "More actions for this checkout" }).click();
+  await screen.getByRole("button", { name: "Archive…", exact: true }).click();
+  const dialog = screen.getByRole("dialog", { name: "Archive archive-project on E2E machine?" });
+
+  await expect(dialog).toContainText("1 linked worktree");
+  await dialog.getByRole("button", { name: "Archive", exact: true }).click();
+  await app.open("/repos");
+  await expect(screen.getByRole("table")).toBeVisible();
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
+  await screen.getByRole("link", { name: /^Archived/ }).click();
+  const entry = cleanupEntry(screen, "archive-project");
+
+  await expect(entry).toBeVisible();
+  const archived = path.join(fixtures.archive, "archive-project");
+  const archivedWorktree = path.join(fixtures.archive, "archive-worktree");
+
+  await expect.poll(() => existsSync(fixtures.archiveProject)).toBe(false);
+  await expect
+    .poll(() => readFileSync(path.join(archived, "notes.txt"), "utf8"))
+    .toBe("Keep these untracked notes\n");
+  await expect
+    .poll(() => readFileSync(path.join(archived, "ignored.txt"), "utf8"))
+    .toBe("Keep this ignored file\n");
+  await expect.poll(() => git(archivedWorktree, "branch", "--show-current")).toBe("feature/e2e");
+  await expect
+    .poll(() => git(archived, "worktree", "list", "--porcelain"))
+    .toContain(archivedWorktree);
+
+  await entry.getByRole("button", { name: "Unarchive", exact: true }).click();
+  await expect(entry).toBeHidden();
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.archiveProject, "notes.txt"), "utf8"))
+    .toBe("Keep these untracked notes\n");
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.worktree, "worktree-notes.txt"), "utf8"))
+    .toBe("Keep worktree notes\n");
+  await expect.poll(() => git(fixtures.worktree, "branch", "--show-current")).toBe("feature/e2e");
+  await expect
+    .poll(() => git(fixtures.archiveProject, "worktree", "list", "--porcelain"))
+    .toContain(fixtures.worktree);
+  await expect
+    .poll(() => existsSync(path.join(fixtures.archiveProject, ".git/fleetfrog-archive.json")))
+    .toBe(false);
+
+  await app.open("/repos");
+  await expect(screen.getByRole("row", { name: /^archive-project / })).toBeVisible();
+});

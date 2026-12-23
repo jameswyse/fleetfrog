@@ -4,29 +4,42 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./testInstallation": "./src/client/testInstallation.ts",
+    "./testHistory": "./src/history/testHistory.ts"
+  },
   "scripts": {
     "build": "tsdown",
-    "dev": "FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=../../data node --watch src/main.ts",
+    "dev": "FLEETFROG_HOST=${FLEETFROG_HOST:-127.0.0.1} FLEETFROG_DATA_DIR=${FLEETFROG_DATA_DIR:-../../data/v1} node --watch src/main.ts",
     "format": "oxfmt .",
     "format:check": "oxfmt --list-different .",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "start": "node dist/main.mjs",
-    "test:unit": "ubq",
+    "test:unit": "node ../../tools/database/withPostgres.ts ubq",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@alchemy.run/domain": "2.0.0-beta.88",
+    "@alchemy.run/effect-cluster": "2.0.0-beta.88",
     "@effect/platform-node": "catalog:",
-    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/sql-pg": "catalog:",
+    "alchemy": "2.0.0-beta.88",
     "effect": "catalog:",
     "openid-client": "catalog:"
   },
   "devDependencies": {
+    "@fleetfrog/client-tools": "workspace:*",
+    "@fleetfrog/domain": "workspace:*",
     "@fleetfrog/protocol": "workspace:*",
     "@fleetfrog/testing": "workspace:*",
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "ubqtest": "catalog:"
+  },
+  "ubq": {
+    "timeout": 15000
   }
 }

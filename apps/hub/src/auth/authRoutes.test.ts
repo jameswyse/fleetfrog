@@ -1,0 +1,608 @@
+import { randomUUID } from "node:crypto";
+import { createServer, request } from "node:http";
+import path from "node:path";
+
+import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
+import { DateTime, Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option } from "effect";
+import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { assert, test } from "ubqtest";
+
+import { Email } from "@fleetfrog/protocol/domain/user";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
+
+import { startIdentityProvider } from "../../../../tools/e2e/oidc.ts";
+import { installation } from "../client/testInstallation.ts";
+import { listenOnServeSocket } from "../http/serveSocket.ts";
+import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
+import { PreferencesStore } from "../settings/preferencesStore.ts";
+import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
+import { testHubConfig } from "../testHubConfig.ts";
+import { AuthRoutes } from "./authRoutes.ts";
+import { AuthSettingsStore } from "./authSettingsStore.ts";
+import { DashboardSessions } from "./dashboardSessions.ts";
+import { LoginThrottle } from "./loginThrottle.ts";
+import { OidcSignIn } from "./oidcSignIn.ts";
+import { hashPassword, PasswordCost } from "./passwords.ts";
+import { ProviderIconStore } from "./providerIconStore.ts";
+import { UserStore } from "./userStore.ts";
+
+const services = Layer.mergeAll(
+  DashboardSessions.layer,
+  LoginThrottle.layer,
+  OidcSignIn.layer,
+  ProviderIconStore.layer,
+  PreferencesStore.layer,
+  RepositoryLayoutStore.layer,
+).pipe(
+  Layer.provideMerge(UserStore.layer),
+  Layer.provideMerge(AuthSettingsStore.layer),
+  Layer.provideMerge(configuredStore),
+  Layer.provideMerge(Layer.merge(TestDatabase, testHubConfig())),
+);
+
+function post(route: string, body: unknown, cookie = "") {
+  return Effect.provideService(
+    HttpServerRequest.HttpServerRequest,
+    HttpServerRequest.fromWeb(
+      new Request("http://hub/auth/" + route, {
+        method: "POST",
+        headers: {
+          cookie,
+          "content-type": "application/json",
+          host: "127.0.0.1:7420",
+          "x-forwarded-proto": "https",
+        },
+        body: JSON.stringify(body),
+      }),
+    ),
+  );
+}
+
+const returnFromProvider = Effect.fnUntraced(function* (
+  redirect: HttpServerResponse.HttpServerResponse,
+) {
+  const { headers } = HttpServerResponse.toWeb(redirect);
+  const url = headers.get("location");
+  const state = headers.get("set-cookie")?.split(";")[0];
+  assert(url && state);
+
+  const callback = yield* Effect.promise(async () =>
+    (await fetch(url, { redirect: "manual" })).headers.get("location"),
+  );
+
+  assert(callback);
+  assert(callback.startsWith("https://127.0.0.1:7420/auth/oidc/callback?"));
+
+  return (cookie?: string) =>
+    Effect.provideService(
+      HttpServerRequest.HttpServerRequest,
+      HttpServerRequest.fromWeb(
+        new Request(callback, { headers: { cookie: cookie ? `${cookie}; ${state}` : state } }),
+      ),
+    );
+});
+
+test(
+  "keeps sign-in enabled when revoking sessions fails",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const sql = yield* SqlClient.SqlClient;
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+
+      const user = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: randomUUID(),
+      });
+
+      yield* auth.update((current) => ({ ...current, passwords: true, provider: true }));
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(user.id));
+      yield* sessions.start(user.id);
+
+      const disable = () => handler.pipe(post("methods", { _tag: "DisableProvider" }, cookie));
+
+      yield* sql`create function reject_delete() returns trigger language plpgsql as $$ begin raise exception 'unavailable'; end $$`;
+      yield* sql`create trigger reject_delete before delete on dashboard_sessions for each statement execute function reject_delete()`;
+      assert.equal((yield* disable()).status, 503);
+      assert((yield* auth.methods).provider);
+      yield* sql`drop trigger reject_delete on dashboard_sessions`;
+      assert.equal((yield* disable()).status, 200);
+      assert.equal((yield* auth.methods).provider, false);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "refuses a password verified while an administrator was replacing it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const password = randomUUID();
+      const email = Email.make("test@example.com");
+
+      const account = yield* users.create({
+        email,
+        displayName: "Test",
+        role: "admin",
+        passwordHash: yield* hashPassword(password),
+      });
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+
+      const [, response] = yield* overlapWrites(
+        users.setPasswordHash({
+          userId: account.id,
+          passwordHash: yield* hashPassword(randomUUID()),
+        }),
+        handler.pipe(post("login", { email, password })),
+      );
+
+      assert.equal(response.status, 401);
+    }).pipe(
+      Effect.provide(services),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "password setup explains when an existing account cannot be promoted by the hub",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+
+      const owner = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      const account = yield* users.create({
+        email: Email.make("test@example.com"),
+        displayName: "Test",
+        role: "user",
+        passwordHash: null,
+      });
+
+      yield* auth.update((current) => ({
+        ...current,
+        provider: true,
+        oidc: {
+          providerName: "SSO",
+          issuerUrl: "https://issuer.example.test",
+          clientId: "dashboard",
+          clientSecret: "secret",
+          adminGroup: "operators",
+          requiredGroup: null,
+        },
+      }));
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(owner.id));
+
+      const response = yield* handler.pipe(
+        post(
+          "methods",
+          {
+            _tag: "EnablePasswords",
+            email: account.email,
+            displayName: account.displayName,
+            password: randomUUID(),
+          },
+          cookie,
+        ),
+      );
+
+      assert.equal(response.status, 409);
+      const message = yield* Effect.promise(() => HttpServerResponse.toWeb(response).text());
+      assert(message.includes("admin group"));
+      assert.equal((yield* auth.methods).passwords, false);
+      assert.equal((yield* users.find(account.id)).role, "user");
+    }).pipe(
+      Effect.provide(services),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "enabling passwords for another account revokes its sessions and keeps the administrator signed in",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+
+      const owner = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      const account = yield* users.create({
+        email: Email.make("test@example.com"),
+        displayName: "Test",
+        role: "user",
+        passwordHash: null,
+      });
+
+      yield* auth.update((current) => ({ ...current, provider: true }));
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(owner.id));
+      const other = "fleetfrog_session=" + (yield* sessions.start(account.id));
+
+      const sql = yield* SqlClient.SqlClient;
+      const previous = sessions.viewer(Headers.fromInput({ cookie: other })).pipe(Effect.option);
+
+      const [response, duringPromotion] = yield* overlapWrites(
+        sql`lock table users in access exclusive mode`.pipe(
+          Effect.andThen(handler),
+          post(
+            "methods",
+            {
+              _tag: "EnablePasswords",
+              email: account.email,
+              displayName: account.displayName,
+              password: randomUUID(),
+            },
+            cookie,
+          ),
+        ),
+        previous,
+      );
+
+      assert.equal(response.status, 200);
+      assert(
+        Option.isNone(duringPromotion) ||
+          (duringPromotion.value._tag === "SignedIn" && duringPromotion.value.role === "user"),
+      );
+      assert.equal((yield* sessions.viewer(Headers.fromInput({ cookie })))._tag, "SignedIn");
+      assert(Option.isNone(yield* previous));
+    }).pipe(
+      Effect.provide(services),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "signing out disconnects the session's other tabs when the request is abandoned",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const sql = yield* SqlClient.SqlClient;
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+
+      const owner = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      yield* auth.update((current) => ({ ...current, provider: true }));
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(owner.id));
+      const viewer = sessions.viewer(Headers.fromInput({ cookie }));
+
+      const otherTab = yield* sessions
+        .connect(yield* viewer, Effect.never)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+
+      const locked = yield* Deferred.make<void>();
+
+      const signOut = yield* Deferred.await(locked).pipe(
+        Effect.andThen(handler),
+        post("logout", {}, cookie),
+        Effect.forkScoped,
+      );
+
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`select 1 from dashboard_sessions for update`;
+          yield* Deferred.succeed(locked, undefined);
+          yield* sql`select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`.pipe(
+            Effect.repeat({ until: (locks) => locks.length > 0 }),
+          );
+          signOut.interruptUnsafe();
+        }),
+      );
+
+      yield* Fiber.await(signOut);
+      assert(Option.isNone(yield* Effect.option(viewer)));
+      yield* Fiber.join(otherTab);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "an open tab disconnects when its session expires, and stays connected while the session is extended",
+  testEffect(() => {
+    const signInAndWait = Effect.gen(function* () {
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+
+      const owner = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      yield* auth.update((current) => ({ ...current, provider: true }));
+      const signedInAt = yield* DateTime.now;
+
+      const daysSinceSignIn = DateTime.now.pipe(
+        Effect.map((now) => Duration.toDays(DateTime.distance(signedInAt, now))),
+      );
+
+      const openTab = Effect.gen(function* () {
+        const cookie = "fleetfrog_session=" + (yield* sessions.start(owner.id));
+        const viewer = yield* sessions.viewer(Headers.fromInput({ cookie }));
+        assert(viewer._tag === "SignedIn");
+
+        const closedAfter = yield* sessions
+          .connect(viewer, Effect.never)
+          .pipe(Effect.andThen(daysSinceSignIn), Effect.forkScoped);
+
+        return { extend: sessions.extend(viewer.sessionHash), closedAfter };
+      });
+
+      const untilWaiting = (tabs: number) =>
+        TestClock.testClockWith((clock) =>
+          Effect.sync(() => clock.stateUnsafe().sleeps.length),
+        ).pipe(Effect.repeat({ until: (waiting) => waiting === tabs }));
+
+      const idle = yield* openTab;
+      const extended = yield* openTab;
+      yield* untilWaiting(2);
+
+      yield* TestClock.adjust("20 days");
+      yield* extended.extend;
+      yield* TestClock.adjust("10 days");
+      assert.equal(yield* Fiber.join(idle.closedAfter), 30);
+
+      yield* untilWaiting(1);
+      yield* TestClock.adjust("20 days");
+      assert.equal(yield* Fiber.join(extended.closedAfter), 50);
+    });
+
+    return TestClock.withLive(Layer.build(services)).pipe(
+      Effect.flatMap((context) => Effect.provideContext(signInAndWait, context)),
+    );
+  }),
+);
+
+test(
+  "activating a provider with passwords on requires the same admin session and account",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const provider = yield* Effect.acquireRelease(
+        Effect.promise(() => startIdentityProvider("provider@e2e.example.test")),
+        (site) => Effect.promise(site.close),
+      );
+
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+
+      const account = yield* users.create({
+        email: Email.make("provider@e2e.example.test"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: randomUUID(),
+      });
+
+      const other = yield* users.create({
+        email: Email.make("other@example.test"),
+        displayName: "Other",
+        role: "admin",
+        passwordHash: randomUUID(),
+      });
+
+      yield* auth.update((current) => ({
+        ...current,
+        passwords: true,
+        oidc: {
+          providerName: "SSO",
+          issuerUrl: provider.issuer,
+          clientId: "fleetfrog-e2e",
+          clientSecret: provider.clientSecret,
+          adminGroup: "fleetfrog-users",
+          requiredGroup: null,
+        },
+      }));
+      const owner = "fleetfrog_session=" + (yield* sessions.start(account.id));
+      const another = "fleetfrog_session=" + (yield* sessions.start(other.id));
+
+      const secondSession = "fleetfrog_session=" + (yield* sessions.start(account.id));
+
+      const begin = (start: string) =>
+        handler.pipe(
+          post("oidc/activate", {}, start),
+          Effect.flatMap(returnFromProvider),
+          Effect.map(
+            (returnAs) => (finish: string) =>
+              handler.pipe(
+                returnAs(finish),
+                Effect.map((result) => result.headers.location),
+              ),
+          ),
+        );
+
+      const activate = (start: string, finish: string) =>
+        begin(start).pipe(Effect.flatMap((complete) => complete(finish)));
+
+      const changed = yield* begin(owner);
+      yield* auth.update((current) => ({
+        ...current,
+        oidc: current.oidc && { ...current.oidc, providerName: "Renamed" },
+      }));
+      const expired = "/settings/authentication?failure=Expired";
+      assert.equal(yield* changed(owner), expired);
+      assert.equal(yield* activate(owner, secondSession), expired);
+      assert.equal(yield* activate(another, owner), expired);
+      assert.equal(
+        yield* activate(another, another),
+        "/settings/authentication?failure=WrongAdminAccount",
+      );
+      assert.equal((yield* auth.methods).provider, false);
+      assert.equal((yield* users.find(account.id)).oidc, null);
+      assert.equal(yield* activate(owner, owner), "/settings/authentication");
+      assert.equal((yield* auth.methods).provider, true);
+      assert.equal((yield* users.find(account.id)).oidc?.issuer, provider.issuer);
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "only members of the required group can sign in through the provider",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const email = Email.make("member@e2e.example.test");
+
+      const provider = yield* Effect.acquireRelease(
+        Effect.promise(() => startIdentityProvider(email)),
+        (site) => Effect.promise(site.close),
+      );
+
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+
+      const signIn = Effect.fnUntraced(function* (requiredGroup: string) {
+        yield* auth.update((current) => ({
+          ...current,
+          provider: true,
+          oidc: {
+            providerName: "SSO",
+            issuerUrl: provider.issuer,
+            clientId: "fleetfrog-e2e",
+            clientSecret: provider.clientSecret,
+            adminGroup: null,
+            requiredGroup,
+          },
+        }));
+
+        const returned = yield* handler.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request("http://hub/auth/oidc/start", {
+                headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
+              }),
+            ),
+          ),
+          Effect.flatMap(returnFromProvider),
+        );
+
+        return HttpServerResponse.toWeb(yield* handler.pipe(returned()));
+      });
+
+      const refused = yield* signIn("operators");
+      assert.match(refused.headers.get("location"), /failure=NotInRequiredGroup/);
+      assert(!refused.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
+      assert(Option.isNone(yield* users.findByEmail(email)));
+
+      const accepted = yield* signIn("fleetfrog-users");
+      assert(accepted.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
+      assert(Option.isSome(yield* users.findByEmail(email)));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a Tailscale identity signs in only while Tailscale sign-in is on",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const folder = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
+      const socketPath = path.join(folder, "dashboard.sock");
+      const server = createServer();
+      const auth = yield* AuthSettingsStore;
+
+      yield* Layer.build(
+        Layer.effectDiscard(listenOnServeSocket(server, socketPath)).pipe(
+          Layer.provideMerge(HttpRouter.serve(AuthRoutes, { disableLogger: true })),
+          Layer.provideMerge(NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" })),
+        ),
+      );
+
+      const signIn = Effect.callback<{ status: number | undefined; signedIn: boolean }>(
+        (resume) => {
+          request(
+            {
+              socketPath,
+              path: "/auth/tailscale",
+              method: "POST",
+              headers: { "tailscale-user-login": "ada@example.com", "tailscale-user-name": "Ada" },
+            },
+            (response) => {
+              response.resume();
+              resume(
+                Effect.succeed({
+                  status: response.statusCode,
+                  signedIn: response.headers["set-cookie"] !== undefined,
+                }),
+              );
+            },
+          ).end();
+        },
+      );
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      assert.deepEqual(yield* signIn, { status: 409, signedIn: false });
+
+      yield* auth.update((current) => ({ ...current, tailscale: true }));
+      assert.deepEqual(yield* signIn, { status: 200, signedIn: true });
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
+  ),
+);
+
+test(
+  "a new password ends the account's other sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, sessions, signIn, users } = yield* installation;
+      const admin = yield* signIn("admin");
+      const member = yield* signIn("member", "user");
+
+      const isSignedIn = (cookie: string) =>
+        sessions.optionalViewer(Headers.fromInput({ cookie })).pipe(Effect.map(Option.isSome));
+
+      const { id: userId } = Option.getOrThrow(
+        yield* users.findByEmail(Email.make("member@example.test")),
+      );
+
+      const [reset, chosen] = [randomUUID(), randomUUID()];
+
+      yield* dashboard.SetUserPassword({ userId, password: reset }, { headers: { cookie: admin } });
+      assert.equal(yield* isSignedIn(member), false);
+      assert.equal(yield* isSignedIn(admin), true);
+
+      const kept = `${sessions.cookie}=${yield* sessions.start(userId)}`;
+      const other = `${sessions.cookie}=${yield* sessions.start(userId)}`;
+
+      yield* dashboard.ChangePassword(
+        { currentPassword: reset, newPassword: chosen },
+        { headers: { cookie: kept } },
+      );
+      assert.equal(yield* isSignedIn(other), false);
+      assert.equal(yield* isSignedIn(kept), true);
+    }).pipe(Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 })),
+  ),
+);

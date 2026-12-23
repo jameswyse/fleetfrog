@@ -1,22 +1,22 @@
-import { Effect, Schema, SchemaGetter } from "effect";
+import { Schema } from "effect";
 
 import { Operation } from "./checkout.ts";
 import { Count } from "./count.ts";
 import { ReportedList, ReportedText } from "./reported.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 import { TrashId } from "./trash.ts";
 
-export const Tier = Schema.Literals(["git", "cleanup", "update", "t3code"]);
+export const Tier = Schema.Literals(["git", "cleanup", "update", "sessions"]);
 export type Tier = typeof Tier.Type;
 
-export const RefName = Schema.String.check(
+const RefName = Schema.String.check(
   Schema.isMaxLength(1024),
   Schema.makeFilter((name) => /^[^\s\p{C}-][^\s\p{C}]*$/u.test(name) || "must be a ref name"),
 );
 
-export const maximumListedItems = 1000;
+const maximumListedItems = 1000;
 
-export const BranchAtCommit = Schema.Struct({ name: RefName, sha: Schema.String });
-export type BranchAtCommit = typeof BranchAtCommit.Type;
+const BranchAtCommit = Schema.Struct({ name: RefName, sha: Schema.String });
 
 export const TrashTarget = Schema.TaggedUnion({
   Branch: { path: Schema.String, ref: RefName },
@@ -27,13 +27,13 @@ export type TrashTarget = typeof TrashTarget.Type;
 
 export const ActionRequest = Schema.TaggedUnion({
   Fetch: { path: Schema.String },
-  Pull: { path: Schema.String },
+  Pull: { path: Schema.String, repositoryKey: RepositoryKey },
   Clone: { url: Schema.String, destination: Schema.String },
   Switch: {
     path: Schema.String,
     branch: RefName,
-    stashChanges: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
-    discardChanges: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
+    stashChanges: Schema.Boolean,
+    discardChanges: Schema.Boolean,
   },
   Stash: { path: Schema.String },
   Discard: { path: Schema.String },
@@ -44,8 +44,9 @@ export const ActionRequest = Schema.TaggedUnion({
   RemoveWorktree: {
     path: Schema.String,
     worktree: Schema.String,
+    deleteBranch: Schema.NullOr(BranchAtCommit),
     fingerprint: Schema.String,
-    discardChanges: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
+    discardChanges: Schema.Boolean,
   },
   DropStashes: {
     path: Schema.String,
@@ -59,9 +60,7 @@ export const ActionRequest = Schema.TaggedUnion({
   Delete: {
     path: Schema.String,
     fingerprint: Schema.String,
-    discardUniqueWork: Schema.Boolean.pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
-    ),
+    discardUniqueWork: Schema.Boolean,
   },
   Restore: { target: TrashTarget },
   Purge: { target: TrashTarget },
@@ -127,43 +126,18 @@ export const TargetedRequest = Schema.Union([
 ]);
 export type TargetedRequest = typeof TargetedRequest.Type;
 
-export function knownNames<const Names extends ReadonlyArray<string>>(
-  names: Schema.Literals<Names>,
-) {
-  const isKnown = Schema.is(names);
-
-  return Schema.Array(Schema.String).pipe(
-    Schema.decodeTo(Schema.Array(names), {
-      decode: SchemaGetter.transform((values) => values.filter(isKnown)),
-      encode: SchemaGetter.transform((values) => values),
-    }),
-  );
-}
-
 export const AgentCapabilities = Schema.Struct({
-  actions: knownNames(ActionKind),
-  allowedTiers: knownNames(Tier),
+  historyTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  allowedTiers: Schema.Array(Tier),
   policyReadable: Schema.Boolean,
-  createsFolders: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
-  updatesItself: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
-  updatesT3Code: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
-  updatesT3CodeApp: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false))),
+  updatesItself: Schema.Boolean,
+  refreshesLimits: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
 
-export const AdvertisedCapabilities = AgentCapabilities.pipe(
-  Schema.withDecodingDefaultTypeKey(
-    Effect.succeed({
-      actions: [],
-      allowedTiers: [],
-      policyReadable: true,
-      createsFolders: false,
-      updatesItself: false,
-      updatesT3Code: false,
-      updatesT3CodeApp: false,
-    }),
-  ),
-);
+export function supportedHistoryTools(capabilities: AgentCapabilities): readonly string[] {
+  return capabilities.historyTools ?? ["codex", "claude-code"];
+}
 
 export const SkipReason = Schema.TaggedUnion({
   Detached: {},
@@ -207,47 +181,40 @@ export const ActionResult = Schema.TaggedUnion({
   Cloned: {},
   Switched: {
     branch: ReportedText,
-    stashedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    savedCommits: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    discardedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+    stashedFiles: Count,
+    savedCommits: Count,
+    discardedFiles: Count,
   },
   Stashed: { files: Count },
   Discarded: { files: Count },
   BranchesDeleted: {
     branches: Count,
-    skipped: ReportedList(Schema.Struct({ branch: ReportedText, reason: SkipReason })).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-    ),
+    skipped: ReportedList(Schema.Struct({ branch: ReportedText, reason: SkipReason })),
   },
   Archived: {
     path: ReportedText,
-    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-    ),
+    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })),
   },
   Unarchived: {
     path: ReportedText,
-    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed([])),
-    ),
+    worktrees: ReportedList(Schema.Struct({ from: ReportedText, to: ReportedText })),
   },
   WorktreeRemoved: {
-    stashedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    discardedFiles: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    savedCommits: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-    deletedIgnored: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+    branchDeleted: Schema.Boolean,
+    stashedFiles: Count,
+    discardedFiles: Count,
+    savedCommits: Count,
+    deletedIgnored: Count,
   },
   StashesDropped: {
     stashes: Count,
-    missing: Count.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
+    missing: Count,
   },
   Trashed: { freedBytes: Count },
   Deleted: {},
   Restored: {
-    path: Schema.NullOr(ReportedText).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(null))),
-    branch: Schema.NullOr(ReportedText).pipe(
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(null)),
-    ),
+    path: Schema.NullOr(ReportedText),
+    branch: Schema.NullOr(ReportedText),
   },
   Purged: {},
 });

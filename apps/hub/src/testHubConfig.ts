@@ -1,12 +1,16 @@
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { Layer } from "effect";
 
 import { HubConfig } from "./hubConfig.ts";
 
 export function testHubConfig(overrides: Partial<HubConfig["Service"]> = {}) {
   return Layer.succeed(HubConfig)({
-    dataDirectory: "unused",
-    host: null,
-    dashboardPort: 7420,
+    dataDirectory: path.join(tmpdir(), "fleetfrog-hub-tests"),
+    libraryDirectory: "unused",
+    host: "127.0.0.1",
+    dashboardPort: 0,
     agentPort: 7421,
     agentTls: "self-signed",
     agentUrl: null,
@@ -14,6 +18,7 @@ export function testHubConfig(overrides: Partial<HubConfig["Service"]> = {}) {
     dashboardSocket: null,
     webRoot: null,
     authModeOverride: null,
+    projects: "memory",
     demo: false,
     ...overrides,
   });

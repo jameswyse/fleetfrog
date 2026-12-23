@@ -1,0 +1,199 @@
+import { Effect, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component, Query } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { AppRoute } from "#/app/routes.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { stayRefused } from "#/rpc/stayRefused.ts";
+import { agentNames } from "#/ui/agentNames.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
+import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+
+import { CollectedSessions, collectedText } from "./collectedText.ts";
+import { CollectionSwitch, collectionSwitchId } from "./CollectionSwitch.ts";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
+class CountCollection extends Query.Service<CountCollection>()("SessionSettings/counts", {
+  args: { owner: Schema.String },
+  success: CollectedSessions,
+  error: ClientError,
+  staleTime: "10 seconds",
+  refetchInterval: "10 seconds",
+  idleTimeToLive: 0,
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner }) =>
+      OwnerClient.use((api) =>
+        api.request(owner, (client) =>
+          Effect.all(
+            { reported: client("CollectionCounts", {}), held: client("SessionCounts", {}) },
+            { concurrency: 2 },
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
+  if (machine.connection._tag === "Offline") {
+    return null;
+  }
+
+  const { capabilities } = machine.connection;
+
+  if (capabilities.allowedTiers.includes("sessions")) {
+    const supported = supportedHistoryTools(capabilities);
+
+    const missing = machine.sessionCollection
+      .filter(({ tool, enabled }) => enabled && !supported.includes(tool))
+      .map(({ tool }) => agentNames[tool]);
+
+    return missing.length === 0
+      ? null
+      : h.span
+          .class("mt-0.5 block font-normal text-ink-muted")
+          .children(
+            `Update the FleetFrog agent to collect ${new Intl.ListFormat("en-AU").format(missing)} sessions.`,
+          );
+  }
+
+  const reason = capabilities.policyReadable
+    ? "Stopped on the machine. To allow it, run "
+    : "The policy file on this machine can’t be read. To replace it, run ";
+
+  return h.span
+    .class("mt-0.5 block font-normal text-ink-muted")
+    .children(
+      ...(agentBehindHub(machine, hubVersion)
+        ? [
+            "Its agent is out of date, or its policy doesn’t allow sessions. Update the agent to see which.",
+          ]
+        : [reason, h.code.children("fleetfrog allow sessions"), " there."]),
+    );
+}
+
+export const Collection = Html.component({
+  name: "Collection",
+  props: Schema.Struct({ owner: Schema.String }),
+  model: Schema.Null,
+  message: Schema.Never,
+  queries: {
+    fleet: fleetQuery,
+    counts: { query: CountCollection, args: ({ props }) => ({ owner: props.owner }) },
+  },
+})
+  .make({
+    init: () => null,
+    update: () => null,
+    view: (h) => {
+      const fleet = currentFleet(h.queries.fleet);
+
+      if (fleet === null) {
+        return waitingForHub(h, h.queries.fleet, "settings");
+      }
+
+      const counts = loadedValue(h.queries.counts);
+
+      const cell =
+        "px-5 py-2 text-start align-top wrap-anywhere @2xl:px-3 @2xl:py-3 @2xl:first:ps-5 @2xl:last:pe-5";
+
+      return SettingsSection(h, {
+        title: "Collection",
+        status: h.p
+          .attr("role", "status")
+          .class("text-sm text-danger")
+          .children(
+            AsyncResult.isFailure(h.queries.counts) &&
+              "Couldn’t count the collected sessions. Retrying…",
+          ),
+        children: [
+          SettingsRow(h, {
+            title: "Machines and agents",
+            description: "Stopping collection keeps existing sessions.",
+          }),
+          fleet.machines.length === 0
+            ? h.p
+                .class("px-5 py-4 text-sm text-ink-muted")
+                .children(
+                  "No machines yet. ",
+                  h.a
+                    .attr("href", AppRoute.Pair.href())
+                    .class("text-accent-text hover:underline")
+                    .children("Add a machine"),
+                )
+            : h.div.class("@container").children(
+                h.table.class("w-full table-fixed text-sm @max-2xl:block").children(
+                  h.caption.class("sr-only").children("Session collection by machine and agent"),
+                  h.thead.class("@max-2xl:sr-only").children(
+                    h.tr.class("text-ink-muted").children(
+                      h.th
+                        .attr("scope", "col")
+                        .class(cell + " font-normal")
+                        .children("Machine"),
+                      HistoryTool.literals.map((tool) =>
+                        h.th
+                          .key(tool)
+                          .attr("scope", "col")
+                          .class(cell + " font-normal")
+                          .children(agentNames[tool]),
+                      ),
+                    ),
+                  ),
+                  h.tbody
+                    .class("divide-y divide-line border-t border-line @max-2xl:block")
+                    .children(
+                      fleet.machines.map((machine) =>
+                        h.tr
+                          .key(machine.id)
+                          .class("@max-2xl:block @max-2xl:py-2")
+                          .children(
+                            h.th
+                              .attr("scope", "row")
+                              .class(cell + " font-medium @max-2xl:block")
+                              .children(
+                                machineLabel(machine),
+                                refusal(h, machine, fleet.hubVersion),
+                              ),
+                            machine.sessionCollection.map(({ tool, enabled }) =>
+                              h.td
+                                .key(tool)
+                                .class(cell + " @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-2")
+                                .children(
+                                  h.label
+                                    .class("cursor-pointer @2xl:hidden")
+                                    .attr("for", collectionSwitchId(machine.id, tool))
+                                    .children(agentNames[tool]),
+                                  CollectionSwitch(h, {
+                                    key: `${machine.id}:${tool}`,
+                                    props: {
+                                      machineId: machine.id,
+                                      tool,
+                                      enabled,
+                                      label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
+                                      collected: collectedText(counts, {
+                                        machine: machine.id,
+                                        tool,
+                                      }),
+                                    },
+                                  }),
+                                ),
+                            ),
+                          ),
+                      ),
+                    ),
+                ),
+              ),
+        ],
+      });
+    },
+  })
+  .pipe(Component.provide(CountCollection.layer));

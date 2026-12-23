@@ -65,7 +65,7 @@ test(
             nodeServer(createServer(), {
               port: 0,
               shutdownGrace: Duration.millis(200),
-              maximumMessageBytes: 1024,
+              websocket: { maxPayload: 1024 },
             }),
           ),
         ),
@@ -118,7 +118,7 @@ const unfinishedUpload = Effect.fnUntraced(function* (port: number) {
 
   yield* Effect.promise(() => upload.responded);
 
-  return Effect.promise(() => upload.closed);
+  return { closed: Effect.promise(() => upload.closed) };
 });
 
 test(
@@ -133,7 +133,7 @@ test(
             nodeServer(createServer(), {
               port: 0,
               shutdownGrace: Duration.millis(200),
-              maximumMessageBytes: 1024,
+              websocket: { maxPayload: 1024 },
             }),
           ),
         ),
@@ -142,7 +142,7 @@ test(
 
       const { address } = Context.get(context, HttpServer.HttpServer);
       const port = address._tag === "UnixPathAddress" ? 0 : address.port;
-      const closed = yield* unfinishedUpload(port);
+      const { closed } = yield* unfinishedUpload(port);
 
       const [elapsed, closing] = yield* Effect.gen(function* () {
         const closingScope = yield* Effect.forkDetach(Scope.close(scope, Exit.void));

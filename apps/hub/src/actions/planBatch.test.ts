@@ -5,8 +5,6 @@ import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { defaultIntegrationSettings } from "@fleetfrog/protocol/domain/t3Code";
-import { unknownT3CodeReleases } from "@fleetfrog/protocol/domain/t3CodeUpdate";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -22,13 +20,9 @@ import type { BatchPlan } from "./planBatch.ts";
 const now = DateTime.makeUnsafe("2026-09-26T00:00:00Z");
 
 const everything: AgentCapabilities = {
-  actions: ["Fetch", "Pull", "Clone"],
   allowedTiers: ["git"],
   policyReadable: true,
-  createsFolders: true,
   updatesItself: false,
-  updatesT3Code: false,
-  updatesT3CodeApp: false,
 };
 
 function machine(id: string, connection: { readonly capabilities: AgentCapabilities } | "offline") {
@@ -45,7 +39,8 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
       system: null,
     },
     customName: null,
-    customKind: null,
+    customIcon: null,
+    groupId: null,
     connection:
       connection === "offline"
         ? { _tag: "Offline", lastSeenAt: null }
@@ -58,36 +53,19 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     archiveFolder: null,
     archiveFolderStatus: null,
     trash: [],
-    t3Code: null,
     update: null,
-    t3CodeUpdate: null,
+    sessionCollection: [],
   } satisfies Machine;
 }
 
 const online = machine("aaaaaaaa-0000-4000-8000-000000000000", { capabilities: everything });
 const offline = machine("bbbbbbbb-0000-4000-8000-000000000000", "offline");
 
-const outdated = machine("cccccccc-0000-4000-8000-000000000000", {
-  capabilities: {
-    actions: [],
-    allowedTiers: [],
-    policyReadable: true,
-    createsFolders: true,
-    updatesItself: false,
-    updatesT3Code: false,
-    updatesT3CodeApp: false,
-  },
-});
-
 const locked = machine("dddddddd-0000-4000-8000-000000000000", {
   capabilities: {
-    actions: everything.actions,
     allowedTiers: [],
     policyReadable: true,
-    createsFolders: true,
     updatesItself: false,
-    updatesT3Code: false,
-    updatesT3CodeApp: false,
   },
 });
 
@@ -104,7 +82,7 @@ function checkout(
       options.linked === true
         ? { _tag: "Linked", mainPath: "/home/dev/Projects/shop" }
         : { _tag: "Main" },
-    placement: { _tag: "Projects" },
+    placement: { _tag: "Repositories" },
     status: { _tag: "Failed", message: "" },
     github: null,
     scannedAt: now,
@@ -116,22 +94,20 @@ const shopKey = RepositoryKey.make("remote:github.com/acme/shop");
 function fleetWith(checkouts: Repository["checkouts"]) {
   return {
     hubVersion: "0.0.0",
-    t3CodeReleases: unknownT3CodeReleases,
-    machines: [online, offline, outdated, locked],
+    groups: [],
+    machines: [online, offline, locked],
     repositories: [
       {
         key: shopKey,
         identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
         name: "shop",
         label: "shop",
-        icon: null,
         checkouts,
       },
     ],
     archive: [],
     polling: defaultPollingSettings,
     cleanup: defaultCleanupSettings,
-    integrations: defaultIntegrationSettings,
   } satisfies Fleet;
 }
 
@@ -140,7 +116,6 @@ const onEveryMachine = fleetWith([
   { machineId: online.id, checkout: checkout("/home/dev/Projects/shop") },
   { machineId: online.id, checkout: checkout("/home/dev/scratch/shop") },
   { machineId: offline.id, checkout: checkout("/home/dev/Projects/shop") },
-  { machineId: outdated.id, checkout: checkout("/home/dev/Projects/shop") },
   { machineId: locked.id, checkout: checkout("/home/dev/Projects/shop") },
 ]);
 
@@ -163,8 +138,8 @@ describe("planBatch", () => {
         );
 
         assert.deepEqual(
-          plan.runs.map(({ machine: target, request, outcome }) => ({
-            machine: target.id,
+          plan.runs.map(({ machineId: target, request, outcome }) => ({
+            machine: target,
             request,
             outcome: outcomeName(outcome),
           })),
@@ -185,11 +160,6 @@ describe("planBatch", () => {
               outcome: "MachineOffline",
             },
             {
-              machine: outdated.id,
-              request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
-              outcome: "AgentOutdated",
-            },
-            {
               machine: locked.id,
               request: { _tag: "Fetch", path: "/home/dev/Projects/shop" },
               outcome: "NotAllowed",
@@ -205,7 +175,19 @@ describe("planBatch", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const plan = yield* planBatch(
-          { _tag: "Pull", scope: { _tag: "Machine", machineId: online.id } },
+          {
+            _tag: "Pull",
+            targets: [
+              {
+                machineId: online.id,
+                repositoryKey: shopKey,
+                path: "/home/dev/Projects/shop-feature",
+              },
+              { machineId: online.id, repositoryKey: shopKey, path: "/home/dev/Projects/shop" },
+              { machineId: online.id, repositoryKey: shopKey, path: "/home/dev/scratch/shop" },
+            ],
+            scope: { _tag: "Machine", machineId: online.id },
+          },
           onEveryMachine,
         );
 
@@ -214,6 +196,30 @@ describe("planBatch", () => {
           ["/home/dev/Projects/shop-feature", "/home/dev/Projects/shop", "/home/dev/scratch/shop"],
         );
         assert.deepEqual(plan.scope, { _tag: "Machine", machineName: "aaaa" });
+      }),
+    ),
+  );
+
+  test(
+    "a repository pull excludes a second clone scanned after confirmation",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const plan: BatchPlan = yield* planBatch(
+          {
+            _tag: "Pull",
+            targets: [{ machineId: online.id, repositoryKey: shopKey, path: "/work/shop" }],
+            scope: { _tag: "Repository", repositoryKey: shopKey },
+          },
+          fleetWith([
+            { machineId: online.id, checkout: checkout("/work/shop") },
+            { machineId: online.id, checkout: checkout("/src/shop") },
+          ]),
+        );
+
+        assert.deepEqual(
+          plan.runs.map(({ request }) => request),
+          [{ _tag: "Pull", path: "/work/shop", repositoryKey: shopKey }],
+        );
       }),
     ),
   );
@@ -280,7 +286,6 @@ describe("planBatch", () => {
               identity: { _tag: "Remote", host: "github.com", path: "acme/docs" },
               name: "docs",
               label: "docs",
-              icon: null,
               checkouts: [
                 {
                   machineId: online.id,
@@ -298,6 +303,9 @@ describe("planBatch", () => {
         const pull = yield* planBatch(
           {
             _tag: "Pull",
+            targets: [
+              { machineId: online.id, repositoryKey: docsKey, path: "/home/dev/Projects/docs" },
+            ],
             scope: {
               _tag: "Repositories",
               groupName: "Work",
@@ -377,6 +385,7 @@ describe("planBatch", () => {
         assert.equal(
           yield* failure(noOrigin, {
             _tag: "Pull",
+            targets: [{ machineId: online.id, repositoryKey: shopKey, path: "/gone" }],
             scope: { _tag: "Checkout", machineId: online.id, path: "/gone" },
           }),
           "NothingToRun",
@@ -400,7 +409,7 @@ describe("planBatch", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const switcher = machine("eeeeeeee-0000-4000-8000-000000000000", {
-          capabilities: { ...everything, actions: ["Switch", "Discard"] },
+          capabilities: everything,
         });
 
         const fleet: Fleet = {
@@ -445,13 +454,17 @@ describe("planBatch", () => {
 
         const fleet: Fleet = {
           ...fleetWith([{ machineId: online.id, checkout: checkout("/home/dev/Projects/shop") }]),
+          machines: [
+            machine(online.id, {
+              capabilities: { ...everything, allowedTiers: ["git", "cleanup"] },
+            }),
+          ],
           archive: [
             {
               key: shopKey,
               identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
               name: "shop",
               label: "shop",
-              icon: null,
               checkouts: [{ machineId: online.id, checkout: archivedShop }],
             },
           ],
@@ -459,30 +472,28 @@ describe("planBatch", () => {
 
         const plan = (request: TargetedRun["request"]) =>
           planBatch({ _tag: "Targeted", runs: [{ machineId: online.id, request }] }, fleet).pipe(
-            Effect.map(({ runs }) => runs.map(({ path }) => path)),
-            Effect.catchTag("NothingToRun", () => Effect.succeed("nothing to run")),
+            Effect.map(({ runs }) => runs.map(({ path, outcome }) => [path, outcomeName(outcome)])),
           );
 
         assert.deepEqual(yield* plan({ _tag: "Unarchive", path: "/home/dev/Archive/shop" }), [
-          "/home/dev/Archive/shop",
+          ["/home/dev/Archive/shop", null],
         ]);
-        assert.equal(
-          yield* plan({ _tag: "Unarchive", path: "/home/dev/Projects/shop" }),
-          "nothing to run",
-        );
-        assert.equal(
-          yield* plan({ _tag: "Stash", path: "/home/dev/Archive/shop" }),
-          "nothing to run",
-        );
+        assert.deepEqual(yield* plan({ _tag: "Unarchive", path: "/home/dev/Projects/shop" }), [
+          ["/home/dev/Projects/shop", "Failed"],
+        ]);
+        assert.deepEqual(yield* plan({ _tag: "Stash", path: "/home/dev/Archive/shop" }), [
+          ["/home/dev/Archive/shop", "Failed"],
+        ]);
         assert.deepEqual(
           yield* plan({
             _tag: "RemoveWorktree",
             path: "/home/dev/Archive/shop",
             worktree: "/w",
+            deleteBranch: null,
             fingerprint: "f",
             discardChanges: false,
           }),
-          ["/home/dev/Archive/shop"],
+          [["/w", null]],
         );
       }),
     ),
@@ -525,15 +536,15 @@ describe("planBatch", () => {
         );
 
         assert.deepEqual(
-          plan.runs.map(({ path, repository }) => [path, repository.label]),
-          [["/home/dev/Projects/old", "old"]],
-        );
-        assert.equal(
-          yield* planBatch({ _tag: "Targeted", runs: [purge(gone)] }, fleet).pipe(
-            Effect.flip,
-            Effect.map(({ _tag }) => _tag),
-          ),
-          "NothingToRun",
+          plan.runs.map(({ path, repositoryName, outcome }) => [
+            path,
+            repositoryName,
+            outcomeName(outcome),
+          ]),
+          [
+            [gone, "Missing trash item", "NotInTrash"],
+            ["/home/dev/Projects/old", "old", "NotAllowed"],
+          ],
         );
       }),
     ),

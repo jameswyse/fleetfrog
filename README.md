@@ -3,138 +3,117 @@
   <img alt="FleetFrog" src="docs/images/logo-light.svg" width="304" height="64">
 </picture>
 
-FleetFrog is a self-hosted dashboard for the computers you develop on. An agent on each machine finds its Git repositories and reports their state to a hub, and the dashboard shows every repository against every machine: branch, uncommitted and untracked changes, stashes, commits to push or pull, and open pull requests.
+FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code, DeepSeek Harness and Grok Build sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
-From the dashboard you can also fetch, pull and clone repositories on any machine.
+Run the hub with Docker Compose on a Linux machine on your own network, then pair each machine you work on. Version 1 starts with a new database, so a 0.x installation can't be upgraded.
 
-FleetFrog is in early beta, so expect rough edges and breaking changes between 0.x versions. Sign-in is off until you [turn it on](#sign-in), so until then run the hub only on a network you trust.
+## What it shows
+
+### Repos
+
+Every repository against every machine: branch, uncommitted and untracked changes, stashes, commits to push or pull, and open pull requests. You can fetch, pull and clone from here on any machine. **Fleet** shows how busy and how full each machine is.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshot-dark.webp">
-  <img alt="The FleetFrog dashboard. Repositories run down the side and five machines across the top, and each cell shows a checkout's branch, uncommitted changes and commits to push or pull. A side panel summarises the fleet." src="docs/images/screenshot-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.webp">
+  <img alt="The Repos page. Repositories run down the side and five machines across the top, and each cell shows a checkout's branch, uncommitted changes and commits to push or pull. A side panel summarises the fleet." src="docs/images/repos-light.webp">
+</picture>
+
+### Projects
+
+A project brings together its repositories, links and sessions, whichever machine or tool the work happened on. You decide which projects exist. Once you link a repository, sessions that ran in any copy of it usually join the project on their own, and you can move any session yourself.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/project-dark.webp">
+  <img alt="A project's page, with its recent sessions, the repositories it links and how many copies of each there are." src="docs/images/project-light.webp">
+</picture>
+
+### Sessions
+
+Browse and search Codex, Claude Code, DeepSeek Harness and Grok Build sessions from all your machines. Read the conversation with its tool calls or switch to a timeline to see the time and cost of each prompt where available. You can also let your agents read sessions from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+
+FleetFrog collects Grok Build sessions saved under `~/.cursor/projects`, including those started through T3 Code. It skips standalone terminal sessions under `~/.grok/sessions`. It keeps prompts, tool inputs and final answers it can verify against the run index. Text between steps can include private reasoning, so FleetFrog skips it. Grok Build reports usage for the session as a whole.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">
+  <img alt="A session. Its prompts are listed at the side, and the conversation shows each prompt with the agent's reply." src="docs/images/session-light.webp">
+</picture>
+
+### Usage
+
+An estimate of what the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude, Codex and Grok Build plan you've used.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
+  <img alt="The Usage page. Two plans show how much of their limits is used, above a chart of each day's cost by project and a table of the projects." src="docs/images/usage-light.webp">
 </picture>
 
 ## Try the demo
 
-To look around before you install anything, run the hub in demo mode. It shows five simulated machines and their repositories, and fetching, pulling, cloning and the other actions change the simulated repositories. The hub keeps nothing and doesn't accept agents in demo mode.
+From this checkout, use pnpm 12.30.1, Rustup and Docker to run a simulated fleet with a temporary PostgreSQL database.
 
 ```sh
-docker run --rm -p 7420:7420 -e FLEETFROG_DEMO=1 ghcr.io/jameswyse/fleetfrog-hub:latest
+pnpm install --frozen-lockfile
+pnpm demo
 ```
 
-Open `http://localhost:7420`.
+Open the address the command prints. The demo signs you in as Kit, an admin with five machines, and starts on Fleet. Projects, Sessions and Usage show invented work. Open **Repos** to fetch, pull and clone without changing real repositories. The demo rejects agent connections and is for your own computer, because anyone who can open it is signed in. Press Ctrl+C to stop it and discard the database.
 
 ## Run the hub
 
-The hub serves the dashboard and runs in Docker. Its image is published for `linux/amd64` and `linux/arm64`. Download the Compose file and start it:
+The hub and its PostgreSQL database run from one [Compose file](compose.yaml). Set a database password and start it, in a terminal or in a tool such as Portainer, Dockge or Arcane:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.yaml
-docker compose up -d
+mkdir fleetfrog && cd fleetfrog
+curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compose.yaml
+(umask 077 && echo "FLEETFROG_DATABASE_PASSWORD=$(openssl rand -hex 32)" > .env)
+docker compose up -d --wait
 ```
 
-Or run the image directly:
+Then open `http://<hub machine>:7420` in a browser. It asks for a set-up code to create your account. This prints one:
 
 ```sh
-docker run -d --name fleetfrog-hub --restart unless-stopped \
-  -p 7420:7420 -p 7421:7421 -v fleetfrog-data:/data \
-  ghcr.io/jameswyse/fleetfrog-hub:latest
+docker compose exec hub fleetfrog-hub set-up-code
 ```
 
-Open `http://<hub-address>:7420`. Agents connect on port `7421` over TLS using a certificate the hub generates on first start. The database and certificate live in the `fleetfrog-data` volume.
-
-| Variable                     | Default       | Purpose                                                                                                                          |
-| ---------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `FLEETFROG_DASHBOARD_PORT`   | `7420`        | Dashboard and its WebSocket.                                                                                                     |
-| `FLEETFROG_AGENT_PORT`       | `7421`        | Agent pairing and connections.                                                                                                   |
-| `FLEETFROG_AGENT_TLS`        | `self-signed` | Set to `none` when a reverse proxy terminates TLS for agents.                                                                    |
-| `FLEETFROG_AGENT_URL`        | unset         | The agent URL to put in pairing strings when it differs from the dashboard's host.                                               |
-| `FLEETFROG_TAILSCALE_SOCKET` | unset         | The socket of a Tailscale sidecar whose Serve settings give agents the hub's tailnet address.                                    |
-| `FLEETFROG_DASHBOARD_SOCKET` | unset         | A Unix socket the dashboard also listens on, for Tailscale Serve, which Tailscale sign-in needs.                                 |
-| `FLEETFROG_HOST`             | unset         | The address both ports listen on, such as `127.0.0.1` behind a reverse proxy on the same host. Unset listens on every interface. |
-| `FLEETFROG_DATA_DIR`         | `data`        | Where the database and certificate are stored. The image uses `/data`.                                                           |
-| `FLEETFROG_AUTH_MODE`        | unset         | Set to `none` to turn sign-in off whatever the settings say, if you're locked out.                                               |
-| `FLEETFROG_DEMO`             | unset         | Set to `1` to show a simulated fleet instead of your machines. The hub keeps nothing and doesn't accept agents.                  |
-
-With Compose, `FLEETFROG_VERSION` picks the image tag, such as `0.1` to take only patch releases of 0.1. It defaults to `latest`.
-
-## Run on Tailscale
-
-If your machines use Tailscale, the hub can run on your tailnet instead of your local network. Laptops then reach it from anywhere, and nothing on the hub's host is open to the local network. [`compose.tailscale.yaml`](compose.tailscale.yaml) adds a Tailscale container that joins your tailnet as `fleetfrog`. Its Tailscale Serve settings put the dashboard at `https://fleetfrog.<tailnet>.ts.net` and agent connections on port 8443 of the same name, both using the certificate Tailscale issues for that name. The hub reads those settings, so pairing codes point agents at the tailnet address, and people on your tailnet can [sign in through Tailscale](#sign-in). The container needs Tailscale 1.98 or later, which the `latest` image has.
-
-In the Tailscale admin console, turn on MagicDNS and HTTPS certificates under **DNS**, and create an auth key under **Settings › Keys**. Then download the file as your Compose file and start it:
-
-```sh
-curl -fsSL -o compose.yaml https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.tailscale.yaml
-TS_AUTHKEY=tskey-auth-… docker compose up -d
-```
-
-The container needs the auth key only on its first start, because it keeps its Tailscale state in the `tailscale-state` volume. Without a key, `docker compose logs tailscale` shows a link to sign it in. The first visit to the dashboard can take a few seconds while Tailscale fetches the certificate.
-
-Each machine you pair needs Tailscale signed in to the same tailnet. On macOS, Local Network privacy can stop the agent's launchd service from reaching a hub at a local network address, and tailnet addresses avoid that.
-
-Starting this file in the folder that ran `compose.yaml` keeps the hub's data, because both use the `fleetfrog-data` volume. Agents paired with the old address must pair again, and you can then remove their old machines from **Settings › Fleet**.
+The [hosting guide](docs/hosting.md) covers HTTPS, backups and upgrades.
 
 ## Sign in
 
-A new hub has sign-in off, so anyone who can reach the dashboard port can use all of it. That suits a private network, or a proxy that signs people in first, such as Pangolin. To turn sign-in on, open **Settings › Authentication**, where each way of signing in has its own switch. People can use any of them that are on.
+The first account is an admin, and only someone with a [set-up code](docs/hosting.md#create-your-account) from the hub's machine can create it. Add more under **Settings › Authentication › Users**.
 
-- **Email and password.** You set your own email and password as you turn it on. Add everyone else under **Settings › Authentication › Users**, where admins also change roles and set new passwords.
-- **OpenID Connect.** A provider such as Authentik signs people in. Create an OAuth2/OpenID provider for FleetFrog as a confidential client, and register the redirect URI that **Settings › Authentication › OpenID Connect** shows, which is the dashboard's URL followed by `/auth/oidc/callback`. Enter the provider's issuer URL, client ID and client secret, and save; the hub checks that the provider answers. If sign-in was off, you then sign in through the provider once, which turns it on and keeps you an admin.
-- **Tailscale.** With the hub on your tailnet as [Run on Tailscale](#run-on-tailscale) describes, people who open the dashboard at its Tailscale address sign in as their Tailscale account, with one click. Turn it on from that address, which makes your own Tailscale account an admin.
+To use an OpenID Connect provider such as Authentik, create a confidential client and register the redirect URI shown under **Settings › Authentication › OpenID Connect**. Enter the issuer URL, client ID and client secret there and save.
 
 The sign-in button shows the icon from the provider's website, such as your Authentik branding, or one you upload. People who sign in through the provider get an account on their first sign-in, or take over the account with their email. While the provider is on, their name and picture come from it. An admin group, if you set one, makes its members admins and everyone else users at each sign-in, and a required group lets only its members sign in. Both read the `groups` claim.
 
-People who sign in through Tailscale get an account on their first sign-in as users, or take over the account with their Tailscale login as its email. Tailscale Serve tells the hub who each person is. The hub trusts that only on the socket Serve reaches it through, because other tailnet machines can connect to its ports directly.
+Everyone can see every machine's repos, and fetch, pull, clone, switch and stash. Only admins can open Fleet, manage users and hub settings, use the archive or repos trash, and discard or delete work in repos. The audit log in Settings shows who started each action and made each change. Admins see every entry. Users see repo actions, changes to their own projects, Library items, clients and sessions, and most changes to machines and settings. Only you see the names of your own projects, Library items and clients there.
 
-FleetFrog won't let you lock yourself out. Turning a way of signing in off needs another that's on and works for your account: a password, or having signed in through the provider or Tailscale. Turning sign-in on from off, or turning a way of signing in off, signs everyone else out.
+A session lasts 30 days from the last visit.
 
-Admins can use everything. Users can see everything and fetch, pull, clone, switch and stash, but can't use Cleanup, cleanup actions or Settings. Activity shows who started each action and made each change.
+If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. If nobody can sign in, [get a new set-up code](docs/hosting.md#if-nobody-can-sign-in) from the hub's container.
 
-A session lasts 30 days from the last visit. Behind a reverse proxy that serves the dashboard over HTTPS, have it send `X-Forwarded-Proto: https`, so the session cookie is marked secure. If you're locked out, set `FLEETFROG_AUTH_MODE=none` and restart the hub, which keeps sign-in off until you remove it.
+To run a hub without sign-in, such as on a network only you use, add `FLEETFROG_AUTH_MODE: none` to its `environment` in `compose.yaml`. Anyone who can open the dashboard can then use it as an admin, but can't manage accounts or sign-in. Projects, sessions, the Library and plan limits need an account, so they stay off. The hub won't start this way once it has held a project, session or Library item, or while it holds plan limits.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
+## Use projects and sessions from a terminal or an MCP client
+
+[Connect an MCP client to the hub](docs/mcp.md) by giving it the hub's MCP address, then allow it when FleetFrog asks. Agents can then find earlier sessions and link to the message that answers a question.
+
+For a terminal, or a client that starts a local MCP server, [install fleetfrog-cli](docs/cli.md) from the same release as the hub. It requires Node 26. Run `fleetfrog-cli list` or configure the client to start `fleetfrog-cli mcp`.
+
 ## Add a machine
 
-The agent is a single binary for Linux on x86-64 or ARM, and for macOS on Apple silicon. It needs Git, and it reads pull requests through the GitHub CLI when `gh` is signed in. Install it on each machine:
+The agent runs on Linux on x86-64 or ARM64 and on macOS on Apple silicon. It needs Git and reads pull requests through the GitHub CLI when `gh` is signed in.
 
-```sh
-curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
-```
-
-The script downloads the agent for your system, checks it against the release's checksums, whose signature it checks with `ssh-keygen` from OpenSSH, and installs it at `~/.local/bin/fleetfrog`. Set `FLEETFROG_VERSION` to install a particular release, or `FLEETFROG_INSTALL_DIR` to install it elsewhere.
-
-In the dashboard, open **Settings › Fleet**, choose **Pair a machine** and create a pairing code. Run the command it shows on the new machine, then start the agent as a service:
-
-```sh
-fleetfrog pair ffp1_…
-fleetfrog service install
-```
-
-Pairing checks the hub's certificate against the fingerprint in the pairing string before sending anything. `service install` keeps the agent running as a systemd user service on Linux or a launchd agent on macOS. On Linux, run `loginctl enable-linger` to keep it running while you are logged out. `fleetfrog run` runs the agent in the foreground and `fleetfrog status` shows how it is paired.
+Open **Fleet › Add machine**, choose **Create pairing code** and [run the command it gives you](docs/hosting.md#add-a-machine) on the new machine. It installs the matching agent, pairs it and starts it. The installer needs curl and OpenSSH's `ssh-keygen`. It checks the signed checksums and installs the binary at `~/.local/bin/fleetfrog`. Set `FLEETFROG_INSTALL_DIR` to install it elsewhere.
 
 ## Update
 
-Update the hub before the agents, because an older hub can't read every report from a newer agent.
-
-```sh
-docker compose pull && docker compose up -d
-```
-
-Then update the agents to the hub's version. The hub and agents share one version number, and an agent only ever updates to the version its hub runs. In the dashboard, **Settings › Fleet** marks each machine whose agent is behind and has a button that updates them all. A machine's own page updates just that one. On a machine itself, run:
-
-```sh
-fleetfrog update
-```
-
-It asks the hub for its version, lists the agent's changes since the installed version and asks before updating. Pass `--yes` to skip the question. It downloads the release, checks it against the release's signed checksums, replaces the agent and restarts its service. Each [release](https://github.com/jameswyse/fleetfrog/releases) lists what changed.
-
-Agents from 0.1.0 and earlier can't update themselves, so run the install script again on those machines once. An agent built from source updates with Git instead.
+[Get the hub's new image and restart it](docs/hosting.md#upgrade), then update each machine's agent from **Fleet** or with `fleetfrog update`.
 
 ## Actions
 
-The dashboard can fetch a repository's remotes, pull (fetch, then fast-forward only) and clone a repository onto machines that don't have it. The Activity page shows running actions and 30 days of history, with Git's output for each run.
+The dashboard can fetch a repository's remotes, pull (fetch, then fast-forward only) and clone a repository onto machines that don't have it. The audit log in Settings shows running actions and a year of history, with Git's output for each run.
 
 The hub never sends commands. It asks for a named action on a checkout the agent reported, and the agent decides whether to run it:
 
@@ -142,14 +121,14 @@ The hub never sends commands. It asks for a named action on a checkout the agent
 - Clone accepts only HTTPS and SSH URLs without credentials, into a new folder inside one of the machine's discovery folders and outside hidden folders.
 - Git runs without a terminal, so it fails rather than prompting, and with hooks disabled, so a pull or clone never runs scripts from the repository.
 
-Each machine's owner decides what the hub may ask for, in four tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting, `update` for updating the agent to the hub's version, and `t3code` for updating T3 Code, through its command line where its background service runs it and through the desktop app's own updater where the app runs it. Every tier is allowed by default:
+Each machine's owner decides what the hub may ask for, in four tiers: `git` for fetching, pulling, cloning, switching branches and stashing, `cleanup` for archiving, the trash and deleting, `update` for updating the agent to the hub's version and `sessions` for collecting sessions and available plan limits. Every tier is allowed by default:
 
 ```sh
 fleetfrog deny git       # refuse Git actions on this machine
 fleetfrog allow git      # allow them again
 fleetfrog deny update    # update this agent only with fleetfrog update
-fleetfrog deny t3code    # update T3 Code only on the machine itself
-fleetfrog status         # show the policy and where the audit log is
+fleetfrog deny sessions  # keep sessions on this machine
+fleetfrog status         # show the policy, where the logs are and whether the agent is running
 ```
 
 The policy file records each tier as allowed or denied. When an update adds a tier, the agent gives it its default the first time it runs and records that in the policy and the audit log, so a machine keeps its settings when a later version changes a default.
@@ -164,60 +143,62 @@ The agent also needs a Rust toolchain, which `rustup` installs. pnpm vendors the
 
 ```sh
 pnpm install
-pnpm --filter @fleetfrog/agent-rs build
-apps/agent-rs/dist/fleetfrog --version
+pnpm --filter @fleetfrog/agent build
+apps/agent/dist/fleetfrog --version
 ```
 
 A build from source never updates itself, so a release can't replace your own changes. Pull and build again to update it.
 
-To build the hub image from a checkout instead of pulling it:
-
-```sh
-docker compose -f compose.yaml -f compose.build.yaml up -d --build
-```
-
-[`apps/agent-ts`](apps/agent-ts) holds the original agent in TypeScript, which runs on Node.js and does the same job. It is kept for now, but new machines should use the Rust agent.
-
 ## Develop
 
-Install Git, [pnpm](https://pnpm.io/installation) 12.24.0, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent-rs/rust-toolchain.toml`.
+Install Git, [pnpm](https://pnpm.io/installation) 12.30.1, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent/rust-toolchain.toml`.
 
-Clone the repository and start the hub, dashboard and website:
+Start with an empty PostgreSQL 18 database that the hub's role owns. As the database administrator, run these commands using `psql`. The password prompt keeps the password out of shell history.
+
+```sql
+CREATE ROLE fleetfrog LOGIN;
+\password fleetfrog
+CREATE DATABASE fleetfrog OWNER fleetfrog;
+```
+
+Set `FLEETFROG_DATABASE_URL` in your environment to `postgresql://fleetfrog@localhost:5432/fleetfrog` and `FLEETFROG_DATABASE_PASSWORD` to the password. The hub creates its tables on first start and runs migrations on later ones. For a temporary fleet, skip database setup and run `pnpm dev:demo` in place of `pnpm dev`. The demo, hub tests, screenshots and end-to-end tests start a private `postgres:18` container through Docker and discard it when they finish.
+
+From your v1 checkout, start the hub, dashboard and website.
 
 ```sh
-git clone https://github.com/jameswyse/fleetfrog.git
-cd fleetfrog
 pnpm install
 pnpm dev
 ```
 
-`pnpm install` downloads the Node version pinned in `package.json`. Use `pnpm exec node` for scripts so they use that version.
+`pnpm install` downloads the Node version pinned in `package.json`. Use `pnpm exec node` for scripts so they use that version. If `pnpm exec node --version` still shows an older version after an upgrade, run `pnpm install --force` once.
 
-Open the dashboard URL printed by Vite, normally `http://localhost:5173`. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its database and certificate in `./data` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
+Open the dashboard URL printed by Vite, normally `http://localhost:5173`. It asks for the set-up code from the hub's output. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its agent TLS certificate in `./data/v1` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
 
 To populate the dashboard, build the native agent in another terminal:
 
 ```sh
-pnpm --filter @fleetfrog/agent-rs build
+pnpm --filter @fleetfrog/agent build
 ```
 
-In the dashboard, open **Settings › Fleet › Pair a machine** and create a pairing code. Replace `<pairing-string>` below with the code:
+In the dashboard, open **Fleet › Add machine** and create a pairing code. Copy only the pairing string from the command, the word beginning with `ffp1_`, in place of `<pairing-string>`.
 
 ```sh
 export FLEETFROG_INSTANCE=dev
-apps/agent-rs/dist/fleetfrog pair <pairing-string>
-apps/agent-rs/dist/fleetfrog run
+apps/agent/dist/fleetfrog pair <pairing-string>
+apps/agent/dist/fleetfrog run
 ```
 
-Choose project folders under the machine's settings. The `dev` instance has separate pairing, policy, and logs, so it can run alongside an installed agent. Both instances still act on the same files and share trash. For disposable repositories, use `pnpm test:e2e:serve` instead.
+Choose repository folders under the machine's settings. The `dev` instance has separate pairing, policy, and logs, so it can run alongside an installed agent. Both instances still act on the same files and share trash. For disposable repositories, use `pnpm test:e2e:serve` instead.
 
 To work on the dashboard without pairing machines, run `pnpm dev:demo` instead of `pnpm dev`. It starts the hub in demo mode, with the same simulated machines as [Try the demo](#try-the-demo). `pnpm demo` serves the built dashboard with a demo hub on its own port.
 
+To inspect a machine rename, project edit or session upload, [start the local trace viewer](docs/design/references.md#start-the-local-trace-viewer) with `pnpm dev:traces`. Trace export is off until you set `FLEETFROG_TRACE_PORT` on the hub.
+
 Ctrl+C stops each foreground process. After changing the Rust agent, rebuild it and run it again.
 
-`pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how the Projects page looks, run it yourself. It builds the dashboard, starts a demo hub and captures the page in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts).
+`pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how one of the pages looks, run it yourself. It builds the dashboard, starts a demo hub and captures the pages in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts), with its projects in `demoProjectData.ts` and its conversations in `demoSessionData.ts` beside it.
 
-Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories.
+Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories. [Measuring the agent](docs/performance.md) explains how to see what a change costs in processor time, memory and disk use.
 
 Describe each change people will notice in a changeset with `pnpm changeset`. [Releasing](docs/releasing.md) explains how changesets become a release.
 

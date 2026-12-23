@@ -1,0 +1,84 @@
+import { Effect, Layer, Option, Stream, SubscriptionRef } from "effect";
+import { RpcTest } from "effect/rpc";
+import { assert, test } from "ubqtest";
+
+import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { everyActivity } from "@fleetfrog/protocol/domain/activity";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
+import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
+import { HubServices } from "../hubServices.ts";
+import { testHubConfig } from "../testHubConfig.ts";
+import { PollingStore } from "./pollingStore.ts";
+
+const dashboard = Layer.merge(DashboardHandlers, DashboardAuthenticationLive).pipe(
+  Layer.provideMerge(HubServices),
+  Layer.provide(testHubConfig({ demo: true, authModeOverride: "none" })),
+);
+
+const dashboards = Effect.gen(function* () {
+  const first = yield* RpcTest.makeClient(DashboardRpcs);
+  const second = yield* RpcTest.makeClient(DashboardRpcs);
+
+  const fleet = (client: typeof first) =>
+    client.WatchFleet().pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+  const [before, other] = yield* Effect.all([fleet(first), fleet(second)], { concurrency: 2 });
+  assert.deepEqual(other.polling, before.polling);
+  assert.deepEqual(other.cleanup, before.cleanup);
+
+  const events = first.WatchActivity({ filter: everyActivity, limit: 3 }).pipe(
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+    Effect.map(({ entries }) => entries.map((entry) => entry._tag === "Event" && entry.event)),
+  );
+
+  return { first, second, before, current: fleet(second), events };
+});
+
+test(
+  "two dashboards editing different intervals from the same report keep both changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, before, current, events } = yield* dashboards;
+      yield* first.UpdatePolling({
+        patch: { githubSeconds: 420, idleStatusSeconds: before.polling.idleStatusSeconds },
+      });
+      yield* second.UpdatePolling({ patch: { discoverySeconds: 600 } });
+
+      const expected = { ...before.polling, githubSeconds: 420, discoverySeconds: 600 };
+      assert.deepEqual((yield* current).polling, expected);
+
+      const reloaded = yield* PollingStore.use(({ settings }) =>
+        SubscriptionRef.get(settings),
+      ).pipe(Effect.provide(PollingStore.layer, { local: true }));
+
+      assert.deepEqual(reloaded, expected);
+      assert.deepEqual(yield* events, [
+        { _tag: "PollingChanged", patch: { discoverySeconds: 600 } },
+        { _tag: "PollingChanged", patch: { githubSeconds: 420 } },
+      ]);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
+  "adding an ignored branch twice records one addition and keeps another dashboard's removal",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, before, current, events } = yield* dashboards;
+      const [branch, ...remaining] = before.cleanup.ignoredBranches;
+      assert(branch);
+      yield* first.UpdateCleanup({ change: { branch, ignored: false } });
+      yield* second.UpdateCleanup({ change: { branch: "release", ignored: true } });
+      yield* first.UpdateCleanup({ change: { branch: "release", ignored: true } });
+
+      assert.deepEqual((yield* current).cleanup.ignoredBranches, [...remaining, "release"]);
+      assert.deepEqual(yield* events, [
+        { _tag: "CleanupChanged", change: { branch: "release", ignored: true } },
+        { _tag: "CleanupChanged", change: { branch, ignored: false } },
+      ]);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);

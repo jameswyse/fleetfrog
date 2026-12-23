@@ -6,7 +6,7 @@ import {
   OutcomeKind,
   SkipReason,
 } from "@fleetfrog/protocol/domain/action";
-import { BatchScope, HubEvent } from "@fleetfrog/protocol/domain/activity";
+import { BatchScope } from "@fleetfrog/protocol/domain/activity";
 
 import type { ActionKind, Tier } from "@fleetfrog/protocol/domain/action";
 import type {
@@ -38,30 +38,37 @@ const batchPhrases = {
 export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope">): string {
   const { one, several } = batchPhrases[kind];
   const expanded = kind === "Fetch" || kind === "Pull";
-  const things = kind === "Pull" ? "checkout" : "repository";
+  const targets = kind === "Pull" ? "the confirmed checkouts" : "every repository";
 
   return BatchScope.match(scope, {
     Checkout: ({ repositoryName, machineName }) => `${one} ${repositoryName} on ${machineName}`,
-    Repository: ({ repositoryName }) =>
-      kind === "Clone" ? `Clone ${repositoryName}` : `${one} ${repositoryName} on every machine`,
+    Repository: ({ repositoryName }) => {
+      if (kind === "Pull") {
+        return `Pull the confirmed checkouts of ${repositoryName}`;
+      }
+
+      return kind === "Clone"
+        ? `Clone ${repositoryName}`
+        : `${one} ${repositoryName} on every machine`;
+    },
     Group: ({ groupName, repositories }) => {
       if (kind === "Clone") {
         return `Clone ${plural(repositories, "repository", "repositories")} in ${groupName}`;
       }
 
-      return expanded ? `${one} every ${things} in ${groupName}` : `${several} in ${groupName}`;
+      return expanded ? `${one} ${targets} in ${groupName}` : `${several} in ${groupName}`;
     },
     Machine: ({ machineName }) =>
-      expanded ? `${one} every ${things} on ${machineName}` : `${several} on ${machineName}`,
-    All: () => (expanded ? `${one} every ${things}` : `${several} on several machines`),
+      expanded ? `${one} ${targets} on ${machineName}` : `${several} on ${machineName}`,
+    All: () => (expanded ? `${one} ${targets}` : `${several} on several machines`),
   });
 }
 
-export const tierNames = {
+const tierNames = {
   git: "Git",
   cleanup: "cleanup",
   update: "update",
-  t3code: "T3 Code update",
+  sessions: "session collection",
 } satisfies Record<Tier, string>;
 
 function capitalised(text: string) {
@@ -121,7 +128,7 @@ export function describeSkip(reason: SkipReason): string {
       "It has work that exists only on this machine now. Check it again to see what would be lost",
     NotAllowed: ({ tier }) =>
       `${capitalised(tierNames[tier])} actions are turned off on this machine. Run fleetfrog allow ${tier} on it to turn them on`,
-    AgentOutdated: () => "The machine's agent is too old for this. Update FleetFrog on it",
+    AgentOutdated: () => "The agent didn’t support this action",
   });
 }
 
@@ -157,9 +164,16 @@ function describeResult(result: ActionResult) {
       `Archived to ${path}${worktrees.length > 0 ? `, with ${plural(worktrees.length, "worktree")}` : ""}`,
     Unarchived: ({ path, worktrees }) =>
       `Moved back to ${path}${worktrees.length > 0 ? `, with ${plural(worktrees.length, "worktree")}` : ""}`,
-    WorktreeRemoved: ({ stashedFiles, discardedFiles, savedCommits, deletedIgnored }) =>
+    WorktreeRemoved: ({
+      branchDeleted,
+      stashedFiles,
+      discardedFiles,
+      savedCommits,
+      deletedIgnored,
+    }) =>
       sentences([
         "Removed the worktree",
+        branchDeleted && "Moved its branch to the Trash",
         stashedFiles > 0 && `Stashed ${plural(stashedFiles, "changed file")} first`,
         discardedFiles > 0 &&
           `Discarded ${plural(discardedFiles, "changed file")} into the trash first`,
@@ -185,7 +199,7 @@ function describeResult(result: ActionResult) {
   });
 }
 
-export interface OutcomeText {
+interface OutcomeText {
   readonly summary: string;
   readonly detail: string | null;
 }
@@ -292,25 +306,4 @@ export function describeActiveRun(run: ActionRun): string {
   }
 
   return run.state.progress === null ? `${brief}…` : `${brief}: ${run.state.progress}`;
-}
-
-export function describeEvent(event: HubEvent): string {
-  return HubEvent.match(event, {
-    MachinePaired: ({ machineName }) => `Paired ${machineName}`,
-    MachineRemoved: ({ machineName }) => `Removed ${machineName}`,
-    MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
-    DiscoveryRootsChanged: ({ machineName, roots }) =>
-      roots.length === 0
-        ? `Removed every project folder on ${machineName}`
-        : `Set the project folders on ${machineName} to ${roots.join(", ")}`,
-    PollingChanged: () => "Changed the polling intervals",
-    IntegrationsChanged: ({ integrations }) =>
-      integrations.t3Code.enabled ? "Changed the T3 Code settings" : "Turned off T3 Code",
-    CleanupChanged: () => "Changed the branches to ignore when tidying",
-    ArchiveFolderChanged: ({ machineName, folder }) =>
-      folder === null
-        ? `Turned off archiving on ${machineName}`
-        : `Set the Archive folder on ${machineName} to ${folder}`,
-    ProjectFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
-  });
 }

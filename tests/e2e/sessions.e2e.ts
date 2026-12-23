@@ -1,0 +1,345 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { expect } from "e2e";
+
+import { findSessions } from "../../tools/e2e/mcpClient.ts";
+import { fixturePaths } from "../../tools/e2e/repositories.ts";
+import { openPage, openSettings } from "./testFleet.ts";
+import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
+
+import type { Browser } from "@e2e-dev/web";
+import type { Locator } from "e2e";
+
+const recorded = {
+  prompt: "Find the failing revision.",
+  reply: "Fixed by switching to revision two.",
+};
+
+function recordCodexSession(directory: string, { prompt, reply } = recorded) {
+  const folder = path.join(directory, ".codex/sessions");
+  mkdirSync(folder, { recursive: true });
+  const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
+  writeFileSync(
+    path.join(folder, "rollout-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl"),
+    log
+      .replaceAll("/orchard/api", fixturePaths(directory).clean)
+      .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%")
+      .replace(JSON.stringify(recorded.prompt), () => JSON.stringify(prompt))
+      .replace(JSON.stringify(recorded.reply), () => JSON.stringify(reply)),
+  );
+}
+
+async function waitUntilCollected(browser: Browser, session: Locator) {
+  await expect(async () => {
+    await browser.reload();
+    await expect(session).toBeVisible({ timeout: 10_000 });
+  }).toPass({ timeout: 60_000 });
+}
+
+testOwner(
+  "[deterministic] an agent connected from Settings finds a session once someone allows it, and its link opens the match",
+  async ({ fleet, browser, screen }) => {
+    recordCodexSession(fleet.directory);
+    await browser.goto(`${fleet.url}/history?view=sources`);
+    await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
+    await openPage(screen, "Sessions");
+    await waitUntilCollected(
+      browser,
+      screen.getByRole("link", { name: /Find the failing revision/ }),
+    );
+    await openSettings(screen, "Clients");
+    await button(screen, "Create token").click();
+    await screen.getByRole("textbox", { name: "Client name" }).fill("Orchard reader");
+    await screen.getByRole("radio", { name: "All projects" }).check();
+    await button(screen, "Create token").click();
+    const address = await screen.getByRole("textbox", { name: "MCP address" }).inputValue();
+    await button(screen, "Show token").click();
+    const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
+    await button(screen, "Done").click();
+
+    const reader = screen
+      .getByRole("listitem")
+      .filter({ has: screen.getByRole("heading", { name: "Orchard reader" }) });
+
+    await expect(reader).toContainText("Can’t read sessions");
+    const search = () => findSessions({ address, token, text: "result_50%/end.ts" });
+    expect(await search()).toEqual({ refused: "Denied" });
+    await reader.getByRole("button", { name: /Edit access/ }).click();
+    await screen.getByRole("checkbox", { name: "Allow reading sessions" }).check();
+    await button(screen, "Save access").click();
+    await expect(reader).toContainText("Can read sessions");
+    await browser.reload();
+    await expect(reader).toContainText("Can read sessions");
+
+    const found = await search();
+    expect(found.links).toHaveLength(1);
+    await browser.goto(String(found.links?.[0]));
+    await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
+    const output = screen.getByRole("region", { name: "Output" });
+    const match = output.getByText("Result_50%/end.ts", { exact: true });
+    await expect(match).toBeInViewport();
+  },
+);
+
+testOwner(
+  "[deterministic] repositories become projects that their existing sessions join",
+  async ({ fleet, browser, screen }) => {
+    recordCodexSession(fleet.directory);
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await waitUntilCollected(browser, session);
+    await expect(session).toContainText("No project");
+
+    await openPage(screen, "Projects");
+    await button(screen, "Create from repositories").click();
+    const dialog = screen.getByRole("dialog", { name: "Create projects from repositories" });
+    await expect(dialog.getByRole("listitem").first()).toContainText("1 session");
+    await dialog.getByRole("checkbox", { name: /^clean-project/ }).check();
+    await dialog.getByRole("checkbox", { name: /^clone-project/ }).check();
+    await button(screen, "Create 2 projects").click();
+    await expect(dialog).toBeHidden();
+    await expect(link(screen, "clone-project")).toBeVisible();
+    await expect(screen.getByRole("heading", { name: "Projects", level: 1 })).toBeFocused();
+
+    await openPage(screen, "Sessions");
+    await expect(session).toContainText("clean-project");
+
+    await openPage(screen, "Projects");
+    await link(screen, "clean-project").click();
+    await expect(screen.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
+    await browser.goto(`${await browser.url()}?tab=sessions&period=week`);
+    await session.click();
+    await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
+    await link(screen, "Back to project").click();
+    await expect(browser).toHaveURL(/tab=sessions&period=week/);
+  },
+);
+
+testOwner(
+  "[deterministic] moving a session without a project links its repository",
+  async ({ fleet, browser, screen }) => {
+    recordCodexSession(fleet.directory);
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await openPage(screen, "Sessions");
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await waitUntilCollected(browser, session);
+    await session.click();
+
+    await button(screen, "Session options").click();
+    await button(screen, "Move to a project…").click();
+    const dialog = screen.getByRole("dialog", { name: "Move session" });
+    await dialog.getByRole("combobox", { name: "Project" }).selectOption({ label: "Orchard" });
+    await expect(dialog.getByRole("checkbox", { name: /clean-project/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Move session" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(screen.getByText("Orchard", { exact: true })).toBeVisible();
+
+    await openPage(screen, "Projects");
+    await link(screen, "Orchard").click();
+    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a session the agent collected on its own can be found, read, filtered, counted and deleted",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/projects`);
+    await createProject(screen, "Orchard");
+    await linkRepository(screen, "clean-project");
+    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
+    recordCodexSession(fleet.directory);
+
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await openPage(screen, "Sessions");
+    await waitUntilCollected(browser, session);
+    await expect(session).toContainText("Fixed by switching to revision two.");
+
+    await screen
+      .getByRole("searchbox", { name: "Search messages and tools" })
+      .fill("result_50%/end.ts");
+    await expect(session).toContainText("Result_50%/end.ts");
+    expect(await browser.url()).toBe(`${fleet.url}/sessions`);
+    await session.click();
+    await expect(screen.getByText("Match 1 of 1")).toBeVisible();
+    await expect(screen.getByRole("region", { name: "Output" })).toContainText(
+      "failed Result_50%/end.ts",
+    );
+    await browser.reload();
+    await expect(screen.getByRole("region", { name: "Output" })).toContainText(
+      "failed Result_50%/end.ts",
+    );
+
+    await link(screen, "Timeline").click();
+    const command = screen.getByRole("button", { name: /^exec_command/ });
+    await command.click();
+    await browser.setViewport({ width: 390, height: 500 });
+    await browser.reload();
+    const step = screen.getByRole("region", { name: "Step contents" });
+    await expect(step).toContainText("failed Result_50%/end.ts");
+    await expect(command).toBeInViewport();
+    await browser.setViewport({ width: 1440, height: 1000 });
+    await link(screen, "Open in conversation").click();
+    await expect(step).toBeHidden();
+    await expect(screen.getByText("Fixed by switching to revision two.")).toBeVisible();
+
+    await link(screen, "All sessions").click();
+    await button(screen, "Filter").click();
+    await screen.getByRole("checkbox", { name: /Claude Code/ }).check();
+    await browser.keyboard.press("Escape");
+    await expect(screen.getByText("No sessions match.")).toBeVisible();
+    await browser.reload();
+    await expect(screen.getByText("No sessions match.")).toBeVisible();
+    await button(screen, "Show all sessions").click();
+    await expect(session).toBeVisible();
+
+    await browser.goto(`${fleet.url}/usage?from=2026-12-19&to=2026-12-21`);
+    const usage = screen.getByRole("row", { name: /Orchard/ });
+    await expect(usage).toContainText("120");
+    await usage.getByRole("button", { name: "Show only Orchard" }).click();
+    await expect(screen.getByRole("row", { name: /example/ })).toContainText("120");
+
+    await browser.goto(`${fleet.url}/sessions`);
+    await session.click();
+
+    await openSettings(screen, "Sessions");
+    const collected = screen.getByRole("row").filter({ hasText: "1 collected" });
+    const codex = collected.getByRole("checkbox", { name: /Codex/ });
+    await codex.uncheck();
+    await expect(screen.getByText("Saved")).toBeVisible();
+    await browser.reload();
+    await expect(codex).not.toBeChecked();
+    await openPage(screen, "Sessions");
+    await session.click();
+
+    await button(screen, "Session options").click();
+    await button(screen, "Delete session…").click();
+    await button(screen, "Delete session").click();
+    await expect(screen.getByRole("heading", { name: "No sessions yet" })).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written, even while code colours can't load",
+  async ({ fleet, browser, screen }) => {
+    const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);
+    const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
+    const reply = `Fixed 🐸\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
+
+    recordCodexSession(fleet.directory, {
+      prompt: `<system-reminder>\n${rules.join("\n")}\n</system-reminder>\n\n${request}`,
+      reply,
+    });
+
+    const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
+    const codeColours = /\/codeTokens-[^/]*\.js$/;
+    const blocked = browser.waitForRequest(codeColours);
+    await browser.route(codeColours, (route) => route.abort());
+
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Find the failing `revision`/ });
+    await waitUntilCollected(browser, session);
+    await session.click();
+    const rule = screen.getByText("Rule 33", { exact: true });
+    await expect(screen.getByText("const revision = 2;")).toBeVisible();
+    await expect(rule).toBeHidden();
+
+    await browser.evaluate(`(() => {
+      const leaves = [...document.querySelectorAll("section [data-from]:not(details *)")];
+      const last = leaves.at(-1);
+      getSelection().setBaseAndExtent(leaves[0], 0, last, last.childNodes.length);
+    })()`);
+    await browser.keyboard.press("ControlOrMeta+c");
+    expect(await clipboard()).toBe(request);
+
+    await button(screen, "Copy reply").click();
+    await expect.poll(clipboard).toBe(reply);
+
+    await link(screen, "All sessions").click();
+    await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("rule 33");
+    await expect(session).toContainText("Rule 33");
+    await session.click();
+    await expect(rule).toBeInViewport();
+
+    await blocked;
+    await browser.unroute(codeColours);
+    await browser.reload();
+    await expect
+      .poll(() => browser.evaluate<string[]>("[...CSS.highlights.keys()]"))
+      .toContain("code-keyword");
+  },
+);
+
+testOwner(
+  "[deterministic] DeepSeek collection reports known tokens and can stop independently on one machine",
+  async ({ fleet, browser, screen }) => {
+    const folder = path.join(
+      fleet.directory,
+      ".dsh/sessions/orchard/0f8fad5b-d9cb-469f-a165-70867728950e",
+    );
+
+    mkdirSync(folder, { recursive: true });
+    const log = readFileSync("apps/agent/tests/fixtures/deepseek.jsonl", "utf8");
+    writeFileSync(
+      path.join(folder, "session.v4.jsonl"),
+      log.replaceAll("/orchard/api", fixturePaths(fleet.directory).clean),
+    );
+
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Count the mangoes/ });
+    await waitUntilCollected(browser, session);
+    await session.click();
+    await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
+    await openSettings(screen, "Sessions");
+    const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
+    const deepseek = machine.getByRole("checkbox", { name: /DeepSeek/ });
+    await expect(deepseek).toBeChecked();
+    await deepseek.uncheck();
+    await expect(screen.getByText("Saved")).toBeVisible();
+    await browser.reload();
+    await expect(deepseek).not.toBeChecked();
+    await expect(machine.getByRole("checkbox", { name: /Codex/ })).toBeChecked();
+  },
+);
+
+testOwner(
+  "[deterministic] Grok Build shows the recorded title and reconciled usage in the session reader",
+  async ({ fleet, browser, screen }) => {
+    const project = path.join(fleet.directory, ".cursor/projects/orchard");
+    const id = "agent-11111111-1111-4111-8111-111111111111";
+    const store = path.join(project, "sdk-agent-store/local");
+    const folder = path.join(project, "agent-transcripts", id);
+    mkdirSync(store, { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    const index = new DatabaseSync(path.join(store, "index.db"));
+
+    try {
+      index.exec(readFileSync("apps/agent/tests/fixtures/grok-build.sql", "utf8"));
+      writeFileSync(
+        path.join(folder, `${id}.jsonl`),
+        readFileSync("apps/agent/tests/fixtures/grok-build.jsonl"),
+      );
+      await browser.goto(`${fleet.url}/sessions`);
+      const session = screen.getByRole("link", { name: /Lemon harvest/ });
+      await waitUntilCollected(browser, session);
+      await session.click();
+      await expect(screen.getByText(/200 tokens/)).toBeVisible();
+      await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
+      await openSettings(screen, "Sessions");
+      const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
+      const grok = machine.getByRole("checkbox", { name: /Grok Build/ });
+      await expect(grok).toBeChecked();
+      await grok.uncheck();
+      await expect(screen.getByText("Saved")).toBeVisible();
+      await browser.reload();
+      await expect(grok).not.toBeChecked();
+      await expect(machine.getByRole("checkbox", { name: /DeepSeek/ })).toBeChecked();
+    } finally {
+      index.close();
+    }
+  },
+);

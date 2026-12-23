@@ -1,13 +1,13 @@
+import { Schema } from "effect";
+
 import { expandHome } from "@fleetfrog/protocol/domain/cloneDestination";
 
 import { cloneDestinationProblem } from "./actionAvailability.ts";
 
 import type { DiscoveryRoot, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-export interface DestinationDraft {
-  readonly root: string;
-  readonly name: string;
-}
+export const DestinationDraft = Schema.Struct({ root: Schema.String, name: Schema.String });
+export type DestinationDraft = typeof DestinationDraft.Type;
 
 const trailingSlashes = /\/+$/;
 const leadingSlashes = /^\/+/;
@@ -43,18 +43,28 @@ export function draftPath(draft: DestinationDraft): string {
   return `${draft.root.replace(trailingSlashes, "")}/${draft.name.trim().replace(leadingSlashes, "")}`;
 }
 
-export function draftProblem(options: {
+export function draftProblem({
+  draft,
+  machine,
+  repositories,
+}: {
   readonly draft: DestinationDraft;
   readonly machine: Machine;
   readonly repositories: ReadonlyArray<Repository>;
 }): string | null {
-  if (options.draft.name.trim().replace(leadingSlashes, "") === "") {
+  if (draft.name.trim().replace(leadingSlashes, "") === "") {
     return "Enter a name for the new folder.";
   }
 
-  return cloneDestinationProblem({
-    destination: draftPath(options.draft),
-    machine: options.machine,
-    repositories: options.repositories,
+  const problem = cloneDestinationProblem({
+    destination: draftPath(draft),
+    machine,
+    repositories,
   });
+
+  if (problem === null && !machine.discoveryRoots.some(({ path }) => path === draft.root)) {
+    return "Choose a repository folder. The previous folder is no longer listed on this machine.";
+  }
+
+  return problem;
 }

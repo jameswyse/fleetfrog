@@ -1,10 +1,13 @@
 import { Effect, Layer, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { defaultAuthSettings, Email } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { UserStore } from "./userStore.ts";
@@ -13,7 +16,8 @@ import type { Role } from "@fleetfrog/protocol/domain/user";
 
 const TestStore = UserStore.layer.pipe(
   Layer.provideMerge(AuthSettingsStore.layer),
-  Layer.provide(TestDatabase),
+  Layer.provideMerge(configuredStore),
+  Layer.provideMerge(TestDatabase),
   Layer.provide(testHubConfig()),
 );
 
@@ -21,6 +25,14 @@ const create = (email: string, role: Role) =>
   UserStore.use((users) =>
     users.create({ email: Email.make(email), displayName: email, role, passwordHash: null }),
   );
+
+const recordedAccounts = Effect.gen(function* () {
+  const entries = yield* recordedEntries(yield* SqlClient.SqlClient, ["Accounts"]);
+
+  return entries.map(({ event }) =>
+    event._tag === "AccountChanged" ? [event.userId, ...event.fields] : event._tag,
+  );
+});
 
 test(
   "won't demote or remove the last admin",
@@ -35,18 +47,20 @@ test(
         email: Email.make(admin.email),
         displayName: admin.displayName,
         role: "user",
+        actorId: null,
       });
 
       assert.equal((yield* Effect.flip(demote))._tag, "LastAdmin");
-      assert.equal((yield* Effect.flip(users.remove(admin.id)))._tag, "LastAdmin");
+      assert.equal((yield* Effect.flip(users.remove(admin.id, Effect.void)))._tag, "LastAdmin");
 
       yield* users.update({
         userId: user.id,
         email: Email.make(user.email),
         displayName: user.displayName,
         role: "admin",
+        actorId: null,
       });
-      yield* users.remove(admin.id);
+      yield* users.remove(admin.id, Effect.void);
 
       assert.equal((yield* users.find(user.id)).role, "admin");
       assert.equal((yield* Effect.flip(users.find(admin.id)))._tag, "UserNotFound");
@@ -107,13 +121,17 @@ test(
         name: "Ada Lovelace",
         picture: null,
         emailVerified: true,
-        role: null,
+        groupRole: null,
+        activating: false,
       };
 
       const first = yield* users.signInFromProvider({
         ...identity,
         email: Email.make("ada@example.com"),
       });
+
+      yield* users.signInFromProvider({ ...identity, email: Email.make("ada@example.com") });
+      assert.deepEqual(yield* recordedAccounts, [[local.id, "Name", "Provider"]]);
 
       assert.equal(first.user.id, local.id);
       assert.equal(first.user.role, "admin");
@@ -122,7 +140,7 @@ test(
       const moved = yield* users.signInFromProvider({
         ...identity,
         email: Email.make("ada@newmail.example"),
-        role: "user",
+        groupRole: "user",
       });
 
       assert.equal(moved.user.id, local.id);
@@ -137,6 +155,37 @@ test(
 
       assert.notEqual(stranger.user.id, local.id);
       assert.equal(stranger.user.role, "user");
+
+      const activated = yield* users.signInFromProvider({
+        ...identity,
+        email: Email.make("ada@newmail.example"),
+        groupRole: "admin",
+        activating: true,
+      });
+
+      assert.equal(activated.roleChanged, true);
+
+      yield* users.signInFromProvider({
+        ...identity,
+        subject: "in-the-group",
+        email: Email.make("di@example.com"),
+        groupRole: "admin",
+      });
+
+      const roles = (yield* recordedEntries(yield* SqlClient.SqlClient, ["Accounts"])).flatMap(
+        ({ event, by }) =>
+          event._tag === "AccountCreated" ||
+          (event._tag === "AccountChanged" && event.fields.includes("Role"))
+            ? [[event._tag, event.role, event.roleFrom ?? null, by?.name ?? null]]
+            : [],
+      );
+
+      assert.deepEqual(roles, [
+        ["AccountChanged", "user", "ProviderGroup", null],
+        ["AccountCreated", "user", null, "Ada Lovelace"],
+        ["AccountChanged", "admin", null, "ada@example.com"],
+        ["AccountCreated", "admin", "ProviderGroup", "Ada Lovelace"],
+      ]);
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -153,7 +202,8 @@ test(
         name: null,
         picture: null,
         emailVerified: null,
-        role: null,
+        groupRole: null,
+        activating: false,
       };
 
       yield* users.signInFromProvider({ ...identity, subject: "ada-at-provider" });
@@ -182,7 +232,8 @@ test(
         name: null,
         picture: null,
         emailVerified: true,
-        role: "user",
+        groupRole: "user",
+        activating: false,
       });
 
       assert.equal(signedIn.user.role, "admin");
@@ -207,7 +258,8 @@ test(
           name: null,
           picture: null,
           emailVerified: false,
-          role: null,
+          groupRole: null,
+          activating: false,
         }),
       );
 
@@ -230,7 +282,8 @@ test(
         name: "Ada from the provider",
         picture: null,
         emailVerified: true,
-        role: null,
+        groupRole: null,
+        activating: false,
       });
 
       yield* users.setDisplayName({ userId: user.id, displayName: "Ada" });
@@ -245,6 +298,16 @@ test(
 
       assert.equal(described.displayName, "Ada from the provider");
       assert.equal(described.displayNameFromProvider, true);
+
+      const fields = yield* users.update({
+        userId: user.id,
+        email: Email.make(user.email),
+        displayName: described.displayName,
+        role: "admin",
+        actorId: null,
+      });
+
+      assert.deepEqual(fields, ["Role"]);
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -264,17 +327,22 @@ test(
       const local = yield* create("ada@example.com", "user");
       const first = yield* users.signInFromTailscale(tailnetUser("ada@example.com"));
 
-      assert.match(first, { id: local.id, tailscaleLogin: "ada@example.com" });
+      assert.match(first.user, { id: local.id, tailscaleLogin: "ada@example.com" });
 
       yield* users.update({
         userId: local.id,
         email: Email.make("ada@work.example"),
         displayName: local.displayName,
         role: "user",
+        actorId: null,
       });
       yield* create("ada@example.com", "user");
 
-      assert.equal((yield* users.signInFromTailscale(tailnetUser("ada@example.com"))).id, local.id);
+      assert.equal(
+        (yield* users.signInFromTailscale(tailnetUser("ada@example.com"))).user.id,
+        local.id,
+      );
+      assert.deepEqual(yield* recordedAccounts, [[local.id, "Tailscale"]]);
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -287,8 +355,8 @@ test(
       const newcomer = yield* users.signInFromTailscale(tailnetUser("bo@example.com"));
       const promoted = yield* users.signInFromTailscale(tailnetUser("bo@example.com", true));
 
-      assert.equal(newcomer.role, "user");
-      assert.match(promoted, { id: newcomer.id, role: "admin" });
+      assert.equal(newcomer.user.role, "user");
+      assert.match(promoted, { user: { id: newcomer.user.id, role: "admin" }, roleChanged: true });
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -298,18 +366,60 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const users = yield* UserStore;
-      const ada = yield* users.signInFromTailscale(tailnetUser("ada@github"));
+      const { user: ada } = yield* users.signInFromTailscale(tailnetUser("ada@github"));
 
       yield* users.update({
         userId: ada.id,
         email: Email.make("ada@example.com"),
         displayName: ada.displayName,
         role: "user",
+        actorId: null,
       });
 
       const other = yield* Effect.flip(users.signInFromTailscale(tailnetUser("ada@example.com")));
 
       assert.equal(other._tag, "EmailTaken");
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "uses the committed role and password when another connection changes an account",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const users = yield* UserStore;
+      const sql = yield* SqlClient.SqlClient;
+      const admin = yield* create("ada@example.com", "admin");
+      yield* create("bo@example.com", "admin");
+      yield* sql`update users set role = 'user', password_hash = 'replaced' where id = ${admin.id}`;
+      assert.equal((yield* users.find(admin.id)).role, "user");
+      assert.equal(
+        Option.getOrThrow(yield* users.findByEmail(Email.make(admin.email))).passwordHash,
+        "replaced",
+      );
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "the first account takes over the machines paired before it, and later accounts take none",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      const pair = (id: string) =>
+        sql`insert into machines(id,token_hash,info_json,discovery_roots_json,paired_at)
+          values (${id},${id},'{}','[]','2026-01-01T00:00:00.000Z')`;
+
+      yield* pair("shed");
+      const first = yield* create("ada@example.com", "admin");
+      yield* pair("barn");
+      yield* create("bo@example.com", "admin");
+
+      assert.deepEqual(yield* sql`select id,owner from machines order by id desc`, [
+        { id: "shed", owner: first.id },
+        { id: "barn", owner: null },
+      ]);
     }).pipe(Effect.provide(TestStore)),
   ),
 );

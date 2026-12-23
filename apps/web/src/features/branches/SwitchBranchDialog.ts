@@ -1,0 +1,115 @@
+import { Schema } from "effect";
+import { Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { CurrentSession } from "#/rpc/SessionService.ts";
+import { plural } from "#/ui/plural.ts";
+import { Checkout } from "@fleetfrog/protocol/domain/checkout";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
+
+import {
+  ActionEvents,
+  ActionForm,
+  formMessages,
+  ready,
+  submission,
+} from "../actions/ActionForm.ts";
+import { ChangesChoice, ChangesHandling, discardOption } from "../actions/ChangesChoice.ts";
+import { StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { StashPopInstructions } from "../actions/StashPopInstructions.ts";
+
+const Message = UiSchema.TaggedEnum({
+  ...formMessages,
+  ChangedHandling: { handling: ChangesHandling },
+});
+
+export const SwitchBranchDialog = Html.component({
+  name: "SwitchBranchDialog",
+  props: Schema.Struct({
+    machine: Machine,
+    checkout: Checkout,
+    branch: Schema.String,
+    changedFiles: Schema.Int,
+  }),
+  model: Schema.Struct({ ...submission, handling: ChangesHandling }),
+  message: Message,
+  events: ActionEvents,
+  queries: { session: { query: CurrentSession, args: () => ({}) } },
+})
+  .make({
+    init: () => ({ ...ready, handling: "Stash" }),
+    update: {
+      Closed: ($) => $.emit(ActionEvents.Closed()),
+      ChangedHandling: ($, { handling }) => $.evolve({ handling }),
+      Submitted: ($) => {
+        const { machine, checkout, branch } = $.props;
+        const discardChanges = $.model.handling === "Discard";
+
+        if (
+          $.model.pending ||
+          (discardChanges && !discardOption($.queries.session, machine).allowed)
+        ) {
+          return $.model;
+        }
+
+        return $.evolve({ pending: true, error: null }).run(
+          startBatch({
+            _tag: "Targeted",
+            runs: [
+              {
+                machineId: machine.id,
+                request: {
+                  _tag: "Switch",
+                  path: checkout.path,
+                  branch,
+                  stashChanges: true,
+                  discardChanges,
+                },
+              },
+            ],
+          }),
+        );
+      },
+      Started: ($, { batchId }) => $.emit(ActionEvents.Started({ batchId })),
+      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+    },
+    view: (h, model) => {
+      const { machine, checkout, branch, changedFiles } = h.props;
+      const head = checkout.status._tag === "Read" ? checkout.status.git.head : null;
+      const discarding = model.handling === "Discard";
+
+      const { offered, blocked, allowed } = discardOption(h.queries.session, machine);
+
+      return ActionForm(h, {
+        ...model,
+        title: `Switch to ${branch}?`,
+        label: discarding ? "Discard and switch" : "Stash and switch",
+        tone: discarding ? "danger" : "primary",
+        disabled: discarding && !allowed,
+        onClose: Message.Closed(),
+        onSubmit: Message.Submitted(),
+        body: [
+          h.p(
+            `${plural(changedFiles, "file has", "files have")} changes, which are cleared first so none are carried to `,
+            h.span.class("font-mono break-all").children(branch),
+            ". Untracked files stay where they are.",
+          ),
+          ChangesChoice(h, {
+            blocked,
+            offered,
+            value: model.handling,
+            onChange: (handling) => Message.ChangedHandling({ handling }),
+            stash: [
+              "They go into a new stash. ",
+              StashPopInstructions(h, {
+                path: checkout.path,
+                branch: head === null || head._tag === "Detached" ? null : head.name,
+              }),
+            ],
+            discard: "They go to the Trash instead of the Stashes list.",
+          }),
+        ],
+      });
+    },
+  })
+  .pipe(Component.provide(StartBatch.layer));

@@ -1,0 +1,24 @@
+import { Effect, Layer } from "effect";
+import { Migrator } from "effect/sql";
+
+import { DisposableClient, migrate } from "../database.ts";
+import { migrations } from "./migrations.ts";
+
+import type { SqlClient } from "effect/sql";
+
+export function upgradedTestDatabase<E>(
+  firstNewMigration: string,
+  seedOldSchema: Effect.Effect<void, E, SqlClient.SqlClient>,
+) {
+  const oldMigrations = Object.fromEntries(
+    Object.entries(migrations).filter(([name]) => name < firstNewMigration),
+  );
+
+  return Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* migrate({ loader: Migrator.fromRecord(oldMigrations) });
+      yield* seedOldSchema;
+      yield* migrate({ loader: Migrator.fromRecord(migrations) });
+    }),
+  ).pipe(Layer.provideMerge(DisposableClient));
+}

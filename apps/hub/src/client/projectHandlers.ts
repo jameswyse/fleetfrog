@@ -1,0 +1,200 @@
+import { Effect, Option, PubSub, Schema, Stream } from "effect";
+import { HttpServerRequest } from "effect/http";
+
+import {
+  ProjectRpcs,
+  CurrentCaller,
+  Denied,
+  EditRejection,
+  LiveProjects,
+  ProjectsUnavailable,
+} from "@fleetfrog/protocol/dashboard/clientRpcs";
+
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { requestOrigin } from "../http/requestOrigin.ts";
+import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
+import { closeProblem, readProblems, reportProblem } from "../projects/projectProblems.ts";
+import { addRecord, manageRecord, readRecords } from "../projects/projectRecords.ts";
+import { projectSnapshot } from "../projects/projectSnapshot.ts";
+import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
+import { visibleMachines } from "../projects/visibleMachines.ts";
+import { agentGuide } from "./agentGuide.ts";
+import { requireOwner } from "./clientAuthenticationLive.ts";
+import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
+import { approveSignIn } from "./oauth/clientSignIns.ts";
+import { reviewSignIn } from "./oauth/reviewSignIn.ts";
+
+import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+import type { ProjectCommand } from "@fleetfrog/protocol/projects";
+
+function rejection(error: EditFailure) {
+  switch (error._tag) {
+    case "ProjectsUnavailable":
+      return error;
+    case "CommandIdReused":
+      return EditRejection.cases.CommandIdReused.make({});
+    case "RevisionConflict":
+      return EditRejection.cases.RevisionConflict.make({
+        expected: error.expected,
+        actual: error.actual,
+      });
+    case "ProjectNotVisible":
+      return EditRejection.cases.ProjectNotVisible.make({ projectId: error.projectId });
+    case "ProjectMissing":
+      return EditRejection.cases.ProjectMissing.make({ projectId: error.projectId });
+    case "DuplicateLink":
+      return EditRejection.cases.DuplicateLink.make({ linkId: error.linkId });
+    case "LinkMissing":
+      return EditRejection.cases.LinkMissing.make({ linkId: error.linkId });
+
+    default: {
+      const _exhaustive: never = error;
+
+      return _exhaustive;
+    }
+  }
+}
+
+const currentOrigin = Effect.serviceOption(HttpServerRequest.HttpServerRequest).pipe(
+  Effect.map(Option.flatMap(requestOrigin)),
+  Effect.flatMap(
+    Option.match({
+      onNone: () => Effect.fail(new Denied()),
+      onSome: (origin) => Effect.succeed(origin),
+    }),
+  ),
+);
+
+const equivalent = Schema.toEquivalence(LiveProjects);
+
+export const ProjectHandlers = ProjectRpcs.toLayer(
+  Effect.gen(function* () {
+    const store = yield* ProjectStore;
+    const feed = yield* FleetFeed;
+    const changes = yield* PubSub.unbounded<UserId>();
+    const notify = (owner: UserId) => PubSub.publish(changes, owner);
+
+    const read = Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+      const saved = yield* store.list(caller.owner);
+      const fleet = yield* feed.current;
+
+      return { fleet, snapshot: projectSnapshot(saved, fleet, yield* caller.projects) };
+    }).pipe(rpcStorage);
+
+    const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
+      const caller = yield* CurrentCaller;
+
+      return yield* store.execute(caller, command).pipe(
+        rpcStorage,
+        Effect.mapError((error) =>
+          error._tag === "Denied" || error._tag === "StorageUnavailable" ? error : rejection(error),
+        ),
+        Effect.timeoutOrElse({
+          duration: "10 seconds",
+          orElse: () => Effect.fail(new ProjectsUnavailable()),
+        }),
+      );
+    });
+
+    const arrange = (change: DirectoryChange) =>
+      requireOwner.pipe(
+        Effect.flatMap((caller) =>
+          manageDirectory(caller, change).pipe(Effect.ensuring(notify(caller.owner))),
+        ),
+        rpcStorage,
+      );
+
+    return ProjectRpcs.of({
+      Guide: () => Effect.succeed(agentGuide),
+      Record: (input) => addRecord(input),
+      ReadRecords: (input) => readRecords(input),
+      ConfirmRecord: (input) => manageRecord("confirm", input),
+      DeleteRecord: (input) => manageRecord("delete", input),
+      ReportProblem: (input) => reportProblem(input),
+      CloseProblem: (input) => closeProblem(input),
+      ReadProblems: (input) => readProblems(input),
+      ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
+      ReadMachines: () =>
+        read.pipe(Effect.map(({ fleet, snapshot }) => visibleMachines(fleet, snapshot))),
+      WatchProjects: () =>
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const caller = yield* CurrentCaller;
+            const { owner } = caller;
+
+            const subscription = yield* PubSub.subscribe(changes);
+
+            const updates = Stream.fromSubscription(subscription).pipe(
+              Stream.filter((id) => id === owner),
+              Stream.prepend([owner]),
+            );
+
+            return Stream.zipLatestAll(store.watch(owner), feed.watch, updates).pipe(
+              Stream.mapEffect(
+                Effect.fnUntraced(function* ([saved, fleet]) {
+                  const directory = caller._tag === "Owner" ? yield* readDirectory(owner) : null;
+
+                  return { ...projectSnapshot(saved, fleet, yield* caller.projects), directory };
+                }),
+              ),
+              Stream.changesWith(equivalent),
+              streamStorage,
+            );
+          }),
+        ),
+      Create: (input) => edit({ ...input, _tag: "Create" }),
+      Rename: (input) => edit({ ...input, _tag: "Rename" }),
+      Delete: (input) => edit({ ...input, _tag: "Delete" }),
+      Link: (input) => edit({ ...input, _tag: "Link" }),
+      Correct: (input) => edit({ ...input, _tag: "Correct" }),
+      Unlink: (input) => edit({ ...input, _tag: "Unlink" }),
+      AddReference: (input) => edit({ ...input, _tag: "AddReference" }),
+      EditReference: (input) => edit({ ...input, _tag: "EditReference" }),
+      RemoveReference: (input) => edit({ ...input, _tag: "RemoveReference" }),
+      SaveGroup: (input) => arrange({ ...input, _tag: "SaveGroup" }),
+      ArrangeGroups: (input) => arrange({ ...input, _tag: "ArrangeGroups" }),
+      DeleteGroup: (input) => arrange({ ...input, _tag: "DeleteGroup" }),
+      SetAppearance: (input) => arrange({ ...input, _tag: "SetAppearance" }),
+      ListGrants: () =>
+        requireOwner.pipe(
+          Effect.flatMap(({ owner }) => listGrants(owner)),
+          rpcStorage,
+        ),
+      IssueGrant: (input) =>
+        requireOwner.pipe(
+          Effect.flatMap((caller) => issueGrant(caller, { ...input, _tag: "IssueGrant" })),
+          rpcStorage,
+        ),
+      Update: (input) =>
+        requireOwner.pipe(
+          Effect.flatMap((caller) =>
+            updateGrant(caller, { ...input, _tag: "Update" }).pipe(
+              Effect.ensuring(notify(caller.owner)),
+            ),
+          ),
+          rpcStorage,
+        ),
+      Revoke: (input) =>
+        requireOwner.pipe(
+          Effect.flatMap((caller) =>
+            revokeGrant(caller, { ...input, _tag: "Revoke" }).pipe(
+              Effect.ensuring(notify(caller.owner)),
+            ),
+          ),
+          rpcStorage,
+        ),
+      ReviewSignIn: (input) =>
+        requireOwner.pipe(
+          Effect.andThen(currentOrigin),
+          Effect.map((origin) => reviewSignIn(input, origin)),
+        ),
+      ApproveSignIn: (input) =>
+        Effect.gen(function* () {
+          return yield* approveSignIn(yield* requireOwner, input, yield* currentOrigin);
+        }).pipe(rpcStorage),
+    });
+  }),
+);

@@ -1,10 +1,10 @@
-import { Context, Duration, Effect, Layer, SubscriptionRef } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { FolderOutcome } from "@fleetfrog/protocol/domain/fleet";
 
-import { makeAgentQueries } from "./agentQueries.ts";
 import { AgentSessions } from "./agentSessions.ts";
+import { makeAgentQueries } from "./makeAgentQueries.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -33,21 +33,11 @@ export class FolderRequests extends Context.Service<
       });
 
       return {
-        create: Effect.fn("FolderRequests.create")(function* (machineId, path) {
-          const agent = (yield* SubscriptionRef.get(sessions.online)).get(machineId);
-
-          if (agent === undefined) {
-            return failed("The machine is offline.");
-          }
-
-          if (!agent.capabilities.createsFolders) {
-            return failed("The machine's agent needs updating before it can create folders.");
-          }
-
-          return yield* queries.ask(machineId, (requestId) =>
+        create: Effect.fn("FolderRequests.create")((machineId, path) =>
+          queries.ask(machineId, (requestId) =>
             sessions.send(machineId, HubCommand.cases.CreateFolder.make({ requestId, path })),
-          );
-        }),
+          ),
+        ),
         answer: Effect.fn("FolderRequests.answer")(({ machineId, requestId, outcome }) =>
           queries.answer({ machineId, requestId, value: outcome }),
         ),

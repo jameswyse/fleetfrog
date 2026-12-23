@@ -1,0 +1,168 @@
+import { assert, test } from "ubqtest";
+
+import { assignColors, axisTop, chartUsage, sortGroups } from "./usageView.ts";
+
+import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
+
+import type { UsagePeriod } from "./usageView.ts";
+
+const nothing = {
+  sessions: 1,
+  input: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output: 0,
+  reasoning: null,
+  cost: null,
+  cacheSaving: null,
+  unpriced: 0,
+};
+
+function group(
+  id: string | null,
+  output: number,
+  changes: Partial<Pick<UsageGroup, "reasoning" | "cost" | "cacheSaving" | "unpriced">> = {},
+): UsageGroup {
+  return { ...nothing, id, output, ...changes };
+}
+
+function period(
+  groups: ReadonlyArray<UsageGroup>,
+  changes: Partial<Pick<UsagePeriod, "from" | "to" | "by" | "series">> = {},
+): UsagePeriod {
+  return {
+    from: "2026-03-30",
+    to: "2026-04-01",
+    scope: { range: "week" },
+    by: "project",
+    total: nothing,
+    agents: [],
+    groups,
+    series: [],
+    topSessions: { cost: [], tokens: [] },
+    uncounted: 0,
+    claudeUsageMayBeIncompleteBefore: null,
+    ...changes,
+  };
+}
+
+const eight = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id, index) => group(id, 80 - index));
+
+test("a project keeps its colour while filters change what's shown and in what order", () => {
+  const all = assignColors([], period(eight), "tokens");
+  const filtered = assignColors(all, period([group("d", 9), group("b", 5)]), "tokens");
+  assert.equal(filtered.indexOf("b"), all.indexOf("b"));
+  assert.equal(filtered.indexOf("d"), all.indexOf("d"));
+
+  const joined = assignColors(all, period([group("h", 90), ...eight.slice(0, 5)]), "tokens");
+
+  for (const id of ["a", "b", "c", "d", "e"]) {
+    assert.equal(joined.indexOf(id), all.indexOf(id));
+  }
+
+  assert.equal(joined.indexOf("h"), all.indexOf("f"));
+});
+
+test("the smallest projects share one neutral series and none of their tokens are lost", () => {
+  const usage = period(eight, {
+    series: eight.map(({ id, output }) => ({
+      start: "2026-03-31",
+      id,
+      tokens: output,
+      cost: null,
+      unpriced: 0,
+    })),
+  });
+
+  const { series, slots } = chartUsage(usage, {
+    colors: assignColors([], usage, "tokens"),
+    measure: "tokens",
+  });
+
+  assert.deepEqual(
+    series.map(({ ids }) => ids),
+    [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g", "h"]],
+  );
+  assert.equal(series.at(-1)?.color, null);
+  assert.deepEqual(
+    slots.map(({ start, total, values }) => [start, total.value, values.map(({ value }) => value)]),
+    [
+      ["2026-03-30", 0, [0, 0, 0, 0, 0, 0, 0]],
+      ["2026-03-31", 612, [80, 79, 78, 77, 76, 75, 147]],
+      ["2026-04-01", 0, [0, 0, 0, 0, 0, 0, 0]],
+    ],
+  );
+});
+
+test("a single day is charted by the hour", () => {
+  const usage = period([group(null, 7)], {
+    to: "2026-03-30",
+    series: [{ start: "2026-03-30T23:00", id: null, tokens: 7, cost: null, unpriced: 7 }],
+  });
+
+  const { slots } = chartUsage(usage, {
+    colors: assignColors([], usage, "tokens"),
+    measure: "tokens",
+  });
+
+  assert.equal(slots.length, 24);
+  assert.equal(slots[0]?.start, "2026-03-30T00:00");
+  assert.match(slots.at(-1), { start: "2026-03-30T23:00", total: { value: 7 } });
+});
+
+test("reasoning that was never reported sorts below a reported zero", () => {
+  const sorted = sortGroups(
+    [group("silent", 3), group("some", 1, { reasoning: 4 }), group("zero", 2, { reasoning: 0 })],
+    {
+      sort: "reasoning",
+      ascending: false,
+      name: String,
+    },
+  );
+
+  assert.deepEqual(
+    sorted.map(({ id }) => id),
+    ["some", "zero", "silent"],
+  );
+});
+
+test("groups without a price sort below ones where caching cost more than it saved", () => {
+  const sorted = sortGroups(
+    [
+      group("saved", 1, { cacheSaving: 3 }),
+      group("unpriced", 1, { cacheSaving: null }),
+      group("lost", 1, { cacheSaving: -2 }),
+    ],
+    { sort: "cacheSaving", ascending: false, name: String },
+  );
+
+  assert.deepEqual(
+    sorted.map(({ id }) => id),
+    ["saved", "lost", "unpriced"],
+  );
+});
+
+test("a cost chart keeps tokens without a price apart from tokens that cost nothing", () => {
+  const usage = period([group("a", 10, { cost: 3 }), group("b", 20, { unpriced: 20 })], {
+    series: [
+      { start: "2026-03-30", id: "a", tokens: 10, cost: 3, unpriced: 0 },
+      { start: "2026-03-30", id: "b", tokens: 20, cost: null, unpriced: 20 },
+    ],
+  });
+
+  const { slots } = chartUsage(usage, {
+    colors: assignColors([], usage, "cost"),
+    measure: "cost",
+  });
+
+  assert.deepEqual(slots[0]?.total, { value: 3, unpriced: 20 });
+  assert.deepEqual(slots[0]?.values, [
+    { value: 3, unpriced: 0 },
+    { value: 0, unpriced: 20 },
+  ]);
+  assert.deepEqual(slots[1]?.total, { value: 0, unpriced: 0 });
+});
+
+test("a day that cost cents still fills the chart", () => {
+  assert.equal(axisTop(0.38), 0.4);
+});

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { Preferences } from "../domain/preferences.ts";
-import { SavedProjectLayout } from "../domain/projectLayout.ts";
+import { SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { DisplayName, Email, Password, PasswordAttempt, User } from "../domain/user.ts";
 
 export const TailscaleIdentity = Schema.Struct({
@@ -20,13 +20,14 @@ export const SignInMethods = Schema.Struct({
 export type SignInMethods = typeof SignInMethods.Type;
 
 export const Session = Schema.TaggedUnion({
-  Open: { preferences: Preferences, projectLayout: SavedProjectLayout },
+  Open: { preferences: Preferences, repositoryLayout: SavedRepositoryLayout },
+  NotSetUp: {},
   SignedOut: { methods: SignInMethods },
   SignedIn: {
     methods: SignInMethods,
     user: User,
     preferences: Preferences,
-    projectLayout: SavedProjectLayout,
+    repositoryLayout: SavedRepositoryLayout,
   },
 });
 export type Session = typeof Session.Type;
@@ -49,7 +50,6 @@ export const SignInFailure = Schema.Literals([
   "NotSetUp",
   "OtherBrowser",
   "Expired",
-  "SignInOff",
   "ProviderUnreachable",
   "ProviderRefused",
   "Incomplete",
@@ -57,6 +57,7 @@ export const SignInFailure = Schema.Literals([
   "NoEmail",
   "NotInRequiredGroup",
   "NotInAdminGroup",
+  "WrongAdminAccount",
   "EmailTaken",
 ]);
 export type SignInFailure = typeof SignInFailure.Type;
@@ -70,11 +71,19 @@ export const LoginFailure = Schema.TaggedUnion({
 });
 export type LoginFailure = typeof LoginFailure.Type;
 
+export const NewAdmin = Schema.Struct({
+  email: Email,
+  displayName: DisplayName,
+  password: Password,
+});
+export type NewAdmin = typeof NewAdmin.Type;
+
+export const SetUpRequest = Schema.Struct({ ...NewAdmin.fields, code: Schema.String });
+export type SetUpRequest = typeof SetUpRequest.Type;
+
 export const MethodChange = Schema.TaggedUnion({
-  TurnOff: {},
-  EnablePasswords: { email: Email, displayName: DisplayName, password: Password },
+  EnablePasswords: NewAdmin.fields,
   DisablePasswords: {},
-  EnableProvider: {},
   DisableProvider: {},
   EnableTailscale: {},
   DisableTailscale: {},

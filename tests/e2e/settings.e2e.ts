@@ -7,11 +7,12 @@ import { expect } from "e2e";
 import { Schema } from "effect";
 
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
-import { inheritedEnvironment } from "../../tools/e2e/environment.ts";
-import { fixturePaths, sandboxDirectory } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot, machineSettings } from "./support.ts";
+import { agentBinary, inheritedEnvironment } from "../../tools/e2e/environment.ts";
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths } from "../../tools/e2e/repositories.ts";
+import { fleetSnapshot, machineSettings } from "./testFleet.ts";
 
-const directory = sandboxDirectory();
+const directory = fleetDirectory();
 const fixtures = fixturePaths(directory);
 
 test("[deterministic] appearance settings persist after reload", async ({
@@ -40,7 +41,7 @@ test("[deterministic] appearance settings persist after reload", async ({
 });
 
 test("[deterministic] quick theme menu links to appearance", async ({ app, screen }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "Preferences", exact: true }).click();
   await screen.getByRole("button", { name: "Dark", exact: true }).click();
   await expect(screen.getByRole("button", { name: "Dark", exact: true })).toHaveAttribute(
@@ -58,7 +59,7 @@ test("[deterministic] scanning intervals reject invalid values and persist valid
   browser,
 }) => {
   await app.open("/settings/scanning");
-  const input = screen.getByLabel("Status checks while watching", { exact: true });
+  const input = screen.getByLabel("Git status when a dashboard is open", { exact: true });
   await input.fill("1");
   await input.press("Enter");
   await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -81,6 +82,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
 }) => {
   await machineSettings(app, screen);
   const name = screen.getByRole("textbox", { name: "Display name" });
+  const changeIcon = screen.getByRole("button").filter({ hasText: "Change icon" });
 
   try {
     await name.fill("Renamed E2E machine");
@@ -92,12 +94,21 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
         ),
       )
       .toBe(true);
-    await screen.getByRole("button", { name: /^Icon:/ }).click();
-    await screen.getByRole("button", { name: "Laptop", exact: true }).click();
+    await changeIcon.click();
+    await screen.getByRole("tab", { name: "Devices", exact: true }).click();
+    await screen.getByRole("radio", { name: "NAS, four bays", exact: true }).check();
+    await expect
+      .poll(async () =>
+        (await fleetSnapshot()).machines.some(
+          ({ customIcon }) => customIcon?._tag === "Device" && customIcon.name === "nas-4",
+        ),
+      )
+      .toBe(true);
     await browser.reload();
     await expect(name).toHaveValue("Renamed E2E machine");
-    await expect(screen.getByRole("button", { name: "Icon: Laptop", exact: true })).toBeVisible();
-    await app.open("/");
+    await changeIcon.click();
+    await expect(screen.getByRole("radio", { name: "NAS, four bays", exact: true })).toBeChecked();
+    await app.open("/repos");
     await expect(
       screen.getByRole("columnheader").filter({ hasText: "Renamed E2E machine" }),
     ).toBeVisible();
@@ -106,7 +117,7 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
     const machine = fleet.machines.find((item) => item.customName === "Renamed E2E machine");
 
     if (machine !== undefined) {
-      await app.open(`/settings/fleet/${machine.id}`);
+      await app.open(`/fleet/${machine.id}?tab=settings`);
       await name.fill("E2E machine");
       await name.press("Enter");
       await expect(name).toHaveValue("E2E machine");
@@ -114,13 +125,13 @@ test("[deterministic] machine display name and icon persist in hub and grid", as
   }
 });
 
-test("[deterministic] add, create, reorder and remove a project folder", async ({
+test("[deterministic] add, create, reorder and remove a repository folder", async ({
   app,
   screen,
 }) => {
   await machineSettings(app, screen);
   const folder = path.join(directory, "added-projects");
-  const input = screen.getByRole("textbox", { name: "New project folder" });
+  const input = screen.getByRole("textbox", { name: "New repository folder" });
   await input.fill("relative-folder");
   await screen.getByRole("button", { name: "Add", exact: true }).click();
   await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -178,37 +189,19 @@ test("[deterministic] archive folder validates paths and creates a missing direc
     .toBe(fixtures.archive);
 });
 
-test("[deterministic] T3 Code switches save and dependent options follow enablement", async ({
+test("[deterministic] the pairing command copies over plain HTTP, where browsers have no clipboard API", async ({
   app,
   screen,
   browser,
 }) => {
-  await app.open("/settings/integrations/t3-code");
-  const read = screen.getByRole("switch", { name: "Read T3 Code", exact: true });
-  const appearance = screen.getByRole("switch", { name: "Project names and icons", exact: true });
-
-  const discovery = screen.getByRole("switch", {
-    name: "Find projects outside project folders",
-    exact: true,
-  });
-
-  await expect(appearance).toBeDisabled();
-  await expect(discovery).toBeDisabled();
-  await read.click();
-  await expect(appearance).toBeEnabled();
-  await appearance.click();
-  await discovery.click();
-  await expect
-    .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-    .toEqual({ enabled: true, projectAppearance: true, discoverProjects: true });
-  await browser.reload();
-  await expect(discovery).toBeChecked();
-  await discovery.click();
-  await appearance.click();
-  await read.click();
-  await expect
-    .poll(async () => (await fleetSnapshot()).integrations.t3Code)
-    .toEqual({ enabled: false, projectAppearance: false, discoverProjects: false });
+  await browser.addInitScript("delete Navigator.prototype.clipboard");
+  await app.open("/fleet/pair");
+  await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
+  await screen.getByRole("button", { name: "Copy command", exact: true }).click();
+  await expect(screen.getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+  const search = screen.getByRole("searchbox", { name: "Search machines" });
+  await search.press("ControlOrMeta+V");
+  await expect(search).toHaveValue(/ffp1_/);
 });
 
 test("[deterministic] pairing codes rotate, pair a temporary agent and remove its machine", async ({
@@ -216,27 +209,31 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
   screen,
   browser,
 }) => {
-  await app.open("/settings/fleet/pair");
+  await app.open("/fleet/pair");
   await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
 
-  const readCommand = async () =>
-    (await browser.locator("code").allTextContents()).find((text) =>
-      text.includes("fleetfrog pair "),
-    ) ?? "";
+  const readInvitation = async () =>
+    (await browser.locator("code").allTextContents())
+      .map((text) => /ffp1_[\w-]+/.exec(text)?.[0])
+      .find((invitation) => invitation !== undefined);
 
-  await expect.poll(readCommand).toContain("fleetfrog pair ");
-  const first = await readCommand();
+  await expect.poll(async () => (await readInvitation()) !== undefined).toBe(true);
+  const first = await readInvitation();
   await screen.getByRole("button", { name: "New code", exact: true }).click();
-  await expect.poll(readCommand).not.toBe(first);
-  const command = await readCommand();
-  const invitation = command.split("fleetfrog pair ")[1]?.trim();
-  expect(invitation).toBeTruthy();
+  await expect
+    .poll(async () => {
+      const current = await readInvitation();
+
+      return current !== undefined && current !== first;
+    })
+    .toBe(true);
+  const invitation = await readInvitation();
 
   if (invitation === undefined) {
-    throw new Error("The pairing command has no invitation.");
+    throw new Error("The dashboard has no pairing command.");
   }
 
-  execFileSync(path.resolve("apps/agent-rs/dist/fleetfrog"), ["pair", invitation], {
+  execFileSync(agentBinary, ["pair", invitation], {
     env: inheritedEnvironment({
       FLEETFROG_INSTANCE: "e2e",
       FLEETFROG_CONFIG_DIR: path.join(directory, "paired-agent-config"),
@@ -251,11 +248,11 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
     readFileSync(path.join(directory, "paired-agent-config/agent.json"), "utf8"),
   );
 
-  await app.open(`/settings/fleet/${config.machineId}`);
-  await expect(screen.getByRole("button", { name: "Rescan now", exact: true })).toBeDisabled();
+  await app.open(`/fleet/${config.machineId}?tab=settings`);
+  await expect(screen.getByRole("button", { name: "Rescan", exact: true })).toBeDisabled();
   await screen.getByRole("button", { name: "Remove machine…", exact: true }).click();
   const dialog = screen.getByRole("dialog");
-  await expect(dialog).toContainText("token will stop working");
+  await expect(dialog).toContainText("revokes its token");
   await dialog.getByRole("button", { name: "Remove machine", exact: true }).click();
   await expect.poll(async () => (await fleetSnapshot()).machines.length).toBe(2);
 });

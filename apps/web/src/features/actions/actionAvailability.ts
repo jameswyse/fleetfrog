@@ -27,7 +27,7 @@ export function machineBlocker(machine: Machine, kind: ActionKind): string | nul
 export function cloneBlocker(machine: Machine): string | null {
   return (
     machineBlocker(machine, "Clone") ??
-    (machine.discoveryRoots.length === 0 ? "No project folders set" : null)
+    (machine.discoveryRoots.length === 0 ? "No repository folders set" : null)
   );
 }
 
@@ -47,7 +47,7 @@ export function checkoutPaths(
 const destinationHints = {
   NotAbsolute: "Enter a full path, or one starting with ~.",
   Hidden: "Choose a folder that isn't hidden and has no . or .. in its path.",
-  OutsideRoots: "Choose a folder inside one of this machine's project folders.",
+  OutsideRoots: "Choose a folder inside one of this machine's repository folders.",
   InArchive: "Choose a folder outside the Archive folder.",
 } as const;
 
@@ -72,7 +72,7 @@ export function cloneDestinationProblem(options: {
   const root = machine.discoveryRoots.find(({ path }) => path === check.root);
 
   if (root?.status === "Missing" || root?.status === "NotFolder") {
-    return `${check.root} doesn't exist on ${machineLabel(machine)}. Fix it on the Machines page.`;
+    return `${check.root} doesn't exist on ${machineLabel(machine)}. Check the repository folders in Fleet.`;
   }
 
   return checkoutPaths(options.repositories, machine.id).has(check.path)
@@ -113,24 +113,6 @@ export function discardSkipReason(machine: Machine, checkout: Checkout): string 
   return checkoutSkipReason(machine, checkout, "Discard", discardBlocker);
 }
 
-export function hiddenTrashReason(
-  repository: Repository,
-  machine: Machine,
-  checkout: Checkout,
-): string | null {
-  if (checkout.worktree._tag !== "Linked") {
-    return null;
-  }
-
-  const { mainPath } = checkout.worktree;
-
-  return repository.checkouts.some(
-    (entry) => entry.machineId === machine.id && entry.checkout.path === mainPath,
-  )
-    ? null
-    : `FleetFrog doesn't list ${mainPath}, the checkout this worktree belongs to, so the Trash couldn't show what you discard`;
-}
-
 export function switchSkipReason(
   machine: Machine,
   checkout: Checkout,
@@ -139,7 +121,7 @@ export function switchSkipReason(
   return checkoutSkipReason(machine, checkout, "Switch", (git) => switchBlocker(git, branch));
 }
 
-export type PullScope = Exclude<ActionScope, { _tag: "Checkout" }>;
+type PullScope = Exclude<ActionScope, { _tag: "Checkout" }>;
 
 function inScope(repository: Repository, scope: PullScope) {
   if (scope._tag === "Repository") {

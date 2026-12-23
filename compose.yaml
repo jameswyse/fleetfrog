@@ -1,21 +1,42 @@
-# Runs the FleetFrog hub from its published image. Set FLEETFROG_VERSION to stay on a release line,
-# such as 0.1, and see README.md for the other settings. compose.build.yaml builds the image from
-# this checkout instead.
+name: fleetfrog
+
 services:
   hub:
-    image: ghcr.io/jameswyse/fleetfrog-hub:${FLEETFROG_VERSION:-latest}
+    image: ghcr.io/jameswyse/fleetfrog-hub:1
     restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: local
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
-      # The dashboard.
       - "7420:7420"
-      # Agent pairing and connections, over TLS with the hub's self-signed certificate.
       - "7421:7421"
+    environment:
+      FLEETFROG_DATABASE_URL: postgresql://fleetfrog@postgres:5432/fleetfrog
+      FLEETFROG_DATABASE_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password in .env beside compose.yaml, or in the stack's environment variables}
+      FLEETFROG_AGENT_URL:
+      FLEETFROG_AGENT_TLS:
     volumes:
-      - fleetfrog-data:/data
-    # environment:
-    #   # Where agents should connect when it differs from the dashboard's address, e.g. behind a
-    #   # reverse proxy that terminates TLS. Set FLEETFROG_AGENT_TLS=none in that case.
-    #   FLEETFROG_AGENT_URL: wss://fleetfrog.example.com
+      - hub:/data
+
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    stop_grace_period: 1m
+    command: postgres -c log_min_error_statement=panic -c log_error_verbosity=terse
+    environment:
+      POSTGRES_USER: fleetfrog
+      POSTGRES_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password in .env beside compose.yaml, or in the stack's environment variables}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U fleetfrog
+      interval: 5s
+      start_period: 5m
+      start_interval: 1s
 
 volumes:
-  fleetfrog-data:
+  hub:
+  postgres:

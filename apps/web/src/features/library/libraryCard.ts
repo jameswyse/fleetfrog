@@ -1,0 +1,98 @@
+import { AppRoute } from "#/app/routes.ts";
+import { plural } from "#/ui/plural.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+
+import { openedFrom } from "../projects/openedFrom.ts";
+import { projectLabel } from "../sessions/sessionRow.ts";
+import { instant, projectOf } from "../sessions/sessionsView.ts";
+import { missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
+import { libraryPicture } from "./libraryPicture.ts";
+import { kinds } from "./libraryTypes.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
+import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+
+import type { SessionPlaces } from "../sessions/sessionsView.ts";
+
+export const cardGrid = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,15.5rem),1fr))] gap-4";
+
+export function libraryCard<M>(
+  h: Html.H<M>,
+  item: LibraryListing,
+  {
+    places,
+    available,
+    project,
+  }: {
+    readonly places: SessionPlaces;
+    readonly available: boolean;
+    readonly project: typeof ProjectId.Type | null;
+  },
+) {
+  const [newestResult] = item.results;
+  const saved = instant(item.savedAt);
+  const detailsId = "card-" + item.item;
+
+  return h.li.key(item.item).children(
+    h.a
+      .attrs({
+        href: AppRoute.LibraryItem.href({
+          params: { item: item.item },
+          search: openedFrom(project),
+        }),
+        "aria-label": item.title,
+        "aria-describedby": detailsId,
+      })
+      .class(
+        "group flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface text-sm hover:bg-surface-raised",
+      )
+      .children(
+        h.span
+          .class(
+            "relative grid aspect-5/3 place-items-center overflow-hidden border-b border-line bg-canvas text-ink-muted",
+          )
+          .children(
+            libraryPicture(h, item, { available, iconClass: "size-10" }),
+            h.span
+              .attr("aria-hidden", "true")
+              .class(
+                "absolute end-2.5 bottom-2.5 rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink tabular-nums",
+              )
+              .children(
+                item.kind === "gallery" ? plural(item.files, "file") : versionLabel(item.version),
+              ),
+          ),
+        h.span.class("min-w-0 space-y-1 px-3.5 py-3").children(
+          h.span
+            .attr("dir", "auto")
+            .class(
+              "line-clamp-2 text-[0.9375rem] leading-snug font-semibold group-hover:text-accent-text",
+            )
+            .children(item.title),
+          h.span
+            .attr("id", detailsId)
+            .class("block space-y-1 text-[0.8125rem]")
+            .children(
+              h.span
+                .class("sr-only")
+                .children(
+                  `${kinds[item.kind].name}, version ${item.version}, ${plural(item.files, "file")}`,
+                ),
+              h.span
+                .class("flex items-center justify-between gap-3 text-ink-muted")
+                .children(
+                  project === null && projectLabel(h, item.item, projectOf(places, item.project)),
+                  saved !== null &&
+                    h.span
+                      .class("shrink-0 tabular-nums")
+                      .children(RelativeTime(h, { key: item.item, props: { at: saved } })),
+                ),
+              item.filesMissing && missingNote(h),
+              newestResult && resultNote(h, newestResult, item.version),
+            ),
+        ),
+      ),
+  );
+}

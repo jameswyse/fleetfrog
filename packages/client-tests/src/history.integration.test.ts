@@ -1,0 +1,505 @@
+import { randomUUID } from "node:crypto";
+
+import { NodeServices } from "@effect/platform-node";
+import { DateTime, Effect, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import {
+  withEarlierClaudeUsage,
+  setup,
+  header,
+  correction,
+  line,
+  common,
+  usage,
+  folder,
+  tokens,
+  usageRead,
+} from "@fleetfrog/hub/testHistory";
+import { Count } from "@fleetfrog/protocol/domain/count";
+import { SessionPage } from "@fleetfrog/protocol/domain/history";
+import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { cliPath, connect, connectToHub } from "./testCli.ts";
+
+test(
+  "the CLI returns a complete History event larger than a default RPC frame",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, database } = yield* setup;
+
+      const result = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 2,
+        pieces: [header, correction],
+      });
+
+      assert.equal(result._tag, "Position");
+      const size = 17 * 1024 * 1024;
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_events set body=repeat('-',${size}) where session=${key.session} and ordinal=1`,
+      ).pipe(Effect.provide(database));
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const output = yield* spawner.string(
+        ChildProcess.make(
+          process.execPath,
+          [cliPath, "history-session", "--session", key.session, "--from", "1"],
+          { env: reader.env },
+        ),
+      );
+
+      const page = yield* Schema.decodeEffect(Schema.fromJsonString(SessionPage))(output);
+      const first = page.events[0]?.event;
+      assert(first?.kind === "assistant");
+      assert.equal(first.body.length, size);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+const recordedSession = Effect.gen(function* () {
+  const hub = yield* setup;
+  const { history, machineId, project, key, position } = hub;
+  const question = "Which lid passed the fit test?";
+  const text = "Use the blue lid.";
+  const firstPart = "🌏" + "x".repeat(8191);
+  const answer = line({ ...common, kind: "assistant", body: firstPart + text });
+
+  const saved = yield* history.append(machineId, {
+    ...key,
+    position,
+    target: 4,
+    pieces: [
+      header,
+      line({ ...common, at: "2026-06-03T09:00:00Z", kind: "user", body: question }),
+      answer.slice(0, 4000),
+      answer.slice(4000, 8000),
+      answer.slice(8000),
+      usage,
+    ],
+  });
+
+  assert.equal(saved._tag, "Position");
+
+  yield* hub.usageCounter.countStale;
+  yield* hub.describer.describeUnread;
+  const top = [{ session: key.session, title: question, project, machine: machineId, tokens: 60 }];
+
+  const expected = {
+    groups: [{ id: project, sessions: 1, ...tokens }],
+    topSessions: { cost: top, tokens: top },
+    uncounted: 0,
+  };
+
+  return { ...hub, question, text, firstPart, expected };
+});
+
+const readOnlyTools = Effect.fnUntraced(function* (env: Record<string, string>) {
+  const mcp = yield* connect(env);
+  const tools = yield* mcp.listTools();
+
+  return (name: string, args: Schema.JsonObject) => {
+    const tool = tools.find((item) => item.name === name);
+    assert(tool);
+    assert.equal(tool.annotations?.readOnlyHint, true);
+
+    return mcp.callTool({ tool, arguments: args });
+  };
+});
+
+const mcpHistory = Effect.gen(function* () {
+  const hub = yield* recordedSession;
+
+  return { ...hub, query: yield* readOnlyTools(hub.reader.env) };
+});
+
+test(
+  "MCP titles sessions the same way wherever it names them, and lists what one started",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, key, machineId, project, question, text } = yield* mcpHistory;
+      const described = { title: question, startedBy: null };
+
+      assert.match((yield* query("history-sessions", { project })).structuredContent, {
+        sessions: [
+          { session: key.session, machine: machineId, project, folder, ...described, started: 0 },
+        ],
+        before: null,
+      });
+      assert.match((yield* query("history-search", { text })).structuredContent, {
+        hits: [{ session: key.session, ...described }],
+      });
+      assert.match((yield* query("history-session", { session: key.session })).structuredContent, {
+        session: { ...described, started: 0 },
+      });
+      assert.deepEqual(
+        (yield* query("history-sessions", { startedBy: key.session })).structuredContent,
+        { sessions: [], before: null },
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the installed MCP server and the hub's address offer the same tools and answers",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, key, text } = yield* recordedSession;
+
+      const ask = Effect.fnUntraced(function* (client: Effect.Success<ReturnType<typeof connect>>) {
+        const tools = yield* client.listTools();
+        const tool = tools.find(({ name }) => name === "history-sessions");
+        assert(tool);
+
+        return { tools, found: yield* client.callTool({ tool, arguments: { text } }) };
+      });
+
+      const installed = yield* ask(yield* connect(reader.env));
+      const hosted = yield* ask(yield* connectToHub(reader.env));
+      const link = `${reader.env.FLEETFROG_HUB_URL}/sessions/${key.session}?at=2&offset=8192`;
+      assert.match(installed.found.structuredContent, { sessions: [{ link }] });
+      assert.deepEqual(hosted, installed);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP finds a session by machine, agent, day and text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, key, machineId, text } = yield* mcpHistory;
+
+      const found = Effect.fnUntraced(function* (filters: Schema.JsonObject) {
+        const answer = yield* query("history-sessions", filters);
+        assert(!answer.isError, JSON.stringify(answer));
+
+        return answer.structuredContent;
+      });
+
+      const day = "2026-06-03";
+      const started = { from: day, to: day, timeZone: "Australia/Brisbane" };
+
+      assert.match(yield* found({ machine: machineId, agent: "codex", text, ...started }), {
+        sessions: [
+          {
+            session: key.session,
+            startedAt: "2026-06-03T09:00:00.000Z",
+            activeAt: "2026-06-03T10:00:00.000Z",
+            match: { ordinal: 2, offset: 8192 },
+          },
+        ],
+      });
+
+      for (const elsewhere of [
+        { machine: randomUUID() },
+        { agent: "claude-code" },
+        { text: "a red lid" },
+        { from: day, timeZone: "Pacific/Midway" },
+        { to: "2026-06-02", timeZone: "Australia/Brisbane" },
+      ]) {
+        assert.deepEqual(yield* found(elsewhere), { sessions: [], before: null });
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP search returns the character offset of a hit across import chunks",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, key, text, project } = yield* mcpHistory;
+
+      for (const scope of [{ project }, { session: key.session }]) {
+        const search = query("history-search", { text, ...scope });
+        assert.match((yield* search).structuredContent, {
+          hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
+        });
+      }
+
+      const elsewhere = query("history-search", { text, session: randomUUID() });
+      assert.match((yield* elsewhere).structuredContent, { hits: [] });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a search that is too short says how many characters it needs",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query } = yield* mcpHistory;
+      const answer = JSON.stringify(yield* query("history-search", { text: "pu" }));
+      assert.contains(answer, "Search text needs at least 3 characters.");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP reads a result from the requested offset without session usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, key, text } = yield* mcpHistory;
+      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
+      const page = (yield* read).structuredContent;
+      assert(page);
+      assert.match(page, {
+        events: [
+          { ordinal: 2, event: { body: text } },
+          { ordinal: 3, event: { kind: "usage" } },
+        ],
+      });
+      assert(!Object.hasOwn(page, "usage"));
+      assert(!Object.hasOwn(page, "reported"));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP bounds the first page and reports the full answer length",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, key, text, firstPart, question } = yield* mcpHistory;
+      const page = (yield* query("history-session", { session: key.session })).structuredContent;
+      assert(page);
+      assert.match(page, {
+        events: [
+          { ordinal: 0, event: { body: folder } },
+          { ordinal: 1, event: { body: question } },
+          { ordinal: 2, length: 8192 + text.length, event: { body: firstPart } },
+          { ordinal: 3 },
+        ],
+        usage: { ...tokens, reported: true, unresolved: 0 },
+      });
+      assert(!Object.hasOwn(page, "reported"));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP reports usage and possible gaps only for matching projects",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* mcpHistory;
+      yield* withEarlierClaudeUsage(hub);
+      const { query, expected } = hub;
+      const { from, to, timeZone } = usageRead;
+      const range = { from, to, timeZone };
+      const totals = query("history-usage", range);
+      const elsewhere = query("history-usage", { ...range, project: randomUUID() });
+      assert.match((yield* elsewhere).structuredContent, {
+        total: null,
+        groups: [],
+        claudeUsageMayBeIncompleteBefore: null,
+      });
+      assert.match((yield* totals).structuredContent, {
+        ...expected,
+        claudeUsageMayBeIncompleteBefore: "2026-06-10",
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a running MCP client loses history access on revocation but keeps project access",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, setSessionAccess, owner, reader, project, key, text, question } =
+        yield* mcpHistory;
+
+      const sessions = query("history-sessions", { project });
+      const search = query("history-search", { text, project });
+      const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
+      const totals = query("history-usage", {});
+
+      for (const request of [sessions, search, read, totals]) {
+        assert(!(yield* request).isError);
+      }
+
+      yield* setSessionAccess(owner, reader.id, false);
+
+      for (const request of [sessions, search, read, totals]) {
+        const denied = yield* request;
+        assert(denied.isError);
+        assert.contains(JSON.stringify(denied), "Denied");
+        assert.notContains(JSON.stringify(denied), key.session);
+        assert.notContains(JSON.stringify(denied), text);
+        assert.notContains(JSON.stringify(denied), question);
+      }
+
+      assert.match((yield* reader.client("ReadProjects", {})).projects, [{ projectId: project }]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+const cliHistory = Effect.gen(function* () {
+  const hub = yield* recordedSession;
+  const { reader } = hub;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const cli = (...args: string[]) =>
+    spawner.string(
+      ChildProcess.make(process.execPath, [cliPath, ...args], {
+        env: reader.env,
+      }),
+    );
+
+  return { ...hub, cli };
+});
+
+test(
+  "the CLI reports a month of project usage up to the last day asked for",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* cliHistory;
+      yield* withEarlierClaudeUsage(hub);
+      const { cli, project, expected } = hub;
+
+      const output = yield* cli(
+        "history-usage",
+        "--project",
+        project,
+        "--to",
+        "2026-07-02",
+        "--time-zone",
+        "UTC",
+      );
+
+      assert.match(JSON.parse(output), {
+        ...expected,
+        claudeUsageMayBeIncompleteBefore: "2026-06-10",
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an explicit CLI offset limits the answer to one window",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, key, text, firstPart } = yield* cliHistory;
+
+      const start = yield* cli(
+        "history-session",
+        "--session",
+        key.session,
+        "--from",
+        "2",
+        "--offset",
+        "0",
+      );
+
+      assert.match(JSON.parse(start), {
+        events: [
+          { ordinal: 2, length: 8192 + text.length, event: { body: firstPart } },
+          { ordinal: 3 },
+        ],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "without an offset the CLI returns the whole answer",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, key, text, firstPart } = yield* cliHistory;
+      const full = yield* cli("history-session", "--session", key.session, "--from", "2");
+      const page = yield* Schema.decodeEffect(Schema.fromJsonString(SessionPage))(full);
+      assert.match(page, {
+        events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
+      });
+      assert.equal(page.usage, undefined);
+
+      const one = yield* cli(
+        "history-session",
+        "--session",
+        key.session,
+        "--from",
+        "2",
+        "--limit=1",
+      );
+
+      assert.match(JSON.parse(one), {
+        events: [{ ordinal: 2, event: { body: firstPart + text } }],
+        from: 3,
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "MCP reports plan limits as JSON and explains when session access is missing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, setSessionAccess, owner, reportLimits } = yield* setup;
+      const query = yield* readOnlyTools(reader.env);
+      const resetsAt = "2026-06-03T10:00:00.000Z";
+      const window = { minutes: 300, name: null, usedPercent: 25, resetsAt };
+      yield* reportLimits([
+        HomeLimits.cases.Read.make({
+          tool: "claude-code",
+          home: "/private-folder",
+          account: "private-account",
+          plan: "Claude Ultra",
+          windows: [{ ...window, resetsAt: DateTime.makeUnsafe(resetsAt) }],
+        }),
+      ]);
+
+      const plans = query("plan-limits", {});
+      const result = yield* plans;
+      assert.matchOnly(result.structuredContent, {
+        accounts: [
+          {
+            tool: "claude-code",
+            plan: "Ultra",
+            accountNumber: 1,
+            ageSeconds: Schema.is(Count),
+            readAt: /^\d{4}-\d{2}-\d{2}T/,
+            windows: [window],
+          },
+        ],
+      });
+      assert.deepEqual((yield* query("plan-limits", { agent: "codex" })).structuredContent, {
+        accounts: [],
+      });
+      assert((yield* query("plan-limits", { agent: "deepseek" })).isError);
+
+      yield* setSessionAccess(owner, reader.id, false);
+      const denied = yield* plans;
+      assert(denied.isError);
+      assert.contains(JSON.stringify(denied.content), "sessions in all projects");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI names a wrong flag and what it takes, without repeating the value",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const refusal = (...args: string[]) =>
+        spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args]), {
+          includeStderr: true,
+        });
+
+      const [hyphens, id, starter] = yield* Effect.all(
+        [
+          refusal("history-search", "--text", "--private phrase"),
+          refusal("read", "--project-id", "private"),
+          refusal("history-sessions", "--started-by", "private"),
+        ],
+        { concurrency: 3 },
+      );
+
+      assert.contains(hyphens, "--text=--draft");
+      assert.contains(id, "project-id: Expected a UUID.");
+      assert.contains(starter, "started-by: Expected a UUID.");
+      assert.notContains(hyphens + id + starter, "private");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

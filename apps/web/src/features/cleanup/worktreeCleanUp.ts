@@ -1,11 +1,11 @@
 import { folderName } from "#/ui/folderName.ts";
 import { plural } from "#/ui/plural.ts";
 
-import type { ActionRun, TargetedRun } from "@fleetfrog/protocol/domain/activity";
+import { nestedRepositoryWarning, type WorktreeInspectionState } from "./worktreeInspection.ts";
+
+import type { TargetedRun } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { WorktreeInspection } from "@fleetfrog/protocol/domain/trash";
-
-import type { WorktreeInspectionState } from "./worktreeInspection.ts";
 
 export interface FinishedWorktree {
   readonly mainPath: string;
@@ -14,26 +14,19 @@ export interface FinishedWorktree {
   readonly sha: string;
 }
 
-export type CleanUpCheck =
+type CleanUpCheck =
   | { readonly _tag: "Checking" }
   | { readonly _tag: "Removable"; readonly inspection: WorktreeInspection }
   | { readonly _tag: "Kept"; readonly reason: string };
 
 type Targeted = readonly [TargetedRun, ...Array<TargetedRun>];
 
-type FinishedRun = Pick<ActionRun, "request" | "state">;
-
 export function cleanUpCheck(options: {
   readonly worktree: FinishedWorktree;
   readonly inspection: WorktreeInspectionState;
-  readonly busy: boolean;
   readonly finished: boolean;
 }): CleanUpCheck {
   const { worktree, inspection } = options;
-
-  if (options.busy) {
-    return { _tag: "Kept", reason: "T3 Code is working in it now." };
-  }
 
   if (!options.finished) {
     return {
@@ -52,10 +45,25 @@ export function cleanUpCheck(options: {
 
   const { branch, changedFiles, untrackedFiles, locked, missing } = inspection.inspection;
 
+  if (inspection.inspection.nestedRepository !== null) {
+    return {
+      _tag: "Kept",
+      reason: nestedRepositoryWarning(inspection.inspection.nestedRepository),
+    };
+  }
+
   if (branch !== worktree.branch) {
     return {
       _tag: "Kept",
       reason: branch === null ? "Its HEAD is detached now." : `It's on ${branch} now.`,
+    };
+  }
+
+  if (inspection.inspection.sha !== worktree.sha) {
+    return {
+      _tag: "Kept",
+      reason:
+        "Its commit has changed since the last scan. Check the latest commit before removing it.",
     };
   }
 
@@ -124,61 +132,10 @@ export function removalRuns(options: {
           worktree: worktree.path,
           fingerprint: inspection.fingerprint,
           discardChanges: false,
+          deleteBranch: { name: worktree.branch, sha: worktree.sha },
         },
       }) satisfies TargetedRun,
   );
 
   return first === undefined ? null : [first, ...rest];
-}
-
-function succeeded(runs: ReadonlyArray<FinishedRun>) {
-  return runs.flatMap(({ request, state }) =>
-    state._tag === "Finished" && state.outcome._tag === "Succeeded"
-      ? [{ request, result: state.outcome.result }]
-      : [],
-  );
-}
-
-export function removedWorktrees(options: {
-  readonly worktrees: ReadonlyArray<FinishedWorktree>;
-  readonly runs: ReadonlyArray<FinishedRun>;
-}): ReadonlyArray<FinishedWorktree> {
-  const removed = new Set(
-    succeeded(options.runs).flatMap(({ request }) =>
-      request._tag === "RemoveWorktree" ? [request.worktree] : [],
-    ),
-  );
-
-  return options.worktrees.filter(({ path }) => removed.has(path));
-}
-
-export function branchDeletionRuns(options: {
-  readonly machineId: Machine["id"];
-  readonly removed: ReadonlyArray<FinishedWorktree>;
-}): Targeted | null {
-  const [first, ...rest] = Array.from(
-    Map.groupBy(options.removed, ({ mainPath }) => mainPath),
-    ([mainPath, clone]) => {
-      const branches = new Map(clone.map(({ branch, sha }) => [branch, { name: branch, sha }]));
-      const [branch, ...others] = branches.values();
-
-      return (
-        branch === undefined
-          ? null
-          : {
-              machineId: options.machineId,
-              request: { _tag: "DeleteBranches", path: mainPath, branches: [branch, ...others] },
-            }
-      ) satisfies TargetedRun | null;
-    },
-  ).filter((run) => run !== null);
-
-  return first === undefined ? null : [first, ...rest];
-}
-
-export function deletedBranchCount(runs: ReadonlyArray<FinishedRun>): number {
-  return succeeded(runs).reduce(
-    (sum, { result }) => (result._tag === "BranchesDeleted" ? sum + result.branches : sum),
-    0,
-  );
 }

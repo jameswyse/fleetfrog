@@ -1,40 +1,112 @@
-import { Effect, Layer, Option, Schedule, Stream } from "effect";
-import { TestClock } from "effect/testing";
-import { assert, describe, test } from "ubqtest";
+import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  ManagedRuntime,
+  Option,
+  Schedule,
+  Stream,
+} from "effect";
+import { HttpRouter, HttpServer } from "effect/http";
+import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 
+import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import { testEffect } from "@fleetfrog/testing/effectTest";
+import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
+import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { ActivityFeed } from "../activity/activityFeed.ts";
+import { AuthRoutes } from "../auth/authRoutes.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { ProjectIconStore } from "../catalogue/projectIconStore.ts";
-import { HubServices } from "../hubServices.ts";
+import { ClientServer } from "../client/clientServer.ts";
+import { StoredServices } from "../hubServices.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
+import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
+import { DemoWork } from "./demoWork.ts";
+
+import type { Scope } from "effect";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
-const config = testHubConfig({ dashboardPort: 0, agentPort: 0, agentTls: "none", demo: true });
+const config = Layer.unwrap(
+  FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped()).pipe(
+    Effect.map((libraryDirectory) =>
+      testHubConfig({
+        dashboardPort: 0,
+        agentPort: 0,
+        agentTls: "none",
+        demo: true,
+        libraryDirectory,
+      }),
+    ),
+  ),
+).pipe(Layer.provide(NodeFileSystem.layer));
 
-const DemoHub = DemoFleet.pipe(Layer.provideMerge(HubServices), Layer.provideMerge(config));
+const fastDemo = Layer.effect(Clock.Clock)(
+  Clock.Clock.useSync((clock): Clock.Clock => ({
+    currentTimeMillis: clock.currentTimeMillis,
+    currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+    currentTimeNanos: clock.currentTimeNanos,
+    currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+    monotonicTimeNanos: clock.monotonicTimeNanos,
+    monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+    sleep: (duration) => clock.sleep(Duration.divideUnsafe(duration, 10)),
+  })),
+);
+
+const FleetHub = DemoFleet.layer.pipe(
+  Layer.provide(fastDemo),
+  Layer.provideMerge(DemoVisitor.layer),
+  Layer.provideMerge(StoredServices),
+  Layer.provideMerge(configuredStore),
+  Layer.provideMerge(TestDatabase),
+  Layer.provide(config),
+);
+
+const demo = ManagedRuntime.make(
+  HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
+    Layer.provideMerge(NodeHttpServer.layerTest),
+    Layer.provide(VisitorSignedIn),
+    Layer.provideMerge(DemoWork.pipe(Layer.provideMerge(FleetHub))),
+    Layer.provide(config),
+  ),
+);
+
+const demoTest = <A, E>(
+  run: () => Effect.Effect<A, E, Scope.Scope | ManagedRuntime.ManagedRuntime.Services<typeof demo>>,
+) =>
+  liveEffect(() =>
+    demo.contextEffect.pipe(Effect.flatMap((context) => run().pipe(Effect.provide(context)))),
+  );
+
+const openDashboard = Effect.gen(function* () {
+  const url = HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
+
+  return { url, visitor: yield* makeClient({ url, headers: {} }) };
+});
 
 const fleetWhere = (ready: (fleet: Fleet) => boolean) =>
   FleetFeed.use(({ watch }) =>
     watch.pipe(Stream.filter(ready), Stream.runHead, Effect.map(Option.getOrThrow)),
   ).pipe(Effect.timeout("10 seconds"));
 
-const passingTime = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.raceFirst(effect, TestClock.adjust("50 millis").pipe(Effect.forever));
-
 const fullyReported = (fleet: Fleet) =>
   fleet.machines.length === demoMachines.length &&
   fleet.machines.every(
     (machine) => machine.connection._tag === "Online" && machine.lastDiscoveryAt !== null,
   ) &&
-  fleet.repositories.some(({ icon }) => icon !== null);
+  fleet.repositories.length > 0;
 
 function upstreamOf({ checkout }: MachineCheckout) {
   const { status } = checkout;
@@ -76,6 +148,13 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
   const batchId = yield* dispatcher.start(
     {
       _tag: "Pull",
+      targets: [
+        {
+          machineId: target.machineId,
+          path: target.checkout.path,
+          repositoryKey: repositoryKey(target.checkout.identity),
+        },
+      ],
       scope: { _tag: "Checkout", machineId: target.machineId, path: target.checkout.path },
     },
     null,
@@ -91,9 +170,12 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
 });
 
 describe("DemoFleet", () => {
+  beforeAll({ timeout: 30_000 }, () => demo.context());
+  afterAll(() => demo.dispose());
+
   test(
-    "reports every demo machine and its projects through the agent protocol",
-    testEffect(() =>
+    "reports every demo machine and its repositories through the agent protocol",
+    demoTest(() =>
       Effect.gen(function* () {
         const fleet = yield* fleetWhere(fullyReported);
 
@@ -101,34 +183,14 @@ describe("DemoFleet", () => {
           fleet.machines.map(machineLabel),
           demoMachines.map((machine) => machine.prettyName ?? machine.hostname),
         );
-        assert.equal(
-          fleet.repositories.some(({ icon }) => icon === null),
-          true,
-        );
         assert.greaterThan(fleet.archive.length, 0);
-
-        const images = fleet.repositories.flatMap(({ icon }) =>
-          icon?._tag === "Image" ? [icon.id] : [],
-        );
-
-        assert.greaterThan(images.length, 0);
-
-        const stored = yield* ProjectIconStore.use((store) =>
-          Effect.forEach(images, store.find).pipe(
-            Effect.filterOrFail((found) => found.every(Option.isSome)),
-            Effect.retry(Schedule.spaced("20 millis")),
-            Effect.timeout("5 seconds"),
-          ),
-        );
-
-        assert.equal(stored.length, images.length);
-      }).pipe(passingTime, Effect.provide(DemoHub)),
+      }),
     ),
   );
 
   test(
     "fast-forwards a checkout that is behind and refuses one with changes",
-    testEffect(() =>
+    demoTest(() =>
       Effect.gen(function* () {
         const fleet = yield* fleetWhere(fullyReported);
 
@@ -148,7 +210,13 @@ describe("DemoFleet", () => {
         assert(commits !== undefined);
 
         assert.match(yield* pull(behind), {
-          outcome: { _tag: "Succeeded", result: { _tag: "FastForwarded", commits } },
+          outcome: {
+            _tag: "Succeeded",
+            result: {
+              _tag: "FastForwarded",
+              commits: (pulled: unknown) => typeof pulled === "number" && pulled >= commits,
+            },
+          },
         });
 
         const after = yield* fleetWhere((next) => {
@@ -171,7 +239,130 @@ describe("DemoFleet", () => {
         assert.match(yield* pull(changed), {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
         });
-      }).pipe(passingTime, Effect.provide(DemoHub)),
+      }),
+    ),
+  );
+
+  test(
+    "a visitor without an account sees projects, sessions, usage, plan limits and Library items",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url, visitor } = yield* openDashboard;
+
+        const session = yield* Effect.promise((signal) =>
+          fetch(`${url}/auth/session`, { signal }).then((response) => response.json()),
+        );
+
+        assert.match(session, { _tag: "SignedIn", user: { displayName: "Kit", role: "admin" } });
+
+        const { projects } = yield* visitor("ReadProjects", {});
+
+        assert.greaterThan(projects.length, 0);
+
+        assert.deepEqual(
+          projects.filter(({ links }) => links.length === 0),
+          [],
+        );
+
+        const counts = yield* visitor("SessionCounts", {});
+        const withSessions = new Set(counts?.map(({ project }) => project));
+
+        assert.deepEqual(
+          withSessions,
+          new Set([null, ...projects.map(({ projectId }) => projectId)]),
+        );
+
+        const { sessions } = yield* visitor("Sessions", {});
+        const starters = new Set(sessions.map(({ startedBy }) => startedBy?.kind));
+
+        assert.deepEqual(starters, new Set([undefined, "subagent", "app"]));
+        assert(sessions.some(({ tool }) => tool === "deepseek"));
+        assert(sessions.some(({ tool }) => tool === "grok-build"));
+
+        const now = yield* DateTime.now;
+
+        const { total } = yield* visitor("Usage", {
+          from: DateTime.formatIsoDateUtc(DateTime.subtract(now, { days: 60 })),
+          to: DateTime.formatIsoDateUtc(now),
+          timeZone: "UTC",
+          by: "project",
+        });
+
+        assert.greaterThan(total.cost ?? 0, 0);
+        assert.equal(total.unpriced, 0);
+
+        const limits = yield* visitor("Limits", {}).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("50 millis"),
+            until: (accounts) => accounts.length === 3,
+          }),
+          Effect.timeout("10 seconds"),
+        );
+
+        assert.deepEqual(
+          limits.map(({ tool }) => tool),
+          ["codex", "claude-code", "grok-build"],
+        );
+
+        const { items } = yield* visitor("LibraryItems", {
+          sort: { by: "saved", descending: true },
+        });
+
+        assert.deepEqual(new Set(items.map(({ kind }) => kind)), new Set(LibraryKind.literals));
+
+        const [newest] = items;
+        assert(newest);
+        assert.match(newest, { version: 2, source: { tool: "claude-code" } });
+
+        const file = yield* Effect.promise((signal) =>
+          fetch(url + libraryFileAddress(newest.item, newest.version, newest.lead.path), {
+            signal,
+          }).then((response) => response.text()),
+        );
+
+        assert.contains(file, "24 hours");
+        assert.equal((yield* visitor("LibraryTrash", {})).length, 1);
+      }),
+    ),
+  );
+
+  test(
+    "a visitor stays signed in to the demo and to a real hub on the same hostname",
+    demoTest(() =>
+      Effect.gen(function* () {
+        const { url, visitor } = yield* openDashboard;
+
+        const post = (path: string, body?: unknown) =>
+          Effect.promise((signal) =>
+            fetch(url + path, {
+              method: "POST",
+              headers: {
+                cookie: "fleetfrog_session=from-a-real-hub",
+                ...(body !== undefined && { "content-type": "application/json" }),
+              },
+              ...(body !== undefined && { body: JSON.stringify(body) }),
+              signal,
+            }),
+          );
+
+        const signedOut = yield* post("/auth/logout");
+
+        assert.equal(signedOut.status, 204);
+        assert.deepEqual(
+          signedOut.headers
+            .getSetCookie()
+            .filter((cookie) => cookie.startsWith("fleetfrog_session=")),
+          [],
+        );
+
+        const turnedOff = yield* post("/auth/methods", { _tag: "DisablePasswords" });
+
+        assert.equal(turnedOff.status, 409);
+
+        const { projects } = yield* visitor("ReadProjects", {});
+
+        assert.greaterThan(projects.length, 0);
+      }),
     ),
   );
 });

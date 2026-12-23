@@ -28,7 +28,7 @@ jobs:
     steps:
       # The workflow's own token can't start CI on a pull request it opens, so the release app's
       # token opens the Version packages pull request.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app-token
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
@@ -39,7 +39,7 @@ jobs:
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           cache: true
-      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         id: changesets
         with:
           github-token: ${{ steps.app-token.outputs.token }}
@@ -83,11 +83,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install --yes musl-tools
       - run: rustup toolchain install && rustup target add ${{ matrix.target }}
-        working-directory: apps/agent-rs
+        working-directory: apps/agent
       # pnpm install vendors the crates Cargo builds from.
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       # Marks the binary as a release build, which can update itself to a later release.
-      - working-directory: apps/agent-rs
+      - working-directory: apps/agent
         env:
           FLEETFROG_RELEASE: "1"
         run: |
@@ -97,7 +97,33 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.asset }}
-          path: apps/agent-rs/${{ matrix.asset }}
+          path: apps/agent/${{ matrix.asset }}
+          if-no-files-found: error
+
+  cli:
+    name: Projects and History clients
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+      - run: pnpm --filter @fleetfrog/cli build
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cp apps/cli/dist/fleetfrog-cli.mjs "$RUNNER_TEMP/fleetfrog-cli"
+          test "$(pnpm exec node "$RUNNER_TEMP/fleetfrog-cli" --version)" = "fleetfrog-cli v$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fleetfrog-cli
+          path: apps/cli/dist/fleetfrog-cli.mjs
           if-no-files-found: error
 
   hub-image:
@@ -131,7 +157,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Pushed without a tag. The manifest job tags both platforms together once every build passes.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
@@ -154,8 +179,10 @@ jobs:
           if-no-files-found: error
 
   hub-manifest:
-    name: Hub image tags
-    needs: [version, agent, hub-image]
+    name: Versioned hub image
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+    needs: [version, agent, cli, hub-image]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write
@@ -168,15 +195,6 @@ jobs:
           path: ${{ runner.temp }}/digests
           pattern: digest-*
           merge-multiple: true
-      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        id: meta
-        with:
-          images: ${{ env.IMAGE }}
-          flavor: latest=false
-          tags: |
-            type=semver,pattern={{version}},value=v${{ needs.version.outputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.version.outputs.version }}
-            type=raw,value=latest
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -188,9 +206,7 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("--tag " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" $(printf "$IMAGE@sha256:%s " *)
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -201,7 +217,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [version, agent, hub-manifest]
+    needs: [version, agent, cli, hub-manifest]
     runs-on: ubuntu-24.04
     permissions:
       attestations: write
@@ -223,9 +239,6 @@ jobs:
         run: |
           cp ../scripts/release/install.sh .
           sha256sum fleetfrog-* install.sh > SHA256SUMS
-      # Signs the checksums, which install.sh and the agent check before trusting them. The
-      # signature is then checked against the key in install.sh, so a wrong secret fails the
-      # release before anything is published.
       - working-directory: assets
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
@@ -251,17 +264,38 @@ jobs:
             assets/SHA256SUMS
             assets/SHA256SUMS.sig
             assets/install.sh
-      # Creating the release creates its tag, so a failed build leaves nothing to clean up.
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           node scripts/release/notes.mjs "$VERSION" > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION" assets/* \
+            --latest \
             --target "$GITHUB_SHA" \
             --title "FleetFrog $VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md"
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+
+  promote:
+    name: Publish image tags and website
+    needs: [version, hub-manifest, release]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tag the released hub image
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          DIGEST: ${{ needs.hub-manifest.outputs.digest }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:${VERSION%.*}" --tag "$IMAGE:${VERSION%%.*}" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app-token
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}

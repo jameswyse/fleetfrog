@@ -1,9 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
-
-import { supportedT3CodeSchema } from "../../packages/protocol/src/domain/t3Code.ts";
 
 export const gitEnvironment = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
@@ -35,7 +32,6 @@ const projectNames = [
   "empty-trash-a-project",
   "empty-trash-b-project",
   "archive-trash-project",
-  "t3-project",
   "filter-project",
 ] as const;
 
@@ -47,6 +43,10 @@ export function git(directory: string, ...arguments_: string[]): string {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+}
+
+export function workingTreeChanges(directory: string) {
+  return git(directory, "--no-optional-locks", "status", "--porcelain");
 }
 
 export function fixturePaths(directory: string) {
@@ -73,7 +73,6 @@ export function fixturePaths(directory: string) {
     emptyTrashA: path.join(projects, "empty-trash-a-project"),
     emptyTrashB: path.join(projects, "empty-trash-b-project"),
     archiveTrash: path.join(projects, "archive-trash-project"),
-    t3: path.join(projects, "t3-project"),
     clean: path.join(projects, "clean-project"),
     dirty: path.join(projects, "dirty-project"),
     dirtySwitch: path.join(projects, "dirty-switch-project"),
@@ -196,76 +195,4 @@ export function createRepositories(directory: string): void {
   git(filterAuthor, "commit", "-m", "Filter remote update");
   git(filterAuthor, "push", "origin", "main");
   git(fixtures.filter, "fetch", "origin");
-  const userdata = path.join(directory, "t3code/userdata");
-  mkdirSync(userdata, { recursive: true });
-  mkdirSync(path.join(directory, "t3-no-repository"));
-  const database = new DatabaseSync(path.join(userdata, "statev2.sqlite"));
-
-  try {
-    database.exec(`
-      CREATE TABLE effect_sql_migrations (migration_id INTEGER PRIMARY KEY, created_at TEXT, name TEXT);
-      CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT,
-        project_icon_json TEXT, favicon_path TEXT, auto_pull INTEGER, updated_at TEXT, deleted_at TEXT);
-      CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT,
-        title TEXT, payload_json TEXT, archived_at TEXT, deleted_at TEXT, updated_at TEXT);
-      CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, status TEXT);
-      CREATE TABLE orchestration_v2_projection_runtime_requests (runtime_request_id TEXT PRIMARY KEY,
-        thread_id TEXT, kind TEXT, status TEXT);
-    `);
-    const now = new Date().toISOString();
-    database
-      .prepare("INSERT INTO effect_sql_migrations VALUES (?, ?, ?)")
-      .run(supportedT3CodeSchema.migration, now, supportedT3CodeSchema.name);
-
-    const project = database.prepare(
-      "INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL, 0, ?, NULL)",
-    );
-
-    project.run(
-      "e2e-project",
-      "E2E T3 project",
-      fixtures.t3,
-      JSON.stringify({ kind: "lucide", name: "sparkles", color: "amber" }),
-      now,
-    );
-    project.run(
-      "e2e-no-repository",
-      "E2E non-Git project",
-      path.join(directory, "t3-no-repository"),
-      null,
-      now,
-    );
-    database
-      .prepare("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, ?, NULL, NULL, ?)")
-      .run(
-        "e2e-thread",
-        "e2e-project",
-        "E2E coding thread",
-        JSON.stringify({ worktreePath: null, lineage: { relationshipToParent: null } }),
-        now,
-      );
-    database
-      .prepare("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?)")
-      .run("e2e-run", "e2e-thread", "running");
-  } finally {
-    database.close();
-  }
-
-  writeFileSync(path.join(directory, ".fleetfrog-e2e"), "FleetFrog local test environment\n");
-}
-
-export function sandboxDirectory(): string {
-  const directory = process.env.FLEETFROG_E2E_DIR;
-
-  if (
-    directory === undefined ||
-    path.dirname(directory) !== "/tmp" ||
-    !path.basename(directory).startsWith("fleetfrog-e2e-") ||
-    readFileSync(path.join(directory, ".fleetfrog-e2e"), "utf8") !==
-      "FleetFrog local test environment\n"
-  ) {
-    throw new Error("Run the e2e suite through pnpm test:e2e to create an isolated environment.");
-  }
-
-  return directory;
 }

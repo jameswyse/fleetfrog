@@ -11,6 +11,6 @@ if [ "${WORKERS_CI:-}" != 1 ]; then
 fi
 
 cd "$(dirname "$0")/../../.."
-mv apps/agent-rs "$(mktemp -d)"
+mv apps/agent "$(mktemp -d)"
 pnpm install --frozen-lockfile --filter @fleetfrog/site
 pnpm --filter @fleetfrog/site build

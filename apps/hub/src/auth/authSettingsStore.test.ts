@@ -130,3 +130,32 @@ describe("AuthSettingsStore", () => {
     ),
   );
 });
+
+test(
+  "checks sign-in methods again after a change through a separate store",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const auth = yield* AuthSettingsStore;
+      yield* AuthSettingsStore.use((store) =>
+        store.update((current) => ({ ...current, passwords: true })),
+      ).pipe(Effect.provide(AuthSettingsStore.layer, { local: true }));
+      assert.equal((yield* auth.methods).passwords, true);
+    }).pipe(Effect.provide(TestStore)),
+  ),
+);
+
+test(
+  "FLEETFROG_AUTH_MODE=none opens a hub that holds nothing private",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const auth = yield* AuthSettingsStore;
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+
+      const resumed = yield* Layer.build(Layer.fresh(AuthSettingsStore.layer)).pipe(
+        Effect.provide(testHubConfig({ authModeOverride: "none" })),
+      );
+
+      assert.equal(Context.get(resumed, AuthSettingsStore).overridden, true);
+    }).pipe(Effect.scoped, Effect.provide(TestStore)),
+  ),
+);

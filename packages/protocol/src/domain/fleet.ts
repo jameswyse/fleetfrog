@@ -4,12 +4,13 @@ import { AgentCapabilities } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
-import { MachineId, MachineInfo, MachineKind, SystemUsage } from "./machine.ts";
+import { HistoryTool } from "./history.ts";
+import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
+import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
+import { MachineIcon } from "./machineIcon.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
-import { IntegrationSettings, ProjectIcon, T3CodeStatus } from "./t3Code.ts";
-import { T3CodeReleases, T3CodeUpdate } from "./t3CodeUpdate.ts";
 import { TrashedCheckout } from "./trash.ts";
 
 export const Connection = Schema.TaggedUnion({
@@ -34,11 +35,18 @@ export const DiscoveryRoot = Schema.Struct({
 });
 export type DiscoveryRoot = typeof DiscoveryRoot.Type;
 
+export const SessionCollection = Schema.Struct({
+  tool: HistoryTool,
+  enabled: Schema.Boolean,
+});
+export type SessionCollection = typeof SessionCollection.Type;
+
 export const Machine = Schema.Struct({
   id: MachineId,
   info: MachineInfo,
   customName: Schema.NullOr(Schema.String),
-  customKind: Schema.NullOr(MachineKind),
+  customIcon: Schema.NullOr(MachineIcon),
+  groupId: Schema.NullOr(MachineGroupId),
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),
@@ -48,9 +56,8 @@ export const Machine = Schema.Struct({
   pairedAt: Schema.DateTimeUtc,
   usage: Schema.NullOr(SystemUsage),
   trash: Schema.Array(TrashedCheckout),
-  t3Code: Schema.NullOr(T3CodeStatus),
   update: Schema.NullOr(AgentUpdate),
-  t3CodeUpdate: Schema.NullOr(T3CodeUpdate),
+  sessionCollection: Schema.Array(SessionCollection),
 });
 export type Machine = typeof Machine.Type;
 
@@ -65,26 +72,20 @@ export const Repository = Schema.Struct({
   identity: RepositoryIdentity,
   name: Schema.String,
   label: Schema.String,
-  icon: Schema.NullOr(ProjectIcon),
   checkouts: Schema.Array(MachineCheckout),
 });
 export type Repository = typeof Repository.Type;
 
 export const Fleet = Schema.Struct({
   hubVersion: Schema.String,
-  t3CodeReleases: T3CodeReleases,
   machines: Schema.Array(Machine),
+  groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
   polling: PollingSettings,
-  integrations: IntegrationSettings,
   cleanup: CleanupSettings,
 });
 export type Fleet = typeof Fleet.Type;
-
-export function machineKind(machine: Pick<Machine, "customKind" | "info">): MachineKind {
-  return machine.customKind ?? machine.info.system?.kind ?? "server";
-}
 
 export function machineLabel(machine: Pick<Machine, "customName" | "info">): string {
   return machine.customName ?? machine.info.prettyName ?? machine.info.hostname;

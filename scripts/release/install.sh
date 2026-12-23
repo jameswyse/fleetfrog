@@ -1,10 +1,4 @@
 #!/bin/sh
-# Installs or updates the FleetFrog agent from a GitHub release:
-#
-#   curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
-#
-# Set FLEETFROG_VERSION to install a particular release, such as 0.1.0, and FLEETFROG_INSTALL_DIR
-# to install somewhere other than ~/.local/bin.
 set -eu
 
 # The key releases are signed with, which docs/releasing.md describes. The agent carries it too.
@@ -20,40 +14,8 @@ fetch() {
   curl -fsSL --proto '=https' --proto-redir '=https' -o "$1" "$2"
 }
 
-# Whether a version such as 0.5.2 or v0.5.2 names a release from before 0.5.3, the first one
-# signed. Anything else, such as a version that isn't three numbers, must be signed.
-predates_signing() {
-  numbers=${1#v}
-
-  case "$numbers" in
-    *.*.*) ;;
-    *) return 1 ;;
-  esac
-
-  major=${numbers%%.*}
-  numbers=${numbers#*.}
-  minor=${numbers%%.*}
-  patch=${numbers#*.}
-
-  for number in "$major" "$minor" "$patch"; do
-    case "$number" in
-      '' | *[!0-9]*) return 1 ;;
-    esac
-  done
-
-  if [ "$major" -ne 0 ]; then
-    return 1
-  fi
-
-  if [ "$minor" -ne 5 ]; then
-    [ "$minor" -lt 5 ]
-    return
-  fi
-
-  [ "$patch" -lt 3 ]
-}
-
 main() {
+  pairing_string="${1:-}"
   version="${FLEETFROG_VERSION:-latest}"
   install_dir="${FLEETFROG_INSTALL_DIR:-$HOME/.local/bin}"
 
@@ -75,19 +37,18 @@ main() {
     fleetfrog-macos-x86_64) fail "there is no agent build for Intel Macs" ;;
   esac
 
+  case "${version#v}" in
+    0.*) fail "choose a FleetFrog release from 1.0.0 onwards" ;;
+  esac
+
   if [ "$version" = latest ]; then
     downloads="https://github.com/jameswyse/fleetfrog/releases/latest/download"
   else
     downloads="https://github.com/jameswyse/fleetfrog/releases/download/v${version#v}"
   fi
 
-  if [ "$version" != latest ] && predates_signing "$version"; then
-    signed=false
-  else
-    signed=true
-    command -v ssh-keygen >/dev/null 2>&1 ||
-      fail "needs ssh-keygen, from OpenSSH, to check the release's signature"
-  fi
+  command -v ssh-keygen >/dev/null 2>&1 ||
+    fail "needs ssh-keygen, from OpenSSH, to check the release's signature"
 
   mkdir -p "$install_dir"
   # Downloaded beside the installed binary, so moving it into place is a rename. A running agent
@@ -101,17 +62,13 @@ main() {
 
   fetch "$checksums" "$downloads/SHA256SUMS"
 
-  if [ "$signed" = true ]; then
-    fetch "$signature" "$downloads/SHA256SUMS.sig" ||
-      fail "couldn't download the release's signature, so its checksums can't be trusted"
-    echo "releases@fleetfrog.dev $release_key" >"$allowed_signers"
+  fetch "$signature" "$downloads/SHA256SUMS.sig" ||
+    fail "couldn't download the release's signature, so its checksums can't be trusted"
+  echo "releases@fleetfrog.dev $release_key" >"$allowed_signers"
 
-    if ! ssh-keygen -Y verify -f "$allowed_signers" -I releases@fleetfrog.dev \
-      -n fleetfrog-release -s "$signature" <"$checksums" >/dev/null; then
-      fail "the release's signature didn't check out, so its checksums can't be trusted"
-    fi
-  else
-    echo "FleetFrog ${version#v} predates signed releases, so its signature isn't checked."
+  if ! ssh-keygen -Y verify -f "$allowed_signers" -I releases@fleetfrog.dev \
+    -n fleetfrog-release -s "$signature" <"$checksums" >/dev/null; then
+    fail "the release's signature didn't check out, so its checksums can't be trusted"
   fi
 
   fetch "$download" "$downloads/$asset"
@@ -129,21 +86,28 @@ main() {
   fi
 
   chmod 755 "$download"
+  installed=$("$download" --version)
+  case "$installed" in
+    [1-9]*.*.*) ;;
+    *) fail "expected a FleetFrog release from 1.0.0 onwards" ;;
+  esac
+  if [ "$version" != latest ] && [ "$installed" != "${version#v}" ]; then
+    fail "the downloaded agent doesn't match the requested release"
+  fi
   mv -f "$download" "$install_dir/fleetfrog"
-  echo "Installed the FleetFrog agent $("$install_dir/fleetfrog" --version) at $install_dir/fleetfrog."
+  echo "Installed the FleetFrog agent $installed at $install_dir/fleetfrog."
 
-  # A service runs the binary it was installed from. Installing it again from this one moves an
-  # existing service here and restarts it on the new version.
-  if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/fleetfrog.service" ] ||
-    [ -f "$HOME/Library/LaunchAgents/net.fleetfrog.agent.plist" ]; then
+  if [ -n "$pairing_string" ]; then
+    "$install_dir/fleetfrog" pair "$pairing_string" >/dev/null
+    echo "Paired this machine with the hub."
     "$install_dir/fleetfrog" service install
   else
-    echo "To connect it to your hub, open Settings › Fleet › Pair a machine in the dashboard and follow the steps there."
+    echo "To pair this machine, open Fleet › Add machine. To update an existing agent, restart its service."
   fi
 
   case ":$PATH:" in
     *":$install_dir:"*) ;;
-    *) echo "Add $install_dir to your PATH to run fleetfrog by name." ;;
+    *) printf "To run fleetfrog by name, add this line to your shell's profile:\n  export PATH=\"%s:\$PATH\"\n" "$install_dir" ;;
   esac
 }
 

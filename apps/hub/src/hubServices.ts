@@ -1,5 +1,4 @@
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
 import { ActionDispatcher } from "./actions/actionDispatcher.ts";
 import { ActivityFeed } from "./activity/activityFeed.ts";
@@ -12,36 +11,39 @@ import { AuthSettingsStore } from "./auth/authSettingsStore.ts";
 import { DashboardSessions } from "./auth/dashboardSessions.ts";
 import { LoginThrottle } from "./auth/loginThrottle.ts";
 import { OidcSignIn } from "./auth/oidcSignIn.ts";
-import { ProviderIconStore } from "./auth/providerIcon.ts";
+import { ProviderIconStore } from "./auth/providerIconStore.ts";
 import { UserStore } from "./auth/userStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
-import { ProjectIconStore } from "./catalogue/projectIconStore.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
-import { demoT3CodeReleases } from "./demo/demoWorld.ts";
-import { HubConfig } from "./hubConfig.ts";
+import { CopyFinder } from "./history/copies/copyFinder.ts";
+import { HistoryIngest } from "./history/historyIngest.ts";
+import { SessionDescriber } from "./history/sessionDescriber.ts";
+import { folderStorage } from "./library/folderStorage.ts";
+import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
+import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
+import { configuredStore } from "./projects/projectStore.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
-import { IntegrationsStore } from "./settings/integrationsStore.ts";
+import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
-import { ProjectLayoutStore } from "./settings/projectLayoutStore.ts";
-import { T3CodeReleaseFeed } from "./t3Code/t3CodeReleaseFeed.ts";
-import { T3CodeUpdates } from "./t3Code/t3CodeUpdates.ts";
+import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
+import { UsageCounter } from "./usage/usageCounter.ts";
 
 const Stores = Layer.mergeAll(
   MachineStore.layer,
+  MachineGroupStore.layer,
   CheckoutStore.layer,
   ActivityStore.layer,
   PollingStore.layer,
   CleanupStore.layer,
-  IntegrationsStore.layer,
   PreferencesStore.layer,
-  ProjectLayoutStore.layer,
-  ProjectIconStore.layer,
+  RepositoryLayoutStore.layer,
+  LibrarySettingsStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -53,29 +55,31 @@ const Auth = Layer.mergeAll(
 
 const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.layer));
 
-const T3CodeReleases = Layer.unwrap(
-  HubConfig.useSync(({ demo }) =>
-    demo
-      ? T3CodeReleaseFeed.fixed(demoT3CodeReleases)
-      : T3CodeReleaseFeed.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-  ),
-);
-
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
-  Layer.provideMerge(Layer.merge(AgentUpdates.layer, T3CodeUpdates.layer)),
+  Layer.provideMerge(AgentUpdates.layer),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(DashboardPresence.layer),
-  Layer.provide(T3CodeReleases),
 );
 
 const Requests = Layer.mergeAll(
+  HistoryIngest.layer,
+  SessionDescriber.layer,
+  CopyFinder.layer,
+  UsageCounter.layer,
   ActionDispatcher.layer,
   FolderRequests.layer,
   InspectionRequests.layer,
 );
 
-export const HubServices = Requests.pipe(
+const Library = LibraryUpkeep.layer.pipe(Layer.provideMerge(folderStorage));
+
+export const StoredServices = Requests.pipe(
+  Layer.provideMerge(Library),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
-  Layer.provide(Database),
+);
+
+export const HubServices = StoredServices.pipe(
+  Layer.provideMerge(configuredStore),
+  Layer.provideMerge(Database),
 );

@@ -1,17 +1,33 @@
-import { DateTime, Deferred, Effect, Exit, Fiber, Scope, Stream, SubscriptionRef } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+  Scope,
+  Stream,
+} from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { testEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineStore } from "../machines/machineStore.ts";
+import { PollingStore } from "../settings/pollingStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
+import { InspectionRequests } from "./inspectionRequests.ts";
 import { TestAgentSessions } from "./testAgentSessions.ts";
 
 const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 
 const pairStudio = MachineStore.use((machines) =>
   machines.create({
+    owner: null,
     id: studio,
     tokenHash: "hash",
     info: {
@@ -33,13 +49,9 @@ const connectPairedStudio = AgentSessions.use((sessions) =>
   sessions.connect({
     machineId: studio,
     capabilities: {
-      actions: [],
       allowedTiers: [],
       policyReadable: true,
-      createsFolders: true,
       updatesItself: false,
-      updatesT3Code: false,
-      updatesT3CodeApp: false,
     },
   }),
 );
@@ -47,7 +59,7 @@ const connectPairedStudio = AgentSessions.use((sessions) =>
 const connectStudio = pairStudio.pipe(Effect.andThen(connectPairedStudio));
 
 const onlineSession = AgentSessions.use(({ online }) =>
-  SubscriptionRef.get(online).pipe(Effect.map((agents) => agents.get(studio)?.sessionId)),
+  online.pipe(Effect.map((agents) => agents.get(studio)?.sessionId)),
 );
 
 describe("AgentSessions", () => {
@@ -76,6 +88,28 @@ describe("AgentSessions", () => {
   );
 
   test(
+    "tells a connected agent which sessions to stop collecting",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const machines = yield* MachineStore;
+        const sessions = yield* AgentSessions;
+        const commands = yield* connectStudio;
+
+        yield* machines.setSessionCollection({ machineId: studio, tool: "codex", enabled: false });
+        yield* sessions.reconfigure(studio);
+        yield* sessions.disconnect(studio);
+
+        const sent = yield* Stream.runCollect(commands);
+
+        assert.deepEqual(
+          sent.map((command) => (command._tag === "Configure" ? command.collectSessions : command)),
+          [["codex", "claude-code"], ["claude-code"]],
+        );
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
     "replaces a connection without showing the agent offline in between",
     testEffect(() =>
       Effect.gen(function* () {
@@ -83,7 +117,7 @@ describe("AgentSessions", () => {
         const firstScope = yield* Scope.fork(yield* Scope.Scope);
         const subscribed = yield* Deferred.make<void>();
 
-        const shown = yield* SubscriptionRef.changes(sessions.online).pipe(
+        const shown = yield* sessions.changes.pipe(
           Stream.tap(() => Deferred.succeed(subscribed, undefined)),
           Stream.map((agents) => agents.get(studio)?.sessionId ?? "offline"),
           Stream.take(3),
@@ -123,3 +157,141 @@ describe("AgentSessions", () => {
     ),
   );
 });
+
+test(
+  "keeps expiring silent agents after a failed last-seen write",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* Effect.asVoid(connectStudio);
+      yield* sql`alter table machines add constraint reject_seen check (last_seen_at is null)`;
+      yield* TestClock.adjust("61 seconds");
+      assert.equal(yield* onlineSession, undefined);
+      yield* sql`alter table machines drop constraint reject_seen`;
+      yield* Effect.asVoid(connectPairedStudio);
+      assert((yield* onlineSession) !== undefined);
+      yield* TestClock.adjust("61 seconds");
+      assert.equal(yield* onlineSession, undefined);
+    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+  ),
+);
+
+test(
+  "agents get settings that changed while the database was failing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const polling = yield* PollingStore;
+      const commands = yield* connectStudio;
+
+      yield* sql`create sequence refusals`;
+      yield* sql`create function refuse_read() returns boolean language plpgsql as
+        'begin perform nextval(''refusals''); raise exception ''disk full'' using errcode = ''53100''; end'`;
+      yield* sql`alter table machines rename to stored_machines`;
+      yield* sql`create view machines as select * from stored_machines where refuse_read()`;
+
+      yield* polling.update({ discoverySeconds: 777 });
+      yield* sql`select 1 from refusals where is_called`.pipe(
+        Effect.repeat({
+          until: (refused) => refused.length > 0,
+          schedule: Schedule.spaced("10 millis"),
+        }),
+      );
+      yield* sql`drop view machines`;
+      yield* sql`alter table stored_machines rename to machines`;
+
+      const configured = yield* commands.pipe(
+        Stream.filter((sent) => sent._tag === "Configure"),
+        Stream.map((sent) => sent.schedule.discoverySeconds),
+        Stream.filter((seconds) => seconds === 777),
+        Stream.runHead,
+        Effect.timeoutOption("10 seconds"),
+      );
+
+      assert.equal(Option.getOrNull(Option.flatten(configured)), 777);
+    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+  ),
+);
+
+for (const returned of ["/requested", "/different"]) {
+  test(
+    `inspection of /requested with a reply for ${returned}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const inspections = yield* InspectionRequests;
+        const commands = yield* connectStudio;
+
+        const pending = yield* inspections
+          .inspect({
+            machineId: studio,
+            path: "/repo",
+            worktree: "/requested",
+          })
+          .pipe(Effect.forkScoped);
+
+        const command = yield* commands.pipe(
+          Stream.filter((sent) => sent._tag === "Inspect"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+
+        yield* inspections.answer({
+          machineId: studio,
+          requestId: command.requestId,
+          result: {
+            _tag: "WorktreeInspected",
+            inspection: {
+              path: returned,
+              fingerprint: "abc",
+              branch: null,
+              locked: null,
+              missing: null,
+              changedFiles: 0,
+              untrackedFiles: 0,
+              unreachableCommits: 0,
+              nestedRepository: null,
+              sha: null,
+              caches: [],
+              ignored: { items: [], total: 0 },
+            },
+          },
+        });
+        const result = yield* Fiber.join(pending);
+        assert.equal(result._tag, returned === "/requested" ? "WorktreeInspected" : "Failed");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(InspectionRequests.layer.pipe(Layer.provideMerge(TestAgentSessions))),
+      ),
+    ),
+  );
+}
+
+test(
+  "the hub selects only enabled readers advertised by a newer agent",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* pairStudio;
+      const sessions = yield* AgentSessions;
+
+      const commands = yield* sessions.connect({
+        machineId: studio,
+        capabilities: {
+          allowedTiers: [],
+          policyReadable: true,
+          updatesItself: false,
+          historyTools: ["deepseek", "future"],
+        },
+      });
+
+      const machines = yield* MachineStore;
+      yield* machines.setSessionCollection({ machineId: studio, tool: "deepseek", enabled: false });
+      yield* sessions.reconfigure(studio);
+      yield* sessions.disconnect(studio);
+      const sent = yield* Stream.runCollect(commands);
+      assert.deepEqual(
+        sent.map((command) => command._tag === "Configure" && command.collectSessions),
+        [["deepseek"], []],
+      );
+    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+  ),
+);

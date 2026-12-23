@@ -5,10 +5,14 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./projects": "./src/projects/index.ts",
     "./agent/*": "./src/agent/*.ts",
     "./dashboard/*": "./src/dashboard/*.ts",
     "./domain/*": "./src/domain/*.ts",
-    "./pairing/*": "./src/pairing/*.ts"
+    "./domain/history.recorded.json": "./src/domain/history.recorded.json",
+    "./library/*": "./src/library/*.ts",
+    "./pairing/*": "./src/pairing/*.ts",
+    "./transcript/*": "./src/transcript/*.ts"
   },
   "scripts": {
     "format": "oxfmt .",
@@ -16,12 +20,14 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "test:unit": "ubq",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "wire:messages": "node --print \"JSON.stringify(require('./src/agent/testWireMessages.ts').wireMessages, null, 2)\""
   },
   "dependencies": {
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@fleetfrog/testing": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "ubqtest": "catalog:"

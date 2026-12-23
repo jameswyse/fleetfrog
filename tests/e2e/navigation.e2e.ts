@@ -1,21 +1,22 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import { openCheckout } from "./support.ts";
+import { mainNavigation, openCheckout, openPage } from "./testFleet.ts";
 
 test("[deterministic] search shortcut, empty results and URL survive reload", async ({
   app,
   screen,
   browser,
 }) => {
-  await app.open("/");
-  await screen.getByRole("heading", { name: "Projects", exact: true }).press("/");
+  await app.open("/repos");
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   const search = screen.getByRole("searchbox", { name: "Search repositories" });
   await expect(search).toBeFocused();
   await search.fill("nothing-matches-this-name");
   await expect(screen.getByText("No repositories match.")).toBeVisible();
   expect(await browser.url()).toContain("q=nothing-matches-this-name");
   await browser.reload();
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await expect(search).toHaveValue("nothing-matches-this-name");
   await screen.getByRole("button", { name: "Clear the search" }).click();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
@@ -26,11 +27,13 @@ test("[deterministic] out-of-sync filter selects checkouts behind their upstream
   screen,
   browser,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await screen.getByRole("radio", { name: /Out of sync/ }).press("Space");
   await expect(screen.getByRole("row").filter({ hasText: "filter-project" })).toBeVisible();
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toHaveCount(0);
   await browser.reload();
+  await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
   await expect(screen.getByRole("radio", { name: /Out of sync/ })).toBeChecked();
 });
 
@@ -43,6 +46,8 @@ test("[deterministic] checkout panel deep link and Escape restore grid focus", a
   const url = await browser.url();
   expect(url).toContain("repo=");
   expect(url).toContain("machine=");
+  await app.open(`/repos${new URL(url).search}&tab=unknown`);
+  await expect(screen.getByRole("tab", { name: "Working trees", selected: true })).toBeVisible();
   await browser.reload();
   await expect(screen.getByRole("button", { name: "Stash", exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).press("Escape");
@@ -62,21 +67,52 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
 }) => {
   await browser.setViewport({ width: 390, height: 844 });
   await openCheckout(app, screen, "dirty-project");
+  const checkout = new URL(await browser.url());
   await expect(screen.getByRole("button", { name: "Stash", exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(screen.getByRole("searchbox", { name: "Search repositories" })).toBeVisible();
-  await app.open("/settings/scanning");
-  await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeVisible();
+  const filters = screen.getByRole("button", { name: /Search and filters/ });
+  await expect(filters).toBeVisible();
+  await app.open(`/repos${checkout.search}&q=clean-project`);
+  await screen.getByRole("button", { name: "Close", exact: true }).press("Escape");
+  await expect(filters).toBeFocused();
+  await (await mainNavigation(screen)).getByRole("link", { name: /^Fleet/ }).click();
+  await screen.getByRole("link", { name: "E2E machine", exact: true }).press("Enter");
+  await expect(screen.getByRole("heading", { name: "E2E machine", exact: true })).toBeFocused();
+  await expect(screen.getByRole("region", { name: "Performance" })).toBeVisible();
+  await screen
+    .getByRole("navigation", { name: "Machine", exact: true })
+    .getByRole("link", { name: "Settings", exact: true })
+    .press("Enter");
+  await expect(screen.getByRole("textbox", { name: "Display name" })).toBeVisible();
+  await screen.getByRole("link", { name: "All machines" }).press("Enter");
+  await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeFocused();
+  await screen.getByRole("link", { name: "Add machine" }).press("Enter");
+  await expect(screen.getByRole("heading", { name: "Add a machine", exact: true })).toBeFocused();
+  await expect(screen.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+  await openPage(screen, "Settings");
   await expect(
-    screen.getByRole("spinbutton", { name: "Status checks while watching" }),
+    screen.getByRole("spinbutton", { name: "Git status when a dashboard is open" }),
   ).toBeVisible();
+  const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
+  const cleanup = settings.getByRole("link", { name: "Cleanup", exact: true });
+  await expect(cleanup).toBeHidden();
+  const allSettings = settings.getByRole("button", { name: "All settings", exact: true });
+
+  for (const current of ["Scanning", "Cleanup"]) {
+    await expect(screen.getByRole("heading", { name: current, exact: true })).toBeVisible();
+    await allSettings.click();
+    await cleanup.press("Enter");
+    await expect(screen.getByRole("heading", { name: "Cleanup", exact: true })).toBeVisible();
+    await expect(cleanup).toBeHidden();
+    await expect(allSettings).toBeFocused();
+  }
 });
 
 test("[deterministic] repository panel shows checkouts and machine menus", async ({
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "dirty-project", exact: true }).click();
   await expect(screen.getByRole("complementary")).toContainText("E2E machine");
   await screen.getByRole("button", { name: "Close", exact: true }).click();
@@ -91,21 +127,88 @@ test("[deterministic] repository panel shows checkouts and machine menus", async
 
 test("[deterministic] all dashboard sections load through their route", async ({ app, screen }) => {
   for (const [route, heading] of [
-    ["/activity", "History"],
+    ["/activity", "Audit log"],
+    ["/settings/audit-log", "Audit log"],
     ["/activity/running", "Running"],
-    ["/cleanup", "Archive"],
-    ["/cleanup/trash", "Trash"],
+    ["/cleanup", "Trash"],
+    ["/trash", "Trash"],
+    ["/repos/archive", "Archive"],
     ["/settings", "Scanning"],
-    ["/settings/fleet", "Fleet"],
+    ["/", "Fleet"],
+    ["/repos", "Repos"],
+    ["/fleet", "Fleet"],
     ["/settings/scanning", "Scanning"],
-    ["/settings/integrations", "Integrations"],
-    ["/settings/integrations/t3-code", "T3 Code"],
-    ["/settings/authentication", "Authentication"],
-    ["/settings/authentication/users", "Users"],
-    ["/settings/authentication/oidc", "OpenID Connect"],
     ["/account", "Appearance"],
   ] as const) {
     await app.open(route);
     await expect(screen.getByRole("heading", { name: heading, exact: true }).first()).toBeVisible();
   }
+});
+
+test("[deterministic] leaving a page saves none of its data in browser history", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  const historyState = () => browser.evaluate<string>("() => JSON.stringify(history.state)");
+  const pagesWithSavedData: string[] = [];
+
+  for (const route of ["/settings/cleanup", "/repos/archive", "/account"]) {
+    await app.open(route);
+    await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
+    const stateBeforeLeaving = await historyState();
+    await (await mainNavigation(screen)).getByRole("link", { name: /^Repos/ }).click();
+    await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
+    await browser.back();
+    expect(new URL(await browser.url()).pathname).toBe(route);
+
+    if ((await historyState()) !== stateBeforeLeaving) {
+      pagesWithSavedData.push(route);
+    }
+  }
+
+  expect(pagesWithSavedData).toEqual([]);
+});
+
+test("[deterministic] a page left open through a hub update waits to be reloaded", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.addInitScript(`
+    globalThis.attempts = 0;
+    const request = globalThis.fetch;
+
+    globalThis.fetch = (...arguments_) => {
+      attempts += new Request(...arguments_).url.endsWith("/auth/session") ? 1 : 0;
+
+      return request(...arguments_);
+    };
+    globalThis.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url);
+        attempts++;
+        this.addEventListener("message", (event) => {
+          if (event.data.includes('"hubVersion"')) {
+            const data = event.data.replaceAll('"hubVersion"', '"renamed"');
+
+            event.stopImmediatePropagation();
+            this.dispatchEvent(new MessageEvent("message", { data }));
+          }
+        });
+      }
+    };
+  `);
+  await browser.clock.install();
+  await app.open("/repos");
+  await expect(
+    screen.getByText("FleetFrog was updated. Reload the page to keep using it."),
+  ).toBeVisible();
+  await expect(screen.getByText("Out of date")).toBeVisible();
+  await expect(screen.getByText("Reload to open this page.")).toBeVisible();
+
+  const attempts = await browser.evaluate<number>("() => attempts");
+
+  await browser.clock.runFor(10_000);
+  expect(await browser.evaluate<number>("() => attempts")).toBe(attempts);
 });

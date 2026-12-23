@@ -1,0 +1,525 @@
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Head, Router, UiSchema } from "effect/ui";
+import { Html, HtmlCommand } from "effect/ui/html";
+import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "lucide";
+
+import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
+import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
+import { backToList } from "#/ui/backToList.ts";
+import { Button } from "#/ui/Button.ts";
+import { Icon } from "#/ui/Icon.ts";
+import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
+import {
+  LibraryPreview,
+  LibraryTarget,
+  type LibraryItem,
+} from "@fleetfrog/protocol/library/libraryItem";
+
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { openedFrom, projectTab } from "../projects/openedFrom.ts";
+import { LiveProjects } from "../projects/projectCommands.ts";
+import { failureOf } from "../sessions/sessionFailure.ts";
+import { loadedPlaces, noPlaces } from "../sessions/sessionList.ts";
+import { SearchText, Today } from "../sessions/sessionQueries.ts";
+import { instant } from "../sessions/sessionsView.ts";
+import { CopyLink } from "./CopyLink.ts";
+import {
+  downloadAddress,
+  itemFacts,
+  itemFiles,
+  itemVersions,
+  privateNote,
+  type ItemVersion,
+} from "./itemDetails.ts";
+import { describeFailure } from "./libraryFailure.ts";
+import { listArgs } from "./libraryListing.ts";
+import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
+import { kinds } from "./libraryTypes.ts";
+import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
+import { SaveItemPicture } from "./SaveItemPicture.ts";
+import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
+import { DeleteItem } from "./trash/DeleteItem.ts";
+import { unavailableNotice } from "./unavailableNotice.ts";
+
+import type { View } from "effect/ui";
+
+import type { ClientError } from "#/rpc/OwnerClient.ts";
+
+import type { OpenedFrom } from "../projects/openedFrom.ts";
+
+const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
+type ItemRoute = typeof ItemRoute.Type;
+
+const Message = UiSchema.TaggedEnum({
+  Opened: {},
+  ChoseFile: { path: Schema.String },
+  Pictured: { item: LibraryPreview },
+  Retried: {},
+  Deleted: { target: LibraryTarget },
+  RequestedRestore: { target: LibraryTarget },
+  Restored: { outcome: ChangeOutcome },
+});
+type Message = typeof Message.Type;
+
+const iconButton =
+  "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink aria-disabled:pointer-events-none aria-disabled:opacity-40";
+
+const heading = Html.ref("Library item title", "h1");
+
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
+
+const body =
+  "mx-auto grid w-full max-w-repositories gap-5 px-4 pt-5 pb-10 text-sm sm:px-8 lg:grid-cols-[minmax(0,1fr)_21rem]";
+
+function describeMissing(error: ClientError | null) {
+  if (error?._tag === "LibraryItemMissing") {
+    return "This item may have been deleted or saved under another account.";
+  }
+
+  return error?._tag === "LibraryVersionMissing"
+    ? "This version is no longer available."
+    : describeFailure(error, "load this item");
+}
+
+function versionLine(
+  h: Html.H<Message>,
+  { item, versions }: LibraryItem,
+  { shown, search }: { readonly shown: ItemVersion; readonly search: OpenedFrom },
+): View.Children<Message, never> {
+  const saved = instant(shown.savedAt);
+  const latest = Math.max(...versions.map(({ version }) => version));
+
+  return [
+    h.span
+      .key("version")
+      .class("lg:truncate")
+      .children(
+        `${kinds[shown.kind].name} · Version ${shown.version}`,
+        saved !== null && " · saved ",
+        saved !== null && RelativeTime(h, { key: "saved", props: { at: saved } }),
+      ),
+    shown.version < latest &&
+      h.span
+        .key("latest")
+        .class("shrink-0 whitespace-pre")
+        .children(
+          " · ",
+          h.a
+            .attr("href", AppRoute.LibraryItem.href({ params: { item }, search }))
+            .class(
+              "relative font-medium text-accent-text after:absolute after:inset-x-0 after:-inset-y-2.5 hover:underline",
+            )
+            .children("Open the latest"),
+        ),
+  ];
+}
+
+function step(
+  h: Html.H<Message>,
+  options: {
+    readonly label: string;
+    readonly item: string | null;
+    readonly search: OpenedFrom;
+    readonly forward: boolean;
+  },
+) {
+  const { label, item, search, forward } = options;
+
+  return h.a
+    .key(label)
+    .attrs({
+      href: item === null ? undefined : AppRoute.LibraryItem.href({ params: { item }, search }),
+      role: "link",
+      tabindex: "0",
+      "aria-disabled": item === null ? "true" : undefined,
+      "aria-label": label,
+      title: label,
+    })
+    .class(iconButton)
+    .children(Icon(h, forward ? ChevronRight : ChevronLeft, "size-4.5 rtl:-scale-x-100"));
+}
+
+function trashNotice(h: Html.H<Message>, target: LibraryTarget, problem: string | null) {
+  return h.div
+    .key("trashed")
+    .class(
+      "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-changes-soft px-4 py-2 text-changes",
+    )
+    .children(
+      h.p
+        .attr("role", "status")
+        .class("min-w-0 flex-1 basis-56")
+        .children(
+          problem ?? [
+            target.version === null
+              ? "This item is in the "
+              : `Version ${target.version} is in the `,
+            h.a
+              .attr("href", libraryTrashHref)
+              .class("font-medium underline underline-offset-2")
+              .children("trash"),
+            ", where it stays for 30 days.",
+          ],
+        ),
+      Button(h, {
+        disabled: h.isRunning(ChangeItem),
+        focusableWhenDisabled: true,
+        onPress: Message.RequestedRestore({ target }),
+      }).children(target.version === null ? "Restore" : "Undo"),
+    );
+}
+
+export const LibraryItemPage = Html.component({
+  name: "LibraryItemPage",
+  props: Schema.Struct({
+    owner: Schema.String,
+    route: ItemRoute,
+    overview: AppRoute.subset(["Library"]),
+    text: SearchText,
+  }),
+  model: Schema.Struct({
+    opened: Schema.Boolean,
+    deleted: Schema.NullOr(LibraryTarget),
+    problem: Schema.NullOr(Schema.String),
+  }),
+  message: Message,
+  queries: {
+    projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    day: { query: Today, args: () => ({}) },
+    preferences: { query: CurrentPreferences, args: () => ({}) },
+    status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
+    item: {
+      query: ReadItem,
+      dropPrevious: true,
+      args: ({ props: { owner, route } }) => ({ owner, ...route.params }),
+      onChange: (result) => (AsyncResult.isInitial(result) ? undefined : Message.Opened()),
+    },
+    neighbours: {
+      query: ReadNeighbours,
+      dropPrevious: true,
+      args: ({ props, queries }) => {
+        const listing = listArgs(
+          { ...props, project: props.route.search.project ?? null },
+          queries,
+        );
+
+        return listing && { ...listing, item: props.route.params.item };
+      },
+    },
+  },
+})
+  .make({
+    init: () => ({ opened: false, deleted: null, problem: null }),
+    update: {
+      Opened: ($) => $.evolve({ opened: true }),
+      ChoseFile: ($, { path }) =>
+        $.run(Router.patchSearch(AppRoute, $.props.route, { file: path }).pipe(Command.asNoop)),
+      Pictured: ($, { item }) =>
+        $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
+      Retried: ($) => $.run(refreshItem.make({})),
+      Deleted: ($, { target }) => {
+        const { route } = $.props;
+        const change = $.evolve({ deleted: target, problem: null }).run(focusHeading);
+
+        return route._tag === "LibraryVersion" && route.params.version === target.version
+          ? change.run(
+              Router.replace(
+                AppRoute,
+                AppRoute.LibraryItem({
+                  params: { item: target.item },
+                  search: openedFrom(route.search.project),
+                }),
+              ).pipe(Command.asNoop),
+            )
+          : change;
+      },
+      RequestedRestore: ($, { target }) =>
+        $.evolve({ problem: null }).run(
+          Command.map(
+            ChangeItem.make({ owner: $.props.owner, change: "RestoreToLibrary", target }),
+            (outcome) => Message.Restored({ outcome }),
+          ),
+        ),
+      Restored: ($, { outcome }) =>
+        ChangeOutcome.match(outcome, {
+          Changed: () => $.evolve({ deleted: null }).run(focusHeading),
+          Refused: ({ message }) => $.evolve({ problem: message }),
+        }),
+    },
+    head: ({ queries }) => {
+      const item = loadedValue(queries.item);
+
+      return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
+    },
+    view: (h, { opened, deleted, problem }) => {
+      const { owner, route, overview } = h.props;
+      const { project } = route.search;
+      const search = openedFrom(project);
+
+      const back =
+        project === undefined
+          ? { href: AppRoute.print(overview), label: "Back to the Library" }
+          : { href: AppRoute.print(projectTab(project, "library")), label: "Back to project" };
+
+      const loaded = keepLoaded(h.queries.item);
+      const around = loadedValue(h.queries.neighbours);
+      const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
+      const available = unavailable === null;
+      const places = loadedPlaces(h.queries.projects) ?? noPlaces;
+      const item = AsyncResult.isSuccess(loaded) ? loaded.value : null;
+      const failure = failureOf(loaded);
+      const shown = item?.versions.find(({ version }) => version === item.shown.version);
+      const file = item?.shown.files.find(({ path }) => path === route.search.file);
+      const path = file?.path ?? item?.shown.lead.path ?? "";
+      const missing = item?.shown.files.find((other) => other.path === path)?.missing ?? false;
+
+      const download =
+        item !== null && available && !missing
+          ? downloadAddress(item.item, item.shown.version, path)
+          : undefined;
+
+      const position =
+        around === null || around.position === null
+          ? null
+          : `${around.position.toLocaleString()} of ${around.total.toLocaleString()}`;
+
+      const header = h.header
+        .key("header")
+        .class("border-b border-line bg-surface")
+        .children(
+          h.div
+            .class(
+              "mx-auto flex w-full max-w-repositories flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 text-sm sm:px-8",
+            )
+            .children(
+              h.div.class("flex min-w-0 flex-1 basis-72 items-center gap-2").children(
+                h.a
+                  .attrs({
+                    href: back.href,
+                    "aria-label": back.label,
+                    title: back.label,
+                  })
+                  .class(iconButton + " -ms-2")
+                  .onMount(backToList())
+                  .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
+                h.div.class("min-w-0").children(
+                  h.h1
+                    .ref(heading)
+                    .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
+                    .class("text-lg leading-snug font-semibold max-lg:wrap-anywhere lg:truncate")
+                    .children(
+                      item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
+                    ),
+                  h.p
+                    .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
+                    .children(
+                      item === null || shown === undefined
+                        ? "\u00a0"
+                        : versionLine(h, item, { shown, search }),
+                    ),
+                ),
+              ),
+              h.div.class("flex flex-wrap items-center gap-2 max-sm:w-full").children(
+                h.nav
+                  .attr("aria-label", "Items in your list")
+                  .class("flex items-center max-sm:-ms-2 max-sm:me-auto")
+                  .children(
+                    step(h, {
+                      label: "Previous item",
+                      item: around?.previous ?? null,
+                      search,
+                      forward: false,
+                    }),
+                    h.span
+                      .class(
+                        "w-24 text-center text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
+                      )
+                      .children(position),
+                    step(h, {
+                      label: "Next item",
+                      item: around?.next ?? null,
+                      search,
+                      forward: true,
+                    }),
+                  ),
+                failure === undefined && [
+                  CopyLink(h, {
+                    key: AppRoute.printPath(route),
+                    props: {
+                      item: route.params.item,
+                      version: item?.shown.version ?? null,
+                      file: path === item?.shown.lead.path ? null : (file?.path ?? null),
+                    },
+                  }),
+                  h.a
+                    .key("download")
+                    .attrs({
+                      href: download,
+                      rel: "external",
+                      download: "",
+                      role: "link",
+                      "aria-disabled": download === undefined ? "true" : undefined,
+                      title: path || undefined,
+                    })
+                    .class(
+                      "inline-flex min-h-9 items-center gap-2 rounded-md bg-accent px-3 font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover aria-disabled:pointer-events-none aria-disabled:opacity-60",
+                    )
+                    .children(
+                      Icon(h, Download),
+                      h.span.class("max-sm:sr-only").children("Download"),
+                    ),
+                ],
+              ),
+            ),
+        );
+
+      const status = h.p
+        .key("status")
+        .attr("role", "status")
+        .class("sr-only")
+        .children(item !== null && position !== null && `${item.title}, ${position}`);
+
+      if (failure !== undefined) {
+        const gone =
+          failure?._tag === "LibraryItemMissing" || failure?._tag === "LibraryVersionMissing";
+
+        return h.div(
+          header,
+          status,
+          h.div
+            .key("failure")
+            .class(
+              "mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-20 text-center text-sm",
+            )
+            .children(
+              h.p.attr("role", "alert").children(describeMissing(failure)),
+              failure?._tag === "LibraryVersionMissing"
+                ? h.a
+                    .attr(
+                      "href",
+                      AppRoute.LibraryItem.href({ params: { item: route.params.item }, search }),
+                    )
+                    .class("font-medium text-accent-text hover:underline")
+                    .children("Open the latest version")
+                : gone
+                  ? h.a
+                      .attr("href", back.href)
+                      .class("font-medium text-accent-text hover:underline")
+                      .children(back.label)
+                  : Button(h, { onPress: Message.Retried() }).children("Try again"),
+            ),
+        );
+      }
+
+      if (item === null || shown === undefined) {
+        return h.div(
+          header,
+          status,
+          h.div
+            .key("body")
+            .class(body)
+            .children(
+              loadingFrame(h, opened ? paneLoadingMark(h, "size-full") : pageLoadingMark(h)),
+            ),
+        );
+      }
+
+      const trashed =
+        item.trashedAt !== null
+          ? { item: item.item, version: null }
+          : deleted !== null &&
+              deleted.item === item.item &&
+              !item.versions.some(({ version }) => version === deleted.version)
+            ? deleted
+            : null;
+
+      return h.div(
+        header,
+        status,
+        RefreshNotice(h, {
+          subject: "this item",
+          results: [h.queries.item],
+          onRetry: Message.Retried(),
+        }),
+        h.div
+          .key("body")
+          .class(body)
+          .children(
+            (unavailable !== null || trashed !== null) &&
+              h.div
+                .key("notices")
+                .class("space-y-3 lg:col-span-2")
+                .children(
+                  unavailable !== null && unavailableNotice(h, unavailable),
+                  trashed !== null && trashNotice(h, trashed, problem),
+                ),
+            FilePreview(h, {
+              key: `${item.item}-${item.shown.version}`,
+              props: {
+                item: item.item,
+                title: item.title,
+                kind: shown.kind,
+                version: item.shown.version,
+                path,
+                files: item.shown.files,
+                available,
+                wantsPicture:
+                  !item.shown.preview && item.trashedAt === null && path === item.shown.lead.path,
+              },
+              onEmit: {
+                ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }),
+                Pictured: ({ image }) =>
+                  Message.Pictured({
+                    item: { item: item.item, version: item.shown.version, image },
+                  }),
+              },
+            }),
+            h.aside
+              .key("details")
+              .attr("aria-label", "About this item")
+              .class(
+                "min-w-0 space-y-4 wrap-anywhere sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:gap-4 sm:max-lg:space-y-0",
+              )
+              .children(
+                itemFacts(h, { item, shown, places, search }),
+                itemFiles(h, {
+                  item,
+                  path,
+                  available,
+                  onChoose: (chosen) => Message.ChoseFile({ path: chosen }),
+                }),
+                itemVersions(h, item, search),
+                privateNote(h),
+                item.trashedAt === null &&
+                  DeleteItem(h, {
+                    key: "delete",
+                    props: {
+                      owner,
+                      item: item.item,
+                      version: item.versions.length > 1 ? shown.version : null,
+                      versionResults: shown.results.map(({ title }) => title),
+                      itemResults: item.versions.flatMap(({ results }) =>
+                        results.map(({ title }) => title),
+                      ),
+                    },
+                    onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
+                  }),
+              ),
+          ),
+      );
+    },
+  })
+  .pipe(
+    Component.provide([
+      LiveProjects.layer,
+      Today.layer,
+      ReadItem.layer,
+      ReadNeighbours.layer,
+      ReadStatus.layer,
+      ChangeItem.layer,
+      SaveItemPicture.layer,
+    ]),
+  );

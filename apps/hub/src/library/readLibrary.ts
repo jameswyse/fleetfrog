@@ -1,0 +1,326 @@
+import { Array, Effect, Predicate, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
+import {
+  itemsPerPage,
+  LibraryCounts,
+  LibraryItem,
+  LibraryItemMissing,
+  LibraryNeighbours,
+  LibraryPage,
+  LibraryVersionMissing,
+} from "@fleetfrog/protocol/library/libraryItem";
+
+import { receiptSource } from "../history/receiptSources.ts";
+import { runSearch } from "../history/searchText.ts";
+import { isoTime } from "../history/sessionHeader.ts";
+import { transaction } from "../persistence/transaction.ts";
+import { resultsFor } from "../projects/projectRecords.ts";
+import { libraryReader, openItems } from "./libraryAccess.ts";
+
+import type { Statement } from "effect/sql";
+
+import type {
+  LibraryFilter,
+  LibraryRead,
+  LibrarySort,
+} from "@fleetfrog/protocol/library/libraryItem";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
+import type { LibraryReader } from "./libraryAccess.ts";
+
+const excerptLength = 600;
+const shortestIndexedText = 3;
+
+const decodeCounts = Schema.decodeUnknownEffect(LibraryCounts);
+const decodeNeighbours = Schema.decodeUnknownEffect(Schema.Tuple([LibraryNeighbours]));
+const decodePage = Schema.decodeUnknownEffect(LibraryPage);
+const decodeItem = Schema.decodeUnknownEffect(LibraryItem);
+
+const decodeRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      key: Schema.Union([Schema.String, Schema.Finite]),
+      item: Schema.String,
+      lead: Schema.Struct({ path: Schema.String, size: Schema.Finite }),
+      excerpt: Schema.NullOr(Schema.String),
+      listing: Schema.Record(Schema.String, Schema.Unknown),
+    }),
+  ),
+);
+
+const versionSource = Effect.fnUntraced(function* () {
+  const caller = yield* CurrentCaller;
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* receiptSource(caller, {
+    owner: sql`i.owner`,
+    key: sql`'library:'||i.id||':'||v.save_id`,
+    at: sql`v.started_at`,
+  });
+});
+
+const versionTotals = (sql: SqlClient.SqlClient) => sql`cross join lateral (
+  select sum(f.size)::float8 as size,count(*)::integer as files,bool_or(f.missing) as missing
+  from library_files f where f.save_id=v.save_id) t`;
+
+const latestVersions = (sql: SqlClient.SqlClient, reader: LibraryReader) => sql`from library_items i
+  cross join lateral (
+    select * from library_versions where item_id=i.id and number is not null and trashed_at is null
+    order by number desc limit 1
+  ) v ${versionTotals(sql)}
+  where ${openItems(sql, reader)} and i.trashed_at is null`;
+
+function containing(
+  sql: SqlClient.SqlClient,
+  text: string,
+  titles: ReadonlyArray<Statement.Fragment>,
+) {
+  const pattern = `%${text.replace(/[\\%_]/gu, "\\$&")}%`;
+  const inTitles = titles.map((title) => sql`${title} ilike ${pattern}`);
+
+  return sql.or(
+    text.length < shortestIndexedText
+      ? inTitles
+      : [
+          ...inTitles,
+          sql`exists (select 1 from library_files f
+            where f.save_id=v.save_id and (f.path ilike ${pattern} or f.body ilike ${pattern}))`,
+        ],
+  );
+}
+
+function oneOf(
+  sql: SqlClient.SqlClient,
+  column: Statement.Fragment,
+  choices: ReadonlyArray<string | null>,
+) {
+  return sql`(${column}=any(${choices.filter(Predicate.isNotNull)}::text[])
+    ${choices.includes(null) ? sql`or ${column} is null` : sql``})`;
+}
+
+const resultsForItem = (sql: SqlClient.SqlClient, { projects }: LibraryReader) =>
+  resultsFor(sql, projects, sql`s.item_id=i.id and s.trashed_at is null`);
+
+const matching = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
+  const sql = yield* SqlClient.SqlClient;
+  const { text, from, to, projects, kinds, machines, confirmed } = filter;
+
+  const version = sql.and([
+    sql`true`,
+    ...(text
+      ? [containing(sql, text, confirmed ? [sql`i.title`, sql`r.title`] : [sql`i.title`])]
+      : []),
+    ...(from ? [sql`v.saved_at>=${from}::timestamptz`] : []),
+    ...(to ? [sql`v.saved_at<${to}::timestamptz`] : []),
+    ...(kinds ? [sql`v.kind=any(${kinds}::text[])`] : []),
+    ...(machines ? [oneOf(sql, sql`(${yield* versionSource()})::json->>'machine'`, machines)] : []),
+  ]);
+
+  return sql`${latestVersions(sql, reader)}
+    ${projects ? sql`and ${oneOf(sql, sql`i.project_id`, projects)}` : sql``}
+    and ${
+      confirmed
+        ? sql`exists (select 1 from (${resultsForItem(sql, reader)}) r
+            join library_versions v using(save_id) where r.confirmed and ${version})`
+        : version
+    }`;
+});
+
+function sortKey(sql: SqlClient.SqlClient, { by }: LibrarySort) {
+  switch (by) {
+    case "saved":
+      return { value: sql`(extract(epoch from v.saved_at)*1000)::bigint`, type: sql`bigint` };
+    case "title":
+      return { value: sql`lower(i.title)`, type: sql`text` };
+    case "size":
+      return { value: sql`t.size`, type: sql`float8` };
+    case "files":
+      return { value: sql`t.files`, type: sql`integer` };
+
+    default: {
+      const _exhaustive: never = by;
+
+      return _exhaustive;
+    }
+  }
+}
+
+function describeVersion(sql: SqlClient.SqlClient, source: Statement.Fragment) {
+  return sql`'version',v.number,'kind',v.kind,'savedAt',${isoTime(sql, sql`v.saved_at`)},
+    'savedBy',v.saved_by,'source',${source},'size',t.size,'files',t.files,'filesMissing',t.missing`;
+}
+
+const search = <A>(
+  text: string | undefined,
+  effect: Effect.Effect<A, StorageError, SqlClient.SqlClient>,
+) => (text === undefined ? effect : runSearch(effect));
+
+export const readItems = Effect.fn("Library.items")(function* (input: LibraryRead["Items"]) {
+  const reader = yield* libraryReader;
+  const sql = yield* SqlClient.SqlClient;
+  const { after, sort, text, limit = itemsPerPage } = input;
+  const key = sortKey(sql, sort);
+  const direction = sort.descending ? sql`desc` : sql`asc`;
+  const beyond = sort.descending ? sql`<` : sql`>`;
+
+  const found = yield* sql`with page as (
+      select i.id,v.save_id,${key.value} as key ${yield* matching(reader, input)}
+      ${after ? sql`and (${key.value},i.id)${beyond}(${after.key}::${key.type},${after.item}::uuid)` : sql``}
+      order by key ${direction},i.id ${direction} limit ${limit + 1}
+    )
+    select case when ${sort.by === "title"} then to_json(p.key) else to_json(p.key::text::float8) end as key,
+      i.id as item,json_build_object('path',l.path,'size',l.size) as lead,
+      left(l.body,${excerptLength}) as excerpt,
+      json_build_object('item',i.id,'title',i.title,'project',i.project_id,
+        ${describeVersion(sql, yield* versionSource())},
+        'results',(select coalesce(json_agg(json_build_object('record',r.record,'title',r.title,
+            'confirmed',r.confirmed,'version',r.version,'filesMissing',exists (
+              select 1 from library_files f where f.save_id=r.save_id and f.missing))
+            order by r.sequence desc),'[]')
+          from (select *,row_number() over (order by sequence desc) as place
+            from (${resultsForItem(sql, reader)}) found) r where r.confirmed or r.place=1),
+        'preview',exists (select 1 from library_previews where save_id=v.save_id)) as listing
+    from page p join library_items i using(id) join library_versions v using(save_id)
+    ${versionTotals(sql)} join library_files l on l.save_id=v.save_id and l.position=v.lead
+    order by p.key ${direction},p.id ${direction}`.pipe(Effect.flatMap(decodeRows), (rows) =>
+    search(text, rows),
+  );
+
+  const rows = found.slice(0, limit);
+  const last = rows.at(-1);
+
+  return yield* decodePage({
+    items: rows.map(({ listing, lead, excerpt }) => {
+      const mediaType = mediaTypeOf(lead.path);
+
+      return { ...listing, lead: { ...lead, mediaType }, excerpt };
+    }),
+    next: last && found.length > limit ? { key: last.key, item: last.item } : null,
+  });
+}, transaction);
+
+export const readCounts = Effect.fn("Library.counts")(function* (input: LibraryRead["Counts"]) {
+  const reader = yield* libraryReader;
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select kind,project,machine,count(*)::integer as items from (
+      select v.kind,i.project_id as project,(${yield* versionSource()})::json->>'machine' as machine
+      ${yield* matching(reader, input)}
+    ) found group by kind,project,machine order by kind,project,machine`.pipe(
+    Effect.flatMap(decodeCounts),
+    (counts) => search(input.text, counts),
+  );
+}, transaction);
+
+export const readNeighbours = Effect.fn("Library.neighbours")(function* (
+  input: LibraryRead["Neighbours"],
+) {
+  const reader = yield* libraryReader;
+  const sql = yield* SqlClient.SqlClient;
+  const { item, sort } = input;
+  const key = sortKey(sql, sort).value;
+  const [forwards, backwards] = sort.descending ? [sql`desc`, sql`asc`] : [sql`asc`, sql`desc`];
+  const [later, earlier] = sort.descending ? [sql`<`, sql`>`] : [sql`>`, sql`<`];
+
+  const [current] = yield* sql`select 1 from library_items i
+    where ${openItems(sql, reader)} and i.trashed_at is null and i.id=${item}`;
+
+  if (!current) {
+    return yield* new LibraryItemMissing();
+  }
+
+  const [neighbours] = yield* sql`with here as (
+      select ${key} as key ${latestVersions(sql, reader)} and i.id=${item}
+    ), found as materialized (select i.id,${key} as key ${yield* matching(reader, input)})
+    select
+      (select f.id from found f,here h where (f.key,f.id)${earlier}(h.key,${item}::uuid)
+        order by f.key ${backwards},f.id ${backwards} limit 1) as previous,
+      (select f.id from found f,here h where (f.key,f.id)${later}(h.key,${item}::uuid)
+        order by f.key ${forwards},f.id ${forwards} limit 1) as next,
+      (select count(*)::integer from found) as total,
+      case when exists (select 1 from found where id=${item}) then
+        (select 1+count(*)::integer from found f,here h
+          where (f.key,f.id)${earlier}(h.key,${item}::uuid)) end as position`.pipe(
+    Effect.flatMap(decodeNeighbours),
+    (rows) => search(input.text, rows),
+  );
+
+  return neighbours;
+}, transaction);
+
+const decodeVersions = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      version: Schema.Int,
+      size: Schema.Finite,
+      lead: Schema.Int,
+      save: Schema.String,
+      details: Schema.Record(Schema.String, Schema.Unknown),
+    }),
+  ),
+);
+
+const decodeFiles = Schema.decodeUnknownEffect(
+  Schema.NonEmptyArray(
+    Schema.Struct({
+      path: Schema.String,
+      size: Schema.Finite,
+      sha256: Schema.String,
+      missing: Schema.Boolean,
+    }),
+  ),
+);
+
+export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead["Item"]) {
+  const reader = yield* libraryReader;
+  const sql = yield* SqlClient.SqlClient;
+
+  const [item] = yield* sql`select id as item,title,project_id as project,
+      ${isoTime(sql, sql`created_at`)} as "createdAt",${isoTime(sql, sql`trashed_at`)} as "trashedAt"
+    from library_items i where ${openItems(sql, reader)} and i.id=${input.item}
+      ${reader.trash ? sql`` : sql`and i.trashed_at is null`} for share`;
+
+  if (!item) {
+    return yield* new LibraryItemMissing();
+  }
+
+  const versions = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
+      json_build_object(${describeVersion(sql, yield* versionSource())},
+        'results',(select coalesce(json_agg(r order by r.sequence desc),'[]')
+          from (${resultsFor(sql, reader.projects, sql`s.save_id=v.save_id`)}) r)) as details
+    from library_versions v join library_items i on i.id=v.item_id ${versionTotals(sql)}
+    where v.item_id=${input.item} and v.number is not null and v.trashed_at is null
+    order by v.number desc`.pipe(Effect.flatMap(decodeVersions));
+
+  const shown = versions.find(
+    ({ version }) => input.version === undefined || version === input.version,
+  );
+
+  if (!shown) {
+    return yield* new LibraryVersionMissing();
+  }
+
+  const files = Array.map(
+    yield* sql`select path,size::float8 as size,sha256,missing from library_files
+      where save_id=${shown.save} order by position`.pipe(Effect.flatMap(decodeFiles)),
+    (file) => ({ ...file, mediaType: mediaTypeOf(file.path) }),
+  );
+
+  const lead = files[shown.lead] ?? files[0];
+  const [preview] = yield* sql`select 1 from library_previews where save_id=${shown.save}`;
+
+  return yield* decodeItem({
+    ...item,
+    size: versions.reduce((sum, { size }) => sum + size, 0),
+    versions: versions.map(({ details }) => details),
+    shown: {
+      version: shown.version,
+      lead: { path: lead.path, size: lead.size, mediaType: lead.mediaType },
+      files,
+      preview: preview !== undefined,
+    },
+  });
+}, transaction);

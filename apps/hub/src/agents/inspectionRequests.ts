@@ -1,10 +1,10 @@
-import { Context, Duration, Effect, Layer, SubscriptionRef } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { InspectionResult } from "@fleetfrog/protocol/domain/trash";
 
-import { makeAgentQueries } from "./agentQueries.ts";
 import { AgentSessions } from "./agentSessions.ts";
+import { makeAgentQueries } from "./makeAgentQueries.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -38,23 +38,18 @@ export class InspectionRequests extends Context.Service<
 
       return {
         inspect: Effect.fn("InspectionRequests.inspect")(function* ({ machineId, path, worktree }) {
-          const agent = (yield* SubscriptionRef.get(sessions.online)).get(machineId);
-
-          if (agent === undefined) {
-            return failed("The machine is offline.");
-          }
-
-          if (!agent.capabilities.actions.includes("Trash")) {
-            return failed("The machine's agent needs updating before it can inspect checkouts.");
-          }
-
           const result = yield* queries.ask(machineId, (requestId) =>
             sessions.send(machineId, HubCommand.cases.Inspect.make({ requestId, path, worktree })),
           );
 
-          return worktree !== null && result._tag === "Inspected"
-            ? failed("The machine's agent needs updating before it can inspect worktrees.")
-            : result;
+          if (
+            (result._tag === "Inspected" && worktree !== null) ||
+            (result._tag === "WorktreeInspected" && result.inspection.path !== worktree)
+          ) {
+            return failed("The inspection did not match the requested path. Try again.");
+          }
+
+          return result;
         }),
         answer: Effect.fn("InspectionRequests.answer")(({ machineId, requestId, result }) =>
           queries.answer({ machineId, requestId, value: result }),

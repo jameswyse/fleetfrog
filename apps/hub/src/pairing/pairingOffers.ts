@@ -8,11 +8,18 @@ import { InvalidPairingCode } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { HubConfig } from "../hubConfig.ts";
 import { AgentCertificate } from "./agentCertificate.ts";
-import { readTailnetAgentUrl } from "./tailscaleServe.ts";
+import { readTailnetAgentUrl } from "./readTailnetAgentUrl.ts";
 
 import type { PairingOffer, TailscaleServeUnavailable } from "@fleetfrog/protocol/dashboard/rpcs";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const offerLifetime = Duration.minutes(pairingCodeLifetimeMinutes);
+
+export type PairingTarget = { readonly createdBy: UserId | null } & (
+  | { readonly kind: "NewMachine" }
+  | { readonly kind: "KnownMachine"; readonly machineId: MachineId }
+);
 
 function hashCode(code: string) {
   return createHash("sha256").update(code).digest("hex");
@@ -21,15 +28,21 @@ function hashCode(code: string) {
 export class PairingOffers extends Context.Service<
   PairingOffers,
   {
-    readonly create: Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
-    readonly redeem: (code: string) => Effect.Effect<void, InvalidPairingCode>;
+    readonly create: (
+      target: PairingTarget,
+    ) => Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
+    readonly redeem: (code: string) => Effect.Effect<PairingTarget, InvalidPairingCode>;
   }
 >()("fleetfrog/PairingOffers") {
   static readonly layer = Layer.effect(this)(
     Effect.gen(function* () {
       const config = yield* HubConfig;
       const { tls } = yield* AgentCertificate;
-      const expiries = new Map<string, DateTime.Utc>();
+
+      const offers = new Map<
+        string,
+        { readonly target: PairingTarget; readonly expiresAt: DateTime.Utc }
+      >();
 
       const endpoint = Effect.gen(function* () {
         if (config.agentUrl !== null) {
@@ -49,19 +62,19 @@ export class PairingOffers extends Context.Service<
       });
 
       return {
-        create: Effect.gen(function* () {
+        create: Effect.fn("PairingOffers.create")(function* (target) {
           const offerEndpoint: AgentEndpoint = yield* endpoint;
           const now = yield* DateTime.now;
           const code = randomBytes(16).toString("base64url");
           const expiresAt = DateTime.addDuration(now, offerLifetime);
 
-          for (const [hash, expiry] of expiries) {
-            if (DateTime.isLessThan(expiry, now)) {
-              expiries.delete(hash);
+          for (const [hash, offer] of offers) {
+            if (DateTime.isLessThan(offer.expiresAt, now)) {
+              offers.delete(hash);
             }
           }
 
-          expiries.set(hashCode(code), expiresAt);
+          offers.set(hashCode(code), { target, expiresAt });
 
           return {
             code,
@@ -75,13 +88,13 @@ export class PairingOffers extends Context.Service<
           DateTime.now.pipe(
             Effect.flatMap((now) => {
               const hash = hashCode(code);
-              const expiry = expiries.get(hash);
+              const offer = offers.get(hash);
 
-              expiries.delete(hash);
+              offers.delete(hash);
 
-              return expiry === undefined || DateTime.isLessThan(expiry, now)
+              return offer === undefined || DateTime.isLessThan(offer.expiresAt, now)
                 ? Effect.fail(new InvalidPairingCode())
-                : Effect.void;
+                : Effect.succeed(offer.target);
             }),
           ),
         ),

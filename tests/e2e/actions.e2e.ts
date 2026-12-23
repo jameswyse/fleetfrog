@@ -6,10 +6,11 @@ import { expect } from "e2e";
 import { Effect } from "effect";
 
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
-import { fixturePaths, git, sandboxDirectory } from "../../tools/e2e/repositories.ts";
-import { fleetSnapshot, openCheckout, switchBranch } from "./support.ts";
+import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
+import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
+import { fleetSnapshot, openCheckout, switchBranch, switchMenuItem } from "./testFleet.ts";
 
-const directory = sandboxDirectory();
+const directory = fleetDirectory();
 const fixtures = fixturePaths(directory);
 
 test("[deterministic] fetch updates remote refs without changing checkout files", async ({
@@ -42,7 +43,27 @@ test("[deterministic] stash confirmation cancels without changing files", async 
   );
 });
 
-test("[deterministic] Git failure appears in checkout status and Activity", async ({
+test("[deterministic] pressing Enter twice on Switch branch leaves the checkout alone", async ({
+  app,
+  screen,
+}) => {
+  await openCheckout(app, screen, "failure-project");
+
+  const trigger = screen
+    .getByRole("complementary")
+    .getByRole("button", { name: "Switch branch", exact: true });
+
+  await trigger.press("Enter");
+  const choice = switchMenuItem(screen, "feature/e2e");
+  await expect(choice).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await trigger.press("Enter");
+  await expect(choice).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect(git(fixtures.failure, "branch", "--show-current")).toBe("main");
+});
+
+test("[deterministic] Git failure appears in checkout status and the audit log", async ({
   app,
   screen,
 }) => {
@@ -56,7 +77,7 @@ test("[deterministic] Git failure appears in checkout status and Activity", asyn
       /Another git process|index.lock|Unable to create/,
     );
     expect(git(fixtures.failure, "branch", "--show-current")).toBe("main");
-    await screen.getByRole("link", { name: "View in Activity" }).click();
+    await screen.getByRole("link", { name: "View in the audit log" }).click();
     await expect(screen.getByRole("dialog")).toContainText("failure-project");
     await expect(screen.getByRole("dialog")).toContainText(
       /Another git process|index.lock|Unable to create/,
@@ -70,7 +91,7 @@ test("[deterministic] clone validates destination and creates a real checkout on
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "Actions for clone-project", exact: true }).click();
   await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Clone clone-project", exact: true });
@@ -85,18 +106,12 @@ test("[deterministic] clone validates destination and creates a real checkout on
   await dialog.getByRole("button", { name: /^Clone/ }).click();
   await expect(dialog).toBeHidden();
   const checkout = path.join(fixtures.secondProjects, "clone-project");
+  const readme = path.join(checkout, "README.md");
+  await expect.poll(() => readFileSync(readme, "utf8")).toBe("clone-project\n");
+  await expect.poll(() => git(checkout, "branch", "--show-current")).toBe("main");
   await expect
-    .poll(() => {
-      try {
-        return git(checkout, "branch", "--show-current");
-        // oxlint-disable-next-line wyse/no-swallowed-errors -- The clone hasn't created the checkout yet.
-      } catch {
-        return null;
-      }
-    })
-    .toBe("main");
-  expect(readFileSync(path.join(checkout, "README.md"), "utf8")).toBe("clone-project\n");
-  expect(git(checkout, "rev-parse", "HEAD")).toBe(git(fixtures.clone, "rev-parse", "HEAD"));
+    .poll(() => git(checkout, "rev-parse", "HEAD"))
+    .toBe(git(fixtures.clone, "rev-parse", "HEAD"));
   await expect(
     screen
       .getByRole("row")
@@ -118,7 +133,7 @@ test("[deterministic] repository bulk pull lists eligible and skipped checkouts"
   git(author, "add", ".");
   git(author, "commit", "-m", "Bulk update");
   git(author, "push", "origin", "main");
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "Actions for bulk-project", exact: true }).click();
   await screen.getByRole("button", { name: "Pull on every machine", exact: true }).click();
   const dialog = screen.getByRole("dialog");
@@ -128,14 +143,16 @@ test("[deterministic] repository bulk pull lists eligible and skipped checkouts"
   await expect
     .poll(() => git(fixtures.bulk, "rev-parse", "HEAD"))
     .toBe(git(author, "rev-parse", "HEAD"));
-  expect(readFileSync(path.join(fixtures.bulk, "bulk.txt"), "utf8")).toBe("Bulk pull update\n");
+  await expect
+    .poll(() => readFileSync(path.join(fixtures.bulk, "bulk.txt"), "utf8"))
+    .toBe("Bulk pull update\n");
 });
 
 test("[deterministic] fleet and machine pull previews leave dirty checkouts alone on cancellation", async ({
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "Fleet actions", exact: true }).click();
   await screen.getByRole("button", { name: "Pull every checkout", exact: true }).click();
   await expect(screen.getByRole("dialog")).toContainText("dirty-project");
@@ -154,7 +171,10 @@ test("[deterministic] fleet and machine pull previews leave dirty checkouts alon
   );
 });
 
-test("[deterministic] a running fetch can be cancelled from Activity", async ({ app, screen }) => {
+test("[deterministic] a running fetch can be cancelled from the audit log", async ({
+  app,
+  screen,
+}) => {
   const slowUpload = path.join(directory, "slow-upload-pack");
   writeFileSync(slowUpload, '#!/bin/sh\nsleep 15\nexec git-upload-pack "$@"\n');
   chmodSync(slowUpload, 0o755);
@@ -164,10 +184,10 @@ test("[deterministic] a running fetch can be cancelled from Activity", async ({ 
   try {
     await openCheckout(app, screen, "cancel-project");
     await screen.getByRole("button", { name: "Fetch", exact: true }).click();
-    await screen.getByRole("link", { name: "View in Activity", exact: true }).click();
+    await screen.getByRole("link", { name: "View in the audit log", exact: true }).click();
     await expect(screen.getByRole("dialog")).toContainText("cancel-project");
     await screen.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
-    await app.open("/activity/running");
+    await app.open("/settings/audit-log/running");
     await expect(screen.getByRole("main")).toContainText("cancel-project");
     await screen
       .getByRole("button", { name: "Cancel cancel-project on E2E machine", exact: true })
@@ -187,7 +207,7 @@ test("[deterministic] clone without a supported remote reports failure and creat
   app,
   screen,
 }) => {
-  await app.open("/");
+  await app.open("/repos");
   await screen.getByRole("button", { name: "Actions for dirty-project", exact: true }).click();
   await screen.getByRole("button", { name: "Clone to another machine", exact: true }).click();
   const dialog = screen.getByRole("dialog", { name: "Clone dirty-project", exact: true });
@@ -208,7 +228,7 @@ test("[deterministic] fleet rescan discovers a newly created repository", async 
 
   const setDiscoverySeconds = (discoverySeconds: number) =>
     withDashboard(url, (client) =>
-      client.UpdatePolling({ polling: { ...polling, discoverySeconds } }).pipe(Effect.asVoid),
+      client.UpdatePolling({ patch: { discoverySeconds } }).pipe(Effect.asVoid),
     );
 
   await setDiscoverySeconds(3600);
@@ -222,7 +242,7 @@ test("[deterministic] fleet rescan discovers a newly created repository", async 
     writeFileSync(path.join(checkout, "README.md"), "Discovered after rescan\n");
     git(checkout, "add", ".");
     git(checkout, "commit", "-m", "Rescan fixture");
-    await app.open("/");
+    await app.open("/repos");
     await screen.getByRole("button", { name: "Fleet actions", exact: true }).click();
     await screen.getByRole("button", { name: "Rescan every machine", exact: true }).click();
     await expect(screen.getByRole("row", { name: /^rescan-project / })).toBeVisible();

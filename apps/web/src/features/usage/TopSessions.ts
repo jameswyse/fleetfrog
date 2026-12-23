@@ -1,0 +1,103 @@
+import { AppRoute } from "#/app/routes.ts";
+
+import { openedFrom } from "../projects/openedFrom.ts";
+import { sessionTitle } from "../sessions/sessionsView.ts";
+import { AmountFigure } from "./AmountFigure.ts";
+import { agentName, amountText, groupName, GroupPicture, shareText } from "./usageLabels.ts";
+import { amountOf, measuredAmount } from "./usageView.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
+
+import type { UsageNames } from "./usageLabels.ts";
+import type { UsageMeasure, UsagePeriod } from "./usageView.ts";
+
+const headings = {
+  cost: "Sessions that cost the most",
+  tokens: "Sessions with the most tokens",
+} satisfies Record<UsageMeasure, string>;
+
+export function TopSessions<M>(
+  h: Html.H<M>,
+  options: {
+    readonly period: UsagePeriod;
+    readonly measure: UsageMeasure;
+    readonly names: UsageNames;
+    readonly project: typeof ProjectId.Type | null;
+  },
+) {
+  const { period, measure, names, project: within } = options;
+  const all = amountOf(measure, period.total).value;
+  const heading = within === null ? h.h2 : h.h3;
+
+  return h.section
+    .attr("aria-labelledby", "top-sessions")
+    .class("space-y-2 pt-2")
+    .children(
+      h.div
+        .class("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5")
+        .children(
+          heading.attr("id", "top-sessions").class("font-semibold").children(headings[measure]),
+          h.p
+            .class("text-[0.8125rem] text-ink-muted")
+            .children("Each one includes its subagents and earlier copies."),
+        ),
+      h.ol
+        .class("divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface")
+        .children(
+          period.topSessions[measure].map((item) => {
+            const { session, project, machine, agent } = item;
+            const amount = measuredAmount(measure, item);
+
+            return h.li.key(session).children(
+              h.a
+                .attr(
+                  "href",
+                  AppRoute.Session.href({ params: { session }, search: openedFrom(within) }),
+                )
+                .class(
+                  "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +
+                    (within === null ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
+                )
+                .children(
+                  within === null &&
+                    h.span
+                      .attr("aria-hidden", "true")
+                      .class("grid w-7 place-items-center text-ink-muted max-sm:hidden")
+                      .children(
+                        GroupPicture(h, { key: session, by: "project", id: project, names }),
+                      ),
+                  h.span
+                    .class("grid min-w-0 gap-y-0.5")
+                    .children(
+                      h.span
+                        .attr("dir", "auto")
+                        .class(
+                          "line-clamp-2 font-semibold wrap-anywhere group-hover:text-accent-text sm:line-clamp-1",
+                        )
+                        .children(sessionTitle(item)),
+                      h.span
+                        .class("truncate text-[0.8125rem] text-ink-muted")
+                        .children(
+                          (within === null ? `${groupName("project", project, names)} · ` : "") +
+                            `${agentName(agent)} on ${groupName("machine", machine, names)}`,
+                        ),
+                    ),
+                  h.span
+                    .class("grid gap-y-0.5 text-end tabular-nums")
+                    .children(
+                      h.span
+                        .class("font-semibold")
+                        .attr("title", amountText(measure, amount))
+                        .children(AmountFigure(h, { measure, amount })),
+                      h.span
+                        .class("text-[0.8125rem] text-ink-muted")
+                        .children(shareText(amount, all)),
+                    ),
+                ),
+            );
+          }),
+        ),
+    );
+}

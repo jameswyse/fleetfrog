@@ -1,0 +1,247 @@
+import { Array, Effect, Predicate, Schema, Struct } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import {
+  ConversationEntry,
+  ConversationPage,
+  ToolCall,
+  EventBody,
+  SessionOutline,
+  windowSize,
+} from "@fleetfrog/protocol/domain/history";
+import { totalTokens } from "@fleetfrog/protocol/domain/usage";
+
+import { conversationTokens, sessionTotals } from "../usage/sessionTotals.ts";
+import { callSummary } from "./callSummary.ts";
+import { inNoLaterCopy, recordingsOfConversation } from "./copies/conversationCopies.ts";
+import { executorCalls, executorResult } from "./executorCalls.ts";
+import { openSession } from "./openSession.ts";
+import { isoTime, promptBody, sessionHeader } from "./sessionHeader.ts";
+import { promptExcerpt, readTime } from "./sessionSummary.ts";
+import { sessionUsage } from "./sessionUsage.ts";
+import { toolCounterparts } from "./toolCounterparts.ts";
+import { readableBy } from "./visibleHistory.ts";
+
+import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
+
+import type { HistoryReader } from "./visibleHistory.ts";
+
+const entriesPerPage = 200;
+const maxPageBytes = 1024 * 1024;
+
+const { repository, startedAt, activeAt, folder, title, reply, subagent, startedBy } =
+  SessionOutline.fields.session.fields;
+
+const decodeHeaders = Schema.decodeUnknownEffect(
+  Schema.NonEmptyArray(
+    Schema.Struct({ repository, startedAt, activeAt, folder, title, reply, subagent, startedBy }),
+  ),
+);
+
+const decodePrompts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ordinal: Schema.Int, body: Schema.String })),
+);
+
+const decodeCount = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ subagents: SessionOutline.fields.subagents })]),
+);
+
+const EarlierCopy = SessionOutline.fields.earlierCopies.value;
+
+const decodeEarlierCopies = Schema.decodeUnknownEffect(Schema.Array(EarlierCopy));
+
+const [Message, Call, Step] = ConversationEntry.members;
+const next = ConversationPage.fields.next;
+const { call } = ToolCall.fields;
+
+const decodeEntries = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Union([
+      Schema.Struct({ ...Message.fields, next }),
+      Schema.Struct({
+        ordinal: Call.fields.ordinal,
+        kind: Call.fields.kind,
+        name: Call.fields.name,
+        summary: Call.fields.summary,
+        call,
+        next,
+      }),
+      Schema.Struct({ ...Step.fields, next }),
+    ]),
+  ),
+);
+
+const decodeBody = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      kind: EventBody.fields.kind,
+      body: EventBody.fields.body,
+      length: EventBody.fields.length,
+      resultBody: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
+function knownTokens(usage: Effect.Success<ReturnType<typeof sessionUsage>>) {
+  return usage.reported ? { known: totalTokens(usage), complete: usage.unresolved === 0 } : null;
+}
+
+const describeEarlierCopies = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  session: typeof SessionId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const copies = yield* sql`with onlyhere as (
+      select s.session,e.ordinal,e.prompt,case when e.prompt then ${promptBody(sql)} end as text
+      from retained_history_sessions s join history_events e on e.owner=s.owner
+        and e.session=s.session and e.ordinal=any(s.unshared)
+      where s.copy_of=${session} and ${readableBy(sql, reader, "s")} and ${inNoLaterCopy(sql, reader)}
+    ), placed as (
+      select *,bool_or(prompt) over (partition by session) as prompted,
+        row_number() over (partition by session order by ordinal) as position
+      from onlyhere
+    )
+    select s.session,s.prompts,${isoTime(sql, sql`s.active_at`)} as "activeAt",
+      coalesce((select json_agg(json_build_object('ordinal',p.ordinal,'text',p.text) order by p.ordinal)
+        from placed p where p.session=s.session and (p.prompt or not p.prompted and p.position=1)
+      ),'[]') as "onlyHere"
+    from retained_history_sessions s
+    where s.copy_of=${session} and ${readableBy(sql, reader, "s")}
+    order by s.active_at desc nulls last,s.session`.pipe(Effect.flatMap(decodeEarlierCopies));
+
+  return copies.map((copy) => ({
+    ...copy,
+    onlyHere: copy.onlyHere.map(({ ordinal, text }) => ({
+      ordinal,
+      text: text === null ? null : promptExcerpt(text),
+    })),
+  }));
+});
+
+export const readOutline = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { session }: HistoryRead["Outline"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { owner } = reader;
+  const header = yield* openSession(reader, session);
+
+  const [about] = yield* sql`select s.repository,${sessionHeader(sql, reader)}
+    from retained_history_sessions s where s.owner=${owner} and s.session=${session}`.pipe(
+    Effect.flatMap(decodeHeaders),
+  );
+
+  const prompts = yield* sql`select ordinal,${promptBody(sql)} as body
+    from history_events where owner=${owner} and session=${session} and prompt
+    order by ordinal`.pipe(Effect.flatMap(decodePrompts));
+
+  const recordings = yield* recordingsOfConversation(reader, session);
+
+  const [{ subagents }] = yield* sql`select count(*)::integer as subagents
+    from retained_history_sessions s
+    where ${readableBy(sql, reader, "s")} and s.parent=any(${recordings}::uuid[])`.pipe(
+    Effect.flatMap(decodeCount),
+  );
+
+  const { events, counted, cost } = yield* sessionTotals(reader, recordings);
+
+  const tokens =
+    recordings.length === 1
+      ? knownTokens(yield* sessionUsage(owner, session))
+      : yield* conversationTokens(owner, recordings);
+
+  return {
+    session: { ...header, ...about },
+    tokens,
+    cost,
+    prompts: prompts.flatMap(({ ordinal, body }) => {
+      const text = promptExcerpt(body);
+
+      return text === null ? [] : [{ ordinal, text }];
+    }),
+    subagents,
+    otherCopies: recordings.length - 1,
+    earlierCopies: yield* describeEarlierCopies(reader, session),
+    eventsWithSubagents: events,
+    counted,
+  };
+});
+
+export const readConversation = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { session, from }: HistoryRead["Conversation"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { owner } = reader;
+  yield* openSession(reader, session);
+
+  const rows = yield* sql`with entries as (
+      select e.ordinal,case when e.kind in ('developer','system') or e.kind='user' and not e.prompt
+          then 'setup' else e.kind end as kind,
+        e.details::json->>'at' as at,
+        e.details::json->>'model' as model,e.details::json->>'name' as name,
+        e.details::json->>'call' as call,
+        case when e.kind in ('user','assistant') then left(e.body,${windowSize}::integer) end as text,
+        case when e.kind in ('user','assistant') then length(e.body) end as length,
+        case when e.kind='call' then ${callSummary(sql)} end as summary
+      from history_events e where e.owner=${owner} and e.session=${session} and e.ordinal>=${from}
+        and e.kind in ('user','assistant','developer','system','call','result')
+      order by e.ordinal limit ${entriesPerPage + 1}
+    ), measured as (
+      select *,row_number() over (order by ordinal) as position,
+        lead(ordinal) over (order by ordinal) as next,
+        coalesce(sum(octet_length(text)) over (order by ordinal
+          rows between unbounded preceding and 1 preceding),0) as preceding_bytes
+      from entries
+    )
+    select ordinal,kind,at,model,name,call,text,length,summary,next from measured
+    where position<=${entriesPerPage} and preceding_bytes<${maxPageBytes}
+    order by ordinal`.pipe(Effect.flatMap(decodeEntries));
+
+  const counterpart = yield* toolCounterparts(
+    owner,
+    session,
+    rows.flatMap((row) => (row.kind === "call" ? [row] : [])),
+  );
+
+  const entries = rows.map((row): ConversationEntry => {
+    if (row.kind === "call") {
+      const { ordinal, kind, name, summary } = row;
+      const result = counterpart(row);
+
+      return { ordinal, kind, name, summary, result: Predicate.isNumber(result) ? result : null };
+    }
+
+    return "text" in row
+      ? { ...Struct.omit(row, ["next"]), at: readTime(row.at) }
+      : { ordinal: row.ordinal, kind: row.kind };
+  });
+
+  return { entries, next: rows.at(-1)?.next ?? null };
+});
+
+export const readEvent = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { session, ordinal, offset }: HistoryRead["Event"],
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* openSession(reader, session);
+
+  const [event] =
+    yield* sql`select kind,coalesce(substring(body from ${offset + 1}::integer for ${windowSize}::integer),'') as body,
+      coalesce(length(body),0) as length,${executorResult(sql)} as "resultBody"
+    from history_events where owner=${reader.owner} and session=${session} and ordinal=${ordinal}`.pipe(
+      Effect.flatMap(decodeBody),
+    );
+
+  if (!event) {
+    return yield* new Denied();
+  }
+
+  const { resultBody, ...page } = event;
+  const calls = resultBody === null ? [] : executorCalls(resultBody);
+
+  return Array.isArrayNonEmpty(calls) ? { ...page, executorCalls: calls } : page;
+});

@@ -5,17 +5,10 @@ import { DateTime } from "effect";
 import { CheckoutStatus, Head, Placement, Worktree } from "@fleetfrog/protocol/domain/checkout";
 import { GithubCli } from "@fleetfrog/protocol/domain/machine";
 import { repositoryKey, RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import {
-  ProjectIcon,
-  supportedT3CodeSchema,
-  T3CodeReading,
-} from "@fleetfrog/protocol/domain/t3Code";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 
 import { demoGithubLogin } from "./demoFleetData.ts";
-import { demoIcons } from "./demoIcons.ts";
 
-import type { ProjectIconFile } from "@fleetfrog/protocol/agent/rpcs";
 import type {
   ChangedFile,
   Checkout,
@@ -29,22 +22,19 @@ import type {
   PullRequest,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import type { ReportedMachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
-import type { T3CodeStatus, T3CodeThreadState } from "@fleetfrog/protocol/domain/t3Code";
 import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import type {
   DemoBranch,
   DemoCheckout,
   DemoMachine,
-  DemoProjectIcon,
   DemoRemote,
   DemoRepository,
 } from "./demoFleetData.ts";
-import type { DemoIconName } from "./demoIcons.ts";
 
-export interface SimCommit {
+interface SimCommit {
   readonly sha: string;
   readonly subject: string;
   readonly committedAt: DateTime.Utc;
@@ -62,7 +52,7 @@ export interface SimRemote {
   readonly mergedPullRequests: ReadonlyArray<MergedPullRequest>;
 }
 
-export interface SimBranch {
+interface SimBranch {
   readonly name: string;
   readonly commits: ReadonlyArray<SimCommit>;
   ahead: number;
@@ -71,23 +61,15 @@ export interface SimBranch {
   readonly merged: boolean;
 }
 
-export interface SimThread {
-  readonly id: string;
-  readonly title: string;
-  state: T3CodeThreadState;
-  updatedAt: DateTime.Utc;
-}
-
 export interface SimTree {
   path: string;
   head: string;
   changed: Array<ChangedFile>;
   untracked: Array<string>;
   operation: Operation | null;
-  readonly threads: Array<SimThread>;
 }
 
-export interface SimStash {
+interface SimStash {
   readonly message: string;
   readonly sha: string;
 }
@@ -112,19 +94,16 @@ export function treesOf(repository: SimRepository): ReadonlyArray<SimTree> {
   return [repository.main, ...repository.linked];
 }
 
-export interface SimTrashEntry {
+interface SimTrashEntry {
   readonly item: TrashedCheckout;
   readonly repository: SimRepository;
 }
-
-export const demoT3CodeReleases = { stable: "0.9.4", nightly: null, preview: null } as const;
 
 export interface SimMachine {
   readonly spec: DemoMachine;
   readonly repositories: Array<SimRepository>;
   readonly trash: Array<SimTrashEntry>;
   archiveFolder: string | null;
-  t3CodeVersion: string;
 }
 
 export interface DemoWorld {
@@ -136,13 +115,19 @@ const mebibyte = 1024 * 1024;
 const gibibyte = 1024 * mebibyte;
 
 export function digest(...parts: ReadonlyArray<string>): string {
-  return createHash("sha1").update(parts.join("\0")).digest("hex");
+  return createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 40);
 }
 
 export function uuidFrom(...parts: ReadonlyArray<string>): string {
   const hex = digest(...parts);
 
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export function repositoryKeys({ remotes }: DemoWorld, keys: ReadonlyArray<string>) {
+  return keys.flatMap((key) =>
+    [...remotes.values()].flatMap((remote) => (remote.spec.key === key ? [remote.key] : [])),
+  );
 }
 
 export function shortSha(sha: string): string {
@@ -264,20 +249,6 @@ function parseChanges(changes: ReadonlyArray<string>) {
   return { changed, untracked };
 }
 
-function createThreads(
-  key: string,
-  path: string,
-  threads: DemoCheckout["threads"],
-  now: DateTime.Utc,
-) {
-  return (threads ?? []).map((thread) => ({
-    id: uuidFrom(key, path, thread.title),
-    title: thread.title,
-    state: thread.state,
-    updatedAt: minutesBefore(now, thread.minutesAgo),
-  }));
-}
-
 function sizeOf(folder: string) {
   return (40 + (Number.parseInt(digest(folder).slice(0, 4), 16) % 900)) * mebibyte;
 }
@@ -291,18 +262,18 @@ function createRepository(
   const repository = remote.spec;
   const unfetched = spec.unfetched ?? 0;
   const fetched = remote.history.length - unfetched;
-  const projectsPath = `${machine.roots[repository.root]}/${repository.folder}`;
+  const repositoryPath = `${machine.roots[repository.root]}/${repository.folder}`;
 
   const placement =
     spec.archivedDaysAgo === undefined || machine.archive === null
-      ? Placement.cases.Projects.make({})
+      ? Placement.cases.Repositories.make({})
       : Placement.cases.Archive.make({
-          originalPath: projectsPath,
+          originalPath: repositoryPath,
           archivedAt: DateTime.subtract(now, { days: spec.archivedDaysAgo }),
         });
 
   const mainPath =
-    placement._tag === "Archive" ? `${machine.archive}/${repository.folder}` : projectsPath;
+    placement._tag === "Archive" ? `${machine.archive}/${repository.folder}` : repositoryPath;
 
   const branches = [
     ...(spec.branch === undefined ? [] : [spec.branch]),
@@ -317,7 +288,6 @@ function createRepository(
     head: spec.branch?.name ?? repository.defaultBranch,
     ...parseChanges(spec.changes ?? []),
     operation: spec.operation ?? null,
-    threads: createThreads(key, mainPath, spec.threads, now),
   };
 
   const linked = (spec.worktrees ?? []).map((worktree) => {
@@ -328,7 +298,6 @@ function createRepository(
       head: worktree.branch.name,
       ...parseChanges(worktree.changes ?? []),
       operation: null,
-      threads: createThreads(key, path, worktree.threads, now),
     };
   });
 
@@ -410,14 +379,13 @@ export function emptyRepository(options: {
     deletedBranches: [],
     droppedStashes: [],
     lastFetchedAt: remote.originUrl === null ? null : now,
-    placement: Placement.cases.Projects.make({}),
+    placement: Placement.cases.Repositories.make({}),
     main: {
       path,
       head: remote.spec.defaultBranch,
       changed: [],
       untracked: [],
       operation: null,
-      threads: [],
     },
     linked: [],
     sizeBytes: sizeOf(remote.spec.folder),
@@ -434,9 +402,8 @@ function trashedRepository(
       key: `${machine.key}:trash:${item.folder}`,
       remote: item.remote,
       folder: item.folder,
-      root: "projects",
+      root: "repositories",
       defaultBranch: item.branch,
-      project: null,
       history: [item.subject],
       minutesBetweenCommits: 60,
       latestMinutesAgo: item.committedDaysAgo * 24 * 60,
@@ -445,7 +412,7 @@ function trashedRepository(
     now,
   );
 
-  const path = `${machine.roots.projects}/${item.folder}`;
+  const path = `${machine.roots.repositories}/${item.folder}`;
 
   const repository = {
     ...emptyRepository({ remote, path, now }),
@@ -496,9 +463,6 @@ export function buildWorld(options: {
     }),
     trash: machine.trash.map((item) => trashedRepository(machine, item, now)),
     archiveFolder: machine.archive,
-    t3CodeVersion: ["devbox", "macbook"].includes(machine.key)
-      ? "0.9.3"
-      : demoT3CodeReleases.stable,
   }));
 
   return { remotes, machines };
@@ -669,121 +633,6 @@ export function renderCheckouts(machine: SimMachine, now: DateTime.Utc): Array<C
   });
 }
 
-function iconBytes(name: DemoIconName) {
-  return Buffer.from(demoIcons[name].base64, "base64");
-}
-
-function iconId(name: DemoIconName) {
-  return createHash("sha256").update(iconBytes(name)).digest("hex");
-}
-
-function projectIcon(icon: DemoProjectIcon) {
-  if (icon._tag === "Image") {
-    return ProjectIcon.cases.Image.make({ id: iconId(icon.icon) });
-  }
-
-  if (icon._tag === "Lucide") {
-    return ProjectIcon.cases.Lucide.make({ name: icon.name, color: icon.color });
-  }
-
-  return icon._tag === "Emoji"
-    ? ProjectIcon.cases.Emoji.make({ emoji: icon.emoji })
-    : ProjectIcon.cases.Monogram.make({ text: icon.text, color: icon.color });
-}
-
-function projectsOf(machine: SimMachine) {
-  return machine.repositories.flatMap((repository) => {
-    const { project } = repository.remote.spec;
-
-    return project === null || repository.placement._tag !== "Projects"
-      ? []
-      : [{ repository, project, main: repository.main }];
-  });
-}
-
-export function projectIconFiles(machine: SimMachine): Array<ProjectIconFile> {
-  const names = new Set(
-    projectsOf(machine).flatMap(({ project }) =>
-      project.icon._tag === "Image" ? [project.icon.icon] : [],
-    ),
-  );
-
-  return [...names].map((name) => ({
-    id: iconId(name),
-    mediaType: demoIcons[name].mediaType,
-    base64: demoIcons[name].base64,
-  }));
-}
-
-export function renderT3Code(machine: SimMachine, now: DateTime.Utc): T3CodeStatus | null {
-  const { spec } = machine;
-
-  if (!spec.t3Code) {
-    return null;
-  }
-
-  const projects = projectsOf(machine).map(({ repository, project, main }) => ({
-    id: uuidFrom(spec.key, "project", repository.remote.spec.key),
-    title: project.title,
-    path: main.path,
-    icon: projectIcon(project.icon),
-    autoPull: false,
-    updatedAt: minutesBefore(now, 60 + (Number.parseInt(digest(main.path).slice(0, 3), 16) % 600)),
-  }));
-
-  const projectIds = new Map(
-    projectsOf(machine).map(({ repository }, index) => [repository, projects[index]?.id ?? ""]),
-  );
-
-  const threads = machine.repositories.flatMap((repository) =>
-    treesOf(repository).flatMap((tree) =>
-      tree.threads.map((thread) => ({
-        id: thread.id,
-        projectId: projectIds.get(repository) ?? uuidFrom(spec.key, "project", tree.path),
-        title: thread.title,
-        path: tree.path,
-        worktree: tree !== repository.main,
-        state: thread.state,
-        archived: false,
-        updatedAt: thread.updatedAt,
-      })),
-    ),
-  );
-
-  return {
-    database: `${spec.home}/.t3/userdata/state.sqlite`,
-    reading: T3CodeReading.cases.Read.make({
-      schema: supportedT3CodeSchema,
-      projects,
-      threads,
-      threadCount: threads.length,
-      unreadRecords: 0,
-    }),
-    server: {
-      version: machine.t3CodeVersion,
-      startedAt: DateTime.subtract(now, { hours: 9 }),
-      port: 3773,
-      serviceManaged: spec.platform === "linux",
-    },
-    providers: [
-      {
-        name: "Codex",
-        version: "0.141.0",
-        latestVersion: null,
-        ready: true,
-        signedIn: true,
-      },
-      {
-        name: "Claude",
-        version: "2.4.11",
-        latestVersion: spec.key === "devbox" ? "2.4.13" : null,
-        ready: true,
-        signedIn: true,
-      },
-    ],
-  };
-}
-
 export function renderTrash(machine: SimMachine): Array<TrashedCheckout> {
   return machine.trash.map(({ item }) => item);
 }
@@ -792,7 +641,7 @@ export function machineInfo(
   spec: DemoMachine,
   now: DateTime.Utc,
   agentVersion: string,
-): MachineInfo {
+): ReportedMachineInfo {
   return {
     hostname: spec.hostname,
     prettyName: spec.prettyName,
@@ -810,28 +659,33 @@ export function machineInfo(
       cpu: spec.cpu,
       memoryBytes: spec.memoryGiB * gibibyte,
       bootedAt: DateTime.subtract(now, { days: spec.bootedDaysAgo }),
-      versions: { node: spec.nodeVersion, git: spec.gitVersion },
+      versions: { git: spec.gitVersion },
     },
   };
 }
+
+const minutesInDay = 24 * 60;
 
 export function sampleUsage(spec: DemoMachine, now: DateTime.Utc): SystemUsage {
   const minutes = DateTime.toEpochMillis(now) / 60_000;
   const wobble = (period: number) => Math.sin(minutes / period + spec.load);
   const load = (base: number) => Math.max(0.05, Math.round(base * 100) / 100);
 
+  const latestLoad = load(
+    spec.load * (1 + 0.25 * wobble(3) + 0.3 * wobble(minutesInDay / (2 * Math.PI))),
+  );
+
   return {
+    cpuUsedShare: latestLoad / spec.cpu.cores,
     disk: {
       totalBytes: spec.disk.totalGiB * gibibyte,
       freeBytes: spec.disk.freeGiB * gibibyte,
       purgeableBytes: spec.disk.purgeableGiB * gibibyte,
     },
-    memoryUsedBytes: Math.round((spec.memoryUsedGiB + wobble(7) * 1.5) * gibibyte),
-    loadAverage: [
-      load(spec.load * (1 + 0.35 * wobble(3))),
-      load(spec.load * (1 + 0.15 * wobble(11))),
-      load(spec.load),
-    ],
+    memoryUsedBytes: Math.round(
+      (spec.memoryUsedGiB + wobble(7) * 0.6 + wobble(300) * 1.2) * gibibyte,
+    ),
+    loadAverage: [latestLoad, load(spec.load * (1 + 0.15 * wobble(11))), load(spec.load)],
     sampledAt: now,
   };
 }

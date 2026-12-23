@@ -1,24 +1,28 @@
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
-import { ByteSize, Effect, Layer, Option } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
+import { ByteSize, Duration, Effect, FileSystem, Layer, Option } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { AuthRoutes } from "../auth/authRoutes.ts";
-import { DashboardAuthenticationLive } from "../auth/dashboardAuthentication.ts";
+import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
-import { ProjectIconStore } from "../catalogue/projectIconStore.ts";
+import { ClientServer } from "../client/clientServer.ts";
 import { bodyLimit } from "../http/bodyLimit.ts";
+import { CompressedResponses } from "../http/compressedResponses.ts";
+import { HealthRoute } from "../http/healthRoute.ts";
+import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { nodeServer } from "../http/nodeServer.ts";
-import { isCrossOrigin } from "../http/sameOrigin.ts";
 import { inlineScriptHashes, securityHeaders } from "../http/securityHeaders.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { MachineImageRoute } from "../machines/machineImageRoute.ts";
+import { httpStorage } from "../persistence/storageFailure.ts";
+import { dashboardFiles } from "./dashboardFiles.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
@@ -39,7 +43,7 @@ const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
           });
         }
 
-        const viewer = yield* sessions.viewer(request.headers).pipe(Effect.option);
+        const viewer = yield* sessions.optionalViewer(request.headers);
 
         if (Option.isNone(viewer)) {
           return HttpServerResponse.text("Sign in first.", { status: 401 });
@@ -48,62 +52,27 @@ const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
         yield* sessions.connect(viewer.value, httpEffect);
 
         return HttpServerResponse.empty();
-      }),
+      }).pipe(httpStorage),
     );
 
     return protocol;
   }),
 );
 
-function dashboardFiles(root: string) {
-  return Layer.mergeAll(
-    HttpStaticServer.layer({ root, spa: true, cacheControl: "no-cache" }),
-    HttpStaticServer.layer({
-      root: path.join(root, "assets"),
-      prefix: "/assets",
-      cacheControl: "public, max-age=31536000, immutable",
-    }),
-  );
-}
-
-const projectIcons = HttpRouter.add(
-  "GET",
-  "/project-icons/:id",
-  Effect.gen(function* () {
-    const { id } = yield* HttpRouter.params;
-
-    const icon =
-      id === undefined ? Option.none() : yield* ProjectIconStore.use((store) => store.find(id));
-
-    return Option.match(icon, {
-      onNone: () => HttpServerResponse.text("No such icon.", { status: 404 }),
-      onSome: ({ mediaType, data }) =>
-        HttpServerResponse.uint8Array(data, {
-          contentType: mediaType,
-          headers: {
-            "cache-control": "public, max-age=31536000, immutable",
-            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-            "x-content-type-options": "nosniff",
-          },
-        }),
-    });
-  }),
-);
-
 const maximumBodyBytes = ByteSize.kibibytes(64);
+const longestUpload = Duration.toMillis(Duration.days(1));
 const maximumMessageBytes = 4 * 1024 * 1024;
 
 export const DashboardServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* HubConfig;
     const { webRoot } = config;
+    const files = yield* FileSystem.FileSystem;
 
     const scriptHashes =
       webRoot === null
         ? []
-        : inlineScriptHashes(
-            yield* Effect.promise(() => readFile(path.join(webRoot, "index.html"), "utf8")),
-          );
+        : inlineScriptHashes(yield* files.readFileString(path.join(webRoot, "index.html")));
 
     const rpc = RpcServer.layer(DashboardRpcs, { disableFatalDefects: true }).pipe(
       Layer.provide(dashboardProtocol),
@@ -112,21 +81,24 @@ export const DashboardServer = Layer.unwrap(
 
     const api = Layer.mergeAll(
       rpc,
-      projectIcons,
       AuthRoutes,
+      HealthRoute,
+      MachineImageRoute,
+      ClientServer,
+      CompressedResponses,
       securityHeaders({ scriptHashes }),
       bodyLimit(maximumBodyBytes),
     );
 
     const routes = webRoot === null ? api : Layer.merge(api, dashboardFiles(webRoot));
-    const server = createServer();
+    const server = createServer({ requestTimeout: longestUpload, headersTimeout: 60_000 });
 
     const dashboard = HttpRouter.serve(routes, { disableLogger: true }).pipe(
       Layer.provide(
         nodeServer(server, {
           port: config.dashboardPort,
           host: config.host ?? undefined,
-          maximumMessageBytes,
+          websocket: { maxPayload: maximumMessageBytes, perMessageDeflate: true },
         }),
       ),
     );
@@ -134,8 +106,7 @@ export const DashboardServer = Layer.unwrap(
     return config.dashboardSocket === null
       ? dashboard
       : Layer.effectDiscard(listenOnServeSocket(server, config.dashboardSocket)).pipe(
-          Layer.provide(NodeFileSystem.layer),
           Layer.provideMerge(dashboard),
         );
   }),
-);
+).pipe(Layer.provide(NodeFileSystem.layer));

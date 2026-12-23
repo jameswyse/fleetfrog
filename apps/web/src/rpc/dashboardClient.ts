@@ -1,0 +1,67 @@
+import { Cause, Result } from "effect";
+
+import type { Effect, Stream } from "effect";
+import type { RpcClient, RpcClientError } from "effect/rpc";
+
+import type { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+
+export type DashboardClient = RpcClient.FromGroup<
+  typeof DashboardRpcs,
+  RpcClientError.RpcClientError
+>;
+type Failure<T> = T extends
+  | Effect.Effect<unknown, infer E, unknown>
+  | Stream.Stream<unknown, infer E, unknown>
+  ? E
+  : never;
+export type DashboardError = Failure<ReturnType<DashboardClient[keyof DashboardClient]>>;
+
+export const unreachable = "Can't reach the hub right now. Try again, or reload the page.";
+
+export const storageUnavailable = "The hub couldn't access its data. Try again.";
+
+const failureMessages = {
+  StorageUnavailable: storageUnavailable,
+  RepositoryLayoutChanged: "Your layout changed in another tab or device. Try again.",
+  MachineNotFound: "That machine is no longer paired.",
+  RepositoryNotFound: "That repository is no longer on any machine.",
+  NothingToRun: "There's nothing to run. The checkouts may have moved since the last scan.",
+  NoCloneSource:
+    "No machine has an HTTPS or SSH origin for this repository, so there's nothing to clone from.",
+  BatchNotFound: "That action is no longer in the history.",
+  InvalidArchiveFolder:
+    "That folder can't be this machine's Archive folder. It may hold one of its repository folders.",
+  AgentNotUpdatable:
+    "The agent can't update now. It may be offline, not allowed to update, already updating or already on the hub's version.",
+  NotSignedIn: "You've been signed out. Sign in again to continue.",
+  Forbidden: "Only admins can do that.",
+  UserNotFound: "That user no longer exists.",
+  EmailTaken: "Another user already has that email address.",
+  ProjectsUnavailable:
+    "Some project deletions may have finished or still be in progress. Try deleting the user again.",
+  LastAdmin: "The hub needs at least one admin. Make someone else an admin first.",
+  RoleManagedByGroup: "The provider's admin group sets roles, so change them there.",
+  CannotChangeOwnRole: "You can't change your own role.",
+  WrongPassword: "Your current password is wrong.",
+  ManagedByProvider: "Your sign-in provider sets this, so change it there.",
+  MachineGroupNameTaken: "Another group has that name. Choose a different one.",
+  InvalidImage: "Choose a PNG, JPEG or WebP image under 512 KB.",
+  ProviderRejected: "The sign-in provider didn't accept those settings.",
+  InvalidIcon: "Choose a PNG, JPEG, WebP, SVG or ICO image under 256 KB.",
+  TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
+  TailscaleServeUnavailable: "The hub couldn't find its address on your tailnet.",
+  RpcClientError: "The hub did not respond. Check that it is still running.",
+} satisfies Record<DashboardError["_tag"], string>;
+
+export function describeCause(cause: Cause.Cause<DashboardError>): string {
+  const error = Cause.findError(cause);
+
+  if (Result.isFailure(error)) {
+    return "The hub request failed. Try again.";
+  }
+
+  return error.success._tag === "ProviderRejected" ||
+    error.success._tag === "TailscaleServeUnavailable"
+    ? error.success.message
+    : failureMessages[error.success._tag];
+}
