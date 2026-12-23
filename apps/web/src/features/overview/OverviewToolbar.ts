@@ -152,44 +152,38 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
   const { groups, search, several } = options;
   const { choices, saved, shown, selection, folded, onFold, onChoose, onManage } = groups;
 
-  return h.div
-    .class(
-      "group/toolbar flex flex-wrap items-center gap-2 [reading-flow:flex-visual] max-md:gap-1.5",
-    )
-    .children(
-      shown || selection !== null || !saved
-        ? h.div
-            .key("groups")
-            .class(
-              "relative min-w-27 flex-1 max-md:group-has-[[type=search]:placeholder-shown:focus]/toolbar:hidden max-md:group-has-[[type=search]:not(:placeholder-shown)]/toolbar:order-last max-md:group-has-[[type=search]:not(:placeholder-shown)]/toolbar:basis-full",
-            )
-            .onMount(watchOverflow().pipe(Mount.map(onFold)))
-            .children(
-              groupPicker(h, {
-                label: groups.label ?? "Show group",
-                choices: shown || selection !== null ? choices : [],
-                hasGroups: saved,
-                selection,
-                folded,
-                onChoose,
-                onManage,
-              }),
-            )
-        : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
-      several && [
-        SearchBox(h, {
-          inputRef: search.inputRef,
-          label: search.label,
-          placeholder: "Search",
-          value: search.value,
-          maxLength: search.maxLength,
-          className: "text-base max-md:min-w-10 max-md:flex-1 md:w-40 md:text-sm xl:w-56",
-          onSearch: search.onSearch,
-          onClear: search.onClear,
-        }),
-        options.filterMenu,
-      ],
-      options.viewMenu,
-      options.add,
-    );
+  return h.div.class("group/toolbar flex flex-wrap items-center gap-2 max-md:gap-1.5").children(
+    shown || selection !== null || !saved
+      ? h.div
+          .key("groups")
+          .class("relative min-w-27 flex-1 max-md:group-has-[[type=search]:focus]/toolbar:hidden")
+          .onMount(watchOverflow().pipe(Mount.map(onFold)))
+          .children(
+            groupPicker(h, {
+              label: groups.label ?? "Show group",
+              choices: shown || selection !== null ? choices : [],
+              hasGroups: saved,
+              selection,
+              folded,
+              onChoose,
+              onManage,
+            }),
+          )
+      : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
+    several && [
+      SearchBox(h, {
+        inputRef: search.inputRef,
+        label: search.label,
+        placeholder: "Search",
+        value: search.value,
+        maxLength: search.maxLength,
+        className: "text-base max-md:min-w-10 max-md:flex-1 md:w-40 md:text-sm xl:w-56",
+        onSearch: search.onSearch,
+        onClear: search.onClear,
+      }),
+      options.filterMenu,
+    ],
+    options.viewMenu,
+    options.add,
+  );
 }
