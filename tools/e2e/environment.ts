@@ -35,9 +35,12 @@ const repository = fileURLToPath(new URL("../../", import.meta.url));
 export const agentBinary = path.join(repository, "apps/agent/dist/fleetfrog");
 
 const belowOutgoingConnections = { first: 20_000, end: 32_768 };
+let nextPort = randomInt(belowOutgoingConnections.first, belowOutgoingConnections.end);
 
 export async function freePort(): Promise<number> {
-  const port = randomInt(belowOutgoingConnections.first, belowOutgoingConnections.end);
+  const port = nextPort;
+  nextPort = port + 1 < belowOutgoingConnections.end ? port + 1 : belowOutgoingConnections.first;
+
   const server = createServer().listen(port, "127.0.0.1");
 
   try {
