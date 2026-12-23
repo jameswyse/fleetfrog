@@ -156,6 +156,8 @@ export const HistoryRead = {
   Outline: Schema.Struct({ session: SessionId }),
   Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
   Event: Schema.Struct({ session: SessionId, ordinal, offset }),
+  PromptTotals: Schema.Struct({ session: SessionId }),
+  PromptSteps: Schema.Struct({ session: SessionId, at: ordinal }),
   Search: Schema.Struct({
     text: phrase,
     project: Schema.optionalKey(ProjectId),
@@ -307,6 +309,8 @@ export const SessionOutline = Schema.Struct({
   cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
   subagents: Count,
+  eventsWithSubagents: Count,
+  counted: Schema.Boolean,
 });
 export type SessionOutline = typeof SessionOutline.Type;
 
@@ -342,3 +346,57 @@ export const EventBody = Schema.Struct({
   executorCalls: Schema.optionalKey(Schema.NonEmptyArray(ExecutorCallId)),
 });
 export type EventBody = typeof EventBody.Type;
+
+export const PromptTotals = Schema.Array(
+  Schema.Struct({
+    ordinal,
+    duration: Schema.NullOr(Count),
+    cost: Schema.NullOr(SessionCost),
+  }),
+);
+export type PromptTotals = typeof PromptTotals.Type;
+
+const span = {
+  start: Schema.NullOr(Count),
+  end: Schema.NullOr(Count),
+};
+
+export const ReplyStep = Schema.Struct({
+  ...span,
+  kind: Schema.Literal("reply"),
+  ordinal,
+  texts: Schema.Array(ordinal),
+  excerpt: Schema.NullOr(Schema.String),
+  model: common.model,
+  tokens: Schema.NullOr(Schema.Struct({ input: Count, cached: Count, output: Count })),
+  cost: Schema.NullOr(Schema.Union([SessionCost, Schema.Literal("elsewhere")])),
+});
+export type ReplyStep = typeof ReplyStep.Type;
+
+export const ToolStep = Schema.Struct({
+  ...span,
+  kind: Schema.Literal("tool"),
+  ordinal,
+  result: Schema.NullOr(ordinal),
+  name: identifier,
+  summary: Schema.String,
+  failure: Schema.NullOr(Schema.Struct({ exitCode: Schema.NullOr(Schema.Int) })),
+});
+export type ToolStep = typeof ToolStep.Type;
+
+export const TimelineRun = Schema.Struct({
+  ...span,
+  session: SessionId,
+  ordinal,
+  parent: Schema.NullOr(Count),
+  title,
+  cost: Schema.NullOr(SessionCost),
+  steps: Schema.Array(Schema.Union([ReplyStep, ToolStep])),
+});
+export type TimelineRun = typeof TimelineRun.Type;
+
+export const PromptSteps = Schema.Struct({
+  startedAt: common.at,
+  runs: Schema.NonEmptyArray(TimelineRun),
+});
+export type PromptSteps = typeof PromptSteps.Type;

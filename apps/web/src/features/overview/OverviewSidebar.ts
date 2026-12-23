@@ -23,6 +23,7 @@ export const revealCurrent = Mount.make(
       loaded: Schema.Boolean,
       listed: Schema.Boolean,
       searching: Schema.Boolean,
+      detailed: Schema.optionalKey(Schema.Boolean),
     },
   },
   (list: HTMLElement, _args, changes) =>

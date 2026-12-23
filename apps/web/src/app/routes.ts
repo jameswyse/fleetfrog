@@ -7,6 +7,7 @@ import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
+import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
 import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
@@ -112,6 +113,9 @@ export const AppRoute = Route.union({
     search: {
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
+      view: Schema.optionalKey(Schema.Literal("timeline")),
+      step: Schema.optionalKey(StepName),
+      subagent: Schema.optionalKey(SessionId),
     },
   }),
   Library: Route.make("/library", {

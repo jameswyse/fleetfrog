@@ -23,8 +23,11 @@ import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type {
   ConversationEntry,
   ListedSession,
+  PromptSteps,
+  ReplyStep,
   SessionMatches,
   SessionOutline,
+  ToolStep,
 } from "@fleetfrog/protocol/domain/history";
 import type { ProjectRecord } from "@fleetfrog/protocol/projects";
 
@@ -144,7 +147,7 @@ function outline(session: ListedSession): SessionOutline {
       nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),
     },
     tokens: { known: 1200, complete: true },
-    cost: { known: 13.74, complete: true },
+    cost: null,
     prompts: [
       ...(session.session === pumpSession
         ? [{ ordinal: 0, text: "Which pump suits the orchard?" }]
@@ -152,8 +155,69 @@ function outline(session: ListedSession): SessionOutline {
       { ordinal: 500, text: "Order the spare valves" },
     ],
     subagents: 0,
+    eventsWithSubagents: session.events,
+    counted: true,
   };
 }
+
+const span = (start: number, end: number) => ({ start: start * 1000, end: end * 1000 });
+
+const replied = (
+  ordinal: number,
+  [start, end]: readonly [number, number],
+  excerpt: string | null,
+): ReplyStep => ({
+  kind: "reply",
+  ordinal,
+  ...span(start, end),
+  texts: excerpt === null ? [] : [ordinal],
+  excerpt,
+  model: "claude-opus-5-6",
+  tokens: { input: 1000, cached: 800, output: 50 },
+  cost: { known: 0.25, complete: true },
+});
+
+export const ran = (
+  ordinal: number,
+  [start, end]: readonly [number, number],
+  summary: string,
+): ToolStep => ({
+  kind: "tool",
+  ordinal,
+  ...span(start, end),
+  result: ordinal + 1,
+  name: "Bash",
+  summary,
+  failure: null,
+});
+
+export const orderedValves: PromptSteps = {
+  startedAt: "2026-09-01T03:00:00.000Z",
+  runs: [
+    {
+      session: pumpSession,
+      ordinal: 500,
+      parent: null,
+      title: "Which pump suits the orchard?",
+      ...span(0, 100),
+      cost: { known: 1.5, complete: true },
+      steps: [
+        replied(501, [0, 10], null),
+        { ...ran(501, [10, 30], "order valves"), failure: { exitCode: 2 } },
+        replied(503, [80, 100], "Ordered."),
+      ],
+    },
+    {
+      session: lidSession,
+      ordinal: 1,
+      parent: 0,
+      title: "Compare the suppliers",
+      ...span(30, 80),
+      cost: { known: 1, complete: true },
+      steps: [replied(3, [30, 40], "Comparing."), ran(4, [40, 80], "open catalogue")],
+    },
+  ],
+};
 
 const unexpected = () => Effect.die("Unexpected request");
 
@@ -185,8 +249,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const interrupted = yield* Ref.make<(tag: string, payload: unknown) => boolean>(() => false);
   const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
+  const addedBySubagent = yield* Ref.make(0);
   const helpers = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
+  const steps = yield* Ref.make(orderedValves);
+  const counted = yield* Ref.make(true);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -344,9 +411,17 @@ export const makeTestHub = Effect.fnUntraced(function* (
         ),
       ),
       Outline: answer("Outline", ({ session }) =>
-        Effect.zipWith(open(session), Ref.get(added), (found, more) =>
-          outline({ ...found, events: found.events + more }),
-        ),
+        Effect.gen(function* () {
+          const found = yield* open(session);
+          const events = found.events + (yield* Ref.get(added));
+
+          return {
+            ...outline({ ...found, events }),
+            cost: { known: 13.74, complete: false },
+            counted: yield* Ref.get(counted),
+            eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
+          };
+        }),
       ),
       Conversation: answer("Conversation", ({ session, from }) =>
         Effect.zipWith(open(session), Ref.get(added), (_session, count) => {
@@ -370,6 +445,15 @@ export const makeTestHub = Effect.fnUntraced(function* (
             length: text.length,
           };
         }),
+      ),
+      PromptTotals: answer("PromptTotals", ({ session }) =>
+        Effect.as(open(session), [
+          { ordinal: 0, duration: 42_000, cost: { known: 0.5, complete: true } },
+          { ordinal: 500, duration: 100_000, cost: { known: 1.5, complete: true } },
+        ]),
+      ),
+      PromptSteps: answer("PromptSteps", ({ session }) =>
+        Effect.andThen(open(session), Ref.get(steps)),
       ),
       Search: unexpected,
       SessionMatches: answer("SessionMatches", ({ session }) =>
@@ -409,6 +493,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
     request,
     usage,
     matches,
+    steps,
+    counted,
     hold,
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),
@@ -426,6 +512,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     keepOlder: Ref.set(older, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
     addEvent: Ref.update(added, (count) => count + 1),
+    addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(
       OwnerClient,

@@ -29,7 +29,7 @@ A project brings together its repositories, links and sessions, whichever machin
 
 ### Sessions
 
-Browse and search Codex, Claude Code and DeepSeek Harness sessions from all your machines, then read the conversation with its tool calls. You can also let your agents read them from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+Browse and search Codex, Claude Code and DeepSeek Harness sessions from all your machines, then read the conversation with its tool calls, or switch to a timeline to see where each prompt's time and cost went. You can also let your agents read them from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">
