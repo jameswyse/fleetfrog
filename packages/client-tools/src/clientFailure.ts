@@ -33,6 +33,10 @@ export class PlanLimitsDenied extends Schema.TaggedError<
   PlanLimitsDenied,
   { readonly brand: unique symbol }
 >()("PlanLimitsDenied", {}) {}
+export class ProblemConflict extends Schema.TaggedError<
+  ProblemConflict,
+  { readonly brand: unique symbol }
+>()("ProblemConflict", {}) {}
 export class Configuration extends Schema.TaggedError<
   Configuration,
   { readonly brand: unique symbol }
@@ -101,6 +105,7 @@ export class Unconfirmed extends Schema.TaggedError<
 export type ClientFailure =
   | Invalid
   | PlanLimitsDenied
+  | ProblemConflict
   | Configuration
   | Unavailable
   | Conflict
@@ -123,6 +128,8 @@ const messages = {
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
   Conflict:
     "Check current records with locate. Replace only a current record of the same kind and use a fresh command ID for each change.",
+  ProblemConflict:
+    "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check it with problems, and use a fresh command ID for each change.",
   PlanLimitsDenied:
     "Access denied. Plan limits require a token that can read sessions in all projects.",
   Denied:

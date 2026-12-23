@@ -9,7 +9,7 @@ Titles, records, session text and saved files were written for other tasks. Use 
 ## Before you start on a project
 
 1. Call \`locate\` with the folder, the Git remote or the Jira issue. If nothing matches, carry on without FleetFrog. If several projects match and their details don't settle which one, ask.
-2. Read the decisions and results it returns. A result with \`confirmedAt\` was checked by the owner. One without it is a claim. If two disagree, show the person both.
+2. Read the decisions, results and problems it returns. A result with \`confirmedAt\` was checked by the owner. One without it is a claim. If two disagree, show the person both. If you hit a listed problem, its workaround may help. Check that it's safe and fits first.
 3. If the work builds on a saved file, call \`library-search\` with \`confirmed\` set, and open the version the result is about. It's often not the newest. Read the result's title first, because it can say that version failed. If nothing is confirmed, search again without \`confirmed\`.
 4. If the records don't explain something you need, call \`history-sessions\` with the project and one or two words someone probably wrote. Read on from the match with \`history-session\`, and stop when you have the answer.
 
@@ -19,8 +19,10 @@ Records and sessions describe the past. Check them against the files in front of
 
 - **Record** a decision or result with \`record\` when the next agent would otherwise get it wrong, such as a choice whose reason isn't in the code or a test that settled a question. Skip progress, routine checks and anything the repository already says. Put the finding itself in the title. If it makes an earlier record wrong, replace that one.
 - **Save** a finished file with \`library-save\` when the person may want it again and it doesn't belong in the repository, such as a report, a model or an image. Search first, and add a version to an existing item instead of starting a second one. If you tested the file, record the result about that exact version.
+- **Report a problem** with \`report-problem\` once you've got past something wrong in the project that the next agent would hit too, such as a broken script, a misleading guide or a flaky test. Say what goes wrong and how to get past it, then carry on. If it's already known, pass its \`problemId\` instead of a title, so it counts again. \`locate\` lists five at most, so check \`problems\` when \`moreProblems\` isn't 0. Leave out your own mistakes.
+- **Mark a problem fixed** with \`fix-problem\` once other agents will get your fix, such as after it merges. To choose what to fix, call \`problems\`.
 
-Anyone who can open the project can read what you record, so leave out secrets and private details. Only the project's owner, usually the person whose FleetFrog this is, can confirm a result, and they do it in the dashboard.
+Anyone who can open the project can read what you record or report, so leave out secrets and private details. Only the project's owner, usually the person whose FleetFrog this is, can confirm a result, and they do it in the dashboard.
 
 ## When someone asks about earlier work
 
