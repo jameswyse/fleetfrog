@@ -150,6 +150,7 @@ function outline(session: ListedSession): SessionOutline {
     ],
     subagents: 0,
     eventsWithSubagents: session.events,
+    counted: true,
   };
 }
 
@@ -226,7 +227,7 @@ export const testSessionHub = Effect.gen(function* () {
   const helpers = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const steps = yield* Ref.make(orderedValves);
-  const costSettled = yield* Ref.make(true);
+  const counted = yield* Ref.make(true);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -402,7 +403,8 @@ export const testSessionHub = Effect.gen(function* () {
 
           return {
             ...outline({ ...found, events }),
-            cost: { known: 13.74, complete: yield* Ref.get(costSettled) },
+            cost: { known: 13.74, complete: false },
+            counted: yield* Ref.get(counted),
             eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
           };
         }),
@@ -477,7 +479,7 @@ export const testSessionHub = Effect.gen(function* () {
     usage,
     matches,
     steps,
-    costSettled,
+    counted,
     hold,
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),

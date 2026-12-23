@@ -120,8 +120,9 @@ A session's timeline shows one prompt at a time. `PromptTotals` gives how long e
 - A subagent belongs to the prompt that was running when it started. A prompt lasts until its last subagent finishes, even when that is after the next prompt. Sessions that an app started aren't included, because their cost isn't in the header either.
 - Costs come from the same responses and prices as [usage](#counting-and-deleting-history). A reply whose response was copied from another session shows that its cost is counted there, so the prompts add up to the cost in the session's header.
 - Codex and Claude Code report a reply's tokens after its tool calls. DeepSeek reports them before the calls. So once a prompt has a report with `response` counts, the calls after it belong to the reply it covers. A report that covers a whole run comes last, so it takes everything since the prompt as one reply.
+- A step's `ordinal` is its first text or call, because the conversation doesn't show usage reports. A reply with neither keeps the ordinal of its report.
 - A tool call counts as failed only when its output starts or ends with a non-zero exit code or a failure in the form the agent itself writes. A command that prints "error:" and exits with 0 hasn't failed.
-- An open timeline follows a running session through `eventsWithSubagents` in the session's `Outline`, which counts the events of the session and the subagents the reader can see.
+- An open timeline follows a running session through its `Outline`. `eventsWithSubagents` counts the events of the session and the subagents the reader can see, and `counted` says whether the hub has counted all of their usage. The timeline reads its prompts again when either changes, or when the cost does. The cost alone isn't enough, because one prompt without a price keeps the session's cost incomplete after the rest is counted.
 
 ### Estimating cost
 

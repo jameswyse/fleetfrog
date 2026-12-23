@@ -210,7 +210,7 @@ test(
 );
 
 test(
-  "a running session's cost stops being an estimate once the rest of it is counted at the same amount",
+  "a prompt's cost stops being partial once it's counted, even if another prompt leaves the session's cost incomplete",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, pass } = yield* openPage(timelineOf(500));
@@ -218,12 +218,12 @@ test(
       const uncounted = { ...prompt, cost: { known: 1.5, complete: false } };
       const partial = Locator.text("At least $1.50 with subagents");
       yield* Ref.set(hub.steps, { ...orderedValves, runs: [uncounted, ...subagents] });
-      yield* Ref.set(hub.costSettled, false);
+      yield* Ref.set(hub.counted, false);
       yield* hub.addSubagentEvent;
       yield* pass("30 seconds");
       yield* play.expect(partial).toExist();
       yield* Ref.set(hub.steps, orderedValves);
-      yield* Ref.set(hub.costSettled, true);
+      yield* Ref.set(hub.counted, true);
       yield* pass("30 seconds");
       assert.equal(play.root.query(partial), undefined);
       assert(play.root.query(Locator.text("About $1.50 with subagents")));

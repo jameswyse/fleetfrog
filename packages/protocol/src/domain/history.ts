@@ -310,6 +310,7 @@ export const SessionOutline = Schema.Struct({
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
   subagents: Count,
   eventsWithSubagents: Count,
+  counted: Schema.Boolean,
 });
 export type SessionOutline = typeof SessionOutline.Type;
 

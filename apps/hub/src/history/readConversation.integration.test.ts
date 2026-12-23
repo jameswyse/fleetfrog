@@ -81,10 +81,12 @@ test(
       const unknown = { ...priced, request: null, total: null };
       const { client, session, usageCounter } = yield* openRecording([priced, unknown]);
 
+      assert.match(yield* client("Outline", { session }), { counted: false });
       yield* usageCounter.countStale;
 
       assert.match(yield* client("Outline", { session }), {
         tokens: { known: 60, complete: false },
+        counted: true,
         cost: { complete: false },
       });
     }),

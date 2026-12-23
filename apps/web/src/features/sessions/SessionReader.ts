@@ -64,6 +64,7 @@ export type SessionRoute = typeof SessionRoute.Type;
 const KnownOutline = Schema.Struct({
   events: Count,
   eventsWithSubagents: Count,
+  counted: Schema.Boolean,
   cost: Schema.NullOr(SessionCost),
 });
 
@@ -217,6 +218,7 @@ export const SessionReader = Html.component({
           ? Message.Outlined({
               events: result.value.session.events,
               eventsWithSubagents: result.value.eventsWithSubagents,
+              counted: result.value.counted,
               cost: result.value.cost,
             })
           : undefined,
@@ -265,13 +267,13 @@ export const SessionReader = Html.component({
         ? undefined
         : Message.ChangedPlace({ view: route.search.view !== previous.route.search.view }),
     update: {
-      Outlined: ($, { events, eventsWithSubagents, cost }) => {
+      Outlined: ($, { _tag: _, ...latest }) => {
         const outline = loadedValue($.queries.outline);
         const { at } = $.props.route.search;
         const { start, known } = $.model;
 
         const next = $.evolve({
-          known: { events, eventsWithSubagents, cost },
+          known: latest,
           ...(start === null && outline !== null && { start: startFor(outline.prompts, at ?? 0) }),
         });
 
@@ -288,8 +290,8 @@ export const SessionReader = Html.component({
         const failed = missedPage || failureOf(conversation, found, totals) !== undefined;
 
         const changed = showsTimeline($.props.route)
-          ? known.eventsWithSubagents !== eventsWithSubagents || !Equal.equals(known.cost, cost)
-          : known.events !== events;
+          ? !Equal.equals(known, latest)
+          : known.events !== latest.events;
 
         return !changed && !failed
           ? next

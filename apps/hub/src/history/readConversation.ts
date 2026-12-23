@@ -101,7 +101,7 @@ export const readOutline = Effect.fnUntraced(function* (
   );
 
   const usage = yield* sessionUsage(owner, session);
-  const { events, cost } = yield* sessionTotals(reader, session);
+  const { events, counted, cost } = yield* sessionTotals(reader, session);
 
   return {
     session: { ...header, ...about },
@@ -114,6 +114,7 @@ export const readOutline = Effect.fnUntraced(function* (
     }),
     subagents,
     eventsWithSubagents: events,
+    counted,
   };
 });
 
