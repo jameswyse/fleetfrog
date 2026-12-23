@@ -10,8 +10,6 @@ import { orchard } from "../sessions/testSessions.ts";
 
 import type { View } from "effect/ui";
 
-import type { OwnerClient } from "#/rpc/OwnerClient.ts";
-
 import type { ProjectRoute } from "./projectSelection.ts";
 
 const OpenRoute = AppRoute.subset(["Project"]);
@@ -19,13 +17,13 @@ const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: OpenRoute } });
 
 type Message = typeof Message.Type;
 
-export const openProjectTab = Effect.fnUntraced(function* (
-  hub: Layer.Layer<OwnerClient>,
+export const openProjectTab = Effect.fnUntraced(function* <Services>(
+  services: Layer.Layer<Services>,
   search: ProjectRoute["search"],
   tab: (
     h: Html.H<Message>,
     route: ProjectRoute,
-  ) => View.Content<Message, OwnerClient | Router.PatchSearch>,
+  ) => View.Content<Message, Services | Router.PatchSearch>,
 ) {
   const route = AppRoute.Project({ params: { projectId: orchard }, search });
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -45,7 +43,9 @@ export const openProjectTab = Effect.fnUntraced(function* (
   });
 
   const play = yield* HtmlPlay.make(RoutedTab, { route }).pipe(
-    Effect.provide(yield* Layer.build(Layer.merge(hub, Router.memory({ ...routing, history })))),
+    Effect.provide(
+      yield* Layer.build(Layer.merge(services, Router.memory({ ...routing, history }))),
+    ),
   );
 
   yield* TestHost.settle;

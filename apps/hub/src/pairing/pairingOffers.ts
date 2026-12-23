@@ -16,9 +16,10 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const offerLifetime = Duration.minutes(pairingCodeLifetimeMinutes);
 
-export type PairingTarget =
-  | { readonly kind: "NewMachine"; readonly owner: UserId | null }
-  | { readonly kind: "KnownMachine"; readonly machineId: MachineId };
+export type PairingTarget = { readonly createdBy: UserId | null } & (
+  | { readonly kind: "NewMachine" }
+  | { readonly kind: "KnownMachine"; readonly machineId: MachineId }
+);
 
 function hashCode(code: string) {
   return createHash("sha256").update(code).digest("hex");

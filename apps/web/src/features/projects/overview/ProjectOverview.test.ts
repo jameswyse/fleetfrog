@@ -227,7 +227,7 @@ test(
 );
 
 test(
-  "the overview lists repositories that need attention first, stops at four and opens each copy in Repos",
+  "the overview lists repositories that need attention first, stops at four and opens each copy on its page",
   testEffect(() =>
     Effect.gen(function* () {
       const clean = { ...mainGit, branches: { items: [current], total: 1 }, worktrees: [] };
@@ -261,8 +261,10 @@ test(
         [
           tabAddress("repositories"),
           ...["pump", "bed", "frame"].map((name) =>
-            AppRoute.Repositories.href({
+            AppRoute.Project.href({
+              params: { projectId: orchard },
               search: {
+                tab: "repositories",
                 repo: RepositoryKey.make(`remote:example.test/${name}`),
                 machine: machine.id,
               },

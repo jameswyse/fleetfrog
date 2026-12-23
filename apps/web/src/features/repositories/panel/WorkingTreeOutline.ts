@@ -276,7 +276,7 @@ export function WorkingTreeOutline<M>(
                       ChevronRight,
                       `shrink-0 text-ink-muted transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`,
                     ),
-                    h.span.class("font-medium").children(groupWords[kind].title),
+                    h.span.class("font-medium whitespace-nowrap").children(groupWords[kind].title),
                     CountPill(h, { count: trees.length }),
                     h.span.class("truncate text-xs text-ink-muted").children(groupWords[kind].note),
                   ),
