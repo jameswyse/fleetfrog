@@ -22,6 +22,7 @@ import { ProjectRepositories } from "./ProjectRepositories.ts";
 
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Project } from "@fleetfrog/protocol/projects";
 
 import type { ProjectRoute } from "../projectSelection.ts";
 
@@ -61,7 +62,7 @@ const edited = repositoryWith(
 
 const repositories = [clean, edited];
 
-const project = {
+const project: Project = {
   projectId: orchard,
   name: "Orchard",
   revision: 1,
@@ -75,7 +76,10 @@ const project = {
   })),
 };
 
-const openRepositories = Effect.fnUntraced(function* (search: ProjectRoute["search"] = {}) {
+const openRepositories = Effect.fnUntraced(function* (
+  search: ProjectRoute["search"] = {},
+  shown: Project = project,
+) {
   const dashboard = yield* testDashboard;
 
   const { play, history } = yield* openProjectTab(
@@ -96,7 +100,7 @@ const openRepositories = Effect.fnUntraced(function* (search: ProjectRoute["sear
       Layer.mock(RepositoryLayoutService, {}),
     ),
     { tab: "repositories", ...search },
-    (h, route) => ProjectRepositories(h, { props: { project, route } }),
+    (h, route) => ProjectRepositories(h, { props: { project: shown, route } }),
   );
 
   return { play, history, requests: dashboard.requests };
@@ -169,6 +173,41 @@ test(
       const clone = Locator.inside(copy("edited on studio"), button("Clone to studio"));
 
       assert(play.root.query(clone));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a repository without copies says when they're in the archive",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const archivedCopy = {
+        machineId: machine.id,
+        machine: "studio",
+        path: "/archive/retired",
+        worktree: null,
+        branch: "main",
+        archived: true,
+        online: true,
+        observedAt: "2026-07-01T00:00:00.000Z",
+      };
+
+      const linkTo = (name: string, copies: Project["links"][number]["copies"]) => ({
+        linkId: name,
+        key: `remote:github.com/acme/${name}`,
+        purpose: "",
+        revision: 1,
+        copies,
+      });
+
+      const { play } = yield* openRepositories(
+        {},
+        { ...project, links: [linkTo("retired", [archivedCopy]), linkTo("lost", [])] },
+      );
+
+      const rows = play.root.all(HtmlLocator.role("rowheader")).map(Locator.textOf);
+
+      assert.deepEqual(rows, ["retiredOnly in the archive", "lostNo copies found"]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

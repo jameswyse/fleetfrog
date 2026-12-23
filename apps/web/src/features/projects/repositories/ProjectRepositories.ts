@@ -164,7 +164,7 @@ export const ProjectRepositories = Html.component({
 
     if (links.length === 0) {
       return h.section
-        .class("space-y-2")
+        .class("space-y-3")
         .children(
           h.div
             .class("flex min-h-9 items-center")
@@ -189,7 +189,7 @@ export const ProjectRepositories = Html.component({
     const { machines, repositories } = projectRepositories(links, fleet);
     const shown = attentionFirst(repositories.filter(isShown(chosen)));
 
-    return h.section.class("@container space-y-2").children(
+    return h.section.class("@container space-y-3").children(
       h.div.class("flex flex-wrap items-center gap-x-4 gap-y-2").children(
         heading,
         filterChoices(h, {
