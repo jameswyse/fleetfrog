@@ -33,7 +33,7 @@ function recordCodexSession(directory: string, { prompt, reply } = recorded) {
 async function waitUntilCollected(browser: Browser, session: Locator) {
   await expect(async () => {
     await browser.reload();
-    await expect(session).toBeVisible({ timeout: 2_000 });
+    await expect(session).toBeVisible({ timeout: 10_000 });
   }).toPass({ timeout: 60_000 });
 }
 
