@@ -69,11 +69,11 @@ curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compos
 docker compose up -d --wait
 ```
 
-Then open `http://<hub machine>:7420` in a browser. The [hosting guide](docs/hosting.md) covers signing in, HTTPS, backups and upgrades.
+Then open `http://<hub machine>:7420` in a browser. It asks for a set-up code, which `docker compose logs hub` shows, and then creates your account. The [hosting guide](docs/hosting.md) covers HTTPS, backups and upgrades.
 
 ## Sign in
 
-Turn on password sign-in under **Settings › Authentication** as soon as the hub starts. Until you do, anyone who can open the dashboard is an admin. Add accounts under **Settings › Authentication › Users**.
+The first account is an admin, and only someone with the [set-up code](docs/hosting.md#create-your-account) from the hub's log can create it. Add more under **Settings › Authentication › Users**.
 
 To use an OpenID Connect provider such as Authentik, create a confidential client and register the redirect URI shown under **Settings › Authentication › OpenID Connect**. Enter the issuer URL, client ID and client secret there and save.
 
@@ -83,7 +83,9 @@ Admins can use everything. Users can see everything and fetch, pull, clone, swit
 
 A session lasts 30 days from the last visit.
 
-Once the hub has held a private project, client grant, Library item or session, sign-in stays on for good, even after you delete them. It also stays on while the hub holds a machine's plan limits. You can't turn it off then, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. While sign-in is off, anyone who can open the dashboard can use all of it, including Settings, where they can turn sign-in on and take over an account. The hub collects no sessions or plan limits until it's on.
+If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. If nobody can sign in, [get a new set-up code](docs/hosting.md#if-nobody-can-sign-in) from the hub's container.
+
+To run a hub without sign-in, such as on a network only you use, add `FLEETFROG_AUTH_MODE: none` to its `environment` in `compose.yaml`. Anyone who can open the dashboard can then use it as an admin, but can't manage accounts or sign-in. Projects, sessions, the Library and plan limits need an account, so they stay off. Once the hub has held any of them, it won't start this way.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 

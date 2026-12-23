@@ -28,11 +28,27 @@ In Portainer, Dockge or Arcane, create a stack from the contents of `compose.yam
 
 If the hub doesn't start, `docker compose logs hub` says what to change.
 
-## Turn on sign-in
+## Create your account
 
-Open `http://<hub machine>:7420`. Until you turn on sign-in, anyone who can open that address is an admin, so do this first.
+Open `http://<hub machine>:7420`. It asks for a set-up code, so that only someone who can see the hub's log can create the first account. The hub prints the code when it starts.
 
-Open **Settings › Authentication**, turn on password sign-in, and enter your email address and a password. You can [add people or an OpenID Connect provider](../README.md#sign-in) there later.
+```sh
+docker compose logs hub
+```
+
+In Portainer, Dockge or Arcane, open the `hub` container's log instead.
+
+Enter the code, your name, your email address and a password. The code works once, for an hour. To get another, run `docker compose restart hub` and read the log again. You can [add people or an OpenID Connect provider](../README.md#sign-in) under **Settings › Authentication** afterwards.
+
+### If nobody can sign in
+
+When you've lost a password, or your OpenID Connect provider isn't working, get a new code from the hub's container:
+
+```sh
+docker compose exec hub fleetfrog-hub set-up-code
+```
+
+Then open `http://<hub machine>:7420/set-up` and enter it with your email address and a new password. The account with that address becomes an admin and signs out everywhere else, and password sign-in turns on.
 
 ## Add a machine
 
