@@ -4,7 +4,7 @@ import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export const menuItemClass =
-  "flex w-full items-center gap-2.5 rounded px-3 py-2 text-start text-sm text-ink not-aria-disabled:hover:bg-surface-raised aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
+  "flex w-full items-center gap-2.5 rounded px-3 py-2 text-start text-sm text-ink pointer-coarse:min-h-11 not-aria-disabled:hover:bg-surface-raised aria-disabled:cursor-not-allowed aria-disabled:opacity-60";
 
 export function Menu<M, R>(
   h: Html.H<M>,

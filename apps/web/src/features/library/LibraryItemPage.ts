@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
+import { backToList } from "#/ui/backToList.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
@@ -38,7 +39,7 @@ import { describeFailure } from "./libraryFailure.ts";
 import { listArgs } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
 import { kinds } from "./libraryTypes.ts";
-import { FilePreview, frameClass, frameSize } from "./preview/FilePreview.ts";
+import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
 import { DeleteItem } from "./trash/DeleteItem.ts";
@@ -96,7 +97,7 @@ function versionLine(
   return [
     h.span
       .key("version")
-      .class("truncate")
+      .class("lg:truncate")
       .children(
         `${kinds[shown.kind].name} · Version ${shown.version}`,
         saved !== null && " · saved ",
@@ -110,7 +111,9 @@ function versionLine(
           " · ",
           h.a
             .attr("href", AppRoute.LibraryItem.href({ params: { item }, search }))
-            .class("font-medium text-accent-text hover:underline")
+            .class(
+              "relative font-medium text-accent-text after:absolute after:inset-x-0 after:-inset-y-2.5 hover:underline",
+            )
             .children("Open the latest"),
         ),
   ];
@@ -290,17 +293,18 @@ export const LibraryItemPage = Html.component({
                     title: "Back to the Library",
                   })
                   .class(iconButton + " -ms-2")
+                  .onMount(backToList())
                   .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
                 h.div.class("min-w-0").children(
                   h.h1
                     .ref(heading)
                     .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
-                    .class("truncate text-lg leading-snug font-semibold")
+                    .class("text-lg leading-snug font-semibold max-lg:wrap-anywhere lg:truncate")
                     .children(
                       item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
                     ),
                   h.p
-                    .class("flex text-[0.8125rem] text-ink-muted tabular-nums")
+                    .class("text-[0.8125rem] text-ink-muted tabular-nums lg:flex")
                     .children(
                       item === null || shown === undefined
                         ? "\u00a0"
@@ -408,9 +412,7 @@ export const LibraryItemPage = Html.component({
             .key("body")
             .class(body)
             .children(
-              h.div
-                .class(frameClass + frameSize)
-                .children(opened ? paneLoadingMark(h, "size-full") : pageLoadingMark(h)),
+              loadingFrame(h, opened ? paneLoadingMark(h, "size-full") : pageLoadingMark(h)),
             ),
         );
       }

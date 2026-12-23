@@ -147,7 +147,11 @@ export function RepositoryRow<R>(
                   h.span
                     .class("grid min-w-0 grid-cols-[minmax(0,max-content)]")
                     .children(
-                      h.span.class("truncate group-hover:underline").children(repository.label),
+                      h.span
+                        .class(
+                          "group-hover:underline max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
+                        )
+                        .children(repository.label),
                     ),
                 ),
               h.button

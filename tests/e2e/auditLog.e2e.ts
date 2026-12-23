@@ -16,6 +16,7 @@ async function showFilters(screen: Screen) {
 test("[deterministic] action history opens details and filters by repository and outcome", async ({
   app,
   screen,
+  browser,
 }) => {
   await openCheckout(app, screen, "dirty-project");
   await screen.getByRole("button", { name: "Fetch", exact: true }).click();
@@ -35,6 +36,19 @@ test("[deterministic] action history opens details and filters by repository and
     screen.getByRole("checkbox", { name: "dirty-project", exact: true }),
   ).not.toBeChecked();
   await expect(screen.getByRole("table")).toBeVisible();
+
+  await browser.setViewport({ width: 390, height: 300 });
+  await showFilters(screen);
+
+  const entry = screen
+    .getByRole("table")
+    .getByRole("link", { name: /dirty-project/ })
+    .first();
+
+  await entry.click();
+  await screen.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(entry).toBeFocused();
+  await expect(entry).toBeInViewport();
 });
 
 test("[deterministic] audit log repository search and machine filter persist in URL", async ({

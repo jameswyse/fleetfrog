@@ -6,8 +6,8 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 const tones = {
-  regular: "border-ink-muted bg-surface text-base sm:text-sm",
-  soft: "border-line bg-surface text-base sm:text-sm",
+  regular: "border-ink-muted bg-surface text-sm",
+  soft: "border-line bg-surface text-sm",
 } as const;
 
 export function Select<M, R>(

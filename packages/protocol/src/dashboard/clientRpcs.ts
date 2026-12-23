@@ -139,6 +139,7 @@ export const LiveProjects = Schema.Struct({
 });
 
 const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
+const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable]);
 
 export const ProjectRpcs = RpcGroup.make(
   Rpc.make("Guide", { payload: {}, success: Schema.String }),
@@ -251,19 +252,14 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("ListGrants", { payload: {}, success: Schema.Array(ClientGrant) }),
   Rpc.make("IssueGrant", {
-    payload: { access: ClientGrant.fields.access },
+    payload: Struct.omit(grant.IssueGrant.fields, ["_tag"]),
     success: IssuedGrant,
-    error: changeError,
-  }),
-  Rpc.make("IssueReader", {
-    payload: Struct.omit(grant.IssueReader.fields, ["_tag"]),
-    success: IssuedGrant,
-    error: changeError,
+    error: grantError,
   }),
   Rpc.make("Update", {
     payload: Struct.omit(grant.Update.fields, ["_tag"]),
     success: GrantReceipt,
-    error: Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable]),
+    error: grantError,
   }),
   Rpc.make("Revoke", {
     payload: Struct.omit(grant.Revoke.fields, ["_tag"]),

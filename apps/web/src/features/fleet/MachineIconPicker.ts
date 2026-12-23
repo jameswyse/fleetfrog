@@ -133,7 +133,7 @@ export const MachineIconPicker = Html.component({
           .children(
             Icon(h, Search),
             h.input
-              .class("w-full min-w-0 bg-transparent text-base text-ink outline-none sm:text-sm")
+              .class("w-full min-w-0 bg-transparent text-sm text-ink outline-none")
               .attrs({
                 type: "search",
                 "aria-label": `Search ${from.toLowerCase()}`,

@@ -115,7 +115,7 @@ export const MethodDialog = Html.component({
       const { method, settings } = h.props;
       const { title, label, body } = confirmation(method, settings, pending);
       const activate = method === "ActivateProvider";
-      const buttons = "flex justify-end gap-3";
+      const buttons = "flex flex-wrap justify-end gap-3";
 
       return Dialog(h, {
         key: "method",

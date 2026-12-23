@@ -105,7 +105,7 @@ export function SectionHeader(
                 Message.ChangedLayout({ edit: { _tag: "Collapse", id, collapsed: !collapsed } }),
               )
               .class(
-                "flex min-w-0 items-center gap-2 rounded-md px-2 py-1 enabled:hover:bg-surface-raised " +
+                "flex min-w-0 items-center gap-2 rounded-md px-2 py-1 pointer-coarse:min-h-9 enabled:hover:bg-surface-raised " +
                   focusRing,
               )
               .children(

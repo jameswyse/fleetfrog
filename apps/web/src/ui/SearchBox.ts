@@ -36,13 +36,13 @@ export function SearchBox<M>(
       .value(options.value)
       .on("input", ({ value }) => options.onSearch(value))
       .class(
-        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:appearance-none",
+        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:hidden",
       ),
     h.button
       .attrs({ type: "button", "aria-label": "Clear the search" })
       .on("click", options.onClear)
       .class(
-        "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
+        "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 pointer-coarse:end-0 pointer-coarse:size-9 place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
       )
       .children(Icon(h, X)),
     h.kbd

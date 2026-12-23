@@ -45,11 +45,15 @@ const validateSelection = Effect.fnUntraced(function* (owner: UserId, ids: reado
 
 export const issueGrant = Effect.fnUntraced(function* (
   caller: Owner,
-  { id, label, access, projects }: Pick<ClientGrant, "id" | "label" | "access" | "projects">,
+  { id, label, access, projects }: Extract<GrantChange, { _tag: "IssueGrant" }>,
 ) {
   const { owner, write } = caller;
   const sql = yield* SqlClient.SqlClient;
   const audit = yield* AuditLog;
+
+  if (access === "edit" && projects !== "all") {
+    return yield* new InvalidSelection();
+  }
 
   if (projects !== "all") {
     yield* ProjectStore.use((store) => store.available);

@@ -103,7 +103,7 @@ function rangeButtons(h: Html.H<Message>, chosen: ReadingRange) {
           })
           .on("click", Message.ChoseRange({ range }))
           .class(
-            "min-h-7 rounded border border-transparent px-2.5 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
+            "min-h-7 rounded border pointer-coarse:min-h-9 pointer-coarse:min-w-11 border-transparent px-2.5 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-pressed:border-line aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
           )
           .children(text),
       ),

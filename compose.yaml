@@ -22,7 +22,7 @@ services:
       - hub:/data
 
   postgres:
-    image: postgres:17
+    image: postgres:18
     restart: unless-stopped
     stop_grace_period: 1m
     command: postgres -c log_min_error_statement=panic -c log_error_verbosity=terse
@@ -30,7 +30,7 @@ services:
       POSTGRES_USER: fleetfrog
       POSTGRES_PASSWORD: ${FLEETFROG_DATABASE_PASSWORD:?Set it to a long random password}
     volumes:
-      - postgres:/var/lib/postgresql/data
+      - postgres:/var/lib/postgresql
     healthcheck:
       test: pg_isready -h 127.0.0.1 -U fleetfrog
       interval: 5s

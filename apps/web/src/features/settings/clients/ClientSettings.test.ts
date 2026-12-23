@@ -87,7 +87,7 @@ test(
     Effect.gen(function* () {
       yield* browserPage;
       const { grants, interruptOnly, layer } = yield* testSessionHub;
-      yield* interruptOnly("IssueReader");
+      yield* interruptOnly("IssueGrant");
 
       const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
         Effect.provide(yield* Layer.build(layer)),

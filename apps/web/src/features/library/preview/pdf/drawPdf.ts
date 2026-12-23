@@ -5,14 +5,14 @@ import {
   type PDFPageProxy,
   type RenderTask,
   version,
-} from "pdfjs-dist";
+} from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { pictureHeight, pictureWidth, takePicture } from "../takePicture.ts";
 
 const { origin } = new URL(import.meta.url);
 const files = `${origin}/assets/pdfjs-${version}/`;
 
-GlobalWorkerOptions.workerSrc = `${files}build/pdf.worker.min.mjs`;
+GlobalWorkerOptions.workerSrc = `${files}legacy/build/pdf.worker.min.mjs`;
 
 const largestCanvas = 16_000_000;
 const largestImage = 150_000_000;
