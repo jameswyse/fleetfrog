@@ -187,7 +187,7 @@
     },
     {
       "at": "2026-12-20T00:00:04.000Z",
-      "body": "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://example.test/log",
+      "body": "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://user:[redacted]@example.test/log",
       "call": "call_one",
       "kind": "result",
       "model": "example",

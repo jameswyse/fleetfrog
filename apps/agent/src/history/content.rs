@@ -3,12 +3,13 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::output::redact_credentials;
-
 static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?x)
-        (?P<before>^|[^A-Za-z0-9]|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\[[0-9;?]*[A-Za-z])
+        (?P<before>
+            ^|[^A-Za-z0-9]|\\[bfnrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|
+            \x1b(?:\[[0-9;?]*[A-Za-z]|\([A-Z0-9])
+        )
         (?:
             sk-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|
             xai-[A-Za-z0-9]{20}|sk_(?:live|test)_[A-Za-z0-9]{16}|
@@ -23,52 +24,79 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-static NAMED_CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
-    let character = r#"[^\s"'`\\(){}\[\]<>,;$]"#;
-    Regex::new(&format!(
-        r#"(?ix)
-        (?P<before>
+/// A word with a letter and a digit that follows `before` and doesn't start as a path does.
+fn credential_after(before: &str) -> String {
+    let first = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b/.~]"#;
+    let other = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b]"#;
+    format!(
+        "(?x)(?P<before>{before})
+        (?:{first}{other}*)?(?:[A-Za-z]{other}*[0-9]|[0-9]{other}*[A-Za-z]){other}*"
+    )
+}
+
+static NAMED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&credential_after(
+        r#"(?i:
             (?:
-                (?:
-                    (?:api|auth|access|private|encryption)[_-]?key|client-key-data|
-                    secret(?:[_-]?key(?:[_-]base)?)?|token|password|passwd|passphrase|
-                    (?:db|database|sql|smtp|mail|ftp|ldap|admin|root|user)_(?:pwd|pass)|
-                    authorization|["']auth
-                )
-                \\*["'`]?[\ \t]*(?:=>|:?=|:)|
-                --(?:[a-z-]+[_-])?(?:password|passphrase|token|(?:api|auth)[_-]?key|secret)\s|
-                aws_secret_access_key\s|
-                authorization[^a-z0-9]{{1,8}}basic\s|
-                bearer\s|
-                (?:-u|--user)\s+[^\s:]+:|
-                (?:docker\s+login|mysql)\s(?:[^\n\\|&;]*?\s)??["']?(?-i:-p)|
-                login(?:\\[nrt]|[^a-z\\])+\S+?(?:\\[nrt]|[^a-z\\])+password\s
+                (?:api|auth|access|private|encryption)[_-]?key|client-key-data|
+                secret(?:[_-]?key(?:[_-]base)?)?|token|password|passwd|passphrase|
+                (?:db|database|sql|smtp|mail|ftp|ldap|admin|root|user)_(?:pwd|pass)|
+                authorization|["']auth
             )
-            [\ \t]*(?:\\*["'`])?
-        )
-        {character}*(?:[a-z]{character}*[0-9]|[0-9]{character}*[a-z]){character}*"#
+            \\*["'`]?[\ \t]*(?:=>|:?=|:)[\ \t]*|
+            --(?:[a-z-]+[_-])?(?:password|passphrase|token|(?:api|auth)[_-]?key|secret)[\ \t]+|
+            aws_secret_access_key[\ \t]+|
+            authorization[^a-z0-9]{1,8}basic[\ \t]+|
+            bearer[\ \t]+|
+            (?-i:-u|--user)[\ \t]+["']?[^\s:]+:
+        )(?:\\*["'`])?"#,
     ))
     .unwrap()
 });
 
-static COOKIES: LazyLock<Regex> = LazyLock::new(|| {
+static PASSWORD_FLAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&credential_after(
+        r#"(?:
+            docker[\ \t]+login[^\n\\|&;]{0,200}?[\ \t]-p[\ \t]+|
+            mysql[^\n\\|&;]{0,200}?[\ \t]["']?-p
+        )["']?"#,
+    ))
+    .unwrap()
+});
+
+static URL_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)(?P<before>cookie\\*["']?\s*:\s*(?:\\*["'])?)[^\s"'\\=;,]+=[^\s"'\\;]+(?:;\s*[^\s"'\\;]+)*"#,
+        r#"(?P<before>://[^\s/?#:@"'`\\(){}<>,;&]*:)[^\s/?#"'`\\(){}<>,;$&\x1b]+(?P<after>@)"#,
     )
     .unwrap()
+});
+
+static COOKIES: LazyLock<Regex> = LazyLock::new(|| {
+    let first = credential_after(
+        r#"(?i:cookie)\\*["']?[\ \t]*:[\ \t]*(?:\\*["'])?
+        (?:[^\s"'\\;]+;[\ \t]*)*?[^\s"'\\=;]+="#,
+    );
+    let others = r#"[^\s"'\\;]*(?:;[\ \t]*[^\s"'\\;]+)*"#;
+    Regex::new(&(first + others)).unwrap()
 });
 
 pub(super) fn clean(text: &str) -> String {
     if text.contains("PRIVATE KEY-----") || text.contains("PRIVATE KEY BLOCK-----") {
         return "[redacted]".into();
     }
-    let mut cleaned = redact_credentials(text);
-    for credential in [&KNOWN_TOKEN, &NAMED_CREDENTIAL, &COOKIES] {
+    let mut cleaned = text.replace('\0', "�");
+    for credential in [
+        &KNOWN_TOKEN,
+        &NAMED,
+        &PASSWORD_FLAG,
+        &URL_PASSWORD,
+        &COOKIES,
+    ] {
         cleaned = credential
-            .replace_all(&cleaned, "${before}[redacted]")
+            .replace_all(&cleaned, "${before}[redacted]${after}")
             .into_owned();
     }
-    cleaned.replace('\0', "�")
+    cleaned
 }
 
 pub(super) fn identifier(value: &Value) -> Option<&str> {
@@ -108,6 +136,8 @@ pub(super) fn tokens(row: &Value, key: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::clean;
 
     #[test]
@@ -152,6 +182,22 @@ mod tests {
             "GH_TOKEN: ${{ secrets.TOKEN_2 }}",
             "headers.set('Authorization', `Bearer ${token2}`);",
             r#"allowedHeaders: ["Authorization", "X-Api2"]"#,
+            "pip install -U git+https://example.test/orchard/repo2.git",
+            "redis-cli -u redis://localhost:6379/0 ping",
+            "sort -u\nerror: file2 not found",
+            "PRIVATE_KEY=~/.ssh/id_ed25519",
+            "docker run -d --name mysql -p 3306:3306/tcp",
+            "docker exec mysql mkdir -p /var/lib/backup2",
+            "mysql -u root -p orchard1",
+            "def handler(cookie:str=None, other:int=0):",
+            "Set these for the cookie:\n\nSESSION_COOKIE_AGE=3600s",
+            r#"{"site":"https://orchard.test","owner":"robin@orchard.test"}"#,
+            "<a href='https://orchard.test:8080'>robin@example.test</a>",
+            "https://orchard.test:8080,robin@example.test",
+            "https://orchard.test/?next=https://app.test:8080&login=robin@example.test",
+            "http://localhost:3000/users/@robin2",
+            "https://x-access-token:${GH_TOKEN}@github.com/orchard/api",
+            "https://git@github.com/orchard/api.git",
         ] {
             assert_eq!(clean(text), text);
         }
@@ -191,6 +237,15 @@ mod tests {
                 " expired",
             ),
             ("tailscale up --authkey ", "tskey-auth-example", " --ssh"),
+            ("identity: ", "AGE-SECRET-KEY-1QPZRY9X8GF2TVDW0S3JN54", ""),
+            (r"\b", "sk-proj-AbCdEf0123456789", r"\f"),
+            ("\u{1b}(B", "sk-proj-AbCdEf0123456789", ""),
+            ("\u{1b}[32mTOKEN=", "hunter2", "\u{1b}[0m done"),
+            (
+                "https://example.test/cb?access_token=",
+                "abc123",
+                "&token_type=bearer&expires_in=3600",
+            ),
             (
                 "\u{1b}[32m",
                 "sk-proj-AbCdEf0123456789AbCdEf0123456789",
@@ -244,30 +299,46 @@ mod tests {
             ("mysql -u robin -p", "hunter2", " orchard"),
             ("mysql -u robin '-p", "hunter2!", "'"),
             (
-                "machine example.test login robin password ",
-                "hunter2",
-                "\nDone",
-            ),
-            (
-                r"machine example.test\n  login robin\n  password ",
-                "hunter2",
-                r"\nDone",
-            ),
-            (
-                "curl -H 'Cookie: ",
-                "session=abc; theme=dark",
+                "curl -H 'Cookie: theme=dark; session=",
+                "abc123; id=robin",
                 "' https://example.test",
             ),
             (
-                "Set-Cookie: ",
-                "session=abc; Path=/; HttpOnly",
+                "Set-Cookie: session=",
+                "abc123; Path=/; HttpOnly",
                 "\nAccept: */*",
             ),
+            ("postgres://robin:", "p@ss+word", "@db.test:5432/orchard"),
+            ("redis://:", "hunter2", "@localhost:6379/0"),
+            ("cloning https://robin:", "orchard", "@example.test/api.git"),
         ] {
             assert_eq!(
                 clean(&format!("{before}{credential}{after}")),
                 format!("{before}[redacted]{after}")
             );
+        }
+    }
+
+    #[test]
+    fn removes_both_passwords_from_one_command() {
+        assert_eq!(
+            clean("mysql -u root --password=hunter2 -h db.test -phunter3 orchard"),
+            "mysql -u root --password=[redacted] -h db.test -p[redacted] orchard"
+        );
+    }
+
+    #[test]
+    fn cleans_a_long_line_of_credentials_quickly() {
+        for repeated in [
+            "mysql token=a1 ",
+            "login:token=a1,",
+            "docker login --token a1 ",
+            "cookie: a; token=a1 ",
+            r#"{"login":"robin","email":"robin@example.test","api_key":"k3y4abc9"},"#,
+        ] {
+            let started = Instant::now();
+            clean(&repeated.repeat(200_000 / repeated.len()));
+            assert!(started.elapsed() < Duration::from_secs(10), "{repeated}");
         }
     }
 

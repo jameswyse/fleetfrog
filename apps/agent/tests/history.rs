@@ -994,7 +994,7 @@ async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
     assert_eq!(events[4]["call"], "call_one");
     assert_eq!(
         events[4]["body"],
-        "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://example.test/log"
+        "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://user:[redacted]@example.test/log"
     );
     assert_eq!(events[6]["kind"], "gap");
     assert_eq!(events[7]["body"], "Fixed by switching to revision two.");
