@@ -71,6 +71,11 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
   controls.minDistance = radius / 10;
   controls.maxDistance = radius * 20;
 
+  const leaveScrolling = (pageScrolls: boolean) => {
+    controls.enableZoom = !pageScrolls;
+    canvas.style.touchAction = pageScrolls ? "pan-y" : "none";
+  };
+
   const render = () => renderer.render(scene, camera);
 
   const look = (view: ModelView) => {
@@ -142,6 +147,7 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     zoom,
     turn,
     move,
+    leaveScrolling,
     picture,
     close: () => {
       resized.disconnect();

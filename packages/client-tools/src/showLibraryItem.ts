@@ -7,6 +7,7 @@ import {
   chatViewerPath,
   showFilesTool,
   showTool,
+  ShownFile,
   type ShownFiles,
   type ShownItem,
 } from "@fleetfrog/protocol/library/shownItem";
@@ -20,13 +21,16 @@ import type { Connection } from "./operation.ts";
 
 const page = { resourceUri: "ui://fleetfrog/library-item", mimeType: "text/html;profile=mcp-app" };
 
+const fileFields = Struct.keys(ShownFile.fields);
+
 const openItem = Effect.fnUntraced(function* (
   client: Client,
   input: LibraryRead["Item"],
   origin: string,
 ) {
   const { item, title, shown, versions } = yield* client("LibraryItem", input).pipe(requestResult);
-  const { version, lead, files } = shown;
+  const { version, files } = shown;
+  const lead = files.find(({ path }) => path === shown.lead.path) ?? files[0];
   const { kind } = versions.find((saved) => saved.version === version) ?? versions[0];
 
   const { address, expiresAt } = yield* client("DownloadFromLibrary", { item, version }).pipe(
@@ -44,10 +48,10 @@ const openItem = Effect.fnUntraced(function* (
     opened: {
       address: origin + address,
       expiresAt,
-      lead: lead.path,
+      lead: Struct.pick(lead, fileFields),
       files: files
-        .filter(({ path }, index) => index < mostFilesListed || path === lead.path)
-        .map((file) => Struct.pick(file, ["path", "size", "mediaType", "missing"])),
+        .filter((file, index) => index < mostFilesListed || file === lead)
+        .map((file) => Struct.pick(file, fileFields)),
       fileCount: files.length,
     } satisfies ShownFiles,
   };
@@ -96,7 +100,7 @@ const html = (origin: string) => `<!doctype html>
     />
     <title>FleetFrog</title>
     <style>
-      p { margin: 24px; font: 14px/1.5 system-ui, sans-serif; opacity: 0.75; animation: appear 0s 3s both; }
+      body > p { margin: 24px; font: 14px/1.5 system-ui, sans-serif; opacity: 0.75; animation: appear 0s 3s both; }
       @keyframes appear { from { visibility: hidden; } }
     </style>
     <script type="module" src="${origin}${chatViewerPath}"></script>

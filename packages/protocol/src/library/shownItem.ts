@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
-import { FilePath, LibraryFile, LibraryKind } from "./libraryFiles.ts";
+import { LibraryFile, LibraryKind } from "./libraryFiles.ts";
 import { LibraryItem, LibraryVersion } from "./libraryItem.ts";
 
 export const chatPath = "/chat";
@@ -11,7 +11,7 @@ export const showTool = "library-show";
 export const showFilesTool = "library-show-files";
 export const shownFilesKey = "fleetfrog.dev/library-files";
 
-const Link = Schema.String.check(Schema.isPattern(/^https?:\/\//u));
+export const Link = Schema.String.check(Schema.isPattern(/^https?:\/\//u));
 
 export const ShownItem = Schema.Struct({
   ...LibraryVersion.fields,
@@ -27,7 +27,7 @@ export type ShownFile = typeof ShownFile.Type;
 export const ShownFiles = Schema.Struct({
   address: Link,
   expiresAt: Schema.String,
-  lead: FilePath,
+  lead: ShownFile,
   files: Schema.Array(ShownFile),
   fileCount: Count,
 });

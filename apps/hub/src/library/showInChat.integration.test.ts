@@ -42,12 +42,17 @@ test(
       assert.deepEqual(shown.structuredContent, visible);
 
       const { address, lead, files, fileCount } = decodeFiles(shown._meta?.[shownFilesKey]);
-      assert.equal(lead, "report.md");
+      assert.deepEqual(lead, {
+        path: "report.md",
+        size: 6,
+        mediaType: "text/markdown",
+        missing: false,
+      });
       assert.equal(fileCount, 2);
       assert.deepEqual(files.map(({ path }) => path).toSorted(), ["photos/lid.svg", "report.md"]);
 
       const read = (from: string) =>
-        Effect.promise(async () => (await fetch(`${from}/${lead}`)).text());
+        Effect.promise(async () => (await fetch(`${from}/${lead.path}`)).text());
 
       assert.equal(yield* read(address), "# Lids");
 

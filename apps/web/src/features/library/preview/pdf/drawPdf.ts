@@ -9,7 +9,8 @@ import {
 
 import { pictureHeight, pictureWidth, takePicture } from "../takePicture.ts";
 
-const files = `/assets/pdfjs-${version}/`;
+const { origin } = new URL(import.meta.url);
+const files = `${origin}/assets/pdfjs-${version}/`;
 
 GlobalWorkerOptions.workerSrc = `${files}build/pdf.worker.min.mjs`;
 

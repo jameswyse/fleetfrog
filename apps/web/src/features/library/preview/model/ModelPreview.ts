@@ -9,6 +9,7 @@ import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { kinds } from "../../libraryTypes.ts";
 import { previewLoading, previewNotice } from "../previewNotice.ts";
+import { previewAdvice, PreviewPlace } from "../previewPlace.ts";
 import { optionalPicture } from "../takePicture.ts";
 import { drawModel, modelViews } from "./drawModel.ts";
 import { largestModel, ModelTooLarge } from "./readModel.ts";
@@ -40,7 +41,7 @@ const Message = UiSchema.TaggedEnum({
 
 type Message = typeof Message.Type;
 
-const Events = UiSchema.TaggedEnum(Pictured);
+const Events = UiSchema.TaggedEnum({ ...Pictured, Failed: {} });
 
 const zoomStep = 1.35;
 const turnStep = Math.PI / 12;
@@ -74,12 +75,13 @@ const showModel = Mount.makeStream(
       zoom: Schema.Int,
       turned: Steps,
       moved: Steps,
+      pageScrolls: Schema.Boolean,
       wantsPicture: Schema.Boolean,
     },
   },
   (
     container: HTMLElement,
-    { address, format, turns, zoom, turned, moved, wantsPicture },
+    { address, format, turns, zoom, turned, moved, pageScrolls, wantsPicture },
     changes,
   ) =>
     Stream.callback<Message>(
@@ -108,6 +110,7 @@ const showModel = Mount.makeStream(
             Message.Changed({ drawing: Drawing.Shown({ size: drawn.size }) }),
           );
 
+          drawn.leaveScrolling(pageScrolls);
           let applied = { turns, zoom, turned, moved };
 
           yield* Stream.runForEach(changes, (next) =>
@@ -126,6 +129,7 @@ const showModel = Mount.makeStream(
                 drawn.zoom(zoomStep ** (next.zoom - applied.zoom));
               }
 
+              drawn.leaveScrolling(next.pageScrolls);
               applied = next;
             }),
           ).pipe(Effect.forkScoped);
@@ -147,8 +151,8 @@ const showModel = Mount.makeStream(
 );
 
 const notes = {
-  TooLarge: "This model is too large to show here. Download it to open it.",
-  Failed: "This file couldn’t be shown. Download it to open it.",
+  TooLarge: "This model is too large to show here.",
+  Failed: "This file couldn’t be shown.",
 };
 
 const tool =
@@ -166,6 +170,8 @@ export const ModelPreview = Html.component({
     fileName: Schema.String,
     kind: LibraryKind,
     size: Schema.Int,
+    place: PreviewPlace,
+    pageScrolls: Schema.Boolean,
     wantsPicture: Schema.Boolean,
   }),
   model: Schema.Struct({
@@ -190,7 +196,10 @@ export const ModelPreview = Html.component({
     moved: { across: 0, up: 0 },
   }),
   update: {
-    Changed: ($, { drawing }) => $.evolve({ drawing }),
+    Changed: ($, { drawing }) =>
+      drawing._tag === "Failed"
+        ? $.evolve({ drawing }).emit(Events.Failed())
+        : $.evolve({ drawing }),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     Turned: ($, { view }) => $.evolve({ view, turns: (turns) => turns + 1 }),
     ChangedArrows: ($, { moving }) => $.evolve({ moving }),
@@ -201,7 +210,7 @@ export const ModelPreview = Html.component({
     Zoomed: ($, { by }) => $.evolve({ zoom: (zoom) => zoom + by }),
   },
   view: (h, { drawing, view, turns, zoom, moving, turned, moved }) => {
-    const { address, format, title, fileName, kind, wantsPicture } = h.props;
+    const { address, format, title, fileName, kind, place, pageScrolls, wantsPicture } = h.props;
     const dimensions = drawing._tag === "Shown" ? drawing.size.map(length).join(" × ") : "";
 
     return h.div.class("relative size-full").children(
@@ -213,7 +222,12 @@ export const ModelPreview = Html.component({
           .children(
             drawing._tag === "Loading"
               ? previewLoading(h)
-              : previewNotice(h, kinds[kind].icon, fileName, notes[drawing._tag]),
+              : previewNotice(
+                  h,
+                  kinds[kind].icon,
+                  fileName,
+                  `${notes[drawing._tag]} ${previewAdvice[place].open}`,
+                ),
           ),
       drawing._tag !== "TooLarge" &&
         h.div
@@ -222,8 +236,22 @@ export const ModelPreview = Html.component({
             role: "img",
             "aria-label": dimensions === "" ? title : `${title}, ${dimensions}`,
           })
-          .class("absolute inset-0 overflow-hidden")
-          .onMount(showModel({ address, format, view, turns, zoom, turned, moved, wantsPicture })),
+          .class(
+            "absolute inset-x-0 top-0 overflow-hidden " + (pageScrolls ? "bottom-14" : "bottom-0"),
+          )
+          .onMount(
+            showModel({
+              address,
+              format,
+              view,
+              turns,
+              zoom,
+              turned,
+              moved,
+              pageScrolls,
+              wantsPicture,
+            }),
+          ),
       drawing._tag === "Shown" && [
         h.p
           .key("size")
@@ -250,27 +278,29 @@ export const ModelPreview = Html.component({
               ),
             ),
             h.div.class("flex gap-0.5").children(
-              h.button
-                .key("moving")
-                .attrs({
-                  type: "button",
-                  "aria-label": "Arrows move the model",
-                  title: "Arrows move the model",
-                  "aria-pressed": moving ? "true" : "false",
-                })
-                .on("click", Message.ChangedArrows({ moving: !moving }))
-                .class(tool + " aria-pressed:bg-accent-soft aria-pressed:text-accent-text")
-                .children(Icon(h, Move)),
-              nudges.map(({ name, icon, ...by }) => {
-                const label = `${moving ? "Move" : "Turn"} ${name}`;
+              !pageScrolls &&
+                h.button
+                  .key("moving")
+                  .attrs({
+                    type: "button",
+                    "aria-label": "Arrows move the model",
+                    title: "Arrows move the model",
+                    "aria-pressed": moving ? "true" : "false",
+                  })
+                  .on("click", Message.ChangedArrows({ moving: !moving }))
+                  .class(tool + " aria-pressed:bg-accent-soft aria-pressed:text-accent-text")
+                  .children(Icon(h, Move)),
+              !pageScrolls &&
+                nudges.map(({ name, icon, ...by }) => {
+                  const label = `${moving ? "Move" : "Turn"} ${name}`;
 
-                return h.button
-                  .key(name)
-                  .attrs({ type: "button", "aria-label": label, title: label })
-                  .on("click", Message.Nudged(by))
-                  .class(tool)
-                  .children(Icon(h, icon));
-              }),
+                  return h.button
+                    .key(name)
+                    .attrs({ type: "button", "aria-label": label, title: label })
+                    .on("click", Message.Nudged(by))
+                    .class(tool)
+                    .children(Icon(h, icon));
+                }),
               h.button
                 .key("out")
                 .attrs({ type: "button", "aria-label": "Zoom out", title: "Zoom out" })

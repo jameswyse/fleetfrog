@@ -1,30 +1,23 @@
 import { Schema } from "effect";
-import { Component, Mount, UiSchema } from "effect/ui";
+import { Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CloudOff, FileX, Maximize, Minimize } from "lucide";
 
-import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
-import { libraryFileAddress, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+import {
+  addressUnder,
+  libraryFolderAddress,
+  LibraryItem,
+} from "@fleetfrog/protocol/library/libraryItem";
 
-import { kinds } from "../libraryTypes.ts";
+import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
-import { MediaPreview } from "./MediaPreview.ts";
 import { previewKind } from "./previewKind.ts";
-import { previewLoading, previewNotice } from "./previewNotice.ts";
-import { TextPreview } from "./TextPreview.ts";
+import { previewNotice } from "./previewNotice.ts";
 
-import type { ItemFile } from "./fileBeside.ts";
-
-const LazyPdfPreview = Component.lazy("PdfPreview", () =>
-  import("./pdf/PdfPreview.ts").then((module) => module.PdfPreview),
-);
-
-const LazyModelPreview = Component.lazy("ModelPreview", () =>
-  import("./model/ModelPreview.ts").then((module) => module.ModelPreview),
-);
+import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
@@ -43,13 +36,11 @@ export const frameSize =
 
 export const frameClass = "flex min-w-0 flex-col overflow-hidden border-line bg-surface ";
 
-const fileName = (path: string) => path.split("/").at(-1) ?? path;
-
 function imageStrip(
   h: Html.H<Message>,
-  images: ReadonlyArray<ItemFile>,
+  images: ReadonlyArray<ShownFile>,
   shown: string,
-  address: (path: string) => string,
+  folder: string,
 ) {
   return h.ul
     .key("images")
@@ -75,7 +66,12 @@ function imageStrip(
               missing
                 ? Icon(h, FileX, "size-5")
                 : h.img
-                    .attrs({ src: address(path), alt: "", loading: "lazy", decoding: "async" })
+                    .attrs({
+                      src: addressUnder(folder, path),
+                      alt: "",
+                      loading: "lazy",
+                      decoding: "async",
+                    })
                     .class("size-full object-cover"),
             ),
         ),
@@ -110,102 +106,10 @@ export const FilePreview = Html.component({
   },
   view: (h, { supported, filled }) => {
     const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
-    const address = (name: string) => libraryFileAddress(item, version, name);
+    const folder = libraryFolderAddress(item, version);
     const file = files.find((other) => other.path === path) ?? files[0];
-    const source = address(file.path);
     const images = files.filter((other) => previewKind(other) === "image");
     const position = images.findIndex((other) => other.path === file.path);
-
-    const shown = () => {
-      if (!available) {
-        return previewNotice(
-          h,
-          CloudOff,
-          "Preview unavailable",
-          "The Library’s files are unavailable. The item’s details are still here.",
-        );
-      }
-
-      if (file.missing) {
-        return previewNotice(
-          h,
-          FileX,
-          "This file is missing",
-          "It was saved, but it’s no longer in the Library’s folder. Restore the folder from a backup, or save the file again.",
-        );
-      }
-
-      const type = previewKind(file);
-
-      const unopened = ({ _tag }: { readonly _tag: string }) =>
-        _tag === "Failure"
-          ? previewNotice(
-              h,
-              kinds[kind].icon,
-              fileName(file.path),
-              "The viewer didn’t load. Reload the page to try again, or download the file.",
-            )
-          : previewLoading(h);
-
-      if (type === "none") {
-        return previewNotice(
-          h,
-          kinds[kind].icon,
-          fileName(file.path),
-          `${formatBytes(file.size)}. There’s no preview for this kind of file. Download it to open it.`,
-        );
-      }
-
-      switch (type) {
-        case "image":
-        case "video":
-          return MediaPreview(h, {
-            key: source,
-            props: {
-              source,
-              format: type,
-              label: images.length > 1 ? `${title}: ${file.path}` : title,
-              fileName: fileName(file.path),
-              kind,
-            },
-          });
-        case "pdf":
-          return LazyPdfPreview(h, {
-            key: source,
-            props: { address: source, fileName: fileName(file.path), kind, wantsPicture },
-            onEmit: { Pictured: ({ image }) => Message.Pictured({ image }) },
-            fallback: unopened,
-          });
-        case "model":
-          return LazyModelPreview(h, {
-            key: source,
-            props: {
-              address: source,
-              format: file.mediaType === "model/3mf" ? "3mf" : "stl",
-              title,
-              fileName: fileName(file.path),
-              kind,
-              size: file.size,
-              wantsPicture,
-            },
-            onEmit: { Pictured: ({ image }) => Message.Pictured({ image }) },
-            fallback: unopened,
-          });
-        case "markdown":
-        case "text":
-          return TextPreview(h, {
-            key: source,
-            props: { item, version, path: file.path, size: file.size, format: type, files },
-            onEmit: { OpenedFile: (opened) => Message.ChoseFile({ path: opened.path }) },
-          });
-
-        default: {
-          const _exhaustive: never = type;
-
-          return _exhaustive;
-        }
-      }
-    };
 
     return h.section
       .attrs({ "aria-label": "Preview", [previewFrame]: "" })
@@ -237,17 +141,39 @@ export const FilePreview = Html.component({
               .onMount(fillScreen().pipe(Mount.map((state) => Message.ChangedScreen(state))))
               .children(Icon(h, filled ? Minimize : Maximize)),
           ),
-        h.div
-          .key("shown")
-          .attrs({ tabindex: "0", role: "region", "aria-label": file.path })
-          .class(
-            "min-h-0 flex-1 overflow-auto overscroll-contain bg-canvas focus-visible:-outline-offset-2",
-          )
-          .children(shown()),
+        available
+          ? FileView(h, {
+              props: {
+                folder,
+                title,
+                kind,
+                file,
+                files,
+                place: "dashboard",
+                pageScrolls: false,
+                wantsPicture,
+              },
+              onEmit: {
+                ChoseFile: ({ path: chosen }) => Message.ChoseFile({ path: chosen }),
+                Pictured: ({ image }) => Message.Pictured({ image }),
+                Failed: () => undefined,
+              },
+            })
+          : h.div
+              .key("unavailable")
+              .class("min-h-0 flex-1 overflow-auto overscroll-contain bg-canvas")
+              .children(
+                previewNotice(
+                  h,
+                  CloudOff,
+                  "Preview unavailable",
+                  "The Library’s files are unavailable. The item’s details are still here.",
+                ),
+              ),
         available &&
           position !== -1 &&
           images.length > 1 &&
-          imageStrip(h, images, file.path, address),
+          imageStrip(h, images, file.path, folder),
       );
   },
 });
