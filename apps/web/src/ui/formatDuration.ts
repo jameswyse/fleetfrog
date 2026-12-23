@@ -33,3 +33,18 @@ export function formatDuration(milliseconds: number): string {
 
   return next === undefined || rest === 0 ? whole : `${whole} ${formats[next[0]].format(rest)}`;
 }
+
+const tenths = new Intl.NumberFormat(undefined, {
+  style: "unit",
+  unit: "second",
+  unitDisplay: "short",
+  maximumFractionDigits: 1,
+});
+
+export function formatShortDuration(milliseconds: number) {
+  if (milliseconds >= 10_000) {
+    return formatDuration(milliseconds);
+  }
+
+  return milliseconds < 100 ? `<${tenths.format(0.1)}` : tenths.format(milliseconds / 1000);
+}

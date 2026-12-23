@@ -23,6 +23,7 @@ export const ClientGrant = Schema.Struct({
   access: Schema.Literals(["read", "edit"]),
   projects: ProjectSelection,
   historyRead: Schema.Boolean,
+  signedIn: Schema.NullOr(Schema.Struct({ through: Schema.String, at: Schema.String })),
 });
 export type ClientGrant = typeof ClientGrant.Type;
 

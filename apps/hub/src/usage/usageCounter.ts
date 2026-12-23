@@ -11,6 +11,7 @@ import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { isDatabaseUnavailable } from "../persistence/watchDatabase.ts";
 import { modelResponses, type ModelResponse } from "./modelResponses.ts";
+import { totalsBy, usageRows } from "./usageTotals.ts";
 
 const decodeStale = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ owner: UserId, session: SessionId })),
@@ -20,11 +21,13 @@ const decodeUsage = Schema.decodeUnknownResult(
   Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Usage) })),
 );
 
-const decodeKeys = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ key: Schema.String })));
+const decodeCopies = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId, key: Schema.String })),
+);
 
 type StaleSession = Effect.Success<ReturnType<typeof decodeStale>>[number];
 
-interface HeldResponse extends ModelResponse {
+export interface HeldResponse extends ModelResponse {
   readonly key: string;
   readonly at: string;
 }
@@ -32,12 +35,15 @@ interface HeldResponse extends ModelResponse {
 const sessionsPerRead = 100;
 export const bucketMillis = 15 * 60 * 1000;
 
-function heldResponses(session: string, responses: readonly ModelResponse[]) {
+export function heldResponses(
+  session: string,
+  { responses, unusable }: ReturnType<typeof modelResponses>,
+) {
   const times = responses.map(({ at }) => readTime(at));
   let latest = times.find((time) => time !== null);
 
   if (latest === undefined) {
-    return [];
+    return { held: [], unusable: [...unusable, ...responses.flatMap(({ reports }) => reports)] };
   }
 
   const held: HeldResponse[] = [];
@@ -52,39 +58,28 @@ function heldResponses(session: string, responses: readonly ModelResponse[]) {
     });
   }
 
-  return held;
+  return { held, unusable };
 }
 
-function bucketTotals(responses: readonly HeldResponse[]) {
-  const buckets = new Map<string, Omit<ModelResponse, "key" | "at"> & { start: string }>();
-
-  for (const response of responses) {
-    const { at, model, speed, promptOver } = response;
-
-    const start = new Date(Math.floor(Date.parse(at) / bucketMillis) * bucketMillis).toISOString();
-
-    const key = JSON.stringify([start, model, speed, promptOver]);
-    const prior = buckets.get(key);
-
-    buckets.set(key, {
-      start,
-      model,
-      speed,
-      promptOver,
-      input: response.input + (prior?.input ?? 0),
-      cacheRead: (response.cacheRead ?? 0) + (prior?.cacheRead ?? 0),
-      cacheWrite: response.cacheWrite + (prior?.cacheWrite ?? 0),
-      cacheWriteHour: response.cacheWriteHour + (prior?.cacheWriteHour ?? 0),
-      output: response.output + (prior?.output ?? 0),
-      reasoning:
-        response.reasoning === null
-          ? (prior?.reasoning ?? null)
-          : response.reasoning + (prior?.reasoning ?? 0),
-    });
-  }
-
-  return [...buckets.values()];
+function bucketStart({ at }: HeldResponse) {
+  return new Date(Math.floor(Date.parse(at) / bucketMillis) * bucketMillis).toISOString();
 }
+
+export const countedElsewhere = Effect.fnUntraced(function* (
+  owner: UserId,
+  sessions: ReadonlyArray<typeof SessionId.Type>,
+  keys?: readonly string[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`select r.session,r.key from history_responses r
+    where r.owner=${owner} and r.session=any(${sessions}::uuid[])
+      ${keys ? sql`and r.key=any(${keys}::text[])` : sql``} and exists (
+        select 1 from history_responses o
+        where o.owner=r.owner and o.key=r.key and (o.at,-o.output,o.session)<(r.at,-r.output,r.session)
+        offset 0
+      )`.pipe(Effect.flatMap(decodeCopies));
+});
 
 const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSession) {
   const sql = yield* SqlClient.SqlClient;
@@ -98,8 +93,7 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   const reports = decodeUsage(rows);
   const events = reports._tag === "Failure" ? [] : reports.success.map(({ details }) => details);
-  const { responses, unusable } = modelResponses(events);
-  const held = heldResponses(session, responses);
+  const { held, unusable } = heldResponses(session, modelResponses(events));
   const holdings = JSON.stringify(held.map(({ key, at, output }) => ({ key, at, output })));
 
   yield* sql`with current as (
@@ -133,28 +127,21 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
     return reports.failure;
   }
 
-  const elsewhere = yield* sql`select r.key from history_responses r
-    where r.owner=${owner} and r.session=${session} and exists (
-      select 1 from history_responses o
-      where o.owner=r.owner and o.key=r.key and (o.at,-o.output,o.session)<(r.at,-r.output,r.session)
-      offset 0
-    )`.pipe(Effect.flatMap(decodeKeys));
+  const elsewhere = yield* countedElsewhere(owner, [session]);
 
   const copies = new Set(elsewhere.map(({ key }) => key));
-  const buckets = bucketTotals(held.filter(({ key }) => !copies.has(key)));
+
+  const buckets = totalsBy(
+    held.filter(({ key }) => !copies.has(key)),
+    bucketStart,
+  );
 
   yield* sql`insert into history_usage
       (owner,session,start,model,speed,prompt_over,
         input,cache_read,cache_write,cache_write_hour,output,reasoning)
-    select ${owner},${session}::uuid,start,model,speed,"promptOver",
-      input,"cacheRead","cacheWrite","cacheWriteHour",output,reasoning
-    from jsonb_to_recordset(${JSON.stringify(buckets)}::jsonb) as b(
-      start timestamptz,model text,speed text,"promptOver" integer,
-      input bigint,"cacheRead" bigint,"cacheWrite" bigint,"cacheWriteHour" bigint,
-      output bigint,reasoning bigint
-    )`;
+    select ${owner},${session}::uuid,b.* from (${usageRows(sql, buckets, sql`timestamptz`)}) b`;
 
-  yield* sql`update history_sessions set counted_chain=chain,usage_unresolved=${unusable > 0 || held.length < responses.length}
+  yield* sql`update history_sessions set counted_chain=chain,usage_unresolved=${unusable.length > 0}
     where owner=${owner} and session=${session}`;
 
   return null;

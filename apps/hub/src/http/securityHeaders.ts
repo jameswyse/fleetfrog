@@ -3,9 +3,7 @@ import { createHash } from "node:crypto";
 import { Effect, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { requestHost } from "./serveSocket.ts";
-
-const hostPattern = /^[\w.:[\]-]+$/u;
+import { hostPattern, requestHost } from "./serveSocket.ts";
 
 export function inlineScriptHashes(html: string): ReadonlyArray<string> {
   return [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/giu)].flatMap(

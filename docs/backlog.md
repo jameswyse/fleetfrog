@@ -56,7 +56,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Agents and MCP
 
-- **MCP clients that need OAuth.** The hub's MCP address accepts only a FleetFrog token sent as a bearer token. In December 2026, ChatGPT's custom connectors list OAuth, no authentication or a mix of both, so they can't connect. claude.ai's connectors have a beta setting for request headers, which hasn't been tried with the hub. Both would also need the hub to be reachable from the internet. Executor or another gateway can send the token for them.
+- **Client ID metadata documents.** MCP clients introduce themselves to the hub through dynamic client registration, which the 2026-07-28 MCP specification deprecates in favour of these documents. Supporting them means the hub fetches an address that a stranger supplied, so it needs limits on where the hub can connect. Every client checked in December 2026 still supports registration.
+- **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
+- **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
+- **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.
 
 ## Archive and trash
 
@@ -89,6 +92,8 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Sessions
 
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
+- **The timeline for clients.** Let the CLI and MCP tools read a prompt's steps with their times and costs, so an agent can find what was slow or expensive in a session.
+- **Long waits in a timeline.** A prompt with an hour-long command, or a subagent that outlives it, leaves every other bar too thin to compare. Shorten long stretches where only one step runs, or let someone zoom in on part of the prompt.
 - **OpenTelemetry.** Claude Code and Codex can export retries, approval waits and time to first response, but only after a settings change on each machine. Rely on the files agents already write, and accept telemetry only from people who already run it.
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.

@@ -7,7 +7,9 @@ import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
+import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
 import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
+import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
@@ -70,6 +72,7 @@ export type MachineTab = typeof MachineTab.Type;
 
 export const AppRoute = Route.union({
   Login: Route.make("/login", { search: { redirect: Schema.optionalKey(Schema.String), failure } }),
+  ClientSignIn: Route.make(authorizePath, { search: ClientSignIn.fields }),
   Home: Route.make("/"),
   Repositories: Route.make("/repos", {
     search: {
@@ -110,6 +113,9 @@ export const AppRoute = Route.union({
     search: {
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
+      view: Schema.optionalKey(Schema.Literal("timeline")),
+      step: Schema.optionalKey(StepName),
+      subagent: Schema.optionalKey(SessionId),
     },
   }),
   Library: Route.make("/library", {
@@ -198,6 +204,7 @@ export const titles = {
   Pair: "Add a machine",
 
   Login: "Sign in",
+  ClientSignIn: "Connect a client",
   History: "Sessions",
   Sessions: "Sessions",
   Session: "Session",

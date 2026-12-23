@@ -3,7 +3,7 @@
   <img alt="FleetFrog" src="docs/images/logo-light.svg" width="304" height="64">
 </picture>
 
-FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code, DeepSeek Harness and Grok Build sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
+FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code and DeepSeek Harness sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
 FleetFrog v1 runs on a private Linux host. The hub, dashboard and agents use the same release. Start with a new database and pair each machine afresh.
 
@@ -29,7 +29,9 @@ A project brings together its repositories, links and sessions, whichever machin
 
 ### Sessions
 
-Browse and search Codex, Claude Code, DeepSeek Harness and Grok Build sessions from all your machines, then read the conversation with its tool calls. FleetFrog collects Grok Build sessions saved under `~/.cursor/projects`, including sessions started through T3 Code, and doesn't collect standalone terminal sessions under `~/.grok/sessions`. It keeps prompts, tool inputs and final answers it can verify against the run index. Text between steps can include private reasoning, so FleetFrog skips it. You can also let your agents read sessions from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+Browse and search Codex, Claude Code, DeepSeek Harness and Grok Build sessions from all your machines. Read the conversation with its tool calls or switch to a timeline to see the time and cost of each prompt where available. You can also let your agents read sessions from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+
+FleetFrog collects Grok Build sessions saved under `~/.cursor/projects`, including those started through T3 Code. It skips standalone terminal sessions under `~/.grok/sessions`. It keeps prompts, tool inputs and final answers it can verify against the run index. Text between steps can include private reasoning, so FleetFrog skips it. Grok Build reports usage for the session as a whole.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">
@@ -78,7 +80,7 @@ People without a picture get their Gravatar, which each viewer's browser fetches
 
 ## Use projects and sessions from a terminal or an MCP client
 
-[Connect an MCP client to the hub](docs/mcp.md) with its address and a token from **Settings › Clients**. Agents can then find earlier sessions and link to the message that answers a question.
+[Connect an MCP client to the hub](docs/mcp.md) by giving it the hub's MCP address, then allow it when FleetFrog asks. Agents can then find earlier sessions and link to the message that answers a question.
 
 For a terminal, or a client that starts a local MCP server, [install fleetfrog-cli](docs/cli.md) from the same release as the hub. It requires Node 26. Run `fleetfrog-cli list` or configure the client to start `fleetfrog-cli mcp`.
 

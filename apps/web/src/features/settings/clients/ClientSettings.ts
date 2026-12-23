@@ -34,6 +34,7 @@ export class ClientProjects extends Query.Service<ClientProjects>()("Clients/pro
 
 export class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
   ...options,
+  staleTime: 0,
   args,
   success: Schema.Array(ClientGrant),
 }) {
@@ -96,8 +97,8 @@ export const ClientSettings = Html.component({
       const { origin } = window.location;
       const { projects, grants } = h.queries;
       const data = settled(projects);
-      const clients = settled(grants);
-      const loading = !denied && (projects.waiting || grants.waiting);
+      const clients = AsyncResult.isSuccess(grants) ? grants.value : null;
+      const loading = !denied && (projects.waiting || (grants.waiting && !clients));
 
       const retry = (message: string) =>
         h.div

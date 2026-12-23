@@ -11,6 +11,8 @@ import type { HttpServerRequest } from "effect/http";
 
 import type { TailscaleIdentity } from "@fleetfrog/protocol/dashboard/auth";
 
+export const hostPattern = /^[\w.:[\]-]+$/u;
+
 const serveConnections = new WeakSet<Socket>();
 
 export class ServeSocketError extends Schema.TaggedError<
