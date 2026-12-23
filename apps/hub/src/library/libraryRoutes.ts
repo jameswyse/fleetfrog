@@ -17,8 +17,9 @@ import {
 import { authenticate } from "../client/clientAuthenticationLive.ts";
 import { byteRange } from "../http/byteRange.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { requireLibrary } from "./installedLibrary.ts";
-import { libraryReader, transaction } from "./libraryAccess.ts";
+import { libraryReader } from "./libraryAccess.ts";
 import { downloadRoute, openDownload } from "./libraryDownloads.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { receiveFile } from "./saveToLibrary.ts";
@@ -42,11 +43,6 @@ const anyPageCanRead = {
 };
 
 const privately = "private, no-cache, no-transform";
-
-const databaseUnavailable = HttpServerResponse.text(
-  "The hub couldn't access its data. Try again.",
-  { status: 503 },
-);
 
 const notFound = HttpServerResponse.text("No such file.", { status: 404 });
 
@@ -227,7 +223,6 @@ const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServe
         Effect.succeed(
           HttpServerResponse.text("The Library's files aren't available.", { status: 503 }),
         ),
-      StorageUnavailable: () => Effect.succeed(databaseUnavailable),
     }),
     httpStorage,
     Effect.map(HttpServerResponse.setHeaders(safeHeaders)),
@@ -286,7 +281,6 @@ export const LibraryRoutes = Layer.mergeAll(
     "PUT",
     `${libraryUploadsPath}/:token/*`,
     receiveUpload.pipe(
-      Effect.catchTag("StorageUnavailable", () => Effect.succeed(databaseUnavailable)),
       httpStorage,
       Effect.map(HttpServerResponse.setHeader("cache-control", "no-store")),
     ),

@@ -11,8 +11,9 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { hasImageSignature } from "../images/isSupportedImage.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { requireLibrary } from "./installedLibrary.ts";
-import { libraryReader, openItems, transaction, type LibraryReader } from "./libraryAccess.ts";
+import { libraryReader, openItems, type LibraryReader } from "./libraryAccess.ts";
 import { LibraryStorage, type FileRange } from "./libraryStorage.ts";
 import { readableText } from "./saveContents.ts";
 
