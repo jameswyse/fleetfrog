@@ -16,13 +16,19 @@ import {
   describeAvailableResets,
   describeBalance,
   describeReset,
+  describeSpending,
   describeWindow,
   tellApart,
 } from "./limitsView.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { agentName, groupName, wholeNumber } from "./usageLabels.ts";
 
-import type { LimitCredits, LimitReset, LimitWindow } from "@fleetfrog/protocol/domain/limits";
+import type {
+  LimitCredits,
+  LimitReset,
+  LimitSpending,
+  LimitWindow,
+} from "@fleetfrog/protocol/domain/limits";
 
 const nearlyUsed = 90;
 
@@ -68,6 +74,14 @@ function CreditsFact<M>(h: Html.H<M>, credits: LimitCredits) {
       FactHeading(h, "Credits", describeBalance(credits)),
       credits.paying && h.p.class("text-[0.8125rem]").children("Paying, included use ran out"),
     );
+}
+
+function SpendingFact<M>(h: Html.H<M>, spending: LimitSpending) {
+  const { spent, note } = describeSpending(spending);
+
+  return h.li
+    .class("min-w-0")
+    .children(FactHeading(h, "Spent", spent), h.p.class(factNote).children(note));
 }
 
 function ResetsFact<M>(h: Html.H<M>, resets: readonly LimitReset[], now: number) {
@@ -127,7 +141,7 @@ export const LimitsStrip = Html.component({
         .children(
           h.ul.class("divide-y divide-line").children(
             limits.map((account) => {
-              const { tool, plan, windows, readAt, homes } = account;
+              const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
               const [{ machine, home }] = homes;
 
               const place = tellApart(account, limits, (id) => groupName("machine", id, names));
@@ -171,6 +185,7 @@ export const LimitsStrip = Html.component({
                         WindowFact(h, window, now.value).key(String(index)),
                       ),
                       credits && CreditsFact(h, credits).key("credits"),
+                      payAsYouGo && SpendingFact(h, payAsYouGo).key("spending"),
                       resets.length > 0 && ResetsFact(h, resets, now.value).key("resets"),
                     ),
                 );

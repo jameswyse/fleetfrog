@@ -48,6 +48,9 @@ export const VisitorSignedIn = Layer.effect(DashboardSessions)(
       optionalViewer: Effect.fnUntraced(function* () {
         return yield* Effect.succeedSome(visitor);
       }),
+      connect: Effect.fnUntraced(function* (_visitor, socket) {
+        yield* sessions.connect({ _tag: "Anyone" }, socket);
+      }),
     };
   }),
 );

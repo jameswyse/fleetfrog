@@ -36,6 +36,10 @@ export function planName(tool: typeof LimitTool.Type, plan: string | null) {
     return null;
   }
 
+  if (tool === "grok-build") {
+    return plan;
+  }
+
   if (tool === "claude-code") {
     return readable(plan.replace(/^Claude /, ""));
   }

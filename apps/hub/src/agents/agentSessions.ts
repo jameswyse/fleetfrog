@@ -21,6 +21,7 @@ import {
   heartbeatTimeoutSeconds,
 } from "@fleetfrog/protocol/agent/rpcs";
 import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
+import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -55,6 +56,7 @@ function sendConfiguration(session: Session, configuration: Configuration) {
   const next = {
     ...configuration,
     collectSessions: configuration.collectSessions.filter((tool) => supported.includes(tool)),
+    limitTools: configuration.limitTools.filter((tool) => supported.includes(tool)),
   };
 
   if (session.configuration !== null && sameConfiguration(session.configuration, next)) {
@@ -118,6 +120,7 @@ export class AgentSessions extends Context.Service<
           collectSessions: machine.sessionCollection.flatMap(({ tool, enabled }) =>
             enabled ? [tool] : [],
           ),
+          limitTools: LimitTool.literals,
         });
       });
 

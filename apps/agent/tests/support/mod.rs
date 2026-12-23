@@ -55,6 +55,7 @@ pub struct State {
     pub requests: Vec<String>,
     pub reports: Vec<Value>,
     pub limits: Option<Value>,
+    pub limits_answers: VecDeque<Answer>,
     pub counts: Value,
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
@@ -159,7 +160,9 @@ impl State {
             }
             "ReportLimits" => {
                 self.limits = Some(payload.clone());
-                Answer::Reply(Value::Null)
+                self.limits_answers
+                    .pop_front()
+                    .unwrap_or(Answer::Reply(Value::Null))
             }
             "ReportSessions" => {
                 self.counts = payload["counts"].clone();
@@ -253,7 +256,8 @@ impl World {
             "discoveryRoots": [self.path("Projects")],
             "schedule": {"statusSeconds": 600, "discoverySeconds": 600, "githubSeconds": 600},
             "archiveFolder": null,
-            "collectSessions": tools
+            "collectSessions": tools,
+            "limitTools": ["codex", "claude-code", "grok-build"]
         });
         self.configure();
     }
@@ -351,8 +355,14 @@ impl World {
 case "$(pwd)" in */Documents/*) exec sleep 40 ;; esac
 PATH="${PATH#*:}" exec git "$@"
 "#;
-        self.write("bin/git", script, 0);
-        fs::set_permissions(self.path("bin/git"), fs::Permissions::from_mode(0o700)).unwrap();
+        self.program("git", script);
+    }
+
+    pub fn program(&self, name: &str, script: &str) {
+        let path = format!("bin/{name}");
+
+        self.write(&path, script, 0);
+        fs::set_permissions(self.path(&path), fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     pub fn repository(&self, folder: &str, remote: Option<&str>) {
