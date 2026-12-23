@@ -6,8 +6,8 @@ export function testHubConfig(overrides: Partial<HubConfig["Service"]> = {}) {
   return Layer.succeed(HubConfig)({
     dataDirectory: "unused",
     libraryDirectory: "unused",
-    host: null,
-    dashboardPort: 7420,
+    host: "127.0.0.1",
+    dashboardPort: 0,
     agentPort: 7421,
     agentTls: "self-signed",
     agentUrl: null,

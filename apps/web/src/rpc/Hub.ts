@@ -15,6 +15,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { RpcClientError } from "effect/rpc";
 import { Query } from "effect/ui";
 
 import { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
@@ -42,7 +43,7 @@ const feedFailure = (error: DashboardError, retrying: boolean) =>
 const Snapshot = Schema.Struct({ fleet: Fleet, receivedAt: Schema.DateTimeUtc });
 
 export const HubState = Schema.Struct({
-  status: Schema.Literals(["Connecting", "Live", "Reconnecting", "Outdated"]),
+  status: Schema.Literals(["Connecting", "Live", "Restarting", "Reconnecting", "Outdated"]),
   snapshot: Schema.NullOr(Snapshot),
 });
 export type HubState = typeof HubState.Type;
@@ -149,6 +150,32 @@ export function makeHubClient(
   return { request, write, watch };
 }
 
+const goingAway = 1001;
+
+function hubShutDown(cause: Cause.Cause<unknown>) {
+  const error = Cause.findError(cause);
+
+  return (
+    Result.isSuccess(error) &&
+    error.success instanceof RpcClientError.RpcClientError &&
+    error.success.reason._tag === "SocketCloseError" &&
+    error.success.reason.code === goingAway
+  );
+}
+
+export function statusAfterDisconnect(
+  exit: Exit.Exit<unknown, unknown>,
+  previous: HubState["status"],
+): HubState["status"] {
+  if (Exit.isFailure(exit) && isSchemaMismatch(exit.cause)) {
+    return "Outdated";
+  }
+
+  return previous === "Restarting" || (Exit.isFailure(exit) && hubShutDown(exit.cause))
+    ? "Restarting"
+    : "Reconnecting";
+}
+
 const makeHub = Effect.gen(function* () {
   const session = yield* SessionService;
   const state = yield* SubscriptionRef.make(initial);
@@ -156,7 +183,7 @@ const makeHub = Effect.gen(function* () {
   const client = yield* SubscriptionRef.make<DashboardClient | null>(null);
 
   const connect = Effect.gen(function* () {
-    const { connected, opened, dropped } = yield* dashboardSocket;
+    const { connected, opened } = yield* dashboardSocket;
     yield* Deferred.await(opened).pipe(
       Effect.andThen(SubscriptionRef.set(client, connected)),
       Effect.forkScoped,
@@ -179,18 +206,19 @@ const makeHub = Effect.gen(function* () {
       connected
         .WatchRuns()
         .pipe(Stream.runForEach((snapshot) => SubscriptionRef.set(runs, snapshot))),
-      Deferred.await(dropped),
     ]);
   }).pipe(
     Effect.scoped,
-    Effect.onExit((exit) => {
-      const status: HubState["status"] =
-        Exit.isFailure(exit) && isSchemaMismatch(exit.cause) ? "Outdated" : "Reconnecting";
-
-      return SubscriptionRef.set(client, null).pipe(
-        Effect.andThen(SubscriptionRef.update(state, (s) => ({ ...s, status }))),
-      );
-    }),
+    Effect.onExit((exit) =>
+      SubscriptionRef.set(client, null).pipe(
+        Effect.andThen(
+          SubscriptionRef.update(state, (s) => ({
+            ...s,
+            status: statusAfterDisconnect(exit, s.status),
+          })),
+        ),
+      ),
+    ),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.logWarning("Hub connection lost"),
     ),

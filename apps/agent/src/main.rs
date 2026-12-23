@@ -13,6 +13,8 @@ mod hub;
 mod inspect;
 mod instance;
 mod limits;
+#[cfg(test)]
+mod local_files_tests;
 mod log;
 mod machine;
 mod output;
