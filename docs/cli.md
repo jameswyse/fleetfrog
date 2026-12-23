@@ -51,6 +51,12 @@ fleetfrog-cli history-sessions --project "$project"
 fleetfrog-cli --help
 ```
 
+`guide` prints how an agent should use FleetFrog: what to read before it starts on a project, and what to record or save when it finishes. [Tell your agents when to use it](mcp.md#tell-your-agents-when-to-use-it) has instructions to paste into their settings.
+
+```bash
+fleetfrog-cli guide
+```
+
 Inside a checkout, `locate` finds its project from the Git remote. It also takes an absolute folder path as `--path`, or a Jira issue as `--jira`.
 
 ```bash

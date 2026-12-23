@@ -50,6 +50,14 @@ Any client works if it supports Streamable HTTP and OAuth with dynamic client re
 
 The hub refuses any MCP request with an `Origin` header, so a web page can't connect even with a valid token.
 
+## Tell your agents when to use it
+
+An agent can connect to FleetFrog and still forget to look there. **Settings › Clients** has a short set of **Agent instructions** that tell it when to. Choose **Copy instructions**, paste them into your own global instructions, and delete any lines you don't want. Claude Code reads `~/.claude/CLAUDE.md` and Codex reads `~/.codex/AGENTS.md`.
+
+Keep them out of a project's repository, because other people who work on it may not have FleetFrog. FleetFrog never writes them anywhere itself.
+
+The instructions tell the agent to call `guide`, which explains how to pick up a project and what to record or save at the end. The text comes from the hub, so it always matches the version you run, and every client can read it.
+
 ## Use a token instead
 
 Use a token for a client that can't sign in, or to limit a client to selected projects. Follow [Connect a reader](cli.md#connect-a-reader), and use a separate token for each client. To let the agent search earlier work, choose **Edit access** and select **Allow reading sessions**.

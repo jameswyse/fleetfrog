@@ -9,6 +9,7 @@ import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { action } from "./accessStyles.ts";
+import { AgentInstructions } from "./AgentInstructions.ts";
 import { clientAccess } from "./clientAccess.ts";
 import { ClientEditor, ClientTask } from "./ClientEditor.ts";
 
@@ -155,6 +156,7 @@ export const ClientSettings = Html.component({
               AsyncResult.isFailure(projects) &&
               retry("Couldn’t load project names. You can still manage access."),
             content(),
+            !denied && !client && AgentInstructions(h, { key: "instructions" }),
           ),
         ],
       });

@@ -584,6 +584,37 @@ test(
 );
 
 test(
+  "a client that can only read one project can read the guide, and every tool the guide names exists",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, grant, project } = yield* setup;
+
+      const limited = yield* grant(owner, {
+        _tag: "IssueReader",
+        id: randomUUID(),
+        label: "One project",
+        projects: [project],
+      });
+
+      const { call, tools } = yield* connect(limited.env);
+      const { content, structuredContent } = yield* call("guide");
+      const [guide] = content;
+      assert(guide?.type === "text");
+      assert.match(guide.text, /^# FleetFrog\n\n/);
+      assert.equal(structuredContent, undefined);
+
+      const offered = new Set(tools.map(({ name }) => name));
+      const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);
+
+      assert.deepEqual(
+        named.filter((name) => name && !offered.has(name)),
+        ["fleetfrog-cli", "confirmed"],
+      );
+    }),
+  ),
+);
+
+test(
   "MCP pages through more matches than an answer holds",
   liveEffect(() =>
     Effect.gen(function* () {

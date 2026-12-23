@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Effect, Record, Schema, SchemaAST, String } from "effect";
+import { Console, Effect, Predicate, Record, Schema, SchemaAST, String } from "effect";
 import { CliError, Command, Flag } from "effect/cli";
 
 import { clientFailure, internalError } from "@fleetfrog/client-tools/clientFailure";
@@ -79,7 +79,7 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         hubConnection,
       );
 
-      yield* Console.log(JSON.stringify(result, null, 2));
+      yield* Console.log(Predicate.isString(result) ? result : JSON.stringify(result, null, 2));
     }),
   ).pipe(Command.withDescription(description + (help.get(name) ?? "")));
 });

@@ -13,8 +13,12 @@ const shortenId = (_key: string, value: Schema.Json) =>
     ? { type: "string", format: "uuid" }
     : value;
 
-export const inputJsonSchema = (schema: Schema.Top) => ({
-  ...rewrite(schema, shortenId),
+export const inputJsonSchema = (
+  schema: Schema.Top & { readonly fields: Schema.Struct.Fields },
+) => ({
+  ...(Object.keys(schema.fields).length === 0
+    ? { type: "object" as const }
+    : rewrite(schema, shortenId)),
   additionalProperties: false,
 });
 
