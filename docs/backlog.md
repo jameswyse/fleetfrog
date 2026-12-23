@@ -105,6 +105,8 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Copies of one conversation.** Forking or resuming can leave several sessions that share a thread and most of their messages. Show them as one row. This could also settle some of the starters FleetFrog leaves unknown because more than one copy fits.
 - **Steps inside a prompt for agents.** `history-timeline` stops at each prompt, while a session's Timeline also shows the calls inside one. Let an agent ask for one prompt's steps, with their names, durations and usage, if finding the costly prompt isn't enough to explain it.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
+- **Claude's limit resets.** Usage shows the limit resets available on a Codex account, but not those on a Claude account. Claude Code 2.1.356 leaves them out of its `get_usage` reply and of `/usage`, and Agent SDK 0.3.356 has no type for them. Add them once either reports how many are available and when each expires. FleetFrog shouldn't ask Anthropic's servers itself, because the agent never uses a program's sign-in.
+- **Claude's usage credits.** Claude accounts can pay for extra use with money, up to a monthly cap, and `get_usage` reports the spend. Show it beside the limits, as Codex credits are, for accounts that turned it on.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 - **Cost by repository in Usage.** Usage breaks cost down by project, model, agent, machine and day. Add repositories, so someone can see what each one cost, including work outside a project.
 
