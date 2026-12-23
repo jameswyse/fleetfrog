@@ -134,6 +134,10 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 - **npm packages.** The agent through npm, as a wrapper package with one package per platform, and `@fleetfrog/protocol` built to JavaScript for other clients. The service must not run a binary from inside a Node.js installation, because nvm and similar tools remove it when Node.js changes.
 
+## Checks
+
+- **Reuse the Rust build between runs.** `Swatinem/rust-cache` saves an empty cache, so each job that builds the agent compiles every crate again. pnpm keeps the crates in `apps/agent/.pnpm`, inside the Cargo workspace, and the action leaves out anything it finds there. Try `cache-workspace-crates: "true"`. A pull request can only read caches saved by its own branch, its base branch or the default branch, so this helps most once CI runs on the branch that pull requests target.
+
 ## Demo mode
 
 - **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode signs every visitor in as the same admin, who can change settings, users and sign-in, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
