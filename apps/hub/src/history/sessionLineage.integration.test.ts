@@ -462,6 +462,11 @@ test(
           `text(await tools.exec_command({ cmd: "rg '${list}' logs" }))`,
           listed("quoted"),
         ],
+        [
+          "template",
+          `${update('{ title: "Plan" }')}text(\`\${${update('{ threadId: "template", title: "Else" }').slice(0, -1)}}\`)`,
+          updated("template"),
+        ],
         ["comment", `// Don't call ${list}\ntext(read("log"))`, listed("comment")],
       ] as const;
 

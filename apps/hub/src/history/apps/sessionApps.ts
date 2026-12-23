@@ -45,6 +45,8 @@ export const scriptedAppCall = `(${offeredTools.map(({ scriptedName }) => script
 const stringOrComment =
   /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?|\/\/.*|\/\*(?:[^]*?\*\/|[^]*)/g;
 
+const runsCode = /^`[^]*\$\{/;
+
 interface RecordedCall {
   readonly name: string;
   readonly input: string;
@@ -62,7 +64,10 @@ function callsOf({ name, input, result }: RecordedCall, offered: (typeof offered
     return [];
   }
 
-  const code = input.replace(stringOrComment, (text) => " ".repeat(text.length));
+  const code = input.replace(stringOrComment, (text) =>
+    runsCode.test(text) ? text : " ".repeat(text.length),
+  );
+
   const calls = Array.from(code.matchAll(scripted));
   const answer = calls.length === 1 ? result.replaceAll('\\"', '"') : "";
 
