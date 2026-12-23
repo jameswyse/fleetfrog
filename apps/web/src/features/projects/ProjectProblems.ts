@@ -196,16 +196,16 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
     .attrs({ tabindex: "-1", "aria-current": chosen ? "true" : undefined })
     .class(
       chosenRow +
-        " grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-5 min-[72rem]:grid-cols-[5rem_minmax(0,1fr)_auto]",
+        " grid grid-cols-[minmax(0,1fr)] gap-x-4 px-4 py-3 wrap-anywhere @lg:grid-cols-[5rem_minmax(0,1fr)] @lg:px-5 @4xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
     )
     .children(
-      h.span.class("text-ink-muted tabular-nums max-sm:mb-1").children(plural(reports, "report")),
+      h.span.class("text-ink-muted tabular-nums @max-lg:mb-1").children(plural(reports, "report")),
       h.p
         .attr("dir", "auto")
         .class("max-w-[95ch] font-semibold")
         .children(withInlineCode(h, title)),
       h.div
-        .class("sm:col-start-2 min-[72rem]:col-end-4")
+        .class("@lg:col-start-2 @4xl:col-end-4")
         .children(
           h.p
             .attr("dir", "auto")
@@ -227,7 +227,7 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
         ),
       h.div
         .class(
-          "flex min-h-9 flex-wrap items-center justify-end gap-2 max-sm:-me-2.5 max-sm:gap-1.5 max-[24rem]:me-0 max-[24rem]:justify-start max-[72rem]:mt-1 sm:col-start-2 min-[72rem]:col-start-3 min-[72rem]:row-start-1 min-[72rem]:-my-2 min-[72rem]:self-start",
+          "flex min-h-9 flex-wrap items-center justify-end gap-2 @max-4xl:mt-1 @max-lg:-me-2.5 @max-lg:gap-1.5 @max-[22rem]:me-0 @max-[22rem]:justify-start @lg:col-start-2 @4xl:col-start-3 @4xl:row-start-1 @4xl:-my-2 @4xl:self-start",
         )
         .children(
           problemActions(h, problem, state),
@@ -371,13 +371,13 @@ export const ProjectProblems = Html.component({
 
       return h.section
         .attr("aria-busy", loading ? "true" : "false")
-        .class("space-y-2 text-sm [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20")
+        .class("@container space-y-2 text-sm [&_button]:scroll-mt-20")
         .children(
           h.div.class("flex min-h-9 items-center justify-between gap-2").children(
             h.h3
               .ref(heading)
               .attr("tabindex", "-1")
-              .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
+              .class("scroll-mt-20 font-semibold")
               .children("Problems"),
             h.div.class("flex items-center gap-1").children(
               (closed.length > 0 || listed.some(({ status }) => status !== "open")) &&
