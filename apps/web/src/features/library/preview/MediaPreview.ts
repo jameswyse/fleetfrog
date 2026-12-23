@@ -9,6 +9,8 @@ import { kinds } from "../libraryTypes.ts";
 import { previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 
+const firstFrame = "#t=0.001";
+
 const Message = UiSchema.TaggedEnum({ Loaded: {}, Failed: {} });
 const Events = UiSchema.TaggedEnum({ Failed: {} });
 
@@ -54,7 +56,7 @@ export const MediaPreview = Html.component({
         )
       : h.video
           .attrs({
-            src: source,
+            src: source + firstFrame,
             controls: "",
             playsinline: "",
             preload: "metadata",

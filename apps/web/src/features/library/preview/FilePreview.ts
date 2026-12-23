@@ -18,13 +18,15 @@ import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
 
+import type { View } from "effect/ui";
+
 import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
   ChoseFile: { path: Schema.String },
   Retried: {},
-  ChangedScreen: { supported: Schema.Boolean, filled: Schema.Boolean },
+  ChangedScreen: { filled: Schema.Boolean },
 });
 type Message = typeof Message.Type;
 
@@ -33,10 +35,18 @@ const Events = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
 });
 
-export const frameSize =
-  "rounded-xl border h-[60dvh] min-h-80 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]";
+const frameClass = "flex size-full flex-col overflow-hidden border-line bg-surface text-ink ";
+const insetClass = "rounded-xl border";
 
-export const frameClass = "flex min-w-0 flex-col overflow-hidden border-line bg-surface ";
+function previewSpace<M, R>(h: Html.H<M>, preview: View.Content<M, R>) {
+  return h.div
+    .class("h-[60dvh] min-h-80 min-w-0 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]")
+    .children(preview);
+}
+
+export function loadingFrame<M>(h: Html.H<M>, mark: View.Content<M>) {
+  return previewSpace(h, h.div.class(frameClass + insetClass).children(mark));
+}
 
 function imageStrip(
   h: Html.H<Message>,
@@ -93,30 +103,27 @@ export const FilePreview = Html.component({
     available: Schema.Boolean,
     wantsPicture: Schema.Boolean,
   }),
-  model: Schema.Struct({
-    supported: Schema.Boolean,
-    filled: Schema.Boolean,
-  }),
+  model: Schema.Struct({ filled: Schema.Boolean }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ supported: false, filled: false }),
+  init: () => ({ filled: false }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     Retried: ($) => $.run(refreshItem.make({})),
-    ChangedScreen: ($, { supported, filled }) => $.evolve({ supported, filled }),
+    ChangedScreen: ($, { filled }) => $.evolve({ filled }),
   },
-  view: (h, { supported, filled }) => {
+  view: (h, { filled }) => {
     const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
     const folder = libraryFolderAddress(item, version);
     const file = files.find((other) => other.path === path) ?? files[0];
     const images = files.filter((other) => previewKind(other) === "image");
     const position = images.findIndex((other) => other.path === file.path);
 
-    return h.section
+    const frame = h.section
       .attrs({ "aria-label": "Preview", [previewFrame]: "" })
-      .class(frameClass + (filled ? "size-full" : frameSize))
+      .class(frameClass + (filled ? "touch-none" : insetClass))
       .children(
         h.div
           .key("bar")
@@ -138,10 +145,11 @@ export const FilePreview = Html.component({
                 title: filled ? "Leave full screen" : "Fill the screen",
               })
               .class(
-                "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink " +
-                  (supported ? "" : "invisible"),
+                "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-10",
               )
-              .onMount(fillScreen().pipe(Mount.map((state) => Message.ChangedScreen(state))))
+              .onMount(
+                fillScreen().pipe(Mount.map((fills) => Message.ChangedScreen({ filled: fills }))),
+              )
               .children(Icon(h, filled ? Minimize : Maximize)),
           ),
         available
@@ -180,5 +188,7 @@ export const FilePreview = Html.component({
           images.length > 1 &&
           imageStrip(h, images, file.path, folder),
       );
+
+    return previewSpace(h, frame);
   },
 });

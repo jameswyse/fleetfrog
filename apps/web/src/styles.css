@@ -303,7 +303,7 @@
 
 .appears-late,
 .page-loader > p,
-:fullscreen [data-loading="pane"]::after {
+:is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"]::after {
   animation:
     appear 300ms ease-out var(--loading-delay) both,
     reveal 1ms linear var(--loading-delay) both;
@@ -382,13 +382,13 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
-:fullscreen [data-loading="pane"] {
+:is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"] {
   display: grid;
   place-content: center;
   color: var(--ink-muted);
 }
 
-:fullscreen [data-loading="pane"]::after {
+:is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"]::after {
   content: "Loading…";
 }
 
@@ -439,6 +439,14 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 
 #root:has([data-repository-open="fullscreen"]) {
   visibility: hidden;
+}
+
+#root:has([data-preview-frame]:popover-open) {
+  visibility: hidden;
+}
+
+[data-preview-frame]:popover-open {
+  visibility: visible;
 }
 
 [data-repository-open="fullscreen"] > aside,
