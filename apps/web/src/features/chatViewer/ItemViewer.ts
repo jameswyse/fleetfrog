@@ -135,7 +135,10 @@ export const ItemViewer = Html.component({
       $.model.reopened
         ? $.evolve({ state: State.Troubled({ trouble: Trouble.Unshown() }) })
         : $.evolve({ reopened: true, state: State.Opening() }).run(openFiles($.props)),
-    ChoseFile: ($, { path }) => $.evolve({ path, reopened: false, state: State.Showing() }),
+    ChoseFile: ($, { path }) =>
+      $.model.state._tag === "Opening"
+        ? $.evolve({ path, reopened: false })
+        : $.evolve({ path, reopened: false, state: State.Showing() }),
     Retried: ($) =>
       $.model.files === null
         ? $.evolve({ state: State.Opening() }).run(openFiles($.props))

@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Ref, Stream } from "effect";
+import { Effect, Latch, Layer, Queue, Ref, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -50,11 +50,13 @@ const openChat = Effect.fnUntraced(function* ({
 }) {
   const updates = yield* Queue.unbounded<HostUpdate>();
   const calls = yield* Ref.make<ReadonlyArray<unknown>>([]);
+  const answering = yield* Latch.make(true);
 
   const host = ChatHost.of({
     updates: Stream.fromQueue(updates),
     callTool: Effect.fnUntraced(function* (name, input) {
       yield* Ref.update(calls, (made) => [...made, { name, ...input }]);
+      yield* answering.await;
 
       return name in answers ? answers[name] : yield* new HostRefused();
     }),
@@ -88,7 +90,7 @@ const openChat = Effect.fnUntraced(function* ({
     yield* TestHost.settle;
   });
 
-  return { play, send, calls: Ref.get(calls) };
+  return { play, send, answering, calls: Ref.get(calls) };
 });
 
 const gave = (result: unknown) => HostUpdate.GaveResult({ result });
@@ -166,6 +168,27 @@ test(
 
       yield* send(inline("library-show"), gave(directResult));
       yield* play.expect(Locator.text("Read from /library-downloads/second/costs.txt")).toExist();
+      assert.equal((yield* calls).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file chosen while a new address is on its way opens from that address",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, answering, calls } = yield* openChat({
+        answers: { "library-show-files": openedAgain },
+        readable: [second],
+      });
+
+      yield* answering.close;
+      yield* send(inline("library-show"), gave(directResult));
+      yield* play.click(button("Next file"));
+      yield* answering.open;
+      yield* TestHost.settle;
+
+      yield* play.expect(Locator.text("Read from /library-downloads/second/order.txt")).toExist();
       assert.equal((yield* calls).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
