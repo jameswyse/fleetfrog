@@ -248,9 +248,7 @@ const readAccounts = Effect.fnUntraced(function* (owner: UserId, now: DateTime.U
 
   const homes = machines.flatMap(({ machine, uncollected, limits }) =>
     (limits ?? []).flatMap((held) =>
-      held.reading !== null &&
-      !uncollected.includes(held.tool) &&
-      DateTime.isGreaterThan(held.reading.readAt, oldest)
+      held.reading !== null && !uncollected.includes(held.tool)
         ? [{ machine, held, reading: held.reading }]
         : [],
     ),
@@ -262,6 +260,8 @@ const readAccounts = Effect.fnUntraced(function* (owner: UserId, now: DateTime.U
         homes.filter(({ held }) => held.tool === tool),
         ({ machine, held, reading }) => reading.account ?? JSON.stringify([machine, held.home]),
       ),
+    ).filter((shared) =>
+      shared.some(({ reading }) => DateTime.isGreaterThan(reading.readAt, oldest)),
     ),
   );
 

@@ -556,6 +556,26 @@ test(
 );
 
 test(
+  "a refresh can use a computer that is back after more than a week away",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, press, check } = yield* refreshingMachines;
+      const back: OnlineMachines = new Map([[second, refreshes]]);
+
+      yield* at(-8 * 24 * 60);
+      yield* report(second, [read("shared", 10)]);
+      yield* at(-5);
+      yield* report(first, [read("shared", 20)]);
+      yield* at(0);
+
+      assert.equal(yield* check(back), "ready");
+      assert.deepEqual(yield* press(back), [second]);
+      assert.deepEqual(yield* report(second, [unchanged], [second]), readNow);
+    }),
+  ),
+);
+
+test(
   "an account that can't be read says why and keeps its last reading",
   liveEffect(() =>
     Effect.gen(function* () {
