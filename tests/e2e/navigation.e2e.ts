@@ -95,7 +95,7 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await app.open("/settings/scanning");
   await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeVisible();
   await expect(
-    screen.getByRole("spinbutton", { name: "Status checks while watching" }),
+    screen.getByRole("spinbutton", { name: "Git status when a dashboard is open" }),
   ).toBeVisible();
 });
 
@@ -202,7 +202,7 @@ test("[deterministic] a page left open through a hub update waits to be reloaded
     screen.getByText("FleetFrog was updated. Reload the page to keep using it."),
   ).toBeVisible();
   await expect(screen.getByText("Out of date")).toBeVisible();
-  await expect(screen.getByText("Reload the page to see your repositories.")).toBeVisible();
+  await expect(screen.getByText("Reload to open this page.")).toBeVisible();
 
   const attempts = await browser.evaluate<number>("() => attempts");
 

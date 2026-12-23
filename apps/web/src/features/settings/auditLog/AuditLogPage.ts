@@ -4,10 +4,12 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
   ActivityFilter,
@@ -133,6 +135,7 @@ export const AuditLogPage = Html.component({
   model: Schema.Int,
   message: Message,
   queries: {
+    fleet: fleetQuery,
     page: {
       query: LiveActivity,
       dropPrevious: true,
@@ -197,9 +200,7 @@ export const AuditLogPage = Html.component({
                   .children("Too many filters selected. Choose fewer items or clear the filters."),
                 clearFilters,
               ),
-          state === null &&
-            !oversized &&
-            h.p.class("py-12 text-center text-sm text-ink-muted").children("Loading…"),
+          state === null && !oversized && waitingForHub(h, h.queries.fleet, "settings"),
           state?._tag === "Failed" &&
             h.p
               .attr("role", "alert")

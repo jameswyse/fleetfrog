@@ -39,9 +39,7 @@ testOwner(
         .getByRole("listitem")
         .filter({ has: screen.getByRole("heading", { name: "Orchard notebook" }) });
 
-      await expect(connected).toContainText(
-        "Can edit projects and save to the Library · Can’t read sessions",
-      );
+      await expect(connected).toContainText("Can edit all projects · Can’t read sessions");
       await expect(connected).toContainText("Signed in through 127.0.0.1");
       await connected.getByRole("button", { name: /Revoke access/ }).click();
       await button(screen, "Revoke access").click();

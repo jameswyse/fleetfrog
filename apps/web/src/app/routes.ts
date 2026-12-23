@@ -106,7 +106,7 @@ export const AppRoute = Route.union({
   }),
   Project: Route.make("/projects/:projectId", {
     params: { projectId: ProjectId },
-    search: retiredHistory,
+    search: { ...retiredHistory, measure: Schema.optionalKey(UsageMeasure) },
   }),
   History: Route.make("/history", { search: retiredHistory }),
   Sessions: Route.make("/sessions", {
@@ -198,6 +198,7 @@ export const AppRoute = Route.union({
       tab: Schema.optionalKey(MachineTab),
       metric: Schema.optionalKey(ReadingMetric),
       range: Schema.optionalKey(ReadingRange),
+      measure: Schema.optionalKey(UsageMeasure),
     },
   }),
   NotFound: Route.make("/*"),
@@ -247,5 +248,9 @@ export const titles = {
   CleanupTrash: "Trash",
   NotFound: "Page not found",
 } satisfies Record<AppRoute["_tag"], string>;
+
+export function besideSettingsMenu(route: AppRoute) {
+  return /^\/settings(\/|$)/u.test(AppRoute.printPath(route));
+}
 
 export const routing = { routes: AppRoute, restore: false } as const;

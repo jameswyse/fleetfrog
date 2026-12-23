@@ -82,7 +82,7 @@ const notice = "space-y-3";
 const statuses = {
   Choosing: "",
   Approving: "Allowing access…",
-  Leaving: "Returning to the client. If nothing happens, go back to it yourself.",
+  Leaving: "Returning to the client. If nothing happens, reopen it.",
 };
 
 const title = (h: H, text: string) =>
@@ -101,7 +101,7 @@ const requester = (h: H, name: string, { _tag, host }: SignInDestination) =>
         h.dd.attr("dir", "ltr").class("font-semibold").children(host),
       ),
       h.div.children(
-        h.dt.class("text-ink-muted").children("Name it gave"),
+        h.dt.class("text-ink-muted").children("Client name"),
         h.dd.attr("dir", "auto").children(name),
       ),
     );
@@ -191,14 +191,14 @@ export const ClientSignInPage = Html.component({
                 .class("text-ink-muted")
                 .children(
                   destination._tag === "ThisDevice"
-                    ? "Clients choose their own names, so check that you’re using this client on this device now."
-                    : "Clients choose their own names, so check that you recognise this address.",
+                    ? "Clients choose their own names. Check that you're using this app on this device now."
+                    : "Clients choose their own names. Check that you recognise the address.",
                 ),
             ),
           h.p
             .class("rounded-lg bg-changes-soft p-3 text-changes")
             .children(
-              "Allow access only if you just started connecting this client yourself. If someone sent you this link, close this page. Allowing it would give them access.",
+              "Only allow access if you just started this connection yourself. If someone sent you this link, close the page so you don't give them access.",
             ),
           h.fieldset
             .class("min-w-0")
@@ -243,9 +243,7 @@ export const ClientSignInPage = Html.component({
               h.p
                 .attr("id", "editing-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
-                .children(
-                  "Create and change projects, and save new items and versions to the Library.",
-                ),
+                .children("Includes creating projects and saving new versions of items."),
             ),
           h.p
             .class("text-ink-muted")
@@ -255,7 +253,7 @@ export const ClientSignInPage = Html.component({
                 .attr("data-personal", "")
                 .class("font-medium text-ink")
                 .children(account.email),
-              ". This access doesn’t expire. You can change or revoke it in Settings, under Clients.",
+              ". Access never expires. Change or revoke it in Settings › Clients.",
             ),
           h.div.class("flex flex-col gap-2 sm:flex-row").children(
             Button(h, {
@@ -327,9 +325,7 @@ export const ClientSignInPage = Html.component({
               .class(notice)
               .children(
                 title(h, "This sign-in link doesn’t work"),
-                h.p.children(
-                  "The client sent a request FleetFrog can’t accept, so nothing was shared. Go back to the client and connect again.",
-                ),
+                h.p.children("Nothing was shared. Start a new connection from the client."),
                 h.a
                   .attr("href", AppRoute.ClientSettings.href())
                   .class(linkClass)
@@ -370,7 +366,8 @@ export const ClientSignInPage = Html.component({
                 .class(checking ? "text-ink-muted" : "sr-only")
                 .children(
                   AsyncResult.match(review, {
-                    onInitial: () => (checking ? "Checking this request…" : ""),
+                    onInitial: () =>
+                      checking && h.span.class("appears-late").children("Checking this request…"),
                     onFailure: () => "The request check failed.",
                     onSuccess: () => "Request checked.",
                   }),

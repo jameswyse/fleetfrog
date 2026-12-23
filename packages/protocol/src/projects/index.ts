@@ -15,4 +15,12 @@ export {
 } from "./projectSnapshot.ts";
 export { VisibleMachine } from "./visibleMachine.ts";
 export { linkedFolders, locateProjects, ProjectClue } from "./locateProjects.ts";
-export { ProjectRecord, RecordInput, RecordReceipt, RecordTarget } from "./projectRecord.ts";
+export { ProblemClosing, problemLimits, ProblemReport, ProjectProblem } from "./projectProblem.ts";
+export {
+  ProjectRecord,
+  RecordInput,
+  recordLimits,
+  RecordReceipt,
+  RecordSource,
+  RecordTarget,
+} from "./projectRecord.ts";

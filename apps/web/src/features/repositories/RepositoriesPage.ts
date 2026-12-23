@@ -6,7 +6,9 @@ import { Html, HtmlSubscription } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { pageLoadingMark } from "#/ui/Loading.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
 import { findGridCell } from "./gridMessages.ts";
@@ -187,19 +189,10 @@ export const RepositoriesPage = Html.component({
     view: (h, { narrow }) => {
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
+      const heading = h.h1.class("sr-only").children("Repos");
 
       if (!state?.snapshot) {
-        if (state?.status === "Outdated") {
-          return EmptyState(h, "FleetFrog was updated", [
-            "Reload the page to see your repositories.",
-          ]);
-        }
-
-        return state?.status === "Reconnecting"
-          ? EmptyState(h, "Can't reach the hub", [
-              "The dashboard will reconnect as soon as the hub is running again.",
-            ])
-          : EmptyState(h, "Connecting to the hub…", ["Loading your fleet."]);
+        return h.div(heading, waitingForHub(h, hub, "page"));
       }
 
       const { fleet, receivedAt } = state.snapshot;
@@ -210,7 +203,7 @@ export const RepositoriesPage = Html.component({
           "No machines yet",
           isAdmin(session)
             ? [
-                "Pair a development machine and its repositories will appear here.",
+                "Add a machine to see its repositories.",
                 h.div
                   .class("mt-5")
                   .children(
@@ -222,15 +215,12 @@ export const RepositoriesPage = Html.component({
                       .children("Add machine"),
                   ),
               ]
-            : ["Once an admin pairs a development machine, its repositories will appear here."],
+            : ["Ask an admin to add a machine to Fleet."],
         );
       }
 
       if (!AsyncResult.isSuccess(layout)) {
-        return h.p
-          .attr("role", "status")
-          .class("p-6 text-sm text-ink-muted")
-          .children("Loading your fleet.");
+        return h.div(heading, pageLoadingMark(h));
       }
 
       const { search } = h.props.route;
@@ -257,7 +247,7 @@ export const RepositoriesPage = Html.component({
         .class("flex min-h-0 flex-1 flex-col lg:flex-row")
         .children(
           h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
-            h.h1.class("sr-only").children("Repos"),
+            heading,
             RepositoryToolbar(h, {
               key: "toolbar",
               props: {

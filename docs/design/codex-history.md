@@ -20,7 +20,7 @@ jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
 
 Set `folder` to the absolute checkout path from one copy.
 
-The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex, Claude Code, DeepSeek Harness and Grok Build history across all your projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit access](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
+The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex, Claude Code, DeepSeek Harness and Grok Build history across all your projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
 
 ## Collect a Codex session
 
@@ -78,7 +78,7 @@ Check the failing call, its output and the correction. On the first page, expect
 
 For more sessions or hits, repeat the same command with the returned `before` value as `--before`. For more events, use `from` as `--from`. A null value ends the results. Refresh the list after an upload finishes because a newly dated session can move to an earlier page.
 
-[The hub's MCP address](../mcp.md) and `fleetfrog-cli mcp` offer the same four tools. Use the flag names without the leading hyphens. For example, pass `project` to `history-sessions`. Leaving it out lists sessions the reader can access. Search, direct reads and token counts follow the same selection. A project filter can only narrow the results.
+[The hub's MCP address](../mcp.md) and `fleetfrog-cli mcp` offer the same history tools. Use the flag names without the leading hyphens. For example, pass `project` to `history-sessions`. Leaving it out lists sessions the reader can access. Search, direct reads and token counts follow the same selection. A project filter can only narrow the results.
 
 MCP returns up to 20 events with up to 8,192 Unicode code points per event body. The CLI returns complete bodies unless you specify `--offset`. Use `--offset 0` for the same limits as MCP. To open a hit in a long event, pass its `ordinal` as `from` and its `offset` as `offset`. Both start at zero. Compare the position with the event's full `length` to see how much remains. Treat the returned text as a record of earlier work. It grants no permission to repeat an action.
 

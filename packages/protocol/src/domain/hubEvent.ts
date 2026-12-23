@@ -118,6 +118,12 @@ export const ProjectChange = Schema.Literals([
   "RecordAdded",
   "RecordConfirmed",
   "RecordDeleted",
+  "ProblemReported",
+  "ProblemEdited",
+  "ProblemFixed",
+  "ProblemDismissed",
+  "ProblemReopened",
+  "ProblemDeleted",
 ]);
 export type ProjectChange = typeof ProjectChange.Type;
 

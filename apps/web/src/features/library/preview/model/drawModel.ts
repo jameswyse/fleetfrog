@@ -71,14 +71,23 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
   controls.minDistance = radius / 10;
   controls.maxDistance = radius * 20;
 
+  const leaveScrolling = (pageScrolls: boolean) => {
+    controls.enableZoom = !pageScrolls;
+    canvas.style.touchAction = pageScrolls ? "pan-y" : "none";
+  };
+
   const render = () => renderer.render(scene, camera);
 
-  const look = (view: ModelView) => {
+  const wholeModelDistance = () => {
     const half = Math.tan(((fieldOfView / 2) * Math.PI) / 180) * Math.min(1, camera.aspect);
-    const distance = (radius / Math.sin(Math.atan(half))) * margin;
+
+    return (radius / Math.sin(Math.atan(half))) * margin;
+  };
+
+  const look = (view: ModelView) => {
     const [x, y, z] = modelViews[view].from;
     controls.target.copy(center);
-    camera.position.set(x, y, z).setLength(distance).add(center);
+    camera.position.set(x, y, z).setLength(wholeModelDistance()).add(center);
     controls.update();
     render();
   };
@@ -107,9 +116,10 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
   const resize = (width: number, height: number, pixelRatio: number) => {
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
+    const before = wholeModelDistance();
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    render();
+    zoom(before / wholeModelDistance());
   };
 
   const fit = () => {
@@ -142,6 +152,7 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     zoom,
     turn,
     move,
+    leaveScrolling,
     picture,
     close: () => {
       resized.disconnect();

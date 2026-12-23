@@ -5,7 +5,7 @@ import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Hub, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
+import { Hub, HubRequestUnconfirmed, LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
 import { testDashboard, admin } from "#/rpc/testDashboard.ts";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
@@ -26,11 +26,10 @@ test("a refused user change keeps the dialog open and ready for correction", () 
 });
 
 test("a user stream failure is distinct from an empty user list", () => {
-  const scene = HtmlScene.start(UsersSettings, { route: AppRoute.Users() }).loaded("users", {
-    _tag: "Failed",
-    retrying: true,
-    message: "Unavailable",
-  });
+  const scene = HtmlScene.start(UsersSettings, { route: AppRoute.Users() });
+  scene.loaded("fleet", { status: "Reconnecting", snapshot: null });
+  assert(scene.query(Locator.text("Can't reach the hub")));
+  scene.loaded("users", { _tag: "Failed", retrying: true, message: "Unavailable" });
 
   assert(scene.query(HtmlLocator.role("alert")));
   scene.loaded("users", { _tag: "Ready", value: [] });
@@ -48,6 +47,7 @@ test(
         Effect.provide([
           TestHost.layer(),
           Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
           Layer.mock(SessionService, {}),
           CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
         ]),
@@ -92,6 +92,7 @@ test(
       const services = Layer.mergeAll(
         TestHost.layer(),
         Layer.mock(Hub, hub),
+        LiveFleet.toLayer(() => Stream.never),
         Layer.mock(SessionService, {}),
         CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
       );
@@ -196,6 +197,7 @@ test(
       const services = Layer.mergeAll(
         TestHost.layer(),
         Layer.mock(Hub, first.hub),
+        LiveFleet.toLayer(() => Stream.never),
         Layer.mock(SessionService, {}),
         CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
       );

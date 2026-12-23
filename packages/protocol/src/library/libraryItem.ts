@@ -349,8 +349,11 @@ export const libraryPreviewsPath = "/library-previews";
 export const addressUnder = (folder: string, path: string) =>
   `${folder}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
+export const libraryFolderAddress = (item: string, version: number) =>
+  `${libraryFilesPath}/${item}/${version}`;
+
 export const libraryFileAddress = (item: string, version: number, path: string) =>
-  addressUnder(`${libraryFilesPath}/${item}/${version}`, path);
+  addressUnder(libraryFolderAddress(item, version), path);
 
 export const libraryPreviewAddress = (item: string, version: number) =>
   `${libraryPreviewsPath}/${item}/${version}`;

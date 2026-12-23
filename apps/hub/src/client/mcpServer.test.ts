@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { NodeHttpClient } from "@effect/platform-node";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { Effect, Logger, Schema } from "effect";
-import { McpClient, McpProtocol, type McpSchema } from "effect/ai";
+import { McpProtocol } from "effect/ai";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -23,6 +21,7 @@ import {
 import { sessionLibrary } from "../history/testSessions.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
 import { installation } from "./testInstallation.ts";
+import { bearer, connect, reply } from "./testMcpClient.ts";
 
 const initialize = {
   jsonrpc: "2.0",
@@ -63,8 +62,6 @@ const send = Effect.fnUntraced(function* (
   };
 });
 
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
-
 const startSession = Effect.fnUntraced(function* (url: string, token: string) {
   const started = yield* send(url, bearer(token));
   assert.equal(started.status, 200);
@@ -74,55 +71,6 @@ const startSession = Effect.fnUntraced(function* (url: string, token: string) {
 
   return { ...bearer(token), "mcp-session-id": session, "mcp-protocol-version": "2025-11-25" };
 });
-
-const validator = new AjvJsonSchemaValidator();
-
-function checkAnswer(tool: McpSchema.Tool, result: McpSchema.CallToolResult) {
-  if (result.isError) {
-    assert.equal(result.structuredContent, undefined);
-  } else if (tool.outputSchema) {
-    const { valid, errorMessage } = validator.getValidator(tool.outputSchema)(
-      result.structuredContent,
-    );
-
-    assert(valid, `${tool.name}: ${errorMessage}`);
-  }
-}
-
-const connect = Effect.fnUntraced(function* (
-  env: { readonly FLEETFROG_HUB_URL: string; readonly FLEETFROG_PROJECTS_TOKEN: string },
-  protocol: Parameters<typeof McpClient.http>[0]["protocol"] = McpProtocol.v2026_07_28,
-) {
-  const transport = yield* McpClient.http({
-    url: env.FLEETFROG_HUB_URL + mcpPath,
-    protocol,
-    headers: bearer(env.FLEETFROG_PROJECTS_TOKEN),
-  });
-
-  const client = yield* McpClient.make({ name: "test", version: "1" }).pipe(
-    Effect.provideService(McpClient.Transport, transport),
-  );
-
-  const tools = yield* client.listTools();
-
-  const call = (name: string, args: Schema.JsonObject = {}) => {
-    const tool = tools.find((item) => item.name === name);
-    assert(tool);
-
-    return client
-      .callTool({ tool, arguments: args })
-      .pipe(Effect.tap((result) => Effect.sync(() => checkAnswer(tool, result))));
-  };
-
-  return { tools, call };
-}, Effect.provide(NodeHttpClient.layerFetch));
-
-const reply = (result: McpSchema.CallToolResult) => {
-  const [content] = result.content;
-  assert(content?.type === "text");
-
-  return Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(content.text);
-};
 
 const question = "Which lid passed the fit test?";
 const answer = "Use the private blue lid.";
@@ -424,6 +372,13 @@ test(
         title: "The drain works",
       });
 
+      yield* editor.client("ReportProblem", {
+        commandId: randomUUID(),
+        projectId: project,
+        title: "The pump guide is wrong",
+        workaround: "Prime the pump first",
+      });
+
       const connections = yield* Effect.forEach(protocols, (protocol) =>
         connect(reader.env, protocol).pipe(
           Effect.map((connection) => ({ protocol, ...connection })),
@@ -435,7 +390,17 @@ test(
           tools.filter(({ outputSchema }) => outputSchema).map(({ name }) => name),
           protocol === McpProtocol.v2025_03_26
             ? []
-            : ["list", "locate", "read", "history-sessions", "history-search", "history-session"],
+            : [
+                "list",
+                "locate",
+                "read",
+                "history-sessions",
+                "history-search",
+                "history-session",
+                "history-timeline",
+                "library-show",
+                "library-show-files",
+              ],
         );
       }
 
@@ -448,7 +413,13 @@ test(
           matches: [{ projectId: project }],
         });
         assert.match(reply(yield* call("locate", { jira })), {
-          matches: [{ references: [{}], records: [{ confirmedAt: null, source: null }] }],
+          matches: [
+            {
+              references: [{}],
+              records: [{ confirmedAt: null, source: null }],
+              problems: [{ title: "The pump guide is wrong", status: "open" }],
+            },
+          ],
         });
         yield* call("list");
         yield* call("read", { projectId: project });
@@ -583,6 +554,7 @@ test(
       yield* denied(oneEvent);
       yield* denied(limited.call("history-sessions", { text: "private blue" }));
       yield* denied(limited.call("read", { projectId: project }));
+      yield* denied(limited.call("problems", { projectId: project }));
 
       const allowed = {
         _tag: "Update",
@@ -601,19 +573,67 @@ test(
       yield* denied(limited.call("history-sessions", { project }));
       yield* denied(limited.call("history-session", { session: key.session }));
       yield* denied(oneEvent);
+      yield* denied(limited.call("history-timeline", { session: key.session }));
 
       const reading = yield* connect(reader.env);
       const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };
       yield* denied(reading.call("create", created));
+      const change = { projectId: project, commandId: randomUUID() };
+      const report = { ...change, title: "The guide is wrong", workaround: "Ask first" };
+      yield* denied(reading.call("report-problem", report));
+      const fix = { ...change, problem: randomUUID(), note: "Rewritten" };
+      yield* denied(reading.call("fix-problem", fix));
+      assert.deepEqual(reply(yield* reading.call("problems", { projectId: project })), {
+        problems: [],
+        more: 0,
+      });
 
       const editing = yield* connect(editor.env);
       assert(!(yield* editing.call("create", created)).isError);
       yield* denied(editing.call("history-sessions", {}));
+      yield* denied(editing.call("history-timeline", { session: key.session }));
+
+      const timeline = yield* reading.call("history-timeline", { session: key.session });
+      assert(!timeline.isError);
+      assert.contains(JSON.stringify(timeline), `/sessions/${key.session}?view=timeline&at=`);
+      assert.notContains(JSON.stringify(timeline), question);
 
       const open = reading.call("history-session", { session: key.session });
       assert(!(yield* open).isError);
       assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
       yield* denied(open);
+    }),
+  ),
+);
+
+test(
+  "a client that can only read one project can read the guide, and every tool the guide names exists",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, grant, project } = yield* setup;
+
+      const limited = yield* grant(owner, {
+        _tag: "IssueReader",
+        id: randomUUID(),
+        label: "One project",
+        projects: [project],
+      });
+
+      const { call, tools } = yield* connect(limited.env);
+      const { content, structuredContent } = yield* call("guide");
+      const [guide] = content;
+      assert(guide?.type === "text");
+      assert.match(guide.text, /^# FleetFrog\n\n/);
+      assert.equal(structuredContent, undefined);
+
+      const offered = new Set(tools.map(({ name }) => name));
+      const otherTerms = new Set(["fleetfrog-cli", "confirmed", "problem"]);
+      const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);
+
+      assert.deepEqual(
+        named.filter((name) => name && !offered.has(name) && !otherTerms.has(name)),
+        [],
+      );
     }),
   ),
 );

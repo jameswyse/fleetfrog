@@ -23,11 +23,11 @@ export function describeProblems(files: readonly File[], largest: number | null)
     taken.add(name);
 
     if (repeated) {
-      return "Another file here has the same name. Remove one of them.";
+      return "Another file has the same name. Remove one of the duplicates.";
     }
 
     if (largest !== null && file.size > largest) {
-      return `Too large. The limit is ${formatBytes(largest)}.`;
+      return `Too large. The maximum upload size is ${formatBytes(largest)}.`;
     }
 
     return isUsableName(file.name) ? null : "Rename this file, then choose it again.";
@@ -48,6 +48,6 @@ export function whyNotReady(files: readonly File[], largest: number | null) {
   return refused === 0
     ? null
     : refused === 1
-      ? "Remove the file that can’t be added."
-      : `Remove the ${refused.toLocaleString()} files that can’t be added.`;
+      ? "Remove the file that can't be saved."
+      : `Remove the ${refused.toLocaleString()} files that can't be saved.`;
 }

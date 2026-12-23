@@ -12,6 +12,7 @@ import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -177,25 +178,26 @@ export const ArchivePage = Html.component({
               .class("max-w-prose text-sm text-ink-muted")
               .children(
                 fleet.machines.some(({ archiveFolder }) => archiveFolder !== null)
-                  ? "Checkouts in each machine's Archive folder. They stay on disk but leave the Repos page. Archive one from its checkout panel."
+                  ? "Archived checkouts stay on disk and leave the Repos grid."
                   : h.span.children(
                       "Archiving is off. ",
                       h.a
                         .attr("href", AppRoute.Fleet.href())
                         .class("text-accent-text underline-offset-2 hover:underline")
                         .children("Set an Archive folder"),
-                      " on a machine to move checkouts you no longer work on out of its repository folders.",
+                      " on a machine to start archiving.",
                     ),
               ),
-          !fleet &&
-            h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…"),
+          !fleet && waitingForHub(h, h.queries.hub, "page"),
           fleet &&
             entries.length === 0 &&
             h.div
               .class("rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm")
               .children(
                 h.p.class("font-medium").children("Nothing is archived"),
-                h.p.class("mt-1 text-ink-muted").children("Archived checkouts appear here."),
+                h.p
+                  .class("mt-1 text-ink-muted")
+                  .children("Open a checkout in Repos and choose Archive."),
               ),
           entries.length > 0 &&
             h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(

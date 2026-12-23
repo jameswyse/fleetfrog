@@ -74,8 +74,7 @@ function submit({ fields }: Html.SubmitPayload) {
 
   if (Option.isNone(input)) {
     return Message.Failed({
-      message:
-        "Check the details: URLs start with http:// or https://, and the name is at most 80 characters.",
+      message: "Start URLs with http:// or https:// and use up to 80 characters for the name.",
     });
   }
 
@@ -179,7 +178,7 @@ export const ProviderForm = Html.component({
           pending: false,
           result: turnedOff
             ? "Saved. OpenID Connect is off. All other sessions ended. If the dashboard moved, sign in another way at the new URL. Then turn OpenID Connect back on under Authentication."
-            : "Saved. The provider answered.",
+            : "Saved. Connected to the provider.",
           ok: true,
           ...savedFields($.model.revision),
         }),
@@ -226,15 +225,15 @@ export const ProviderForm = Html.component({
                 .class("rounded-xl border border-line bg-surface px-5 py-4 text-sm")
                 .children(
                   signInOn
-                    ? "Save these settings, then sign in through the provider with your admin account to turn on OpenID Connect."
-                    : "Save your provider's details, then sign in through it to check it works. That turns on OpenID Connect, and you stay an admin.",
+                    ? "To turn on OpenID Connect, sign in through your provider with this admin account after saving."
+                    : "After saving, sign in with your provider to turn on OpenID Connect. You'll stay an admin.",
                 ),
             !settings.overridden &&
               settings.provider &&
               h.p
                 .class("text-sm")
                 .children(
-                  "Changing the issuer URL, client ID, client secret or either group turns off OpenID Connect and signs out all other sessions. So does changing the dashboard URL if it changes the redirect URI. Make sure you can sign in another way first.",
+                  "Check that you can sign in another way first. Changing the issuer URL, client ID, client secret, either group or the redirect URI generated from the dashboard URL turns off OpenID Connect and signs out all other sessions.",
                 ),
             SettingsSection(h, {
               title: "Provider",
@@ -243,14 +242,13 @@ export const ProviderForm = Html.component({
                   h.p
                     .class("text-sm text-ink-muted")
                     .children(
-                      "Create an OAuth2/OpenID application for FleetFrog at your provider, such as Authentik, as a confidential client, then copy its details here.",
+                      "Register FleetFrog as a confidential OpenID Connect client with your provider.",
                     ),
                   h.div.class("grid gap-4 sm:grid-cols-2").children(
                     TextField(h, {
                       ...field("providerName"),
                       label: "Name",
                       element: input.ref(refs.providerName).attr("placeholder", "Authentik"),
-                      hint: "Shown on the sign-in button.",
                       error: error("providerName"),
                     }),
                     TextField(h, {
@@ -286,7 +284,7 @@ export const ProviderForm = Html.component({
                       hint:
                         saved === null
                           ? undefined
-                          : "Leave it empty to keep the saved one, unless the issuer URL or client ID changes.",
+                          : "Leave blank to keep the saved secret unless you change the issuer URL or client ID.",
                     }),
                   ),
                 ),
@@ -301,7 +299,7 @@ export const ProviderForm = Html.component({
                     label: "Dashboard URL",
                     ...field("dashboardUrl"),
                     element: input.ref(refs.dashboardUrl).attr("type", "url"),
-                    hint: "Where people open FleetFrog. Before changing the hostname, check that your provider will keep the same user IDs.",
+                    hint: "Before changing the hostname, check that your provider will keep the same user IDs.",
                     error: error("dashboardUrl"),
                   }),
                   h.div
@@ -313,7 +311,7 @@ export const ProviderForm = Html.component({
                           "min-h-9 rounded-md border border-line bg-surface-raised px-2.5 py-2 font-mono text-[13px] break-all select-all",
                         )
                         .children(callback?.href ?? "Enter the dashboard URL first."),
-                      h.p.class("text-ink-muted").children("Register this at the provider."),
+                      h.p.class("text-ink-muted").children("Register this URI with your provider."),
                     ),
                 ),
               ],
@@ -326,13 +324,13 @@ export const ProviderForm = Html.component({
                     ...field("adminGroup"),
                     label: "Admin group (optional)",
                     element: input,
-                    hint: "Members are admins and everyone else is a user, checked at each sign-in. Leave it empty to set roles under Users.",
+                    hint: "At each sign-in, members become admins and everyone else becomes a user. Leave blank to set roles under Users.",
                   }),
                   TextField(h, {
                     ...field("requiredGroup"),
-                    label: "Required group (optional)",
+                    label: "Sign-in group (optional)",
                     element: input,
-                    hint: "Only members can sign in. Leave it empty to let in anyone the provider signs in.",
+                    hint: "Only members can sign in. Leave blank to allow everyone your provider authenticates.",
                   }),
                 ),
               ],

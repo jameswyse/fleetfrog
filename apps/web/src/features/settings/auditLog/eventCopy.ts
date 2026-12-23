@@ -30,7 +30,7 @@ const oidcFields = {
   clientSecret: "client secret",
   dashboardUrl: "dashboard URL",
   adminGroup: "admin group",
-  requiredGroup: "required group",
+  requiredGroup: "sign-in group",
 } satisfies Record<OidcField, string>;
 
 const signInMethods = {
@@ -49,6 +49,12 @@ const projectChanges = {
   RecordAdded: (project) => `Added a record to the project ${project}`,
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
+  ProblemReported: (project) => `Reported a problem in the project ${project}`,
+  ProblemEdited: (project) => `Edited a problem in the project ${project}`,
+  ProblemFixed: (project) => `Marked a problem as fixed in the project ${project}`,
+  ProblemDismissed: (project) => `Marked a problem as not worth fixing in the project ${project}`,
+  ProblemReopened: (project) => `Reopened a problem in the project ${project}`,
+  ProblemDeleted: (project) => `Deleted a problem from the project ${project}`,
 } satisfies Record<ProjectChange, (project: string) => string>;
 
 const revocations = {
@@ -154,9 +160,9 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       roots.length === 0
         ? `Removed every repository folder on ${machineName}`
         : `Set the repository folders on ${machineName} to ${roots.join(", ")}`,
-    PollingChanged: () => "Changed the polling intervals",
+    PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
-    CleanupChanged: () => "Changed the branches to ignore when tidying",
+    CleanupChanged: () => "Changed the ignored branches",
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null
         ? `Turned off archiving on ${machineName}`
@@ -169,7 +175,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         ? `Started collecting ${agentNames[tool]} sessions from ${machineName}`
         : `Stopped collecting ${agentNames[tool]} sessions from ${machineName}`,
     LibrarySettingsChanged: ({ maximumFileBytes }) =>
-      `Set the largest file the Library accepts to ${formatBytes(maximumFileBytes)}`,
+      `Set the maximum upload size to ${formatBytes(maximumFileBytes)}`,
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`

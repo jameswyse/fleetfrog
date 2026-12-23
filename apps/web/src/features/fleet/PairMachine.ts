@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
-import { copyText } from "#/ui/copyText.ts";
+import { canCopy, copyText } from "#/ui/copyText.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -121,7 +121,7 @@ function instructions(
   model: typeof Model.Type,
   install: string | null,
 ) {
-  const clipboard = globalThis.isSecureContext && "clipboard" in navigator;
+  const clipboard = canCopy();
   const { pairing, copy } = model;
   const offer = pairing._tag === "Active" ? pairing.offer : null;
   const expired = pairing._tag === "Expired";
@@ -150,13 +150,12 @@ function instructions(
 
   return [
     h.p("If you built the hub from source, build the agent from the same revision."),
-    install !== null &&
-      h.p("For a released hub, install the agent on the machine you want to add."),
+    install !== null && h.p("For a released hub, install the agent on the new machine."),
     install !== null && commandBox(h, install),
     install !== null && copyButton("install"),
     failed("install"),
     h.p(
-      "Create a code and run the pairing command on the machine you want to add. The code works once and expires after 10 minutes.",
+      "Create a code, then run the pairing command on the new machine. The code works once and expires in 10 minutes.",
     ),
     !clipboard && h.p.class("text-ink-muted").children("Select the text to copy it."),
     offer === null &&
@@ -193,14 +192,12 @@ function instructions(
     offer?.tailnet &&
       h.p
         .class("text-ink-muted")
-        .children(
-          "The machine connects to the hub over Tailscale, so sign it in to the same tailnet before you run the command.",
-        ),
+        .children("Sign the machine in to the hub's tailnet before running the command."),
     offer?.loopback &&
       h.p
         .class("rounded-md border border-changes/30 bg-changes-soft p-3 text-changes")
         .children(
-          "This code points at localhost, so it only works on the hub's own computer. To pair another machine, open the dashboard at the hub's network address first.",
+          "This code uses localhost and only works on the hub's machine. For another machine, open the dashboard at the hub's network address and create a new code.",
         ),
   ];
 }

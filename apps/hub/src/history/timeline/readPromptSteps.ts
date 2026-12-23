@@ -9,7 +9,13 @@ import { buildSteps } from "./buildSteps.ts";
 import { eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
-import { addCosts, costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
+import {
+  addCosts,
+  addRuns,
+  costOf,
+  responsesCountedHere,
+  totalsWithSubagents,
+} from "./runTotals.ts";
 import { failureEnding, failureOpening } from "./toolFailure.ts";
 
 import type { HistoryRead, PromptSteps, TimelineRun } from "@fleetfrog/protocol/domain/history";
@@ -19,6 +25,7 @@ import type { HistoryReader } from "../visibleHistory.ts";
 import type { ReportedResponse } from "./buildSteps.ts";
 import type { PlacedResponse } from "./placeFamily.ts";
 import type { Run } from "./placeRuns.ts";
+import type { RunTotal } from "./runTotals.ts";
 
 const replySample = 8 * excerptLength;
 
@@ -166,23 +173,27 @@ export const readPromptSteps = Effect.fnUntraced(function* (
     (run) => family.reported.has(run) || steps.get(run)?.length !== 0,
   );
 
-  const totals = totalsWithSubagents(working, (run) => {
-    const ends = (events.get(run) ?? []).flatMap(({ kind, at: end }) =>
-      messages.has(kind) || end === null ? [] : [end],
-    );
+  const totals = totalsWithSubagents(
+    working,
+    (run): RunTotal => {
+      const ends = (events.get(run) ?? []).flatMap(({ kind, at: end }) =>
+        messages.has(kind) || end === null ? [] : [end],
+      );
 
-    const cost = addCosts(
-      (responses.get(run) ?? []).flatMap((response) =>
-        response.cost === "elsewhere" ? [] : [response.cost],
-      ),
-    );
+      const cost = addCosts(
+        (responses.get(run) ?? []).flatMap((response) =>
+          response.cost === "elsewhere" ? [] : [response.cost],
+        ),
+      );
 
-    return {
-      end: ends.reduce<number | null>(later, null),
-      known: cost.known,
-      complete: cost.complete && family.isSettled(run),
-    };
-  });
+      return {
+        end: ends.reduce<number | null>(later, null),
+        known: cost.known,
+        complete: cost.complete && family.isSettled(run),
+      };
+    },
+    addRuns,
+  );
 
   const position = new Map(working.map((run, index) => [run, index]));
 

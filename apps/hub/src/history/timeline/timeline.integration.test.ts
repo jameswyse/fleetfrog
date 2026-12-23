@@ -8,6 +8,8 @@ import { sessionLibrary } from "../testSessions.ts";
 
 import type { Schema } from "effect";
 
+import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
+
 const model = "gpt-6.2-sol";
 const time = (clock: string) => `2026-09-01T${clock}.000Z`;
 const ask = (at: string, body: string) => ({ kind: "user", at: time(at), body });
@@ -39,6 +41,14 @@ const tokenMeter = () => {
     return { kind: "usage", at: time(at), model, turn, request: null, last, total };
   };
 };
+
+const tokensOf = (input: number, output: number) => ({
+  input,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output,
+  reasoning: 0,
+});
 
 const block = (at: string, message: string, output: number) => ({
   kind: "usage",
@@ -562,6 +572,49 @@ test(
 );
 
 test(
+  "a parent's prompt is complete when its usage counts in the subagent that copied it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [parent] = yield* hub.record([
+        {
+          tool: "claude-code",
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Fix the pump"),
+            block("10:00:09", "first", 100),
+            say("10:00:09", "Looking."),
+          ],
+        },
+      ]);
+
+      yield* hub.record([
+        {
+          tool: "claude-code",
+          at: time("10:00:20"),
+          parent,
+          events: [
+            ask("10:00:00", "Fix the pump"),
+            block("10:00:09", "first", 150),
+            say("10:00:40", "Sealed."),
+            block("10:00:40", "own", 50),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const whole = { tokens: { input: 200, output: 200 }, complete: true };
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: whole,
+        prompts: [whole],
+      });
+    }),
+  ),
+);
+
+test(
   "a subagent that starts with a copy of its parent's history shows only its own work",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -612,12 +665,71 @@ test(
         ],
       );
 
+      assert.match(yield* client("Timeline", { session: parent, order: "time" }), {
+        total: { tokens: tokensOf(4500, 450), complete: true },
+        prompts: [{ complete: true, started: [{ session: fork, complete: true }] }],
+      });
+
+      const partial = { tokens: tokensOf(1500, 150), complete: false };
+      assert.match(yield* client("Timeline", { session: fork, order: "time" }), {
+        total: partial,
+        prompts: [partial],
+      });
+
       const alone = yield* client("PromptSteps", { session: fork, at: 1 });
 
       assert.match(
         alone.runs[0].steps.map((step) => step.kind === "reply" && step.cost === "elsewhere"),
         [true, false],
       );
+    }),
+  ),
+);
+
+test(
+  "a timeline counts copied usage only in the original, and says the fork's figures are incomplete",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const read = (session: typeof SessionId.Type) =>
+        hub.reader.client("Timeline", { session, order: "time" });
+
+      const opening = [
+        ask("10:00:00", "Fix the pump"),
+        say("10:00:09", "Looking."),
+        tokenMeter()("10:00:09", "first", 1000, 100),
+      ];
+
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events: opening }]);
+      const forkSpent = tokenMeter();
+
+      const [fork] = yield* hub.record([
+        {
+          at: time("10:00:10"),
+          parent,
+          events: [
+            ask("10:00:10", "Fix the pump"),
+            say("10:00:10", "Looking."),
+            forkSpent("10:00:10", "first", 1000, 100),
+            { kind: "developer", at: time("10:00:10"), body: "You are a helper." },
+            ask("10:00:11", "Check the seal"),
+            forkSpent("10:00:40", "own", 500, 50),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const whole = { tokens: tokensOf(1500, 150), complete: true };
+      assert.match(yield* read(parent), { total: whole, prompts: [whole] });
+      assert.match(yield* read(fork), {
+        total: { tokens: tokensOf(500, 50), complete: false },
+        prompts: [
+          { tokens: null, complete: false },
+          { tokens: tokensOf(500, 50), complete: true },
+        ],
+      });
     }),
   ),
 );
@@ -840,6 +952,424 @@ test(
       assert(everything?.cost && limited?.cost);
       assert.deepEqual([everything.started, limited.started], [1, 0]);
       assert.close(limited.cost.known, everything.cost.known / 2, 1e-9);
+    }),
+  ),
+);
+
+const threadCall = (at: string, thread: string) => [
+  {
+    ...call(at, "thread", ""),
+    name: "mcp__t3-code__orchestrator_capabilities",
+    body: "{}",
+  },
+  result(
+    at,
+    "thread",
+    JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "codex" }),
+  ),
+];
+
+test(
+  "a timeline ranks prompts by cost and lists what each one started without counting it twice",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+      const spent = tokenMeter();
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            ask("10:01:00", "Fix the pump"),
+            ...threadCall("10:01:05", "orchard"),
+            spent("10:01:06", "first", 1000, 100),
+            ask("10:05:00", "And the valve"),
+            say("10:05:10", "Done."),
+            spent("10:05:10", "second", 3000, 300),
+            ask("10:09:00", "Thanks"),
+            say("10:09:10", "Any time."),
+            spent("10:09:10", "third", 20, 2),
+          ],
+        },
+      ]);
+
+      const helperSpent = tokenMeter();
+
+      const [helper] = yield* hub.record([
+        {
+          at: time("10:01:06"),
+          parent,
+          events: [
+            ask("10:01:06", "Check the seal"),
+            helperSpent("10:03:00", "helper-1", 9000, 900),
+            ask("10:05:03", "Check it again"),
+            helperSpent("10:06:00", "helper-2", 700, 70),
+          ],
+        },
+      ]);
+
+      yield* hub.record([
+        {
+          at: time("10:02:00"),
+          parent: helper,
+          events: [tokenMeter()("10:07:30", "nested", 500, 50)],
+        },
+      ]);
+
+      const [elsewhere] = yield* hub.record([
+        {
+          at: time("10:06:00"),
+          project: hub.otherProject,
+          events: [
+            ask(
+              "10:06:00",
+              '[T3 Code: the agent in T3 thread "orchard" sent this message, not the user.]\n\nDrain it',
+            ),
+            tokenMeter()("10:06:30", "app", 60_000, 6000),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const read = (input: Omit<HistoryRead["Timeline"], "session" | "order"> = {}) =>
+        client("Timeline", { session: parent, order: "cost", ...input });
+
+      const { total, prompts, after } = yield* read();
+      const [pump, valve, thanks] = prompts;
+      const { cost } = yield* client("Outline", { session: parent });
+
+      assert(pump && valve && thanks && cost);
+      assert.equal(after, null);
+      assert.deepEqual(total, {
+        prompts: 3,
+        tokens: tokensOf(14_220, 1422),
+        cost: cost.known,
+        complete: true,
+      });
+      assert.close(
+        prompts.reduce((sum, prompt) => sum + (prompt.cost ?? 0), 0),
+        cost.known,
+        1e-9,
+      );
+      assert.match(prompts, [
+        {
+          ordinal: 1,
+          startedAt: time("10:01:00"),
+          duration: 390_000,
+          tokens: tokensOf(10_500, 1050),
+          complete: true,
+          startedCount: 1,
+          started: [
+            {
+              session: helper,
+              kind: "subagent",
+              startedAt: time("10:01:06"),
+              tokens: tokensOf(9500, 950),
+            },
+          ],
+        },
+        {
+          ordinal: 5,
+          tokens: tokensOf(3700, 370),
+          startedCount: 2,
+          started: [
+            {
+              session: elsewhere,
+              kind: "app",
+              startedAt: time("10:06:00"),
+              tokens: tokensOf(60_000, 6000),
+            },
+            { session: helper, kind: "subagent", tokens: tokensOf(700, 70) },
+          ],
+        },
+        { ordinal: 8, tokens: tokensOf(20, 2), startedCount: 0, started: [] },
+      ]);
+
+      const first = yield* read({ limit: 2 });
+      assert.deepEqual([first.prompts, first.after], [[pump, valve], 5]);
+      assert.deepEqual(yield* read({ limit: 2, after: 5 }), {
+        total,
+        prompts: [thanks],
+        after: null,
+      });
+
+      const inTime = yield* client("Timeline", {
+        session: parent,
+        order: "time",
+        after: 1,
+        limit: 1,
+      });
+
+      assert.deepEqual([inTime.prompts, inTime.after], [[valve], 5]);
+
+      yield* hub.limitReader([hub.project]);
+      const limited = yield* read();
+      assert.match(limited.prompts[1], {
+        ordinal: 5,
+        startedCount: 1,
+        started: [{ session: helper }],
+      });
+      assert.equal(
+        (yield* Effect.flip(client("Timeline", { session: elsewhere, order: "cost" })))._tag,
+        "Denied",
+      );
+    }),
+  ),
+);
+
+test(
+  "a timeline names the costliest five sessions a prompt started, and counts them all",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [parent] = yield* hub.record([
+        { at: time("10:00:00"), events: [ask("10:00:00", "Check every pump")] },
+      ]);
+
+      const helpers = yield* hub.record(
+        Array.makeBy(7, (index) => ({
+          at: time("10:00:01"),
+          parent,
+          events: [tokenMeter()("10:00:05", `pump-${index}`, 100 * (index + 1), 10)],
+        })),
+      );
+
+      yield* hub.usageCounter.countStale;
+
+      const { prompts } = yield* hub.reader.client("Timeline", { session: parent, order: "cost" });
+
+      assert.equal(prompts[0]?.startedCount, 7);
+      assert.deepEqual(
+        prompts[0]?.started.map(({ session }) => session),
+        helpers.toReversed().slice(0, 5),
+      );
+    }),
+  ),
+);
+
+test(
+  "a timeline lists a subagent that hasn't replied yet, under the prompt that started it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const spent = tokenMeter();
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Check the pump"),
+            spent("10:00:10", "first", 1000, 100),
+            ask("10:01:00", "And the seal"),
+            spent("10:01:10", "second", 500, 50),
+          ],
+        },
+      ]);
+
+      const [helper] = yield* hub.record([
+        { at: time("10:00:05"), parent, events: [ask("10:00:05", "Check the valve")] },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: { complete: true },
+        prompts: [
+          {
+            tokens: tokensOf(1000, 100),
+            complete: true,
+            startedCount: 1,
+            started: [{ session: helper, startedAt: time("10:00:05"), tokens: null }],
+          },
+          { startedCount: 0, started: [] },
+        ],
+      });
+    }),
+  ),
+);
+
+test(
+  "a Grok Build timeline has a total that isn't called complete, because no prompt has figures",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const events = recorded["grok-build"].slice(1);
+
+      const withoutReplies = events.flatMap(({ response, ...event }) => {
+        if (event.kind === "assistant" || event.kind === "call") {
+          return [];
+        }
+
+        return response ? { ...event, response: { ...response, message: "run-2" } } : event;
+      });
+
+      const sessions = yield* hub.record([
+        { tool: "grok-build", events },
+        { tool: "grok-build", events: withoutReplies },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      for (const session of sessions) {
+        const { total, prompts } = yield* hub.reader.client("Timeline", { session, order: "cost" });
+
+        assert.close(total.cost ?? 0, 0.00036, 1e-10);
+        assert(total.tokens && !total.complete);
+        assert.match(prompts, [{ tokens: null, cost: null, complete: false }]);
+      }
+    }),
+  ),
+);
+
+test(
+  "a subagent that repeats an earlier report hasn't reported its later work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const spent = tokenMeter()("10:00:10", "helper", 500, 50);
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Check the pump"),
+            tokenMeter()("10:00:05", "parent", 1000, 100),
+          ],
+        },
+      ]);
+
+      const [helper] = yield* hub.record([
+        {
+          at: time("10:00:06"),
+          parent,
+          events: [
+            ask("10:00:06", "Check the valve"),
+            spent,
+            ask("10:00:20", "And the seal"),
+            { ...spent, at: time("10:00:21") },
+            say("10:00:22", "It leaks."),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const incomplete = { tokens: tokensOf(1500, 150), complete: false };
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: incomplete,
+        prompts: [{ ...incomplete, started: [{ session: helper, complete: false }] }],
+      });
+    }),
+  ),
+);
+
+test(
+  "a subagent's copied reports don't cover its own unreported work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const spent = tokenMeter()("10:00:09", "first", 1000, 100);
+      const events = [ask("10:00:00", "Fix the pump"), say("10:00:08", "Looking."), spent];
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events }]);
+
+      const [helper] = yield* hub.record([
+        {
+          at: time("10:00:10"),
+          parent,
+          events: [
+            ...events.map((event) => ({ ...event, at: time("10:00:10") })),
+            { kind: "developer", at: time("10:00:10"), body: "You are a helper." },
+            say("10:00:20", "The seal leaks."),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const incomplete = { tokens: tokensOf(1000, 100), complete: false };
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: incomplete,
+        prompts: [{ ...incomplete, started: [{ session: helper, tokens: null, complete: false }] }],
+      });
+    }),
+  ),
+);
+
+test(
+  "a timeline can rank by tokens or duration, with unknown figures last",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const spent = tokenMeter();
+
+      const { client, session } = yield* openRecording([
+        ask("10:00:00", "Unanswered"),
+        ask("10:01:00", "Quick, with a long answer"),
+        spent("10:01:05", "first", 1000, 1000),
+        ask("10:02:00", "Slow and small"),
+        spent("10:04:00", "second", 100, 10),
+        ask("10:05:00", "Reads a lot"),
+        spent("10:05:30", "third", 5000, 10),
+      ]);
+
+      const ranked = (order: HistoryRead["Timeline"]["order"]) =>
+        client("Timeline", { session, order }).pipe(
+          Effect.map(({ prompts }) => prompts.map(({ ordinal }) => ordinal)),
+        );
+
+      assert.deepEqual(yield* ranked("time"), [1, 2, 4, 6]);
+      assert.deepEqual(yield* ranked("cost"), [2, 6, 4, 1]);
+      assert.deepEqual(yield* ranked("tokens"), [6, 2, 4, 1]);
+      assert.deepEqual(yield* ranked("duration"), [4, 6, 2, 1]);
+    }),
+  ),
+);
+
+test(
+  "a timeline says a prompt is incomplete when it or a subagent worked without reporting usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const spent = tokenMeter()("10:00:10", "first", 1000, 100);
+
+      const events = [
+        ask("10:00:00", "Check the pump"),
+        spent,
+        ask("10:01:00", "And the seal"),
+        { ...spent, at: time("10:01:05") },
+        say("10:01:10", "It leaks."),
+      ];
+
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events }]);
+
+      const read = hub.reader.client("Timeline", { session: parent, order: "time" });
+
+      yield* hub.usageCounter.countStale;
+      assert.match(yield* read, {
+        total: { tokens: tokensOf(1000, 100), complete: false },
+        prompts: [
+          { tokens: tokensOf(1000, 100), complete: true },
+          { tokens: null, cost: null, complete: false },
+        ],
+      });
+
+      const [helper] = yield* hub.record([
+        { at: time("10:00:05"), parent, events: [say("10:00:08", "The valve is fine.")] },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+      assert.match((yield* read).prompts[0], {
+        tokens: tokensOf(1000, 100),
+        complete: false,
+        started: [{ session: helper, tokens: null, complete: false }],
+      });
+      assert.match(yield* hub.reader.client("Timeline", { session: helper, order: "time" }), {
+        total: { tokens: null, complete: false },
+      });
     }),
   ),
 );

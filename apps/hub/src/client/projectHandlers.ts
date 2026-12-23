@@ -16,10 +16,12 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { manageDirectory, readDirectory } from "../projects/projectDirectory.ts";
+import { closeProblem, readProblems, reportProblem } from "../projects/projectProblems.ts";
 import { addRecord, manageRecord, readRecords } from "../projects/projectRecords.ts";
 import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { visibleMachines } from "../projects/visibleMachines.ts";
+import { agentGuide } from "./agentGuide.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
 import { approveSignIn } from "./oauth/clientSignIns.ts";
@@ -108,10 +110,14 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       );
 
     return ProjectRpcs.of({
+      Guide: () => Effect.succeed(agentGuide),
       Record: (input) => addRecord(input),
       ReadRecords: (input) => readRecords(input),
       ConfirmRecord: (input) => manageRecord("confirm", input),
       DeleteRecord: (input) => manageRecord("delete", input),
+      ReportProblem: (input) => reportProblem(input),
+      CloseProblem: (input) => closeProblem(input),
+      ReadProblems: (input) => readProblems(input),
       ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
       ReadMachines: () =>
         read.pipe(Effect.map(({ fleet, snapshot }) => visibleMachines(fleet, snapshot))),

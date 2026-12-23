@@ -42,7 +42,7 @@ export function firstProject<M>(
     h.h2.class("mt-4 text-2xl font-semibold tracking-tight").children("Create your first project"),
     h.p
       .class("mx-auto mt-2 max-w-sm text-base text-balance text-ink-muted")
-      .children("A project brings related repos, services and folders together."),
+      .children("Link repositories, services and folders to a project."),
     h.div.class("mt-6 flex flex-wrap justify-center gap-3").children(
       h.button
         .attr("type", "button")

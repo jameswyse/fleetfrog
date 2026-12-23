@@ -52,7 +52,7 @@ const Pages = Html.component({
 
 const dashboard = Effect.gen(function* () {
   const { sent, write, hub, state } = yield* controlledHub;
-  const context = yield* Layer.build(pollingLayer.pipe(Layer.provide(hub)));
+  const context = yield* Layer.build(pollingLayer.pipe(Layer.provideMerge(hub)));
   const play = yield* HtmlPlay.make(Pages, { open: true }).pipe(Effect.provide(context));
 
   const edit = Effect.fnUntraced(function* (name: keyof typeof polling, value: string) {

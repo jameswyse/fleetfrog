@@ -138,11 +138,11 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
 
 test("empty states distinguish connection loss, an updated hub, missing machines, and restricted access", () => {
   const scene = HtmlScene.start(RepositoriesPage, { route });
-  assert(scene.query(Locator.text("Connecting to the hub")));
+  assert(scene.query(Locator.attr("data-loading", "page")));
   scene.loaded("hub", { status: "Reconnecting", snapshot: null });
   assert(scene.query(Locator.text("Can't reach the hub")));
   scene.loaded("hub", { status: "Outdated", snapshot: null });
-  assert(scene.query(Locator.text("Reload the page to see your repositories.")));
+  assert(scene.query(Locator.text("Reload to open this page.")));
   scene
     .loaded("hub", {
       ...live,
@@ -158,12 +158,12 @@ test("empty states distinguish connection loss, an updated hub, missing machines
     user: { ...admin, role: "user" },
   });
   assert.equal(scene.query(pair), undefined);
-  assert(scene.query(Locator.text("Once an admin")));
+  assert(scene.query(Locator.text("Ask an admin to add a machine to Fleet.")));
   scene.loaded("hub", {
     ...live,
     snapshot: { ...live.snapshot, fleet: { ...fleet, repositories: [] } },
   });
-  assert(scene.query(Locator.text("Loading your fleet.")));
+  assert(scene.query(Locator.attr("data-loading", "page")));
 });
 
 test(

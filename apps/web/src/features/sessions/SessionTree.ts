@@ -7,6 +7,7 @@ import { ChevronRight } from "lucide";
 import { isNextRefused, keepLoadedPages } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { LineLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
@@ -123,7 +124,7 @@ const StartedSessions = Html.component({
                     .class(row + nestingAt(depth).row)
                     .children(
                       failure === undefined
-                        ? [Spinner(h), "Loading sessions…"]
+                        ? h.p.attr("role", "status").children(LineLoading(h, "Loading sessions…"))
                         : [
                             h.p.attr("role", "alert").children("Couldn’t load sessions."),
                             Button(h, { size: "compact", onPress: Message.Retried() }).children(

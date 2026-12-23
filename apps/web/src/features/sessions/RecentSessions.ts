@@ -9,6 +9,7 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/domain/history";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
@@ -136,11 +137,11 @@ export const RecentSessions = Html.component({
               ),
             ),
           AsyncResult.isInitial(recent) &&
-            h.p
-              .class(
-                "grid min-h-108 place-items-center rounded-xl border border-line bg-surface text-sm text-ink-muted sm:min-h-83",
-              )
-              .children("Loading sessions…"),
+            PanelLoading(
+              h,
+              "Loading sessions…",
+              "min-h-108 rounded-xl border border-line bg-surface sm:min-h-83",
+            ),
           sessions !== null &&
             sessions.length > 0 &&
             h.ul
@@ -151,9 +152,7 @@ export const RecentSessions = Html.component({
           sessions?.length === 0 &&
             h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-              .children(
-                "No sessions yet. Sessions run in a linked repository or folder appear here.",
-              ),
+              .children("No sessions yet. Start one in a linked repository or folder."),
           h.p.attr("role", "status").class("text-sm text-ink-muted empty:sr-only").children(status),
         );
     },

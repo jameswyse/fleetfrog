@@ -45,7 +45,7 @@ const mayPass = ({ _tag }: Refusal) => passing.has(_tag);
 
 function describeRefusal(refusal: Refusal) {
   if (refusal._tag === "LibraryFileTooLarge") {
-    return `${refusal.path} is ${formatBytes(refusal.size)}. A file can be up to ${formatBytes(refusal.limit)}.`;
+    return `${refusal.path} is ${formatBytes(refusal.size)}. The maximum upload size is ${formatBytes(refusal.limit)}.`;
   }
 
   if (refusal._tag === "LibraryFull") {
@@ -53,7 +53,7 @@ function describeRefusal(refusal: Refusal) {
   }
 
   if (refusal._tag === "LibraryUnavailable") {
-    return `${unavailableReasons[refusal.reason]} to add files.`;
+    return `${unavailableReasons[refusal.reason]} to save files.`;
   }
 
   if (refusal._tag === "LibraryUploadDamaged") {
@@ -65,8 +65,8 @@ function describeRefusal(refusal: Refusal) {
   }
 
   return refusal._tag === "LibraryUploadClosed"
-    ? "The upload took too long, so the hub stopped waiting for it. Try again."
-    : describeFailure(refusal, "add this item");
+    ? "The upload timed out. Try again."
+    : describeFailure(refusal, "save this item");
 }
 
 export class UploadItem extends Command.Service<UploadItem>()("Library/upload", {

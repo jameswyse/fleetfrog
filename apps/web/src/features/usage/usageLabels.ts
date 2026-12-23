@@ -7,9 +7,10 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
-import { machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
+import { Snapshot } from "../projects/directoryModel.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
 
@@ -19,7 +20,6 @@ import type { SessionCost } from "@fleetfrog/protocol/domain/history";
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
-import type { Snapshot } from "../projects/directoryModel.ts";
 import type { Amount, UsageMeasure } from "./usageView.ts";
 
 export const groupingLabels = {
@@ -117,6 +117,9 @@ export function countingText(sessions: number) {
   return `Usage for ${plural(sessions, "session")} may be incomplete.`;
 }
 
+export const refreshFailureText =
+  "Unable to load the latest usage. FleetFrog will try again within a minute.";
+
 export function isMinimum({ value, unpriced }: Amount) {
   return value > 0 && unpriced > 0;
 }
@@ -196,10 +199,11 @@ export function describeDays({ from, to }: { readonly from: string; readonly to:
     : shortDayFormat.formatRange(startDate(from), startDate(to));
 }
 
-export interface UsageNames {
-  readonly snapshot: Snapshot | null;
-  readonly fleet: Fleet | null;
-}
+export const UsageNames = Schema.Struct({
+  snapshot: Schema.NullOr(Snapshot),
+  fleet: Schema.NullOr(Fleet),
+});
+export type UsageNames = typeof UsageNames.Type;
 
 const isAgent = Schema.is(HistoryTool);
 

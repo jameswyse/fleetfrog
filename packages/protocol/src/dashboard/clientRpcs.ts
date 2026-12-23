@@ -14,6 +14,7 @@ import {
   SessionMatches,
   SessionOutline,
   SessionPage,
+  SessionTimeline,
   StartedTotals,
 } from "../domain/history.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
@@ -49,6 +50,7 @@ import {
   MissingLibraryFiles,
 } from "../library/libraryItem.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
+import { ProblemClosing, ProblemReport, ProjectProblem } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
   RecordInput,
@@ -140,6 +142,7 @@ export const LiveProjects = Schema.Struct({
 const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
 
 export const ProjectRpcs = RpcGroup.make(
+  Rpc.make("Guide", { payload: {}, success: Schema.String }),
   Rpc.make("Record", {
     payload: RecordInput.fields,
     success: RecordReceipt,
@@ -162,6 +165,13 @@ export const ProjectRpcs = RpcGroup.make(
     payload: RecordTarget.fields,
     success: RecordTarget,
     error: changeError,
+  }),
+  Rpc.make("ReportProblem", { payload: ProblemReport, success: RecordReceipt, error: changeError }),
+  Rpc.make("CloseProblem", { payload: ProblemClosing, success: RecordReceipt, error: changeError }),
+  Rpc.make("ReadProblems", {
+    payload: { projectId: RecordTarget.fields.projectId },
+    success: Schema.Array(ProjectProblem),
+    error: ProjectsUnavailable,
   }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
   Rpc.make("ReadMachines", {
@@ -304,6 +314,10 @@ export const HistoryRpcs = RpcGroup.make(
     payload: HistoryRead.PromptSteps,
     success: PromptSteps,
   }),
+  Rpc.make("Timeline", {
+    payload: HistoryRead.Timeline,
+    success: SessionTimeline,
+  }),
   Rpc.make("Search", {
     payload: HistoryRead.Search,
     success: SearchResults,
@@ -350,6 +364,7 @@ export const HistoryRpcs = RpcGroup.make(
   }),
   Rpc.make("PlanLimits", { payload: {}, success: Schema.Array(PlanLimits) }),
   Rpc.make("Limits", { payload: {}, success: Schema.Array(AccountLimits) }),
+  Rpc.make("RefreshLimits", { payload: {} }),
 )
   .annotateRpcs(RequestTrace, "history")
   .middleware(ClientAuthentication);
@@ -374,6 +389,11 @@ export const LibraryRpcs = RpcGroup.make(
     error: Schema.Union([LibraryFileMissing, LibraryUnavailable]),
   }),
   Rpc.make("DownloadFromLibrary", {
+    payload: LibraryVersion,
+    success: LibraryDownload,
+    error: LibraryVersionMissing,
+  }),
+  Rpc.make("ShowFromLibrary", {
     payload: LibraryVersion,
     success: LibraryDownload,
     error: LibraryVersionMissing,

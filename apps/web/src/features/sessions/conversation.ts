@@ -1,16 +1,17 @@
-import { Redacted } from "effect";
 import { Html } from "effect/ui/html";
 
 import { windowSize } from "@fleetfrog/protocol/domain/history";
 
+import { CopyMessage } from "./CopyMessage.ts";
 import { EventText, type EventProps } from "./EventText.ts";
 import { FormattedReply } from "./FormattedReply.ts";
-import { highlighted } from "./highlighted.ts";
-import { revealMatch } from "./revealMatch.ts";
+import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
 import { SessionSteps } from "./SessionSteps.ts";
 import { instant } from "./sessionsView.ts";
 
-import type { Block, Message, Turn } from "./sessionTurns.ts";
+import type { View } from "effect/ui";
+
+import type { Message, Turn } from "./sessionTurns.ts";
 
 export const conversationEvent = Html.ref("Session event", "div");
 
@@ -30,22 +31,61 @@ export function timeOf<M>(h: Html.H<M>, at: string | null, format = time) {
 }
 
 function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
-  const { kind, ordinal, text: body } = message;
+  const { kind, ordinal, text: body, length } = message;
   const label = kind === "user" ? "Prompt" : "Reply";
-  const wanted = event.target?.ordinal === ordinal;
+  const { text, target } = event;
+  const wanted = target?.ordinal === ordinal;
+  const key = String(ordinal);
 
-  if (message.length > windowSize) {
-    return EventText(h, { ...event, ordinal, label, kind });
+  if (length > windowSize) {
+    return EventText(h, { ...event, ordinal, label, kind, opening: { body, length } });
   }
 
   return kind === "assistant"
-    ? FormattedReply(h, { key: String(ordinal), props: { body, text: event.text, wanted } })
-    : h.p
-        .onMount(revealMatch({ wanted }))
-        .attr("dir", "auto")
-        .class("whitespace-pre-wrap")
-        .children(highlighted(h, body, Redacted.value(event.text).trim()));
+    ? FormattedReply(h, { key, props: { body, text, wanted } })
+    : FormattedPrompt(h, {
+        key,
+        props: {
+          body,
+          text,
+          match: wanted ? target.offset : null,
+          cut: false,
+          place: "prompt",
+          wanted,
+        },
+      });
 }
+
+function messageHeading<M>(
+  h: Html.H<M>,
+  { message, name, event }: { message: Message; name: View.Content<M>; event: EventProps },
+) {
+  const { ordinal, text, length, at, kind } = message;
+  const { owner, session } = event;
+
+  return h.div
+    .key("heading")
+    .class("mb-1 flex min-h-7 items-center gap-2 text-xs text-ink-muted")
+    .children(
+      name,
+      h.span.class("tabular-nums").children(timeOf(h, at)),
+      h.span.class("-me-1.5 ms-auto").children(
+        CopyMessage(h, {
+          key: String(ordinal),
+          props: {
+            label: kind === "user" ? "Copy prompt" : "Copy reply",
+            owner,
+            session,
+            ordinal,
+            text,
+            length,
+          },
+        }),
+      ),
+    );
+}
+
+const speaker = "text-[0.8125rem] font-semibold text-ink";
 
 function anchor<M>(h: Html.H<M>, ordinal: number) {
   return h.div
@@ -55,44 +95,51 @@ function anchor<M>(h: Html.H<M>, ordinal: number) {
     .class(anchorClass);
 }
 
-function block<M>(h: Html.H<M>, item: Block, event: EventProps, agent: string) {
-  if (item.kind === "message") {
-    return anchor(h, item.message.ordinal)
-      .class("max-w-prose text-[0.9375rem] leading-relaxed")
-      .children(h.h3.class("sr-only").children(agent), messageText(h, item.message, event));
-  }
-
-  const { steps } = item;
-
-  return anchor(h, steps[0].ordinal).children(
-    SessionSteps(h, { key: String(steps[0].ordinal), props: { ...event, steps } }),
-  );
-}
-
 export function conversationTurn<M>(
   h: Html.H<M>,
   { start, prompt, blocks }: Turn,
   event: EventProps,
   agent: string,
 ) {
+  const answer = blocks.at(-1);
+
   return h.section
     .key(`turn-${start}`)
     .class("space-y-3")
     .children(
       prompt !== null &&
         anchor(h, prompt.ordinal)
-          .class("border border-line bg-surface px-4 py-3")
+          .class("border border-line bg-surface px-4 pt-2 pb-4")
           .children(
+            messageHeading(h, {
+              message: prompt,
+              name: h.h2.class(speaker).children("You"),
+              event,
+            }),
             h.div
-              .class("mb-1 flex items-baseline justify-between gap-3")
-              .children(
-                h.h2.class("text-[0.8125rem] font-semibold text-ink-muted").children("You"),
-                h.span.class("text-xs text-ink-muted tabular-nums").children(timeOf(h, prompt.at)),
-              ),
-            h.div
-              .class("max-w-prose text-[0.9375rem] leading-relaxed")
+              .key("text")
+              .class("text-[0.9375rem] leading-relaxed")
               .children(messageText(h, prompt, event)),
           ),
-      blocks.map((item) => block(h, item, event, agent)),
+      blocks.map((item) => {
+        if (item.kind === "steps") {
+          const [{ ordinal }] = item.steps;
+
+          return anchor(h, ordinal).children(
+            SessionSteps(h, { key: String(ordinal), props: { ...event, steps: item.steps } }),
+          );
+        }
+
+        const { message } = item;
+
+        return anchor(h, message.ordinal)
+          .class("text-[0.9375rem] leading-relaxed")
+          .children(
+            item === answer
+              ? messageHeading(h, { message, name: h.h3.class(speaker).children(agent), event })
+              : h.h3.key("heading").class("sr-only").children(agent),
+            h.div.key("text").children(messageText(h, message, event)),
+          );
+      }),
     );
 }

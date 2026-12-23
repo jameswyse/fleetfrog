@@ -19,6 +19,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@speed-highlight/core": "2.2.3",
     "effect": "catalog:",
     "lucide": "1.94.0",
     "pdfjs-dist": "6.5.438",

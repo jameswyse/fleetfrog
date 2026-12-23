@@ -48,6 +48,7 @@ const openPage = Effect.fnUntraced(function* (
     readonly pageSize?: number;
     readonly text?: string;
     readonly held?: string;
+    readonly unreadable?: boolean;
   } = {},
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -62,7 +63,9 @@ const openPage = Effect.fnUntraced(function* (
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
     const text = lead && options.text !== undefined ? options.text : `Saved at ${url.pathname}`;
 
-    return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(text)));
+    const answer = new Response(text, { status: options.unreadable ? 404 : 200 });
+
+    return Effect.succeed(HttpClientResponse.fromWeb(request, answer));
   }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
 
   const context = yield* Layer.build(
@@ -265,13 +268,13 @@ test(
       yield* Ref.set(hub.items, orchardItems.slice(2));
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       assert.equal(play.root.all(link("Download")).length, 0);
 
       yield* Ref.set(hub.interrupted, true);
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       assert.equal(play.root.all(link("Download")).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -363,7 +366,7 @@ test(
       yield* play.expect(HtmlLocator.role("alert")).toExist();
       yield* Ref.set(hub.items, orchardItems.slice(1));
       yield* follow(link("Open the latest version"));
-      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       yield* follow(Locator.text("Back to the Library"));
       yield* play.expect(link("Pump report")).toExist();
       assert.equal(address(), "/library");
@@ -464,6 +467,30 @@ test(
 );
 
 test(
+  "trying a file again says so when it has gone missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const saved = (missing: boolean) => [
+        savedItem(1, {
+          title: "Pump report",
+          kind: "document",
+          files: [{ ...savedFile("report.md"), missing }],
+        }),
+      ];
+
+      const { play, hub } = yield* openPage(latest(1), { items: saved(false), unreadable: true });
+      yield* play.expect(button("Try again")).toExist();
+
+      yield* Ref.set(hub.items, saved(true));
+      yield* play.click(button("Try again"));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("This file is missing")).toExist();
+      assert.equal(play.root.all(button("Try again")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an image that failed while the files were unavailable comes back with them",
   testEffect(() =>
     Effect.gen(function* () {
@@ -537,7 +564,7 @@ test(
 );
 
 const inDialog = (name: string) => Locator.inside(HtmlLocator.role("dialog", { name }));
-const adding = inDialog("Add item");
+const adding = inDialog("Save item");
 const addForm = Locator.tag("form").pipe(adding);
 const fileInput = Locator.attr("aria-label", "Choose files");
 
@@ -553,13 +580,15 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, address } = yield* openPage(AppRoute.Library());
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
 
       yield* play.change(fileInput, {
         files: [chosenFile("survey.mov", 2_000_000_001), chosenFile("notes.md", 2_000_000_000)],
       });
 
-      yield* play.expect(Locator.text("Too large. The limit is 2 GB.").pipe(adding)).toHaveCount(1);
+      yield* play
+        .expect(Locator.text("Too large. The maximum upload size is 2 GB.").pipe(adding))
+        .toHaveCount(1);
       yield* play.submit(addForm);
       yield* TestHost.settle;
       assert.deepEqual(hub.saves, []);
@@ -583,7 +612,7 @@ test(
         AppRoute.Library({ search: { projects: [deleted] } }),
       );
 
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
       yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
       yield* play.submit(addForm);
       yield* TestHost.settle;
@@ -606,7 +635,7 @@ test(
         held: "WatchProjects",
       });
 
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
       yield* play.expect(Locator.text("Loading projects…").pipe(adding)).toExist();
       yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
       yield* play.submit(addForm);
@@ -621,7 +650,7 @@ test(
 
 const startInterruptedUpload = Effect.gen(function* () {
   const page = yield* openPage(AppRoute.Library());
-  yield* page.play.click(button("Add item"));
+  yield* page.play.click(button("Save item"));
   yield* page.play.change(fileInput, {
     files: [chosenFile("report.md", 2_000), chosenFile("flow.png", 4_000)],
   });
@@ -673,7 +702,7 @@ test(
       const { play, hub } = yield* startInterruptedUpload;
       yield* play.click(button("Cancel upload"));
       yield* TestHost.settle;
-      yield* play.expect(HtmlLocator.role("dialog", { name: "Add item" })).toHaveCount(0);
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Save item" })).toHaveCount(0);
       assert.deepEqual(
         hub.cancelled,
         hub.saves.map(({ save }) => save),
@@ -706,7 +735,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, address } = yield* openPage(AppRoute.Library());
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
       yield* play.change(fileInput, { files: [chosenFile("survey.pdf", 2_000)] });
       yield* play.change(fileInput, { files: [chosenFile("SURVEY.pdf", 4_000)] });
       yield* play.expect(Locator.text("same name").pipe(adding)).toHaveCount(1);

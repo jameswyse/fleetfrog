@@ -40,6 +40,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 
+## Settings
+
+- **Navigation on phones.** The full list of Settings pages pushes the selected form below the first screen. Collapse the list on phones and keep the current page name visible.
+
 ## Dashboard writes
 
 - **Patch the remaining settings.** Preferences, polling and cleanup settings send only what changed. OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two people edit the same record at once, the later save silently undoes the earlier one. Fleet, Projects, Sessions and Usage preferences are each saved as one view, so the same can happen to two changes inside one view.
@@ -57,7 +61,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Agents and MCP
 
 - **Client ID metadata documents.** MCP clients introduce themselves to the hub through dynamic client registration, which the 2026-07-28 MCP specification deprecates in favour of these documents. Supporting them means the hub fetches an address that a stranger supplied, so it needs limits on where the hub can connect. Every client checked in December 2026 still supports registration.
-- **Described results for the other MCP tools.** `list`, `locate`, `read` and the three history tools declare what they return. The rest don't, because their results are mostly read by the agent or shown to a person. Add them with `typedOperation` when a program needs to chain them, starting with the edit receipts and `library-search`. Some clients put these descriptions in the agent's context, so measure what each adds.
+- **Described results for the other MCP tools.** `list`, `locate`, `read`, the four history tools and the two that show a Library item declare what they return. The rest don't, because their results are mostly read by the agent or shown to a person. Add them with `typedOperation` when a program needs to chain them, starting with the edit receipts and `library-search`. Some clients put these descriptions in the agent's context, so measure what each adds.
 - **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
 - **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
 - **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.
@@ -92,8 +96,10 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Sessions
 
+- **Problems nobody reported.** Spot commands that fail the same way in several sessions and suggest them as [problems](design/outcomes.md#problems).
+- **Problems across projects.** One list of the most reported problems in every project, and problems that belong to no project, such as a tool that misbehaves everywhere.
+- **Merge two problems.** Two agents can report the same problem in different words. Merging them would keep both counts, where deleting one loses its reports.
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
-- **The timeline for clients.** Let the CLI and MCP tools read a prompt's steps with their times and costs, so an agent can find what was slow or expensive in a session.
 - **Long waits in a timeline.** A prompt with an hour-long command, or a subagent that outlives it, leaves every other bar too thin to compare. Shorten long stretches where only one step runs, or let someone zoom in on part of the prompt.
 - **Nesting in the Sessions view.** The view lists the sessions a session started directly, and a count links to the ones each of those started. Open them in place instead, on the same time scale, so someone can see a whole family at once.
 - **Waits inside a started session.** In the Sessions view, a started session's bar runs from its start to its last activity, so one that was continued the next day looks busy all night. Show when each one was working, as the session's own row does.
@@ -106,15 +112,24 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Titles the agents save themselves.** Codex, Claude Code and DeepSeek Harness save a title for some of their sessions, but FleetFrog's agent doesn't collect it. The hub could prefer it to the opening of the first request.
 - **Sessions run in scratch folders.** An agent that tests something with `claude -p` or `codex exec` often runs it in a temporary folder that has no Git remote and isn't linked to a project, so the session has no project. FleetFrog doesn't know which session started it either. Until then, linking the scratch folder to the project as a working folder fixes past and later sessions. Claude Code's own scratchpad folders contain the ID of the session they belong to, so a session run inside one could take that session's project.
 - **Copies of one conversation.** Forking or resuming can leave several sessions that share a thread and most of their messages. Show them as one row. This could also settle some of the starters FleetFrog leaves unknown because more than one copy fits.
+- **Steps inside a prompt for agents.** `history-timeline` stops at each prompt, while a session's Timeline also shows the calls inside one. Let an agent ask for one prompt's steps, with their names, durations and usage, if finding the costly prompt isn't enough to explain it.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
+- **Edits as a diff.** A session shows an edit's old and new text as two fields. Show them as one diff instead, with the lines that changed marked.
+- **Slash commands as prompts.** A prompt that is only a slash command, such as `/review the import`, counts as setup, so it's missing from the list of prompts and from the session's title. Counting it changes the number of prompts stored for each session, so existing sessions need describing again.
+- **Long tool calls as fields.** A tool call's input shows as named fields only when it fits in one window of 8,192 characters. A longer one, such as writing a large file, shows as the JSON the agent recorded. Read the unfinished JSON instead, so its fields show as they load.
+- **Copying each step's text.** Only a prompt and the last reply of a turn have a Copy button. The notes an agent writes between tool calls copy as the browser shows them, without their Markdown.
 - **Claude's limit resets.** Usage shows the limit resets available on a Codex account, but not those on a Claude account. Claude Code 2.1.356 leaves them out of its `get_usage` reply and of `/usage`, and Agent SDK 0.3.356 has no type for them. Add them once either reports how many are available and when each expires. FleetFrog shouldn't ask Anthropic's servers itself, because the agent never uses a program's sign-in.
+- **Pace for agents.** `plan-limits` gives agents each limit's length, reset time and percentage used, but not whether it's likely to run out first, as Usage shows. Add the time it may run out, so an agent choosing a tool doesn't have to work it out.
+- **Pace for Grok's monthly limit.** Usage shows no pace for it, because the agent sends no length for a month. Send when the period started if `grok usage` reports it.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 - **Cost by repository in Usage.** Usage breaks cost down by project, model, agent, machine and day. Add repositories, so someone can see what each one cost, including work outside a project.
 
 ## Library
 
 - **A storage limit for each person.** Every account can save to the Library, and only free disk space limits how much. Let an admin set how much each person can use.
+- **Try again after half a load in Safari.** The page a chat keeps can load the viewer again, but Safari remembers a failed file that the viewer imports. If the connection drops partway through the first load, Try again does nothing until the conversation is opened again. Building the chat viewer separately from the dashboard, so its start-up code is one file, would fix it, including in chats that already exist.
 - **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
+- **Link a result to an older version.** When someone adds a result on a project's page, the form lists each item's latest version only. Let them choose an earlier one, for a result checked before a newer version was saved. Agents can already link any version.
 
 ## Integrations
 

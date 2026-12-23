@@ -15,6 +15,9 @@ export interface ActiveFacet<Patch> {
   readonly patch: Patch;
 }
 
+export const searchingStatus = <M>(h: Html.H<M>) =>
+  h.span.key("searching").class("appears-late").children("Searching…");
+
 export function facetChips<M, Patch>(
   h: Html.H<M>,
   options: {
@@ -46,8 +49,15 @@ export function facetChips<M, Patch>(
       h.span
         .key("found")
         .attr("aria-hidden", "true")
-        .class("flex items-center gap-2 text-ink-muted tabular-nums")
-        .children(searching && Spinner(h), status),
+        .class("text-ink-muted tabular-nums")
+        .children(
+          searching
+            ? h.span
+                .key("searching")
+                .class("appears-late flex items-center gap-2")
+                .children(Spinner(h), "Searching…")
+            : status,
+        ),
     );
 }
 

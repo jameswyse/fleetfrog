@@ -5,8 +5,9 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
@@ -142,7 +143,7 @@ function splitBar<M>(h: Html.H<M>, steps: PromptSteps, length: number) {
       h.p
         .class("max-w-prose text-xs text-pretty text-ink-muted")
         .children(
-          "A reply’s time runs from the end of the step before it, because agents don’t record when a reply starts. A tool’s time includes any wait for your approval.",
+          "Reply times start at the end of the previous step because agents omit start times. Tool times include waits for approval.",
           overlaps &&
             " Time when several steps ran at once counts once: as a reply, then a subagent, then a tool.",
         ),
@@ -325,11 +326,7 @@ export const SessionTimeline = Html.component({
                   .children(describeFailure(failureOf(result) ?? null, "load this timeline")),
                 Button(h, { onPress: Message.Retried() }).children("Try again"),
               ),
-          AsyncResult.isInitial(result) &&
-            h.p
-              .key("loading")
-              .class("flex items-center gap-2 text-ink-muted")
-              .children(Spinner(h), "Loading timeline…"),
+          AsyncResult.isInitial(result) && paneLoadingMark(h),
           isOutdated([h.queries.steps]) &&
             h.p
               .key("outdated")

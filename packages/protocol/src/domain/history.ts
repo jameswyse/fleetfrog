@@ -176,6 +176,12 @@ export const HistoryRead = {
   PromptTotals: Schema.Struct({ session: SessionId }),
   StartedTotals: Schema.Struct({ session: SessionId }),
   PromptSteps: Schema.Struct({ session: SessionId, at: ordinal }),
+  Timeline: Schema.Struct({
+    session: SessionId,
+    order: Schema.Literals(["cost", "tokens", "duration", "time"]),
+    after: Schema.optionalKey(ordinal),
+    limit: pageSize,
+  }),
   Search: Schema.Struct({
     text: phrase,
     project: Schema.optionalKey(ProjectId),
@@ -393,6 +399,35 @@ export const StartedTotals = Schema.Array(
   }),
 );
 export type StartedTotals = typeof StartedTotals.Type;
+
+const spent = {
+  tokens: Schema.NullOr(TokenCounts),
+  cost: Schema.NullOr(Amount),
+  complete: Schema.Boolean,
+};
+
+export const SessionTimeline = Schema.Struct({
+  total: Schema.Struct({ prompts: Count, ...spent }),
+  prompts: Schema.Array(
+    Schema.Struct({
+      ordinal,
+      startedAt: common.at,
+      duration: Schema.NullOr(Count),
+      ...spent,
+      startedCount: Count,
+      started: Schema.Array(
+        Schema.Struct({
+          session: SessionId,
+          kind: StartedBy.fields.kind,
+          startedAt: common.at,
+          ...spent,
+        }),
+      ),
+    }),
+  ),
+  after: Schema.NullOr(ordinal),
+});
+export type SessionTimeline = typeof SessionTimeline.Type;
 
 const span = {
   start: Schema.NullOr(Count),

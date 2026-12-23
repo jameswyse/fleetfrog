@@ -103,7 +103,7 @@ export const RecentItems = Html.component({
       return h.section
         .attr("aria-busy", AsyncResult.isInitial(listed) ? "true" : "false")
         .class(
-          "peer/items space-y-2 text-sm peer-aria-busy/records:hidden aria-busy:invisible [&_a]:scroll-mt-48 lg:[&_a]:scroll-mt-20",
+          "peer/items space-y-2 text-sm peer-aria-busy/problems:hidden peer-aria-busy/records:hidden aria-busy:invisible [&_a]:scroll-mt-48 lg:[&_a]:scroll-mt-20",
         )
         .children(
           h.div
@@ -127,7 +127,7 @@ export const RecentItems = Html.component({
             h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
               .children(
-                "No items yet. Items saved from this project’s sessions, or added to it, appear here.",
+                "No items yet. Save an item to this project from the Library or a project session.",
               ),
           h.p
             .attr("role", "status")

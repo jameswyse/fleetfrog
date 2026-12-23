@@ -1,18 +1,19 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 
 import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
-import { libraryFileAddress, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
+import { addressUnder } from "@fleetfrog/protocol/library/libraryItem";
+import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import { markdownViews } from "../../markdown/markdownViews.ts";
-import { ReadText, refreshItem, shownTextBytes } from "../libraryQueries.ts";
-import { fileBeside, type ItemFile } from "./fileBeside.ts";
+import { fileBeside } from "./fileBeside.ts";
+import { measureHeight } from "./measureHeight.ts";
 import { previewLoading } from "./previewNotice.ts";
-
-const { files: filesSchema } = LibraryItem.fields.shown.fields;
+import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
+import { ReadText, shownTextBytes } from "./ReadText.ts";
 
 const headingTags = { 1: "h2", 2: "h3", 3: "h4", 4: "h5", 5: "h6", 6: "h6" } as const;
 
@@ -25,15 +26,17 @@ const headingSizes = {
   6: "text-sm",
 } as const;
 
-const Message = UiSchema.TaggedEnum({ Retried: {}, OpenedFile: { path: Schema.String } });
+const Message = UiSchema.TaggedEnum({
+  Failed: {},
+  Retried: {},
+  OpenedFile: { path: Schema.String },
+  Measured: { height: Schema.Finite },
+});
 type Message = typeof Message.Type;
 
-const Events = UiSchema.TaggedEnum({ OpenedFile: { path: Schema.String } });
-
 function documentViews(
-  item: string,
-  version: number,
-  files: ReadonlyArray<ItemFile>,
+  folder: string,
+  files: ReadonlyArray<ShownFile>,
   path: string,
 ): Partial<Markdown.Views<Message>> {
   const views = markdownViews<Message>("");
@@ -50,7 +53,7 @@ function documentViews(
       return file?.mediaType.startsWith("image/") && !file.missing
         ? h.img
             .attrs({
-              src: libraryFileAddress(item, version, file.path),
+              src: addressUnder(folder, file.path),
               alt: image.alt,
               loading: "lazy",
               decoding: "async",
@@ -75,31 +78,34 @@ function documentViews(
 export const TextPreview = Html.component({
   name: "TextPreview",
   props: Schema.Struct({
-    item: Schema.String,
-    version: Schema.Int,
+    folder: Schema.String,
     path: Schema.String,
     size: Schema.Int,
     format: Schema.Literals(["markdown", "text"]),
-    files: filesSchema,
+    files: Schema.Array(ShownFile),
+    place: PreviewPlace,
   }),
   model: Schema.Null,
   message: Message,
-  events: Events,
+  events: Message,
   queries: {
     text: {
       query: ReadText,
-      args: ({ props: { item, version, path, size } }) => ({ item, version, path, size }),
+      args: ({ props: { folder, path, size } }) => ({ address: addressUnder(folder, path), size }),
+      onChange: (text) => (AsyncResult.isFailure(text) ? Message.Failed() : undefined),
     },
   },
 })
   .make({
     init: () => null,
     update: {
-      Retried: ($) => $.run(refreshItem.make({})),
-      OpenedFile: ($, { path }) => $.emit(Events.OpenedFile({ path })),
+      Failed: ($, failed) => $.emit(failed),
+      Retried: ($, retried) => $.emit(retried),
+      OpenedFile: ($, opened) => $.emit(opened),
+      Measured: ($, measured) => $.emit(measured),
     },
     view: (h) => {
-      const { item, version, path, size, format, files } = h.props;
+      const { folder, path, size, format, files, place } = h.props;
       const { text } = h.queries;
       const centred = "grid size-full place-content-center justify-items-center gap-3 p-6";
 
@@ -128,12 +134,16 @@ export const TextPreview = Html.component({
           .key("cut")
           .class("border-t border-line pt-4 text-ink-muted")
           .children(
-            `This is the first ${formatBytes(shownTextBytes)} of ${formatBytes(size)}. Download the file to read the rest.`,
+            `This is the first ${formatBytes(shownTextBytes)} of ${formatBytes(size)}. ${previewAdvice[place].readRest}`,
           );
 
-      return format === "markdown"
-        ? h.div.class("min-h-full bg-surface").children(
-            h.div
+      const measured = measureHeight().pipe(Mount.map((height) => Message.Measured({ height })));
+
+      return h.div.class("min-h-full bg-surface").children(
+        format === "markdown"
+          ? h.div
+              .key("markdown")
+              .onMount(measured)
               .class(
                 "mx-auto max-w-3xl space-y-4 px-5 py-6 text-[0.9375rem] leading-relaxed sm:px-8",
               )
@@ -141,24 +151,26 @@ export const TextPreview = Html.component({
                 Markdown.view(
                   h,
                   MarkdownParser.parseMarkdownLenient(text.value, { islands: {} }).document,
-                  { views: documentViews(item, version, files, path) },
+                  { views: documentViews(folder, files, path) },
                 )
                   .attr("dir", "auto")
                   .class("space-y-3 wrap-break-word"),
                 cut,
+              )
+          : h.div
+              .key("text")
+              .onMount(measured)
+              .class("space-y-4 p-4 sm:p-5")
+              .children(
+                h.pre
+                  .attr("dir", "auto")
+                  .class(
+                    "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
+                  )
+                  .children(text.value),
+                cut,
               ),
-          )
-        : h.div
-            .class("min-h-full space-y-4 bg-surface p-4 sm:p-5")
-            .children(
-              h.pre
-                .attr("dir", "auto")
-                .class(
-                  "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
-                )
-                .children(text.value),
-              cut,
-            );
+      );
     },
   })
   .pipe(Component.provide(ReadText.layer));

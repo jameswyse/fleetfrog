@@ -7,6 +7,7 @@ import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { kinds } from "../../libraryTypes.ts";
 import { previewLoading, previewNotice } from "../previewNotice.ts";
+import { previewAdvice, PreviewPlace } from "../previewPlace.ts";
 import { optionalPicture } from "../takePicture.ts";
 import { drawPdf } from "./drawPdf.ts";
 
@@ -18,11 +19,15 @@ const Drawing = UiSchema.TaggedEnum({
 });
 type Drawing = typeof Drawing.Type;
 
-const Pictured = { Pictured: { image: UploadedImage } };
-const Message = UiSchema.TaggedEnum({ Changed: { drawing: Drawing }, ...Pictured });
+const Reports = {
+  Pictured: { image: UploadedImage },
+  Measured: { height: Schema.Finite },
+};
+
+const Message = UiSchema.TaggedEnum({ Changed: { drawing: Drawing }, ...Reports });
 type Message = typeof Message.Type;
 
-const Events = UiSchema.TaggedEnum(Pictured);
+const Events = UiSchema.TaggedEnum({ ...Reports, Failed: {} });
 
 const showPdf = Mount.makeStream(
   "ShowPdf",
@@ -45,6 +50,7 @@ const showPdf = Mount.makeStream(
           });
 
           Queue.offerUnsafe(queue, Message.Changed({ drawing: Drawing.Shown() }));
+          Queue.offerUnsafe(queue, Message.Measured({ height: container.offsetHeight }));
 
           const image = wantsPicture ? yield* optionalPicture(pdf.picture) : null;
 
@@ -63,8 +69,8 @@ const showPdf = Mount.makeStream(
 );
 
 const notes = {
-  Locked: "This PDF has a password. Download it to open it.",
-  Failed: "This file couldn’t be shown. Download it to open it.",
+  Locked: "This PDF has a password.",
+  Failed: "This file couldn’t be shown.",
 };
 
 export const PdfPreview = Html.component({
@@ -73,6 +79,7 @@ export const PdfPreview = Html.component({
     address: Schema.String,
     fileName: Schema.String,
     kind: LibraryKind,
+    place: PreviewPlace,
     wantsPicture: Schema.Boolean,
   }),
   model: Drawing,
@@ -81,11 +88,13 @@ export const PdfPreview = Html.component({
 }).make({
   init: () => Drawing.Loading(),
   update: {
-    Changed: ($, { drawing }) => $.set(drawing),
+    Changed: ($, { drawing }) =>
+      drawing._tag === "Failed" ? $.set(drawing).emit(Events.Failed()) : $.set(drawing),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
+    Measured: ($, { height }) => $.emit(Events.Measured({ height })),
   },
   view: (h, drawing) => {
-    const { address, fileName, kind, wantsPicture } = h.props;
+    const { address, fileName, kind, place, wantsPicture } = h.props;
 
     const isShown = drawing._tag === "Shown";
 
@@ -100,7 +109,12 @@ export const PdfPreview = Html.component({
             .children(
               drawing._tag === "Loading"
                 ? previewLoading(h)
-                : previewNotice(h, kinds[kind].icon, fileName, notes[drawing._tag]),
+                : previewNotice(
+                    h,
+                    kinds[kind].icon,
+                    fileName,
+                    `${notes[drawing._tag]} ${previewAdvice[place].open}`,
+                  ),
             ),
         h.div
           .key("pages")

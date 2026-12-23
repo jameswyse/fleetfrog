@@ -24,6 +24,7 @@ import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
@@ -230,6 +231,7 @@ function* serveInstallation(store: typeof configuredStore) {
     describer: Context.get(context, SessionDescriber),
     usageCounter: Context.get(context, UsageCounter),
     machines: Context.get(context, MachineStore),
+    agents: Context.get(context, AgentSessions),
     checkouts: Context.get(context, CheckoutStore),
   };
 }

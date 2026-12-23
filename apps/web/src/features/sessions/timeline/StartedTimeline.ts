@@ -5,7 +5,8 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { agentNames } from "#/ui/agentNames.ts";
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -81,9 +82,7 @@ export const StartedTimeline = Html.component({
       }
 
       if (!AsyncResult.isSuccess(started) || !AsyncResult.isSuccess(prompts)) {
-        return h.p
-          .class("flex items-center gap-2 text-ink-muted")
-          .children(Spinner(h), "Loading sessions…");
+        return paneLoadingMark(h);
       }
 
       if (started.value.length === 0) {
@@ -97,7 +96,7 @@ export const StartedTimeline = Html.component({
           .key("note")
           .class("max-w-prose text-xs text-pretty text-ink-muted")
           .children(
-            "Each group has its own scale, and a new one starts after 5 minutes with no started session running. A started session’s time includes any wait between its prompts. This session’s row leaves out its work between groups. Its cost, if known, is at the top of the page.",
+            "Each group has its own scale. A new group starts after 5 minutes with no started sessions running. Started sessions include waits between prompts. This session shows only time spent working in each group.",
             started.value.some(({ cost }) => briefCost(cost).minimum) && ` ${plusMeaning}`,
           ),
         isOutdated([h.queries.started]) &&

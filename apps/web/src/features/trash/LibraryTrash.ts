@@ -9,6 +9,7 @@ import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
@@ -97,7 +98,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
 
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
-  props: Schema.Struct({ owner: Schema.String }),
+  props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
   model: Schema.Struct({
     erasing: Schema.NullOr(Erasure),
     done: Schema.NullOr(Schema.String),
@@ -141,7 +142,7 @@ export const LibraryTrash = Html.component({
         id: libraryTrashId,
         title: "Library",
         heading,
-        note: "Deleted items and versions stay here for 30 days, then they are erased.",
+        note: "Items and versions are permanently deleted after 30 days.",
         outcome: done,
         content: [
           problem !== null &&
@@ -161,13 +162,10 @@ export const LibraryTrash = Html.component({
               ),
           failure === undefined &&
             entries === null &&
-            h.p
-              .key("loading")
-              .class("py-8 text-center text-sm text-ink-muted")
-              .children("Loading the trash…"),
+            (h.props.holdsPage ? pageLoadingMark(h) : PanelLoading(h, "Loading the trash…")),
           entries !== null &&
             (entries.length === 0
-              ? emptyTrash(h, "Nothing from your Library is in the trash.")
+              ? emptyTrash(h, "No deleted items or versions.")
               : h.ul
                   .key("entries")
                   .attr("aria-label", "Deleted items and versions")

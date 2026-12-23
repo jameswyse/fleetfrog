@@ -1,10 +1,10 @@
 # Connect an agent to the hub over MCP
 
-The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code, DeepSeek Harness and Grok Build sessions, read them, save and find files in the Library, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
+The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent can find earlier Codex, Claude Code, DeepSeek Harness and Grok Build sessions, read them, save, find and show files in the Library, look up projects and machines, and check usage and plan limits. Nothing needs installing on the agent's machine.
 
 ## Connect a client
 
-1. In FleetFrog, open **Settings › Clients** and copy the MCP address, such as `https://hub.example.com/mcp`. Use the address you open the dashboard at, because the links agents give you start with it.
+1. In FleetFrog, open **Settings › Clients** and choose **Copy address** to get the MCP address, such as `https://hub.example.com/mcp`. Use the address you open the dashboard at, because the links agents give you start with it.
 2. Add that address to the client. The client opens a FleetFrog page in your browser.
 3. Sign in if FleetFrog asks. Check the address that will receive access, choose what the client can do, then choose **Allow access**.
 
@@ -15,7 +15,7 @@ Every client you allow can read all your current and future projects, everything
 
 Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, close the page, because allowing it would give them access.
 
-The client then appears in **Settings › Clients**. Change what it can read there, or choose **Revoke access** to cut it off at once. Its access doesn't expire, and it continues after you sign out or change your password. It ends if your account is deleted.
+The client then appears in **Settings › Clients**. Choose **Edit** to change what it can read, or **Revoke** to cut it off at once. Every agent using the client shares its access. Its access doesn't expire, and it continues after you sign out or change your password. It ends if your account is deleted.
 
 Dashboard sign-in must be on. Use the hub's HTTPS address unless the client runs on the hub's own machine. Most clients refuse to sign in over plain HTTP, and one that doesn't sends its token where others on the network can read it. To limit a client to selected projects, [use a token](#use-a-token-instead).
 
@@ -50,9 +50,19 @@ Any client works if it supports Streamable HTTP and OAuth with dynamic client re
 
 The hub refuses any MCP request with an `Origin` header, so a web page can't connect even with a valid token.
 
+## Tell your agents when to use it
+
+An agent can connect to FleetFrog and still forget to look there. **Settings › Clients** has a short set of **Agent instructions** that tell it when to. Choose **Copy instructions**, or **Show instructions** to read them first. Paste them into your own global instructions, and delete any lines you don't want. Claude Code reads `~/.claude/CLAUDE.md` and Codex reads `~/.codex/AGENTS.md`.
+
+Keep them out of a project's repository, because other people who work on it may not have FleetFrog. FleetFrog never writes them anywhere itself.
+
+The instructions tell the agent to call `guide`, which explains how to pick up a project and what to record, save or report at the end. The text comes from the hub, so it always matches the version you run, and every client can read it.
+
 ## Use a token instead
 
-Use a token for a client that can't sign in, or to limit a client to selected projects. Follow [Connect a reader](cli.md#connect-a-reader), and use a separate token for each client. To let the agent search earlier work, choose **Edit access** and select **Allow reading sessions**.
+Use a token for a client that can't sign in, or to limit a client to selected projects. Follow [Create a token](cli.md#create-a-token), and use a separate token for each client. To let the agent search earlier work, choose **Edit** and select **Allow reading sessions**.
+
+To use a token with `fleetfrog-cli`, follow [Run a command](cli.md#run-a-command).
 
 Any client works if it can send this header with each request:
 
@@ -83,11 +93,20 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-sessions` finds sessions by phrase, project, machine, agent or day. Each result has the title, project, machine, date, what started the session and a link. With a phrase, it includes a short excerpt of the first match, and the link opens the dashboard at that message.
 - `history-search` lists each message, tool call and tool result that contains a phrase, in one session or across all of them.
 - `history-session` reads a page of a session from a given message, or only that message with `limit` set to 1.
-- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
+- `history-timeline` shows which prompts made a session slow or costly, without their text. Each prompt has its start, duration, tokens, estimated cost and a link to its place in the dashboard, with the sessions it started. Durations include the time spent waiting for approval.
+- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it, the problems to expect with their workarounds, and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
 
-`list`, `read` and these four tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
+`list`, `read`, `library-show` and these five tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
 
 An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
+
+Agents often work around something broken in a project without saying so. These tools let them tell the next agent, and you:
+
+- `report-problem` saves what went wrong and the workaround, or counts a known problem again. The client must be allowed to edit projects.
+- `problems` lists a project's problems, open ones first and the most reported at the top. Ask "Fix the top three problems in this project" and the agent can start from there.
+- `fix-problem` marks one as fixed, with a note about how. The client must be allowed to edit projects.
+
+Review them under **Problems** on the project page. You can add your own there or reword one, and only you can decide that one isn't worth fixing.
 
 Search matches a phrase exactly, ignoring case. A word or two that someone probably used works better than a description. `history-sessions` and `history-search` return 10 results unless the agent sets `limit`, up to 50.
 
@@ -103,10 +122,29 @@ Ask the agent to keep something, such as "Save that report to the Library", or t
 - `library-read` reads a version. Text comes back a page at a time, and PNG, JPEG and WebP images up to 3.75 MB come back as images. For anything else, the agent gets a private address for the file.
 - `library-save` starts a new item or a new version. The client must be allowed to edit projects and save to the Library. The files don't pass through MCP. The agent gets a private address for each file and sends it there, so it needs a shell or another way to make an HTTP request to the hub.
 - `library-download` returns a private address for each file in a version.
+- `library-show` shows a version in the chat. The agent gets its title and link, and [you see its files](#see-an-item-in-the-chat).
 
 Upload and download addresses work without the token, so treat them as private. An upload address stops working when the version is saved, when a newer address replaces it, or after 24 hours without an upload. A download address lasts an hour and opens one version. Both stop working when you revoke the client's access. A hub restart also ends download addresses.
 
 An agent with [fleetfrog-cli](cli.md#save-and-find-things-in-the-library) can save and download in one command instead.
+
+### See an item in the chat
+
+Ask for it, such as "Show me the lid that fitted" or "Save that report and show it to me". In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), such as T3 Code, the item appears in the conversation. You can step through its files, turn a 3D model, fill the screen or open the item in FleetFrog. In any other client, the agent gives you the title and a link.
+
+- **The device you read the chat on loads the files from the hub**, so it must be able to reach the hub's address. If the client's own page uses HTTPS, the hub's address must too.
+- **The viewer never runs an item's code.** An HTML file shows as its source.
+- **Files open for a day after the agent shows the item**, or until the hub restarts. After that, the viewer asks for a new address through the chat, which works only while the client is connected to FleetFrog. T3 Code disconnects when the agent has been idle for a few minutes, so send a message and choose **Try again**, or use the link.
+- **Anyone who can open the conversation can open the files for that day**, because the client keeps the address with the conversation. The agent doesn't see it. To close the files sooner, revoke the client's access or move the item to the trash.
+
+An Executor app has to pass on more than the tool's reply. The app must:
+
+- list both `library-show` and `library-show-files`, and keep each tool's `_meta.ui`
+- serve the page at `ui://fleetfrog/library-item` with its MIME type and `_meta.ui` unchanged
+- return the hub's `structuredContent` and `_meta` unchanged
+- accept `item` and `version` alone as the input to `library-show-files`, because the page calls it directly
+
+Without `_meta`, items still show, but only while the client is connected.
 
 ## If it doesn't connect
 
@@ -117,6 +155,7 @@ An agent with [fleetfrog-cli](cli.md#save-and-find-things-in-the-library) can sa
 - **An OpenID Connect sign-in fails** when the hub has more than one address, because the provider returns only to the **Dashboard URL** in its settings. Connect the client with that address.
 - **401 Unauthorized** means the token is missing, wrong, revoked or was issued for the hub's other address. The hub gives the same answer for all of them. Connect the client again.
 - **403 Forbidden** means the client sent an `Origin` header.
+- **An item in a chat says "This device can't reach FleetFrog"** when your device can't load the viewer. Connect to the hub's network or VPN and choose **Try again**. If the message stays, close the conversation and open it again, because Safari can remember a load that failed partway. If that doesn't help, open the address it shows in the device's browser. If it opens there, check that it starts with `https://`. An item shown before this message existed says "If nothing appears, this device can't reach that address" and has no button, so close the conversation and open it again.
 - **404 Not Found** with "Unknown or expired session" can follow a hub restart. Reconnect the client.
 - **Links open the wrong address** when the client uses a different address from yours, or a proxy changes the `Host` header or leaves out `X-Forwarded-Proto`. See [Hosting](hosting.md#publish-only-on-the-private-network).
 - **Access denied** from a tool means the token works but doesn't cover that project, can't make changes or can't read sessions. Check it in **Settings › Clients**.

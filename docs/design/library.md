@@ -1,6 +1,6 @@
 # Library
 
-Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first step](#order-of-work) is done.
+Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first two steps](#order-of-work) are done.
 
 ## What you get
 
@@ -14,7 +14,7 @@ A saved thing is an **item**. It has a title, one or more files, numbered versio
 
 ## Browsing the Library
 
-The Library page works like Repos, Projects and Sessions: one row with the type filters, search, Filter, View and Add item, then a full-width list. Each row has a small preview, the title, type, project, version, machine, number of files and when it was saved. View offers the same choices as the other pages, including compact rows, and a grid with large previews. It opens as a list the first time and remembers what you pick.
+The Library page works like Repos, Projects and Sessions: one row with the type filters, search, Filter, View and Save item, then a full-width list. Each row has a small preview, the title, type, project, version, machine, number of files and when it was saved. View offers the same choices as the other pages, including compact rows, and a grid with large previews. It opens as a list the first time and remembers what you pick.
 
 An item opens on its own page. The preview gets most of the width, with the project, session, files, results and versions beside it. There is no sidebar of other items, because a library can hold thousands and a list that long doesn't help you find one. Previous and Next step through the list you came from, in its order and with its filters. A preview can also fill the screen.
 
@@ -44,15 +44,19 @@ An agent that finds a project with `locate` also learns how many items it has, s
 
 [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) is an open standard that lets an MCP tool show a small page beside its result. [T3 Code supports it](https://github.com/pingdotgg/t3code/blob/main/docs/user/html-renders.md) with Codex and Claude Code, on web, desktop and mobile. Other clients that support the standard should work too, so FleetFrog needs nothing written for T3 Code.
 
-A `show` tool opens one item in the chat: the document, gallery, video or a 3D model you can turn, with its title, version and a link to FleetFrog. An agent that saves something can show it straight away, and an agent asked for "the lid that fitted" can show that version. A client without the standard gets the title and link as text.
+`library-show` opens one item in the chat: the document, gallery, video or a 3D model you can turn, with its title, version and a link to FleetFrog. An agent that saves something can show it straight away, and an agent asked for "the lid that fitted" can show that version. A client without the standard gets the title and link as text.
 
-Effect's MCP server can declare these pages. The page is a small viewer from FleetFrog, and the item's files load from the hub, which has three effects:
+The page that the client keeps is a short script that loads a viewer from the hub at `/chat/viewer.js`. The viewer uses the same previews as the Library page, and an old chat always opens the current one. The item's files load from the hub too, so the device showing the chat must be able to reach it.
 
-- The device showing the chat must be able to reach the hub.
-- T3 Code limits a page to 5 MB, but that applies to the viewer and not to the item.
-- The addresses in a chat expire. An old chat should say so and link to the item instead of showing a broken preview.
+- **When the device can't reach the hub, the page says so and offers Try again.** It also tries once more by itself when the device comes back online or the chat becomes visible, such as after someone turns on a VPN. It waits 8 seconds for an answer, and it never retries on a timer. Each attempt asks for a new address, because browsers remember a script that failed to load. Safari also remembers a failed file that the script imports, and a new address for the script doesn't clear that. If the connection drops after the script arrives but before those files do, only opening the conversation again helps. The page's policy allows that one script by its hash. A client that kept the page before this change keeps the old one, which has no button.
+- **A document asks for the height it needs, up to 480 pixels.** Markdown, text, code and PDFs count as documents. Everything else keeps the client's height, or 320 pixels if that is taller. The height changes once, when the document appears. A document with pictures asks for all 480 straight away, because its height isn't known until they load. An item with several files can make the page taller but never shorter. T3 Code allows 2000 pixels on a computer and 420 on a phone.
+- **The bottom of a document fades while there is more to read.** The fade is a CSS scroll animation, so a browser without them shows no fade.
 
-Try this first with one image, one video and one model in T3 Code on a computer and a phone. T3 Code has an [open report](https://github.com/pingdotgg/t3code/issues/43982) that pages using WebAssembly fail to start, which could affect a viewer for STEP files.
+- **The files' address travels beside the result, in `_meta`**, where the client passes it to the page and not to the agent. It opens one version for a day, so a chat you come back to later still shows the item. The hub checks the client and the item on every request, so the address stops working as soon as someone revokes the client or moves the item to the trash. A hub restart also ends it.
+- **`library-show-files` gives the page a new address.** It uses the access of the client that showed the item. Clients that support MCP Apps offer it to the page and not to the agent. In any other client, an agent that calls it can open only the files `library-download` would give it, for a day instead of an hour. Its name follows the name the client gave `library-show`, because Executor adds a prefix to both. T3 Code refuses the call once it has stopped an idle agent, so the first address matters.
+- **When neither works, the viewer says so and links to the item.** A viewer that can't read an old result does the same.
+- **An item's code never runs.** T3 Code gives the page a sandboxed frame with no origin and lets it load only from the hub. The viewer shows HTML as source, draws SVGs as images and never adds HTML from a Markdown file to the page. Links open through the client after a click.
+- **Any site can load the viewer's own files and a download address**, because the frame has no origin to name. The viewer's files are the same for everyone, and a download address already works without signing in. Nothing else on the hub allows it.
 
 ## Where the files go
 
@@ -126,5 +130,5 @@ Comparing two versions side by side, comments that an agent can read back, and s
 1. **FleetFrog keeps every version** until you delete one, and shows how much space each item uses. Deleting old versions automatically could remove the one a result points to.
 2. **Deleted items go to the trash for 30 days**, where you can restore them.
 3. **The Library opens as a list**, with a grid in View.
-4. **A file can be up to 2 GB.** The owner can change this in Settings. FleetFrog also refuses a save that would leave the storage nearly full.
+4. **The maximum upload size is 2 GB.** An admin can change it in **Settings › Library**. FleetFrog also refuses a save that would leave the storage nearly full.
 5. **Every account gets its own private Library**, including people who aren't admins.

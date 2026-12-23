@@ -1,4 +1,4 @@
-import { Redacted, Schema } from "effect";
+import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -8,13 +8,14 @@ import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import { LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
-import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
+import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts";
 import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -57,6 +58,7 @@ const Message = UiSchema.TaggedEnum({
   Folded: { folded: Schema.Boolean },
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
+  Refined: {},
   Retried: {},
   OpenedAdd: {},
   ClosedAdd: {},
@@ -90,6 +92,7 @@ export const LibraryOverview = Html.component({
     saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
+    refined: Schema.Boolean,
     adding: Schema.Boolean,
   }),
   message: Message,
@@ -121,10 +124,22 @@ export const LibraryOverview = Html.component({
       saved: SaveState.Idle(),
       find: "",
       refused: false,
+      refined: false,
       adding: false,
     }),
-    onPropsChange: ({ shown }, previous) =>
-      previous.shown && !shown ? Message.ClosedAdd() : undefined,
+    onPropsChange: ({ shown, overview, text }, previous) => {
+      if (!previous.shown) {
+        return undefined;
+      }
+
+      if (!shown) {
+        return Message.ClosedAdd();
+      }
+
+      return Equal.equals([overview, text], [previous.overview, previous.text])
+        ? undefined
+        : Message.Refined();
+    },
     update: {
       ChoseType: ($, { selection }) =>
         $.run(narrow($.props.overview, { type: selection ?? undefined })),
@@ -158,6 +173,7 @@ export const LibraryOverview = Html.component({
       Folded: ($, { folded }) => $.evolve({ folded }),
       RequestedMore: ($) => $.loadMore("items"),
       Read: ($, { refused }) => $.evolve({ refused }),
+      Refined: ($) => $.evolve({ refined: true }),
       Retried: ($) => $.run(refreshLibrary.make({})),
       OpenedAdd: ($) => $.evolve({ adding: true, menu: null }),
       ClosedAdd: ($) => $.evolve({ adding: false }),
@@ -169,7 +185,7 @@ export const LibraryOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, find, refused, adding }) => {
+    view: (h, { menu, folded, saved, find, refused, refined, adding }) => {
       const { overview, text } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
@@ -285,17 +301,19 @@ export const LibraryOverview = Html.component({
           several: true,
           add: addButton
             .key("add")
-            .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Add item")),
+            .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Save item")),
         }),
         h.p
           .attr("role", "status")
           .class("sr-only")
-          .children(searching ? "Searching…" : narrowed && found !== null && `Found ${found}`),
+          .children(
+            searching ? searchingStatus(h) : narrowed && found !== null && `Found ${found}`,
+          ),
         narrowed &&
           facetChips(h, {
             facets,
             searching,
-            status: searching ? "Searching…" : found,
+            status: found,
             onRemove: (patch) => Message.RemovedFilter({ patch }),
           }),
         saved._tag === "Failed" &&
@@ -309,10 +327,7 @@ export const LibraryOverview = Html.component({
         failed,
         failure === undefined &&
           list === null &&
-          h.p
-            .key("loading")
-            .class("py-16 text-center text-sm text-ink-muted")
-            .children("Loading the Library…"),
+          (refined ? !searching && PanelLoading(h, "Loading the Library…") : pageLoadingMark(h)),
         list !== null &&
           list.items.length > 0 &&
           (view.layout === "grid"
@@ -365,10 +380,8 @@ export const LibraryOverview = Html.component({
                   h.h2.class("text-lg font-semibold text-ink").children("No items yet"),
                   h.p
                     .class("max-w-md")
-                    .children(
-                      "The Library keeps the documents, images, videos and 3D models your agents make. Ask an agent to save a file to the Library, or add one yourself.",
-                    ),
-                  addButton.children(Icon(h, Plus), "Add item"),
+                    .children("Save a file here or ask an agent to save it for you."),
+                  addButton.children(Icon(h, Plus), "Save item"),
                 )),
         showMore(h, {
           more,

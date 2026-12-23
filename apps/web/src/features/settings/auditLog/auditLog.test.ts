@@ -1,11 +1,21 @@
-import { Context, DateTime, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+  Queue,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
-import { Hub, LiveRuns } from "#/rpc/Hub.ts";
+import { Hub, LiveRuns, LiveFleet } from "#/rpc/Hub.ts";
 import { admin as ada, testDashboard } from "#/rpc/testDashboard.ts";
 import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
@@ -13,6 +23,7 @@ import {
   RunId,
   type ActionBatch,
   type ActionRun,
+  type RunsSnapshot,
 } from "@fleetfrog/protocol/domain/activity";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
@@ -148,7 +159,9 @@ test(
 
 test("the audit log distinguishes an empty log, no matches and an unavailable log", () => {
   const scene = HtmlScene.start(AuditLogPage, { route: AppRoute.AuditLog() });
-  assert(scene.query(Locator.text("Loading…")));
+  assert(scene.query(Locator.attr("data-loading", "settings")));
+  scene.loaded("fleet", { status: "Reconnecting", snapshot: null });
+  assert(scene.query(Locator.text("Can't reach the hub")));
   scene.loaded("page", { _tag: "Ready", value: { entries: [], hasMore: false } });
   assert(scene.query(Locator.text("Nothing recorded yet")));
   scene.loaded("page", { _tag: "Failed", retrying: true, message: "Try again." });
@@ -257,6 +270,7 @@ test(
         Layer.mergeAll(
           Router.memory({ ...routing, url: AppRoute.print(route) }),
           Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
           TestHost.layer(),
         ),
       );
@@ -291,7 +305,7 @@ test(
         payload: { filter: { outcomes: ["Failed"] } },
       });
       assert.equal(play.root.query(renamed), undefined);
-      assert(play.root.query(Locator.text("Loading…")));
+      assert(play.root.query(Locator.attr("data-loading", "settings")));
     }),
   ),
 );
@@ -310,7 +324,12 @@ test(
       const url = AppRoute.print(route);
 
       const context = yield* Layer.build(
-        Layer.mergeAll(Router.memory({ ...routing, url }), Layer.mock(Hub, hub), TestHost.layer()),
+        Layer.mergeAll(
+          Router.memory({ ...routing, url }),
+          Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
+          TestHost.layer(),
+        ),
       );
 
       const play = yield* HtmlPlay.make(AuditLogPage, { route }).pipe(Effect.provide(context));
@@ -336,6 +355,7 @@ test(
             Layer.mergeAll(
               Router.memory({ ...routing, url: AppRoute.print(history) }),
               Layer.mock(Hub, hub),
+              LiveFleet.toLayer(() => Stream.never),
               TestHost.layer(),
             ),
           ),
@@ -377,7 +397,7 @@ test(
 );
 
 test("the audit log links past the most entries it can show at once, and back to the newest", () => {
-  const scene = HtmlScene.start(AuditLogPage, { route: history });
+  const scene = HtmlScene.start(AuditLogPage, { route: history }).keepPending("fleet");
 
   const page = {
     _tag: "Ready",
@@ -422,6 +442,7 @@ test(
               Router.memory(routing),
               Layer.mock(Hub, hub),
               TestHost.layer(),
+              LiveFleet.toLayer(() => Stream.never),
               LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
             ),
           ),
@@ -455,6 +476,41 @@ test(
   ),
 );
 
+test(
+  "Running says it can't reach the hub instead of that nothing is running",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub } = yield* testDashboard;
+
+      const runs = yield* SubscriptionRef.make<RunsSnapshot | null>(null);
+
+      const play = yield* HtmlPlay.make(RunningPage, { route: AppRoute.Running() }).pipe(
+        Effect.provide(
+          yield* Layer.build(
+            Layer.mergeAll(
+              Router.memory(routing),
+              Layer.mock(Hub, hub),
+              TestHost.layer(),
+              LiveFleet.toLayer(() =>
+                Stream.make({ status: "Reconnecting" as const, snapshot: null }),
+              ),
+              LiveRuns.toLayer(() =>
+                SubscriptionRef.changes(runs).pipe(Stream.filter(Predicate.isNotNull)),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      yield* play.expect(Locator.text("Can't reach the hub")).toHaveCount(1);
+      assert.equal(play.root.query(Locator.text("Nothing is running")), undefined);
+      yield* SubscriptionRef.set(runs, { activeBatches: [], active: [], latest: [] });
+      yield* play.expect(Locator.text("Nothing is running")).toHaveCount(1);
+      yield* play.expect(Locator.text("Can't reach the hub")).toBeAbsent();
+    }),
+  ),
+);
+
 const openRunningBatch = Effect.fnUntraced(function* (
   action: ActionBatch,
   active: readonly ActionRun[],
@@ -466,6 +522,7 @@ const openRunningBatch = Effect.fnUntraced(function* (
     Layer.mergeAll(
       Router.memory({ ...routing, url: AppRoute.print(route) }),
       Layer.mock(Hub, hub),
+      LiveFleet.toLayer(() => Stream.never),
       LiveRuns.toLayer(() => Stream.make({ activeBatches: [action], active, latest: [] })),
     ).pipe(Layer.provideMerge(TestHost.layer())),
   );
@@ -573,6 +630,7 @@ test(
         Layer.mergeAll(
           Router.memory({ ...routing, url: AppRoute.print(route) }),
           Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
           LiveRuns.toLayer(() => Stream.never),
         ).pipe(Layer.provideMerge(TestHost.layer())),
       );
@@ -619,6 +677,7 @@ test(
               Router.memory(routing),
               Layer.mock(Hub, hub),
               TestHost.layer(),
+              LiveFleet.toLayer(() => Stream.never),
               LiveRuns.toLayer(() => Stream.never),
             ),
           ),

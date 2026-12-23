@@ -18,7 +18,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
-import { ReadLimits } from "./readLimits.ts";
+import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
@@ -90,6 +90,7 @@ const openRoute = Effect.fnUntraced(function* (
     Layer.mergeAll(
       usage,
       ReadLimits.toLayer(() => Effect.succeed([])),
+      RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(orchard).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
       SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),
@@ -242,6 +243,27 @@ test(
       yield* play.click(button("Try again"));
       yield* play.expect(HtmlLocator.role("table")).toExist();
       assert.equal(play.root.query(HtmlLocator.role("alert")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "choosing another range after a failed read keeps the toolbar in use while usage loads",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let reads = 0;
+
+      const { play } = yield* openPage(() =>
+        Effect.suspend(() =>
+          reads++ === 0 ? Effect.fail(new ProjectsUnavailable()) : Effect.never,
+        ),
+      );
+
+      yield* play.expect(HtmlLocator.role("alert")).toExist();
+      yield* play.change(HtmlLocator.role("combobox", { name: "Time range" }), "week");
+      yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+      yield* play.expect(Locator.text("Loading usage…")).toExist();
+      assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

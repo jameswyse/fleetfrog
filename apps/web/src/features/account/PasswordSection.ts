@@ -116,7 +116,7 @@ export const PasswordSection = Html.component({
       Changed: ($) =>
         $.evolve({
           pending: false,
-          result: "Password changed. Anywhere else you were signed in has been signed out.",
+          result: "Password changed. You've been signed out everywhere else.",
         }).run(Command.asNoop(ResetPasswords.make({}))),
     },
     view: (h, model) =>

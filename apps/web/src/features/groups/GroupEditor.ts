@@ -8,6 +8,7 @@ import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { GroupColorPicker } from "#/ui/GroupColorPicker.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
@@ -311,13 +312,12 @@ export const GroupEditor = Html.component({
               },
               onEmit: (event) => event,
               fallback: ({ _tag }) =>
-                h.p
-                  .class("py-6 text-center text-ink-muted")
-                  .children(
-                    _tag === "Failure"
-                      ? "Unable to load the icons. Close this and try again."
-                      : "Loading icons…",
-                  ),
+                _tag === "Failure"
+                  ? h.p
+                      .attr("role", "alert")
+                      .class("py-6 text-center text-ink-muted")
+                      .children("Unable to load the icons. Close this and try again.")
+                  : PanelLoading(h, "Loading icons…", "py-6"),
             }),
             status,
             h.div.class("flex flex-wrap items-center justify-end gap-3").children(

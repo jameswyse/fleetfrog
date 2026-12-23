@@ -1,5 +1,6 @@
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import { LineLoading } from "#/ui/Loading.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -39,9 +40,7 @@ export function InspectionForm<M>(
             options.failure !== null
               ? h.span.class("text-danger").children(options.failure)
               : options.details === null
-                ? h.span
-                    .class("flex items-center gap-2 text-ink-muted")
-                    .children(Spinner(h), options.checking)
+                ? h.span.class("text-ink-muted").children(LineLoading(h, options.checking))
                 : options.notice && h.span.class("text-changes").children(options.notice),
           ),
         options.details,

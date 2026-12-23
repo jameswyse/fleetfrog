@@ -7,7 +7,8 @@
  *
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
- * problem, and green is clean. Status colours always travel with a symbol or a label.
+ * problem, and green is clean. Status colours always travel with a symbol or a label. Code is the
+ * exception: its strings, keywords, numbers and changed lines borrow the hues, but never blue.
  */
 :root {
   color-scheme: light dark;
@@ -58,6 +59,8 @@
   /* The main header's height once it fits on one row, so panels can sit just below it. */
   --app-header-height: 3.8125rem;
 
+  --loading-delay: 1s;
+
   --canvas: light-dark(var(--neutral-97), var(--neutral-18));
   --surface: light-dark(var(--neutral-100), var(--neutral-22));
   --surface-raised: light-dark(var(--neutral-99), var(--neutral-25));
@@ -89,6 +92,12 @@
   --logo-frog: light-dark(var(--green-61), var(--green-81));
   --logo-tile: light-dark(var(--neutral-97), var(--neutral-91));
   --bitbucket: light-dark(var(--atlassian-48), var(--atlassian-69));
+
+  --code-string: light-dark(var(--green-52), var(--green-78));
+  --code-keyword: light-dark(var(--violet-50), var(--violet-76));
+  --code-number: light-dark(var(--amber-53), var(--amber-79));
+  --code-inserted: light-dark(var(--green-52), var(--green-78));
+  --code-deleted: light-dark(var(--red-50), var(--red-73));
 
   --chart-1: light-dark(#2370cd, #338ced);
   --chart-2: light-dark(#d65b20, #e76624);
@@ -248,6 +257,146 @@
   }
 }
 
+::highlight(code-comment) {
+  color: var(--ink-muted);
+}
+
+::highlight(code-string) {
+  color: var(--code-string);
+}
+
+::highlight(code-keyword) {
+  color: var(--code-keyword);
+}
+
+::highlight(code-number) {
+  color: var(--code-number);
+}
+
+::highlight(code-inserted) {
+  color: var(--code-inserted);
+}
+
+::highlight(code-deleted) {
+  color: var(--code-deleted);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes reveal {
+  from {
+    visibility: hidden;
+  }
+}
+
+.appears-late,
+.page-loader > p,
+:fullscreen [data-loading="pane"]::after {
+  animation:
+    appear 300ms ease-out var(--loading-delay) both,
+    reveal 1ms linear var(--loading-delay) both;
+}
+
+.page-loader {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.page-loader > p {
+  display: none;
+  justify-items: center;
+  gap: 0.875rem;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.page-loader > p::before,
+.page-loader > p::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 4rem;
+  height: 4rem;
+}
+
+.page-loader > p::before {
+  @apply motion-safe:animate-spin;
+  border: 3px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+
+.page-loader > p::after {
+  background: url("./ui/frog.svg") center / 2.125rem no-repeat;
+}
+
+body:has(> #root:empty, [data-loading]) .page-loader > p {
+  display: grid;
+}
+
+[data-loading="settings"],
+[data-loading="pane"] {
+  anchor-name: --loading;
+}
+
+body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
+  position-anchor: --loading;
+  inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+}
+
+@media (width < 48rem) {
+  :root:not([data-opens-settings]) body:has(main [data-loading="settings"]) .page-loader {
+    position-anchor: --loading;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  }
+
+  :root[data-opens-settings] #content > :has([data-loading="settings"]) {
+    visibility: hidden;
+  }
+
+  :root[data-opens-settings] #content > :has([data-loading="settings"]) h1 {
+    visibility: visible;
+    opacity: 0;
+  }
+}
+
+@media (width >= 48rem) {
+  :root[data-opens-settings] body:has(> #root:empty) .page-loader,
+  body:has([data-loading="settings"]) .page-loader {
+    left: 16rem;
+  }
+}
+
+:fullscreen [data-loading="pane"] {
+  display: grid;
+  place-content: center;
+  color: var(--ink-muted);
+}
+
+:fullscreen [data-loading="pane"]::after {
+  content: "Loading…";
+}
+
+[data-loading="settings"] ~ section {
+  visibility: hidden;
+}
+
+#content > :has([data-loading="page"]) {
+  visibility: hidden;
+}
+
+#content > :has([data-loading="page"]) h1 {
+  visibility: visible;
+  opacity: 0;
+}
+
 [data-color="rose"] {
   --group-color: var(--project-rose);
 }
@@ -325,6 +474,39 @@
   animation: floating-notice-hide 0.2s ease-out 2s forwards;
 }
 @keyframes floating-notice-hide {
+  to {
+    opacity: 0;
+  }
+}
+
+.more-below {
+  display: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .more-below {
+    @apply sticky bottom-0 -mt-16 block h-16 bg-linear-to-t to-transparent;
+    pointer-events: none;
+    opacity: 0;
+    animation: reach-end linear both;
+    animation-timeline: scroll();
+    animation-range: calc(100% - 4rem) 100%;
+  }
+
+  :has(> .more-below) {
+    scroll-padding-bottom: 4rem;
+  }
+
+  :focus-visible > .more-below {
+    bottom: 2px;
+    margin-inline: 2px;
+  }
+}
+
+@keyframes reach-end {
+  from {
+    opacity: 1;
+  }
   to {
     opacity: 0;
   }

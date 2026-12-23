@@ -5,10 +5,12 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { signInFailureMessage } from "#/features/account/signInFailures.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
 import { save, SaveState, SaveStatus } from "../SaveState.ts";
@@ -45,6 +47,7 @@ export const AuthenticationSettings = Html.component({
   }),
   message: Message,
   queries: {
+    fleet: fleetQuery,
     auth: { query: LiveAuth, args: () => ({}) },
     session: { query: CurrentSession, args: () => ({}) },
   },
@@ -75,9 +78,7 @@ export const AuthenticationSettings = Html.component({
       if (!AsyncResult.isSuccess(auth)) {
         return SidebarPage(h, {
           title,
-          content: [
-            h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…"),
-          ],
+          content: [waitingForHub(h, h.queries.fleet, "settings")],
         });
       }
 
@@ -141,7 +142,7 @@ export const AuthenticationSettings = Html.component({
             children: [
               SettingsRow(h, {
                 title: "Email and password",
-                description: "People sign in with an account under Users.",
+                description: "Manage accounts under Users.",
                 htmlFor: "passwords",
                 control: Switch(h, {
                   id: "passwords",
@@ -159,7 +160,7 @@ export const AuthenticationSettings = Html.component({
                 title: "OpenID Connect",
                 description:
                   oidc === null
-                    ? "People sign in through a provider such as Authentik."
+                    ? "Set up a sign-in provider such as Authentik."
                     : `People sign in through ${oidc.providerName}.`,
                 htmlFor: "provider",
                 control: h.div.class("flex items-center gap-4").children(
@@ -198,8 +199,8 @@ export const AuthenticationSettings = Html.component({
                 SettingsRow(h, {
                   title: "Tailscale",
                   description: settings.tailscaleAvailable
-                    ? "People on your tailnet sign in as their Tailscale account, when they open the dashboard at its Tailscale address."
-                    : "Tailscale Serve no longer fronts the hub, so nobody can sign in this way.",
+                    ? "Open the dashboard at its Tailscale address to sign in with Tailscale."
+                    : "Tailscale sign-in is unavailable. Check FLEETFROG_DASHBOARD_SOCKET on the hub.",
                   htmlFor: "tailscale",
                   control: Switch(h, {
                     id: "tailscale",
@@ -226,7 +227,7 @@ export const AuthenticationSettings = Html.component({
               SettingsRow(h, {
                 title: "Gravatar",
                 description:
-                  "Users without a picture get their Gravatar. Each viewer's browser sends Gravatar a hash of the user's email to fetch it.",
+                  "For users without a picture, each viewer's browser sends Gravatar a hash of the user's email address.",
                 htmlFor: "gravatar",
                 control: Switch(h, {
                   id: "gravatar",

@@ -5,6 +5,7 @@ import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerC
 import {
   ClientAuthentication,
   ClientRpcs,
+  Conflict,
   CurrentCaller,
   Denied,
   HistoryRpcs,
@@ -29,7 +30,15 @@ import type {
   SessionOutline,
   ToolStep,
 } from "@fleetfrog/protocol/domain/history";
-import type { ProjectRecord } from "@fleetfrog/protocol/projects";
+import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type {
+  ProblemClosing,
+  ProblemReport,
+  ProjectProblem,
+  ProjectRecord,
+  RecordInput,
+  RecordTarget,
+} from "@fleetfrog/protocol/projects";
 
 export const orchard = "f036d74d-b741-4c46-a7ea-cf941322049a";
 export const workshop = "f036d74d-9bad-4101-9980-137910dc4934";
@@ -229,6 +238,7 @@ export const noLibrary = {
   LibraryStatus: unexpected,
   ReadLibraryFile: unexpected,
   DownloadFromLibrary: unexpected,
+  ShowFromLibrary: unexpected,
   StartLibrarySave: unexpected,
   CancelLibrarySave: unexpected,
   EditLibraryItem: unexpected,
@@ -244,6 +254,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
 ) {
   const records: ProjectRecord[] = [];
+  const problems: ProjectProblem[] = [];
   const grants: ClientGrant[] = [];
   const requests: Array<{ readonly tag: string; readonly payload: unknown }> = [];
   const purged = yield* Ref.make<ReadonlyArray<typeof SessionId.Type>>([]);
@@ -312,10 +323,119 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const handlers = ProjectRpcs.merge(HistoryRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs).of({
       ReadProjects: () => Effect.succeed(snapshot),
-      ReadRecords: () => Effect.succeed(records),
-      Record: unexpected,
+      ReadRecords: () => Effect.succeed([...records]),
+      Record: answer(
+        "Record",
+        Effect.fnUntraced(function* (input: RecordInput) {
+          const { projectId, commandId, kind, title, explanation, replaces } = input;
+          const recordId = crypto.randomUUID();
+          const index = records.findIndex((record) => record.recordId === replaces);
+          const found = records[index];
+
+          if (replaces !== undefined && found?.replacedBy !== null) {
+            return yield* new Conflict();
+          }
+
+          if (found !== undefined) {
+            records[index] = { ...found, replacedBy: recordId };
+          }
+
+          records.unshift({
+            projectId,
+            recordId,
+            kind,
+            title,
+            explanation: explanation ?? null,
+            recordedAt: "2026-09-02T00:00:00.000Z",
+            recordedBy: null,
+            confirmedAt: kind === "result" ? "2026-09-02T00:00:00.000Z" : null,
+            replacedBy: null,
+            library: input.library ? { ...input.library, title: "Lid" } : null,
+            source: null,
+          });
+
+          return { projectId, commandId, recordId, status: "Recorded" as const };
+        }),
+      ),
+      ReadProblems: () => Effect.succeed([...problems]),
+      ReportProblem: answer(
+        "ReportProblem",
+        Effect.fnUntraced(function* (report: ProblemReport) {
+          const { projectId, commandId, problem, title = "", workaround = "" } = report;
+          const recordId = crypto.randomUUID();
+          const index = problems.findIndex(({ problemId }) => problemId === problem);
+          const found = problems[index];
+
+          if (problem !== undefined && found === undefined) {
+            return yield* new Conflict();
+          }
+
+          if (found === undefined) {
+            problems.push({
+              problemId: recordId,
+              title,
+              workaround,
+              cost: null,
+              status: "open",
+              cameBack: false,
+              reports: 1,
+              reportedAt: "2026-09-02T00:00:00.000Z",
+              reportedBy: null,
+              source: null,
+              closing: null,
+            });
+          } else {
+            problems[index] = { ...found, title, workaround };
+          }
+
+          return { projectId, commandId, recordId, status: "Recorded" as const };
+        }),
+      ),
+      CloseProblem: answer(
+        "CloseProblem",
+        Effect.fnUntraced(function* ({ projectId, commandId, problem, as }: ProblemClosing) {
+          const recordId = crypto.randomUUID();
+          const index = problems.findIndex(({ problemId }) => problemId === problem);
+          const found = problems[index];
+
+          if (found === undefined) {
+            return yield* new Conflict();
+          }
+
+          problems[index] = {
+            ...found,
+            status: as,
+            closing: {
+              recordId,
+              note: null,
+              closedAt: "2026-09-02T00:00:00.000Z",
+              closedBy: null,
+            },
+          };
+
+          return { projectId, commandId, recordId, status: "Recorded" as const };
+        }),
+      ),
       ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
-      DeleteRecord: answer("DeleteRecord", Effect.succeed),
+      DeleteRecord: answer("DeleteRecord", (target: typeof RecordTarget.Type) =>
+        Effect.sync(() => {
+          const index = problems.findIndex(({ closing }) => closing?.recordId === target.recordId);
+          const found = problems[index];
+
+          if (found !== undefined) {
+            problems[index] = { ...found, status: "open", closing: null };
+          }
+
+          const deleted = problems.findIndex(({ problemId }) => problemId === target.recordId);
+
+          if (deleted !== -1) {
+            problems.splice(deleted, 1);
+          }
+
+          return target;
+        }),
+      ),
+      Guide: unexpected,
       ReadMachines: unexpected,
       WatchProjects: () =>
         Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
@@ -338,7 +458,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ReviewSignIn: unexpected,
       ApproveSignIn: unexpected,
       IssueGrant: unexpected,
-      IssueReader: unexpected,
+      IssueReader: answer("IssueReader", unexpected),
       Update: unexpected,
       Revoke: unexpected,
       Usage: answer("Usage", () =>
@@ -348,6 +468,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       PlanLimits: unexpected,
       Limits: unexpected,
+      RefreshLimits: unexpected,
       Session: unexpected,
       Permit: unexpected,
       Receipts: unexpected,
@@ -491,6 +612,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       PromptSteps: answer("PromptSteps", ({ session }) =>
         Effect.andThen(open(session), Ref.get(steps)),
       ),
+      Timeline: unexpected,
       Search: unexpected,
       SessionMatches: answer("SessionMatches", ({ session }) =>
         Effect.andThen(open(session), Ref.get(matches)),
@@ -525,6 +647,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   return {
     requests,
     records,
+    problems,
     grants,
     request,
     usage,
@@ -564,10 +687,13 @@ export const makeTestHub = Effect.fnUntraced(function* (
   };
 });
 
-export const testSessionHub = makeTestHub(
-  LibraryRpcs.toLayer({
-    ...noLibrary,
-    LibraryItems: () => Effect.succeed({ items: [], next: null }),
-    LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
-  }),
-);
+export const sessionHubWithLibrary = (items: ReadonlyArray<LibraryListing>) =>
+  makeTestHub(
+    LibraryRpcs.toLayer({
+      ...noLibrary,
+      LibraryItems: () => Effect.succeed({ items, next: null }),
+      LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
+    }),
+  );
+
+export const testSessionHub = sessionHubWithLibrary([]);

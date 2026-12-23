@@ -18,18 +18,25 @@ const period = {
   by: "project",
 } as const;
 
-test("each project gets its own days, with nothing on the days it wasn't used", () => {
-  const costs = recentCosts(AsyncResult.success(period));
+function loadedCosts(result: Parameters<typeof recentCosts>[0]) {
+  const costs = recentCosts(result);
+  assert(costs?._tag === "Loaded");
 
-  assert.deepEqual(costs?.groups.get("orchard")?.days, [4, 0, 6, 0]);
-  assert.deepEqual(costs?.groups.get("kiln")?.days, [0, 0, 0, 1.5]);
-  assert.equal(costs?.busiestDay, 6);
+  return costs;
+}
+
+test("each project gets its own days, with nothing on the days it wasn't used", () => {
+  const costs = loadedCosts(AsyncResult.success(period));
+
+  assert.deepEqual(costs.groups.get("orchard")?.days, [4, 0, 6, 0]);
+  assert.deepEqual(costs.groups.get("kiln")?.days, [0, 0, 0, 1.5]);
+  assert.equal(costs.busiestDay, 6);
 });
 
 test("usage outside every project doesn't shrink the projects' daily bars", () => {
   const { groups, series, ...rest } = period;
 
-  const costs = recentCosts(
+  const costs = loadedCosts(
     AsyncResult.success({
       ...rest,
       groups: groups.map((group) => (group.id === "orchard" ? { ...group, id: null } : group)),
@@ -37,18 +44,20 @@ test("usage outside every project doesn't shrink the projects' daily bars", () =
     }),
   );
 
-  assert.equal(costs?.busiestDay, 1.5);
-  assert.deepEqual(costs?.groups.get("kiln")?.days, [0, 0, 0, 1.5]);
+  assert.equal(costs.busiestDay, 1.5);
+  assert.deepEqual(costs.groups.get("kiln")?.days, [0, 0, 0, 1.5]);
 });
 
-test("a failed refresh keeps the last costs", () => {
+test("a failed refresh keeps the last costs and says they may be out of date", () => {
   const previous = AsyncResult.success<typeof period, ProjectsUnavailable>(period);
 
   const failed = AsyncResult.failWithPrevious(new ProjectsUnavailable(), {
     previous: Option.some(previous),
   });
 
-  assert.equal(recentCosts(failed)?.groups.get("orchard")?.amount.value, 10);
+  const costs = loadedCosts(failed);
+  assert.equal(costs.groups.get("orchard")?.amount.value, 10);
+  assert.equal(costs.outdated, true);
 });
 
 test("a project whose tokens have no known price ranks with those that have no cost", () => {

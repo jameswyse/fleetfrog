@@ -66,7 +66,7 @@ test(
 );
 
 test(
-  "choosing a prompt that hasn't loaded opens the conversation there",
+  "choosing a prompt that hasn't loaded opens the conversation there, with nothing marked as found",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, address } = yield* openPage(reader());
@@ -75,6 +75,7 @@ test(
       yield* play.expect(Locator.text("Ordered.")).toExist();
       yield* play.expect(Locator.text("The diaphragm pump.")).toBeAbsent();
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      yield* play.expect(Locator.tag("mark")).toBeAbsent();
 
       yield* play.click(button("Show the previous prompt"));
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
@@ -504,6 +505,30 @@ test(
       const last = hub.requests.findLast(({ tag }) => tag === "Sessions");
       assert.deepEqual(last?.payload, { projects: [null], startedBy: null });
       yield* play.expect(link(/Print a lid/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "searching after a failed load keeps the page in use while sessions load",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list, (opening) =>
+        opening.interruptOnly("Sessions"),
+      );
+
+      yield* play.expect(HtmlLocator.role("alert")).toExist();
+      yield* hub.recover;
+      const answers = yield* hub.hold("Sessions");
+      yield* play.type(searchBox, "pump");
+      yield* pass("300 millis");
+      yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+      yield* play
+        .expect(Locator.text("Searching…").pipe(Locator.inside(HtmlLocator.role("status"))))
+        .toExist();
+      assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
+      yield* answers.release;
+      yield* play.expect(link(/Which pump/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

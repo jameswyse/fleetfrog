@@ -1,4 +1,4 @@
-import { Redacted, Schema } from "effect";
+import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -8,6 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -19,7 +20,7 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
-import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
+import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
 import { ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
@@ -79,6 +80,7 @@ const Message = UiSchema.TaggedEnum({
   ToggledSession: { session: SessionId },
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
+  Refined: {},
   Retried: {},
 });
 type Message = typeof Message.Type;
@@ -167,6 +169,7 @@ export const SessionsOverview = Html.component({
     saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
+    refined: Schema.Boolean,
   }),
   message: Message,
   events: Events,
@@ -197,7 +200,12 @@ export const SessionsOverview = Html.component({
       saved: SaveState.Idle(),
       find: "",
       refused: false,
+      refined: false,
     }),
+    onPropsChange: ({ shown, route, text }, previous) =>
+      shown && previous.shown && !Equal.equals([route, text], [previous.route, previous.text])
+        ? Message.Refined()
+        : undefined,
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -233,12 +241,13 @@ export const SessionsOverview = Html.component({
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
       Read: ($, { refused }) => $.evolve({ refused }),
+      Refined: ($) => $.evolve({ refined: true }),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, opened, saved, find, refused }) => {
+    view: (h, { menu, folded, opened, saved, find, refused, refined }) => {
       const { owner, purges, route, text } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -288,11 +297,7 @@ export const SessionsOverview = Html.component({
 
       const found = counted.found === null || searching ? null : plural(counted.found, "session");
 
-      const status = tooShort
-        ? `Type at least ${minSearchLength} characters to search.`
-        : searching
-          ? "Searching…"
-          : found;
+      const status = tooShort ? `Type at least ${minSearchLength} characters to search.` : found;
 
       const sections = list === null || day === null ? [] : sessionDays(list.items, day);
 
@@ -338,7 +343,11 @@ export const SessionsOverview = Html.component({
           .attr("role", "status")
           .class("sr-only")
           .children(
-            tooShort || searching ? status : narrowed && found !== null && `${found} found`,
+            tooShort
+              ? status
+              : searching
+                ? searchingStatus(h)
+                : narrowed && found !== null && `${found} found`,
           ),
         (narrowed || tooShort) &&
           facetChips(h, {
@@ -365,10 +374,7 @@ export const SessionsOverview = Html.component({
         failure === undefined &&
           list === null &&
           !nothing &&
-          h.p
-            .key("loading")
-            .class("py-16 text-center text-sm text-ink-muted")
-            .children("Loading sessions…"),
+          (refined ? !searching && PanelLoading(h, "Loading sessions…") : pageLoadingMark(h)),
         list !== null &&
           day !== null &&
           filter !== null &&
@@ -414,7 +420,7 @@ export const SessionsOverview = Html.component({
                   h.p
                     .class("max-w-md")
                     .children(
-                      "Sessions appear here once a machine collects them. An admin chooses what each machine collects in Settings › Sessions.",
+                      "Admins can check collection for each machine in Settings › Sessions.",
                     ),
                 )),
         showMore(h, {

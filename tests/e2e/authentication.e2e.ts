@@ -213,7 +213,7 @@ test("[deterministic] regular user can use repositories but cannot open administ
   const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
   await expect(settings.getByRole("link")).toHaveCount(4);
   await settings.getByRole("link", { name: "Clients", exact: true }).click();
-  await expect(screen.getByRole("button", { name: "Connect reader" })).toBeVisible();
+  await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
   await settings.getByRole("link", { name: "Audit log", exact: true }).click();
   await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
   await expect(screen.getByRole("table")).toBeVisible();
@@ -321,14 +321,14 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
 
     await screen.getByRole("textbox", { name: "Dashboard URL", exact: true }).fill(app.baseUrl);
     await screen
-      .getByRole("textbox", { name: "Required group (optional)", exact: true })
+      .getByRole("textbox", { name: "Sign-in group (optional)", exact: true })
       .fill("fleetfrog-users");
     await expect(
       screen.getByText(new URL("/auth/oidc/callback", app.baseUrl).href, { exact: true }),
     ).toBeVisible();
     await secret.press("Enter");
     await expect(
-      screen.getByRole("status").filter({ hasText: "Saved. The provider answered." }),
+      screen.getByRole("status").filter({ hasText: "Saved. Connected to the provider." }),
     ).toBeVisible();
     await expect(secret).toBeFocused();
     await app.open("/settings/authentication");
